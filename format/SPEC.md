@@ -1,0 +1,263 @@
+# Exchange package format 0.1
+
+The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
+writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
+Daz Studio reads.
+
+The reference implementation is `src/dbb_format/` (Python standard library only). The record tables below are parsed
+by `tests/test_spec_sync.py` and must match `src/dbb_format/schema.py`: change both together.
+
+## Package layout
+
+A package is a folder:
+
+```
+<name>/
+  manifest.json          the Manifest record
+  objects/<id>.json      one Object record per entry in manifest.objects
+```
+
+- Files are JSON without a byte order mark. Numbers are JSON numbers; `NaN` and infinities are not allowed.
+- Writers write pure ASCII: every non-ASCII character in a string is escaped as `\uXXXX`. DAZ Script's `DzFile`
+  writes text as Latin-1 (measured in Daz Studio 6.26: other characters become `?`), so the Daz side must escape, and
+  both sides follow one rule. Readers accept any UTF-8 JSON.
+- Paths inside the package are relative, use `/`, and stay inside the package folder.
+- Paths outside the package (textures, written assets, content directories) are absolute and use `/`
+  (`C:/Users/...`), as Daz Studio writes them.
+
+## Versions
+
+- `format_version` is `"MAJOR.MINOR"`. A reader accepts a package with the same MAJOR; while MAJOR is 0 it also
+  requires the same MINOR, because 0.x versions may change anything.
+- Readers ignore fields they do not know (forward compatibility). The validator's strict mode reports them, so a
+  writer's tests catch misspelled fields.
+
+## Space and units
+
+- All coordinates are in Daz Studio's space and units: centimetres, right-handed, Y up, figures facing +Z.
+- The Blender side converts: a Daz point `(x, y, z)` becomes `(x, -z, y) / 100` metres in Blender (Z up, facing -Y);
+  quaternions `(w, x, y, z)` become `(w, x, -z, y)`. `src/dbb_format/axes.py` holds the conversions.
+- `mat4`: 4 rows of 4 numbers, row-major, acting on column vectors; the translation is in the last column and the last
+  row is `[0, 0, 0, 1]`.
+- `quat`: `[w, x, y, z]`, unit length (within 1e-4), a Hamilton quaternion that rotates a vector as `q v q*`. Daz
+  Studio's `DzQuat` is the conjugate (it rotates as `q* v q`): an exporter writes the conjugate of what DAZ Script
+  returns, and an importer conjugates before handing a quaternion to DAZ Script (`rotation.quat_from_daz` /
+  `quat_to_daz`). `DzMatrix3` from `getWSTransform()` already acts on column vectors.
+- Angles are degrees, as in Daz Studio.
+- A bone's local rotation from its rotation channels (`BonePose.rotation`) is `O * R * O^-1`, where `O` is
+  `Bone.orientation` and `R` applies the axis rotations in `Bone.rotation_order`, first letter first (`"YZX"`:
+  `R = Rx * Rz * Ry`). Its world rotation is the parent's world rotation times the local rotation.
+  `src/dbb_format/rotation.py` implements this; `tests/daz/check_probe.py` compares it with Daz.
+
+## Shapes and morphs
+
+- `Mesh.vertices` is the rest shape at the base resolution, in the geometry's original vertex order: Daz's base geometry
+  with every currently active shape morph applied **except** the morphs listed in `Object.morphs`. Pose-driven
+  correctives (JCMs) are not applied in 0.1.
+- Each Morph's `deltas` are offsets from `Mesh.vertices`. Setting every shape key to its Morph's `value` reproduces the
+  rest shape Daz Studio shows.
+- The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
+  exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
+
+## Records
+
+Types: `string`, `integer`, `number`, `boolean`, `vec2`, `vec3`, `quat`, `mat4`; `T|null`; `array<T>`; `map<T>` (a JSON
+object with string keys); `polygon` (array of 3 or more vertex indices); `delta` (`[vertex index, dx, dy, dz]`);
+`weight` (`[vertex index, weight]`, weight from 0 to 1); `value` (number, boolean, string or array of numbers). A record
+name as a type means a JSON object of that record.
+
+Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure`, not allowed otherwise).
+
+### Manifest
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `dazblender-exchange` | Identifies the file. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.1`. |
+| `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
+| `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
+| `generator` | Generator | yes | | The program that wrote the package. |
+| `units` | string | yes | `cm` | Length unit of every coordinate. |
+| `up_axis` | string | yes | `Y` | Up axis of every coordinate. |
+| `objects` | array<ObjectEntry> | yes | | Scene objects. At least one for `daz_to_blender`. |
+| `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
+
+### Generator
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `app` | string | yes | `DAZ Studio`, `Blender` | Host application. |
+| `app_version` | string | yes | | Host version, e.g. `6.26.2026.30901` or `5.3.0`. |
+| `plugin_version` | string | yes | | Version of the plugin that wrote the package. |
+
+### ObjectEntry
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique in the package; letters, digits, `_`, `-`, `.`; used as the file name. |
+| `type` | string | yes | `figure`, `prop` | `figure`: has a skeleton (Daz `DzFigure`); `prop`: geometry without one. |
+| `file` | string | yes | | `objects/<id>.json`. |
+| `label` | string | yes | | Daz node label, for lists in the UI. |
+
+### Object
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Same as the ObjectEntry. |
+| `type` | string | yes | `figure`, `prop` | Same as the ObjectEntry. |
+| `name` | string | yes | | Daz node name. |
+| `label` | string | yes | | Daz node label. |
+| `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
+| `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
+| `source` | Source | yes | | Where the object came from, for the way back. |
+| `world_matrix` | mat4 | yes | | The node's world transform in Daz, at the current pose. |
+| `mesh` | Mesh | yes | | Geometry at the base resolution. |
+| `materials` | array<Material> | yes | | Surfaces; `Mesh.face_materials` indexes this list. |
+| `skeleton` | array<Bone> | figure | | Bones, every parent before its children. The figure node itself is not a bone: it is the object. |
+| `skin` | Skin | figure | | Skin binding. |
+| `pose` | array<BonePose> | figure | | Current pose: one entry per bone in `skeleton`. |
+| `morphs` | array<Morph> | yes | | Morphs exported as shape keys. |
+
+### Source
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `asset_url` | string\|null | yes | | DSON URL of the node asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9`; null when the node was not loaded from an asset. |
+| `geometry_url` | string\|null | yes | | DSON URL of the geometry asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1`. Morphs written back name it as their `parent`. |
+| `vertex_count` | integer | yes | | Vertex count of the base geometry. Equals `Mesh.vertex_count` in 0.1. |
+
+### Mesh
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `vertex_count` | integer | yes | | Number of vertices. |
+| `vertices` | array<vec3> | yes | | Rest shape in object space (see "Shapes and morphs"). |
+| `faces` | array<polygon> | yes | | Polygons as vertex indices, in Daz's winding order. |
+| `face_groups` | array<string> | yes | | Polygon group names (Daz face groups). |
+| `face_group_indices` | array<integer> | yes | | Per face, an index into `face_groups`. |
+| `face_materials` | array<integer> | yes | | Per face, an index into `Object.materials`. |
+| `uv_sets` | array<UVSet> | yes | | UV sets; the first is the one Daz shows unless `active_uv_set` says otherwise. |
+| `active_uv_set` | string\|null | yes | | Name of the active UV set, or null when there are none. |
+| `subd_viewport_level` | integer | yes | | Daz SubD level for the viewport; 0 when not subdivided. |
+| `subd_render_level` | integer | yes | | Daz SubD level for rendering. |
+
+### UVSet
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | Daz UV set name. |
+| `coords` | array<vec2> | yes | | UV coordinates. |
+| `face_indices` | array<array<integer>> | yes | | Per face and per corner, an index into `coords`; same shape as `Mesh.faces`. |
+
+### Material
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | Daz surface name. |
+| `shader` | string | yes | | Daz material type, e.g. `PBRSkin`, `Iray Uber`. |
+| `properties` | map<MaterialValue> | yes | | Daz property label to its value, e.g. `Base Color`. |
+
+### MaterialValue
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `value` | value | yes | | Number, boolean, string, or colour as 3 numbers (Daz's 0–1 values). |
+| `image` | string\|null | yes | | Absolute path of the texture map, or null. |
+
+### Bone
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | Daz bone name, unique in the skeleton. |
+| `label` | string | yes | | Daz bone label. |
+| `parent` | string\|null | yes | | Parent bone name; null when the parent is the figure node. |
+| `center` | vec3 | yes | | Joint centre (Daz `center_point`) at the rest shape. |
+| `end` | vec3 | yes | | Bone end (Daz `end_point`) at the rest shape. |
+| `orientation` | quat | yes | | Rest orientation of the bone's local axes. |
+| `rotation_order` | string | yes | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | Daz rotation order (DSON `rotation_order`). |
+| `inherits_scale` | boolean | yes | | Daz `inherits_scale`. |
+
+### Skin
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `method` | string | yes | `linear`, `dual_quaternion`, `blended` | Daz binding mode. |
+| `weights` | map<array<weight>> | yes | | Bone name to its vertex weights (sparse). |
+
+### BonePose
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `bone` | string | yes | | Bone name. |
+| `rotation` | vec3 | yes | | Daz rotation channels x, y, z in degrees, as evaluated (formulas included). |
+| `translation` | vec3 | yes | | Daz translation channels x, y, z. |
+| `scale` | vec3 | yes | | Daz scale channels x, y, z (1 = unscaled). |
+| `general_scale` | number | yes | | Daz general scale channel. |
+| `world_matrix` | mat4 | yes | | The bone's posed world transform as Daz evaluates it. |
+
+### Morph
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | Daz modifier name, unique in the object. |
+| `label` | string | yes | | Daz property label. |
+| `group` | string | yes | | Daz property group path, e.g. `/Morphs/Custom`. |
+| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz. 0.1 exports `shape` only. |
+| `value` | number | yes | | Current value in Daz. |
+| `min` | number | yes | | Slider minimum. |
+| `max` | number | yes | | Slider maximum. |
+| `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |
+| `deltas` | array<delta> | yes | | Sparse offsets from `Mesh.vertices`; each vertex at most once. |
+
+### AssetEntry
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `type` | string | yes | `morph`, `pose` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset. |
+| `path` | string | yes | | Absolute path of the written file. |
+| `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into. |
+| `name` | string | yes | | Morph name or pose preset name. |
+| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`); null for poses. |
+| `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages. |
+| `value` | number\|null | yes | | Morph value to set after loading; null for poses. |
+
+## Rules across fields
+
+The validator (`src/dbb_format/schema.py`) checks these besides the tables:
+
+1. `format_version` is compatible (see "Versions").
+2. `direction` matches the lists: `daz_to_blender` has objects and no assets; `blender_to_daz` has assets.
+3. Object ids are unique, match the pattern, and `file` is `objects/<id>.json`; the Object file's `id` and `type` match.
+4. `parent` and `conform_target` name objects in the package; `conform_target` names a figure; nothing is its own
+   parent.
+5. Mesh: `vertex_count` equals the number of vertices and `Source.vertex_count`; face indices are in range;
+   `face_group_indices` and `face_materials` have one entry per face and are in range; every UV set's `face_indices`
+   has the shape of `faces` with indices in range; `active_uv_set` is null exactly when there are no UV sets and
+   otherwise names one.
+6. Skeleton: unique bone names; every parent is an earlier bone.
+7. Skin: weight keys are bones; vertex indices in range; weights from 0 to 1.
+8. Pose: exactly one entry per bone.
+9. Morphs: unique names; delta vertex indices in range and unique; `min` ≤ `max`.
+10. `quat` values have unit length within 1e-4; `mat4` last row is `[0, 0, 0, 1]`.
+
+## DSON assets written by "Blender to Daz"
+
+Field shapes follow DSON files Daz Studio itself loads (Genesis 9 morphs from the Daz store, `file_version` 0.6.1.0;
+Genesis 9 pose presets, 0.6.0.0) and the DSON specification (<http://docs.daz3d.com/doku.php/public/dson_spec/start>).
+
+Morph asset (`.dsf`), written to `<content dir>/data/<figure folder>/Morphs/<author>/<name>.dsf`, where
+`<figure folder>` is the folder of the figure's `.dsf` in its `geometry_url`:
+
+- `file_version` `0.6.1.0`; `asset_info` with `id` (the file's `/data/...` path, URL-encoded), `type` `modifier`,
+  `contributor`, `revision`, `modified`.
+- One `modifier_library` entry: `id` and `name` (the morph name), `parent` (the figure's `geometry_url`),
+  `presentation` (`type` `Modifier/Shape`), `channel` (`id` `value`, `type` `float`, `label`, `value` 0, `min`, `max`,
+  `clamped`, `display_as_percent`, `step_size`), `group`, `morph` (`vertex_count`, `deltas` with `count` and `values`).
+- `scene.modifiers`: one entry with `id` (the morph name) and `url` (`#` plus the URL-encoded id).
+
+Pose preset (`.duf`):
+
+- `file_version` `0.6.0.0`; `asset_info` with `type` `preset_pose`.
+- `scene.animations`: one entry per channel, `url` `name://@selection/<bone>:?<channel>/<axis>/value` (bones),
+  `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<morph>:?value/value` (morph values),
+  `keys` `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.

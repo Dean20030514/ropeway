@@ -1,0 +1,60 @@
+"""Shared test setup: puts src/ on sys.path (tests run with `python -I`, which leaves it off)."""
+
+import copy
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
+
+from dbb_format import schema, synth  # noqa: E402
+
+
+def sample_d2b():
+    """Fresh copy of the generated daz_to_blender package as a root dict."""
+    manifest, objects = synth.cube_figure_package()
+    return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
+
+
+def validate_root(root, strict=True):
+    return schema.validate_package_data(root["manifest"], root["objects"], strict)
+
+
+def get_path(root, keys):
+    v = root
+    for k in keys:
+        v = v[k]
+    return v
+
+
+def strip_type(type_):
+    """Yield (kind, inner) for walking: 'record', 'array', 'map' or 'base'."""
+    if type_.endswith("|null"):
+        type_ = type_[: -len("|null")]
+    if type_.startswith("array<"):
+        return "array", type_[len("array<"):-1]
+    if type_.startswith("map<"):
+        return "map", type_[len("map<"):-1]
+    if type_ in schema.RECORDS:
+        return "record", type_
+    return "base", type_
+
+
+def iter_records(value, type_, keys=()):
+    """Yield (record name, key path) for every record instance inside `value` of type `type_`."""
+    kind, inner = strip_type(type_)
+    if value is None:
+        return
+    if kind == "record":
+        yield inner, keys
+        for name, field in schema.RECORDS[inner].items():
+            if name in value:
+                yield from iter_records(value[name], field.type, keys + (name,))
+    elif kind == "array":
+        for i, item in enumerate(value):
+            yield from iter_records(item, inner, keys + (i,))
+    elif kind == "map":
+        for k, item in value.items():
+            yield from iter_records(item, inner, keys + (k,))

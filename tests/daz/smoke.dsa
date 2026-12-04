@@ -1,0 +1,66 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Smoke test for tools/daz_run.ps1: probes the scripting basics later items rely on and reports them in result.json.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\smoke.dsa
+(function () {
+    var dir = new DzFileInfo(getScriptFileName()).path();
+    var result = { ok: false, probes: {}, errors: {} };
+
+    function writeText(name, text) {
+        var f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) {
+            return false;
+        }
+        f.write(text);
+        f.close();
+        return true;
+    }
+
+    function readText(name) {
+        var f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.ReadOnly)) {
+            return null;
+        }
+        var text = f.read();
+        f.close();
+        return text;
+    }
+
+    function probe(name, fn) {
+        try {
+            result.probes[name] = fn();
+        } catch (e) {
+            result.errors[name] = String(e);
+        }
+    }
+
+    probe("version", function () { return App.longVersionString; });
+    probe("versionString", function () { return App.versionString; });
+    probe("scriptArgs", function () { return App.scriptArgs; });
+    probe("job", function () { return JSON.parse(readText("job.json")); });
+    probe("es7", function () {
+        const square = (x) => x * x;
+        let total = 0;
+        class Box { constructor(v) { this.v = v; } }
+        for (const v of [1, 2, 3]) { total += square(new Box(v).v); }
+        return total;
+    });
+    probe("jsonHelper", function () { return typeof DzJSONHelper; });
+    probe("sceneNodes", function () { return Scene.getNumNodes(); });
+    probe("contentDirs", function () {
+        var mgr = App.getContentMgr();
+        var out = [];
+        for (var i = 0; i < mgr.getNumContentDirectories(); i++) {
+            out.push(mgr.getContentDirectoryPath(i));
+        }
+        return out;
+    });
+    probe("utf8File", function () {
+        return writeText("utf8.txt", "中文é✓\n");
+    });
+
+    var needed = ["version", "job", "es7", "sceneNodes", "contentDirs", "utf8File"];
+    result.ok = needed.every(function (k) { return result.probes[k] !== undefined && !(k in result.errors); })
+        && result.probes.es7 === 14 && result.probes.utf8File === true;
+    writeText("result.json", JSON.stringify(result, null, 1));
+    writeText("done.json", JSON.stringify({ finished: new Date().toISOString() }));
+})();

@@ -1,0 +1,424 @@
+"""Records of the exchange package format and their validator.
+
+`RECORDS` mirrors the tables in format/SPEC.md (tests/test_spec_sync.py keeps them equal); the cross-field rules
+are the numbered list in SPEC.md "Rules across fields".
+"""
+
+import math
+import re
+
+FORMAT = "dazblender-exchange"
+FORMAT_VERSION = "0.1"
+
+ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
+CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+
+
+class Field:
+    __slots__ = ("type", "required", "values")
+
+    def __init__(self, type_, required="yes", values=()):
+        self.type = type_
+        self.required = required
+        self.values = tuple(values)
+
+    def __repr__(self):
+        return f"Field({self.type!r}, {self.required!r}, {self.values!r})"
+
+
+F = Field
+
+RECORDS = {
+    "Manifest": {
+        "format": F("string", values=(FORMAT,)),
+        "format_version": F("string"),
+        "direction": F("string", values=("daz_to_blender", "blender_to_daz")),
+        "created": F("string"),
+        "generator": F("Generator"),
+        "units": F("string", values=("cm",)),
+        "up_axis": F("string", values=("Y",)),
+        "objects": F("array<ObjectEntry>"),
+        "assets": F("array<AssetEntry>"),
+    },
+    "Generator": {
+        "app": F("string", values=("DAZ Studio", "Blender")),
+        "app_version": F("string"),
+        "plugin_version": F("string"),
+    },
+    "ObjectEntry": {
+        "id": F("string"),
+        "type": F("string", values=("figure", "prop")),
+        "file": F("string"),
+        "label": F("string"),
+    },
+    "Object": {
+        "id": F("string"),
+        "type": F("string", values=("figure", "prop")),
+        "name": F("string"),
+        "label": F("string"),
+        "parent": F("string|null"),
+        "conform_target": F("string|null"),
+        "source": F("Source"),
+        "world_matrix": F("mat4"),
+        "mesh": F("Mesh"),
+        "materials": F("array<Material>"),
+        "skeleton": F("array<Bone>", "figure"),
+        "skin": F("Skin", "figure"),
+        "pose": F("array<BonePose>", "figure"),
+        "morphs": F("array<Morph>"),
+    },
+    "Source": {
+        "asset_url": F("string|null"),
+        "geometry_url": F("string|null"),
+        "vertex_count": F("integer"),
+    },
+    "Mesh": {
+        "vertex_count": F("integer"),
+        "vertices": F("array<vec3>"),
+        "faces": F("array<polygon>"),
+        "face_groups": F("array<string>"),
+        "face_group_indices": F("array<integer>"),
+        "face_materials": F("array<integer>"),
+        "uv_sets": F("array<UVSet>"),
+        "active_uv_set": F("string|null"),
+        "subd_viewport_level": F("integer"),
+        "subd_render_level": F("integer"),
+    },
+    "UVSet": {
+        "name": F("string"),
+        "coords": F("array<vec2>"),
+        "face_indices": F("array<array<integer>>"),
+    },
+    "Material": {
+        "name": F("string"),
+        "shader": F("string"),
+        "properties": F("map<MaterialValue>"),
+    },
+    "MaterialValue": {
+        "value": F("value"),
+        "image": F("string|null"),
+    },
+    "Bone": {
+        "name": F("string"),
+        "label": F("string"),
+        "parent": F("string|null"),
+        "center": F("vec3"),
+        "end": F("vec3"),
+        "orientation": F("quat"),
+        "rotation_order": F("string", values=("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")),
+        "inherits_scale": F("boolean"),
+    },
+    "Skin": {
+        "method": F("string", values=("linear", "dual_quaternion", "blended")),
+        "weights": F("map<array<weight>>"),
+    },
+    "BonePose": {
+        "bone": F("string"),
+        "rotation": F("vec3"),
+        "translation": F("vec3"),
+        "scale": F("vec3"),
+        "general_scale": F("number"),
+        "world_matrix": F("mat4"),
+    },
+    "Morph": {
+        "name": F("string"),
+        "label": F("string"),
+        "group": F("string"),
+        "kind": F("string", values=("shape", "corrective", "expression")),
+        "value": F("number"),
+        "min": F("number"),
+        "max": F("number"),
+        "source_url": F("string|null"),
+        "deltas": F("array<delta>"),
+    },
+    "AssetEntry": {
+        "type": F("string", values=("morph", "pose")),
+        "path": F("string"),
+        "content_dir": F("string"),
+        "name": F("string"),
+        "target_geometry_url": F("string|null"),
+        "target_label": F("string"),
+        "value": F("number|null"),
+    },
+}
+
+BASE_TYPES = (
+    "string", "integer", "number", "boolean", "vec2", "vec3", "quat", "mat4", "polygon", "delta", "weight", "value",
+)
+
+
+def is_compatible(version):
+    """True when a reader of FORMAT_VERSION accepts `version` (SPEC.md "Versions")."""
+    m = VERSION_PATTERN.match(version) if isinstance(version, str) else None
+    if not m:
+        return False
+    major, minor = int(m.group(1)), int(m.group(2))
+    own_major, own_minor = (int(x) for x in FORMAT_VERSION.split("."))
+    if major != own_major:
+        return False
+    return major != 0 or minor == own_minor
+
+
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _numbers(v, n):
+    return isinstance(v, list) and len(v) == n and all(_is_number(x) for x in v)
+
+
+def _check_base(value, type_, path, errors):
+    ok = True
+    if type_ == "string":
+        ok = isinstance(value, str)
+    elif type_ == "integer":
+        ok = _is_int(value)
+    elif type_ == "number":
+        ok = _is_number(value)
+    elif type_ == "boolean":
+        ok = isinstance(value, bool)
+    elif type_ == "vec2":
+        ok = _numbers(value, 2)
+    elif type_ == "vec3":
+        ok = _numbers(value, 3)
+    elif type_ == "quat":
+        ok = _numbers(value, 4)
+        if ok and abs(math.sqrt(sum(x * x for x in value)) - 1.0) > 1e-4:
+            errors.append(f"{path}: quaternion is not unit length")
+            return
+    elif type_ == "mat4":
+        ok = isinstance(value, list) and len(value) == 4 and all(_numbers(r, 4) for r in value)
+        if ok and value[3] != [0, 0, 0, 1]:
+            errors.append(f"{path}: last row of mat4 must be [0, 0, 0, 1]")
+            return
+    elif type_ == "polygon":
+        ok = isinstance(value, list) and len(value) >= 3 and all(_is_int(x) and x >= 0 for x in value)
+    elif type_ == "delta":
+        ok = (isinstance(value, list) and len(value) == 4 and _is_int(value[0]) and value[0] >= 0
+              and all(_is_number(x) for x in value[1:]))
+    elif type_ == "weight":
+        ok = (isinstance(value, list) and len(value) == 2 and _is_int(value[0]) and value[0] >= 0
+              and _is_number(value[1]) and 0.0 <= value[1] <= 1.0)
+    elif type_ == "value":
+        ok = (_is_number(value) or isinstance(value, (bool, str))
+              or (isinstance(value, list) and all(_is_number(x) for x in value)))
+    else:
+        raise ValueError(f"unknown base type {type_}")
+    if not ok:
+        errors.append(f"{path}: expected {type_}")
+
+
+def check_type(value, type_, path, errors, strict):
+    if type_.endswith("|null"):
+        if value is None:
+            return
+        type_ = type_[: -len("|null")]
+    if type_.startswith("array<"):
+        if not isinstance(value, list):
+            errors.append(f"{path}: expected {type_}")
+            return
+        inner = type_[len("array<"):-1]
+        for i, item in enumerate(value):
+            check_type(item, inner, f"{path}[{i}]", errors, strict)
+        return
+    if type_.startswith("map<"):
+        if not isinstance(value, dict):
+            errors.append(f"{path}: expected {type_}")
+            return
+        inner = type_[len("map<"):-1]
+        for k, item in value.items():
+            check_type(item, inner, f"{path}[{k!r}]", errors, strict)
+        return
+    if type_ in RECORDS:
+        check_record(value, type_, path, errors, strict)
+        return
+    _check_base(value, type_, path, errors)
+
+
+def check_record(value, record, path, errors, strict):
+    if not isinstance(value, dict):
+        errors.append(f"{path}: expected {record} object")
+        return
+    fields = RECORDS[record]
+    is_figure = value.get("type") == "figure"
+    for name, field in fields.items():
+        fpath = f"{path}.{name}" if path else name
+        if field.required == "figure":
+            if is_figure and name not in value:
+                errors.append(f"{fpath}: missing (required for figures)")
+                continue
+            if not is_figure and name in value:
+                errors.append(f"{fpath}: only allowed for figures")
+                continue
+        elif field.required == "yes" and name not in value:
+            errors.append(f"{fpath}: missing")
+            continue
+        if name not in value:
+            continue
+        before = len(errors)
+        check_type(value[name], field.type, fpath, errors, strict)
+        if field.values and len(errors) == before and value[name] not in field.values:
+            allowed = ", ".join(field.values)
+            errors.append(f"{fpath}: {value[name]!r} is not one of {allowed}")
+    if strict:
+        for name in value:
+            if name not in fields:
+                errors.append(f"{path}.{name}: unknown field" if path else f"{name}: unknown field")
+
+
+def _object_rules(obj, path, errors):
+    """Rules 5-10 for one Object that already passed the table checks."""
+    mesh = obj["mesh"]
+    n = mesh["vertex_count"]
+    if len(mesh["vertices"]) != n:
+        errors.append(f"{path}.mesh.vertex_count: {n} but {len(mesh['vertices'])} vertices")
+    if obj["source"]["vertex_count"] != n:
+        errors.append(f"{path}.source.vertex_count: {obj['source']['vertex_count']} differs from mesh.vertex_count {n}")
+    faces = mesh["faces"]
+    for i, face in enumerate(faces):
+        bad = [v for v in face if v >= n]
+        if bad:
+            errors.append(f"{path}.mesh.faces[{i}]: vertex index {bad[0]} out of range (vertex_count {n})")
+    for key, limit, what in (
+        ("face_group_indices", len(mesh["face_groups"]), "face_groups"),
+        ("face_materials", len(obj["materials"]), "materials"),
+    ):
+        values = mesh[key]
+        if len(values) != len(faces):
+            errors.append(f"{path}.mesh.{key}: {len(values)} entries for {len(faces)} faces")
+        for i, v in enumerate(values):
+            if v >= limit or v < 0:
+                errors.append(f"{path}.mesh.{key}[{i}]: {v} out of range ({limit} {what})")
+                break
+    names = []
+    for u, uv in enumerate(mesh["uv_sets"]):
+        names.append(uv["name"])
+        fi = uv["face_indices"]
+        upath = f"{path}.mesh.uv_sets[{u}]"
+        if len(fi) != len(faces):
+            errors.append(f"{upath}.face_indices: {len(fi)} entries for {len(faces)} faces")
+            continue
+        for i, (corners, face) in enumerate(zip(fi, faces)):
+            if len(corners) != len(face):
+                errors.append(f"{upath}.face_indices[{i}]: {len(corners)} corners for a face with {len(face)}")
+                break
+            if any(c < 0 or c >= len(uv["coords"]) for c in corners):
+                errors.append(f"{upath}.face_indices[{i}]: index out of range ({len(uv['coords'])} coords)")
+                break
+    if len(set(names)) != len(names):
+        errors.append(f"{path}.mesh.uv_sets: duplicate UV set names")
+    active = mesh["active_uv_set"]
+    if (active is None) != (not names):
+        errors.append(f"{path}.mesh.active_uv_set: must be null exactly when there are no UV sets")
+    elif active is not None and active not in names:
+        errors.append(f"{path}.mesh.active_uv_set: {active!r} is not a UV set")
+
+    if obj["type"] == "figure":
+        bones = set()
+        for i, bone in enumerate(obj["skeleton"]):
+            if bone["name"] in bones:
+                errors.append(f"{path}.skeleton[{i}]: duplicate bone {bone['name']!r}")
+            if bone["parent"] is not None and bone["parent"] not in bones:
+                errors.append(f"{path}.skeleton[{i}]: parent {bone['parent']!r} is not an earlier bone")
+            bones.add(bone["name"])
+        for bone, weights in obj["skin"]["weights"].items():
+            if bone not in bones:
+                errors.append(f"{path}.skin.weights[{bone!r}]: not a bone")
+            for w in weights:
+                if w[0] >= n:
+                    errors.append(f"{path}.skin.weights[{bone!r}]: vertex index {w[0]} out of range")
+                    break
+        posed = [p["bone"] for p in obj["pose"]]
+        if sorted(posed) != sorted(bones) or len(set(posed)) != len(posed):
+            missing = sorted(bones - set(posed))
+            extra = sorted(set(posed) - bones)
+            errors.append(f"{path}.pose: needs exactly one entry per bone (missing {missing}, unknown {extra})")
+
+    seen = set()
+    for i, morph in enumerate(obj["morphs"]):
+        mpath = f"{path}.morphs[{i}]"
+        if morph["name"] in seen:
+            errors.append(f"{mpath}: duplicate morph name {morph['name']!r}")
+        seen.add(morph["name"])
+        if morph["min"] > morph["max"]:
+            errors.append(f"{mpath}: min is greater than max")
+        indices = [d[0] for d in morph["deltas"]]
+        if len(set(indices)) != len(indices):
+            errors.append(f"{mpath}.deltas: a vertex appears more than once")
+        if any(v >= n for v in indices):
+            errors.append(f"{mpath}.deltas: vertex index out of range (vertex_count {n})")
+
+
+def validate_object(obj, strict=True, path="object"):
+    errors = []
+    check_record(obj, "Object", path, errors, strict)
+    if not errors:
+        _object_rules(obj, path, errors)
+    return errors
+
+
+def validate_manifest(manifest, strict=True):
+    """Table checks plus rules 1-3 that need only the manifest."""
+    errors = []
+    check_record(manifest, "Manifest", "", errors, strict)
+    if errors:
+        return errors
+    if not is_compatible(manifest["format_version"]):
+        errors.append(f"format_version: {manifest['format_version']!r} is not readable by {FORMAT_VERSION}")
+    if not CREATED_PATTERN.match(manifest["created"]):
+        errors.append("created: expected UTC ISO 8601 time ending in Z")
+    if manifest["direction"] == "daz_to_blender":
+        if not manifest["objects"]:
+            errors.append("objects: daz_to_blender needs at least one object")
+        if manifest["assets"]:
+            errors.append("assets: must be empty for daz_to_blender")
+    elif not manifest["assets"]:
+        errors.append("assets: blender_to_daz needs at least one asset")
+    ids = set()
+    for i, entry in enumerate(manifest["objects"]):
+        oid = entry["id"]
+        if not ID_PATTERN.match(oid) or oid in (".", ".."):
+            errors.append(f"objects[{i}].id: {oid!r} may use only letters, digits, '_', '-', '.'")
+        if oid in ids:
+            errors.append(f"objects[{i}].id: duplicate id {oid!r}")
+        ids.add(oid)
+        if entry["file"] != f"objects/{oid}.json":
+            errors.append(f"objects[{i}].file: must be 'objects/{oid}.json'")
+    return errors
+
+
+def validate_package_data(manifest, objects, strict=True):
+    """Validate a manifest and its Object records (dict id -> Object). Returns a list of error strings."""
+    errors = validate_manifest(manifest, strict)
+    if errors:
+        return errors
+    types = {e["id"]: e["type"] for e in manifest["objects"]}
+    for i, entry in enumerate(manifest["objects"]):
+        oid = entry["id"]
+        if oid not in objects:
+            errors.append(f"objects[{i}]: file {entry['file']} is missing")
+            continue
+        obj = objects[oid]
+        path = f"objects/{oid}"
+        obj_errors = validate_object(obj, strict, path)
+        errors.extend(obj_errors)
+        if obj_errors:
+            continue
+        if obj["id"] != oid or obj["type"] != entry["type"]:
+            errors.append(f"{path}: id/type differ from the manifest entry")
+        for key in ("parent", "conform_target"):
+            ref = obj[key]
+            if ref is None:
+                continue
+            if ref == oid:
+                errors.append(f"{path}.{key}: an object cannot refer to itself")
+            elif ref not in types:
+                errors.append(f"{path}.{key}: {ref!r} is not an object in the package")
+            elif key == "conform_target" and types[ref] != "figure":
+                errors.append(f"{path}.conform_target: {ref!r} is not a figure")
+    return errors

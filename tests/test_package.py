@@ -1,0 +1,155 @@
+"""Reading and writing package folders."""
+
+import json
+import os
+import tempfile
+import unittest
+
+import _support
+from dbb_format import package, synth
+from dbb_format.package import PackageError
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.join(self._tmp.name, "pkg")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_sample(self):
+        manifest, objects = synth.cube_figure_package()
+        package.write_package(self.dir, manifest, objects)
+        return manifest, objects
+
+    def test_round_trip(self):
+        manifest, objects = self.write_sample()
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "objects"))), ["CubeFigure.json", "Hat.json"])
+        pkg = package.read_package(self.dir, strict=True)
+        self.assertEqual(pkg.manifest, manifest)
+        self.assertEqual(pkg.objects, objects)
+        self.assertEqual([o["id"] for o in pkg.object_list()], ["CubeFigure", "Hat"])
+
+    def test_files_are_utf8_json_without_bom_and_lf(self):
+        self.write_sample()
+        with open(os.path.join(self.dir, "manifest.json"), "rb") as f:
+            raw = f.read()
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn(b"\r\n", raw)
+        json.loads(raw.decode("utf-8"))
+
+    def test_non_ascii_text_is_escaped(self):
+        manifest, objects = synth.cube_figure_package()
+        label = "帽子 Hüt 🎩"
+        objects["Hat"]["label"] = label
+        package.write_package(self.dir, manifest, objects)
+        with open(os.path.join(self.dir, "objects", "Hat.json"), "rb") as f:
+            raw = f.read()
+        self.assertTrue(raw.isascii(), "a writer must escape non-ASCII text")
+        self.assertIn(b"\\u5e3d", raw)
+        self.assertEqual(package.read_package(self.dir).objects["Hat"]["label"], label)
+
+    def test_reader_accepts_raw_utf8(self):
+        self.write_sample()
+        path = os.path.join(self.dir, "objects", "Hat.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["label"] = "帽子"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        self.assertEqual(package.read_package(self.dir).objects["Hat"]["label"], "帽子")
+
+    def test_unknown_fields_allowed_unless_strict(self):
+        self.write_sample()
+        path = os.path.join(self.dir, "objects", "Hat.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["future_field"] = {"x": 1}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        package.read_package(self.dir)
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir, strict=True)
+        self.assertIn("future_field", str(cm.exception))
+
+    def test_nan_rejected_on_read(self):
+        self.write_sample()
+        path = os.path.join(self.dir, "objects", "Hat.json")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace('"vertices":[[-2.0', '"vertices":[[NaN', 1))
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("NaN", str(cm.exception))
+
+    def test_bom_rejected(self):
+        self.write_sample()
+        path = os.path.join(self.dir, "manifest.json")
+        with open(path, "rb") as f:
+            raw = f.read()
+        with open(path, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + raw)
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("byte order mark", str(cm.exception))
+
+    def test_incompatible_version_message(self):
+        self.write_sample()
+        path = os.path.join(self.dir, "manifest.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["format_version"] = "0.9"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("'0.9' cannot be read", str(cm.exception))
+
+    def test_not_a_package(self):
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({"hello": 1}, f)
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("not an exchange package", str(cm.exception))
+
+    def test_missing_object_file(self):
+        self.write_sample()
+        os.remove(os.path.join(self.dir, "objects", "Hat.json"))
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("objects/Hat.json is missing", str(cm.exception))
+
+    def test_invalid_package_is_not_written(self):
+        manifest, objects = synth.cube_figure_package()
+        objects["CubeFigure"]["mesh"]["vertices"].pop()
+        with self.assertRaises(PackageError) as cm:
+            package.write_package(self.dir, manifest, objects)
+        self.assertIn("vertex_count", str(cm.exception))
+        self.assertFalse(os.path.exists(self.dir))
+
+    def test_objects_not_in_manifest_are_refused(self):
+        manifest, objects = synth.cube_figure_package()
+        extra = synth.box_prop()
+        extra["id"] = "Extra"
+        objects["Extra"] = extra
+        with self.assertRaises(PackageError) as cm:
+            package.write_package(self.dir, manifest, objects)
+        self.assertIn("not listed in the manifest", str(cm.exception))
+
+    def test_nan_refused_on_write(self):
+        manifest, objects = synth.cube_figure_package()
+        objects["CubeFigure"]["morphs"][0]["value"] = float("inf")
+        with self.assertRaises(PackageError):
+            package.write_package(self.dir, manifest, objects)
+
+    def test_new_manifest_entries(self):
+        manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26", "0.1.0", objects=[synth.box_prop()])
+        self.assertEqual(manifest["objects"], [{"id": "Hat", "type": "prop", "file": "objects/Hat.json", "label": "Hat"}])
+        self.assertRegex(manifest["created"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+if __name__ == "__main__":
+    unittest.main()

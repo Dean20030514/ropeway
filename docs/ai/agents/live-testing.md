@@ -1,0 +1,129 @@
+# Live checks in Daz Studio and Blender
+
+How to drive Daz Studio 6 (6.26.2026.30901 on the user's machine) and Blender 5.x for live checks. The safety rules in
+`AGENTS.md` come first: nothing here permits touching the user's real profiles or content libraries without asking.
+Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md`); the rest were measured here.
+
+## Drivers
+
+| What | Command | Exit code |
+|---|---|---|
+| Blender, headless | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
+| Daz, isolated instance | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-Keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
+| Rotation model vs Daz | `python -I tests/daz/check_probe.py work/daz-runs/<run>` (after a `tests/daz/probe_api.dsa` run) | 0 match, 1 mismatch |
+| DazScriptServer | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\server_probe.dsa -Instance Server -Then tests\daz\server_check.py` | 0 server answers and refuses `/execute` without a token |
+
+- `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
+  Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600).
+- `daz_run.ps1` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
+  (`{"repoRoot": ...}` plus the `-Job` file's fields). The script finds that folder with
+  `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see
+  below) and then `done.json`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
+  profile files and removes the instance folder and key (`-Keep` leaves them). `summary.json` records all of it.
+- `-Then <check.py>` runs `python -I <check.py> <run folder>` after `done.json`, while Daz is still open and idle
+  (at most 120 s; output in `then.txt`). Use it for anything that must talk to the running Daz, such as HTTP.
+- `daz_run.ps1` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
+- A run of `probe_api.dsa` takes about 25 s of script time (Genesis 9 loads in 9 to 13 s); the whole round about 40 s.
+
+## Daz: isolated instances
+
+- Start: `"C:\Program Files\DAZ 3D\DAZStudio6\DAZStudio.exe" -instanceName Bx<Name> -noPrompt -noCMSWarning [file]`.
+  The instance has its own folder `%APPDATA%\DAZ 3D\Studio6 [Bx<Name>]` (with a space) and its own registry key
+  `HKCU\Software\DAZ\Studio6[Bx<Name>]` (no space), including its own `StartupScript.dsa`.
+- A `.dsa` given on the command line runs once the UI is up; the log then says `Script executed successfully: <path>`
+  or reports the error. Daz does not exit by itself afterwards.
+- `-noPrompt` makes Daz exit as soon as any dialog opens (logged "displayed while -noPrompt is used"). Use it for
+  scripted export/import checks; check dialogs without it (sibling).
+- A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it
+  (sibling).
+- After each round remove every `Studio6 [Bx*]` folder and `Studio6[Bx*]` key you created, and say what was removed
+  (`daz_run.ps1` does this and lists it in `summary.json`).
+- PowerShell paths containing `[...]` need `-LiteralPath`; otherwise `Copy-Item` and `Test-Path` silently do nothing.
+  `-like` patterns treat `[` as a wildcard: compare with `.Contains()`.
+
+## Daz: side effects on the real profile
+
+- Every run adds its file to the real profile's `RecentFiles.txt`; the sibling also saw `customactions.dsx` rewritten
+  (unchanged in this repository's runs on 2026-12-04). `daz_run.ps1` backs both up (with `StartupScript.dsa`,
+  `menus.dsx`, `toolbars.dsx`), compares hashes after the run and restores changed files.
+- A fresh instance lists the same content directories as the user's real setup. `addContentDirectory` persists the
+  mapping (DS4 reference); whether into the instance or the real setup is not verified: until it is, tests never add
+  or remove content directories, and a test that saves assets writes to an explicit temporary path.
+- **Not every plugin keeps its settings per instance.** DazScriptServer keeps them in
+  `HKCU\Software\DAZ 3D\DazScriptServer` and its API token in `%USERPROFILE%\.daz3d\dazscriptserver_token.txt`, both
+  shared with the user's real Daz, and saves its settings when Daz closes. On 2026-12-04 a test that called
+  `setPort(18899)` changed the user's stored port from 18811 to 18899 this way (restored to 18811 the same day with
+  the user's approval, `reg.exe add` run outside the package). `daz_run.ps1` now compares both before
+  and after each run and fails the run when they changed (it does not restore them: that is a registry write the user
+  approves). Tests never call `setPort`, never regenerate the token, never change server settings.
+
+## Packaged apps (Claude desktop app)
+
+- The Claude desktop app is an MSIX package: new files its processes create under `%APPDATA%` and writes to `HKCU`
+  may be virtualized into the package, and reads from inside it can see a stale copy.
+- Start anything that must see or change the real locations (Daz itself, `reg.exe`, copies of Daz's logs) outside
+  the package with `Invoke-CimMethod Win32_Process -MethodName Create`, and send its output to a file under `%TEMP%`
+  or `work\`. `daz_run.ps1` relaunches itself that way.
+- PowerShell variable names are case-insensitive: a variable `$inner` overwrites a `[switch]$Inner` parameter.
+
+## Daz Script (DS 6.26, measured with `tests/daz/probe_api.dsa`)
+
+- The engine is Qt 6 `QJSEngine` with ES7 (`const`, arrow functions, classes, `for...of`); `JSON` is built in.
+- **Text files are Latin-1.** `DzFile.write` turns every character above U+00FF into `?`. Write JSON with every
+  character above U+007F escaped (`s.replace(/[\u007f-\uffff]/g, c => "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4))`),
+  or write `unescape(encodeURIComponent(s))` to get UTF-8 bytes. Both were checked. The DS4 reference also lists
+  `DzFile.writeUtf8` (not tried in DS6).
+- **Rotations.** `DzQuat` is the conjugate of the Hamilton quaternion (`q.multVec(v)` = Hamilton `q* v q`); the bone
+  rotation model is in `format/SPEC.md` "Space and units" and `src/dbb_format/rotation.py`. It matched four posed
+  Genesis 9 bones (rotation orders XYZ, XZY, YZX) within 5e-8 and a child bone's world position within 4e-6 cm; the
+  three wrong variants (no conjugation, reversed order, `O^-1 R O`) all fail the check.
+- `DzMatrix3` (`getWSTransform()`) is 3x4 with fields `m11` to `m34`, acting on column vectors, translation in `m14`,
+  `m24`, `m34`.
+- `bone.getRotationOrder()` returns an object; `String(...)` gives `"YZX"`.
+- Geometry: `figure.getObject().getCurrentShape().getGeometry()` is a `DzFacetMesh`: `getNumVertices()`,
+  `getVertex(i)`, `getNumFacets()`, `getFacet(i)` (fields `vertIdx1` to `vertIdx4`, `uvwIdx1` to `uvwIdx4`,
+  `materialIndex`, `faceGroupIndex`), `getUVs()` (a `DzUVSet`: `getNumValues()`, `getPnt2Vec(i)`). `uvwIdx*` index
+  the UV set, which has more values than the mesh has vertices (seams: Genesis 9 has 25182 vertices, 27087 UVs).
+  How triangles look in `getFacet` is not checked yet (Genesis 9 has none).
+- Asset URLs: figures, meshes, UV sets, skin bindings, bones and morphs have `assetUri` and `assetId` properties (not
+  `getAssetUri()` methods), percent-encoded like DSON: `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9`.
+  `App.getAssetMgr().getAssetUriForNode(node)` gives the same.
+- Skin: `figure.getSkinBinding()`; `getBoneBinding(i).getWeights()` is a `DzWeightMap` (`getNumWeights()`,
+  `getFloatWeight(i)`) with one entry per vertex, mostly zero (Genesis 9: 3.5 million entries, 62282 non-zero): keep
+  only non-zero weights. `getBindingMode()` returns a number (0 for Genesis 9); how it maps to `Skin.method` is not
+  checked yet.
+- Morph deltas load lazily: every Genesis 9 morph reported `usesDeferredLoading()`; before `loadDeltas()` the 1207
+  morphs held 5330 deltas, after it 3.04 million.
+- Materials: `shape.getMaterial(i)` is a `DzUberIrayMaterial` with 121 properties; image maps through
+  `property.getMapValue().getFilename()`.
+- Timings for Genesis 9: loading the figure 9 to 13 s, all vertices 50 ms, all facets 160 ms, all weights 1.8 s,
+  loading the deltas of all 1207 installed morphs 5.7 s.
+- `new DzWidget(w).findChildOfWidget(name)` reaches inner widgets; walking `getChildrenOfWidget` recursively hangs Daz
+  (sibling).
+- Exit: `Process.CloseMainWindow()` closes a fresh Daz in about 15 s. Save a modified scene first, or Daz asks.
+  Daz's `log.txt` is flushed late (sibling).
+
+## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
+
+- Installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`); it loads in isolated instances too.
+  The user's settings have "Start server when pane opens" on, so an isolated instance starts the server by itself, on
+  the stored port and `127.0.0.1` only (checked 2026-12-04: `/health` and `/status` answer 200 without a token;
+  `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`).
+- Script access: `MainWindow.getPaneMgr().findPane("DzScriptServerPane")` has `isRunning()`, `startServer()`,
+  `stopServer()`, `getPort()`, `setPort()` (never call `setPort`, see above). Its log goes only to the pane's text
+  box, not to Daz's `log.txt`.
+- Port conflicts: every instance uses the one stored port. On Windows the server binds exclusively, so a second Daz
+  that tries the same port does not serve (the pane logs "Failed to bind"). `daz_run.ps1` runs only while no other
+  Daz is open, so a test never takes the port from the user's Daz; if the user starts Daz during a test run, its
+  server fails to bind (plugin source; not tried) and starts only when they press Start Server after the test.
+- `/execute` takes `{"script": ...}` or `{"scriptFile": ...}` with `args`, answers HTTP 200 even when the script fails
+  (check `success`), and returns 503 when Daz's main thread is busy for 10 s or more; long jobs go through
+  `/execute/async` (from the plugin's README, not tested here). Authenticated calls need the user's token: how a
+  client gets it is a decision for plan item 7, and tests do not read the token file.
+
+## Blender
+
+- Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.3 LTS and 5.3.0, both
+  with Python 3.13.13). The user's profile exists for 5.2 only.
+- Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
+  `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`tools/blender_run.py` does both).

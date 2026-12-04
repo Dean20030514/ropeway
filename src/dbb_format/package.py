@@ -1,0 +1,131 @@
+"""Read and write exchange packages (format/SPEC.md "Package layout")."""
+
+import datetime
+import json
+import os
+
+from . import schema
+
+
+class PackageError(Exception):
+    """A package that cannot be read or written; `errors` lists every problem found."""
+
+    def __init__(self, message, errors=()):
+        self.errors = list(errors)
+        detail = "".join(f"\n  - {e}" for e in self.errors[:50])
+        more = f"\n  ... and {len(self.errors) - 50} more" if len(self.errors) > 50 else ""
+        super().__init__(message + detail + more)
+
+
+class Package:
+    __slots__ = ("manifest", "objects")
+
+    def __init__(self, manifest, objects):
+        self.manifest = manifest
+        self.objects = objects
+
+    def object_list(self):
+        """Objects in manifest order."""
+        return [self.objects[e["id"]] for e in self.manifest["objects"]]
+
+
+def utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_manifest(direction, app, app_version, plugin_version, objects=(), assets=(), created=None):
+    """A Manifest record. `objects` are Object records (entries are derived) or ObjectEntry records."""
+    entries = []
+    for obj in objects:
+        entries.append({
+            "id": obj["id"],
+            "type": obj["type"],
+            "file": f"objects/{obj['id']}.json",
+            "label": obj["label"],
+        })
+    return {
+        "format": schema.FORMAT,
+        "format_version": schema.FORMAT_VERSION,
+        "direction": direction,
+        "created": created or utc_now(),
+        "generator": {"app": app, "app_version": app_version, "plugin_version": plugin_version},
+        "units": "cm",
+        "up_axis": "Y",
+        "objects": entries,
+        "assets": list(assets),
+    }
+
+
+def _reject_constant(name):
+    raise ValueError(f"{name} is not allowed in exchange packages")
+
+
+def load_json(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise PackageError(f"{path}: starts with a UTF-8 byte order mark (not allowed)")
+    try:
+        return json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError) as e:
+        raise PackageError(f"{path}: not valid UTF-8 JSON: {e}") from None
+
+
+def dump_json(data, path, pretty=False):
+    # Pure ASCII (SPEC "Package layout"): DAZ Script's DzFile handles text as Latin-1.
+    text = json.dumps(
+        data,
+        ensure_ascii=True,
+        allow_nan=False,
+        indent=2 if pretty else None,
+        separators=(",", ": ") if pretty else (",", ":"),
+    )
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="ascii", newline="\n") as f:
+        f.write(text)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def write_package(folder, manifest, objects, strict=True):
+    """Validate, then write `manifest` and the Object records (dict id -> Object or list) into `folder`.
+
+    Nothing is written when validation fails.
+    """
+    if isinstance(objects, (list, tuple)):
+        objects = {o["id"]: o for o in objects}
+    errors = schema.validate_package_data(manifest, objects, strict)
+    extra = sorted(set(objects) - {e["id"] for e in manifest["objects"]})
+    if extra:
+        errors.append(f"objects not listed in the manifest: {extra}")
+    if errors:
+        raise PackageError(f"refusing to write an invalid package to {folder}", errors)
+    os.makedirs(os.path.join(folder, "objects"), exist_ok=True)
+    for entry in manifest["objects"]:
+        dump_json(objects[entry["id"]], os.path.join(folder, *entry["file"].split("/")))
+    dump_json(manifest, os.path.join(folder, "manifest.json"), pretty=True)
+
+
+def read_package(folder, strict=False):
+    """Read and validate a package. Unknown fields are allowed unless `strict`."""
+    manifest = load_json(os.path.join(folder, "manifest.json"))
+    if not isinstance(manifest, dict) or manifest.get("format") != schema.FORMAT:
+        raise PackageError(f"{folder}: not an exchange package (manifest.json has no format {schema.FORMAT!r})")
+    version = manifest.get("format_version")
+    if not schema.is_compatible(version):
+        raise PackageError(
+            f"{folder}: format_version {version!r} cannot be read by this plugin (it reads {schema.FORMAT_VERSION})"
+        )
+    errors = schema.validate_manifest(manifest, strict)
+    if errors:
+        raise PackageError(f"{folder}: invalid manifest", errors)
+    objects = {}
+    for entry in manifest["objects"]:
+        path = os.path.join(folder, *entry["file"].split("/"))
+        if not os.path.isfile(path):
+            raise PackageError(f"{folder}: {entry['file']} is missing")
+        objects[entry["id"]] = load_json(path)
+    errors = schema.validate_package_data(manifest, objects, strict)
+    if errors:
+        raise PackageError(f"{folder}: invalid package", errors)
+    return Package(manifest, objects)

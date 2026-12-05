@@ -193,8 +193,10 @@ if ($running.Count) {
 $RunDir = Join-Path $RepoRoot ("work\daz-runs\" + (Get-Date).ToString('yyyyMMdd-HHmmss') + "-$Instance")
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 Copy-Item -LiteralPath $Script -Destination (Join-Path $RunDir 'job.dsa')
-if ($Job) { Copy-Item -LiteralPath $Job -Destination (Join-Path $RunDir 'job.json') }
-else { @{ repoRoot = $RepoRoot.Replace('\', '/') } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $RunDir 'job.json') }
+# job.json: { repoRoot } plus the -Job file's fields (ASCII JSON, as DzFile reads text as Latin-1)
+$jobData = if ($Job) { Get-Content -LiteralPath $Job -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+$jobData['repoRoot'] = $RepoRoot.Replace('\', '/')
+$jobData | ConvertTo-Json -Depth 20 -EscapeHandling EscapeNonAscii | Set-Content -Encoding ascii -LiteralPath (Join-Path $RunDir 'job.json')
 
 $pwsh = (Get-Process -Id $PID).Path
 $cmd = "`"$pwsh`" -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Inner -RunDir `"$RunDir`" -Instance $Instance -TimeoutSec $TimeoutSec"

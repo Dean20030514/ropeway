@@ -265,11 +265,30 @@ Morph asset (`.dsf`), written to `<content dir>/data/<figure folder>/Morphs/<aut
 - One `modifier_library` entry: `id` and `name` (the morph name), `parent` (the figure's `geometry_url`),
   `presentation` (`type` `Modifier/Shape`), `channel` (`id` `value`, `type` `float`, `label`, `value` 0, `min`, `max`,
   `clamped`, `display_as_percent`, `step_size`), `group`, `morph` (`vertex_count`, `deltas` with `count` and `values`).
-- `scene.modifiers`: one entry with `id` (the morph name) and `url` (`#` plus the URL-encoded id).
+- `scene.modifiers`: one entry with `id` (the morph name plus `-1`; the library id again is a "Duplicate id" that
+  makes Daz drop the morph) and `url` (`#` plus the URL-encoded morph name).
 
-Pose preset (`.duf`):
+Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<author>/<name>.duf`:
 
 - `file_version` `0.6.0.0`; `asset_info` with `type` `preset_pose`.
 - `scene.animations`: one entry per channel, `url` `name://@selection/<bone>:?<channel>/<axis>/value` (bones),
   `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<morph>:?value/value` (morph values),
   `keys` `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.
+
+What the Blender exporter writes:
+
+- Morphs: the deltas are a shape key minus its reference key (`relative_key`), converted to Daz space; the morph name
+  is the shape key name with every character other than letters, digits and `_` replaced by `_`, the label is the
+  shape key name, `min`/`max` the key's slider range widened to include 0 to 1. A name that is already a Daz morph
+  of the figure (an imported shape key) is refused.
+- Before writing a morph the exporter checks that the mesh still has Daz's vertices: the vertex count equals
+  `Source.vertex_count`, and the topology fingerprint (SHA-1 of the little-endian int32 sequence vertex count, face
+  count, then per face its corner count and vertex indices; `dson.topology_fingerprint`) equals the one the
+  importer stored. Multiresolution detail and Dynamic Topology sculpting are refused with their own messages.
+- Poses: every bone of the figure (not the extra bones of fitted figures, e.g. the Genesis 9 Mouth's tongue) gets
+  all ten channels, computed from the posed bone transforms relative to the figure node (`pose.channels_from_world`,
+  the inverse of the model in "Space and units"): the translation is where the joint centre moved, the scale is
+  per axis of the bone orientation with `scale/general` 1, and the rotation channels are the Euler angles of
+  `O^-1 L O` in the bone's rotation order with the middle angle within [-90, 90]. The figure node's own channels are
+  not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
+  that this is what Daz shows (see the Daz script `Load from Blender`).

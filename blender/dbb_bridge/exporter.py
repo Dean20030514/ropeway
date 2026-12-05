@@ -1,0 +1,273 @@
+"""Write "Blender to Daz" assets (format/SPEC.md "DSON assets written by Blender to Daz"):
+
+- a shape key of a mesh imported from Daz becomes a DSON morph (.dsf) for the Daz figure's geometry;
+- the armature's pose becomes a pose preset (.duf) of Daz rotation, translation and scale channels;
+- a blender_to_daz package lists what was written, for the Daz script that loads it into the scene.
+
+Everything is checked before anything is written: a mesh whose vertices are no longer Daz's (count or order) is
+refused with the likely cause.
+"""
+
+import os
+import re
+
+import bpy
+
+from .dbb_format import axes, dson, package, pose, schema
+
+PLUGIN_VERSION = "0.1.0"
+DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
+
+
+class ExportError_(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ finding the Daz objects
+
+def figure_parts(obj):
+    """(mesh object, armature object or None) for a selected imported mesh or armature."""
+    if obj is None:
+        raise ExportError_("select a mesh or armature imported from Daz")
+    if obj.type == "ARMATURE":
+        meshes = [c for c in obj.children if c.type == "MESH" and c.get("dbb_id") == obj.get("dbb_id")]
+        if not meshes:
+            raise ExportError_(f"{obj.name}: no mesh imported from Daz belongs to this armature")
+        return meshes[0], obj
+    if obj.type != "MESH":
+        raise ExportError_(f"{obj.name} is a {obj.type.lower()}, not a mesh or armature imported from Daz")
+    arm = obj.parent if obj.parent is not None and obj.parent.type == "ARMATURE" else None
+    if arm is None:
+        arm = next((m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None), None)
+    return obj, arm
+
+
+def safe_name(text):
+    """A Daz modifier name from a shape key name: letters, digits and '_' only."""
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_")
+    return name or "Morph"
+
+
+def safe_folder(text):
+    folder = re.sub(r"[^A-Za-z0-9_ .-]+", "_", text).strip(". ")
+    return folder or "Figure"
+
+
+# ------------------------------------------------------------------ mesh checks
+
+def mesh_faces(me):
+    n = len(me.polygons)
+    starts = [0] * n
+    totals = [0] * n
+    me.polygons.foreach_get("loop_start", starts)
+    me.polygons.foreach_get("loop_total", totals)
+    loops = [0] * len(me.loops)
+    me.loops.foreach_get("vertex_index", loops)
+    return [loops[s:s + t] for s, t in zip(starts, totals)]
+
+
+def check_mesh(obj):
+    """Raise dson.MorphMismatch when the mesh can no longer hold a morph of the Daz geometry."""
+    label = obj.name
+    if not obj.get("dbb_geometry_url"):
+        raise dson.MorphMismatch(f"{label} was not imported from Daz with a geometry asset; morphs need one")
+    for m in obj.modifiers:
+        if m.type == "MULTIRES" and m.total_levels > 0:
+            raise dson.MorphMismatch(
+                f"{label} has a Multiresolution modifier: its sculpted detail is not in the shape keys and "
+                "HD morphs are not supported yet. Sculpt on a shape key at the base level instead")
+    if getattr(obj, "use_dynamic_topology_sculpting", False):
+        raise dson.MorphMismatch(
+            f"{label} uses Dynamic Topology sculpting, which adds and removes vertices. Turn it off and sculpt "
+            "on a shape key of the original mesh")
+    me = obj.data
+    want = int(obj["dbb_vertex_count"])
+    have = len(me.vertices)
+    if have != want:
+        hint = "something added or removed vertices (edit-mode changes, an applied modifier, Remesh)"
+        counts = [obj.get(k) for k in ("dbb_edge_count", "dbb_face_count", "dbb_loop_count")]
+        if have > want and all(c is not None for c in counts):
+            # Catmull-Clark: each level adds a vertex per edge and face; edges become 2E + corners, faces the
+            # corners (all quads after the first level)
+            v, (e, f, corners) = want, (int(c) for c in counts)
+            level = 0
+            while v < have and level < 4:
+                v, e, f, level = v + e + f, 2 * e + corners, corners, level + 1
+                corners = 4 * f
+            if v == have:
+                hint = (f"it looks like {level} applied Subdivision level(s); undo it and sculpt on a shape key "
+                        "at the base level (an unapplied Subdivision Surface modifier is fine)")
+        elif have < want:
+            hint = "vertices were removed (Decimate, Remesh, deleting or merging in edit mode)"
+        raise dson.MorphMismatch(f"{label} has {have} vertices but the Daz figure has {want}: {hint}")
+    stored = obj.get("dbb_topology")
+    if stored and dson.topology_fingerprint(have, mesh_faces(me)) != stored:
+        raise dson.MorphMismatch(
+            f"{label}: the vertex count matches Daz but the faces or the vertex order changed (Sort Mesh "
+            "Elements, Remesh, edit-mode changes). Daz morphs need the original order: start again from a "
+            "fresh import")
+
+
+# ------------------------------------------------------------------ morphs
+
+def _key_points(kb):
+    points = getattr(kb, "points", None) or kb.data
+    co = [0.0] * (len(points) * 3)
+    points.foreach_get("co", co)
+    return co
+
+
+def shape_key_deltas(obj, key_name):
+    """Sparse Daz deltas (cm) of a shape key relative to its reference key."""
+    keys = obj.data.shape_keys
+    if keys is None or key_name not in keys.key_blocks:
+        raise ExportError_(f"{obj.name} has no shape key {key_name!r}")
+    if not keys.use_relative:
+        raise ExportError_(f"{obj.name}: absolute shape keys cannot become Daz morphs")
+    kb = keys.key_blocks[key_name]
+    ref = kb.relative_key
+    if ref is None or ref == kb:
+        raise ExportError_(f"{key_name!r} is the reference shape (Basis); pick the shape key you sculpted")
+    a, b = _key_points(ref), _key_points(kb)
+    base = [axes.point_to_daz(a[i:i + 3]) for i in range(0, len(a), 3)]
+    edited = [axes.point_to_daz(b[i:i + 3]) for i in range(0, len(b), 3)]
+    return dson.compute_deltas(base, edited)
+
+
+def daz_morph_names(obj):
+    return {m["name"] for m in obj.get("dbb_morphs", [])}
+
+
+# ------------------------------------------------------------------ pose
+
+def _ordered_bones(arm):
+    """Daz bones of the figure (not of fitted figures), parents first."""
+    bones = [b for b in arm.data.bones if "dbb_rotation_order" in b and "dbb_follower" not in b]
+    names = {b.name for b in bones}
+    done, out = set(), []
+    pending = list(bones)
+    while pending:
+        rest = []
+        for b in pending:
+            parent = b.get("dbb_parent") or None
+            if parent is None or parent not in names or parent in done:
+                out.append(b)
+                done.add(b.name)
+            else:
+                rest.append(b)
+        if len(rest) == len(pending):
+            raise ExportError_(f"{arm.name}: bone parents form a loop")
+        pending = rest
+    return out
+
+
+def _to_lists(m):
+    return [[float(m[i][j]) for j in range(4)] for i in range(4)]
+
+
+def pose_channels(context, arm):
+    """Bone name -> Daz channels of the armature's current pose (constraints and drivers included)."""
+    context.view_layer.update()
+    skeleton, world = [], {}
+    names = set()
+    for bone in _ordered_bones(arm):
+        parent = bone.get("dbb_parent") or None
+        skeleton.append({
+            "name": bone.name,
+            "parent": parent if parent in names else None,
+            "center": list(bone["dbb_center"]),
+            "orientation": list(bone["dbb_orientation"]),
+            "rotation_order": str(bone["dbb_rotation_order"]),
+        })
+        names.add(bone.name)
+        pb = arm.pose.bones[bone.name]
+        # rest -> posed in armature space, Blender units; then Daz figure space
+        moved = pb.matrix @ bone.matrix_local.inverted()
+        world[bone.name] = axes.matrix_to_daz(_to_lists(moved))
+    if not skeleton:
+        raise ExportError_(f"{arm.name} has no bones imported from Daz")
+    try:
+        channels = pose.channels_from_world(skeleton, world)
+    except ValueError as e:
+        raise ExportError_(str(e)) from None
+    return [dict(bone=b["name"], **channels[b["name"]]) for b in skeleton]
+
+
+# ------------------------------------------------------------------ export
+
+def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
+                pose_name="", author=dson.DEFAULT_AUTHOR):
+    """Check everything and build what would be written: (list of (path, dson dict), manifest)."""
+    if not content_dir or not os.path.isdir(content_dir):
+        raise ExportError_(f"the Daz content directory {content_dir!r} does not exist")
+    if not package_dir:
+        raise ExportError_("no package folder given")
+    content_dir = os.path.abspath(content_dir)
+    try:
+        inside = os.path.commonpath([content_dir, os.path.abspath(package_dir)]) == content_dir
+    except ValueError:  # different drives
+        inside = False
+    if inside:
+        raise ExportError_("put the package folder outside the content directory (Daz would list it as content)")
+    mesh, arm = figure_parts(obj)
+    label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
+    if shape_keys and getattr(mesh, "use_dynamic_topology_sculpting", False):  # only true in Sculpt mode
+        check_mesh(mesh)
+    # Edit and Sculpt mode keep their changes outside the mesh data until Object mode
+    active = context.view_layer.objects.active
+    if active is not None and active.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    files, assets = [], []
+    if shape_keys:
+        check_mesh(mesh)
+        geometry_url = mesh["dbb_geometry_url"]
+        taken = daz_morph_names(mesh)
+        seen = set()
+        for key_name in shape_keys:
+            name = safe_name(key_name)
+            if name in taken:
+                raise ExportError_(f"{name!r} is already a Daz morph of {label}; rename the shape key")
+            if name in seen:
+                raise ExportError_(f"two shape keys become the Daz name {name!r}; rename one")
+            seen.add(name)
+            kb = mesh.data.shape_keys.key_blocks[key_name]
+            deltas = shape_key_deltas(mesh, key_name)
+            if not deltas:
+                raise ExportError_(f"shape key {key_name!r} does not move any vertex")
+            path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author)
+            lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
+            data = dson.morph_dsf(asset_id, geometry_url, name, key_name, group, int(mesh["dbb_vertex_count"]),
+                                  deltas, lo, hi, author=author)
+            files.append((path, data))
+            assets.append({"type": "morph", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
+                           "name": name, "target_geometry_url": geometry_url, "target_label": label,
+                           "value": float(kb.value)})
+    if export_pose:
+        if arm is None:
+            raise ExportError_(f"{mesh.name} has no armature to take a pose from")
+        bones = pose_channels(context, arm)
+        name = safe_name(pose_name or f"{label} pose")
+        path = os.path.join(content_dir, "People", safe_folder(label), "Poses", author, name + ".duf")
+        data = dson.pose_duf(dson.content_asset_id(content_dir, path), bones, author=author)
+        files.append((path, data))
+        assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
+                       "name": name, "target_geometry_url": None, "target_label": label, "value": None})
+    if not assets:
+        raise ExportError_("nothing to export: pick a shape key or the pose")
+    manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, PLUGIN_VERSION,
+                                    assets=assets)
+    return files, manifest
+
+
+def export_to_daz(context, obj, content_dir, package_dir, **options):
+    """Write the assets and the package. Returns a report dict."""
+    files, manifest = plan_export(context, obj, content_dir, package_dir, **options)
+    os.makedirs(package_dir, exist_ok=True)
+    # the package is validated before any asset is written
+    errors = schema.validate_package_data(manifest, {}, True)
+    if errors:
+        raise package.PackageError("invalid package", errors)
+    for path, data in files:
+        dson.write_dson(path, data)
+    package.write_package(package_dir, manifest, {})
+    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"]}

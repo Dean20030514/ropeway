@@ -1,0 +1,235 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 4 acceptance, Daz side: loads Genesis 9 (read only), then for each package written by
+// tests/blender/export_g9_to_daz.py loads its morph with daz/Scripts/DazBlenderBridge/dbb_import.js, measures the
+// morph at rest, runs "Load from Blender.dsa" without its dialog (the same morph again, now replaced in place, and
+// the pose), and records what Daz shows. tests/daz/check_load_g9.py compares that with expected.json.
+// It also checks what the loader refuses. No content directory is added to Daz; everything is written into the run
+// folder (result.json, measured.json with bone matrices and morph deltas) and the package folders (work/).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\load_g9.dsa -Instance LoadG9 -Job work\to-daz\job.json
+//          -Then tests\daz\check_load_g9.py -TimeoutSec 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, info: {}, errors: {}, timings: {}, packages: [] };
+    const measured = { rest: null, packages: [] }; // bone matrices and morph deltas: measured.json (large)
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function members(o, re) {
+        const names = [];
+        for (const k in o) { if (re.test(k)) { names.push(k); } }
+        return names.sort();
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/measured.json", dbb.asciiJson(measured, false));
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+
+    const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });
+    step("load", function () { App.getContentMgr().openFile(G9, false); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig || !dbbIn) { finish(); return; }
+    const obj = fig.getObject();
+    const bones = fig.getAllBones();
+    const CH = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl", "getZPosControl"];
+
+    function selectFigure() {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    }
+    function baseVerts() {
+        processEvents();
+        const shape = obj.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const r = new Array(g.getNumVertices());
+        for (let i = 0; i < r.length; i++) { const v = g.getVertex(i); r[i] = [v.x, v.y, v.z]; }
+        return r;
+    }
+    // every channel back to raw 0 (locked ones unlocked for it)
+    function resetPose() {
+        bones.concat([fig]).forEach(function (b) {
+            CH.forEach(function (g) {
+                const c = b[g]();
+                if (c.getRawValue() === 0) { return; }
+                const locked = c.isLocked();
+                if (locked) { c.lock(false); }
+                c.setValue(0);
+                if (locked) { c.lock(true); }
+            });
+        });
+        processEvents();
+    }
+    // rest-to-posed transform of every bone: getWSTransform maps (rest point - origin) to the posed point
+    function boneMatrices() {
+        processEvents();
+        const r = {};
+        bones.forEach(function (b) {
+            const m = b.getWSTransform();
+            const c = b.getOrigin();
+            const L = [[m.m11, m.m12, m.m13], [m.m21, m.m22, m.m23], [m.m31, m.m32, m.m33]];
+            const t = [m.m14, m.m24, m.m34];
+            const W = L.map(function (row, i) {
+                return [row[0], row[1], row[2], t[i] - (row[0] * c.x + row[1] * c.y + row[2] * c.z)];
+            });
+            W.push([0, 0, 0, 1]);
+            const h = b.getWSPos();
+            r[b.getName()] = { W: W, head: [h.x, h.y, h.z] };
+        });
+        return r;
+    }
+
+    // the figure as it was sent to Blender: morphs that adjust the rigging (toe length, nose) move bone centres
+    step("sourceMorphs", function () {
+        out.info.sourceMorphs = (job.sourceMorphs || []).map(function (mv) {
+            const m = obj.findModifier(mv[0]);
+            if (!m) { throw new Error("no morph " + mv[0]); }
+            m.getValueControl().setValue(mv[1]);
+            return [mv[0], m.getValueControl().getValue()];
+        });
+    });
+    step("zeroPose", resetPose);
+    measured.rest = step("rest", boneMatrices);
+
+    job.packages.forEach(function (manifestPath, k) {
+        const rec = { manifest: manifestPath };
+        const meas = { manifest: manifestPath, deltas: {}, posed: null };
+        out.packages.push(rec);
+        measured.packages.push(meas);
+        const manifest = step("manifest" + k, function () { return dbbIn.readManifest(manifestPath); });
+        if (!manifest) { return; }
+        const morphNames = manifest.assets.filter(function (a) { return a.type === "morph"; }).map(function (a) { return a.name; });
+        const posePath = manifest.assets.filter(function (a) { return a.type === "pose"; })[0].path;
+
+        // 1. the morphs, by the module, at rest: label, group, limits, value, and the deltas Daz applies
+        step("morphs" + k, function () {
+            selectFigure();
+            rec.module = dbbIn.loadPackage({ manifest: manifestPath, pose: false });
+            rec.morphs = morphNames.map(function (name) {
+                const m = obj.findModifier(name);
+                if (!m) { return { name: name, found: false }; }
+                const c = m.getValueControl();
+                const info = {
+                    name: name, found: true, label: String(c.getLabel()), group: String(c.getPath()),
+                    min: c.getMin(), max: c.getMax(), value: c.getValue(), assetUri: String(m.assetUri),
+                };
+                c.setValue(0);
+                const a = baseVerts();
+                c.setValue(1);
+                const b = baseVerts();
+                c.setValue(info.value);
+                const deltas = [];
+                for (let i = 0; i < a.length; i++) {
+                    const d = [b[i][0] - a[i][0], b[i][1] - a[i][1], b[i][2] - a[i][2]];
+                    if (Math.abs(d[0]) > 1e-6 || Math.abs(d[1]) > 1e-6 || Math.abs(d[2]) > 1e-6) { deltas.push([i, d[0], d[1], d[2]]); }
+                }
+                info.vertexCount = a.length;
+                info.movedVertices = deltas.length;
+                meas.deltas[name] = deltas;
+                return info;
+            });
+        });
+
+        // 2. the menu script without its dialog: the same morphs again (replaced in place) and the pose
+        step("menu" + k, function () {
+            selectFigure();
+            const s = new DzScript();
+            if (!s.loadFromFile(scripts + "/Load from Blender.dsa")) { throw new Error("could not load Load from Blender.dsa"); }
+            rec.menuExecute = String(s.execute([{ manifest: manifestPath }]));
+            // what the script returned (its report, when called with arguments)
+            rec.menuResult = typeof s.result === "function" ? s.result() : s.result;
+            rec.afterMenu = morphNames.map(function (name) {
+                let count = 0;
+                for (let i = 0; i < obj.getNumModifiers(); i++) { if (String(obj.getModifier(i).getName()) === name) { count++; } }
+                const m = obj.findModifier(name);
+                return { name: name, modifiers: count, deltas: m ? m.getDeltas().getNumDeltas() : -1, value: m ? m.getValueControl().getValue() : null };
+            });
+            meas.posed = boneMatrices();
+            // what Daz shows against the preset's values
+            const duf = JSON.parse(dbb.readText(posePath));
+            const off = [];
+            let missing = 0;
+            duf.scene.animations.forEach(function (a) {
+                const p = dbbIn.channelOf(fig, a.url);
+                if (!p) { missing++; return; }
+                const d = p.getValue() - a.keys[0][1];
+                if (Math.abs(d) > 1e-4) { off.push([a.url, a.keys[0][1], p.getValue()]); }
+            });
+            rec.channels = { total: duf.scene.animations.length, missing: missing, off: off };
+        });
+        step("reset" + k, resetPose);
+    });
+
+    // refused by the loader itself: a morph for another vertex count, a morph for a figure that is not in the scene
+    step("refusedMorphs", function () {
+        const src = dbbIn.readManifest(job.packages[0]);
+        const asset = src.assets.filter(function (a) { return a.type === "morph"; })[0];
+        const bad = dir + "/bad";
+        new DzDir(dir).mkpath(bad + "/content");
+        const assets = [["DBB_BadCount", 1, asset.target_geometry_url], ["DBB_NoFigure", 0, "/data/Nobody/Nobody.dsf#Nobody"]]
+            .map(function (b) {
+                const dsf = JSON.parse(dbb.readText(asset.path));
+                const lib = dsf.modifier_library[0];
+                lib.id = lib.name = b[0];
+                lib.morph.vertex_count += b[1];
+                const path = bad + "/content/" + b[0] + ".dsf";
+                dbb.writeText(path, dbb.asciiJson(dsf, false));
+                return {
+                    type: "morph", path: path, content_dir: bad + "/content", name: b[0], target_geometry_url: b[2],
+                    target_label: asset.target_label, value: 1,
+                };
+            });
+        src.assets = assets;
+        dbb.writeText(bad + "/manifest.json", dbb.asciiJson(src, true));
+        selectFigure();
+        const r = dbbIn.loadPackage({ manifest: bad + "/manifest.json" });
+        out.info.refusedMorphs = {
+            ok: r.ok, warnings: r.warnings, loaded: r.morphs.length,
+            onFigure: assets.filter(function (a) { return !!obj.findModifier(a.name); }).length,
+            loaders: new DzDir(bad + "/loaders").exists(),
+        };
+    });
+
+    // refused: a package written for Blender
+    step("wrongDirection", function () {
+        try {
+            dbbIn.readManifest(job.wrongManifest);
+            out.info.wrongDirection = "accepted";
+        } catch (e) {
+            out.info.wrongDirection = String(e.message);
+        }
+    });
+    // the content directories Daz knows (none of them may be under work/)
+    step("contentDirs", function () {
+        const cm = App.getContentMgr();
+        const dirs = [];
+        for (let i = 0; i < cm.getNumContentDirectories(); i++) { dirs.push(String(cm.getContentDirectoryPath(i))); }
+        out.info.contentDirs = dirs;
+    });
+    finish();
+})();

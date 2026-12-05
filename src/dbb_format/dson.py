@@ -4,11 +4,14 @@ Field shapes follow format/SPEC.md "DSON assets written by Blender to Daz", take
 presets that Daz Studio ships and loads.
 """
 
+import array
 import gzip
+import hashlib
 import json
 import math
 import os
 import re
+import sys
 import urllib.parse
 
 from .package import utc_now
@@ -85,6 +88,21 @@ def content_asset_id(content_dir, file_path):
     return quote("/" + rel.replace(os.sep, "/"))
 
 
+def topology_fingerprint(vertex_count, faces):
+    """SHA-1 (hex) of the vertex count and every face's vertex indices in order.
+
+    Two meshes with the same fingerprint have the same vertices in the same order as far as a morph can tell:
+    importers store it, exporters compare before writing a morph.
+    """
+    flat = array.array("i", (vertex_count, len(faces)))
+    for f in faces:
+        flat.append(len(f))
+        flat.extend(f)
+    if sys.byteorder != "little":
+        flat.byteswap()
+    return hashlib.sha1(flat.tobytes()).hexdigest()
+
+
 def compute_deltas(base, edited, threshold=DELTA_THRESHOLD):
     """Sparse morph deltas [[index, dx, dy, dz], ...] from two vertex lists in Daz space (cm)."""
     if len(base) != len(edited):
@@ -157,7 +175,8 @@ def morph_dsf(asset_id, geometry_url, name, label, group, vertex_count, deltas,
                 },
             }
         ],
-        "scene": {"modifiers": [{"id": name, "url": "#" + quote(name)}]},
+        # instance id "<name>-1" as in Daz's own morphs: reusing the library id is a "Duplicate id" in Daz
+        "scene": {"modifiers": [{"id": name + "-1", "url": "#" + quote(name)}]},
     }
 
 

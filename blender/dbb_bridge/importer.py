@@ -12,7 +12,7 @@ from collections import defaultdict
 import bpy
 from mathutils import Color, Matrix
 
-from .dbb_format import axes, package, pose
+from .dbb_format import axes, dson, package, pose
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -30,20 +30,10 @@ def mat_mul(a, b):
 
 
 def mat_inverse(m):
-    """General 4x4 inverse (Gauss-Jordan)."""
-    a = [list(map(float, row)) + [1.0 if i == j else 0.0 for j in range(4)] for i, row in enumerate(m)]
-    for col in range(4):
-        piv = max(range(col, 4), key=lambda r: abs(a[r][col]))
-        if abs(a[piv][col]) < 1e-15:
-            raise ImportError_("singular matrix")
-        a[col], a[piv] = a[piv], a[col]
-        p = a[col][col]
-        a[col] = [v / p for v in a[col]]
-        for r in range(4):
-            if r != col and a[r][col] != 0.0:
-                f = a[r][col]
-                a[r] = [x - f * y for x, y in zip(a[r], a[col])]
-    return [row[4:] for row in a]
+    try:
+        return pose.mat_inverse(m)
+    except ValueError as e:
+        raise ImportError_(str(e)) from None
 
 
 def to_lists(m):
@@ -263,11 +253,17 @@ def build_mesh_object(rec, name, collection, report, images, rest=None):
     src = rec["source"]
     obj["dbb_id"] = rec["id"]
     obj["dbb_name"] = rec["name"]
+    obj["dbb_label"] = rec["label"]
     obj["dbb_asset_url"] = src["asset_url"] or ""
     obj["dbb_geometry_url"] = src["geometry_url"] or ""
     obj["dbb_vertex_count"] = src["vertex_count"]
     obj["dbb_face_groups"] = list(m["face_groups"])
     obj["dbb_package"] = report.folder
+    # for "Blender to Daz": the topology a morph must keep, and counts that explain a changed mesh
+    obj["dbb_topology"] = dson.topology_fingerprint(m["vertex_count"], faces)
+    obj["dbb_edge_count"] = len(me.edges)
+    obj["dbb_face_count"] = len(faces)
+    obj["dbb_loop_count"] = len(loop_verts)
     return obj
 
 
@@ -355,6 +351,18 @@ def _add_edit_bone(ebs, bone, parent_name):
     return eb
 
 
+def store_bone_data(arm_obj, b, follower=None):
+    """Keep the Daz bone frame on the Blender bone: "Blender to Daz" turns poses back into Daz channels with it."""
+    bone = arm_obj.data.bones[b["name"]]
+    bone["dbb_label"] = b["label"]
+    bone["dbb_center"] = [float(v) for v in b["center"]]
+    bone["dbb_orientation"] = [float(v) for v in b["orientation"]]
+    bone["dbb_rotation_order"] = b["rotation_order"]
+    bone["dbb_parent"] = b["parent"] or ""
+    if follower:
+        bone["dbb_follower"] = follower  # a bone of a fitted figure (e.g. the tongue of Genesis 9 Mouth)
+
+
 def build_armature(context, rec, collection):
     arm = bpy.data.armatures.new(rec["label"])
     arm_obj = bpy.data.objects.new(rec["label"], arm)
@@ -370,9 +378,11 @@ def build_armature(context, rec, collection):
     for b in rec["skeleton"]:
         pb = arm_obj.pose.bones[b["name"]]
         pb.rotation_mode = rotation_mode(b)
-        arm_obj.data.bones[b["name"]]["dbb_label"] = b["label"]
+        store_bone_data(arm_obj, b)
     arm_obj["dbb_id"] = rec["id"]
     arm_obj["dbb_name"] = rec["name"]
+    arm_obj["dbb_label"] = rec["label"]
+    arm_obj["dbb_asset_url"] = rec["source"]["asset_url"] or ""
     return arm_obj
 
 
@@ -390,6 +400,7 @@ def merge_bones(context, arm_obj, follower):
     _edit_bones(context, arm_obj, add)
     for b in extra:
         arm_obj.pose.bones[b["name"]].rotation_mode = rotation_mode(b)
+        store_bone_data(arm_obj, b, follower["id"])
     return [b["name"] for b in extra]
 
 

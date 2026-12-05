@@ -65,6 +65,21 @@ class DeltaTest(unittest.TestCase):
             dson.compute_deltas([[0, 0, 0]] * 4, [[0, 0, 0]] * 5)
         self.assertIn("5 vertices but the original has 4", str(cm.exception))
 
+    def test_topology_fingerprint(self):
+        faces = synth.cube_figure()["mesh"]["faces"]
+        fp = dson.topology_fingerprint(12, faces)
+        self.assertRegex(fp, r"^[0-9a-f]{40}$")
+        self.assertEqual(fp, dson.topology_fingerprint(12, [list(f) for f in faces]))
+        # renumbered vertices, another face order, a rotated face start, another count: all differ
+        swapped = [[{0: 1, 1: 0}.get(v, v) for v in f] for f in faces]
+        self.assertNotEqual(fp, dson.topology_fingerprint(12, swapped))
+        self.assertNotEqual(fp, dson.topology_fingerprint(12, faces[::-1]))
+        self.assertNotEqual(fp, dson.topology_fingerprint(12, [faces[0][1:] + faces[0][:1]] + faces[1:]))
+        self.assertNotEqual(fp, dson.topology_fingerprint(13, faces))
+        # a split face with the same flat index list must not collide
+        self.assertNotEqual(dson.topology_fingerprint(4, [[0, 1, 2, 3]]),
+                            dson.topology_fingerprint(4, [[0, 1], [2, 3]]))
+
 
 class MorphAssetTest(unittest.TestCase):
     def make(self, **kw):
@@ -88,7 +103,9 @@ class MorphAssetTest(unittest.TestCase):
         self.assertLessEqual(CHANNEL_REQUIRED, set(mod["channel"]))
         self.assertEqual(mod["channel"]["id"], "value")
         self.assertEqual(mod["morph"], {"vertex_count": 25182, "deltas": {"count": 1, "values": [[3, 0.0, 0.1, 0.0]]}})
-        self.assertEqual(d["scene"], {"modifiers": [{"id": "M", "url": "#M"}]})
+        # the instance id differs from the library id ("<name>-1", as in Daz's Genesis 9 morphs, rechecked
+        # 2026-12-05): the same id twice makes Daz report "Duplicate id" and drop the modifier when merging the file
+        self.assertEqual(d["scene"], {"modifiers": [{"id": "M-1", "url": "#M"}]})
 
     def test_bad_input(self):
         for kw in (dict(name="bad name"), dict(group="Morphs"), dict(deltas=[[25182, 0, 0, 0]]),

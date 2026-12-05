@@ -47,6 +47,44 @@ class RotationTest(unittest.TestCase):
         q = R.local_rotation((12, -40, 77), "ZXY", R.axis_angle_quat("X", 33))
         self.assertAlmostEqual(math.sqrt(sum(c * c for c in q)), 1.0, delta=1e-12)
 
+    def _matrix(self, channels, order):
+        from dbb_format import axes
+        return axes.quat_to_matrix(R.channel_rotation(channels, order))
+
+    def test_channels_from_matrix_round_trip_every_order(self):
+        cases = [(10.0, -20.0, 35.0), (-170.0, 80.0, 120.0), (0.0, 0.0, 0.0), (45.0, -89.0, -45.0), (179.0, 5.0, -179.0)]
+        for order in R.ORDERS:
+            for ch in cases:
+                got = R.channels_from_matrix(self._matrix(ch, order), order)
+                mid = "XYZ".index(order[1])
+                if abs(ch[mid]) < 90.0:  # unique solution: the same channels come back
+                    self.assertVec(got, ch, 1e-9)
+                # always: the channels rebuild the same rotation
+                a, b = self._matrix(got, order), self._matrix(ch, order)
+                for i in range(3):
+                    self.assertVec(a[i][:3], b[i][:3], 1e-12)
+
+    def test_channels_from_matrix_gimbal_lock(self):
+        for order in R.ORDERS:
+            for mid in (90.0, -90.0):
+                ch = {order[0]: 30.0, order[1]: mid, order[2]: 20.0}
+                ch = tuple(ch[a] for a in "XYZ")
+                got = R.channels_from_matrix(self._matrix(ch, order), order)
+                a, b = self._matrix(got, order), self._matrix(ch, order)
+                for i in range(3):
+                    self.assertVec(a[i][:3], b[i][:3], 1e-6)
+                self.assertEqual(got["XYZ".index(order[2])], 0.0)
+
+    def test_channels_from_matrix_wrong_order_does_not_round_trip(self):
+        # negative control: decomposing with another order gives other channels
+        m = self._matrix((10.0, -20.0, 35.0), "YZX")
+        got = R.channels_from_matrix(m, "XYZ")
+        self.assertGreater(max(abs(x - y) for x, y in zip(got, (10.0, -20.0, 35.0))), 1.0)
+
+    def test_channels_from_matrix_unknown_order(self):
+        with self.assertRaises(ValueError):
+            R.channels_from_matrix(self._matrix((0, 0, 0), "XYZ"), "XYY")
+
 
 if __name__ == "__main__":
     unittest.main()

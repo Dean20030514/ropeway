@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "dbb_bridge"
 version = "0.1.0"
 name = "DazBlenderBridge"
-tagline = "Import exchange packages from the DazBlenderBridge Daz script"
+tagline = "Exchange figures, morphs and poses with Daz Studio"
 maintainer = "Dean20030514"
 type = "add-on"
 
@@ -12,4 +12,4 @@ blender_version_min = "5.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Read exchange packages and the texture files they name"
+files = "Read exchange packages, write morphs and poses for Daz Studio"

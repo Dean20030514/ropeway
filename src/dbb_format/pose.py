@@ -6,8 +6,11 @@ A bone's posed transform maps rest-space points (figure space at the rest shape)
 
 with W_parent the parent bone's transform (the figure's `Object.world_matrix` for root bones), L the local rotation
 `O R O^-1` (rotation.local_rotation) and S the scale `O diag(scale * general_scale) O^-1`. This is what
-`BonePose.world_matrix` holds as Daz evaluates it; `deviation` compares the two.
+`BonePose.world_matrix` holds as Daz evaluates it; `deviation` compares the two. `channels_from_world` goes the
+other way ("Blender to Daz" pose presets).
 """
+
+import math
 
 from . import axes, rotation
 
@@ -20,6 +23,23 @@ def mat_mul(a, b):
 
 def translation(t):
     return [[1.0, 0.0, 0.0, t[0]], [0.0, 1.0, 0.0, t[1]], [0.0, 0.0, 1.0, t[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def mat_inverse(m):
+    """General 4x4 inverse (Gauss-Jordan with partial pivoting)."""
+    a = [[float(v) for v in row] + [1.0 if i == j else 0.0 for j in range(4)] for i, row in enumerate(m)]
+    for col in range(4):
+        piv = max(range(col, 4), key=lambda r: abs(a[r][col]))
+        if abs(a[piv][col]) < 1e-15:
+            raise ValueError("singular matrix")
+        a[col], a[piv] = a[piv], a[col]
+        p = a[col][col]
+        a[col] = [v / p for v in a[col]]
+        for r in range(4):
+            if r != col and a[r][col] != 0.0:
+                f = a[r][col]
+                a[r] = [x - f * y for x, y in zip(a[r], a[col])]
+    return [row[4:] for row in a]
 
 
 def rigid_inverse(m):
@@ -56,6 +76,52 @@ def world_matrices(skeleton, pose, object_matrix=IDENTITY):
     for bone in skeleton:
         parent = out[bone["parent"]] if bone["parent"] is not None else object_matrix
         out[bone["name"]] = mat_mul(parent, local_matrix(bone, by_bone[bone["name"]]))
+    return out
+
+
+def channels_from_local(bone, local):
+    """Inverse of `local_matrix`: the channels of one bone (BonePose fields without `bone` and `world_matrix`).
+
+    The translation is where the joint centre moved; the scale is per axis of the bone orientation with
+    `general_scale` 1. Raises ValueError for mirrored (negative) or sheared transforms that channels cannot hold.
+    """
+    c = bone["center"]
+    moved = axes.transform_point(local, c)
+    t = [moved[i] - c[i] for i in range(3)]
+    o = axes.quat_to_matrix(bone["orientation"])
+    m3 = [[local[i][j] for j in range(3)] for i in range(3)]
+    # K = O^-1 M O = R S with S diagonal: column norms of K are the scales
+    k = [[sum(o[a][i] * m3[a][b] * o[b][j] for a in range(3) for b in range(3)) for j in range(3)] for i in range(3)]
+    s = [math.sqrt(sum(k[i][j] ** 2 for i in range(3))) for j in range(3)]
+    if min(s) < 1e-12:
+        raise ValueError(f"{bone['name']}: zero scale")
+    r = [[k[i][j] / s[j] for j in range(3)] for i in range(3)]
+    det = (r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+           + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]))
+    shear = max(abs(sum(r[a][i] * r[a][j] for a in range(3))) for i in range(3) for j in range(i + 1, 3))
+    if det < 0.0 or shear > 1e-4:
+        raise ValueError(f"{bone['name']}: the transform is mirrored or sheared; Daz channels cannot hold it")
+    rot = rotation.channels_from_matrix(r, bone["rotation_order"])
+    return {"rotation": [_clean(v) for v in rot], "translation": [_clean(v) for v in t],
+            "scale": [_clean(v) for v in s], "general_scale": 1.0}
+
+
+def _clean(v, eps=1e-9):
+    """Drop float noise around round values (0, 1) so written presets stay readable."""
+    r = round(v)
+    return float(r) if abs(v - r) < eps else v
+
+
+def channels_from_world(skeleton, world_by_bone, object_matrix=IDENTITY):
+    """Bone name -> channels (see `channels_from_local`) that reproduce rest-to-world matrices; bones missing
+    from `world_by_bone` keep their rest transform. `skeleton` lists parents first."""
+    out = {}
+    world = {}
+    for bone in skeleton:
+        parent = world[bone["parent"]] if bone["parent"] is not None else object_matrix
+        w = world_by_bone.get(bone["name"], parent)
+        world[bone["name"]] = w
+        out[bone["name"]] = channels_from_local(bone, mat_mul(mat_inverse(parent), w))
     return out
 
 

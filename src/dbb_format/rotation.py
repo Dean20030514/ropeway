@@ -69,3 +69,26 @@ def local_rotation(channels, rotation_order, orientation):
     """Local rotation (Hamilton) of a bone from its channels; `orientation` is Hamilton (Bone.orientation)."""
     r = channel_rotation(channels, rotation_order)
     return quat_mul(quat_mul(orientation, r), quat_conj(orientation))
+
+
+def channels_from_matrix(r, rotation_order):
+    """Inverse of `channel_rotation`: rotation channels (x, y, z degrees) of a 3x3 rotation matrix (rows of a
+    column-vector matrix; a 4x4 works too, its last row and column are ignored).
+
+    With `rotation_order` = "ijk" the matrix is R = Rk * Rj * Ri. The middle angle is kept within [-90, 90]; at
+    +-90 degrees (gimbal lock) the last axis gets 0 and the first axis takes the whole remaining rotation.
+    """
+    if rotation_order not in ORDERS:
+        raise ValueError(f"unknown rotation order {rotation_order!r}")
+    i, j, k = ("XYZ".index(a) for a in rotation_order)
+    e = 1.0 if (j - i) % 3 == 1 else -1.0  # +1 for cyclic orders (XYZ, YZX, ZXY)
+    s = max(-1.0, min(1.0, -e * r[k][i]))
+    b = math.asin(s)
+    if abs(s) < 1.0 - 1e-12:
+        a = math.atan2(e * r[k][j], r[k][k])
+        c = math.atan2(e * r[j][i], r[i][i])
+    else:
+        a = math.atan2(-e * r[j][k], r[j][j])
+        c = 0.0
+    values = {rotation_order[0]: a, rotation_order[1]: b, rotation_order[2]: c}
+    return tuple(math.degrees(values[axis]) for axis in "XYZ")

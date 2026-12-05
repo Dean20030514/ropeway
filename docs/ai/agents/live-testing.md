@@ -15,6 +15,14 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 3, Daz side | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_g9.dsa -Instance Export -TimeoutSec 900` | 0 four packages and `truth.json` written |
 | Plan item 3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_g9.py -- --run work/daz-runs/<run>` | 0 every acceptance check passed |
 | Importer on generated data | `python -I tools/blender_run.py --version all tests/blender/test_import_synth.py` | 0 ok (no Daz content) |
+| Exporter on generated data | `python -I tools/blender_run.py --version all tests/blender/test_export_synth.py` | 0 ok (no Daz content) |
+| Plan item 4, Blender side | `python -I tools/blender_run.py --version all tests/blender/export_g9_to_daz.py -- --src work/daz-runs/<Export run>/pkg-pose1 --out work/to-daz` | 0 exported, refusals checked; writes `work/to-daz/<52\|53>/` |
+| Plan item 4, Daz side | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\load_g9.dsa -Instance LoadG9 -Job work\to-daz\job.json -Then tests\daz\check_load_g9.py -TimeoutSec 600` | 0 every acceptance check passed |
+| Loading probe (plan item 4) | `python -I tests/daz/make_load_probe.py <pkg-rest> work/load-probe`, then `daz_run.ps1 -Script tests\daz\probe_load.dsa -Instance Load -Job work\load-probe\job.json` | 0 probe ran (findings below) |
+
+- Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
+  ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
+  run sent to Blender (its `result.json` `info.morphValues`, non-zero ones): see "Loading what Blender wrote".
 
 - `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600).
@@ -132,6 +140,38 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 - Exit: `Process.CloseMainWindow()` closes a fresh Daz in about 15 s. Save a modified scene first, or Daz asks.
   Daz's `log.txt` is flushed late (sibling).
 
+## Daz: loading what Blender wrote (DS 6.26, `tests/daz/probe_load.dsa`, `tests/daz/load_g9.dsa`)
+
+- `App.getContentMgr().openFile(path, true)` merges a `.dsf` or `.duf` into the scene from any folder, also one that
+  is not a content directory. `contentDirectoryIsMapped(path)` and `isDirectoryMapped(path)` tell whether it is one.
+  A file outside the content directories gets an asset URI like `/C%3A/Users/.../x.dsf#name`.
+- A morph `.dsf` merged on its own logs "Parent for modifier not found (parent: )": its scene instance has no parent.
+  A small loader `.duf` (asset type `scene_subset` or `preset_properties`, both work) with `scene.modifiers`
+  `[{"id": "<name>-1", "url": "<asset id or file URL>#<name>", "parent": "name://@selection:"}]` attaches it to the
+  selected figure; at value 1 it moved Genesis 9 by the deltas within 1.5e-5 cm. Material presets in the user's
+  library use the same `name://@selection:` parent.
+- A `scene.modifiers` id equal to the library id is a "Duplicate id found" error: Daz's own morph files use
+  `<name>-1` (rechecked in shipped Genesis 9 morphs).
+- Merging a morph file again after rewriting it keeps the deltas Daz cached. `DzMorphDeltas` (`modifier.getDeltas()`)
+  replaces them in place: `removeAllDeltas()`, then `addDelta(index, new DzVec3(x, y, z))` per delta
+  (`getNumDeltas()`, `getDeltaIndex(i)`, `getDeltaVec(i)` read them). What a saved scene then holds is not tested.
+- A pose preset sets raw values: what ERC adds comes on top (Genesis 9's eyes: the preset's 1 degree showed as
+  1 - 3), and locked channels ignore `setValue()`; `lock(false)`, `setValue()`, `lock(true)` works. Setting
+  raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked
+  translation channels, 52 locked rotation channels, all 414 rotation channels clamped (limits on), hip translation
+  not locked. `dbb_import.js` applies the preset, then corrects every channel this way.
+- `DzScript.execute(args)` returns `true`; `DzScript.result()` gives `null` afterwards, so a calling script does not
+  get the called script's return value.
+- Bone transforms: `getWSTransform()` maps (rest point - `getOrigin()`) to the posed point, so rest-to-posed is
+  `M * T(-origin)`; at rest it is the identity for every Genesis 9 bone except the eyes (3 degrees by ERC).
+- Comparing Daz rotation matrices (float32): take the angle as `atan2(|antisymmetric part|, (trace - 1) / 2)`;
+  `acos((trace - 1) / 2)` alone showed 0.08 degrees for matrices that agree within 1e-5 degrees.
+- Morphs that adjust the rigging (`body_bs_ProportionToesLength`, nose asymmetry morphs) move bone centres. A pose
+  comparison against Blender needs the figure with the same morph values as the one sent to Blender: without them
+  toe and nostril heads differed by 0.2 cm.
+- Timings: loading the morph (loader file, deltas) 0.2 to 0.4 s, the menu script with morph and 138-bone pose 0.25
+  to 0.5 s.
+
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 
 - Installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`); it loads in isolated instances too.
@@ -160,3 +200,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   (`tools/build_blender_ext.py assemble`) into that temporary profile's `extensions/user_default` and enables
   `bl_ext.user_default.dbb_bridge`; it refuses to run when the user resource path is not the temporary one. Blender's
   extension build skips symlinks, so `dbb_format` is copied, not linked.
+- Exporting (5.2 and 5.3): `Object.use_dynamic_topology_sculpting` is true only while in Sculpt mode, and Edit and
+  Sculpt mode changes reach the mesh data only back in Object mode (the exporter switches before reading).
+  `PoseBone.matrix` includes constraints. `bpy.ops.mesh.sort_elements` works on meshes with shape keys (the
+  vertex-order refusal test uses it). `convert_rotation_mode` exists only in 5.3: not used.

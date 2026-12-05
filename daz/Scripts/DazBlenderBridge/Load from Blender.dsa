@@ -1,0 +1,69 @@
+// DAZ Studio version 6 filetype DAZ Script
+// "Blender to Daz": loads the morphs and the pose that the DazBlenderBridge Blender add-on wrote
+// (File > Export > Daz Morph and Pose) into the current scene. Pick the package's manifest.json.
+// Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
+// Other scripts can skip the dialog: pass one argument { manifest, morphs, pose } to DzScript.execute(); nothing is
+// shown then. DzScript.result() gives null in Daz Studio 6.26: callers that need the report call
+// dbb_import.js loadPackage() themselves.
+(function () {
+    const here = new DzFileInfo(getScriptFileName()).path();
+    const dbbIn = require(here + "/dbb_import.js");
+    const settings = new DzAppSettings("DazBlenderBridge/LoadFromBlender");
+    const caption = "Load from Blender";
+
+    function ask() {
+        let start = settings.getStringValue("lastManifest", "");
+        if (!start) {
+            const parent = new DzAppSettings("DazBlenderBridge/SendToBlender").getStringValue("folderParent", "");
+            start = parent || App.getDocumentsPath() + "/DazBlenderBridge";
+        }
+        const path = FileDialog.doFileDialog(true, caption + ": pick manifest.json", start, "Exchange package (manifest.json)");
+        if (!path) {
+            return null;
+        }
+        settings.setStringValue("lastManifest", path);
+        return { manifest: String(path).replace(/\\/g, "/") };
+    }
+
+    function report(r) {
+        const lines = [];
+        r.morphs.forEach(function (m) {
+            lines.push("Morph " + m.label + " on " + m.figure + (m.updated ? " (updated)" : "") + ": " + m.group + ", value " + m.value);
+        });
+        r.poses.forEach(function (p) {
+            lines.push("Pose " + p.name + " on " + p.figure + ": " + p.channels + " channels"
+                + (p.unlocked ? ", " + p.unlocked + " locked channels set" : ""));
+        });
+        let text = (lines.length ? lines.join("\n") : "Nothing was loaded.") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
+        if (r.warnings.length) {
+            const shown = r.warnings.slice(0, 12);
+            if (r.warnings.length > shown.length) { shown.push("... and " + (r.warnings.length - shown.length) + " more"); }
+            text += "\n\nWarnings:\n" + shown.join("\n");
+        }
+        if (r.ok) {
+            MessageBox.information(text, caption, "&OK");
+        } else {
+            MessageBox.warning(text, caption, "&OK", "");
+        }
+    }
+
+    const args = getArguments();
+    const preset = args && args.length && args[0] && args[0].manifest ? args[0] : null;
+    const opts = preset || ask();
+    if (!opts) {
+        return;
+    }
+    let result;
+    setBusyCursor();
+    try {
+        result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+    } catch (e) {
+        result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
+    } finally {
+        clearBusyCursor();
+    }
+    if (preset) {
+        return result;
+    }
+    report(result);
+})();

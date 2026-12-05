@@ -3,7 +3,8 @@
 // that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs } to DzScript.execute();
-// the result is then returned instead of shown.
+// nothing is shown then. DzScript.result() gives null in Daz Studio 6.26: callers that need the report call
+// dbb_export.js exportPackage() themselves.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");

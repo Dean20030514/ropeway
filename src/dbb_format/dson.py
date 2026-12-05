@@ -63,19 +63,22 @@ def _check_folder(folder):
         raise DsonError(f"folder name {folder!r} may use only letters, digits, spaces, '_', '-', '.'")
 
 
-def morph_asset_location(content_dir, geometry_url, name, author=DEFAULT_AUTHOR):
+def morph_asset_location(content_dir, geometry_url, name, author=DEFAULT_AUTHOR, file_name=None):
     """Where a morph for the figure goes: (file path, asset id).
 
     `<content dir>/data/<figure folder>/Morphs/<author>/<name>.dsf`; Daz Studio loads morphs from the figure's
-    Morphs folder when it loads the figure.
+    Morphs folder when it loads the figure. `file_name` (without `.dsf`) replaces the morph name in the file name, for
+    two figures that share a folder and get a morph of the same name (a geograft and its target).
     """
     _check_name(name, "morph name")
     _check_folder(author)
+    if file_name is not None:
+        _check_name(file_name, "file name")
     path, fragment = split_url(geometry_url)
     if not path.startswith("/data/") or not path.lower().endswith(".dsf") or not fragment:
         raise DsonError(f"not a figure geometry URL: {geometry_url!r}")
     figure_folder = path.rsplit("/", 1)[0]
-    rel = f"{figure_folder}/Morphs/{author}/{name}.dsf"
+    rel = f"{figure_folder}/Morphs/{author}/{file_name or name}.dsf"
     file_path = os.path.join(content_dir, *rel.strip("/").split("/"))
     return file_path, quote(rel)
 

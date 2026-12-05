@@ -1,4 +1,4 @@
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.3).
+"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.4).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
@@ -17,6 +17,13 @@ from .dbb_format import axes, dson, formula, package, pose
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
 SHAPE_KEY_LIMIT = 10.0  # Blender's slider range
+
+# geografts (format/SPEC.md "Geografts"): mesh attributes the weld node group reads, and its modifier
+GRAFT_PAIR = "dbb_graft_pair"  # graft, point: the target vertex a vertex is welded to, -1 for none
+GRAFT_WELD = "dbb_graft_weld"  # graft and target, point: welded vertices
+GRAFT_HIDDEN = "dbb_graft_hidden"  # target, face: faces a graft hides
+GRAFT_MODIFIER = "Daz Geografts"
+WELD_DISTANCE_M = 1e-6  # paired vertices are moved exactly onto the target's first
 
 
 class ImportError_(Exception):
@@ -411,14 +418,16 @@ def _follower_rest(follower, root, report):
     return None
 
 
-def _drive_from(target_obj, obj):
-    """Shape keys of a fitted object follow the target figure's key of the same name (Daz's auto-follow)."""
+def _drive_from(target_obj, obj, rec):
+    """Shape keys of a fitted object follow the key of the same name on the figure it is fitted to (Daz's
+    auto-follow; format/SPEC.md rule 13), except correctives with a control of their own (add_correctives)."""
     if not obj.data.shape_keys or not target_obj.data.shape_keys:
         return 0
     src = target_obj.data.shape_keys
+    own = {m["name"] for m in rec["morphs"] if m["control"]}
     n = 0
     for kb in obj.data.shape_keys.key_blocks[1:]:
-        if kb.name not in src.key_blocks:
+        if kb.name not in src.key_blocks or kb.name in own:
             continue
         fc = kb.driver_add("value")
         drv = fc.driver
@@ -431,6 +440,127 @@ def _drive_from(target_obj, obj):
         var.targets[0].data_path = f'key_blocks["{kb.name}"].value'
         n += 1
     return n
+
+
+# ------------------------------------------------------------------ geografts
+
+def _set_attribute(me, name, type_, domain, values):
+    attr = me.attributes.get(name)
+    if attr is None:
+        attr = me.attributes.new(name, type_, domain)
+    attr.data.foreach_set("value", values)
+
+
+def _named_attribute(nodes, name, data_type):
+    n = nodes.new("GeometryNodeInputNamedAttribute")
+    n.data_type = data_type
+    n.inputs["Name"].default_value = name
+    return n.outputs["Attribute"]
+
+
+def _active_uv(obj):
+    uv = obj.data.uv_layers.active
+    return uv.name if uv is not None else None
+
+
+def build_graft_weld(target, grafts):
+    """A geometry nodes modifier on `target` that shows Daz's welded mesh (format/SPEC.md "Geografts"): each graft's
+    evaluated mesh is joined in, its paired vertices are moved onto the target's and merged with them, and the faces
+    the grafts hide are left out. Both objects keep their own vertices, so shape keys and morphs stay Daz's."""
+    ng = bpy.data.node_groups.new(f"{GRAFT_MODIFIER} ({target.name})", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nodes, links = ng.nodes, ng.links
+    g_in = nodes.new("NodeGroupInput")
+    g_out = nodes.new("NodeGroupOutput")
+    join = nodes.new("GeometryNodeJoinGeometry")
+    target_uv = _active_uv(target)
+    # Join Geometry puts the newest link first (measured in Blender 5.2 and 5.3): link the grafts last to first,
+    # then the target, so the target's vertices come first and keep their indices
+    for graft in reversed(grafts):
+        info = nodes.new("GeometryNodeObjectInfo")
+        info.transform_space = "RELATIVE"
+        info.inputs["Object"].default_value = graft
+        # paired vertices where the target's are (Daz draws the target's vertex)
+        sample = nodes.new("GeometryNodeSampleIndex")
+        sample.data_type = "FLOAT_VECTOR"
+        sample.domain = "POINT"
+        links.new(g_in.outputs[0], sample.inputs["Geometry"])
+        links.new(nodes.new("GeometryNodeInputPosition").outputs[0], sample.inputs["Value"])
+        links.new(_named_attribute(nodes, GRAFT_PAIR, "INT"), sample.inputs["Index"])
+        move = nodes.new("GeometryNodeSetPosition")
+        links.new(info.outputs["Geometry"], move.inputs["Geometry"])
+        links.new(_named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), move.inputs["Selection"])
+        links.new(sample.outputs["Value"], move.inputs["Position"])
+        geometry = move.outputs["Geometry"]
+        # materials that read the active UV map find the graft's under the target's name
+        graft_uv = _active_uv(graft)
+        if target_uv and graft_uv and graft_uv != target_uv:
+            store = nodes.new("GeometryNodeStoreNamedAttribute")
+            store.data_type = "FLOAT2"
+            store.domain = "CORNER"
+            store.inputs["Name"].default_value = target_uv
+            links.new(geometry, store.inputs["Geometry"])
+            links.new(_named_attribute(nodes, graft_uv, "FLOAT_VECTOR"), store.inputs["Value"])
+            geometry = store.outputs["Geometry"]
+        links.new(geometry, join.inputs[0])
+    links.new(g_in.outputs[0], join.inputs[0])
+    hide = nodes.new("GeometryNodeDeleteGeometry")
+    hide.domain = "FACE"
+    hide.mode = "EDGE_FACE"  # keep every vertex: the target's vertex indices stay Daz's
+    links.new(join.outputs[0], hide.inputs["Geometry"])
+    links.new(_named_attribute(nodes, GRAFT_HIDDEN, "BOOLEAN"), hide.inputs["Selection"])
+    weld = nodes.new("GeometryNodeMergeByDistance")
+    links.new(hide.outputs[0], weld.inputs["Geometry"])
+    links.new(_named_attribute(nodes, GRAFT_WELD, "BOOLEAN"), weld.inputs["Selection"])
+    weld.inputs["Distance"].default_value = WELD_DISTANCE_M
+    links.new(weld.outputs[0], g_out.inputs[0])
+    for i, n in enumerate(nodes):
+        n.location = (200.0 * (i % 8), -200.0 * (i // 8))
+    mod = target.modifiers.new(GRAFT_MODIFIER, "NODES")
+    mod.node_group = ng
+    return mod
+
+
+def setup_grafts(objects, made, report):
+    """Mark the welded vertices and hidden faces, weld every geograft into its target and hide the graft object
+    (its mesh is drawn as part of the target's). Returns the ids of the grafts."""
+    by_target = defaultdict(list)
+    for rec in objects.values():
+        graft = rec.get("graft") if rec["type"] == "figure" else None
+        if graft is None or rec["conform_target"] not in made or rec["id"] not in made:
+            continue
+        by_target[rec["conform_target"]].append(rec)
+    done = []
+    for tid, recs in by_target.items():
+        target = made[tid]
+        tme = target.data
+        weld = [False] * len(tme.vertices)
+        hidden = [False] * len(tme.polygons)
+        objs = []
+        for rec in recs:
+            obj = made[rec["id"]]
+            pair = [-1] * len(obj.data.vertices)
+            own_weld = [False] * len(obj.data.vertices)
+            for g, t in rec["graft"]["vertex_pairs"]:
+                pair[g] = t
+                own_weld[g] = True
+                weld[t] = True
+            for f in rec["graft"]["hidden_faces"]:
+                hidden[f] = True
+            _set_attribute(obj.data, GRAFT_PAIR, "INT", "POINT", pair)
+            _set_attribute(obj.data, GRAFT_WELD, "BOOLEAN", "POINT", own_weld)
+            obj["dbb_graft_target"] = target
+            obj.hide_set(True)
+            obj.hide_render = True
+            objs.append(obj)
+            done.append(rec["id"])
+            report.objects[rec["id"]]["graft"] = {"target": target.name, "pairs": len(rec["graft"]["vertex_pairs"]),
+                                                  "hidden_faces": len(rec["graft"]["hidden_faces"])}
+        _set_attribute(tme, GRAFT_WELD, "BOOLEAN", "POINT", weld)
+        _set_attribute(tme, GRAFT_HIDDEN, "BOOLEAN", "FACE", hidden)
+        build_graft_weld(target, objs)
+    return done
 
 
 DEG = 180.0 / math.pi
@@ -622,14 +752,18 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             obj = build_mesh_object(rec, rec["label"], collection, report, images)
             add_shape_keys(obj, rec)
             obj.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
-        if subdivision and rec["mesh"]["subd_viewport_level"] > 0:
-            sub = obj.modifiers.new("Subdivision", "SUBSURF")
-            sub.levels = rec["mesh"]["subd_viewport_level"]
-            sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
         made[rec["id"]] = obj
         report.objects[rec["id"]] = {"object": obj.name, "vertices": rec["mesh"]["vertex_count"],
                                      "faces": len(rec["mesh"]["faces"]), "morphs": len(rec["morphs"])}
     report.timings["meshes"] = round(time.monotonic() - t, 3)
+
+    # geografts are drawn as part of their target, which subdivides the welded mesh
+    grafts = set(setup_grafts(objects, made, report))
+    for rec in ordered:
+        if subdivision and rec["mesh"]["subd_viewport_level"] > 0 and rec["id"] not in grafts:
+            sub = made[rec["id"]].modifiers.new("Subdivision", "SUBSURF")
+            sub.levels = rec["mesh"]["subd_viewport_level"]
+            sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
 
     # parents (props, and figures parented to another object without being fitted to it)
     for rec in ordered:
@@ -647,10 +781,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         child.parent = target
         child.matrix_world = world
 
-    # fitted objects follow the figure's shape keys
+    # fitted objects follow the shape keys of the figure they are fitted to (a geograft on clothing follows the
+    # clothing, which follows the body)
     for rec in followers:
-        root = _figure_root(rec, objects)
-        _drive_from(made[root["id"]], made[rec["id"]])
+        _drive_from(made[rec["conform_target"]], made[rec["id"]], rec)
 
     t = time.monotonic()
     for rec in roots:
@@ -667,8 +801,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
     report.timings["pose"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
-    for rec in roots:
-        report.objects[rec["id"]]["drivers"] = add_correctives(rigs[rec["id"]], made[rec["id"]], rec, report)
+    for rec in roots + followers:
+        # a fitted figure's own correctives read its bones, which are the figure's bones of the same name
+        rig = rigs[_figure_root(rec, objects)["id"]]
+        report.objects[rec["id"]]["drivers"] = add_correctives(rig, made[rec["id"]], rec, report)
     report.timings["drivers"] = round(time.monotonic() - t, 3)
 
     context.view_layer.update()

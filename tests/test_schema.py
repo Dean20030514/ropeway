@@ -135,7 +135,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.2", "0.4", "1.3", "0", "0.3.0", "x.y", None, 1):
+        for bad in ("0.1", "0.3", "0.5", "1.4", "0", "0.4.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -327,6 +327,35 @@ class RuleTest(unittest.TestCase):
         channels[0]["bone"] = "tip"
         channels[0]["control"] = "Nope"
         self.assertReported("is not a control")
+
+    def test_16_grafts(self):
+        cap = self.root["objects"]["CubeCap"]
+        graft = cap["graft"]
+        cases = [
+            (lambda g, c: c.__setitem__("conform_target", None), "needs a conform_target"),
+            (lambda g, c: g["vertex_pairs"][0].pop(), "expected [own vertex, target vertex]"),
+            (lambda g, c: g["vertex_pairs"][0].__setitem__(1, -1), "expected [own vertex, target vertex]"),
+            (lambda g, c: g["vertex_pairs"][0].__setitem__(0, 5), "vertex 5 out of range"),
+            (lambda g, c: g["vertex_pairs"][1].__setitem__(0, 0), "appears in two pairs"),
+            (lambda g, c: g["vertex_pairs"][1].__setitem__(1, 8), "appears in two pairs"),
+            (lambda g, c: g["vertex_pairs"][0].__setitem__(1, 12), "target vertex 12 out of range"),
+            (lambda g, c: g["hidden_faces"].append(1), "distinct"),
+            (lambda g, c: g["hidden_faces"].append(-1), "not negative"),
+            (lambda g, c: g["hidden_faces"].append(10), "face 10 out of range"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                cap = self.root["objects"]["CubeCap"]
+                mutate(cap["graft"], cap)
+                self.assertReported(text)
+        # a graft's target-side checks use the target's mesh: the cube has 12 vertices and 10 faces
+        self.root = _support.sample_d2b()
+        self.root["objects"]["CubeCap"]["graft"]["vertex_pairs"][0][1] = 11
+        self.root["objects"]["CubeCap"]["graft"]["vertex_pairs"][3][1] = 8
+        self.root["objects"]["CubeCap"]["graft"]["hidden_faces"] = [9, 0]
+        self.assertEqual(_support.validate_root(self.root), [])
+        self.assertEqual(graft["vertex_pairs"][0], [0, 8])
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

@@ -10,7 +10,7 @@ import re
 from . import formula
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.3"
+FORMAT_VERSION = "0.4"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.1"
 
@@ -65,6 +65,7 @@ RECORDS = {
         "label": F("string"),
         "parent": F("string|null"),
         "conform_target": F("string|null"),
+        "graft": F("Graft|null", "figure"),
         "source": F("Source"),
         "world_matrix": F("mat4"),
         "mesh": F("Mesh"),
@@ -80,6 +81,10 @@ RECORDS = {
         "asset_url": F("string|null"),
         "geometry_url": F("string|null"),
         "vertex_count": F("integer"),
+    },
+    "Graft": {
+        "vertex_pairs": F("array<array<integer>>"),
+        "hidden_faces": F("array<integer>"),
     },
     "Mesh": {
         "vertex_count": F("integer"),
@@ -452,6 +457,48 @@ def _object_rules(obj, path, errors):
         if any(v >= n for v in indices):
             errors.append(f"{mpath}.deltas: vertex index out of range (vertex_count {n})")
 
+    graft = obj.get("graft")
+    if graft is not None:
+        _graft_rules(obj, graft, path, errors)
+
+
+def _graft_rules(obj, graft, path, errors):
+    """Rule 16, the part that needs only the graft's own object."""
+    gpath = f"{path}.graft"
+    n = obj["mesh"]["vertex_count"]
+    if obj["conform_target"] is None:
+        errors.append(f"{gpath}: a graft needs a conform_target")
+    own, other = set(), set()
+    for i, pair in enumerate(graft["vertex_pairs"]):
+        if len(pair) != 2 or pair[0] < 0 or pair[1] < 0:
+            errors.append(f"{gpath}.vertex_pairs[{i}]: expected [own vertex, target vertex]")
+            return
+        if pair[0] >= n:
+            errors.append(f"{gpath}.vertex_pairs[{i}]: vertex {pair[0]} out of range (vertex_count {n})")
+            return
+        if pair[0] in own or pair[1] in other:
+            errors.append(f"{gpath}.vertex_pairs[{i}]: a vertex appears in two pairs")
+            return
+        own.add(pair[0])
+        other.add(pair[1])
+    hidden = graft["hidden_faces"]
+    if len(set(hidden)) != len(hidden) or any(f < 0 for f in hidden):
+        errors.append(f"{gpath}.hidden_faces: faces must be distinct and not negative")
+
+
+def _graft_target_rules(obj, target, path, errors):
+    """Rule 16, the target side: pairs and hidden faces within the target's mesh."""
+    gpath = f"{path}.graft"
+    graft = obj["graft"]
+    n = target["mesh"]["vertex_count"]
+    bad = [p[1] for p in graft["vertex_pairs"] if p[1] >= n]
+    if bad:
+        errors.append(f"{gpath}.vertex_pairs: target vertex {bad[0]} out of range ({target['id']!r} has {n})")
+    faces = len(target["mesh"]["faces"])
+    bad = [f for f in graft["hidden_faces"] if f >= faces]
+    if bad:
+        errors.append(f"{gpath}.hidden_faces: face {bad[0]} out of range ({target['id']!r} has {faces})")
+
 
 def _control_rules(obj, bones, path, errors):
     """Rules 12 and 14 for a figure."""
@@ -547,6 +594,7 @@ def validate_package_data(manifest, objects, strict=True):
     if errors:
         return errors
     types = {e["id"]: e["type"] for e in manifest["objects"]}
+    valid = set()
     for i, entry in enumerate(manifest["objects"]):
         oid = entry["id"]
         if oid not in objects:
@@ -558,6 +606,7 @@ def validate_package_data(manifest, objects, strict=True):
         errors.extend(obj_errors)
         if obj_errors:
             continue
+        valid.add(oid)
         if obj["id"] != oid or obj["type"] != entry["type"]:
             errors.append(f"{path}: id/type differ from the manifest entry")
         for key in ("parent", "conform_target"):
@@ -581,6 +630,11 @@ def validate_package_data(manifest, objects, strict=True):
                     and morph.get("name") not in names:
                 errors.append(f"objects/{entry['id']}.morphs[{j}].control: none, and {obj['conform_target']!r} has no "
                               f"morph {morph.get('name')!r} to follow")
+    for oid in sorted(valid):  # rule 16, the target side
+        obj = objects[oid]
+        target = obj.get("conform_target")
+        if obj.get("graft") is not None and target in valid:
+            _graft_target_rules(obj, objects[target], f"objects/{oid}", errors)
     return errors
 
 

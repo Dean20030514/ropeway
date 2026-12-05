@@ -101,6 +101,7 @@ def cube_figure():
         "label": "Cube Figure",
         "parent": None,
         "conform_target": None,
+        "graft": None,
         "source": {
             "asset_url": "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure",
             "geometry_url": "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure-1",
@@ -187,9 +188,81 @@ def box_prop():
     }
 
 
-def cube_figure_package():
-    """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop."""
-    objects = [cube_figure(), box_prop()]
+GRAFT_GAP_CM = 0.01  # the graft's own corners sit this far above the cube's top: Daz draws the cube's vertices
+CAP_FIX_KEYS = [[0.0, 0.0], [90.0, 1.0]]  # CapFix: linear in upper's X rotation
+
+
+def cube_cap_graft():
+    """A pyramid cap grafted onto the cube's top: its 4 corners pair with the cube's top vertices (8-11), the cube's
+    top face (1) is hidden, and its apex is its own. Weighted to `upper`; follows the cube's Stretch and BendFix, and
+    has a corrective of its own, CapFix, driven by its `upper` bone (like G9 Base Shorts' own correctives)."""
+    fig = cube_figure()
+    top = [fig["mesh"]["vertices"][v] for v in (8, 9, 10, 11)]
+    vertices = [[x, y + GRAFT_GAP_CM, z] for x, y, z in top] + [[0.0, 24.0, 0.0]]
+    faces = [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]
+    coords = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.5, 0.5]]
+    skeleton = [dict(b) for b in fig["skeleton"]]
+    channels = [dict(c) for c in fig["pose"]]
+    return {
+        "id": "CubeCap",
+        "type": "figure",
+        "name": "CubeCap",
+        "label": "Cube Cap",
+        "parent": "CubeFigure",
+        "conform_target": "CubeFigure",
+        "graft": {"vertex_pairs": [[0, 8], [1, 9], [2, 10], [3, 11]], "hidden_faces": [1]},
+        "source": {
+            "asset_url": "/data/DazBlenderBridge/Tests/CubeCap.dsf#CubeCap",
+            "geometry_url": "/data/DazBlenderBridge/Tests/CubeCap.dsf#CubeCap-1",
+            "vertex_count": len(vertices),
+        },
+        "world_matrix": _identity(),
+        "mesh": {
+            "vertex_count": len(vertices),
+            "vertices": vertices,
+            "faces": faces,
+            "face_groups": ["Cap"],
+            "face_group_indices": [0] * len(faces),
+            "face_materials": [0] * len(faces),
+            "uv_sets": [{"name": "Cap UV", "coords": coords, "face_indices": [list(f) for f in faces]}],
+            "active_uv_set": "Cap UV",
+            "subd_viewport_level": 1,
+            "subd_render_level": 2,
+        },
+        "materials": [{"name": "Point", "shader": "Iray Uber",
+                       "properties": {"Base Color": {"value": [0.9, 0.1, 0.1], "image": None}}}],
+        "skeleton": skeleton,
+        "skin": {"method": "linear", "weights": {"upper": [[v, 1.0] for v in range(len(vertices))]}},
+        "pose": channels,
+        "morphs": [
+            {
+                "name": "Stretch", "label": "Stretch", "group": "/Morphs/Tests", "kind": "shape",
+                "value": 0.5, "min": 0.0, "max": 1.0, "source_url": None,
+                "deltas": [[v, 0.0, 5.0, 0.0] for v in range(len(vertices))], "control": None,
+            },
+            {
+                "name": "BendFix", "label": "Bend Fix", "group": "/Pose Controls/Tests", "kind": "corrective",
+                "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
+                "deltas": [[4, 0.0, 0.0, 1.0]], "control": None,
+            },
+            {
+                "name": "CapFix", "label": "Cap Fix", "group": "/Pose Controls/Tests", "kind": "corrective",
+                "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
+                "deltas": [[4, 2.0, 0.0, 0.0]], "control": "CapFix:Value",
+            },
+        ],
+        "controls": [
+            {"id": "CapFix:Value", "label": "Cap Fix", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
+             "inputs": [{"op": "spline", "source": {"bone": "upper", "channel": "rotation", "axis": "x"},
+                         "keys": [list(k) for k in CAP_FIX_KEYS], "interpolation": "linear"}]},
+        ],
+        "driven_channels": [],
+    }
+
+
+def cube_figure_package(graft=False):
+    """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft)."""
+    objects = [cube_figure(), box_prop()] + ([cube_cap_graft()] if graft else [])
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED
     )

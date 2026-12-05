@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // "Blender to Daz" loader: brings the morphs and pose presets of a blender_to_daz package (format/SPEC.md, format
-// 0.3) into the current scene.
+// 0.4) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
@@ -20,7 +20,7 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.3";
+const FORMAT_VERSION = "0.4";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },
@@ -75,11 +75,11 @@ function rootFigure(node) {
     return n && n.inherits && n.inherits("DzFigure") ? n : null;
 }
 
-function figures() {
+function figures(followersToo) {
     const out = [];
     for (let i = 0; i < Scene.getNumNodes(); i++) {
         const n = Scene.getNode(i);
-        if (n.inherits("DzFigure") && !n.getFollowTarget()) {
+        if (n.inherits("DzFigure") && (followersToo || !n.getFollowTarget())) {
             out.push(n);
         }
     }
@@ -95,13 +95,15 @@ function geometryUri(node) {
 }
 
 function findTarget(asset, preferred) {
-    // the figure a morph or pose belongs to: same geometry asset (morphs), then the selected figure, the same label,
-    // or the only candidate
-    const cands = figures().filter(function (n) {
-        return !asset.target_geometry_url || geometryUri(n) === asset.target_geometry_url;
+    // the figure a morph or pose belongs to: same geometry asset (morphs; fitted figures such as geografts too), then
+    // the selected figure or the one fitted to it, the same label, or the only candidate
+    const byGeometry = !!asset.target_geometry_url;
+    const cands = figures(byGeometry).filter(function (n) {
+        return !byGeometry || geometryUri(n) === asset.target_geometry_url;
     });
-    if (preferred && cands.indexOf(preferred) >= 0) {
-        return preferred;
+    const mine = preferred ? cands.filter(function (n) { return n === preferred || rootFigure(n) === preferred; }) : [];
+    if (mine.length === 1) {
+        return mine[0];
     }
     const byLabel = cands.filter(function (n) { return String(n.getLabel()) === asset.target_label; });
     if (byLabel.length === 1) {
@@ -177,7 +179,9 @@ function loadMorph(fig, asset, packageDir, warnings) {
         updated = true;
     } else {
         const url = (mapped ? String(data.asset_info.id) : fileUrl(asset.path)) + "#" + encodeURIComponent(name);
-        const loader = packageDir + "/loaders/" + name + ".duf";
+        // one loader per figure: a geograft and its target get morphs of the same name
+        const owner = String(fig.getName()).replace(/[^A-Za-z0-9_.-]/g, "_");
+        const loader = packageDir + "/loaders/" + name + "-" + owner + ".duf";
         new DzDir(packageDir).mkpath(packageDir + "/loaders");
         dbb.writeText(loader, dbb.asciiJson({
             file_version: "0.6.0.0",
@@ -196,14 +200,13 @@ function loadMorph(fig, asset, packageDir, warnings) {
                 + "this morph with the figure next time; add it in Edit > Preferences > Content Directory Manager");
         }
     }
+    // the value is set once every morph of the package is loaded (loadPackage): dialling a figure's morph first would
+    // let Daz project it onto a geograft that is about to get its own morph of that name
     const ctl = m.getValueControl();
-    if (asset.value !== null && asset.value !== undefined) {
-        ctl.setValue(asset.value);
-    }
-    settle();
     return {
-        name: name, label: String(ctl.getLabel()), group: String(ctl.getPath()), figure: String(fig.getLabel()),
-        value: ctl.getValue(), updated: updated, mapped: mapped,
+        ctl: ctl,
+        info: { name: name, label: String(ctl.getLabel()), group: String(ctl.getPath()), figure: String(fig.getLabel()),
+            value: ctl.getValue(), updated: updated, mapped: mapped },
     };
 }
 
@@ -300,11 +303,14 @@ function loadPackage(opts) {
             if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)) {
                 return;
             }
+            const loaded = [];
             manifest.assets.filter(function (a) { return a.type === type; }).forEach(function (asset) {
                 try {
                     const fig = findTarget(asset, preferred);
                     if (type === "morph") {
-                        result.morphs.push(loadMorph(fig, asset, packageDir, result.warnings));
+                        const r = loadMorph(fig, asset, packageDir, result.warnings);
+                        r.value = asset.value;
+                        loaded.push(r);
                     } else {
                         result.poses.push(applyPose(fig, asset, result.warnings));
                     }
@@ -312,6 +318,16 @@ function loadPackage(opts) {
                     failed++;
                     result.warnings.push(asset.name + ": " + e.message);
                 }
+            });
+            loaded.forEach(function (r) {
+                if (r.value !== null && r.value !== undefined) {
+                    r.ctl.setValue(r.value);
+                }
+            });
+            settle();
+            loaded.forEach(function (r) {
+                r.info.value = r.ctl.getValue();
+                result.morphs.push(r.info);
             });
         });
     } finally {

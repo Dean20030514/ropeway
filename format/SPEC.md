@@ -1,4 +1,4 @@
-# Exchange package format 0.3
+# Exchange package format 0.4
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -41,6 +41,9 @@ A package is a folder:
   values).
 - Changes in 0.3: pose-driven correctives (Morph `kind` `corrective` with `Morph.control`), `Object.controls` and
   `Object.driven_channels` on figures (see "Controls"), rules 12-14; corrective morphs are left out of the rest shape.
+- Changes in 0.4: geografts (`Object.graft` on figures, the Graft record, rule 16; see "Geografts"); fitted figures'
+  own correctives and `controls` (see "Controls"), and projected morphs follow the `conform_target`'s (rule 13) rather
+  than the root figure's.
 
 ## Space and units
 
@@ -77,12 +80,34 @@ A package is a folder:
 - Each `shape` Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes
   from 0 to 1, including every morph that control drives through formulas (exported correctives excluded). A
   `corrective` Morph's `deltas` are the morph's own offsets, applied at the value of its control (see "Controls").
-  A fitted object carries a Morph of the same name when the figure's morph moves it (projected morphs); importers
-  drive it from the figure's.
+  A fitted object carries a Morph of the same name when the morph of the figure it is fitted to moves it (projected
+  morphs); importers drive it from that figure's (`conform_target`, rule 13): a geograft on clothing follows the
+  clothing, which follows the body.
 - Setting every `shape` Morph's shape key to its `value` and every `corrective` one to its control's value in the
   rest pose reproduces the rest shape Daz Studio shows.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
+
+## Geografts
+
+A geograft is a figure Daz Studio welds into the figure it follows (`DzFigure.isGraftFollowing()`), such as anatomy
+on a body or a graft on clothing. Its Object names that figure in `conform_target` and says in `graft` how the two
+join; every other figure has `graft` null. Measured in Daz Studio 6.26 on Genesis 9 with the Genesis 9 Toon Eye Socket
+and on G9 Base Shorts with the Toon Base Shorts graft (`tests/daz/probe_graft*.dsa`):
+
+- Daz shows one welded mesh: the target's vertices, then the graft's. A graft face uses the target's vertex at a
+  paired corner (`vertex_pairs`), and the target's `hidden_faces` are left out. The materials are the target's, then
+  the graft's.
+- A paired vertex is drawn where the target's vertex is, at rest and posed. The graft's own position for it is not
+  used; it differs by up to 0.05 cm (the graft's own morphs and skinning).
+- `hidden_faces` are the target faces the weld drops: Daz's `getFollowTargetHiddenFaces()`, the faces
+  `getOriginalToWeldMeshList()` maps to -1, as indices into the target's `Mesh.faces`.
+- Each object keeps its own vertices in their original order (rest shape, morphs, weights), so a morph written back
+  matches each one's geometry.
+- Importers show the welded mesh: hidden faces left out, paired vertices at the target's positions, normals and
+  subdivision computed across the seam.
+- A morph that moves both sides of the seam is a morph of the same name on each object; "Blender to Daz" writes both
+  (see "DSON assets written by Blender to Daz").
 
 ## Controls
 
@@ -108,6 +133,12 @@ is
 - `Morph.control` names the control whose value the corrective's shape key takes. `driven_channels` name bone
   channels whose value comes from a control (Genesis 9's twist bones follow the limb's twist); the control's value
   is the channel value in degrees (rotation) or centimetres (translation), the user's own part included as `value`.
+- A fitted figure has `controls` of its own when Daz drives some of its morphs by formulas of their own: G9 Base
+  Shorts' `body_cbs_thigh_z24n_l`, `body_cbs_thigh_z90n_lr` and others, which Genesis 9 does not have (measured in
+  Daz Studio 6.26, `tests/daz/probe_graft4.dsa`). Their bone sources name the fitted figure's bones, which follow the
+  figure's bones of the same name; its `driven_channels` are empty. A property that follows another (Daz's follow
+  link, which projected morphs use) has the followed property's formula, under the same id (the morph names match).
+  Its other correctives have no control and follow the `conform_target`'s morph of the same name.
 - Daz Studio 6.26 sometimes reads twice the formula's value for some of Genesis 9's Flex morphs that have an alias
   property on a bone, which ones depending on what a script did before; the formula above is what is exported
   (`docs/ai/agents/live-testing.md`).
@@ -169,7 +200,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.3`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.4`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -205,6 +236,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `label` | string | yes | | Daz node label. |
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
+| `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `source` | Source | yes | | Where the object came from, for the way back. |
 | `world_matrix` | mat4 | yes | | The node's world transform in Daz at the current pose, mapping `Mesh.vertices` to world space (see "Space and units"). |
 | `mesh` | Mesh | yes | | Geometry at the base resolution. |
@@ -223,6 +255,13 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `asset_url` | string\|null | yes | | DSON URL of the node asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9`; null when the node was not loaded from an asset. |
 | `geometry_url` | string\|null | yes | | DSON URL of the geometry asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1`. Morphs written back name it as their `parent`. |
 | `vertex_count` | integer | yes | | Vertex count of the base geometry. Equals `Mesh.vertex_count` in 0.2. |
+
+### Graft
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `vertex_pairs` | array<array<integer>> | yes | | `[own vertex, target vertex]` for each vertex Daz welds to the target, ascending by own vertex. |
+| `hidden_faces` | array<integer> | yes | | Faces of the target's `Mesh.faces` that Daz hides while the graft is on, ascending. |
 
 ### Mesh
 
@@ -306,7 +345,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `max` | number | yes | | Slider maximum. |
 | `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |
 | `deltas` | array<delta> | yes | | Sparse offsets from `Mesh.vertices`; each vertex at most once. |
-| `control` | string\|null | yes | | For a `corrective`: id of the control whose value it takes; null for a fitted object's corrective that follows the figure's morph of the same name. Null for a `shape`. |
+| `control` | string\|null | yes | | For a `corrective`: id of the control whose value it takes; null for a fitted object's corrective that follows the morph of the same name on its `conform_target`. Null for a `shape`. |
 
 ### Control
 
@@ -431,6 +470,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 15. Mailbox messages: `format_version` is compatible with the mailbox version `0.1`; `id` matches the id pattern;
     `created`, `started` and `updated` are UTC times with `Z`; a request's `manifest` is an absolute path with `/`
     ending in `/manifest.json`; `pid` is positive.
+16. Grafts: an object with a `graft` has a `conform_target`; every pair has two indices, a vertex of the object and
+    a vertex of the target, and no vertex appears twice on either side; `hidden_faces` are distinct faces of the
+    target.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -461,6 +503,12 @@ What the Blender exporter writes:
   is the shape key name with every character other than letters, digits and `_` replaced by `_`, the label is the
   shape key name, `min`/`max` the key's slider range widened to include 0 to 1. A name that is already a Daz morph
   of the figure (an imported shape key) is refused.
+- Geografts: a shape key of a geograft or of its target is written for every object of the welded group (the target
+  and its grafts) that has a shape key of that name, each as its own morph asset with the same morph name. A graft
+  without the key gets a morph that moves only its paired vertices, by the target's deltas: Blender leaves the rest
+  of the graft in place, and without a morph of that name Daz would project the target's morph onto it. Two figures
+  whose geometry files share a folder get the object name appended to the file name (not to the morph name).
+  "Load from Blender" loads every morph of the package before it sets their values.
 - Before writing a morph the exporter checks that the mesh still has Daz's vertices: the vertex count equals
   `Source.vertex_count`, and the topology fingerprint (SHA-1 of the little-endian int32 sequence vertex count, face
   count, then per face its corner count and vertex indices; `dson.topology_fingerprint`) equals the one the

@@ -31,12 +31,20 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 7, live round trip | `python -I tests/link_g9.py` (Daz and Blender together: one heavy group; about 2 minutes) | 0 the Daz run, `tests/daz/check_link_g9.py` and both Blender runs passed; 2 a Daz is open |
 | Plan item 7 with the plugin | `python -I tests/link_g9.py --plugin` (the installed DLL must be `build\daz-plugin`'s) | 0 as above, plus the plugin's log lines and its presence removed on close; 2 also when the plugin is not installed |
 | Resident-loop probe (plan item 7) | `daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident` | 0 probe ran (findings below); `probe_timer.dsa` writes `done.json` from a timer only, so it times out by design (that was the finding) |
+| Geografts on generated data | `python -I tools/blender_run.py --version all tests/blender/test_graft_synth.py` | 0 ok (no Daz content) |
+| Plan item 8.1, Daz export | `daz_run.ps1 -Script tests\daz\export_graft.dsa -Instance Graft -TimeoutSec 1200` | 0 four packages and `truth.json` (weld data, cached meshes of both targets and both grafts) written |
+| Plan item 8.1, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_graft.py -- --run work/daz-runs/<Graft run>` | 0 every welded-mesh check passed; writes `graft-check-<version>.json` |
+| Plan item 8.1, back to Daz (Blender) | `python -I tools/blender_run.py --version all tests/blender/export_graft_to_daz.py -- --src work/daz-runs/<Graft run>/pkg-rest --out work/to-daz-graft` | 0 written: `work/to-daz-graft/<52\|53>/expected.json` |
+| Plan item 8.1, back to Daz (Daz) | `daz_run.ps1 -Script tests\daz\load_graft.dsa -Instance LoadGraft -Job work\to-daz-graft\job.json -TimeoutSec 900`, then `python -I tests/daz/check_load_graft.py work/daz-runs/<run>` | 0 every check passed, negative controls included |
+| Geograft probes (plan item 8.1) | `daz_run.ps1 -Script tests\daz\probe_graft<n>.dsa -Instance Graft` (n = empty, 2, 3, 4) | 0 probe ran (findings below) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
   run sent to Blender (its `result.json` `info.morphValues`, non-zero ones): see "Loading what Blender wrote".
   After a format version change, export again and point `wrongManifest` at the new run: an older 0.x package is
   refused for its version, not for its direction.
+
+- Plan item 8.1's `work/to-daz-graft/job.json`: `{"packages": [<52 expected.json>, <53 expected.json>]}`.
 
 - `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
@@ -225,6 +233,33 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 - Plan item 6 acceptance (run 20261205-044815-Jcm): 31 native and 24 Rigify poses from each of Blender 5.2.3 and
   5.3.0, 115 correctives and 30 driven channels each, worst 9.3e-5 (correctives) and 7.2e-5 relative (driven
   channels, 0.0013 degrees at 18.67); Daz load 11.8 s, setting and reading 55 poses 5-7 s.
+
+## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
+
+- Graft API on the graft figure: `isGraftFollowing()`, `getNumWeldPoints()`, `getFollowerWeldIndex(i)` (own vertex),
+  `getFollowTargetWeldIndex(i)` (target vertex), `getFollowTargetHiddenFaces()` (the target faces the weld drops:
+  the same as the faces `getOriginalToWeldMeshList()` of the target's current shape maps to -1), and on the target's
+  shape `getWeldMeshToOriginalList()` (kept faces in weld order). `getCachedGeom()` of the target stays its own mesh
+  (vertex count unchanged); Daz's welded mesh is built from both as format/SPEC.md "Geografts" says.
+- Genesis 9 Toon Eye Socket: 400 vertices, 116 paired, 398 hidden body faces (25124 welded faces); Toon Base Shorts
+  graft: 318 vertices, 106 paired, no hidden faces. Both targets and the socket carry a push modifier
+  (`ToonShellOffset`) at 0 with zero weights; the shorts' Toon Outline prop has 0 vertices and a push `Offset` of 0.1
+  (the exporter warns about non-zero push modifiers). G9 Base Shorts has a mesh smoothing modifier with
+  `Enable Smoothing` 0.
+- A fitted figure can carry pose-driven correctives of its own: G9 Base Shorts has `body_cbs_thigh_z24n_l` (1 in the
+  test's pose3), `body_cbs_thigh_z24p_r`, `body_cbs_thigh_z90n_lr` and `body_cbs_thigh_x90n_lr`, which Genesis 9 does
+  not have. Without them posed shorts differed from Blender by up to 0.45 cm while the skinning itself was exact (a
+  vertex weighted only to `pelvis` is the pelvis transform of base plus morphs, 0 difference; `probe_graft4.dsa`).
+  The graft on the shorts gets projected copies of them once they are non-zero. Skin binding enums are readable from
+  the instance (`General` 0, `Blended` 2, `DualQuat` 1); both shorts objects are General with dual quaternions.
+- Priming projected morphs by setting a corrective's raw value to 1 does not create the ones a multiplicative factor
+  keeps at 0 in the rest pose (`body_cbs_thigh_x115n_z90p_l` and `_z90n_r`): the rest package's shorts have 21
+  morphs, the pose3 package's 23.
+- Test side: reading cached geometry at base resolution (`LOD` 0) must put the level back before the next export, or
+  that export records subdivision level 0.
+- Loading a morph of the same name onto a target and its graft (`load_graft.dsa`): Daz gives the graft's morph a
+  follow link to the target's (`getFollowProperty()` is the target's morph), yet with both set to 1 by the loader,
+  the target's set to 0 leaves the graft's at 1: each slider moves its own side.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

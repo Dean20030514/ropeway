@@ -140,6 +140,56 @@ def daz_morph_names(obj):
     return {m["name"] for m in obj.get("dbb_morphs", [])}
 
 
+# ------------------------------------------------------------------ geografts
+
+GRAFT_PAIR = "dbb_graft_pair"  # the importer's attribute: target vertex of each graft vertex, -1 for none
+
+
+def graft_target(obj):
+    target = obj.get("dbb_graft_target")
+    return target if isinstance(target, bpy.types.Object) else None
+
+
+def welded_group(mesh):
+    """`mesh` and the objects Daz welds it with (format/SPEC.md "Geografts"): the graft target first, then its
+    grafts. Just [mesh] for an object without grafts."""
+    target = graft_target(mesh) or mesh
+    grafts = [o for o in bpy.data.objects if o.type == "MESH" and o != target and graft_target(o) == target]
+    return [target] + grafts if grafts else [mesh]
+
+
+def graft_pairs(obj):
+    """{graft vertex: target vertex} of an imported geograft."""
+    attr = obj.data.attributes.get(GRAFT_PAIR)
+    if attr is None:
+        raise ExportError_(f"{obj.name}: the geograft's vertex pairs ({GRAFT_PAIR}) are missing; import it again")
+    values = [0] * len(obj.data.vertices)
+    attr.data.foreach_get("value", values)
+    return {g: t for g, t in enumerate(values) if t >= 0}
+
+
+def welded_morphs(group, key_name):
+    """[(object, Daz deltas, shape key)] for one shape key across a welded group. Each object with the key gets its
+    own deltas; a graft without it gets a morph that moves only its paired vertices with the target's, so Daz does
+    not project the target's morph onto the rest of the graft (Blender does not move it either)."""
+    out = []
+    target_key = None
+    for obj in group:
+        keys = obj.data.shape_keys
+        if keys is not None and key_name in keys.key_blocks:
+            out.append((obj, shape_key_deltas(obj, key_name), keys.key_blocks[key_name]))
+            if obj == group[0]:
+                target_key = out[-1]
+    if target_key is not None:
+        moved = {d[0]: d[1:] for d in target_key[1]}
+        have = {o for o, _, _ in out}
+        for obj in group[1:]:
+            if obj not in have:
+                deltas = [[g] + list(moved[t]) for g, t in sorted(graft_pairs(obj).items()) if t in moved]
+                out.append((obj, deltas, target_key[2]))
+    return out
+
+
 # ------------------------------------------------------------------ pose
 
 def _ordered_bones(arm):
@@ -243,28 +293,35 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
     files, assets = [], []
     if shape_keys:
         check_mesh(mesh)
-        geometry_url = mesh["dbb_geometry_url"]
-        taken = daz_morph_names(mesh)
-        seen = set()
+        welded = welded_group(mesh)  # a geograft and its target get morphs of the same name
+        seen, paths = set(), set()
         for key_name in shape_keys:
             name = safe_name(key_name)
-            if name in taken:
-                raise ExportError_(f"{name!r} is already a Daz morph of {label}; rename the shape key")
             if name in seen:
                 raise ExportError_(f"two shape keys become the Daz name {name!r}; rename one")
             seen.add(name)
-            kb = mesh.data.shape_keys.key_blocks[key_name]
-            deltas = shape_key_deltas(mesh, key_name)
-            if not deltas:
+            if not shape_key_deltas(mesh, key_name):
                 raise ExportError_(f"shape key {key_name!r} does not move any vertex")
-            path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author)
-            lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
-            data = dson.morph_dsf(asset_id, geometry_url, name, key_name, group, int(mesh["dbb_vertex_count"]),
-                                  deltas, lo, hi, author=author)
-            files.append((path, data))
-            assets.append({"type": "morph", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
-                           "name": name, "target_geometry_url": geometry_url, "target_label": label,
-                           "value": float(kb.value)})
+            for obj, deltas, kb in welded_morphs(welded, key_name):
+                obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
+                if obj != mesh:
+                    check_mesh(obj)
+                if name in daz_morph_names(obj):
+                    raise ExportError_(f"{name!r} is already a Daz morph of {obj_label}; rename the shape key")
+                geometry_url = obj["dbb_geometry_url"]
+                path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author)
+                if os.path.normcase(path) in paths:  # two figures in one folder
+                    path, asset_id = dson.morph_asset_location(content_dir, geometry_url, name, author,
+                                                               f"{name}_{safe_name(obj.get('dbb_name') or obj.name)}")
+                paths.add(os.path.normcase(path))
+                lo, hi = float(min(kb.slider_min, 0.0)), float(max(kb.slider_max, 1.0))
+                data = dson.morph_dsf(asset_id, geometry_url, name, key_name, group, int(obj["dbb_vertex_count"]),
+                                      deltas, lo, hi, author=author)
+                files.append((path, data))
+                assets.append({"type": "morph", "path": path.replace("\\", "/"),
+                               "content_dir": content_dir.replace("\\", "/"), "name": name,
+                               "target_geometry_url": geometry_url, "target_label": obj_label,
+                               "value": float(kb.value)})
     if export_pose:
         if arm is None:
             raise ExportError_(f"{mesh.name} has no armature to take a pose from")

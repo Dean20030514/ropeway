@@ -13,8 +13,8 @@ from dbb_format import schema, synth  # noqa: E402
 
 
 def sample_d2b():
-    """Fresh copy of the generated daz_to_blender package as a root dict."""
-    manifest, objects = synth.cube_figure_package()
+    """Fresh copy of the generated daz_to_blender package (cube figure, hat prop, cap graft) as a root dict."""
+    manifest, objects = synth.cube_figure_package(graft=True)
     return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
 
 

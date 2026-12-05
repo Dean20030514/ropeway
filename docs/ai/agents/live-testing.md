@@ -19,6 +19,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 4, Blender side | `python -I tools/blender_run.py --version all tests/blender/export_g9_to_daz.py -- --src work/daz-runs/<Export run>/pkg-pose1 --out work/to-daz` | 0 exported, refusals checked; writes `work/to-daz/<52\|53>/` |
 | Plan item 4, Daz side | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\load_g9.dsa -Instance LoadG9 -Job work\to-daz\job.json -Then tests\daz\check_load_g9.py -TimeoutSec 600` | 0 every acceptance check passed |
 | Loading probe (plan item 4) | `python -I tests/daz/make_load_probe.py <pkg-rest> work/load-probe`, then `daz_run.ps1 -Script tests\daz\probe_load.dsa -Instance Load -Job work\load-probe\job.json` | 0 probe ran (findings below) |
+| Materials on generated data | `python -I tools/blender_run.py --version all tests/blender/test_materials_synth.py` | 0 ok (no Daz content) |
+| Plan item 5, Iray side | `python -I tests/daz/make_render_job.py work/render-job`, then `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\render_compare.dsa -Instance Render -Job work\render-job\job.json -TimeoutSec 2400` | make: 0 job written, 1 content missing; run: 0 Iray images, packages and `truth.json` written |
+| Plan item 5, Blender side | `python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<Render run> [--case <name>]` (set `DBB_BLENDER_TIMEOUT=1500`) | 0 every acceptance check passed; run all cases for the negative controls |
+| Render probe (plan item 5) | `daz_run.ps1 -Script tests\daz\probe_render.dsa -Instance Probe` | 0 probe ran: renderers, render elements, properties and enum items |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -171,6 +175,44 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   toe and nostril heads differed by 0.2 cm.
 - Timings: loading the morph (loader file, deltas) 0.2 to 0.4 s, the menu script with morph and 138-bone pose 0.25
   to 0.5 s.
+
+## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
+
+- The user's Daz is localized: property labels and enum item texts are Chinese. Find properties by `getName()` and
+  set enums by index.
+- Render settings live in two render elements of the render manager: "General Render" (`DzRenderOptionsHelper`:
+  Dimension Preset, Pixel Size (`DzInt2Property`), Aspect Ratio, Constrain Proportions, Render Type, Render Target,
+  Auto Headlamp (0 Never, 1 When no lights), Render Style, ...) and "NVIDIA Iray Render Options"
+  (`DzIrayPropertyHolder`: Render Mode, Min/Max Samples, Max Time, Rendering Quality Enable, Post Denoiser Enable,
+  Pixel Filter, ...).
+- Environment and tone mapping are scene nodes in DS6, not render options: `Scene.addNode(new DzEnvironmentNode())`
+  and `new DzTonemapperNode()` (the UI actions are `DzNewEnvironmentNodeAction`, `DzNewTonemapperNodeAction`).
+  Environment Mode items: 0 Dome and Scene, 1 Dome Only, 2 Sun-Sky Only, 3 Scene Only. Environment Map is a
+  `DzFloatProperty`: `setMap(App.getImageMgr().getImage(path))`.
+- Size: `DzRenderOptions.imageSize` alone is ignored; set General Render "Pixel Size" with `setValue(new Point(w, h))`
+  and "Constrain Proportions" false. `opts.aspect` and `aspectWidth` are read only. Set `opts.renderViewport = false`.
+- Camera: `opts.camera` alone is ignored; also
+  `MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam)`.
+- `App.getRenderMgr().doRender(opts)` with Render Target "Direct to File" returns when the file is written. Iray used
+  the RTX 5070 (CUDA) plus CPU: 400 samples at 512x512 took 4 to 8 s per image.
+- A linear tone mapper: Film ISO 0, Burn Highlights 1, Crush Blacks 0, Vignetting 0, Saturation 1, Gamma 2.2; the
+  image is then linear with a scale of about 2.0e4 x cm2 Factor. cm2 Factor 5e-5 maps dome radiance 0.75 to 0.7514
+  (8-bit 224). `render_compare.dsa` measures this with `"calibrate": true` in the job (64x64 renders of the dome).
+- Iray MDL sources (read only): `C:\Program Files\DAZ 3D\DAZStudio6\shaders\iray\daz_3d\`. What
+  `src/dbb_format/material.py` takes from them: Uber's volume absorption is -ln(Transmitted Color) / distance and its
+  scattering SSS Amount (chromatic mode: SSS Color) / distance, anisotropy SSS Direction; PBRSkin scatters
+  -ln(SSS Color) / distance with its distances times 0.01 (cm to m); Uber's diffuse weight is 1 - translucency weight
+  (Scatter Only) or (1 - weight) times the base intensity (Scatter & Transmit).
+- `make_render_job.py` cases: `g9-laura` (Genesis 9 + Laura G9 All MAT) and `g3f-genevieve7` (Genesis 3 Female +
+  Genevieve 7 All Maps, in place of a Genesis 8 character: plan.md "已答复" 6). Every case is rendered at base
+  resolution, with a uniform dome (`uniform.hdr`, radiance 0.75) and no headlamp; shots: body (50 mm), face and eyes
+  (85 mm), with Daz cameras that `render_compare.py` rebuilds in Blender.
+- Blender side: Iray PNGs are decoded with gamma 2.2, Blender PNGs as sRGB (Standard view transform); each renderer's
+  pixels are divided by its own dome brightness from the body shot (the close-ups show no background). Region masks
+  come from a one-sample render with an emission ID per material (BOX filter, EXR). Cycles needs 64 transparent
+  bounces for stacked eyelash cards. EEVEE has no ray-traced occlusion: occluded surfaces (lashes, eye sockets) come
+  out up to ~2.2x brighter than in Iray with correct materials, and a refractive cornea glows in EEVEE (7 to 26x)
+  rather than turning dark.
 
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 

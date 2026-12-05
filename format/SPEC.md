@@ -1,4 +1,4 @@
-# Exchange package format 0.1
+# Exchange package format 0.2
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -15,7 +15,12 @@ A package is a folder:
 <name>/
   manifest.json          the Manifest record
   objects/<id>.json      one Object record per entry in manifest.objects
+  textures/...           optional: images the writer created, referenced by MaterialValue.image
 ```
+
+- `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
+  images (Layered Image Editor) in its temporary folder. Images in content libraries are referenced by absolute path,
+  not copied.
 
 - Files are JSON without a byte order mark. Numbers are JSON numbers; `NaN` and infinities are not allowed.
 - Writers write pure ASCII: every non-ASCII character in a string is escaped as `\uXXXX`. DAZ Script's `DzFile`
@@ -31,6 +36,9 @@ A package is a folder:
   requires the same MINOR, because 0.x versions may change anything.
 - Readers ignore fields they do not know (forward compatibility). The validator's strict mode reports them, so a
   writer's tests catch misspelled fields.
+- Changes in 0.2: the optional `textures/` folder and package-relative `MaterialValue.image` paths (rule 11);
+  colours of 8-bit Daz colour properties are written linear like every other colour (0.1 writers gave their sRGB
+  values).
 
 ## Space and units
 
@@ -54,7 +62,7 @@ A package is a folder:
   `W = W_parent * T(center + translation) * (O R O^-1) * (O S O^-1) * T(-center)`, with `S` the scale channels times
   the general scale, the translation in the parent's frame, and the figure's `Object.world_matrix` as `W_parent` of
   the root bones. `src/dbb_format/pose.py` implements this; measured on Genesis 9 in Daz Studio 6.26 (138 bones,
-  3 poses) within 2.1e-5 cm. `inherits_scale` is not modelled in 0.1.
+  3 poses) within 2.1e-5 cm. `inherits_scale` is not modelled in 0.2.
 
 ## Shapes and morphs
 
@@ -62,7 +70,7 @@ A package is a folder:
   shows (before skinning) with the figure's bone channels at rest (rotations and translations 0, scales 1; what other
   properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence) and the morphs listed in
   `Object.morphs` at 0. Every other morph is applied at its value in that rest pose, pose-driven correctives (JCMs)
-  included; how correctives change with the pose is not exported in 0.1. A fitted object's rest shape is measured
+  included; how correctives change with the pose is not exported in 0.2. A fitted object's rest shape is measured
   with its figure in the rest pose. The rest shape does not depend on the current pose.
 - Each Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes from 0 to
   1, including every morph that control drives through formulas. A fitted object carries a Morph of the same name
@@ -85,7 +93,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.1`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.2`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -136,7 +144,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 |---|---|---|---|---|
 | `asset_url` | string\|null | yes | | DSON URL of the node asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9`; null when the node was not loaded from an asset. |
 | `geometry_url` | string\|null | yes | | DSON URL of the geometry asset, e.g. `/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1`. Morphs written back name it as their `parent`. |
-| `vertex_count` | integer | yes | | Vertex count of the base geometry. Equals `Mesh.vertex_count` in 0.1. |
+| `vertex_count` | integer | yes | | Vertex count of the base geometry. Equals `Mesh.vertex_count` in 0.2. |
 
 ### Mesh
 
@@ -173,8 +181,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `value` | value | yes | | Number, boolean, string, or colour as 3 linear numbers from 0 to 1 (DAZ Script `getFloatColorValue()`, not sRGB). |
-| `image` | string\|null | yes | | Absolute path of the texture map, or null. |
+| `value` | value | yes | | Number, boolean, string, or colour as 3 linear numbers (DAZ Script `getFloatColorValue()`; 8-bit colour properties converted from sRGB). |
+| `image` | string\|null | yes | | The texture map: an absolute path, or a path relative to the package under `textures/`; null when there is none. |
 
 ### Bone
 
@@ -214,7 +222,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `name` | string | yes | | Daz modifier name, unique in the object. |
 | `label` | string | yes | | Daz property label. |
 | `group` | string | yes | | Daz property group path, e.g. `/Morphs/Custom`. |
-| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz. 0.1 exports `shape` only. |
+| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz. 0.2 exports `shape` only. |
 | `value` | number | yes | | Current value of the control in Daz (its own value, without what ERC adds). |
 | `min` | number | yes | | Slider minimum. |
 | `max` | number | yes | | Slider maximum. |
@@ -251,6 +259,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 8. Pose: exactly one entry per bone.
 9. Morphs: unique names; delta vertex indices in range and unique; `min` ≤ `max`.
 10. `quat` values have unit length within 1e-4; `mat4` last row is `[0, 0, 0, 1]`.
+11. `MaterialValue.image` is null, an absolute path (`C:/...` or `/...`), or `textures/<path>` without empty, `.`
+    or `..` parts; paths use `/` only. Whether the file exists is the reader's concern (Daz may reference a missing
+    texture).
 
 ## DSON assets written by "Blender to Daz"
 

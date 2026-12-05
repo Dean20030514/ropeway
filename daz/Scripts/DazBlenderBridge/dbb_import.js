@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // "Blender to Daz" loader: brings the morphs and pose presets of a blender_to_daz package (format/SPEC.md, format
-// 0.1) into the current scene.
+// 0.2) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
@@ -20,7 +20,7 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.1";
+const FORMAT_VERSION = "0.2";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },

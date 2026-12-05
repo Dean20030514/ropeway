@@ -1,0 +1,124 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe for plan item 5: where Iray's tone mapping and environment settings live in DS 6.26, and what a scripted
+// render needs. Writes result.json with every property holder found and its property labels (no content loaded).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_render.dsa -Instance Probe
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {} };
+    function writeText(path, text) {
+        const f = new DzFile(path);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text.replace(/[\u007f-￿]/g, function (c) { return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4); }));
+        f.close();
+    }
+    function step(name, fn) {
+        try { return fn(); } catch (e) { out.errors[name] = String(e); return null; }
+    }
+    function describe(h) {
+        const r = { name: "", className: "", labels: [] };
+        try { r.name = String(h.getName ? h.getName() : ""); } catch (e) { r.name = "?"; }
+        try { r.label = String(h.getLabel ? h.getLabel() : ""); } catch (e) { r.label = "?"; }
+        try { r.className = String(h.className ? h.className() : ""); } catch (e) { r.className = "?"; }
+        if (h && h.getNumProperties) {
+            for (let i = 0; i < h.getNumProperties(); i++) {
+                const p = h.getProperty(i);
+                r.labels.push(String(p.getLabel()) + " [" + String(p.getName()) + "] " + String(p.className()));
+            }
+        }
+        return r;
+    }
+    const rm = App.getRenderMgr();
+    step("renderers", function () {
+        out.info.renderers = [];
+        for (let i = 0; i < rm.getNumRenderers(); i++) { out.info.renderers.push(String(rm.getRenderer(i).className())); }
+    });
+    step("before", function () { out.info.elementsBefore = rm.getRenderElementObjects().map(describe); });
+    step("activate", function () {
+        const iray = rm.findRenderer("DzIrayRenderer");
+        rm.setActiveRenderer(iray);
+        processEvents();
+        out.info.active = String(rm.getActiveRenderer().className());
+        out.info.rendererMembers = [];
+        for (const k in iray) { if (/Element|Holder|Option|Environment|Tone|Fallback|Device/.test(k)) { out.info.rendererMembers.push(k); } }
+        if (iray.getPropertyHolder) { out.info.rendererHolder = describe(iray.getPropertyHolder()); }
+    });
+    step("after", function () { out.info.elementsAfter = rm.getRenderElementObjects().map(describe); });
+    // the tone mapper and environment elements were not in the list above: try what could create them
+    out.info.rebuild = {};
+    [["rebuildRenderElements", rm], ["buildRenderElementsList", rm], ["addRenderElements", null]].forEach(function (c) {
+        step("call_" + c[0], function () {
+            const target = c[1] || rm.findRenderer("DzIrayRenderer");
+            const r = target[c[0]]();
+            processEvents();
+            out.info.rebuild[c[0]] = { returned: String(r), elements: rm.getRenderElementObjects().map(function (h) { return String(h.getName()); }) };
+        });
+    });
+    step("enumItems", function () {
+        out.info.enumItems = {};
+        rm.getRenderElementObjects().forEach(function (h) {
+            for (let i = 0; i < h.getNumProperties(); i++) {
+                const p = h.getProperty(i);
+                if (p.inherits("DzEnumProperty")) {
+                    const items = [];
+                    for (let j = 0; j < p.getNumItems(); j++) { items.push(String(p.getItem(j))); }
+                    out.info.enumItems[String(p.getName())] = { value: p.getValue(), items: items };
+                }
+            }
+        });
+    });
+    step("elementsFinal", function () { out.info.elementsFinal = rm.getRenderElementObjects().map(describe); });
+    // DS 6: environment and tone mapping are scene nodes ("Environment Options Node", "Tonemapper Options Node"),
+    // made by actions. List the actions and script classes that could create them (nothing is triggered here).
+    step("actions", function () {
+        const am = MainWindow.getActionMgr();
+        out.info.actions = [];
+        for (let i = 0; i < am.getNumActions(); i++) {
+            const a = am.getAction(i);
+            const cls = String(a.className());
+            if (/Environ|Tonemap|Tone/i.test(cls)) { out.info.actions.push(cls + " | " + String(a.text)); }
+        }
+    });
+    step("globals", function () {
+        out.info.globals = [];
+        const g = (function () { return this; })() || globalThis;
+        for (const k of Object.getOwnPropertyNames(g)) { if (/Environ|Tonemap|Tone/i.test(k)) { out.info.globals.push(k); } }
+        out.info.candidates = {};
+        ["DzEnvironmentNode", "DzIrayEnvironmentNode", "DzEnvironmentOptionsNode", "DzIrayEnvironmentOptionsNode",
+            "DzTonemapperNode", "DzIrayTonemapperNode", "DzTonemapperOptionsNode", "DzIrayTonemapperOptionsNode"].forEach(function (n) {
+            try { out.info.candidates[n] = typeof eval(n); } catch (e) { out.info.candidates[n] = "error"; }
+        });
+    });
+    step("mgrMembers", function () {
+        out.info.renderMgrMembers = [];
+        for (const k in rm) { if (typeof rm[k] === "function") { out.info.renderMgrMembers.push(k); } }
+    });
+    step("sceneNodes", function () {
+        out.info.sceneNodes = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            out.info.sceneNodes.push(String(n.getName()) + " / " + String(n.getLabel()) + " / " + String(n.className()));
+        }
+    });
+    step("sceneMembers", function () {
+        out.info.sceneMembers = [];
+        for (const k in Scene) { if (/Element|Environment|Tone|Render/.test(k) && typeof Scene[k] === "function") { out.info.sceneMembers.push(k); } }
+    });
+    step("findByLabel", function () {
+        out.info.byLabel = {};
+        ["Environment Options", "Tonemapper Options", "Environment", "Tone Mapping"].forEach(function (l) {
+            const n = Scene.findNodeByLabel(l);
+            out.info.byLabel[l] = n ? describe(n) : null;
+        });
+    });
+    step("renderOptions", function () {
+        const o = rm.getRenderOptions();
+        out.info.renderOptions = {};
+        for (const k in o) {
+            if (typeof o[k] !== "function") { try { out.info.renderOptions[k] = String(o[k]); } catch (e) { out.info.renderOptions[k] = "?"; } }
+        }
+        out.info.sizeCtor = typeof Size;
+    });
+    out.ok = Object.keys(out.errors).length === 0;
+    writeText(dir + "/result.json", JSON.stringify(out, null, 1));
+    writeText(dir + "/done.json", "{}");
+})();

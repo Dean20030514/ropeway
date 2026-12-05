@@ -1,17 +1,17 @@
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.1).
+"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.2).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
 """
 
 import math
-import os
 import time
 from collections import defaultdict
 
 import bpy
-from mathutils import Color, Matrix
+from mathutils import Matrix
 
+from . import shading
 from .dbb_format import axes, dson, package, pose
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
@@ -106,6 +106,7 @@ class Report:
         self.timings = {}
         self.pose_deviation_cm = {}
         self.follower_offsets = {}
+        self.materials = []
 
     def warn(self, text):
         self.warnings.append(text)
@@ -114,94 +115,12 @@ class Report:
         return {
             "folder": self.folder,
             "objects": self.objects,
+            "materials": self.materials,
             "warnings": self.warnings,
             "timings": self.timings,
             "pose_deviation_cm": self.pose_deviation_cm,
             "follower_offsets": self.follower_offsets,
         }
-
-
-# ------------------------------------------------------------------ materials
-
-def _linear_colour(v):
-    c = Color((float(v[0]), float(v[1]), float(v[2])))
-    convert = getattr(c, "from_rec709_linear_to_scene_linear", None)
-    return tuple(convert()) if convert else tuple(c)
-
-
-def _prop(props, *labels):
-    for label in labels:
-        if label in props:
-            return props[label]
-    return None
-
-
-def _image_node(nt, path, non_color, report, images):
-    if not path:
-        return None
-    if path not in images:
-        if not os.path.isfile(path):
-            report.warn(f"texture not found: {path}")
-            images[path] = None
-        else:
-            img = bpy.data.images.load(path, check_existing=True)
-            if non_color:
-                img.colorspace_settings.name = "Non-Color"
-            images[path] = img
-    if images[path] is None:
-        return None
-    node = nt.nodes.new("ShaderNodeTexImage")
-    node.image = images[path]
-    return node
-
-
-def build_material(rec, owner_label, report, images):
-    """A basic Principled BSDF material (plan item 5 replaces this with shader-type based conversion)."""
-    mat = bpy.data.materials.new(rec["name"])
-    if mat.node_tree is None:
-        mat.use_nodes = True
-    mat["dbb_shader"] = rec["shader"]
-    mat["dbb_owner"] = owner_label
-    nt = mat.node_tree
-    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
-    if bsdf is None:
-        return mat
-    props = rec["properties"]
-    links = nt.links
-
-    base = _prop(props, "Base Color", "Diffuse Color")
-    if base:
-        if isinstance(base["value"], list) and len(base["value"]) == 3:
-            bsdf.inputs["Base Color"].default_value = (*_linear_colour(base["value"]), 1.0)
-        tex = _image_node(nt, base["image"], False, report, images)
-        if tex:
-            links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    for socket, labels in (("Roughness", ("Glossy Roughness", "Specular Lobe 1 Roughness")),
-                           ("Metallic", ("Metallic Weight", "Metallicity"))):
-        p = _prop(props, *labels)
-        if p:
-            if isinstance(p["value"], (int, float)) and not isinstance(p["value"], bool):
-                bsdf.inputs[socket].default_value = max(0.0, min(1.0, float(p["value"])))
-            tex = _image_node(nt, p["image"], True, report, images)
-            if tex:
-                links.new(tex.outputs["Color"], bsdf.inputs[socket])
-    normal = _prop(props, "Normal Map")
-    if normal and normal["image"]:
-        tex = _image_node(nt, normal["image"], True, report, images)
-        if tex:
-            nm = nt.nodes.new("ShaderNodeNormalMap")
-            if isinstance(normal["value"], (int, float)) and not isinstance(normal["value"], bool):
-                nm.inputs["Strength"].default_value = float(normal["value"])
-            links.new(tex.outputs["Color"], nm.inputs["Color"])
-            links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
-    cutout = _prop(props, "Cutout Opacity")
-    if cutout:
-        if isinstance(cutout["value"], (int, float)) and not isinstance(cutout["value"], bool):
-            bsdf.inputs["Alpha"].default_value = max(0.0, min(1.0, float(cutout["value"])))
-        tex = _image_node(nt, cutout["image"], True, report, images)
-        if tex:
-            links.new(tex.outputs["Color"], bsdf.inputs["Alpha"])
-    return mat
 
 
 # ------------------------------------------------------------------ meshes
@@ -242,8 +161,9 @@ def build_mesh_object(rec, name, collection, report, images, rest=None):
     attr = me.attributes.new("daz_face_group", "INT", "FACE")
     attr.data.foreach_set("value", m["face_group_indices"])
 
+    uv_names = [u["name"] for u in m["uv_sets"]]
     for mat in rec["materials"]:
-        me.materials.append(build_material(mat, rec["label"], report, images))
+        me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
     me.polygons.foreach_set("material_index", m["face_materials"])
     me.shade_smooth()
     me.update()

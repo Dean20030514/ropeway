@@ -1,5 +1,5 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.1) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.2) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false })
@@ -9,7 +9,7 @@
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.1";
+const FORMAT_VERSION = "0.2";
 
 // ---------------------------------------------------------------- files
 
@@ -58,6 +58,91 @@ function prepareFolder(folder) {
         for (let i = 0; i < names.length; i++) {
             od.remove(names[i]);
         }
+        const td = new DzDir(folder + "/" + TEXTURE_DIR);
+        if (td.exists()) {
+            const files = td.entryList(["*"], DzDir.Files);
+            for (let i = 0; i < files.length; i++) {
+                td.remove(files[i]);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- textures
+
+const TEXTURE_DIR = "textures";
+
+function cleanPath(p) {
+    return p ? String(p).replace(/\\/g, "/") : "";
+}
+
+function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+// Image paths for MaterialValue.image. Images that exist only in Daz's temporary folder, such as the composites of
+// layered images (Layered Image Editor), are copied into <package>/textures/ (SPEC "Package layout"); images in
+// content libraries are referenced where they are.
+class TextureStore {
+    constructor(folder, warnings) {
+        this.folder = folder;
+        this.warnings = warnings;
+        this.temp = cleanPath(App.getTempPath()).replace(/\/+$/, "").toLowerCase();
+        this.copied = {};
+        this.used = {};
+    }
+
+    isTemporary(path) {
+        return this.temp.length > 0 && path.toLowerCase().indexOf(this.temp + "/") === 0;
+    }
+
+    pathOf(map) {
+        const layered = map.inherits && map.inherits("DzLayeredTexture");
+        if (layered && map.getPreviewPixmap) {
+            try {
+                map.getPreviewPixmap(1, 1); // makes Daz write the composite into its temporary folder
+            } catch (e) {
+                // keep whatever file the texture already has
+            }
+        }
+        let file = cleanPath(map.getFilename ? map.getFilename() : "");
+        if (layered && (!file || /\.dsi$/i.test(file) || !new DzFileInfo(file).exists()) && map.getTempFilename) {
+            file = cleanPath(map.getTempFilename());
+        }
+        if (!file) {
+            return null;
+        }
+        if (!this.isTemporary(file)) {
+            return file;
+        }
+        const key = file.toLowerCase();
+        if (this.copied[key]) {
+            return this.copied[key];
+        }
+        const dirPath = this.folder + "/" + TEXTURE_DIR;
+        const dir = new DzDir(dirPath);
+        if (!dir.exists() && !dir.mkpath(dirPath)) {
+            this.warnings.push("cannot create " + dirPath + "; " + file + " is referenced in Daz's temporary folder");
+            return file;
+        }
+        const base = file.slice(file.lastIndexOf("/") + 1).replace(/[\\:*?"<>|]/g, "_");
+        let name = base;
+        for (let n = 2; this.used[name.toLowerCase()]; n++) {
+            const dot = base.lastIndexOf(".");
+            name = dot > 0 ? base.slice(0, dot) + "-" + n + base.slice(dot) : base + "-" + n;
+        }
+        const target = dirPath + "/" + name;
+        const out = new DzFile(target);
+        if (out.exists()) {
+            out.remove();
+        }
+        if (!new DzFile(file).copy(target)) {
+            this.warnings.push("cannot copy " + file + " into the package; referenced in Daz's temporary folder");
+            return file;
+        }
+        this.used[name.toLowerCase()] = true;
+        this.copied[key] = TEXTURE_DIR + "/" + name;
+        return this.copied[key];
     }
 }
 
@@ -223,7 +308,7 @@ function morphsOf(obj) {
 
 function makePoseDrivenTest() {
     // A property is pose-driven when an ERC link (or a follow link) leads, directly or through other properties,
-    // to a transform channel of a node: such morphs are joint correctives, not exported as shape keys in 0.1.
+    // to a transform channel of a node: such morphs are joint correctives, not exported as shape keys in 0.2.
     const memo = {};
     const transformNames = {};
 
@@ -437,7 +522,7 @@ function processFamilyMorphs(family, opts, warnings) {
             if (isPoseDriven(ctl)) {
                 if (wantedNames[name] || wantedNames[String(ctl.getLabel())]) {
                     warnings.push(f.entry.node.getLabel() + ": morph " + name
-                        + " is driven by the pose (a corrective); format 0.1 does not export correctives");
+                        + " is driven by the pose (a corrective); format 0.2 does not export correctives");
                 }
                 return;
             }
@@ -543,7 +628,7 @@ function processFamilyMorphs(family, opts, warnings) {
 
 // ---------------------------------------------------------------- one object
 
-function exportMaterials(shape, mesh, warnings) {
+function exportMaterials(shape, mesh, warnings, store) {
     const materials = [];
     for (let i = 0; i < shape.getNumMaterials(); i++) {
         const mat = shape.getMaterial(i);
@@ -561,8 +646,9 @@ function exportMaterials(shape, mesh, warnings) {
                     const c = p.getFloatColorValue();
                     value = [c.red, c.green, c.blue];
                 } else if (p.inherits("DzColorProperty")) {
+                    // 8-bit colour properties hold sRGB values; the package holds linear colours (SPEC 0.2)
                     const c = p.getColorValue();
-                    value = [c.red / 255, c.green / 255, c.blue / 255];
+                    value = [srgbToLinear(c.red / 255), srgbToLinear(c.green / 255), srgbToLinear(c.blue / 255)];
                 } else if (p.inherits("DzBoolProperty")) {
                     value = !!p.getValue();
                 } else if (p.inherits("DzEnumProperty")) {
@@ -579,8 +665,8 @@ function exportMaterials(shape, mesh, warnings) {
                     value = 0;
                 }
                 const map = p.inherits("DzImageProperty") ? p.getValue() : (p.getMapValue ? p.getMapValue() : null);
-                if (map && map.getFilename && map.getFilename()) {
-                    image = String(map.getFilename());
+                if (map && map.getFilename) {
+                    image = store.pathOf(map);
                 }
             } catch (e) {
                 continue;
@@ -738,7 +824,7 @@ function exportFigureData(node, nv, warnings) {
             skin.method = binding.getGeneralMapMode() === binding.DualQuat ? "dual_quaternion" : "linear";
         }
         if (mode === binding.Local) {
-            warnings.push(node.getLabel() + ": local (TriAx) weight maps are not supported in format 0.1");
+            warnings.push(node.getLabel() + ": local (TriAx) weight maps are not supported in format 0.2");
         }
         const names = {};
         skeleton.forEach(function (b) { names[b.name] = true; });
@@ -823,6 +909,7 @@ function exportPackage(opts) {
     timings.morphs = Date.now() - t;
 
     prepareFolder(folder);
+    const store = new TextureStore(folder, warnings);
     const written = [];
     const objectRecords = []; // manifest entries
     t = Date.now();
@@ -831,7 +918,7 @@ function exportPackage(opts) {
             const e = f.entry;
             const node = e.node;
             const nv = f.geo.mesh.getNumVertices();
-            const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings);
+            const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
             const record = {
                 id: e.id,
                 type: e.type,

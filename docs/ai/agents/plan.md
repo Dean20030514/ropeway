@@ -31,6 +31,24 @@
   - 比对脚本做过负向对照：增量偏 0.002 cm、某根骨骼多转 0.15°、骨骼头移 0.02 cm、缺少拒收提示、分组改错，都会判失败。
   - 第 1 项写出的 .dsf/.duf 这次在 DS 里实际载入过：.dsf 场景实例的 id 原来和资产 id 相同，DAZ 报“Duplicate id”，已改成 DAZ 自带文件的 `<名字>-1`。
   - 已知局限：内容目录没有加进 DAZ 的内容目录管理器时，形变只在当前场景有效，下次载入角色不会自动带上（载入时会提示）；保存场景后再打开的情况没有测。直接在内容库里双击姿势预设（不经 Load from Blender）时，ERC 驱动的通道（G9 眼球会聚）会多出一份。比例类形变不会移动关节（DAZ 里要另做 Adjust Rigging to Shape）。衣服等跟随物体自带的骨骼（如口腔的舌头）不进姿势预设。超出 DAZ 限位的通道只提示，不关限位。不支持 HD 形变。别的脚本经 `DzScript.execute()` 调用菜单脚本时拿不到返回的报告（DS 6.26 的 `result()` 是 null），要报告的直接调用模块。
+- 第 5 项（2026-12-05）：已完成，本地提交。有一处经用户批准的偏离：验收的第二个角色由 G8 角色换成 Genesis 3 Female 加 Genevieve 7（见“已答复”第 6 条）。
+  - 交换格式升到 0.2：包里可以有 `textures/` 文件夹，DAZ 临时目录里的分层贴图（Layered Image Editor 合成的，如 G9 的眼睛，这次 3 张 26.5 MB）由导出端拷进包里；8 位颜色属性改成和其他颜色一样写线性值（0.1 写的是 sRGB）。
+  - 识别：`src/dbb_format/material.py` 只看着色器类型（Iray Uber、PBRSkin，其余按通用处理）和参数值，不看材质名，分成薄壁折射、实心玻璃、镂空、皮肤、薄壁透光、不透明 6 类，算出 Principled BSDF 配方；Blender 端 `blender/dbb_bridge/shading.py` 按配方连节点。G9 Laura 的 18 个材质：PBRSkin 皮肤 11、镂空 4、薄壁折射 3；G3F Genevieve 7 的 17 个：Uber 皮肤 10、不透明 3、镂空 2、薄壁折射 1、薄壁透光 1。
+  - 皮肤：亮度和次表面尺度按 Iray 的体积参数算。吸收、散射系数照 DS 自带的 Iray Uber、PBRSkin MDL 源文件的定义（只读，没有复制）；底色 = (1 − 透射权重) × 底色贴图 + (1 − w_d)² × K × 透射色²，K 是 Jensen 偶极子的内部漫反射率；次表面尺度取约化平均自由程。第一次实机对比时皮肤比 Iray 亮 3–4 倍（G9）和约 1.8 倍（G3F），G3F 还因为 5 cm 的次表面尺度在眼周、嘴周出暗斑；改后的数值见下。
+  - 眼睛：薄壁折射做成透明直通加高光层，Cycles 里不投玻璃阴影，EEVEE 不开光线追踪折射也能看到虹膜。睫毛用镂空透明度。
+  - 验收：Iray 由 DS 6.26 脚本在独立实例里渲染，均匀穹顶亮度 0.75，色调映射标定成线性，400 采样。Blender 5.2.3 和 5.3.0 用同样的穹顶和 DAZ 的相机渲染，Cycles 用 OptiX 256 采样、不降噪，EEVEE 64 采样。两个 Blender 版本的比值相差不到 0.01。
+    - 对比图（Iray | Cycles | EEVEE；全身、脸、眼睛三个镜头，另加负向对照）存在 `work/daz-runs/20261205-030859-Render/<角色>/compare-<523|530>-*.png`，不提交。
+    - 每个材质都分了类，贴图全部找到（含分层贴图）。把每个材质改成另一个材质的名字，配方不变。
+    - 穹顶亮度 Blender/Iray 为 0.998。
+    - 眼睛镜头里眼睛区域的亮度比（Blender/Iray，各自先除以穹顶亮度）：Cycles G9 1.02、G3F 1.18；EEVEE G9 1.62、G3F 1.57。睫毛：Cycles 1.12、1.42；EEVEE 2.16、2.08。都高于“不发黑”的下限 0.6，眼睛也低于上限 3.0（EEVEE 里折射角膜会发亮）。
+    - 皮肤（全身镜头，只记录，不设限）：G9 Cycles 0.92–1.02、EEVEE 1.00–1.04；G3F Cycles 1.17–1.29、EEVEE 1.25–1.40。
+    - 负向对照：薄壁折射换成普通 Principled 透射、去掉镂空透明度后，四条检查各至少在一个角色上变红：眼睛 Cycles 0.51（G9）；眼睛 EEVEE 26.0（G9）和 7.4（G3F），都是发亮；睫毛 Cycles 0.31 和 0.14；睫毛 EEVEE 0.56（G3F）。两个新的皮肤单元测试换回旧公式后都失败。
+  - 命令见 `live-testing.md`；98 个自测在本机 Python 和 Blender 5.2、5.3 自带的 Python 上都通过。
+  - 已知局限：
+    - G3F 皮肤比 Iray 亮 1.2–1.3 倍，耳朵约 1.8 倍。Base Color Effect 为 Scatter & Transmit 时漫反射份额用固定亮度 0.3 近似；K 是解析近似，不是 Diffeomorphic PR #127 那样的随机游走。
+    - EEVEE 没有光线追踪遮蔽，睫毛、眼窝这些被遮住的地方比 Iray 亮约 1.5–2.2 倍。
+    - 对比在基础分辨率（不细分）下做。高光、顶涂、凹凸是近似换算，没有单独和 Iray 对比。
+    - OpenPBR 节点只有 Blender 5.4（Alpha）才有，等 5.4 正式版再评估。
 - 第 1 项（2026-12-04）：已完成。
   - 规格 `format/SPEC.md`（格式 0.1）和 Python 公共库 `src/dbb_format/`（读写、校验、坐标换算、DSON 写出、测试样例）已写好。
   - 47 个自测在本机 Python 3.15、Blender 5.2 和 5.3 自带的 Python 3.13 上都通过（`tools/check.py`）。故意弄坏 7 处（校验、规格同步、跨字段规则、坐标轴、四元数、形变 parent、顶点数检查），对应测试都会失败。
@@ -43,7 +61,7 @@
   - DazScriptServer 能在独立实例里用：用户设置里开着“面板打开时自动启动”，实例自己就会起服务；`/health` 返回 200，不带令牌的 `/execute` 返回 401。它的设置和令牌所有实例共用。
   - 事故：第一次试 DazScriptServer 时测试调用了 `setPort(18899)`，DAZ 关闭时插件把它写回共用设置，用户真实 DAZ 的服务端口从 18811 变成了 18899。经用户在对话里同意，已于同日在包外写回 18811 并读回核对。驱动已改成每轮前后比对这份设置和令牌文件，变了就判失败。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3），已装 DazScriptServer（DS 6.26 构建）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Qt 6.10.3 和 Visual Studio 2026 也在（暂时用不到）。
-- 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 8 男女、Genesis 3、Genesis 2 Female。
+- 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female。Genesis 8 男女只有形变，没有基础角色本体（2026-12-05 第 5 项开工时查到，更正此前“Genesis 8 男女”的说法）。
 
 ## 方案
 
@@ -83,7 +101,7 @@
 ### 5. 材质还原
 
 - 按着色器类型（Iray Uber、PBRSkin、眼睛、睫毛等）而不是材质名识别，转成 Principled BSDF；皮肤次表面、眼睛的透明层、睫毛的透明度单独处理。Blender 提供 OpenPBR 节点后再评估切换。
-- 验收：G9 基础角色和一个 G8 角色在固定灯光下的 Iray 与 Cycles/EEVEE 对比图存档；眼睛和睫毛在 Cycles、EEVEE 都不发黑；材质名被改过的角色识别结果不变。
+- 验收：G9 基础角色和一个 G8 角色在固定灯光下的 Iray 与 Cycles/EEVEE 对比图存档；眼睛和睫毛在 Cycles、EEVEE 都不发黑；材质名被改过的角色识别结果不变。（2026-12-05 偏离，用户批准：本机没有 G8 基础角色，第二个角色换成 Genesis 3 Female 加 Genevieve 7，见“已答复”第 6 条。）
 
 ### 6. JCM、修正形变和表情
 
@@ -115,6 +133,7 @@
 3. 许可与发布：整个仓库 GPL-3.0-or-later；以后发到 `Dean20030514` 名下的公开仓库，推送按全局约定在推送日、经用户批准。
 4. 实测素材：允许只读使用用户素材库里的 Genesis 9、Starter Essentials、Genesis 8 等内容；不提交进仓库，不写进用户素材库，回传的形变只写到临时内容目录。
 5. 第 3 项验收口径（2026-12-05，用户在对话里确认“可以，按这个口径”）：(1) “顶点位置”按静止姿势比，摆姿势后的顶点误差等第 6 项的 JCM 一起解决；(2) “骨骼头尾”的尾按 DAZ 的末端点比，Blender 骨骼的尾端放在扭转轴上（长度为中心到末端的距离，官方桥和 Diffeomorphic 也这样），这个位置也按同一变换核对；(3) 并排截图只存在 `work/`，不进仓库。
+6. 第 5 项验收的第二个角色（2026-12-05，用户在对话里选择“用 G3 女性代替”）：本机素材库没有 G8 基础角色（`data/DAZ 3D/Genesis 8` 下只有形变），改用 Genesis 3 Female 加 Genevieve 7。它的皮肤是 Iray Uber，正好补上 G9 PBRSkin 之外的那一类。只读使用，不提交。
 
 ## 待答问题
 

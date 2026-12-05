@@ -76,6 +76,8 @@ Python tools use the standard library only; run them with `python -I` from the r
   `Dean20030514`.
 - 2026-12-04: live tests may read the user's Genesis 9, Genesis 9 Starter Essentials and Genesis 8 content (read only;
   never committed, never written to).
+- 2026-12-05: Genesis 3 Female with Genevieve 7 stands in for a Genesis 8 character in plan item 5's acceptance (no
+  Genesis 8 base figure installed); same read-only terms.
 
 ## Read on demand
 

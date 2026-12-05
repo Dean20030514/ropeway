@@ -29,6 +29,15 @@ class Package:
         return [self.objects[e["id"]] for e in self.manifest["objects"]]
 
 
+def resolve_image(folder, image):
+    """Absolute OS path of a MaterialValue.image: package-relative paths (rule 11) are joined to `folder`."""
+    if image is None:
+        return None
+    if schema.ABSOLUTE_PATH_PATTERN.match(image):
+        return os.path.normpath(image)
+    return os.path.join(folder, *image.split("/"))
+
+
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

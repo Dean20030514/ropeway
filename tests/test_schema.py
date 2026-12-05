@@ -115,9 +115,9 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.2", "1.1", "0", "0.1.0", "x.y", None, 1):
+        for bad in ("0.1", "0.3", "1.2", "0", "0.2.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
-        self.root["manifest"]["format_version"] = "0.2"
+        self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
 
     def test_1_created(self):
@@ -230,6 +230,17 @@ class RuleTest(unittest.TestCase):
         self.root = _support.sample_d2b()
         self.root["objects"]["CubeFigure"]["world_matrix"][3] = [0, 0, 1, 1]
         self.assertReported("last row")
+
+    def test_11_image_paths(self):
+        props = self.fig["materials"][1]["properties"]
+        for good in ("C:/Textures/a.png", "/Volumes/T/a.png", "textures/a.png", "textures/sub/a b.png", None):
+            props["Base Color"]["image"] = good
+            self.assertEqual(_support.validate_root(self.root), [], good)
+        for bad in ("textures/../a.png", "../a.png", "a.png", "textures/", "textures", "C:\\T\\a.png", "",
+                    "textures//a.png", "./textures/a.png"):
+            with self.subTest(image=bad):
+                props["Base Color"]["image"] = bad
+                self.assertReported("image")
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

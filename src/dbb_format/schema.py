@@ -8,9 +8,11 @@ import math
 import re
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.1"
+FORMAT_VERSION = "0.2"
 
+TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+ABSOLUTE_PATH_PATTERN = re.compile(r"^([A-Za-z]:/|/)")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 
@@ -271,8 +273,22 @@ def check_record(value, record, path, errors, strict):
                 errors.append(f"{path}.{name}: unknown field" if path else f"{name}: unknown field")
 
 
+def image_path_problem(image):
+    """Rule 11: why `image` (MaterialValue.image) is not allowed, or None when it is."""
+    if image is None:
+        return None
+    if not image or "\\" in image:
+        return "must be non-empty and use '/'"
+    if ABSOLUTE_PATH_PATTERN.match(image):
+        return None
+    parts = image.split("/")
+    if parts[0] != TEXTURE_DIR or len(parts) < 2 or any(p in ("", ".", "..") for p in parts):
+        return f"a relative path must stay inside the package's {TEXTURE_DIR}/ folder"
+    return None
+
+
 def _object_rules(obj, path, errors):
-    """Rules 5-10 for one Object that already passed the table checks."""
+    """Rules 5-11 for one Object that already passed the table checks."""
     mesh = obj["mesh"]
     n = mesh["vertex_count"]
     if len(mesh["vertices"]) != n:
@@ -338,6 +354,12 @@ def _object_rules(obj, path, errors):
             missing = sorted(bones - set(posed))
             extra = sorted(set(posed) - bones)
             errors.append(f"{path}.pose: needs exactly one entry per bone (missing {missing}, unknown {extra})")
+
+    for i, mat in enumerate(obj["materials"]):
+        for label, prop in mat["properties"].items():
+            problem = image_path_problem(prop["image"])
+            if problem:
+                errors.append(f"{path}.materials[{i}].properties[{label!r}].image: {problem}")
 
     seen = set()
     for i, morph in enumerate(obj["morphs"]):

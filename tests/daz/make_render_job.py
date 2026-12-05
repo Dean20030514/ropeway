@@ -1,9 +1,10 @@
 """Plan items 5 and 8.2 acceptance: writes the job for tests/daz/render_compare.dsa.
 
-Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|all]
+Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|strands|all]
 Writes <out>/uniform.hdr (a constant 1.0 latitude-longitude map for Iray's dome) and <out>/job.json (the characters,
 read only from the user's library, and the render settings). Nothing here is Daz content. The default set is item5
-(the characters of plan item 5); hair is plan item 8.2's hair on Genesis 9.
+(the characters of plan item 5); hair is plan item 8.2's card hair and shell on Genesis 9; strands is its dForce hair on
+Genesis 9 and Strand-Based Hair on Genesis 8 Female (with one card hair case for the negative controls).
 A case may list its `shots` (body, face, eyes, back; body is needed: its background calibrates the exposure) and its
 `checks` (eyes, lashes, hair; `hair` is a regular expression for the objects that make up the hair region).
 """
@@ -63,7 +64,32 @@ HAIR_CASES = [
         "hair": "(?i)shaved",
     },
 ]
-SETS = {"item5": CASES, "hair": HAIR_CASES, "all": CASES + HAIR_CASES}
+STRAND_CASES = [
+    {
+        # dForce hair: the render strands Daz generates, imported as hair curves (plan item 8.2 strands)
+        "name": "g9-pixie",
+        "figure": G9,
+        "presets": [G9_HAIR + "Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf"],
+        "eyes": ["l_eye", "r_eye"],
+        "shots": ["body", "face", "back"],
+        "checks": ["hair"],
+        "hair": "(?i)pixie",
+    },
+    {
+        # Strand-Based Hair; the file brings Genesis 8 Female with it
+        "name": "g8f-mohawk",
+        "figure": LIB + "/People/Genesis 8 Female/Hair/Strand-Based Hair Samples/G8F Strand-Based Hair Mohawk.duf",
+        "presets": [],
+        "eyes": ["lEye", "rEye"],
+        "shots": ["body", "face", "back"],
+        "checks": ["hair"],
+        "hair": "(?i)mohawk",
+    },
+]
+# strands: the negative controls (cutout opacity dropped, 8 transparent bounces) only reach card hair, so Mavick runs
+# with the strand cases to show the hair checks can fail
+SETS = {"item5": CASES, "hair": HAIR_CASES, "strands": HAIR_CASES[:1] + STRAND_CASES,
+        "all": CASES + HAIR_CASES + STRAND_CASES}
 
 
 def write_constant_hdr(path, width=16, height=8):

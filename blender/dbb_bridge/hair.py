@@ -24,7 +24,8 @@ ANCHOR = "dbb_anchor"  # surface, point: the vertex as deformed, before subdivis
 TRIANGLE = ("dbb_v0", "dbb_v1", "dbb_v2")  # curves, curve: the surface vertices of the root's triangle
 BARY = "dbb_bary"  # curves, curve: the root's barycentric coordinates in it
 LOCAL = "dbb_local"  # curves, point: the point in its triangle's frame at rest
-WIDTH_LABELS = ("Line Start Width (mm)", "Line End Width (mm)")  # the labels Daz Studio 6.26 writes
+# the labels Daz Studio 6.26 writes: Iray Uber on dForce hair has the unit in them, Strand-Based Hair's materials not
+WIDTH_LABELS = (("Line Start Width (mm)", "Line Start Width"), ("Line End Width (mm)", "Line End Width"))
 DEFAULT_WIDTH = 0.1
 LINE_WIDTH_TO_M = 0.001  # Daz line widths are in millimetres
 EPS = 1e-12
@@ -36,16 +37,18 @@ def _np_points(points):
     return np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1) * axes.DAZ_TO_BLENDER_SCALE
 
 
+def material_widths(material):
+    """(start, end) line widths in millimetres of a strand material (DEFAULT_WIDTH where missing)."""
+    props = material.get("properties", {})
+    vals = []
+    for labels in WIDTH_LABELS:
+        v = next((props[k].get("value") for k in labels if k in props), None)
+        vals.append(float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else DEFAULT_WIDTH)
+    return vals
+
+
 def _widths(rec):
-    out = []
-    for m in rec["materials"]:
-        props = m.get("properties", {})
-        vals = []
-        for label in WIDTH_LABELS:
-            v = (props.get(label) or {}).get("value")
-            vals.append(float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else DEFAULT_WIDTH)
-        out.append(vals)
-    return out
+    return [material_widths(m) for m in rec["materials"]]
 
 
 def _attribute(data, name, type_, domain, values, key="value"):

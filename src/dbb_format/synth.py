@@ -315,8 +315,10 @@ def cube_hair_strands():
 def cube_hair():
     """Hair on the cube written as strands (the binary file comes from cube_hair_strands())."""
     counts, _, _ = cube_hair_strands()
+    # the labels of Iray Uber on dForce hair (HairA) and of Strand-Based Hair's materials (HairB, no unit)
     line = {"Line Start Width (mm)": {"value": 0.2, "image": None},
             "Line End Width (mm)": {"value": 0.05, "image": None}}
+    line_b = {"Line Start Width": {"value": 0.3, "image": None}, "Line End Width": {"value": 0.1, "image": None}}
     return {
         "id": "CubeHair",
         "type": "prop",
@@ -338,7 +340,7 @@ def cube_hair():
             {"name": "HairA", "shader": "Iray Uber",
              "properties": dict(line, **{"Base Color": {"value": [0.3, 0.15, 0.05], "image": None}})},
             {"name": "HairB", "shader": "Iray Uber",
-             "properties": dict(line, **{"Base Color": {"value": [0.6, 0.5, 0.3], "image": None}})},
+             "properties": dict(line_b, **{"Base Color": {"value": [0.6, 0.5, 0.3], "image": None}})},
         ],
         "morphs": [],
     }

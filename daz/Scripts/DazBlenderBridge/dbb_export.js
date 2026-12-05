@@ -216,7 +216,8 @@ function collectEntries(roots, warnings) {
 
     function add(node, conform, parent) {
         const key = nodeKey(node);
-        if (byKey[key] || !geometryOf(node)) {
+        // Strand-Based Hair has no shape geometry; it is written as strands (SPEC.md "Strands")
+        if (byKey[key] || (!geometryOf(node) && !node.inherits("DzStrandHairNode"))) {
             return byKey[key] || null;
         }
         const e = { node: node, type: node.inherits("DzFigure") ? "figure" : "prop", conform: conform, parent: parent };
@@ -242,8 +243,11 @@ function collectEntries(roots, warnings) {
         if (node.inherits("DzFigure")) {
             for (let i = 0; i < Scene.getNumNodes(); i++) {
                 const f = Scene.getNode(i);
-                if (f.inherits("DzFigure") && f.getFollowTarget && f.getFollowTarget()
-                    && nodeKey(f.getFollowTarget()) === nodeKey(node) && !byKey[nodeKey(f)]) {
+                const follows = f.inherits("DzFigure") && f.getFollowTarget && f.getFollowTarget()
+                    && nodeKey(f.getFollowTarget()) === nodeKey(node);
+                const grows = f.inherits("DzStrandHairNode") && f.getTargetNode && f.getTargetNode()
+                    && nodeKey(f.getTargetNode()) === nodeKey(node);
+                if ((follows || grows) && !byKey[nodeKey(f)]) {
                     if (add(f, node, node)) {
                         addTree(f);
                     }
@@ -774,7 +778,7 @@ function processFamilyMorphs(family, opts, warnings) {
         // rest shape: base geometry plus every morph at its rest-pose value with the exported morphs at 0 (exported
         // correctives left out: their shape keys follow the pose)
         family.forEach(function (f, fi) {
-            const nv = f.geo.mesh.getNumVertices();
+            const nv = f.rest.length / 3; // 0 for strands (no mesh)
             v0[fi].forEach(function (value, mi) {
                 if (value === 0 || exportedIn(fi, f.morphs[mi])) {
                     return;
@@ -803,7 +807,7 @@ function processFamilyMorphs(family, opts, warnings) {
                 return;
             }
             family.forEach(function (f, fi) {
-                const nv = f.geo.mesh.getNumVertices();
+                const nv = f.rest.length / 3;
                 const sum = {};
                 let touched = false;
                 v1[fi].forEach(function (value, mi) {
@@ -850,7 +854,7 @@ function processFamilyMorphs(family, opts, warnings) {
         // correctives: their own deltas, driven by the object's own control; a fitted object's corrective without one
         // follows the morph of the same name on the figure it is fitted to
         family.forEach(function (f, fi) {
-            const nv = f.geo.mesh.getNumVertices();
+            const nv = f.rest.length / 3;
             f.morphs.forEach(function (m) {
                 const name = String(m.getName());
                 if (!exportedIn(fi, m)) {
@@ -938,12 +942,12 @@ function exportMaterials(shape, mesh, warnings, store) {
         });
     }
     if (!materials.length) {
-        warnings.push("no materials on " + mesh.getName());
+        warnings.push("no materials on " + (mesh || shape).getName());
         materials.push({ name: "Default", shader: "", properties: {} });
     }
-    // material groups of the mesh -> index in the material list
+    // material groups of the mesh -> index in the material list (none without a mesh: Strand-Based Hair)
     const groupToMaterial = [];
-    for (let g = 0; g < mesh.getNumMaterialGroups(); g++) {
+    for (let g = 0; mesh && g < mesh.getNumMaterialGroups(); g++) {
         const name = groupName(mesh.getMaterialGroup(g));
         let idx = materials.findIndex(function (m) { return m.name === name; });
         if (idx < 0) {
@@ -1211,6 +1215,18 @@ function renderHairGenerator(node) {
     return null;
 }
 
+function isStrands(node) {
+    // hair written as strands: dForce hair with a render generator, or Strand-Based Hair
+    return node.inherits("DzStrandHairNode") || !!renderHairGenerator(node);
+}
+
+function strandShape(node) {
+    // { obj, shape, mesh: null } of Strand-Based Hair (no shape geometry), for its materials
+    const obj = node.getObject ? node.getObject() : null;
+    const shape = obj ? obj.getCurrentShape() : null;
+    return shape ? { obj: obj, shape: shape, mesh: null } : null;
+}
+
 function writeBinary(path, buffers) {
     // DzFile.writeBytes takes an ArrayBuffer (a typed array writes nothing; measured in DS 6.26)
     const f = new DzFile(path);
@@ -1228,25 +1244,44 @@ function writeBinary(path, buffers) {
     }
 }
 
-function exportStrands(node, root, folder, id, groupToMaterial, surface, warnings) {
-    // dForce hair as the strands Daz renders (SPEC.md "Strands"): the render generator's "Preview PR Hairs" switched on
-    // for the read, the hair's root figure in its rest pose, morphs at their values; both put back afterwards.
+const SBH_LINE_SIDES = 1; // Strand-Based Hair caches polylines with 0 or 1 render line sides, nothing with 3 (DS 6.26)
+
+function exportStrands(node, root, folder, id, mats, surface, warnings) {
+    // Hair as the strands Daz renders (SPEC.md "Strands"), with the hair's root figure in its rest pose and morphs at
+    // their values: dForce hair with its render generator's "Preview PR Hairs" on; Strand-Based Hair with "Preview PR
+    // Hairs" on and polylines (SBH_LINE_SIDES). Everything switched is put back afterwards.
+    // mats: exportMaterials() of the hair; the strands' material groups are matched to it by name.
     const obj = node.getObject();
-    const preview = renderHairGenerator(node).getPreviewRenderHairsControl();
-    const was = !!preview.getValue();
+    const sbh = node.inherits("DzStrandHairNode");
+    const preview = sbh ? null : renderHairGenerator(node).getPreviewRenderHairsControl();
+    const was = sbh ? !!node.getPreviewPreRenderHairs() : !!preview.getValue();
+    const sides = sbh ? node.getRenderLineTessellationSides() : null;
     const pose = [];
     let n = 0, total = 0;
     try {
         setRestPose(root, pose);
         settle();
-        if (!was) {
+        if (sbh) {
+            node.setPreviewPreRenderHairs(true);
+            node.setRenderLineTessellationSides(SBH_LINE_SIDES);
+            settle(); // Strand-Based Hair rebuilds its render lines from the event loop (none read before it runs)
+        } else if (!was) {
             preview.setValue(true);
         }
         obj.forceCacheUpdate(node, false);
         const c = obj.getCachedGeom();
+        if (!c || !c.getNumPolylines || c.getNumPolylines() === 0) {
+            throw new Error(node.getLabel() + ": Daz gave no strands to read");
+        }
+        const groupToMaterial = [];
+        for (let g = 0; g < c.getNumMaterialGroups(); g++) {
+            const name = groupName(c.getMaterialGroup(g));
+            const idx = mats.materials.findIndex(function (m) { return m.name === name; });
+            groupToMaterial.push(idx >= 0 ? idx : (g < mats.groupToMaterial.length ? mats.groupToMaterial[g] : 0));
+        }
         n = c.getNumPolylines();
         const counts = new Uint32Array(n);
-        const mats = new Uint32Array(n);
+        const matIndex = new Uint32Array(n);
         const lists = new Array(n);
         for (let i = 0; i < n; i++) {
             const idx = c.getPolylineVertexIndices(i);
@@ -1254,7 +1289,7 @@ function exportStrands(node, root, folder, id, groupToMaterial, surface, warning
             counts[i] = idx.length;
             total += idx.length;
             const g = c.getPolylineMaterialGroupIndex(i);
-            mats[i] = g >= 0 && g < groupToMaterial.length ? groupToMaterial[g] : 0;
+            matIndex[i] = g >= 0 && g < groupToMaterial.length ? groupToMaterial[g] : 0;
         }
         const pts = new Float32Array(total * 3);
         let o = 0;
@@ -1269,9 +1304,12 @@ function exportStrands(node, root, folder, id, groupToMaterial, surface, warning
         if (!new DzDir(folder + "/" + STRAND_DIR).exists() && !dir.mkpath(folder + "/" + STRAND_DIR)) {
             throw new Error("cannot create folder " + folder + "/" + STRAND_DIR);
         }
-        writeBinary(folder + "/" + STRAND_DIR + "/" + id + ".bin", [counts.buffer, mats.buffer, pts.buffer]);
+        writeBinary(folder + "/" + STRAND_DIR + "/" + id + ".bin", [counts.buffer, matIndex.buffer, pts.buffer]);
     } finally {
-        if (!was) {
+        if (sbh) {
+            node.setRenderLineTessellationSides(sides);
+            node.setPreviewPreRenderHairs(was);
+        } else if (!was) {
             preview.setValue(false);
         }
         restorePose(pose);
@@ -1323,8 +1361,9 @@ function exportPackage(opts) {
     const idOf = {};
     entries.forEach(function (e) {
         idOf[nodeKey(e.node)] = e.id;
-        // dForce hair: written as its render strands on a prop, not as a figure of guides (SPEC.md "Strands")
-        if (renderHairGenerator(e.node)) {
+        // dForce hair and Strand-Based Hair: written as render strands on a prop (dForce hair: not as a figure of
+        // guides; SPEC.md "Strands")
+        if (isStrands(e.node)) {
             e.strands = true;
             e.type = "prop";
         }
@@ -1359,7 +1398,7 @@ function exportPackage(opts) {
     const families = [];
     const familyOf = {};
     entries.forEach(function (e) {
-        const geo = geometryOf(e.node);
+        const geo = geometryOf(e.node) || strandShape(e.node);
         const nv = e.strands ? 0 : geo.mesh.getNumVertices();
         const rest = new Float64Array(nv * 3);
         for (let i = 0; i < nv; i++) {
@@ -1420,7 +1459,7 @@ function exportPackage(opts) {
             };
             if (e.strands) {
                 const ts = Date.now();
-                record.strands = exportStrands(node, fam[0].entry.node, folder, e.id, mats.groupToMaterial,
+                record.strands = exportStrands(node, fam[0].entry.node, folder, e.id, mats,
                     e.conform ? idOf[nodeKey(e.conform)] : null, warnings);
                 timings.strands += Date.now() - ts;
             }

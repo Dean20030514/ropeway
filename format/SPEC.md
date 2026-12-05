@@ -148,6 +148,11 @@ as G9 Base dForce Pixie Hair) is written as the strands Daz renders, not as its 
 empty mesh whose `strands` points to a binary file. Measured in Daz Studio 6.26 (`tests/daz/probe_binary.dsa`): Pixie
 has 174040 render strands of 18 or 28 points (3238640 points, a 39.6 MB file), read in about 8 s.
 
+Strand-Based Hair (a `DzStrandHairNode`, such as the G8F Strand-Based Hair Mohawk) is written the same way, as the
+render lines Daz draws for it ("Preview PR Hairs" on and "Render Line Tessellation Sides" at 1 while reading; at its
+default of 3 Daz gives tubes or nothing, not polylines). The Mohawk has 29790 strands, 280909 points; its `surface` is
+the figure it is fitted to (its target node).
+
 - `strands/<id>.bin`, little-endian, no header: `strand_count` uint32 point counts, `strand_count` uint32 material
   indices (into `Object.materials`, from Daz's polyline material groups), then `point_count` × 3 float32 coordinates,
   strand after strand, root first. Its size is `8 × strand_count + 12 × point_count` bytes. `src/dbb_format/strands.py`
@@ -162,9 +167,13 @@ has 174040 render strands of 18 or 28 points (3238640 points, a 39.6 MB file), r
   strand bound to its root's triangle of the cap (before subdivision) is within 0.00004 cm of Daz at rest; in three
   random poses the roots are within 0.00005 cm (median), 0.015–0.043 cm (99%) and 0.075–0.36 cm (max). Daz moves the
   8 render strands of each guide (21755 guides, 2 simulation hairs each, 4 render strands each) as one rigid block,
-  with a transform that no frame of the cap tried reproduces (`tests/daz/probe_guides.dsa`).
+  with a transform that no frame of the cap tried reproduces (`tests/daz/probe_guides.dsa`). Daz moves Strand-Based Hair
+  as the binding does: on the Mohawk the roots are within 0.00013 cm of Daz in three random poses
+  (every point within 0.00004 cm at rest).
 - Widths come from the strand materials' properties "Line Start Width (mm)" and "Line End Width (mm)" (millimetres,
-  root to tip; Pixie: 0.05 and 0.02). A dForce simulation result is not written: the strands are read at rest.
+  root to tip; Pixie: 0.05 and 0.02). Strand-Based Hair's materials label them "Line Start Width" and "Line End Width",
+  without the unit (the Mohawk: 0.2 and 0.1), read as millimetres too. A dForce simulation result is not written: the
+  strands are read at rest.
 
 ## Controls
 

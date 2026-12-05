@@ -285,6 +285,15 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   Tessellation Sides" is 3), no polylines. `setTargetNode(Genesis 9)` leaves no target and no cache: the G8F sample does
   not fit onto Genesis 9. Its materials: "Blended Dual Lobe Hair" on the fit-to surfaces, "DAZ Studio Strand-Based
   Hair RSL" (Line Start/End Width 0.1).
+- Strand-Based Hair as polylines (`tests/daz/probe_sbh.dsa`): `setRenderLineTessellationSides(1)` (or 0), then
+  `processEvents()`, then the cache read gives 29790 polylines, 280909 vertices, no facets, material groups 0 (25510
+  strands) and 1 (4280), which are the hair's "Torso" and "Face" materials (Blended Dual Lobe Hair, "Line Start
+  Width" 0.2, "Line End Width" 0.1, no unit in the label); the RSL material is not used. Without `processEvents()`
+  between the switch and `forceCacheUpdate` the cache stays null (the first exporter run failed so). Node API:
+  `getTargetNode()` (Genesis 8 Female, 16556 vertices; the hair has no parent), `getPreviewPreRenderHairs()`,
+  `getRenderLineTessellationSides()`. The exporter switches both and puts them back (`tests/daz/export_strands.dsa`
+  case `sbh` checks that): every point within 0.00004 cm at rest, roots within 0.00013 cm in three random poses (Blender 5.2.3
+  and 5.3.0); the strands step takes about 1 s.
 - Shells: `getTarget()`; the shape is a `DzShellDummyFacetGeometry` with 0 vertices; the shell's own `DzPushModifier`
   "Offset" is the distance (BJ Shaved Hair V3 0.005, the anime outline 0.1); the cached shell has the target's
   vertices and facets in the target's order, pushed along the vertex normals (mean 0.00499 for 0.005).
@@ -324,6 +333,13 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   their roots, and Daz's own rotation with a barycentric origin still leaves up to 0.2 cm. Binding each strand to its
   root's triangle (what the importer does) gives roots within 0.00005 cm (median), 0.015–0.043 cm (99%),
   0.075–0.36 cm (max); plan item 8.2's pose acceptance for dForce hair was relaxed for this (plan.md "已答复" 11).
+- Strands against Iray (`tests/daz/make_render_job.py --set strands`, `tests/blender/render_compare.py`, run
+  20261205-113712-Render; Iray 4–23 s a shot): with a Principled Hair BSDF (colour parametrisation) fed Daz's colour,
+  Cycles shows Pixie light and see-through (hair region 2.92–3.51 of Iray) and the Mohawk red (1.24–1.26); EEVEE
+  shows the Mohawk flat and bright (4.47–5.41: no occlusion between strands). The colour parametrisation means the
+  colour of a whole lock after multiple scattering; Daz's colour is the fibre surface's. A scratch run on Blender 5.3
+  with the recipe's surface nodes in Cycles too gave Pixie 1.13–1.18 and the Mohawk 1.69, close in colour; EEVEE with
+  screen-space ray tracing on gave Pixie 0.87–1.00 and the Mohawk 1.53–2.20.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

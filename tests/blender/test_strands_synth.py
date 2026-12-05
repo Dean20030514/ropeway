@@ -89,7 +89,10 @@ def main():
         radius = [0.0] * len(rest)
         cd.attributes["radius"].data.foreach_get("value", radius)
         checks["materials"] = mi == mats and [m.name.split(".")[0] for m in cd.materials] == ["HairA", "HairB"]
-        checks["radius"] = abs(radius[0] - 0.0001) < 1e-9 and abs(radius[counts[0] - 1] - 0.000025) < 1e-9
+        # HairA "Line Start/End Width (mm)" 0.2/0.05, HairB (strand 1) "Line Start/End Width" 0.3/0.1: half, in metres
+        b0 = counts[0]
+        checks["radius"] = abs(radius[0] - 0.0001) < 1e-9 and abs(radius[counts[0] - 1] - 0.000025) < 1e-9 and \
+            abs(radius[b0] - 0.00015) < 1e-9 and abs(radius[b0 + counts[1] - 1] - 0.00005) < 1e-9
         outputs = {n.target for m in cd.materials for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"}
         checks["hair_bsdf"] = outputs == {"CYCLES", "EEVEE"} and all(
             any(n.bl_idname == "ShaderNodeBsdfHairPrincipled" for n in m.node_tree.nodes) for m in cd.materials)

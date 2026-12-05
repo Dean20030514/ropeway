@@ -1,15 +1,23 @@
 // DAZ Studio version 6 filetype DAZ Script
-// Plan item 8.2 acceptance (dForce strands), Daz side: loads Genesis 9 with G9 Base dForce Pixie Hair (read only),
-// exports packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three random poses, and records the
-// render strands Daz draws in each state ("Preview PR Hairs" on): truth-rest.bin in the strand file layout (SPEC.md
-// "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the groups and each
-// strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these. Everything is written
-// into the run folder (work/, not committed).
+// Plan item 8.2 acceptance (strands), Daz side: loads, read only, Genesis 9 with G9 Base dForce Pixie Hair (job
+// "case" "pixie", the default) or the G8F Strand-Based Hair Mohawk, which brings Genesis 8 Female ("sbh"); exports
+// packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three random poses, and records the render
+// strands Daz draws in each state ("Preview PR Hairs" on; Strand-Based Hair as polylines): truth-rest.bin in the strand
+// file layout (SPEC.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
+// groups and each strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these.
+// Everything is written into the run folder (work/, not committed).
 // Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_strands.dsa -Instance Strands -TimeoutSec 1800
+//   [-Job <job.json>]  job: {"case": "sbh"}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
-    const ITEMS = ["Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf"];
+    const CASES = {
+        pixie: { figure: "Genesis 9/Genesis 9.duf", figName: "Genesis9",
+            items: ["Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf"] },
+        sbh: { figure: null, figName: "Genesis8Female",
+            items: ["Genesis 8 Female/Hair/Strand-Based Hair Samples/G8F Strand-Based Hair Mohawk.duf"] },
+    };
+    const SBH_LINE_SIDES = 1; // as dbb_export.js
     const STATES = ["rest", "pose1", "pose2", "pose3"];
     const out = { ok: false, timings: {}, exports: {}, info: { truth: {} }, errors: {} };
 
@@ -22,6 +30,8 @@
     }
     const job = readJob();
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const CASE = CASES[job.case || "pixie"];
+    out.info.case = job.case || "pixie";
 
     function step(name, fn) {
         const t = Date.now();
@@ -50,23 +60,29 @@
     }
 
     step("load", function () {
-        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
-        const fig = Scene.findNode("Genesis9");
-        ITEMS.forEach(function (item) {
+        Scene.selectAllNodes(false);
+        if (CASE.figure) {
+            App.getContentMgr().openFile(PEOPLE + CASE.figure, false);
+        }
+        CASE.items.forEach(function (item) {
             Scene.selectAllNodes(false);
-            fig.select(true);
-            Scene.setPrimarySelection(fig);
+            const f = Scene.findNode(CASE.figName);
+            if (f) {
+                f.select(true);
+                Scene.setPrimarySelection(f);
+            }
             App.getContentMgr().openFile(PEOPLE + item, true);
         });
         processEvents();
     });
-    const fig = Scene.findNode("Genesis9");
+    const fig = Scene.findNode(CASE.figName);
     if (!fig) { finish(); return; }
 
     let hair = null, gen = null;
     step("hair", function () {
         for (let i = 0; i < Scene.getNumNodes() && !hair; i++) {
             const n = Scene.getNode(i);
+            if (n.inherits("DzStrandHairNode")) { hair = n; break; }
             const obj = n.getObject ? n.getObject() : null;
             if (!obj || !n.inherits("DzFigure")) { continue; }
             for (let k = 0; k < obj.getNumModifiers(); k++) {
@@ -74,10 +90,11 @@
                 if (m.inherits("DzDForceHairGenerationModifier") && m.getGeneratesForRender()) { hair = n; gen = m; }
             }
         }
-        if (!hair) { throw new Error("no dForce hair with a render generator"); }
+        if (!hair) { throw new Error("no dForce hair with a render generator and no Strand-Based Hair"); }
         out.info.hair = String(hair.getName());
-        out.info.followTarget = hair.getFollowTarget() ? String(hair.getFollowTarget().getName()) : null;
-        out.info.previewBefore = !!gen.getPreviewRenderHairsControl().getValue();
+        const t = gen ? hair.getFollowTarget() : hair.getTargetNode();
+        out.info.followTarget = t ? String(t.getName()) : null;
+        out.info.previewBefore = gen ? !!gen.getPreviewRenderHairsControl().getValue() : hair.getPreviewPreRenderHairs();
     });
     if (!hair) { finish(); return; }
 
@@ -92,11 +109,17 @@
     });
 
     function truthStrands(state, all) {
-        // the render strands as Daz draws them now; the preview switch is put back
+        // the render strands as Daz draws them now; the preview switch (and SBH's line sides) are put back
         processEvents();
-        const preview = gen.getPreviewRenderHairsControl();
-        const was = !!preview.getValue();
-        if (!was) { preview.setValue(true); }
+        const preview = gen ? gen.getPreviewRenderHairsControl() : null;
+        const was = gen ? !!preview.getValue() : !!hair.getPreviewPreRenderHairs();
+        const sides = gen ? null : hair.getRenderLineTessellationSides();
+        if (gen && !was) { preview.setValue(true); }
+        if (!gen) {
+            hair.setPreviewPreRenderHairs(true);
+            hair.setRenderLineTessellationSides(SBH_LINE_SIDES);
+            processEvents(); // the render lines are rebuilt from the event loop
+        }
         try {
             const obj = hair.getObject();
             obj.forceCacheUpdate(hair, false);
@@ -123,7 +146,11 @@
             writeBinary(dir + "/truth-" + state + ".bin", [counts.buffer, groups.buffer, pts.buffer]);
             out.info.truth[state] = { strands: n, points: total, written: all ? "all" : "roots" };
         } finally {
-            if (!was) { preview.setValue(false); }
+            if (gen && !was) { preview.setValue(false); }
+            if (!gen) {
+                hair.setRenderLineTessellationSides(sides);
+                hair.setPreviewPreRenderHairs(was);
+            }
         }
     }
     function record(state) {
@@ -152,6 +179,7 @@
         });
         record(p.name);
     });
-    out.info.previewAfter = !!gen.getPreviewRenderHairsControl().getValue();
+    out.info.previewAfter = gen ? !!gen.getPreviewRenderHairsControl().getValue() : hair.getPreviewPreRenderHairs();
+    out.info.sidesAfter = gen ? null : hair.getRenderLineTessellationSides();
     finish();
 })();

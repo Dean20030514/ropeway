@@ -2,7 +2,9 @@
 and compare the hair curves Blender draws with the render strands Daz draws (truth-<state>.bin).
 
 Run: python -I tools/blender_run.py --version all tests/blender/check_strands.py -- --run work/daz-runs/<time>-Strands
-Checks, for G9 Base dForce Pixie Hair on Genesis 9 (imported with subdivision, the Daz pose applied):
+  [--roots strict]  (Strand-Based Hair: every root within 0.05 cm in every pose, plan item 8.2's original criterion)
+Checks, for G9 Base dForce Pixie Hair on Genesis 9 or the G8F Strand-Based Hair Mohawk on Genesis 8 Female (imported
+with subdivision, the Daz pose applied):
   - the package's strands are Daz's: the same number of strands, points per strand and material groups;
   - at rest every point of every strand within 0.01 cm of Daz's;
   - in 3 random poses 99% of the roots within 0.05 cm of Daz's and every root within 0.5 cm (the tips follow each
@@ -67,6 +69,7 @@ def stats(d):
 def main():
     args = _ext.script_args()
     run = os.path.abspath(args["run"])
+    strict = args.get("roots", "relaxed") == "strict"
     version = bpy.app.version_string
     checks, info = {}, {"blender": version}
     rest_counts = None
@@ -107,9 +110,9 @@ def main():
             info["groups_to_materials"] = sorted({(int(g), int(m)) for g, m in zip(groups, pmats)})
             checks["materials_consistent"] = len({int(g) for g in groups}) == len({(int(g), int(m)) for g, m
                                                                                   in zip(groups, pmats)})
-            # radius from the first material's "Line Start/End Width (mm)": half the width, in metres
-            props = rec["materials"][int(pmats[0])]["properties"]
-            want_r = [0.0005 * props[k]["value"] for k in ("Line Start Width (mm)", "Line End Width (mm)")]
+            # radius from the first strand's material's "Line Start/End Width [(mm)]": half the width, in metres
+            want_r = [0.0005 * w for w in importer.hair.material_widths(rec["materials"][int(pmats[0])])]
+            info["widths_mm"] = [importer.hair.material_widths(m) for m in rec["materials"]]
             radius = np.empty(len(obj.data.points), dtype=np.float32)
             obj.data.attributes["radius"].data.foreach_get("value", radius)
             got_r = [float(radius[0]), float(radius[int(counts[0]) - 1])]
@@ -127,7 +130,10 @@ def main():
         else:
             d = np.linalg.norm(got[starts] - want, axis=1)
             s = info[f"{state}_root_error_cm"] = stats(d)
-            checks[f"{state}_roots"] = s["p99"] <= ROOT_P99_TOL_CM and s["max"] <= ROOT_MAX_TOL_CM
+            if strict:  # Strand-Based Hair: plan item 8.2's original criterion
+                checks[f"{state}_roots"] = s["max"] <= ROOT_P99_TOL_CM
+            else:
+                checks[f"{state}_roots"] = s["p99"] <= ROOT_P99_TOL_CM and s["max"] <= ROOT_MAX_TOL_CM
         surface = obj.get("dbb_strand_surface")
         info[f"{state}_surface"] = surface.name if surface else None
         checks[f"{state}_bound"] = surface is not None and [m.name for m in obj.modifiers] == ["Daz Strands"]

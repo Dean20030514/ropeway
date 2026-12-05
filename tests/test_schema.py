@@ -4,25 +4,45 @@ import copy
 import unittest
 
 import _support
-from dbb_format import schema, synth
+from dbb_format import mailbox, schema, synth
+
+SENDER = {"app": "Blender", "app_version": "5.2.3", "plugin_version": "0.1.0"}
+
+
+def _mailbox_samples():
+    """One message of each mailbox record, every optional part filled in."""
+    now = mailbox.utc(1796476530.592)
+    request = mailbox.new_request("C:/pkg/manifest.json", SENDER, {"apply_daz_pose": True})
+    presence = {"format": schema.MAILBOX_FORMAT, "format_version": schema.MAILBOX_VERSION, "program": SENDER,
+                "pid": 1234, "started": now, "updated": now, "actions": ["import_package"]}
+    reply = {"format": schema.MAILBOX_FORMAT, "format_version": schema.MAILBOX_VERSION, "id": request["id"],
+             "created": now, "sender": SENDER, "ok": True, "message": "Blender imported 2 objects",
+             "warnings": ["a warning"], "seconds": 1.5}
+    return [("MailboxPresence", presence), ("MailboxRequest", request), ("MailboxReply", reply)]
 
 
 def _roots():
-    """(label, root, validate) for both sample directions."""
+    """(label, root, validate, key, record) for both package directions and the mailbox messages."""
     d2b = _support.sample_d2b()
     b2d = {"manifest": synth.blender_to_daz_manifest()}
-    return [
-        ("daz_to_blender", d2b, _support.validate_root),
-        ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict)),
+    out = [
+        ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
+        ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
+         "manifest", "Manifest"),
     ]
+    for record, message in _mailbox_samples():
+        out.append((record, {"message": message},
+                    lambda r, strict=True, rec=record: schema.validate_mailbox_message(r["message"], rec, strict),
+                    "message", record))
+    return out
 
 
 def _instances():
     """(label, root, validate, record, key path) for the first instance of each record in each sample."""
     out = []
-    for label, root, validate in _roots():
+    for label, root, validate, top, top_record in _roots():
         seen = set()
-        walk = list(_support.iter_records(root["manifest"], "Manifest", ("manifest",)))
+        walk = list(_support.iter_records(root[top], top_record, (top,)))
         for oid, obj in root.get("objects", {}).items():
             walk += list(_support.iter_records(obj, "Object", ("objects", oid)))
         for record, keys in walk:
@@ -44,7 +64,7 @@ def _wrong_value(field):
 
 class SampleTest(unittest.TestCase):
     def test_samples_are_valid_in_strict_mode(self):
-        for label, root, validate in _roots():
+        for label, root, validate, _, _ in _roots():
             self.assertEqual(validate(root), [], label)
 
     def test_samples_use_every_record(self):

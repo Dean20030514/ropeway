@@ -27,6 +27,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 6, Daz export | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -TimeoutSec 1200`, job `{"mode": "export"}` | 0 `pkg-rest` (format 0.3, controls) written |
 | Plan item 6, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_jcm.py -- --run work/daz-runs/<export run>` | 0 poses recorded (native and Rigify); writes `jcm-poses-<5.2\|5.3>.json` |
 | Plan item 6, Daz check | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -Then tests\daz\check_jcm.py -TimeoutSec 1200`, job `{"mode": "check", "poses": [<pose files>]}` | 0 every value within 0.001 of Daz, negative control fails |
+| One-click send on generated data | `python -I tools/blender_run.py --version all tests/blender/test_link_synth.py` | 0 ok (no Daz content, no Daz) |
+| Plan item 7, live round trip | `python -I tests/link_g9.py` (Daz and Blender together: one heavy group; about 2 minutes) | 0 the Daz run, `tests/daz/check_link_g9.py` and both Blender runs passed; 2 a Daz is open |
+| Plan item 7 with the plugin | `python -I tests/link_g9.py --plugin` (the installed DLL must be `build\daz-plugin`'s) | 0 as above, plus the plugin's log lines and its presence removed on close; 2 also when the plugin is not installed |
+| Resident-loop probe (plan item 7) | `daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident` | 0 probe ran (findings below); `probe_timer.dsa` writes `done.json` from a timer only, so it times out by design (that was the finding) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -35,7 +39,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   refused for its version, not for its direction.
 
 - `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
-  Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600).
+  Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
+  Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
+  requests in the user's shared mailbox (`%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the same
+  day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
 - `daz_run.ps1` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `-Job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see
@@ -219,6 +226,47 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   5.3.0, 115 correctives and 30 driven channels each, worst 9.3e-5 (correctives) and 7.2e-5 relative (driven
   channels, 0.0013 degrees at 18.67); Daz load 11.8 s, setting and reading 55 poses 5-7 s.
 
+## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
+
+- A `DzTimer` fires only while its script runs: after the script returns it never fires again. A script that never
+  returns can poll (`processEvents()` plus `sleep(20)`: 409 rounds in 12 s, worst gap 58 ms, other scripts still run
+  from it), but it holds the menu action. Daz's automatic loading therefore needs the C++ plugin.
+- Temp folders: `App.getTempPath()` is the instance's own (`%APPDATA%\DAZ 3D\Studio6 [Bx<Name>]\temp`);
+  `new DzDir(App.getHomePath()).tempPath()` is `%TEMP%`, the same folder Python's `tempfile.gettempdir()` gives in
+  Blender (`tempPath()` is not static: `DzDir.tempPath()` is a TypeError). `DzProcess.systemEnvironment` lists the
+  environment (`NAME=value`).
+- `DzDir.rename(old, new)` fails when `old` is gone or `new` exists: it serves as the atomic claim.
+  `new Date(new DzFileInfo(path).lastModified())` gives the file time (the 24-hour limit works on it).
+- `DzScript.execute()` gives no return value (see above), so tests call `dbb_link.js` (`sendPackage`,
+  `loadNewestPending`) for states and read the menu scripts' effects from the mailbox (requests gone, reply files).
+- Live round trip (run 20261205-054158-LinkG9): Send to Blender with export 11-13 s (Blender's import 1.0 s by its
+  reply), Load from Blender of a pending package 0.26-0.37 s. Headless Blender never listens by itself
+  (`link.start` writes the presence, no timer): `tests/blender/link_g9.py` polls with `refresh_presence` and
+  `handle_next`.
+- The test mailbox is under `work\`, so the Claude app's package virtualization does not matter there. Whether a
+  process inside the package would see another `%TEMP%` for the default mailbox was not checked; Daz and Blender
+  normally run outside it.
+
+### The DazBlenderBridge plugin (`daz/plugin`, DS6 SDK)
+
+- Build: `python -I tools/build_daz_plugin.py --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
+  `build\daz-plugin\Release\dsp_DazBlenderBridge.dll` and runs the mailbox unit test). The user installed the SDK
+  with DAZ Install Manager into the Public content library: `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio
+  6.26+ BETA SDK Latest` (SDK 6.26.2026.27900; `docs\DAZScript\` there is the DAZ Script API reference). Read only,
+  never copied into the repository. The SDK's own CMakeLists wants Qt WebEngine, 3D, Multimedia and more; ours uses
+  only `include\`, `x64\lib\dzcore.lib`, `dzsdkmemory.lib` and `include\dzsdkmemorydefines.cpp`.
+- Install (approved standing, AGENTS.md): an elevated copy into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user
+  clicks UAC), with no Daz running; then compare hashes with the build. Every Daz instance, the user's real one
+  included, loads it.
+- It listens only while it finds `Load from Blender.dsa`: `DBB_SCRIPTS` (a folder) when set, else
+  `Scripts/DazBlenderBridge/Load from Blender.dsa` in the content directories. The user's real Daz has no such script
+  installed (2026-12-05), so there it only logs "plugin ... started". `daz_run.ps1` sets `DBB_SCRIPTS` to the
+  repository's scripts for a job with `"plugin": true`, else to a missing folder, so other tests are not raced.
+- Its log lines start with `DazBlenderBridge: ` (started, listening on, loading request, request ... done, stopped
+  listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
+- Live test with the plugin: `python -I tests/link_g9.py --plugin` (refuses to start unless the installed DLL is the
+  build); after Daz closed it checks the copied `daz-log.txt` and that the plugin's presence is gone.
+
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 
 - The user's Daz is localized: property labels and enum item texts are Chinese. Find properties by `getName()` and
@@ -272,8 +320,8 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   server fails to bind (plugin source; not tried) and starts only when they press Start Server after the test.
 - `/execute` takes `{"script": ...}` or `{"scriptFile": ...}` with `args`, answers HTTP 200 even when the script fails
   (check `success`), and returns 503 when Daz's main thread is busy for 10 s or more; long jobs go through
-  `/execute/async` (from the plugin's README, not tested here). Authenticated calls need the user's token: how a
-  client gets it is a decision for plan item 7, and tests do not read the token file.
+  `/execute/async` (from the plugin's README, not tested here). Authenticated calls need the user's token; tests do
+  not read the token file. Plan item 7 does not use the server (user's decision, 2026-12-05).
 
 ## Blender
 

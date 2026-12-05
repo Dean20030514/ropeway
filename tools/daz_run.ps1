@@ -17,7 +17,9 @@
 #   - removes the instance folder %APPDATA%\DAZ 3D\Studio6 [Bx<Name>] and key HKCU\Software\DAZ\Studio6[Bx<Name>]
 #     unless -Keep, and lists any other folder or key under DAZ 3D / Software\DAZ that appeared during the run;
 #   - compares what all instances share with the real Daz (the DazScriptServer settings key and token file) and fails
-#     the run when they changed, without restoring them (see Get-SharedState).
+#     the run when they changed, without restoring them (see Get-SharedState);
+#   - starts Daz with DBB_MAILBOX set to the job's "mailbox" or <run folder>\mailbox, never the shared one, and
+#     DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true.
 #
 # Exit code: 0 = result ok and profile unchanged; 1 = script failed, gave no result, or the profile changed;
 # 2 = usage or infrastructure error; 3 = Daz Studio is already running.
@@ -97,6 +99,16 @@ function Invoke-Inner {
     $sharedBefore | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $backup 'shared-state.json')
     $jobDsa = Join-Path $RunDir 'job.dsa'
     $done = Join-Path $RunDir 'done.json'
+    # The DazBlenderBridge plugin and dbb_link.js use $env:DBB_MAILBOX: a test Daz never listens on, or takes
+    # requests from, the user's shared mailbox. The job's "mailbox" when it names one, else <run folder>\mailbox.
+    $jobData = Get-Content -Raw -LiteralPath (Join-Path $RunDir 'job.json') | ConvertFrom-Json
+    $env:DBB_MAILBOX = if ($jobData.mailbox) { $jobData.mailbox } else { Join-Path $RunDir 'mailbox' }
+    $summary.mailbox = $env:DBB_MAILBOX
+    # The plugin (when installed) listens only while it finds Load from Blender.dsa, and DBB_SCRIPTS overrides where
+    # it looks: the repository's scripts for a job with "plugin": true, else a folder that does not exist, so it stays
+    # silent and the job's own steps take every request.
+    $env:DBB_SCRIPTS = if ($jobData.plugin) { Join-Path $RepoRoot 'daz\Scripts\DazBlenderBridge' } else { Join-Path $RunDir 'no-plugin' }
+    $summary.pluginScripts = $env:DBB_SCRIPTS
     $p = Start-Process -FilePath $DazExe -PassThru -ArgumentList @(
         '-instanceName', "Bx$Instance", '-noPrompt', '-noCMSWarning', "`"$jobDsa`"")
     $deadline = (Get-Date).AddSeconds($TimeoutSec)

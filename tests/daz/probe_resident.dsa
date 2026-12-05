@@ -1,0 +1,111 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 7 probe: can a DAZ Script that never returns (a processEvents() loop) serve as Daz's end of a local
+// channel? Measures, for about 12 s: loop rate and timing gaps, how fast a request file written into a mailbox folder
+// is seen, whether a second script (DzScript.execute) and a built-in action run while the loop is going, and whether
+// DzHttpHelper exists and how it reports a refused connection. Results in result.json, then done.json.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident -TimeoutSec 120
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const box = dir + "/mailbox";
+    const out = { ok: false, info: {}, errors: {}, events: [] };
+    const t0 = Date.now();
+    function ev(what, extra) { out.events.push([Date.now() - t0, what, extra === undefined ? null : extra]); }
+
+    function write(path, text) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { return false; }
+        f.write(text);
+        f.close();
+        return true;
+    }
+    function members(o) {
+        const names = [];
+        for (const k in o) { names.push(k); }
+        return names.sort();
+    }
+    function step(name, fn) {
+        try { return fn(); } catch (e) { out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : ""); return null; }
+    }
+
+    new DzDir(dir).mkpath(box);
+    write(dir + "/nested.dsa", "// DAZ Studio version 6 filetype DAZ Script\n"
+        + "(function () { const f = new DzFile(getArguments()[0]); f.open(DzFile.WriteOnly | DzFile.Truncate);"
+        + " f.write(JSON.stringify({ ran: Date.now(), nodes: Scene.getNumNodes() })); f.close(); })();\n");
+
+    // things that happen while the loop runs, from the event loop (as a user's click or another program would)
+    function later(ms, name, fn) {
+        const t = new DzTimer();
+        t.singleShot = true;
+        connect(t, "timeout()", function () { ev(name + ":start"); step(name, fn); ev(name + ":end"); });
+        t.start(ms);
+        return t;
+    }
+    const keep = [];
+    keep.push(later(1000, "writeRequest", function () {
+        write(box + "/req-1.json.tmp", JSON.stringify({ id: "req-1", at: Date.now() }));
+        new DzDir(box).rename("req-1.json.tmp", "req-1.json");
+    }));
+    keep.push(later(3000, "nestedScript", function () {
+        const s = new DzScript();
+        if (!s.loadFromFile(dir + "/nested.dsa")) { throw new Error("loadFromFile failed"); }
+        out.info.nestedExecute = String(s.execute([dir + "/nested.json"]));
+    }));
+    keep.push(later(5000, "action", function () {
+        const before = Scene.getNumNodes();
+        const n = new DzNode();
+        n.setName("ProbeNode");
+        Scene.addNode(n);
+        out.info.addNodeWhileLooping = Scene.getNumNodes() - before;
+        Scene.selectAllNodes(false);
+        const a = MainWindow.getActionMgr().findAction("DzSelectAllAction");
+        out.info.actionFound = !!a;
+        if (a) { a.trigger(); }
+        out.info.selectedAfterAction = Scene.getNumSelectedNodes();
+    }));
+
+    // DzHttpHelper: present? what does a refused connection look like?
+    step("http", function () {
+        out.info.typeofDzHttpHelper = typeof DzHttpHelper;
+        if (typeof DzHttpHelper !== "function") { return; }
+        const h = new DzHttpHelper();
+        out.info.httpMembers = members(h);
+        h.setHost("127.0.0.1");
+        if (typeof h.setPort === "function") { h.setPort(9); }
+        h.setPath("/ping");
+        h.setRequestMethod("GET");
+        const t = Date.now();
+        const r = h.doSynchronousRequest("");
+        out.info.httpRefused = {
+            ms: Date.now() - t, resultType: typeof r, length: r && r.length !== undefined ? r.length : null,
+            error: typeof h.getError === "function" ? String(h.getError()) : null,
+        };
+    });
+
+    // the resident loop
+    let iterations = 0;
+    let worstGap = 0;
+    let seen = null;
+    let last = Date.now();
+    const loopStart = Date.now();
+    while (Date.now() - loopStart < 12000) {
+        processEvents();
+        sleep(20);
+        const now = Date.now();
+        worstGap = Math.max(worstGap, now - last);
+        last = now;
+        iterations++;
+        if (!seen && iterations % 5 === 0) {
+            const names = new DzDir(box).entryList(["*.json"], DzDir.Files);
+            if (names.length) { seen = { name: String(names[0]), at: now - t0 }; ev("seen", seen.name); }
+        }
+    }
+    out.info.loop = { seconds: (Date.now() - loopStart) / 1000, iterations: iterations, worstGapMs: worstGap, seen: seen };
+    step("nestedResult", function () {
+        const f = new DzFile(dir + "/nested.json");
+        out.info.nestedWrote = f.open(DzFile.ReadOnly) ? JSON.parse(f.read()) : null;
+        f.close();
+    });
+    out.ok = Object.keys(out.errors).length === 0;
+    write(dir + "/result.json", JSON.stringify(out, null, 1));
+    write(dir + "/done.json", "{}");
+})();

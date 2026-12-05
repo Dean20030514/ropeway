@@ -1,17 +1,22 @@
 // DAZ Studio version 6 filetype DAZ Script
 // "Blender to Daz": loads the morphs and the pose that the DazBlenderBridge Blender add-on wrote
-// (File > Export > Daz Morph and Pose) into the current scene. Pick the package's manifest.json.
+// (File > Export > Daz Morph and Pose, or Send to Daz) into the current scene.
+// When Blender's Send to Daz left a package in the mailbox (format/SPEC.md "Mailbox"), it offers that one first;
+// otherwise, or on request, pick the package's manifest.json.
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
-// Other scripts can skip the dialog: pass one argument { manifest, morphs, pose } to DzScript.execute(); nothing is
-// shown then. DzScript.result() gives null in Daz Studio 6.26: callers that need the report call
-// dbb_import.js loadPackage() themselves.
+// Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
+//   { manifest, morphs, pose }   load that package;
+//   { pending: true, mailbox }   load the newest package Blender sent, and reply to Blender;
+//   { claimed, mailbox }         load a request the DazBlenderBridge plugin claimed, and reply to Blender.
+// DzScript.result() gives null in Daz Studio 6.26: callers that need the report use dbb_import.js / dbb_link.js.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbbIn = require(here + "/dbb_import.js");
+    const link = require(here + "/dbb_link.js");
     const settings = new DzAppSettings("DazBlenderBridge/LoadFromBlender");
     const caption = "Load from Blender";
 
-    function ask() {
+    function pickFile() {
         let start = settings.getStringValue("lastManifest", "");
         if (!start) {
             const parent = new DzAppSettings("DazBlenderBridge/SendToBlender").getStringValue("folderParent", "");
@@ -23,6 +28,29 @@
         }
         settings.setStringValue("lastManifest", path);
         return { manifest: String(path).replace(/\\/g, "/") };
+    }
+
+    function assetNames(manifestPath) {
+        try {
+            return dbbIn.readManifest(manifestPath).assets.map(function (a) { return a.type + " " + a.name; }).join(", ");
+        } catch (e) {
+            return "(" + e.message + ")";
+        }
+    }
+
+    // what Blender sent, if anything: load it, pick a file instead, or stop
+    function ask(rootPath) {
+        const p = link.newestPending(rootPath);
+        if (!p) {
+            return pickFile();
+        }
+        const when = new Date(p.request.created).toLocaleString();
+        const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + assetNames(p.request.manifest)
+            + "\n\n" + p.request.manifest + "\n\nLoad it?", caption, "&Load", "&Choose File...", "&Cancel");
+        if (choice === 0) {
+            return { pending: true };
+        }
+        return choice === 1 ? pickFile() : null;
     }
 
     function report(r) {
@@ -48,22 +76,36 @@
     }
 
     const args = getArguments();
-    const preset = args && args.length && args[0] && args[0].manifest ? args[0] : null;
-    const opts = preset || ask();
+    const preset = args && args.length && args[0] && (args[0].manifest || args[0].pending || args[0].claimed) ? args[0] : null;
+    const rootPath = link.root(preset && preset.mailbox ? preset.mailbox : "");
+    const opts = preset || ask(rootPath);
     if (!opts) {
         return;
     }
     let result;
+    let handled = null;
     setBusyCursor();
     try {
-        result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        if (opts.claimed) {
+            handled = link.handleClaimed(rootPath, opts.claimed);
+        } else if (opts.pending) {
+            handled = link.loadNewestPending(rootPath);
+            if (!handled) {
+                throw new Error("Blender has not sent anything (or another Daz Studio loaded it)");
+            }
+        } else {
+            result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        }
+        if (handled) {
+            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [handled.reply.message], timings: { total: 0 } };
+        }
     } catch (e) {
         result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
     } finally {
         clearBusyCursor();
     }
     if (preset) {
-        return result;
+        return handled ? { result: result, reply: handled.reply } : result;
     }
     report(result);
 })();

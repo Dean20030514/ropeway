@@ -1,0 +1,373 @@
+// DAZ Studio version 6 filetype DAZ Script
+// One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; the Python reference is
+// src/dbb_format/mailbox.py and follows the same rules).
+// CommonJS module: const link = require("./dbb_link.js");
+// - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
+// - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
+// A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
+// presence and the automatic loading come from the DazBlenderBridge plugin, which runs Load from Blender with a
+// claimed request. Without it, Load from Blender loads the newest pending request when the user runs it.
+"use strict";
+
+const dbb = require("./dbb_export.js");
+
+const FORMAT = "dazblender-mailbox";
+const VERSION = "0.1";
+const INBOX = { blender: "to-blender", daz: "to-daz" };
+const STALE_MS = 20000;
+const CLAIM_WAIT_MS = 10000;
+const MAX_AGE_MS = 24 * 3600 * 1000;
+const CLAIMED = ".claimed";
+const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const SETTINGS = "DazBlenderBridge/Link";
+
+function sender() {
+    return { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: dbb.PLUGIN_VERSION };
+}
+
+function slashes(path) {
+    return String(path).replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function folderOf(path) {
+    return slashes(path).replace(/\/[^\/]*$/, "");
+}
+
+function nameOf(path) {
+    return slashes(path).replace(/^.*\//, "");
+}
+
+// ---------------------------------------------------------------- where the mailbox is
+
+function envMailbox() {
+    try {
+        const p = new DzProcess();
+        const env = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
+        const list = env ? Array.prototype.slice.call(env) : [];
+        for (let i = 0; i < list.length; i++) {
+            const s = String(list[i]);
+            if (s.toUpperCase().indexOf("DBB_MAILBOX=") === 0) {
+                return s.slice("DBB_MAILBOX=".length);
+            }
+        }
+    } catch (e) {
+        // no environment access: the default folder
+    }
+    return "";
+}
+
+function systemTemp() {
+    // the system temp folder (QDir::tempPath); App.getTempPath() is a folder of this Daz instance
+    return slashes(new DzDir(App.getHomePath()).tempPath());
+}
+
+function defaultRoot() {
+    return slashes(envMailbox() || systemTemp() + "/DazBlenderBridge/mailbox");
+}
+
+// The mailbox folder: `custom` (tests), else the setting "DazBlenderBridge/Link" mailbox, else the default.
+function root(custom) {
+    if (custom) {
+        return slashes(custom);
+    }
+    const set = String(new DzAppSettings(SETTINGS).getStringValue("mailbox", ""));
+    return set ? slashes(set) : defaultRoot();
+}
+
+// ---------------------------------------------------------------- messages
+
+function newId() {
+    const d = new Date().toISOString(); // 2026-12-05T13:23:46.242Z
+    const compact = d.slice(0, 4) + d.slice(5, 7) + d.slice(8, 10) + "T" + d.slice(11, 13) + d.slice(14, 16) + d.slice(17, 19);
+    const hex = ("00000000" + Math.floor(Math.random() * 0x100000000).toString(16)).slice(-8);
+    return compact + "-daz-" + hex;
+}
+
+function ensureDir(path) {
+    const d = new DzDir(path);
+    if (!d.exists() && !d.mkpath(path)) {
+        throw new Error("cannot create folder " + path);
+    }
+}
+
+// written as <name>.tmp, then renamed: readers only take *.json
+function writeMessage(path, message) {
+    const folder = folderOf(path);
+    const name = nameOf(path);
+    ensureDir(folder);
+    dbb.writeText(path + ".tmp", dbb.asciiJson(message, true));
+    const dir = new DzDir(folder);
+    if (!dir.rename(name + ".tmp", name)) {
+        new DzFile(path).remove(); // a stale file of the same name
+        if (!dir.rename(name + ".tmp", name)) {
+            throw new Error("cannot write " + path);
+        }
+    }
+}
+
+function readMessage(path) {
+    const text = dbb.readText(path);
+    if (text === null) {
+        return null;
+    }
+    const m = JSON.parse(text);
+    if (!m || m.format !== FORMAT) {
+        throw new Error(path + " is not a DazBlenderBridge mailbox message");
+    }
+    if (m.format_version !== VERSION) {
+        throw new Error(path + " has mailbox version " + m.format_version + "; this script reads " + VERSION
+            + " (update the Blender add-on and the Daz scripts together)");
+    }
+    return m;
+}
+
+function requestPath(rootPath, to, id) {
+    return rootPath + "/" + INBOX[to] + "/" + id + ".json";
+}
+
+function replyPath(rootPath, id) {
+    return rootPath + "/replies/" + id + ".json";
+}
+
+function requestIdOf(path) {
+    let name = nameOf(path);
+    if (name.slice(-CLAIMED.length) === CLAIMED) {
+        name = name.slice(0, -CLAIMED.length);
+    }
+    return name.slice(-5) === ".json" ? name.slice(0, -5) : name;
+}
+
+// ---------------------------------------------------------------- presence
+
+// Fresh presences of `app` ("blender" or "daz") that import packages.
+function listeners(rootPath, app) {
+    const folder = rootPath + "/presence";
+    const dir = new DzDir(folder);
+    if (!dir.exists()) {
+        return [];
+    }
+    const now = Date.now();
+    const out = [];
+    dir.entryList([app + "-*.json"], DzDir.Files).forEach(function (n) {
+        try {
+            const m = readMessage(folder + "/" + n);
+            const age = now - Date.parse(m.updated);
+            if (m && age <= STALE_MS && m.actions.indexOf("import_package") >= 0) {
+                out.push(m);
+            }
+        } catch (e) {
+            // unreadable or another version: not a listener we can talk to
+        }
+    });
+    return out;
+}
+
+// ---------------------------------------------------------------- sending
+
+function sendRequest(rootPath, to, manifest, options) {
+    const request = {
+        format: FORMAT, format_version: VERSION, id: newId(), created: new Date().toISOString(), sender: sender(),
+        action: "import_package", manifest: slashes(manifest), options: options || {},
+    };
+    writeMessage(requestPath(rootPath, to, request.id), request);
+    return request;
+}
+
+function readReply(rootPath, id, keep) {
+    const path = replyPath(rootPath, id);
+    if (!new DzFile(path).exists()) {
+        return null;
+    }
+    const reply = readMessage(path);
+    if (!keep) {
+        new DzFile(path).remove();
+    }
+    return reply;
+}
+
+// Remove an unclaimed request: true when removed, false when a receiver had claimed it already.
+function withdraw(rootPath, to, id) {
+    return new DzFile(requestPath(rootPath, to, id)).remove();
+}
+
+// Wait for a request's fate, keeping Daz responsive: { state: "replied", reply }, { state: "withdrawn" } when
+// nobody claimed it in `claimMs` (it is removed), or { state: "no_reply" } when claimed but not answered in `replyMs`.
+function wait(rootPath, to, id, claimMs, replyMs) {
+    let start = Date.now();
+    let claimed = false;
+    for (;;) {
+        const reply = readReply(rootPath, id);
+        if (reply) {
+            return { state: "replied", reply: reply };
+        }
+        if (!claimed) {
+            claimed = !new DzFile(requestPath(rootPath, to, id)).exists();
+            if (!claimed && Date.now() - start > claimMs) {
+                if (withdraw(rootPath, to, id)) {
+                    return { state: "withdrawn", reply: null };
+                }
+                claimed = true;
+            }
+            if (claimed) {
+                start = Date.now();
+            }
+        } else if (Date.now() - start > replyMs) {
+            return { state: "no_reply", reply: null };
+        }
+        processEvents();
+        sleep(50);
+    }
+}
+
+// One-click send of a written package (Send to Blender): never throws.
+// { state: "not_listening" } when no fresh presence of `to` exists (nothing is written), else the request's fate from
+// wait() ("replied" with reply, "withdrawn", "no_reply"), or { state: "error", message }.
+function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
+    try {
+        if (!listeners(rootPath, to).length) {
+            return { state: "not_listening", mailbox: rootPath };
+        }
+        const request = sendRequest(rootPath, to, manifest, options || {});
+        const w = wait(rootPath, to, request.id, claimMs || CLAIM_WAIT_MS, replyMs || 300000);
+        return { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath };
+    } catch (e) {
+        return { state: "error", message: String(e && e.message ? e.message : e), mailbox: rootPath };
+    }
+}
+
+// ---------------------------------------------------------------- receiving
+
+// Unclaimed requests in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
+function pending(rootPath, inbox, newestFirst) {
+    const folder = rootPath + "/" + INBOX[inbox];
+    const dir = new DzDir(folder);
+    if (!dir.exists()) {
+        return [];
+    }
+    const now = Date.now();
+    const found = [];
+    dir.entryList(["*.json"], DzDir.Files).forEach(function (n) {
+        const name = String(n);
+        if (!ID_PATTERN.test(name.slice(0, -5))) {
+            return;
+        }
+        const path = folder + "/" + name;
+        const t = new Date(new DzFileInfo(path).lastModified()).getTime();
+        if (isFinite(t) && now - t <= MAX_AGE_MS) {
+            found.push({ t: t, name: name, path: path });
+        }
+    });
+    found.sort(function (a, b) { return a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    if (newestFirst) {
+        found.reverse();
+    }
+    return found.map(function (f) { return f.path; });
+}
+
+// Claim a request: the claimed file's path, or null when another receiver was first.
+function claim(path) {
+    const name = nameOf(path);
+    return new DzDir(folderOf(path)).rename(name, name + CLAIMED) ? path + CLAIMED : null;
+}
+
+function writeReply(rootPath, id, ok, message, warnings, seconds) {
+    const reply = {
+        format: FORMAT, format_version: VERSION, id: id, created: new Date().toISOString(), sender: sender(),
+        ok: !!ok, message: String(message), warnings: (warnings || []).map(String), seconds: Number(seconds) || 0,
+    };
+    writeMessage(replyPath(rootPath, id), reply);
+    return reply;
+}
+
+function summary(r) {
+    const parts = [];
+    r.morphs.forEach(function (m) { parts.push("morph " + m.label + (m.updated ? " (updated)" : "")); });
+    r.poses.forEach(function (p) { parts.push("pose " + p.name + " (" + p.channels + " channels)"); });
+    const on = r.morphs.length ? r.morphs[0].figure : r.poses.length ? r.poses[0].figure : "";
+    return parts.length ? "Daz Studio loaded " + parts.join(", ") + (on ? " on " + on : "") : "Daz Studio loaded nothing";
+}
+
+// Load the package of a claimed request with dbb_import.js, reply, and remove the claimed file.
+// Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
+function handleClaimed(rootPath, claimedPath) {
+    const t0 = Date.now();
+    let ok = false;
+    let message = "";
+    let warnings = [];
+    let result = null;
+    try {
+        const request = readMessage(claimedPath);
+        if (!request) {
+            throw new Error("the request is gone");
+        }
+        if (request.action !== "import_package") {
+            throw new Error("unknown action " + request.action);
+        }
+        const opts = request.options || {};
+        const dbbIn = require("./dbb_import.js");
+        result = dbbIn.loadPackage({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        ok = result.ok;
+        warnings = result.warnings;
+        message = summary(result);
+    } catch (e) {
+        message = "Daz Studio could not load it: " + (e && e.message ? e.message : e);
+    }
+    let reply = null;
+    try {
+        reply = writeReply(rootPath, requestIdOf(claimedPath), ok, message, warnings, (Date.now() - t0) / 1000);
+    } finally {
+        new DzFile(claimedPath).remove();
+    }
+    return { reply: reply, result: result };
+}
+
+// The newest pending request for Daz, read but not claimed (for asking the user), or null.
+function newestPending(rootPath) {
+    const paths = pending(rootPath, "daz", true);
+    for (let i = 0; i < paths.length; i++) {
+        try {
+            const request = readMessage(paths[i]);
+            if (request) {
+                return { path: paths[i], request: request };
+            }
+        } catch (e) {
+            // skip what cannot be read; the user can still pick a file
+        }
+    }
+    return null;
+}
+
+// Claim and load the newest pending request; null when there is none (or another receiver took it).
+function loadNewestPending(rootPath) {
+    const paths = pending(rootPath, "daz", true);
+    for (let i = 0; i < paths.length; i++) {
+        const claimed = claim(paths[i]);
+        if (claimed) {
+            return handleClaimed(rootPath, claimed);
+        }
+    }
+    return null;
+}
+
+module.exports = {
+    FORMAT: FORMAT,
+    VERSION: VERSION,
+    CLAIM_WAIT_MS: CLAIM_WAIT_MS,
+    root: root,
+    defaultRoot: defaultRoot,
+    systemTemp: systemTemp,
+    listeners: listeners,
+    sendRequest: sendRequest,
+    readReply: readReply,
+    withdraw: withdraw,
+    wait: wait,
+    sendPackage: sendPackage,
+    pending: pending,
+    claim: claim,
+    writeReply: writeReply,
+    handleClaimed: handleClaimed,
+    newestPending: newestPending,
+    loadNewestPending: loadNewestPending,
+    requestPath: requestPath,
+    readMessage: readMessage,
+};

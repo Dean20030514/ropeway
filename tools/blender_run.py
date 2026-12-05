@@ -3,7 +3,9 @@
 Usage: python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py> [-- script args...]
 
 Each run uses `--factory-startup` and a temporary BLENDER_USER_RESOURCES (set for that process only), so the user's
-Blender profile is never read or written. The script gets `--result <file>` after `--` and should write a JSON object
+Blender profile is never read or written, and DBB_MAILBOX points at a temporary folder too, so nothing reaches the
+shared one-click mailbox in the system temp folder (tests that need a mailbox set the add-on preference to one under
+work/). The script gets `--result <file>` after `--` and should write a JSON object
 with `"ok": true|false` there. Exit code 0 = every version ran and reported ok; 1 = a script failed or reported
 not ok; 2 = usage error or Blender not found. Heavy: run one at a time, never in subagents.
 """
@@ -33,6 +35,7 @@ def run_one(version, script, script_args):
         result_path = os.path.join(tmp, "result.json")
         env = dict(os.environ)
         env["BLENDER_USER_RESOURCES"] = os.path.join(tmp, "user")
+        env["DBB_MAILBOX"] = os.path.join(tmp, "mailbox")  # never the user's shared mailbox
         cmd = [exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", script,
                "--", "--result", result_path, *script_args]
         start = time.monotonic()

@@ -112,7 +112,7 @@ def main():
         os.makedirs(content)
         pkg = os.path.join(tmp, "pkg-b")
         r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=pkg, shape_key="Bulge",
-                                            group="/Morphs/Tests", export_pose=True, pose_name="Bent")
+                                            group="/Morphs/Tests", export_pose=True, pose_name="Bent", send=False)
         checks["operator_finished"] = r == {"FINISHED"}
         out = package.read_package(pkg, strict=True)
         checks["package_valid"] = out.manifest["direction"] == "blender_to_daz" and \

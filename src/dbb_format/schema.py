@@ -11,6 +11,8 @@ from . import formula
 
 FORMAT = "dazblender-exchange"
 FORMAT_VERSION = "0.3"
+MAILBOX_FORMAT = "dazblender-mailbox"
+MAILBOX_VERSION = "0.1"
 
 TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -177,20 +179,52 @@ RECORDS = {
         "target_label": F("string"),
         "value": F("number|null"),
     },
+    "MailboxPresence": {
+        "format": F("string", values=(MAILBOX_FORMAT,)),
+        "format_version": F("string"),
+        "program": F("Generator"),
+        "pid": F("integer"),
+        "started": F("string"),
+        "updated": F("string"),
+        "actions": F("array<string>"),
+    },
+    "MailboxRequest": {
+        "format": F("string", values=(MAILBOX_FORMAT,)),
+        "format_version": F("string"),
+        "id": F("string"),
+        "created": F("string"),
+        "sender": F("Generator"),
+        "action": F("string", values=("import_package",)),
+        "manifest": F("string"),
+        "options": F("map<value>"),
+    },
+    "MailboxReply": {
+        "format": F("string", values=(MAILBOX_FORMAT,)),
+        "format_version": F("string"),
+        "id": F("string"),
+        "created": F("string"),
+        "sender": F("Generator"),
+        "ok": F("boolean"),
+        "message": F("string"),
+        "warnings": F("array<string>"),
+        "seconds": F("number"),
+    },
 }
+
+MAILBOX_RECORDS = ("MailboxPresence", "MailboxRequest", "MailboxReply")
 
 BASE_TYPES = (
     "string", "integer", "number", "boolean", "vec2", "vec3", "quat", "mat4", "polygon", "delta", "weight", "value",
 )
 
 
-def is_compatible(version):
-    """True when a reader of FORMAT_VERSION accepts `version` (SPEC.md "Versions")."""
+def is_compatible(version, own=FORMAT_VERSION):
+    """True when a reader of version `own` accepts `version` (SPEC.md "Versions")."""
     m = VERSION_PATTERN.match(version) if isinstance(version, str) else None
     if not m:
         return False
     major, minor = int(m.group(1)), int(m.group(2))
-    own_major, own_minor = (int(x) for x in FORMAT_VERSION.split("."))
+    own_major, own_minor = (int(x) for x in own.split("."))
     if major != own_major:
         return False
     return major != 0 or minor == own_minor
@@ -547,4 +581,28 @@ def validate_package_data(manifest, objects, strict=True):
                     and morph.get("name") not in names:
                 errors.append(f"objects/{entry['id']}.morphs[{j}].control: none, and {obj['conform_target']!r} has no "
                               f"morph {morph.get('name')!r} to follow")
+    return errors
+
+
+def validate_mailbox_message(message, record, strict=True):
+    """Table checks plus rule 15 for a MailboxPresence, MailboxRequest or MailboxReply. Returns error strings."""
+    if record not in MAILBOX_RECORDS:
+        raise ValueError(f"not a mailbox record: {record}")
+    errors = []
+    check_record(message, record, "", errors, strict)
+    if errors:
+        return errors
+    if not is_compatible(message["format_version"], MAILBOX_VERSION):
+        errors.append(f"format_version: {message['format_version']!r} is not readable by {MAILBOX_VERSION}")
+    for key in ("created", "started", "updated"):
+        if key in message and not CREATED_PATTERN.match(message[key]):
+            errors.append(f"{key}: expected UTC ISO 8601 time ending in Z")
+    if "id" in message and (not ID_PATTERN.match(message["id"]) or message["id"] in (".", "..")):
+        errors.append(f"id: {message['id']!r} may use only letters, digits, '_', '-', '.'")
+    if "pid" in message and message["pid"] <= 0:
+        errors.append("pid: must be positive")
+    if record == "MailboxRequest":
+        m = message["manifest"]
+        if "\\" in m or not ABSOLUTE_PATH_PATTERN.match(m) or not m.endswith("/manifest.json"):
+            errors.append("manifest: expected an absolute path with '/' ending in /manifest.json")
     return errors

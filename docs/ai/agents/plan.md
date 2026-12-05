@@ -8,7 +8,7 @@
 
 1. 在 DAZ Studio 6 和 Blender 5.x 之间双向传递内容：DAZ→Blender 带过去角色、骨骼、权重、姿势、形变和材质；Blender→DAZ 带回形变、姿势，以后再加道具和服装。
 2. 两个方向共用一种交换格式。DAZ→Blender 时保留 DAZ 的原始顶点顺序和角色身份，Blender→DAZ 回传前据此校验，从根上避免“geometry did not match”。
-3. 跟得上版本：不依赖 Alpha 版的 DS6 C++ SDK；每个规划项都在当前支持的 DAZ 和 Blender 版本上实测。
+3. 跟得上版本：不依赖 Alpha 版的 DS6 C++ SDK；每个规划项都在当前支持的 DAZ 和 Blender 版本上实测。（2026-12-05 改，用户批准，见“已答复”第 8 条：DAZ 端的本机通道用一个自己写的小 C++ 插件，依赖 DS6 SDK；导出、载入等其余功能仍是 DAZ Script，插件没装或加载失败时照常走文件交换。）
 4. 准确性对照 DS 来测：同一场景、同一姿势下，DS 算出的顶点、骨骼和形变值与 Blender 里的逐项比较，误差有明确上限。
 5. 尊重 DAZ 内容的许可：只输出依赖原角色的增量（.dsf 形变、.duf 预设），不打包 DAZ 网格，不把用户内容发到任何云服务。
 
@@ -63,6 +63,16 @@
     - 表情滑块是常量，在 Blender 里调不了（后面的规划项）。
     - Rigify 下手腕扭转经一个只复制手部 Y 轴扭转（YXZ 分解）的约束交给 DAZ 前臂，再由驱动分给扭转骨，是近似；它影响姿势看起来怎样，不影响修正值和 DAZ 的一致性。
     - 部分 G9 Flex 肌肉形变 DAZ 会读成公式的两倍（见 `live-testing.md`），基础 G9 上它们都是 0。
+- 第 7 项（2026-12-05）：已完成，两个方向都是一键。通道是本机信箱加自己写的 C++ 插件（见规划项第 7 条和“已答复”第 8 条）。
+  - 实测：DS 6.26 里 `DzTimer` 只在脚本运行期间触发，脚本返回后不再触发（`tests/daz/probe_timer.dsa`）。不返回的脚本循环（`processEvents()` 加 `sleep(20)`）12 秒里跑了 409 轮，最长间隔 58 ms；信箱里的请求文件在下一轮就被发现；循环期间能执行别的脚本。`DzHttpHelper` 存在，连接被拒时 37 ms 内返回错误（`tests/daz/probe_resident.dsa`）。
+  - 已做：信箱规格（`format/SPEC.md`“Mailbox”，信箱格式 0.1）和 Python 参考实现 `src/dbb_format/mailbox.py`；Blender 端默认开着“监听 DAZ Studio”，3D 视图侧栏 Daz 页有监听开关、状态和“发送到 Daz”按钮；DAZ 端 `dbb_link.js`，“Send to Blender”在 Blender 监听时让它马上导入，“Load from Blender”有待载入的包时先问要不要载入它，不弹文件框。
+  - 验收（DS 6.26 独立实例，Blender 5.2.3 和 5.3.0 各一轮，`tests/link_g9.py`）：DAZ 一键发给 Blender，Blender 导入 G9 并回执（含导出约 11–13 秒）；Blender 雕刻、改姿势后点“发送到 Daz”，DAZ 点 Load from Blender 直接载入（约 0.3 秒）。结果与第 4 项相同：形变增量最大差 2.3e-5 cm，骨骼旋转最大差 1.2e-5°、头部 4.6e-5 cm，1380 个通道全部到位，唯一的提示是“不是内容目录”。没人监听、在线状态过期时提示“Blender 没在监听”且什么都不写；有在线状态却没人认领时 10 秒后撤回（测试里 3 秒）；超过一天的请求和名字不对的文件原样不动；默认信箱在系统临时目录，两端一致。
+  - 负向对照：认领改成复制（非原子）后信箱单元测试 2 个失败；把一轮结果的形变增量改 0.1 mm、骨骼转 0.2°、回执改成失败、撤回改成未撤回，检查都判失败。
+  - 插件的信箱核心（`daz/plugin/src/DbbMailbox.*`，只用 Qt Core，不依赖 SDK）已写好：在线状态、按时间排序的待处理请求、原子认领（`MoveFileExW` 不覆盖）、回执。`python -I tools/build_daz_plugin.py` 用 VS 2026 和 Qt 6.10.3 编译并跑 10 个单元测试，测试写出的在线状态和回执再过一遍 Python 校验器。负向对照：认领改成可覆盖后 `claimOnce` 失败；样例去掉 pid、时间去掉 Z、id 为 `..`、留下 .tmp，校验都报错。
+  - DAZ 插件 `dsp_DazBlenderBridge.dll`（`daz/plugin/src/DbbPlugin.cpp`，DS6 SDK 6.26.2026.27900，用户用 DIM 装在公共素材库，只读引用、不进仓库）：每 0.5 秒看一次收件箱，每 5 秒刷新在线状态；有弹窗、忙碌光标或正在渲染时不动；认领后运行 Load from Blender（`{claimed, mailbox}`），脚本没写回执就由插件回一个失败；找不到 Load from Blender.dsa 时不写在线状态、不认领，请求留给手动载入。已装进 `C:\Program Files\DAZ 3D\DAZStudio6\plugins`（用户长期同意）。用户真实 DAZ 的素材库里没装本仓库的脚本，所以真实 DAZ 里插件只记一行“started”，不监听。
+  - 验收（插件，`tests/link_g9.py --plugin`，DS 6.26 独立实例，Blender 5.2.3 和 5.3.0 各一轮）：Blender 点“发送到 Daz”，插件认领并载入，按钮 0.4–0.8 秒内拿到回执（“loaded”），DAZ 载入 0.2–0.3 秒，测试脚本没点 Load from Blender。结果与第 4 项相同：形变增量最大差 2.3e-5 cm，骨骼旋转最大差 1.2e-5°、头部 4.6e-5 cm，1380 个通道全部到位。插件的在线状态通过规格校验；超过一天的请求和名字不对的文件原样不动；DAZ 关闭时插件停止监听并删掉在线状态。不带 `--plugin` 时插件被 `daz_run.ps1` 压住（只记“started”），Blender 发送状态为“pending”，Load from Blender 照常载入，同样全部通过。
+  - 负向对照：插件模式下发送状态、在线状态的检查在不带插件的那轮数据上都会失败；把结果里 DAZ 实例看到的 `DBB_MAILBOX` 改成共享信箱，`default_is_test_mailbox` 判失败。
+  - 实测：DAZ 的日志有缓冲，进程被结束时最后几分钟的日志会丢，所以插件每写一行就 `flushLogBuffer()`。
 - 第 1 项（2026-12-04）：已完成。
   - 规格 `format/SPEC.md`（格式 0.1）和 Python 公共库 `src/dbb_format/`（读写、校验、坐标换算、DSON 写出、测试样例）已写好。
   - 47 个自测在本机 Python 3.15、Blender 5.2 和 5.3 自带的 Python 3.13 上都通过（`tools/check.py`）。故意弄坏 7 处（校验、规格同步、跨字段规则、坐标轴、四元数、形变 parent、顶点数检查），对应测试都会失败。
@@ -74,15 +84,15 @@
   - 新发现写进了规格：DAZ 的四元数是 Hamilton 四元数的共轭，骨骼旋转公式已用 4 根摆过姿势的 G9 骨骼核对（`src/dbb_format/rotation.py`）；DAZ Script 的 DzFile 按 Latin-1 写文本，交换包 JSON 一律转义成纯 ASCII。
   - DazScriptServer 能在独立实例里用：用户设置里开着“面板打开时自动启动”，实例自己就会起服务；`/health` 返回 200，不带令牌的 `/execute` 返回 401。它的设置和令牌所有实例共用。
   - 事故：第一次试 DazScriptServer 时测试调用了 `setPort(18899)`，DAZ 关闭时插件把它写回共用设置，用户真实 DAZ 的服务端口从 18811 变成了 18899。经用户在对话里同意，已于同日在包外写回 18811 并读回核对。驱动已改成每轮前后比对这份设置和令牌文件，变了就判失败。
-- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3），已装 DazScriptServer（DS 6.26 构建）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Qt 6.10.3 和 Visual Studio 2026 也在（暂时用不到）。
+- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3），已装 DazScriptServer（DS 6.26 构建）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female。Genesis 8 男女只有形变，没有基础角色本体（2026-12-05 第 5 项开工时查到，更正此前“Genesis 8 男女”的说法）。
 
 ## 方案
 
-- **DAZ 端**：纯 DAZ Script（DS6 的 ES7 引擎），装成菜单动作，不写 C++ 插件。导出“DS 算好的结果”：基础分辨率网格（原始顶点顺序）、UV、材质分组、骨骼（关节中心、末端、朝向、旋转顺序）、蒙皮权重、当前姿势、选中形变的增量、材质参数和贴图路径，以及角色身份（DSON 资产 URL、顶点数）。Blender→DAZ 方向的 DAZ 脚本负责把 .dsf/.duf 载入当前场景。
+- **DAZ 端**：纯 DAZ Script（DS6 的 ES7 引擎），装成菜单动作，不写 C++ 插件。导出“DS 算好的结果”：基础分辨率网格（原始顶点顺序）、UV、材质分组、骨骼（关节中心、末端、朝向、旋转顺序）、蒙皮权重、当前姿势、选中形变的增量、材质参数和贴图路径，以及角色身份（DSON 资产 URL、顶点数）。Blender→DAZ 方向的 DAZ 脚本负责把 .dsf/.duf 载入当前场景。（2026-12-05 起另有一个小 C++ 插件只管本机通道，见第 7 项和“已答复”第 8 条。）
 - **Blender 端**：一个 Blender 扩展（`blender_manifest.toml`），最低 5.2 LTS，测试 5.2 和 5.3。导入交换包；导出时直接写 DSON（JSON，可 gzip）的 .dsf 形变和 .duf 姿势预设，不走 OBJ + Morph Loader。
 - **交换包**：一个文件夹，`manifest.json` 加几何和数据文件，带格式版本号；规格写在仓库里，两端各有读写实现，Python 一侧有一份独立的参考实现和自测。
-- **连接方式**：先只做文件交换。一键“发送到 Blender / 发送到 DAZ”（经 DazScriptServer 的 HTTP 接口触发对方）放到后面的规划项，而且只作可选功能，因为它是 AGPL 的第三方插件。
+- **连接方式**：先只做文件交换。一键“发送到 Blender / 发送到 DAZ”（经 DazScriptServer 的 HTTP 接口触发对方）放到后面的规划项，而且只作可选功能，因为它是 AGPL 的第三方插件。（2026-12-05 改，用户批准，见“已答复”第 8 条：第 7 项不用 DazScriptServer，改用自己的通道：本机“信箱”文件夹，Blender 端由扩展的定时器轮询，DAZ 端由自己写的小 C++ 插件监视；交换包仍是唯一的数据，通道只负责通知对方导入。）
 - **代码来源**：自己写。官方桥（Apache-2.0）和 Diffeomorphic（GPL-2.0-or-later）只作参考；确需复用代码时在文件头标明来源和许可，许可要与本仓库兼容。
 
 ## 规划项（按顺序）
@@ -123,10 +133,11 @@
 - 验收：一组（至少 20 个）测试姿势下，Blender 里各修正形变的值与 DS 相差不超过 0.001；转到 Rigify 后同样满足。
 - 2026-12-05 偏离，用户批准（见“已答复”第 7 条）：本项只重建随姿势变化的部分，即全部由姿势驱动的修正形变（G9 约 100 个，含 Flex 肌肉和角色自带的修正）和 30 个由姿势驱动的骨骼通道（扭转骨、跖骨、眼睑、胸肌）；表情滑块按导出时 DAZ 里的取值固定成常量。可调的表情滑块移到后面的规划项，放在哪一项在第 6 项完成后与第 8 项一起确认。本项另加“添加 Rigify 控制骨架”：由 G9 骨骼生成 metarig 再生成 Rigify（躯干、四肢、手指、头颈，不含脸部），DAZ 原骨骼作为变形骨用约束跟随，驱动仍读 DAZ 骨骼。
 
-### 7. 一键发送（可选，经 DazScriptServer）
+### 7. 一键发送（可选，经自己的本机通道）
 
-- 两端各加“发送到对方”按钮：检测到对方开着 DazScriptServer 或 Blender 端服务时，自动导出并触发对方导入；检测不到就退回文件交换。
-- 验收：在独立实例里一键往返一次形变，结果与第 4 项相同；对方没开服务时提示清楚，不报错。
+- 两端各加“发送到对方”按钮：检测到对方在监听时，自动导出并触发对方导入；检测不到就退回文件交换。
+- 2026-12-05 改，用户批准（见“已答复”第 8 条）：不用 DazScriptServer。通道是本机一个“信箱”文件夹，请求、回执和在线状态都是小 JSON 文件（规格写进 `format/SPEC.md`）。Blender 端由扩展的定时器轮询；DAZ 端由自己写的小 C++ 插件（DS6 SDK）监视信箱，收到请求就运行本仓库的 DAZ Script 载入交换包。插件没装时，DAZ 里点 Load from Blender 直接载入最近一份待载入的包，不再弹文件框。通道按能给 AI to DAZ / AI to Blender 项目复用来设计。
+- 验收：在独立实例里一键往返一次形变，结果与第 4 项相同；对方没在监听时提示清楚，不报错。
 
 ### 8. 服装、Geograft、头发、HD 形变
 
@@ -150,6 +161,10 @@
 5. 第 3 项验收口径（2026-12-05，用户在对话里确认“可以，按这个口径”）：(1) “顶点位置”按静止姿势比，摆姿势后的顶点误差等第 6 项的 JCM 一起解决；(2) “骨骼头尾”的尾按 DAZ 的末端点比，Blender 骨骼的尾端放在扭转轴上（长度为中心到末端的距离，官方桥和 Diffeomorphic 也这样），这个位置也按同一变换核对；(3) 并排截图只存在 `work/`，不进仓库。
 6. 第 5 项验收的第二个角色（2026-12-05，用户在对话里选择“用 G3 女性代替”）：本机素材库没有 G8 基础角色（`data/DAZ 3D/Genesis 8` 下只有形变），改用 Genesis 3 Female 加 Genevieve 7。它的皮肤是 Iray Uber，正好补上 G9 PBRSkin 之外的那一类。只读使用，不提交。
 7. 第 6 项范围（2026-12-05，用户在对话里选择“修正形变+姿势驱动骨骼”和“本项加 Rigify 控制骨架”）：G9 上表情、身材等控制滑块驱动的骨骼通道有 316 个，做成可调滑块会锁住用户自己摆姿势的轴，所以本项先只做随姿势变化的修正，表情滑块按当前值固定；Rigify 控制骨架并入本项，验收的 20 个以上姿势也在 Rigify 骨架上做。
+8. 第 7 项的通道（2026-12-05，用户在对话里选择）：
+   - 不用 DazScriptServer（“不用，先做自己的通道”）。它是 bluemoonfoundry 的第三方插件（AGPL），不是 Daz 官方的，调用还要读所有 DAZ 实例共用的 API 令牌。
+   - DAZ 端的通道“自己写 C++ 插件”，推翻 2026-12-04“DAZ 端只用 DAZ Script、不写 C++ 插件、不用 DS6 SDK”中关于插件和 SDK 的部分。同日实测过另一条路：DAZ Script 的 `DzTimer` 在脚本返回后不再触发，常驻脚本循环可行，但用户选了更稳的插件。代价：SDK 是 Alpha/Beta，要用户用自己的 Daz 账号领取；另要 Qt 6.10.3 的 msvc 开发包；SDK 变了插件要重编。所以插件只管通道，其余照旧是 DAZ Script。
+   - “AI to DAZ”和“AI to Blender”（经 MCP 让 AI 助手操作 DAZ 和 Blender）是和 DazBlenderBridge、DAZ汉化同级的新项目，不是本仓库的规划项，在第 7 项之后紧接着开始。第 7 项的通道按能给它复用来设计。
 
 ## 待答问题
 

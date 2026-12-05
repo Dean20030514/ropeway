@@ -4,6 +4,7 @@ File > Import > Daz Exchange Package (manifest.json): a package written by the D
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
 script "Load from Blender".
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
+3D View sidebar > Daz: one-click send both ways through the mailbox (link.py).
 """
 
 import os
@@ -12,7 +13,7 @@ import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import exporter, importer, rigify_rig
+from . import exporter, importer, link, rigify_rig
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -49,8 +50,37 @@ TRANSLATIONS = {
         ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
         ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
             "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
+        ("*", "Send to Daz Studio"): "发送到 Daz Studio",
+        ("*", "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)"):
+            "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
+        ("Operator", "Send to Daz"): "发送到 Daz",
+        ("*", "Send to Daz"): "发送到 Daz",
+        ("*", "Export the active shape key and the pose to Daz Studio and ask it to load them"):
+            "把当前形态键和姿势导出到 Daz Studio 并让它载入",
+        ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
+        ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
+            "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
+        ("*", "Mailbox Folder"): "信箱文件夹",
+        ("*", "Folder both programs use for one-click send (empty: the system temp folder)"):
+            "两个程序一键发送共用的文件夹（留空：系统临时文件夹）",
+        ("*", "Listening"): "正在接收",
+        ("*", "Not listening"): "未在接收",
+        ("*", "Import Daz Package..."): "导入 Daz 交换包...",
     },
 }
+
+
+def _listen_changed(self, context):
+    if self.listen_for_daz and not bpy.app.background:
+        link.start(link.root_from(self))
+    else:
+        link.stop()
+
+
+def _mailbox_changed(self, context):
+    if link.is_listening():
+        link.stop()
+        _listen_changed(self, context)
 
 
 class DBB_Preferences(bpy.types.AddonPreferences):
@@ -59,15 +89,40 @@ class DBB_Preferences(bpy.types.AddonPreferences):
     content_dir: StringProperty(
         name="Daz Content Directory", subtype="DIR_PATH",
         description="A content directory mapped in Daz Studio; morphs and poses are saved inside it")
+    listen_for_daz: BoolProperty(
+        name="Listen for Daz Studio", default=True, update=_listen_changed,
+        description="Import what Daz Studio's Send to Blender sends, without File > Import")
+    mailbox_dir: StringProperty(
+        name="Mailbox Folder", subtype="DIR_PATH", update=_mailbox_changed,
+        description="Folder both programs use for one-click send (empty: the system temp folder)")
 
     def draw(self, context):
         self.layout.label(text="Content directory and package folder for exports to Daz")
         self.layout.prop(self, "content_dir")
+        self.layout.prop(self, "listen_for_daz")
+        self.layout.prop(self, "mailbox_dir")
 
 
 def _prefs(context):
     addon = context.preferences.addons.get(__package__)
     return addon.preferences if addon else None
+
+
+def export_defaults(context, obj, prefs):
+    """Content directory, package folder, shape key and pose name an export starts from."""
+    mesh, arm = exporter.figure_parts(obj)
+    out = {"content_dir": prefs.content_dir if prefs else "", "package_dir": "", "shape_key": "",
+           "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None}
+    if mesh.get("dbb_package"):
+        out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
+    else:
+        out["package_dir"] = os.path.join(os.path.dirname(link.root_from(prefs)), "to-daz",
+                                          exporter.safe_folder(mesh.get("dbb_label") or mesh.name))
+    keys = mesh.data.shape_keys
+    active = mesh.active_shape_key
+    if keys and active and active != keys.reference_key:
+        out["shape_key"] = active.name
+    return out
 
 
 class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
@@ -118,6 +173,9 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     export_pose: BoolProperty(name="Pose", description="Write the armature's pose as a Daz pose preset",
                               default=True)
     pose_name: StringProperty(name="Pose Name")
+    send: BoolProperty(
+        name="Send to Daz Studio", default=True,
+        description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
 
     @classmethod
     def poll(cls, context):
@@ -125,22 +183,14 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
 
     def invoke(self, context, event):
         try:
-            mesh, arm = exporter.figure_parts(context.active_object)
+            defaults = export_defaults(context, context.active_object, _prefs(context))
         except exporter.ExportError_ as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
-        prefs = _prefs(context)
-        if not self.content_dir and prefs:
-            self.content_dir = prefs.content_dir
-        if not self.package_dir and mesh.get("dbb_package"):
-            self.package_dir = os.path.join(mesh["dbb_package"], "to-daz")
-        keys = mesh.data.shape_keys
-        active = mesh.active_shape_key
-        if not self.shape_key and keys and active and active != keys.reference_key:
-            self.shape_key = active.name
-        if not self.pose_name:
-            self.pose_name = (mesh.get("dbb_label") or mesh.name) + " pose"
-        self.export_pose = arm is not None and self.export_pose
+        for key in ("content_dir", "package_dir", "shape_key", "pose_name"):
+            if not getattr(self, key):
+                setattr(self, key, defaults[key])
+        self.export_pose = defaults["export_pose"] and self.export_pose
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -157,6 +207,7 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         sub = layout.row()
         sub.enabled = arm is not None and self.export_pose
         sub.prop(self, "pose_name")
+        layout.prop(self, "send")
 
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
@@ -173,9 +224,69 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         if prefs:
             prefs.content_dir = content_dir
         names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
-        self.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick "
-                              f"{os.path.join(result['package'], 'manifest.json')}")
+        manifest = os.path.join(result["package"], "manifest.json")
+        if not self.send:
+            self.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
+            return {"FINISHED"}
+        try:
+            state, text = link.send_to_daz(link.root_from(prefs), manifest)
+        except OSError as e:
+            self.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, "
+                                     f"then pick {manifest}")
+            return {"FINISHED"}
+        self.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
         return {"FINISHED"}
+
+
+class DBB_OT_send_to_daz(bpy.types.Operator):
+    """Export the active shape key and the pose to Daz Studio and ask it to load them"""
+
+    bl_idname = "export_scene.dbb_send_to_daz"
+    bl_label = "Send to Daz"
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context):
+        return context.active_object is not None
+
+    def execute(self, context):
+        prefs = _prefs(context)
+        try:
+            d = export_defaults(context, context.active_object, prefs)
+        except exporter.ExportError_ as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        if not d["content_dir"] or not os.path.isdir(bpy.path.abspath(d["content_dir"])):
+            # first time: the dialog asks for the content directory once, then it is remembered
+            bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
+            return {"FINISHED"}
+        r = bpy.ops.export_scene.dbb_to_daz(
+            "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
+            export_pose=d["export_pose"], pose_name=d["pose_name"], send=True)
+        return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
+
+
+class DBB_PT_link(bpy.types.Panel):
+    bl_label = "Daz Studio"
+    bl_idname = "VIEW3D_PT_dbb_link"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Daz"
+
+    def draw(self, context):
+        layout = self.layout
+        prefs = _prefs(context)
+        if prefs:
+            layout.prop(prefs, "listen_for_daz")
+            root = link.root_from(prefs)
+            col = layout.column(align=True)
+            col.label(text="Listening" if link.is_listening() else "Not listening",
+                      icon="CHECKMARK" if link.is_listening() else "X")
+            col.label(text=link.daz_status(root))
+        layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
+        layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
+        if link.last_message():
+            layout.label(text=link.last_message())
 
 
 class DBB_OT_add_rigify(bpy.types.Operator):
@@ -212,7 +323,15 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
 
 
-CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_add_rigify)
+CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_send_to_daz, DBB_OT_add_rigify,
+           DBB_PT_link)
+
+
+def _start_listening():
+    prefs = _prefs(bpy.context)
+    if prefs and prefs.listen_for_daz:
+        link.start(link.root_from(prefs))
+    return None  # run once
 
 
 def register():
@@ -222,9 +341,14 @@ def register():
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
     bpy.app.translations.register(__package__, TRANSLATIONS)
+    if not bpy.app.background:  # preferences are loaded by the time the timer runs
+        bpy.app.timers.register(_start_listening, first_interval=1.0, persistent=True)
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_start_listening):
+        bpy.app.timers.unregister(_start_listening)
+    link.stop()
     bpy.app.translations.unregister(__package__)
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)

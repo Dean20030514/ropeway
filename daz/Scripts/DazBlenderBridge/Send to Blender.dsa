@@ -2,12 +2,15 @@
 // "Daz to Blender": exports the selected figures and props (with everything fitted to them) as an exchange package
 // that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
-// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs } to DzScript.execute();
-// nothing is shown then. DzScript.result() gives null in Daz Studio 6.26: callers that need the report call
-// dbb_export.js exportPackage() themselves.
+// When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
+// (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
+// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, send, mailbox } to
+// DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. DzScript.result() gives null in Daz Studio 6.26: callers that need the
+// report call dbb_export.js exportPackage() and dbb_link.js themselves.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
+    const link = require(here + "/dbb_link.js");
     const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
 
     function cleanName(text) {
@@ -56,6 +59,11 @@
         morphEdit.text = settings.getStringValue("morphs", "");
         dlg.addWidget(morphEdit);
 
+        const sendBox = new DzCheckBox(dlg);
+        sendBox.text = "Import in Blender right away when Blender is listening";
+        sendBox.checked = settings.getBoolValue("send", true);
+        dlg.addWidget(sendBox);
+
         if (!dlg.exec()) {
             return null;
         }
@@ -63,7 +71,37 @@
         settings.setStringValue("folderParent", new DzFileInfo(folder).path());
         settings.setBoolValue("activeMorphs", activeBox.checked);
         settings.setStringValue("morphs", morphEdit.text);
-        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked };
+        settings.setBoolValue("send", sendBox.checked);
+        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, send: sendBox.checked };
+    }
+
+    // one-click send: Blender imports it when it listens; never fails the export
+    function send(r, opts) {
+        try {
+            return link.sendPackage(link.root(opts.mailbox || ""), "blender", r.folder + "/manifest.json", {});
+        } catch (e) {
+            return { state: "error", message: String(e && e.message ? e.message : e) };
+        }
+    }
+
+    function linkText(l) {
+        const manual = "In Blender: File > Import > Daz Exchange Package, then pick manifest.json.";
+        if (!l) {
+            return manual;
+        }
+        if (l.state === "replied") {
+            return l.reply.message + (l.reply.ok ? "" : "\n" + manual);
+        }
+        if (l.state === "not_listening") {
+            return "Blender is not listening (3D View sidebar > Daz > Listen for Daz Studio).\n" + manual;
+        }
+        if (l.state === "withdrawn") {
+            return "Blender did not answer within " + (link.CLAIM_WAIT_MS / 1000) + " s.\n" + manual;
+        }
+        if (l.state === "no_reply") {
+            return "Blender took the package but has not finished importing it yet.";
+        }
+        return "Could not tell Blender (" + l.message + ").\n" + manual;
     }
 
     function report(r) {
@@ -75,7 +113,7 @@
             return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys)";
         });
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
-            + "\n\nIn Blender: File > Import > Daz Exchange Package, then pick manifest.json."
+            + "\n\n" + linkText(r.link)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {
             const shown = r.warnings.slice(0, 12);
@@ -100,6 +138,10 @@
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs });
+        // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
+        if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
+            result.link = send(result, opts);
+        }
     } catch (e) {
         result = { ok: false, folder: opts.folder, objects: [], warnings: ["export failed: " + e], timings: {} };
     } finally {

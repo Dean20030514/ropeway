@@ -1,0 +1,129 @@
+"""One-click send, Blender's end, on the generated cube figure (format/SPEC.md "Mailbox", blender/dbb_bridge/link.py).
+
+Run: python -I tools/blender_run.py --version all tests/blender/test_link_synth.py
+No Daz content and no Daz Studio: a fake Daz side writes and answers the mailbox messages. The mailbox is a temporary
+folder, never the shared one in the system temp folder (checked: tools/blender_run.py sets DBB_MAILBOX).
+"""
+
+import importlib
+import os
+import shutil
+import sys
+import tempfile
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+from dbb_format import package, synth  # noqa: E402
+
+DAZ = {"app": "DAZ Studio", "app_version": "6.26.2026.30901", "plugin_version": "0.0.0-test"}
+
+
+def main():
+    args = _ext.script_args()
+    checks, info = {}, {}
+    work = tempfile.mkdtemp(prefix="dbb-link-")
+    root = os.path.join(work, "mailbox")
+    try:
+        manifest, objects = synth.cube_figure_package()
+        d2b = os.path.join(work, "pkg")
+        package.write_package(d2b, manifest, objects)
+        b2d = os.path.join(work, "pkg-b2d")
+        package.write_package(b2d, synth.blender_to_daz_manifest(), {})
+
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        _ext.install()
+        link = importlib.import_module(_ext.MODULE + ".link")
+        mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
+        checks["background_does_not_listen"] = not link.is_listening()
+        # tools/blender_run.py keeps every test away from the user's shared mailbox
+        shared = os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "mailbox")
+        info["default_mailbox"] = mb.default_root()
+        checks["shared_mailbox_out_of_reach"] = os.path.normcase(mb.default_root()) != os.path.normcase(shared) \
+            and os.path.normcase(link.root_from(None)) != os.path.normcase(shared)
+
+        # listening: presence written, removed on stop
+        link.start(root)
+        found = mb.listeners(root, "blender")
+        checks["presence_written"] = len(found) == 1 and found[0]["pid"] == os.getpid()
+        checks["timer_not_in_background"] = not bpy.app.timers.is_registered(link._tick)
+
+        # Daz asks for an import: Blender imports and replies
+        req = mb.send_request(root, "blender", d2b, DAZ, {"apply_daz_pose": True})
+        reply = link.handle_next()
+        info["reply"] = reply
+        cube = [o for o in bpy.data.objects if o.get("dbb_id") == "CubeFigure"]
+        checks["imported"] = bool(cube)
+        checks["reply_ok"] = reply is not None and reply["ok"] and reply["id"] == req["id"] and "imported" in reply["message"]
+        checks["reply_file"] = mb.read_reply(root, req["id"]) is not None
+        checks["inbox_empty"] = mb.pending(root, "blender") == [] and not os.listdir(mb.inbox_path(root, "blender"))
+        checks["nothing_more"] = link.handle_next() is None
+
+        # a package for the other direction and a broken request: replies with ok false, the listener goes on
+        bad = mb.send_request(root, "blender", b2d, DAZ)
+        r1 = link.handle_next()
+        broken = os.path.join(mb.inbox_path(root, "blender"), "20261205T000000-daz-0bad.json")
+        with open(broken, "w", encoding="ascii") as f:
+            f.write('{"format": "dazblender-mailbox", "format_version": "0.1"}')
+        r2 = link.handle_next()
+        info["refusals"] = [r1 and r1["message"], r2 and r2["message"]]
+        checks["wrong_direction_refused"] = r1 is not None and not r1["ok"] and r1["id"] == bad["id"] \
+            and "daz_to_blender" in r1["message"]
+        checks["broken_request_refused"] = r2 is not None and not r2["ok"] and r2["id"] == "20261205T000000-daz-0bad"
+
+        # Blender sends to Daz: nobody listens -> the request waits for Load from Blender
+        state, text = link.send_to_daz(root, b2d)
+        info["no_daz"] = [state, text]
+        waiting = mb.pending(root, "daz")
+        checks["no_daz_pending"] = state == "pending" and len(waiting) == 1 and "Load from Blender" in text
+
+        # a Daz presence that never claims: still pending after the claim wait, the request stays
+        mb.write_presence(root, "daz", DAZ, pid=424242)
+        state, text = link.send_to_daz(root, b2d, claim_wait_s=0.5)
+        info["silent_daz"] = [state, text]
+        checks["silent_daz_pending"] = state == "pending" and len(mb.pending(root, "daz")) == 2
+
+        # a Daz that claims and answers (the plugin's part, faked in the sleep hook)
+        for p in mb.pending(root, "daz"):
+            os.remove(p)
+
+        def fake_daz(_s):
+            for p in mb.pending(root, "daz"):
+                claimed = mb.claim(p)
+                if claimed:
+                    mb.write_reply(root, mb.request_id_of(claimed), DAZ, True, "Daz Studio loaded morph Bulge", [], 0.3)
+                    mb.finish(claimed)
+
+        state, text = link.send_to_daz(root, b2d, sleep=fake_daz)
+        info["answering_daz"] = [state, text]
+        checks["answering_daz_loaded"] = state == "loaded" and "loaded morph" in text and mb.pending(root, "daz") == []
+
+        # the operator: export, then send (no Daz listening in this mailbox after the presence is removed)
+        mb.remove_presence(root, "daz", 424242)
+        prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+        prefs.mailbox_dir = root
+        content = os.path.join(work, "content")
+        os.makedirs(content)
+        mesh = cube[0] if cube[0].type == "MESH" else next(o for o in cube if o.type == "MESH")
+        kb = mesh.shape_key_add(name="Lift", from_mix=False)
+        points = getattr(kb, "points", None) or kb.data
+        points[8].co.z += 0.02
+        bpy.context.view_layer.objects.active = mesh
+        out = os.path.join(work, "to-daz")
+        r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="Lift", export_pose=True,
+                                            pose_name="Cube pose", send=True)
+        paths = mb.pending(root, "daz")
+        req = mb.read_message(paths[0], "MailboxRequest") if paths else None
+        info["operator"] = {"result": list(r), "request": req}
+        checks["operator_sent"] = r == {"FINISHED"} and req is not None \
+            and req["manifest"] == os.path.join(out, "manifest.json").replace("\\", "/")
+
+        link.stop()
+        checks["presence_removed"] = mb.listeners(root, "blender") == [] and not link.is_listening()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    _ext.write_result(args["result"], {"ok": all(checks.values()), "checks": checks, "info": info})
+
+
+main()

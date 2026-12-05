@@ -21,6 +21,13 @@ starting work; the index at the end lists what else to read and when.
   (`HKCU\Software\DAZ 3D\DazScriptServer`, saved when Daz closes) and API token (`%USERPROFILE%\.daz3d`). Tests never
   change server settings (no `setPort`), never regenerate or read the token; `tools\daz_run.ps1` fails a run that
   changed either.
+- Daz plugins are installed into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (admin rights; the user's real Daz
+  loads them too; other plugin folders not checked yet). Copying our freshly built plugin DLL there (new or replacing
+  ours) is approved standing (human decisions, 2026-12-05); the user clicks the UAC prompt, never you. Removing it or
+  touching any other file there still needs approval in chat every time. Downloading the DS6 SDK is the user's own step
+  (their Daz account); downloading a Qt devkit needs approval.
+- The DS6 SDK is Daz's licensed code: keep it outside the repository (never committed, never uploaded); point the build
+  at it with `--sdk` or `DAZ_SDK_DIR`.
 - Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only),
   never the user's profile.
 - Inside the Claude desktop app (an MSIX package) writes to `HKCU` and `%APPDATA%` may be virtualized. Start anything
@@ -42,6 +49,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 | A script in headless Blender 5.2 and 5.3 | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
+| Build the Daz plugin and run its C++ test | `python -I tools/build_daz_plugin.py [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit, into `build/daz-plugin`) |
 
 - `src/dbb_format/` will be bundled into the Blender extension: standard library only, code that runs on Python 3.13
   (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no `bpy`.
@@ -78,6 +86,15 @@ Python tools use the standard library only; run them with `python -I` from the r
   never committed, never written to).
 - 2026-12-05: Genesis 3 Female with Genevieve 7 stands in for a Genesis 8 character in plan item 5's acceptance (no
   Genesis 8 base figure installed); same read-only terms.
+- 2026-12-05: plan item 7 does not use DazScriptServer (third-party, AGPL, needs the shared API token). Its channel is
+  a local mailbox folder; on the Daz side a small C++ plugin of our own (DS6 SDK) watches it. This reverses the
+  "no C++ plugin, no DS6 SDK" part of the 2026-12-04 decision for the channel only: exporting and loading stay DAZ
+  Script, and without the plugin everything still works through files (plan.md "已答复" 8).
+- 2026-12-05: standing approval to copy each newly built plugin DLL into
+  `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user's words: 同意编好的 DLL 每次装进 ...plugins). Qt 6.10.3
+  msvc2022_64 devkit downloaded with approval to `%USERPROFILE%\Qt\6.10.3\msvc2022_64`.
+- 2026-12-05: "AI to DAZ" and "AI to Blender" (MCP, AI assistants operating Daz and Blender) are a separate project
+  next to this one and `..\DAZ汉化`, started after plan item 7; item 7's channel is designed so it can reuse it.
 
 ## Read on demand
 

@@ -11,8 +11,12 @@ from dbmcp import records
 
 SPEC = os.path.join(_support.ROOT, "protocol", "SPEC.md")
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
-RULE_DEF = re.compile(r"^- \*\*([MS]\d+) ", re.M)
-RULE_USE = re.compile(r"\brules? ([MS]\d+)(?: and ([MS]\d+))?")
+RULE_DEF = re.compile(r"^- \*\*([MSD]\d+) ", re.M)
+RULE_USE = re.compile(r"\brules? ([MSD]\d+)(?: and ([MSD]\d+))?")
+TESTS = os.path.dirname(os.path.abspath(__file__))
+# unit tests, and the live checks in an isolated Daz Studio (rules D1 and D2 need a running Daz Studio)
+TEST_FILES = [os.path.join(TESTS, n) for n in os.listdir(TESTS) if n.startswith("test_") and n.endswith(".py")]
+TEST_FILES += [os.path.join(TESTS, "daz", n) for n in os.listdir(os.path.join(TESTS, "daz")) if n.endswith(".py")]
 
 
 def parse_tables(text):
@@ -65,11 +69,10 @@ def rules_defined(text):
 
 def rules_tested():
     found = set()
-    for name in os.listdir(os.path.dirname(os.path.abspath(__file__))):
-        if name.startswith("test_") and name.endswith(".py"):
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as f:
-                for a, b in RULE_USE.findall(f.read()):
-                    found.update(x for x in (a, b) if x)
+    for path in TEST_FILES:
+        with open(path, encoding="utf-8") as f:
+            for a, b in RULE_USE.findall(f.read()):
+                found.update(x for x in (a, b) if x)
     return found
 
 
@@ -98,8 +101,8 @@ class SpecSyncTest(unittest.TestCase):
             changed = copy.deepcopy(code)
             mutate(changed)
             self.assertNotEqual(differences(parse_tables(self.text), changed), [])
-        extra = self.text + "\n- **M99 Untested.** A rule nobody tests.\n"
-        self.assertEqual(sorted(set(rules_defined(extra)) - rules_tested()), ["M99"])
+        extra = self.text + "\n- **M99 Untested.** A rule nobody tests.\n- **D99 Untested.** Nor this one.\n"
+        self.assertEqual(sorted(set(rules_defined(extra)) - rules_tested()), ["D99", "M99"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+// The user's switch for raw DAZ Script from AI clients (plan item 2; SPEC.md M16): a checkable action under
+// Connect > DazBlenderMCP, off whenever Daz Studio starts and never saved. Its text stays English in code; DAZ汉化
+// translates it at paint time, and the menu path stays English because Daz saves it into menus.dsx.
+#pragma once
+
+#include <dzaction.h>
+
+namespace dbmcp {
+// Whether the user turned raw DAZ Script on for this session.
+bool scriptsAllowed();
+// Called by the plugin once Daz Studio runs: from then on the switch follows the user. Before that a checked state
+// Daz may restore is undone, so a session always starts with the switch off.
+void setSwitchReady();
+}  // namespace dbmcp
+
+class DbmcpAllowScriptsAction : public DzAction
+{
+    Q_OBJECT
+public:
+    DbmcpAllowScriptsAction();
+
+    QString getActionGroup() const override { return QStringLiteral("DazBlenderMCP"); }
+    QString getDefaultMenuPath() const override { return QStringLiteral("C&onnect/DazBlenderMCP"); }
+
+protected:
+    void executeAction() override;
+    void toggleAction(bool onOff) override;
+
+private:
+    void apply(bool onOff);
+};

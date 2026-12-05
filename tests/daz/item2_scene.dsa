@@ -1,0 +1,193 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 2 acceptance, Daz side (tests/daz/accept_item2.py runs it through tools/daz_run.ps1): builds a small
+// scene from code (no user content), records what Daz Studio itself reads about it in truth.json for
+// tests/daz/check_item2.py, and by job.mode:
+//   tools  nothing more (the raw-script switch stays off)
+//   raw    turns on Connect > DazBlenderMCP > Allow AI Scripts (This Session) by triggering its action
+//   off    nothing more (the instance runs with DBMCP_LISTEN=0)
+//   modal  writes done.json first, then shows a modal dialog that closes itself after job.modalSeconds
+// Writes result.json ({"ok": ...}) and done.json into its run folder. Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, mode: null, steps: {}, errors: {} };
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(ascii(JSON.stringify(value, null, 1)));
+        f.close();
+    }
+    function step(name, fn) {
+        try {
+            const r = fn();
+            out.steps[name] = r === undefined ? true : r;
+            return r;
+        } catch (e) {
+            out.errors[name] = String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "");
+            return null;
+        }
+    }
+    const f0 = new DzFile(dir + "/job.json");
+    f0.open(DzFile.ReadOnly);
+    const job = JSON.parse(f0.read());
+    f0.close();
+    out.mode = job.mode;
+
+    if (job.mode === "modal") {
+        writeJson("done.json", {});
+        step("modal", function () {
+            const dlg = new DzBasicDialog();
+            dlg.caption = "DazBlenderMCP modal test";
+            const timer = new DzTimer();
+            timer.singleShot = true;
+            timer.timeout.connect(function () { dlg.close(); });
+            timer.start((job.modalSeconds || 30) * 1000);
+            const t = Date.now();
+            dlg.exec();
+            return { seconds: (Date.now() - t) / 1000 };
+        });
+        out.ok = !Object.keys(out.errors).length;
+        writeJson("result.json", out);
+        return;
+    }
+
+    // ---- the scene: nodes of every kind the tools tell apart, two of the same name, a non-ASCII label
+    function group() {
+        try {
+            return new DzGroupNode();  // not in the SDK's script reference: a plain node when it cannot be made
+        } catch (e) {
+            out.steps.groupFallback = String(e);
+            return new DzNode();
+        }
+    }
+    function node(cls, name, label, parent) {
+        const n = cls === "DzGroupNode" ? group() : cls === "DzBasicCamera" ? new DzBasicCamera()
+            : cls === "DzSpotLight" ? new DzSpotLight() : cls === "DzDistantLight" ? new DzDistantLight()
+            : cls === "DzFigure" ? new DzFigure() : cls === "DzBone" ? new DzBone() : new DzNode();
+        n.setName(name);
+        n.setLabel(label || name);
+        Scene.addNode(n);
+        if (parent) { parent.addNodeChild(n); }
+        return n;
+    }
+    // vertices only: a facet needs UV indices, and wrong ones would reach native code
+    function giveMesh(n, size) {
+        const m = new DzFacetMesh();
+        m.beginEdit();
+        const s = size / 2;
+        [[-s, 0, -s], [s, 0, -s], [s, 0, s], [-s, 0, s], [-s, size, -s], [s, size, -s], [s, size, s], [-s, size, s]]
+            .forEach(function (p) { m.addVertex(p[0], p[1], p[2]); });
+        m.finishEdit();
+        const shape = new DzFacetShape();
+        shape.setFacetMesh(m);
+        const obj = new DzObject();
+        obj.addShape(shape);
+        n.setObject(obj);
+    }
+    const made = {};
+    step("empty", function () {
+        made.empty = node("DzNode", "Empty", "Empty Node");
+        made.empty.getXPosControl().setValue(12.5);  // the one changed property the details must report
+    });
+    step("group", function () {
+        made.group = node("DzGroupNode", "Group", "Group");
+        made.cube1 = node("DzNode", "Cube", "Cube", made.group);
+        giveMesh(made.cube1, 20);
+        made.box = node("DzNode", "Box", "Cube", made.group);  // the label of another node's name
+        giveMesh(made.box, 10);
+        made.sub = node("DzGroupNode", "Sub", "Sub Group", made.group);
+        made.cube2 = node("DzNode", "Cube", "Cube", made.sub);
+        giveMesh(made.cube2, 5);
+        made.cube2.getYPosControl().setValue(40);
+    });
+    step("camera", function () {
+        made.camera = node("DzBasicCamera", "TestCamera", "Test Camera");
+        made.camera.getZPosControl().setValue(400);
+    });
+    step("lights", function () {
+        made.spot = node("DzSpotLight", "TestSpot", String.fromCharCode(0x805a, 0x5149, 0x706f));
+        made.spot.setVisible(false);
+        made.sun = node("DzDistantLight", "TestSun", "Test Sun");
+    });
+    step("figure", function () {
+        made.figure = node("DzFigure", "TestFigure", "Test Figure");
+        const hip = node("DzBone", "hip", "Hip", made.figure);
+        node("DzBone", "pelvis", "Pelvis", hip);
+        const head = node("DzBone", "head", "Head", hip);
+        made.hat = node("DzNode", "Hat", "Hat", head);
+        giveMesh(made.hat, 8);
+    });
+    step("fitted", function () {
+        made.shirt = node("DzFigure", "TestShirt", "Test Shirt");
+        node("DzBone", "hip", "Hip", made.shirt);
+        made.shirt.setFollowTarget(made.figure);
+    });
+    step("select", function () {
+        Scene.selectAllNodes(false);
+        made.figure.select(true);
+        Scene.setPrimarySelection(made.figure);
+    });
+
+    // ---- what Daz Studio reads about it, without the tool script's code
+    function pathOf(n) {
+        const names = [];
+        for (let p = n; p; p = p.getNodeParent()) { names.unshift(p.getName()); }
+        return names.join("/");
+    }
+    step("truth", function () {
+        const nodes = [];
+        const list = Scene.getNodeList();
+        for (let i = 0; i < list.length; i++) {
+            const n = list[i];
+            const o = n.getObject();
+            const shape = o ? o.getCurrentShape() : null;
+            const geo = shape ? shape.getGeometry() : null;
+            const p = n.getWSPos();
+            const isA = {};
+            ["DzBone", "DzLight", "DzCamera", "DzSkeleton", "DzFigure", "DzGroupNode"].forEach(function (c) {
+                isA[c] = n.inherits(c);
+            });
+            const row = {
+                id: n.elementID, name: n.getName(), label: n.getLabel(), path: pathOf(n), type: n.className(),
+                is_a: isA, editor: n.isEditorNode(), visible: n.isVisible(), selected: n.isSelected(),
+                parent: n.getNodeParent() ? pathOf(n.getNodeParent()) : null, has_object: !!o,
+                vertices: geo ? geo.getNumVertices() : null,
+                world_position: [p.x, p.y, p.z],
+                x_translate: n.getXPosControl().getValue(),
+            };
+            if (n.inherits("DzSkeleton")) {
+                row.bones = n.getAllBones().length;
+                row.follow = n.getFollowTarget() ? pathOf(n.getFollowTarget()) : null;
+            }
+            nodes.push(row);
+        }
+        const primary = Scene.getPrimarySelection();
+        writeJson("truth.json", {
+            nodes: nodes, node_count: Scene.getNumNodes(), file: Scene.getFilename(), frame: Scene.getFrame(),
+            selection: Scene.getSelectedNodeList().map(pathOf), primary: primary ? pathOf(primary) : null,
+        });
+        return nodes.length;
+    });
+
+    if (job.mode === "raw") {
+        step("switch", function () {
+            const action = MainWindow.getActionMgr().findAction("DbmcpAllowScriptsAction");
+            if (!action) { throw new Error("action DbmcpAllowScriptsAction not found: is the plugin loaded?"); }
+            for (let i = 0; i < 25 && !action.checked; i++) {
+                if (i) { processEvents(); sleep(200); }
+                action.trigger();  // stays off until the plugin's first tick (D5): try again shortly
+            }
+            if (!action.checked) { throw new Error("the switch did not stay on"); }
+            return { text: action.text, checked: action.checked };
+        });
+    }
+
+    out.ok = !Object.keys(out.errors).length;
+    writeJson("result.json", out);
+    writeJson("done.json", {});
+})();

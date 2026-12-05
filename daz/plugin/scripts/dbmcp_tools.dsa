@@ -1,0 +1,514 @@
+// DazBlenderMCP tools for Daz Studio (plan item 2; protocol/SPEC.md "DAZ Studio tools"). dsp_DazBlenderMCP.dll runs
+// this script on the main thread for each request it claimed, one at a time, with getArguments()[0] as the job:
+//   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, rawScripts}
+// It writes {"ok": true, "content": [...]} or {"ok": false, "error": {"code", "message"}} to job.outFile as ASCII
+// JSON (DzFile writes Latin-1) and the plugin turns that into the reply (M11, M12).
+// Nodes and properties are found by getName() and element ID, never by label: labels may be translated.
+// Keep this file ASCII: it is also read by DzScript::loadFromFile.
+(function (job) {
+    var MAX_LABEL = 200;  // text from the scene is the user's data: limited in length
+    var MAX_TEXT = 20000;  // a value or printed output of run_daz_script
+
+    function ToolError(code, message) {
+        this.code = code;
+        this.message = message;
+    }
+
+    function fail(code, message) {
+        throw new ToolError(code, message);
+    }
+
+    function clip(value, limit) {
+        var s = value === undefined || value === null ? "" : String(value);
+        limit = limit || MAX_LABEL;
+        return s.length > limit ? s.slice(0, limit) + "...[cut]" : s;
+    }
+
+    function round(x) {
+        return Math.round(x * 10000) / 10000;
+    }
+
+    function vec(v) {
+        return [round(v.x), round(v.y), round(v.z)];
+    }
+
+    function text(value) {
+        return {type: "text", text: typeof value === "string" ? value : JSON.stringify(value)};
+    }
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+
+    function writeOut(result) {
+        var file = new DzFile(job.outFile);
+        if (!file.open(DzFile.WriteOnly)) {
+            throw new Error("cannot write " + job.outFile);
+        }
+        file.write(ascii(JSON.stringify(result)));
+        file.close();
+    }
+
+    // ------------------------------------------------------------------ nodes
+
+    // A light is also a camera in Daz Studio: test lights first.
+    function kindOf(node) {
+        if (node.inherits("DzBone")) {
+            return "bone";
+        }
+        if (node.inherits("DzLight")) {
+            return "light";
+        }
+        if (node.inherits("DzCamera")) {
+            return "camera";
+        }
+        if (node.inherits("DzSkeleton")) {
+            return "figure";
+        }
+        if (node.inherits("DzGroupNode")) {
+            return "group";
+        }
+        return node.getObject() ? "prop" : "node";
+    }
+
+    function pathOf(node) {
+        var names = [];
+        for (var n = node; n; n = n.getNodeParent()) {
+            names.unshift(n.getName());
+        }
+        return names.join("/");
+    }
+
+    // Every scene node in tree order (roots in scene order, then children), bones included; editor nodes left out.
+    function allNodes() {
+        var out = [];
+        function visit(node) {
+            if (node.isEditorNode()) {
+                return;
+            }
+            out.push(node);
+            var children = node.getNodeChildren(false);
+            for (var i = 0; i < children.length; i++) {
+                visit(children[i]);
+            }
+        }
+        var list = Scene.getNodeList();
+        for (var i = 0; i < list.length; i++) {
+            if (!list[i].getNodeParent()) {
+                visit(list[i]);
+            }
+        }
+        return out;
+    }
+
+    function ancestorsInclude(node, names) {
+        // `names` (outermost first) appear among the node's ancestors in this order
+        var chain = [];
+        for (var n = node.getNodeParent(); n; n = n.getNodeParent()) {
+            chain.unshift(n.getName());
+        }
+        var at = 0;
+        for (var i = 0; i < chain.length && at < names.length; i++) {
+            if (chain[i] === names[at]) {
+                at++;
+            }
+        }
+        return at === names.length;
+    }
+
+    // "#<element id>", a full path, "<ancestor>/.../<name>", a name or a label; ambiguity is an error.
+    function findNode(spec) {
+        spec = String(spec === undefined ? "" : spec).trim();
+        if (!spec) {
+            fail("invalid_arguments", "node is empty");
+        }
+        var byId = /^#(\d+)$/.exec(spec);
+        if (byId) {
+            var found = Scene.findNodeByElementID(Number(byId[1]));
+            if (!found) {
+                fail("invalid_arguments", "no node with element id " + byId[1]);
+            }
+            return found;
+        }
+        var nodes = allNodes();
+        var hits = nodes.filter(function (n) { return pathOf(n) === spec; });
+        if (!hits.length && spec.indexOf("/") >= 0) {
+            var parts = spec.split("/");
+            var last = parts.pop();
+            hits = nodes.filter(function (n) { return n.getName() === last && ancestorsInclude(n, parts); });
+        }
+        if (!hits.length) {
+            hits = nodes.filter(function (n) { return n.getName() === spec; });
+        }
+        if (!hits.length) {
+            hits = nodes.filter(function (n) { return n.getLabel() === spec; });
+        }
+        if (hits.length === 1) {
+            return hits[0];
+        }
+        if (!hits.length) {
+            fail("invalid_arguments", "no node " + JSON.stringify(clip(spec)) + ": get_scene_summary lists paths and ids");
+        }
+        fail("invalid_arguments", hits.length + " nodes match " + JSON.stringify(clip(spec)) + ", use a path or #id: " +
+            hits.slice(0, 10).map(function (n) { return pathOf(n) + " (#" + n.elementID + ")"; }).join(", "));
+    }
+
+    function nodeRow(node, kind) {
+        var row = {id: node.elementID, path: pathOf(node), label: clip(node.getLabel()), kind: kind,
+                   type: node.className()};
+        if (!node.isVisible()) {
+            row.hidden = true;
+        }
+        if (node.isSelected()) {
+            row.selected = true;
+        }
+        if (kind === "figure") {
+            row.bones = node.getAllBones().length;
+            var target = node.getFollowTarget();
+            if (target) {
+                row.fitted_to = pathOf(target);
+            }
+        }
+        return row;
+    }
+
+    // ------------------------------------------------------------------ properties
+
+    function propertyRow(prop, owner) {
+        var row = {name: prop.getName(), label: clip(prop.getLabel())};
+        var changed = false;
+        if (owner) {
+            row.owner = owner;
+        }
+        var group = prop.getPath();
+        if (group) {
+            row.group = clip(group);
+        }
+        if (prop.inherits("DzEnumProperty")) {
+            row.type = "enum";
+            row.value = prop.getValue();
+            row.item = clip(prop.getStringValue());
+            changed = prop.getValue() !== prop.getDefaultValue();
+        } else if (prop.inherits("DzBoolProperty")) {
+            row.type = "bool";
+            row.value = prop.getBoolValue();
+            changed = prop.getValue() !== prop.getDefaultValue();
+        } else if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property (ARGB)
+            var c = prop.getColorValue();
+            row.type = "color";
+            row.value = [c.red, c.green, c.blue];
+            changed = prop.getRawValue() !== prop.getDefaultValue();
+        } else if (prop.inherits("DzFloatProperty") || prop.inherits("DzIntProperty")) {
+            var raw = prop.inherits("DzFloatProperty") ? prop.getRawValue() : prop.getValue();
+            row.type = prop.inherits("DzFloatProperty") ? "float" : "int";
+            row.value = round(prop.getValue());
+            if (Math.abs(raw - prop.getValue()) > 1e-6) {
+                row.raw = round(raw);  // the value without what other properties add (ERC)
+            }
+            row.default = round(prop.getDefaultValue());
+            row.min = round(prop.getMin());
+            row.max = round(prop.getMax());
+            changed = Math.abs(raw - prop.getDefaultValue()) > 1e-6;
+        } else if (prop.inherits("DzStringProperty")) {
+            row.type = "string";
+            row.value = clip(prop.getValue());
+        } else {
+            row.type = prop.className();
+        }
+        if (prop.inherits("DzNumericProperty") && prop.isMappable()) {
+            try {
+                var map = prop.getMapValue();
+                if (map) {
+                    row.map = clip(map.getFilename(), 500);
+                }
+            } catch (e) {
+                row.map = "(unreadable)";
+            }
+        }
+        if (prop.isHidden()) {
+            row.hidden = true;
+        }
+        if (prop.isLocked()) {
+            row.locked = true;
+        }
+        if (prop.isAlias()) {
+            row.alias = true;
+        }
+        return {row: row, changed: changed};
+    }
+
+    function properties(node, mode, filter, limit) {
+        var found = [];
+        node.getPropertyList().forEach(function (p) { found.push([p, null]); });
+        var object = node.getObject();
+        if (object) {
+            for (var i = 0; i < object.getNumModifiers(); i++) {
+                var modifier = object.getModifier(i);
+                modifier.getPropertyList().forEach(function (p) { found.push([p, modifier.getName()]); });
+            }
+        }
+        var needle = filter ? String(filter).toLowerCase() : "";
+        var rows = [];
+        var matched = 0;
+        found.forEach(function (pair) {
+            var r;
+            try {
+                r = propertyRow(pair[0], pair[1]);
+            } catch (e) {
+                r = {row: {name: pair[0].getName(), error: clip(e)}, changed: false};
+            }
+            if (mode === "changed" && !r.changed) {
+                return;
+            }
+            if (needle) {
+                var hay = [r.row.name, r.row.label, r.row.group, r.row.owner].join("\n").toLowerCase();
+                if (hay.indexOf(needle) < 0) {
+                    return;
+                }
+            }
+            matched++;
+            if (rows.length < limit) {
+                rows.push(r.row);
+            }
+        });
+        return {rows: rows, total: found.length, matched: matched};
+    }
+
+    // ------------------------------------------------------------------ tools
+
+    var tools = {};
+
+    tools.get_app_info = function () {
+        return [text({app: "DAZ Studio", app_version: job.appVersion, plugin_version: job.pluginVersion,
+                      pid: job.pid, scene: Scene.getFilename() || null, needs_save: Scene.needsSave(),
+                      raw_script: !!job.rawScripts, mailbox: job.mailbox})];
+    };
+
+    tools.get_scene_summary = function (args) {
+        var limit = args.max_nodes || 200;
+        var counts = {nodes: 0, figures: 0, props: 0, cameras: 0, lights: 0, bones: 0};
+        var rows = [];
+        allNodes().forEach(function (node) {
+            var kind = kindOf(node);
+            if (kind === "bone") {
+                counts.bones++;
+                return;
+            }
+            counts.nodes++;
+            if (kind === "figure" || kind === "prop" || kind === "camera" || kind === "light") {
+                counts[kind + "s"]++;
+            }
+            if (rows.length < limit) {
+                rows.push(nodeRow(node, kind));
+            }
+        });
+        var selection = Scene.getSelectedNodeList().slice(0, 50).map(pathOf);
+        var primary = Scene.getPrimarySelection();
+        return [text({scene: {file: Scene.getFilename() || null, needs_save: Scene.needsSave(), frame: Scene.getFrame()},
+                      counts: counts, primary_selection: primary ? pathOf(primary) : null, selection: selection,
+                      nodes: rows, shown: rows.length, truncated: rows.length < counts.nodes})];
+    };
+
+    tools.get_node_details = function (args) {
+        var node = findNode(args.node);
+        var kind = kindOf(node);
+        var out = {id: node.elementID, path: pathOf(node), name: node.getName(), label: clip(node.getLabel()),
+                   kind: kind, type: node.className()};
+        var parent = node.getNodeParent();
+        out.parent = parent ? pathOf(parent) : null;
+        var children = node.getNodeChildren(false);
+        out.children = children.slice(0, 50).map(function (c) { return c.getName(); });
+        out.children_total = children.length;
+        out.visible = node.isVisible();
+        out.visible_in_render = node.isVisibleInRender();
+        out.selected = node.isSelected();
+        out.world_position = vec(node.getWSPos());
+        out.channels = {
+            translate: [node.getXPosControl().getValue(), node.getYPosControl().getValue(),
+                        node.getZPosControl().getValue()].map(round),
+            rotate: [node.getXRotControl().getValue(), node.getYRotControl().getValue(),
+                     node.getZRotControl().getValue()].map(round),
+            scale: round(node.getScaleControl().getValue()),
+            scale_xyz: [node.getXScaleControl().getValue(), node.getYScaleControl().getValue(),
+                        node.getZScaleControl().getValue()].map(round)
+        };
+        var box = node.getWSBoundingBox();
+        if (box) {
+            out.bounding_box = {min: vec(box.min), max: vec(box.max)};
+        }
+        try {
+            var uri = App.getAssetMgr().getAssetUriForNode(node);
+            out.asset = uri ? clip(String(uri), 500) : null;
+        } catch (e) {
+            out.asset = null;
+        }
+        var object = node.getObject();
+        if (object) {
+            var shape = object.getCurrentShape();
+            var geometry = shape ? shape.getGeometry() : null;
+            out.object = {shapes: object.getNumShapes(), modifiers: object.getNumModifiers(),
+                          materials: shape ? shape.getNumMaterials() : 0,
+                          vertices: geometry && geometry.getNumVertices ? geometry.getNumVertices() : null};
+        }
+        if (kind === "figure") {
+            out.bones = node.getAllBones().length;
+            var target = node.getFollowTarget();
+            out.fitted_to = target ? pathOf(target) : null;
+        }
+        var mode = args.properties || "changed";
+        if (mode !== "none") {
+            var p = properties(node, mode, args.filter, args.max_properties || 100);
+            out.properties = p.rows;
+            out.properties_total = p.total;
+            out.properties_matched = p.matched;
+            out.properties_shown = p.rows.length;
+        }
+        return [text(out)];
+    };
+
+    function looksBlack(image) {
+        // 25 samples on a grid: an all-black capture is a failed one (seen with some viewport back ends)
+        for (var i = 0; i < 5; i++) {
+            for (var j = 0; j < 5; j++) {
+                var c = image.pixelColor(Math.floor((i + 0.5) * image.width / 5), Math.floor((j + 0.5) * image.height / 5));
+                if (c.red > 8 || c.green > 8 || c.blue > 8) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    tools.capture_viewport = function (args) {
+        var maxSize = args.max_size || 1024;
+        var format = args.format || "jpeg";
+        var manager = MainWindow.getViewportMgr();
+        var viewport = manager ? manager.getActiveViewport() : null;
+        var view = viewport ? viewport.get3DViewport() : null;
+        if (!view) {
+            fail("failed", "there is no active 3D viewport");
+        }
+        var image = view.captureImage();
+        if (!image || image.isNull()) {
+            fail("failed", "the viewport returned no image");
+        }
+        var captured = [image.width, image.height];
+        if (looksBlack(image)) {
+            fail("failed", "the viewport image is all black (" + captured.join("x") + "): try again, or change the " +
+                 "viewport's draw style");
+        }
+        var longest = Math.max(image.width, image.height);
+        if (longest > maxSize) {
+            var k = maxSize / longest;
+            image = image.smoothScale(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
+        }
+        var file = format === "png" ? "viewport.png" : "viewport.jpg";
+        var saved = format === "png" ? image.save(job.resultsDir + "/" + file, "PNG")
+                                     : image.save(job.resultsDir + "/" + file, "JPG", 85);
+        if (!saved) {
+            fail("failed", "cannot save the image as " + format);
+        }
+        var camera = view.getCamera();
+        var info = {width: image.width, height: image.height, captured: captured, format: format,
+                    camera: camera ? {name: camera.getName(), label: clip(camera.getLabel())} : null,
+                    draw_style: clip(view.getUserDrawStyle())};
+        return [{type: "image", file: file, mime_type: format === "png" ? "image/png" : "image/jpeg"}, text(info)];
+    };
+
+    tools.run_daz_script = function (args) {
+        if (!job.rawScripts) {
+            fail("disabled", "Running DAZ Script is off. The user can turn it on in Daz Studio: " +
+                 "Connect > DazBlenderMCP > Allow AI Scripts (This Session).");
+        }
+        var printed = [];
+        var value;
+        UndoStack.beginHold();
+        try {
+            value = runUserCode(String(args.code), printed);
+        } catch (e) {
+            UndoStack.accept("DazBlenderMCP script");
+            var line = e && e.lineNumber ? " (line " + e.lineNumber + ")" : "";
+            var before = printed.length ? "\nprinted before the error:\n" + clip(printed.join("\n"), MAX_TEXT) : "";
+            fail("failed", clip(e, 2000) + line + before);
+        }
+        UndoStack.accept("DazBlenderMCP script");
+        // assembled as text: the value's JSON is never parsed again (JSON.parse of large arrays crashed DS 6.26)
+        var out = '{"value":' + valueJson(value);
+        if (printed.length) {
+            out += ',"printed":' + JSON.stringify(clip(printed.join("\n"), MAX_TEXT));
+        }
+        return [text(out + "}")];
+    };
+
+    // A Daz Studio object in a script's value: what it is, not its Qt properties (they may be huge or circular)
+    function describe(object) {
+        var d = {"class": String(object.className())};
+        try {
+            if (typeof object.getName === "function") {
+                d.name = clip(object.getName());
+            }
+            if (typeof object.getLabel === "function") {
+                d.label = clip(object.getLabel());
+            }
+        } catch (e) {
+            // a describing failure leaves what is known
+        }
+        if (typeof object.elementID === "number") {
+            d.id = object.elementID;
+        }
+        return d;
+    }
+
+    // The value of run_daz_script's code as JSON text: plain values as they are, Daz objects described, anything
+    // that does not convert as its text; JSON longer than the limit becomes a cut string.
+    function valueJson(value) {
+        if (value === undefined || value === null) {
+            return "null";
+        }
+        if (typeof value === "string") {
+            return JSON.stringify(clip(value, MAX_TEXT));
+        }
+        var json;
+        try {
+            json = JSON.stringify(value, function (key, v) {
+                return v && typeof v === "object" && typeof v.className === "function" ? describe(v) : v;
+            });
+        } catch (e) {
+            json = undefined;
+        }
+        if (json === undefined) {
+            return JSON.stringify(clip(String(value), MAX_TEXT));
+        }
+        return json.length > MAX_TEXT ? JSON.stringify(clip(json, MAX_TEXT)) : json;
+    }
+
+    // ------------------------------------------------------------------ main
+
+    var result;
+    try {
+        var tool = tools[job.tool];
+        if (!tool) {
+            fail("failed", "the tool script has no tool " + job.tool);
+        }
+        result = {ok: true, content: tool(JSON.parse(job.argumentsJson || "{}"))};
+    } catch (e) {
+        if (e instanceof ToolError) {
+            result = {ok: false, error: {code: e.code, message: e.message}};
+        } else {
+            result = {ok: false, error: {code: "failed",
+                                         message: clip(e, 2000) + (e && e.lineNumber ? " (line " + e.lineNumber + ")" : "")}};
+        }
+    }
+    writeOut(result);
+})(getArguments()[0]);
+
+// Outside the strict-free closure above on purpose: code from run_daz_script is evaluated here with a local print()
+// that collects what it prints, and sees the usual DAZ Script globals. Its value is the value of its last expression.
+function runUserCode(dbmcpCode, dbmcpPrinted) {
+    var print = function () {
+        dbmcpPrinted.push(Array.prototype.map.call(arguments, String).join(" "));
+    };
+    return eval(dbmcpCode);
+}

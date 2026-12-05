@@ -1,0 +1,6 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/dbmcp">
+    <file alias="dbmcp_tools.dsa">../scripts/dbmcp_tools.dsa</file>
+  </qresource>
+</RCC>

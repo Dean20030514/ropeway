@@ -4,8 +4,9 @@ How the MCP server (`src/dbmcp/server.py`) talks to MCP clients over stdio, and 
 local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py` (both
 ends) and `src/dbmcp/records.py` (the tables below; `tests/test_spec_sync.py` keeps them equal).
 
-Rules are numbered (`M` for the mailbox, `S` for the MCP server); every rule is covered by a test that names it
-(`tests/test_spec_sync.py` checks that too).
+Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side); every rule is covered
+by a test that names it, in `tests/test_*.py` or in a live check under `tests/daz/` (`tests/test_spec_sync.py` checks
+that too).
 
 ## Relation to DazBlenderBridge
 
@@ -110,7 +111,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   sent to the server are ignored. A failure inside one request answers -32603 and the server keeps serving.
 - **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
-  `additionalProperties` false and annotations; all tools of this version are read-only.
+  `additionalProperties` false and annotations. Tools that run raw scripts (`run_daz_script`, D5) are marked not
+  read-only, destructive and not idempotent, so clients ask the user before each call; all other tools are read-only.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema give an `isError`
   result that names every problem. Tools of the server itself (`list_instances`, `use_instance`) answer at once; app
   tools run on a worker thread through the mailbox, so the server keeps reading requests and cancellations.
@@ -124,6 +126,49 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
 - **S14 Language.** Tool names, descriptions and `instructions` are English. Messages in results, which users read,
   are Simplified Chinese.
+
+## DAZ Studio side
+
+The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is the listener (M4 to M15) in every Daz
+Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
+plugin runs that script once per request with the request as its argument and reads the result from a file the script
+writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
+(`tests/daz/accept_item2.py`); D3 to D5 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+
+- **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
+  all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
+  `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the repository's script). Test instances of
+  the sibling repositories set `DBMCP_LISTEN=0` and `DBMCP_MAILBOX` to a scratch folder; this repository's own set only
+  `DBMCP_MAILBOX`.
+- **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
+  It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
+  inside a tool runs a nested event loop: a second script must not start), while a modal dialog, a popup, the busy
+  cursor or a progress bar shows, while a render runs, and while a scene loads or clears. A thread of its own writes
+  the presence (M6: on start, when `busy` changes, at least every 5 s), so a tool that keeps the main thread longer
+  than a presence lives (loading a big scene, a render) does not look like a program that ended; a main thread that
+  hangs for good shows as requests nobody claims (M9). When Daz Studio closes the plugin removes its presence and its
+  empty inbox. Errors and exceptions become replies (M15) or log lines, never a crash of Daz Studio.
+- **D3 Reading the scene.** `get_scene_summary` lists the scene's nodes in tree order (roots in scene order, then
+  children), leaves out editor nodes, counts bones without listing them, and tells a light from a camera before a
+  camera from a node (a light is a camera in Daz Studio). `get_node_details` resolves `node` in this order:
+  `#<element id>`, the exact path of names (`getName()` from the root, joined by `/`), `<ancestor>/.../<name>`, a name,
+  a label; more than one match gives `invalid_arguments` listing up to 10 of them as path and id. Results give names
+  next to labels: labels may be translated (AGENTS.md), names are what tools take back. Text from the scene is cut at
+  200 characters (asset and map paths at 500). "Changed" properties are those whose own value (without what other
+  properties add) differs from the default.
+- **D4 Viewport.** `capture_viewport` takes the active 3D viewport's picture (device pixels), scales it down so its
+  longer side is at most `max_size` (default 1024; 256 to 1568: larger costs tokens and clients scale it down anyway),
+  saves it as JPEG quality 85 (default) or PNG into `results/<id>/` and returns an image block, then a text block with
+  sizes, camera and draw style. A capture that is null or all black (25 sampled pixels at most 8 in every channel)
+  gives `failed` instead of a black picture.
+- **D5 Raw DAZ Script.** `run_daz_script` is off at every start of Daz Studio. The user turns it on for the session
+  with the checkable menu item Connect > DazBlenderMCP > Allow AI Scripts (This Session); the setting lives in memory
+  only, and the item cannot turn on before the plugin has started. While off, the plugin answers `disabled` without
+  running anything, and the server tells the user that only they can turn it on. When on, the code runs with a
+  `print` that collects its output, inside one undo step named `DazBlenderMCP script` (kept when the code fails, so
+  the user can undo what it did). The result is the value of the code's last expression, as JSON when it converts,
+  else its text, and what it printed, each cut at 20,000 characters; an exception gives `failed` with its message,
+  line and what was printed before it. The client's own per-call approval still applies (S9).
 
 ## Records
 

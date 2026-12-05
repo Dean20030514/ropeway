@@ -321,6 +321,9 @@ class Server:
         try:
             if not reply["ok"]:
                 error = reply["error"]
+                if error["code"] == "disabled":  # rule D5: only the user can turn it on, in the program itself
+                    return _failure(f"{who} 没有开启这项功能，需要用户在 {self.app_name} 里自己打开，AI 无法代开。"
+                                    f"原文：{error['message']}")
                 return _failure(f"{who} 报告失败（{error['code']}）：{error['message']}")
             return {"content": self._content(request["id"], reply["content"]), "isError": False}
         finally:

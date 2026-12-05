@@ -200,7 +200,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
         for t in catalog.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
-            self.assertTrue(t["annotations"]["readOnlyHint"])
+            raw = t["name"] == "run_daz_script"  # the only tool that changes the scene: clients ask first
+            self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["destructiveHint"]), (not raw, raw))
             self.assertFalse(t["annotations"]["openWorldHint"])
         for t in tools:
             self.assertFalse(any(k.startswith("_") for k in t), t["name"])
@@ -293,6 +294,18 @@ class ServerTest(unittest.TestCase):
         r = self.h.tool("sleep", {"seconds": 1.5}, rid=4)
         self.assertTrue(r["result"]["isError"])
         self.assertIn("没有回执", text_of(r))
+
+    def test_disabled(self):
+        # rule D5: a tool the user has to turn on in the program says so, in Chinese, with the program's own words
+        def off(call):
+            raise mailbox.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
+        self.h.app(tools={"run_daz_script": off})
+        r = self.h.tool("run_daz_script", {"code": "1"}, rid=1)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("需要用户在 DAZ Studio 里自己打开", text_of(r))
+        self.assertIn("Turn it on in Daz Studio.", text_of(r))
+        r = self.h.tool("run_daz_script", {"code": ""}, rid=2)
+        self.assertIn("at least 1 characters", text_of(r))
 
     def test_unclaimed(self):
         # rule S13 (with M9)

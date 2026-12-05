@@ -4,7 +4,9 @@
 
 ## 状态
 
-第 1 项（通道规格和 MCP 服务器核心）已完成：服务器已能和 MCP 客户端对话（新旧两代协议），经本机信箱把工具调用交给 DAZ 或 Blender。DAZ 端插件（第 2 项）和 Blender 扩展（第 3 项）还没有做，所以现在只能连测试用的假应用端。
+第 1 项（通道规格和 MCP 服务器核心）已完成：服务器已能和 MCP 客户端对话（新旧两代协议），经本机信箱把工具调用交给 DAZ 或 Blender。
+
+第 2 项（DAZ 端插件 `dsp_DazBlenderMCP.dll`）代码已写完、本地测试通过，独立 DAZ 实例里的实测验收还没做，还不能日常使用。工具有场景摘要、节点详情、视口截图和执行 DAZ Script（默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次会话）。Blender 扩展（第 3 项）还没有做。
 
 - 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
@@ -16,6 +18,12 @@
 
 ```powershell
 python -I tools/check.py
+```
+
+编译 DAZ 端插件并跑它的单元测试（需要 DS6 SDK、Visual Studio 2026 和 Qt 6.10.3；只编译，不安装）：
+
+```powershell
+python -I tools/build_daz_plugin.py
 ```
 
 用 Claude Code 端到端试一次（会用掉一点 Claude 额度；只用临时配置，不改你的 MCP 设置）：

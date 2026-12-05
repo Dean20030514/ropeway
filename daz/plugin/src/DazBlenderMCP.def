@@ -1,0 +1,5 @@
+; Daz Studio finds a plugin by these two undecorated exports (defined by DZ_CUSTOM_PLUGIN_DEFINITION)
+LIBRARY dsp_DazBlenderMCP
+EXPORTS
+	getSDKVersion		@1
+	getPluginDefinition	@2

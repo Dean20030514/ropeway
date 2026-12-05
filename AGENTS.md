@@ -18,9 +18,9 @@ before starting work; the index at the end lists what else to read and when.
   afterwards.
 - Never drive the user's running Daz Studio or Blender, through this server or any other (the user's Blender Lab MCP
   connector included), without asking in chat first. Tests start their own processes.
-- Live checks in Daz run in isolated instances only: `-instanceName Mc<Name>` once this repository has its own driver;
-  until then the sibling's `daz_run.ps1`, which names them `Bx<Name>`. Remove every `Studio6 [Mc*]`/`Studio6 [Bx*]`
-  folder and `Studio6[Mc*]`/`Studio6[Bx*]` registry key you created after the round and say what was removed. Never
+- Live checks in Daz run in isolated instances only: `-instanceName Mc<Name>`, through `tools\daz_run.ps1`. Remove
+  every `Studio6 [Mc*]` folder and `Studio6[Mc*]` registry key you created after the round (the driver removes its
+  own and reports what is left) and say what was removed. Never
   answer a Daz prompt that is the user's own choice, and never close or kill a Daz or Blender process you did not start.
   A `Zh*` (DAZ汉化) or `Bx*` (DazBlenderBridge) folder, key or running Daz belongs to a sibling session: leave it.
 - Every Daz instance loads every plugin in `C:\Program Files\DAZ 3D\DAZStudio6\plugins`, ours included. The
@@ -54,6 +54,9 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Run the server by hand | `python -I src/dbmcp_server.py --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `python -I tests/fakeapp.py --app daz --root <mailbox> [--max-seconds N]` |
 | Claude Code end to end (plan item 1 acceptance) | `pwsh -NoProfile -File tools\claude_code_check.ps1 [-App daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
+| Build the Daz plugin and run its C++ tests (heavy) | `python -I tools/build_daz_plugin.py` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `DBMCP_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
+| One run in an isolated Daz (heavy) | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> -Instance <Name> [-Then <check.py>] [-NoListen] [-RepoScripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
+| Plan item 2 acceptance (heavy, four Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
 
 - `src/dbmcp/records.py` and `mailbox.py` go into the Blender extension (plan item 3): code that runs on Python 3.13
   (Blender 5.2/5.3 ship 3.13.13), relative imports only, no `bpy`. `tools/check.py` runs every test on that Python.
@@ -63,11 +66,17 @@ Python uses the standard library only; run it with `python -I` from the reposito
 - Claims and withdrawals go through the exclusively created `<id>.claim` marker (SPEC.md M7, M9), never a rename or a
   delete: those were measured not to be exclusive on Windows.
 
-Until this repository has its own Daz and Blender drivers, live checks reuse the sibling's, run from
-`..\DazBlenderBridge` (both heavy: one at a time, never in subagents):
-`pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> -Instance <Name>` (isolated instance `Bx<Name>`, output in
-the sibling's `work\daz-runs\`, exit 3 = a Daz is open: ask, never close it) and
-`python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py>`.
+- The Daz tool script `daz/plugin/scripts/dbmcp_tools.dsa` is compiled into the DLL; `DBMCP_SCRIPTS=<folder>`
+  (`daz_run.ps1 -RepoScripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
+  writes Latin-1, so non-ASCII goes out as `\uXXXX` escapes built with `String.fromCharCode` or `\x` (an editor tool
+  may turn a written `\uXXXX` into the character itself).
+- `tests/test_daz_tools.py` runs the tool script under Node (`node` on PATH, skipped without it) against the stand-ins
+  in `tests/daz_stub.js`. A DAZ Script call the stub lacks goes into the stub, after checking it exists in the SDK's
+  DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).
+
+Until this repository has its own Blender driver, Blender live checks reuse the sibling's, run from
+`..\DazBlenderBridge` (heavy: one at a time, never in subagents):
+`python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py>`. Daz runs are heavy too.
 
 ## Repository conventions
 
@@ -138,3 +147,4 @@ session as text when it has one (user decision, 2026-12-05).
 | `docs/调研-2026-12.md` | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |
 | `..\DazBlenderBridge\format\SPEC.md`, section "Mailbox" | Before designing or changing the channel between the server and Daz Studio or Blender. |
 | `..\DazBlenderBridge\docs\ai\agents\live-testing.md` | Before starting Daz or Blender, reading the real profiles, or writing Daz Script (DS 6.26 findings). |
+| `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest\docs\DAZScript\class_*.html` | Before using a DAZ Script class or method in the tool script: confirm it exists in DS6 (read only; never copy the SDK into the repository). |

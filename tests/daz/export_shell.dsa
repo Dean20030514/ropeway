@@ -1,0 +1,153 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 8.2 acceptance (shells), Daz side: loads Genesis 9 with BJ Shaved Hair V3 (a shell on the body that shows
+// only the Head surface) and Genesis 9 Toon Base Anime Hair (its outline is a shell on the hair), read only. Exports
+// packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses and records in truth.json each
+// shell's target, surface visibility and cached base-resolution vertices in every state.
+// tests/blender/check_shell.py compares Blender's shells with these. Everything is written into the run folder
+// (work/, not committed).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_shell.dsa -Instance Shell -TimeoutSec 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9/Hair/bluejaunte/BJ Shaved Hair V3/BJ Shaved Hair V3.duf",
+        "Genesis 9 Toon/Hair/Daz Originals/Base Anime Hair/Genesis 9 Toon Base Anime Hair.duf",
+    ];
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { shells: {}, states: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0
+            && ["pkg-rest", "pkg-pose1", "pkg-pose2", "pkg-pose3"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
+        dbb.writeText(dir + "/truth.json", dbb.asciiJson(truth, false));
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+
+    const shells = [];
+    step("shells", function () {
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzGeometryShellNode")) { shells.push(n); }
+        }
+        shells.forEach(function (s) {
+            const target = s.getTarget();
+            const shape = target.getObject().getCurrentShape();
+            const visible = [];
+            for (let k = 0; k < shape.getNumMaterials(); k++) {
+                const name = String(shape.getMaterial(k).getName());
+                const vis = s.findMaterialGroupVisibilityControl(name);
+                visible.push([name, vis ? !!vis.getValue() : true]);
+            }
+            const mesh = shape.getGeometry();
+            const groups = [];
+            for (let g = 0; g < mesh.getNumFaceGroups(); g++) {
+                const fg = mesh.getFaceGroup(g);
+                const name = String(fg.getName ? fg.getName() : fg.name);
+                const vis = s.findFacetGroupVisibilityControl(name);
+                groups.push([name, vis ? !!vis.getValue() : true]);
+            }
+            truth.shells[s.getName()] = { target: String(target.getName()), visible: visible, groups: groups };
+        });
+        out.info.shells = shells.map(function (s) { return String(s.getName()); });
+        if (shells.length !== 2) { throw new Error("expected 2 shells, found " + shells.length); }
+    });
+
+    // rest: every rotation channel's own value at 0 (the exporter measures the same)
+    step("zeroPose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+    });
+
+    function cachedShell(shell) {
+        // the shell's cached mesh at the base resolution: its target's vertices, pushed out
+        processEvents();
+        const target = shell.getTarget();
+        const tshape = target.getObject().getCurrentShape();
+        const lod = tshape.getLODControl ? tshape.getLODControl() : null;
+        const level = lod ? lod.getValue() : 0;
+        if (level !== 0) { lod.setValue(0); }
+        target.getObject().forceCacheUpdate(target, false);
+        const o = shell.getObject();
+        o.forceCacheUpdate(shell, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        if (n !== tshape.getGeometry().getNumVertices()) {
+            throw new Error(shell.getName() + ": cached shell has " + n + " vertices, its target " + tshape.getGeometry().getNumVertices());
+        }
+        const flat = new Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = g.getVertex(i); flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z; }
+        if (level !== 0) { lod.setValue(level); target.getObject().forceCacheUpdate(target, false); }
+        return flat;
+    }
+    function record(state) {
+        step("export_" + state, function () {
+            out.exports["pkg-" + state] = dbb.exportPackage({ folder: dir + "/pkg-" + state, nodes: [fig], morphs: [],
+                activeMorphs: false });
+        });
+        step("truth_" + state, function () {
+            const s = {};
+            shells.forEach(function (n) { s[n.getName()] = cachedShell(n); });
+            truth.states[state] = s;
+        });
+    }
+
+    record("rest");
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    [{ name: "pose1", amp: 10 }, { name: "pose2", amp: 30 }, { name: "pose3", amp: 45, translate: true }].forEach(function (p) {
+        step("pose_" + p.name, function () {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(p.amp * rnd());
+                b.getYRotControl().setValue(p.amp * rnd());
+                b.getZRotControl().setValue(p.amp * rnd());
+            });
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+            }
+        });
+        record(p.name);
+    });
+    finish();
+})();

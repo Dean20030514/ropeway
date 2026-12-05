@@ -261,6 +261,53 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   follow link to the target's (`getFollowProperty()` is the target's morph), yet with both set to 1 by the loader,
   the target's set to 0 leaves the graft's at 1: each slider moves its own side.
 
+## Daz: hair and shells (DS 6.26, plan item 8.2, `tests/daz/probe_hair.dsa`)
+
+- What the test hair is: G9 Base dForce Pixie Hair is a `DzFigure` "dForce Pixie Cut" with polyline geometry
+  (21755 guide polylines, 236136 vertices, no facets) following its own cap figure (1085 vertices), which follows
+  Genesis 9. Mavick Hair is a mesh (433512 vertices) with a cap surface (Iray Uber) and four "Blended Dual Lobe Hair"
+  surfaces. BJ Shaved Hair V3 is a `DzGeometryShellNode`; Genesis 9 Toon Base Anime Hair is a mesh (FilaToon
+  surfaces) plus a shell outline on it. Loading the G8F Strand-Based Hair Mohawk onto a selected Genesis 9 also loads
+  Genesis 8 Female (`/data/DAZ 3D/Genesis 8/Female/Genesis8Female.dsf`) and fits the hair to it.
+- dForce hair modifiers: `DzDForceHairFollowModifier`, two `DzDForceHairGenerationModifier` ("dForce Hair
+  Generator" for the simulation, "dForce Render Hair Generator" with `getGeneratesForRender()` true), `DzDForceModifier`,
+  `DzLineTessellationModifier` (`getViewportSidesControl()`, `getNumRenderSides()`). The SDK documents
+  `getHairSeed()`, which DAZ Script does not have. Property names differ from labels: "Preview Pre Render Hairs" is
+  labelled "Preview PR Hairs"; use `getPreviewRenderHairsControl()` of the render generator.
+- Strands are read from the cache: `obj.forceCacheUpdate(node, false)` then `obj.getCachedGeom()` (posed world space,
+  polylines, no facets, with the viewport tessellation sides at 0). Pixie: 43510 preview strands of 8 points
+  (0.3 s for the indices, 1.4 s for the points); with "Preview PR Hairs" on, 174040 render strands of 18 or 28 points
+  (3.24 million points; 1.6 s for the indices, 13.4 s for the points), the same strands on a second read. Strands share
+  vertices (index 236136 appears in several), so read each strand's points through its index list. Turning the head
+  moves the cached strands rigidly with the head bone.
+- Strand-Based Hair (`DzStrandHairNode`): no shape geometry (`getGeometry()` null), cache null until
+  `setPreviewPreRenderHairs(true)`; then a `DzFacetMesh` of 842727 vertices and 753357 facets (tubes: "Render Line
+  Tessellation Sides" is 3), no polylines. `setTargetNode(Genesis 9)` leaves no target and no cache: the G8F sample does
+  not fit onto Genesis 9. Its materials: "Blended Dual Lobe Hair" on the fit-to surfaces, "DAZ Studio Strand-Based
+  Hair RSL" (Line Start/End Width 0.1).
+- Shells: `getTarget()`; the shape is a `DzShellDummyFacetGeometry` with 0 vertices; the shell's own `DzPushModifier`
+  "Offset" is the distance (BJ Shaved Hair V3 0.005, the anime outline 0.1); the cached shell has the target's
+  vertices and facets in the target's order, pushed along the vertex normals (mean 0.00499 for 0.005).
+  `findMaterialGroupVisibilityControl(name)` per target surface (BJ Shaved Hair V3: only `Head` on); the shell's
+  surfaces have the target's names (hidden ones are "DAZ Studio Default"). `getTargetPushModifierNames()` was empty for
+  both; Genesis 9 carries a `ToonShellOffset` push modifier at 0.
+- Face groups hide shell faces too: `findFacetGroupVisibilityControl(name)` per target face group. BJ Shaved Hair V3
+  shows only `head` and `neck2`, which takes 540 `Head` faces (in `neck1`, `spine4`) off. A face is drawn when its
+  surface and its face group are both shown (`tests/daz/export_shell.dsa`, `tests/blender/check_shell.py`).
+- The push direction is Daz's own normal, which Blender does not reproduce (`tests/daz/probe_shell_normals.dsa`, at
+  rest). The cached target's normals are split per corner (`getNumNormals()`, facet `normIdx1-4`; Genesis 9 25623
+  normals for 25182 vertices, 417 vertices with more than one; the anime hair 28453 for 26467, 1860) and equal the base
+  geometry's normals of the same index (median difference 0 to 6e-7). Where a vertex has one normal the push follows it
+  (8.5e-6 cm, float noise); where it has several the push is near their average weighted by how many corners use each
+  (Genesis 9: 14 of 417 off by more than 0.001 cm, the hair: 675 of 1860, up to 0.13 cm). Rebuilding the normals from
+  the cached positions does not give Daz's: unit, area, corner-angle and two triangle-split weightings are 0.8 to
+  2.7 degrees off at the median, and Catmull-Clark limit normals (Blender, 3 and 4 levels on the limit surface) are no
+  closer. Carrying the rest push direction by a local frame (Blender normal and an edge) into three poses cut the
+  outline's vertices off by more than 0.001 cm from 68% to 11%, the largest error staying about 0.18 cm: Daz recomputes
+  the normals when posed. Blender's own normals give, over the drawn vertices: shaved hair (0.005 cm) median 7e-5 cm,
+  largest 0.0094 cm; outline (0.1 cm) median 0.0016 cm, largest 0.195 cm, at split vertices (plan item 8.2's acceptance
+  was changed for this, plan.md "已答复" 11).
+
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 
 - A `DzTimer` fires only while its script runs: after the script returns it never fires again. A script that never

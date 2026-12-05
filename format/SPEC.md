@@ -1,4 +1,4 @@
-# Exchange package format 0.4
+# Exchange package format 0.5
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -44,6 +44,7 @@ A package is a folder:
 - Changes in 0.4: geografts (`Object.graft` on figures, the Graft record, rule 16; see "Geografts"); fitted figures'
   own correctives and `controls` (see "Controls"), and projected morphs follow the `conform_target`'s (rule 13) rather
   than the root figure's.
+- Changes in 0.5: geometry shells (`Object.shell`, the Shell record, rule 17; see "Shells").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -113,6 +114,29 @@ and on G9 Base Shorts with the Toon Base Shorts graft (`tests/daz/probe_graft*.d
   subdivision computed across the seam.
 - A morph that moves both sides of the seam is a morph of the same name on each object; "Blender to Daz" writes both
   (see "DSON assets written by Blender to Daz").
+
+## Shells
+
+A geometry shell (Daz `DzGeometryShellNode`: shaved hair, make-up and tattoo layers, toon outlines) has no geometry of
+its own: Daz draws its target's mesh as Daz deforms it (pose, morphs, the same vertices and faces in the same order),
+moved along the vertex normals by the shell's push modifier "Offset". Its Object is a `prop` with an empty mesh whose
+`shell` names the target. Measured in Daz Studio 6.26 (`tests/daz/probe_hair.dsa`): BJ Shaved Hair V3 on Genesis 9
+(offset 0.005 cm; the cached shell is Genesis 9's 25182 vertices, 0.00499 cm from the posed body on average) and the
+Genesis 9 Toon Base Anime Hair outline on its hair (0.1 cm).
+
+- The shell's surfaces have the target's material names, and each has a visibility switch on the shell
+  (`findMaterialGroupVisibilityControl`): BJ Shaved Hair V3 shows only `Head`. `shell.materials` maps each target
+  material to the shell surface its faces take, or null when hidden.
+- Each target face group has a visibility switch too (`findFacetGroupVisibilityControl`): BJ Shaved Hair V3 hides
+  all of Genesis 9's but `head` and `neck2`, which takes 540 faces (in `neck1` and `spine4`) off its `Head` surface.
+  `shell.face_groups` says which are shown. A face is drawn when both its material and its face group are shown.
+- The target's push modifiers that the shell lists (`getTargetPushModifierNames`, e.g. Genesis 9's `ToonShellOffset`)
+  are not written; the exporter warns when one is not 0.
+- Daz pushes along normals of its own (split at hard edges, not rebuilt from the positions by any common weighting);
+  they are not written. Importers draw the target as it is deformed (and subdivided), moved by `offset` along their own
+  vertex normals, without the hidden faces, with the shell's materials; the shell follows the target's pose and morphs.
+  Measured with Blender's normals: within 2 × `offset` of Daz everywhere, median 7e-5 cm for 0.005 cm and 0.0016 cm
+  for 0.1 cm.
 
 ## Controls
 
@@ -214,7 +238,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.4`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.5`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -251,6 +275,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
+| `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
 | `source` | Source | yes | | Where the object came from, for the way back. |
 | `world_matrix` | mat4 | yes | | The node's world transform in Daz at the current pose, mapping `Mesh.vertices` to world space (see "Space and units"). |
 | `mesh` | Mesh | yes | | Geometry at the base resolution. |
@@ -276,6 +301,15 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 |---|---|---|---|---|
 | `vertex_pairs` | array<array<integer>> | yes | | `[own vertex, target vertex]` for each vertex Daz welds to the target, ascending by own vertex. |
 | `hidden_faces` | array<integer> | yes | | Faces of the target's `Mesh.faces` that Daz hides while the graft is on, ascending. |
+
+### Shell
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `target` | string | yes | | `id` of the object whose surface the shell copies (Daz `getTarget()`). |
+| `offset` | number | yes | | Distance along the target's vertex normals, in cm (the shell's push modifier "Offset"). |
+| `materials` | array<integer\|null> | yes | | One entry per material of the target: the index into the shell's `Object.materials` its faces take, or null when the shell hides them. |
+| `face_groups` | array<boolean> | yes | | One entry per face group of the target (`Mesh.face_groups`): false when the shell hides its faces. |
 
 ### Mesh
 
@@ -487,6 +521,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 16. Grafts: an object with a `graft` has a `conform_target`; every pair has two indices, a vertex of the object and
     a vertex of the target, and no vertex appears twice on either side; `hidden_faces` are distinct faces of the
     target.
+17. Shells: an object with a `shell` is a `prop` without vertices; `shell.target` names another object in the
+    package that is not a shell; `shell.materials` has one entry per material of the target, each null or an index
+    into the shell's `materials`; `shell.face_groups` has one entry per face group of the target.
 
 ## DSON assets written by "Blender to Daz"
 

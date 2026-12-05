@@ -84,6 +84,7 @@
   - 验收中发现并补上的缺口（第 6 项只覆盖了 G9 自己的修正形变）：衣服自带的随姿势修正形变（G9 Base Shorts 的 `body_cbs_thigh_z24n_l` 等 4 个，G9 上没有）原先不导出，摆姿势后短裤与 DS 差到 0.45 cm。现在跟随物体也导出自己的修正形变公式，Blender 端给它们加驱动；跟随物体的同名形变改为跟随它直接贴合的对象（Geograft 跟衣服、衣服跟身体，规格规则 13 本来这样写，导入器原先一律跟根角色）。
   - 验收（DS 6.26 独立实例，Blender 5.2.3 和 5.3.0 结果相同，限值 0.001 cm）：隐藏的面与 DS 一致（眼窝 398 个，短裤 0 个）；静止和 3 个随机姿势（10°、30°、45° 加髋部平移）下焊接网格的顶点与 DS 焊接网格最大相差 1.3e-4 cm（眼窝）、5.7e-5 cm（短裤），面一致，配对顶点在宿主顶点上；接缝顶点法线与焊成一个网格后算出的最大差 0.06°。跨接缝的形变（宿主和 Geograft 各一个 3 cm 范围、0.4 cm 的凸起）回 DAZ 后，DS 焊接网格的移动与 Blender 最大相差 3.8e-5 cm（眼窝 3426 个顶点）、1.1e-5 cm（短裤 364 个）；两个形变拨回 0 后回到载入前的形状。
   - 负向对照：宿主单独（不焊接）时接缝法线差 54°–166°；去掉宿主或 Geograft 任一侧的移动，回传误差 0.4 cm；补修正形变前的那轮短裤 0.45 cm；合成样例里关掉跟随物体的修正驱动、关掉回传时对 Geograft 的顶点校验，对应检查都失败。
+  - 8.2 头发，外壳部分：已完成，本地提交。交换格式升 0.5（`Object.shell`、Shell 记录、规则 17）。DAZ 端导出外壳的目标、偏移、每个目标材质对应的外壳材质（隐藏的为 null）和目标面组的显示开关；Blender 端外壳是空网格物体加几何节点修改器“Daz Shell”：取目标变形后的网格，沿法线推出偏移，去掉材质或面组被隐藏的面，换上外壳的材质。验收按 2026-12-05 改过的口径（见规划项 8.2 和“已答复”第 11 条）：BJ Shaved Hair V3（G9 上）和卡通头发描边（头发上），静止和 3 个随机姿势下，Blender 5.2.3 和 5.3.0 结果相同；面数与 DS 画出的面一致（剃发要同时看材质和面组），顶点数一致，最大误差 0.0094 cm（偏移 0.005）、0.195 cm（偏移 0.1），中位误差 7e-5–1e-4 cm、0.0016–0.0017 cm。头发材质、dForce 发丝、SBH 还在做。
   - 已知局限：DAZ 里同名形变在宿主和 Geograft 上是两个滑块，拨宿主的那个不会带动 Geograft 一侧（实测 DAZ 给了跟随链接但取值不跟）；静止时导出的包缺少被乘法因子压成 0 的组合修正形变在跟随物体上的投影（短裤 21 个对姿势下的 23 个），在 Blender 里摆到这些组合时衣服少这一份修正；push 修正器（卡通描边壳）不导出，只提示。
 - 第 1 项（2026-12-04）：已完成。
   - 规格 `format/SPEC.md`（格式 0.1）和 Python 公共库 `src/dbb_format/`（读写、校验、坐标换算、DSON 写出、测试样例）已写好。
@@ -97,7 +98,7 @@
   - DazScriptServer 能在独立实例里用：用户设置里开着“面板打开时自动启动”，实例自己就会起服务；`/health` 返回 200，不带令牌的 `/execute` 返回 401。它的设置和令牌所有实例共用。
   - 事故：第一次试 DazScriptServer 时测试调用了 `setPort(18899)`，DAZ 关闭时插件把它写回共用设置，用户真实 DAZ 的服务端口从 18811 变成了 18899。经用户在对话里同意，已于同日在包外写回 18811 并读回核对。驱动已改成每轮前后比对这份设置和令牌文件，变了就判失败。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3），已装 DazScriptServer（DS 6.26 构建）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
-- 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female。Genesis 8 男女只有形变，没有基础角色本体（2026-12-05 第 5 项开工时查到，更正此前“Genesis 8 男女”的说法）。
+- 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 
 ## 方案
 
@@ -167,6 +168,7 @@
 
 - 四类分别处理：网格（卡片）头发（已能导入，补材质：镂空、Cycles 透明反弹至少 32、Iray Dual Lobe 等头发材质的识别）；dForce 生成头发（引导线加生成器，如 G9 Pixie）和 Strand-Based Hair：DAZ 端在静止姿势下读 DS 生成的发丝，Blender 端建 Hair Curves，贴在头皮或发帽上随姿势走，Cycles 用 Principled Hair BSDF、EEVEE 给替代；几何外壳（剃发、妆面等）：Blender 里做成随宿主变形的外壳物体。
 - 验收（G9 Pixie、Eirgrid、Mavick、BJ Shaved Hair V3；SBH 用 G8 Strand-Based Hair Mohawk，本机没有 G8 基础角色，能不能套到 G9 上开工时实测，不行再请用户定）：发丝数和每根的点数与 DS 生成的一致，静止时发丝上的点与 DS 相差不超过 0.01 cm；3 个姿势下发根与 DS 相差不超过 0.05 cm（发梢由各自的跟随方式决定，不比）；外壳顶点数与宿主一致，随姿势走的误差不超过 0.001 cm；Iray 与 Cycles、EEVEE 对比图存档，头发区域亮度比（按第 5 项的口径）在 0.6–3.0 之间，不发黑。
+- 2026-12-05 偏离，用户批准（见“已答复”第 11 条）：(1) 外壳的位置验收改为：面数、顶点数、材质与 DS 完全一致；画出的顶点与 DS 最大相差不超过 2×偏移 + 0.001 cm，中位误差不超过 0.005 cm，且不超过不推出时的 1/4。原因：DS 推外壳用的是它自己的法线，Blender 复现不出来（试过的做法见 `docs/ai/agents/live-testing.md`“Daz: hair and shells”）。(2) SBH 套不到 G9 上（DS 6.26 实测），改在随样本载入的 Genesis 8 Female 上验收，只读。
 
 #### 8.3 HD 形变
 
@@ -215,6 +217,10 @@
    - 子项、顺序和验收按草稿确认（“确认，按这个顺序”）：8.1 Geograft 与隐藏面 → 8.2 头发 → 8.3 HD 形变 → 8.4 Blender 做的衣服回 DAZ。
    - Blender→DAZ 的 HD 形变“烘成贴图”：不写 `.dhdm`（DAZ 只给签了额外条款的 PA 开放 HD 形变制作，`.dhdm` 是逆向猜出的格式，Daz 内容 EULA 有禁止逆向工程的条款），回传基础分辨率形变，细节烘成法线或置换贴图。
    - 实测素材：第三方 G9 头发（Eirgrid、Mavick、BJ Shaved Hair V3）和 G8 的 Strand-Based Hair Mohawk 同样“只读、不提交、不写入素材库”（“可以，只读使用”）。
+
+11. 8.2 的两处验收（2026-12-05，用户在对话里选择）：
+   - 外壳精度“放宽验收”：保留用 Blender 法线推出的简单做法，位置验收改为最大误差不超过 2×偏移 + 0.001 cm、中位误差不超过 0.005 cm。DS 的法线不是由顶点位置按常见权重算出的（实测与 7 种权重、细分极限面法线都对不上），把 DS 静止时的推出方向导出再随姿势转动也只把卡通描边的超差顶点从约 68% 降到约 11%，最大误差仍约 0.18 cm，所以没有采用。
+   - SBH“在 G8F 上测”：Strand-Based Hair Mohawk 在 DS 6.26 里套不到 Genesis 9（`setTargetNode` 后目标为空），用随样本载入的 Genesis 8 Female 验收，只读使用，不提交。
 
 ## 待答问题
 

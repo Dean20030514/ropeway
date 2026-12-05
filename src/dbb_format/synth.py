@@ -1,7 +1,7 @@
 """Small generated packages for tests: no Daz content involved.
 
-`cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop that uses every
-record of the format.
+`cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft
+and the paint shell it uses every record of the format.
 """
 
 from . import package, pose
@@ -260,9 +260,42 @@ def cube_cap_graft():
     }
 
 
-def cube_figure_package(graft=False):
-    """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft)."""
-    objects = [cube_figure(), box_prop()] + ([cube_cap_graft()] if graft else [])
+SHELL_OFFSET_CM = 0.5
+
+
+def cube_shell():
+    """A geometry shell on the cube (like a make-up layer): Daz draws the cube's deformed mesh 0.5 cm out along its
+    normals with the shell's own surfaces, which have the cube's material names; the Cap faces are hidden."""
+    return {
+        "id": "CubePaint",
+        "type": "prop",
+        "name": "CubePaint",
+        "label": "Cube Paint",
+        "parent": "CubeFigure",
+        "conform_target": None,
+        "shell": {"target": "CubeFigure", "offset": SHELL_OFFSET_CM, "materials": [0, None],
+                  "face_groups": [True, True]},
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/CubePaint.dsf#CubePaint", "geometry_url": None,
+                   "vertex_count": 0},
+        "world_matrix": _identity(),
+        "mesh": {
+            "vertex_count": 0, "vertices": [], "faces": [], "face_groups": [], "face_group_indices": [],
+            "face_materials": [], "uv_sets": [], "active_uv_set": None, "subd_viewport_level": 0,
+            "subd_render_level": 0,
+        },
+        "materials": [
+            {"name": "Skin", "shader": "Iray Uber",
+             "properties": {"Base Color": {"value": [0.1, 0.8, 0.2], "image": None}}},
+            {"name": "Cap", "shader": "DAZ Studio Default", "properties": {}},
+        ],
+        "morphs": [],
+    }
+
+
+def cube_figure_package(graft=False, shell=False):
+    """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
+    the paint shell)."""
+    objects = [cube_figure(), box_prop()] + ([cube_cap_graft()] if graft else []) + ([cube_shell()] if shell else [])
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED
     )

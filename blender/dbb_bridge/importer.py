@@ -1,4 +1,4 @@
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.4).
+"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.5).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
@@ -12,7 +12,7 @@ import bpy
 from mathutils import Matrix
 
 from . import shading
-from .dbb_format import axes, dson, formula, package, pose
+from .dbb_format import axes, dson, formula, package, pose, shells
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -24,6 +24,8 @@ GRAFT_WELD = "dbb_graft_weld"  # graft and target, point: welded vertices
 GRAFT_HIDDEN = "dbb_graft_hidden"  # target, face: faces a graft hides
 GRAFT_MODIFIER = "Daz Geografts"
 WELD_DISTANCE_M = 1e-6  # paired vertices are moved exactly onto the target's first
+SHELL_MODIFIER = "Daz Shell"
+SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (format/SPEC.md "Shells")
 
 
 class ImportError_(Exception):
@@ -167,8 +169,9 @@ class Report:
 
 # ------------------------------------------------------------------ meshes
 
-def build_mesh_object(rec, name, collection, report, images, rest=None):
-    """Mesh object in the object's rest space (Blender metres). `rest` overrides Mesh.vertices (Daz cm)."""
+def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names=None):
+    """Mesh object in the object's rest space (Blender metres). `rest` overrides Mesh.vertices (Daz cm); `uv_names`
+    the UV maps its materials read (a shell's are its target's)."""
     m = rec["mesh"]
     verts = rest if rest is not None else m["vertices"]
     flat = []
@@ -203,7 +206,8 @@ def build_mesh_object(rec, name, collection, report, images, rest=None):
     attr = me.attributes.new("daz_face_group", "INT", "FACE")
     attr.data.foreach_set("value", m["face_group_indices"])
 
-    uv_names = [u["name"] for u in m["uv_sets"]]
+    if uv_names is None:
+        uv_names = [u["name"] for u in m["uv_sets"]]
     for mat in rec["materials"]:
         me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
     me.polygons.foreach_set("material_index", m["face_materials"])
@@ -563,6 +567,101 @@ def setup_grafts(objects, made, report):
     return done
 
 
+# ------------------------------------------------------------------ shells
+
+def build_shell(obj, target, shell, hidden_attr):
+    """A geometry nodes modifier on the shell's empty object `obj` that draws it as Daz does (format/SPEC.md
+    "Shells"): `target` as it is deformed (pose, shape keys, grafts, subdivision), pushed out along its vertex normals
+    by the offset, without the faces the target's face attribute `hidden_attr` marks (hidden materials and face
+    groups) and the faces of materials the shell does not list (a welded graft's), each shown face with the shell's
+    material for its target material."""
+    ng = bpy.data.node_groups.new(f"{SHELL_MODIFIER} ({obj.name})", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nodes, links = ng.nodes, ng.links
+    nodes.new("NodeGroupInput")
+    g_out = nodes.new("NodeGroupOutput")
+    info = nodes.new("GeometryNodeObjectInfo")
+    info.transform_space = "RELATIVE"
+    info.inputs["Object"].default_value = target
+    # normals of the whole target mesh, as Daz pushes the whole mesh
+    push = nodes.new("GeometryNodeSetPosition")
+    links.new(info.outputs["Geometry"], push.inputs["Geometry"])
+    scale = nodes.new("ShaderNodeVectorMath")
+    scale.operation = "SCALE"
+    links.new(nodes.new("GeometryNodeInputNormal").outputs["Normal"], scale.inputs[0])
+    scale.inputs["Scale"].default_value = shell["offset"] * axes.DAZ_TO_BLENDER_SCALE
+    links.new(scale.outputs["Vector"], push.inputs["Offset"])
+    geometry = push.outputs["Geometry"]
+    target_mats = list(target.data.materials)
+    shown = [(k, s) for k, s in enumerate(shell["materials"]) if s is not None and k < len(target_mats)]
+    selection, keep = {}, None
+    for k, _ in shown:
+        sel = nodes.new("GeometryNodeMaterialSelection")
+        sel.inputs["Material"].default_value = target_mats[k]
+        selection[k] = sel.outputs["Selection"]
+        if keep is None:
+            keep = selection[k]
+        else:
+            either = nodes.new("FunctionNodeBooleanMath")
+            either.operation = "OR"
+            links.new(keep, either.inputs[0])
+            links.new(selection[k], either.inputs[1])
+            keep = either.outputs[0]
+    drop = nodes.new("GeometryNodeDeleteGeometry")
+    drop.domain = "FACE"
+    drop.mode = "EDGE_FACE"  # keep every vertex: vertex i is the target's vertex i, as in Daz
+    links.new(geometry, drop.inputs["Geometry"])
+    if keep is None:
+        drop.inputs["Selection"].default_value = True
+    else:
+        draw = nodes.new("FunctionNodeBooleanMath")
+        draw.operation = "NIMPLY"  # a listed material and not hidden on the target
+        links.new(keep, draw.inputs[0])
+        links.new(_named_attribute(nodes, hidden_attr, "BOOLEAN"), draw.inputs[1])
+        undrawn = nodes.new("FunctionNodeBooleanMath")
+        undrawn.operation = "NOT"
+        links.new(draw.outputs[0], undrawn.inputs[0])
+        links.new(undrawn.outputs[0], drop.inputs["Selection"])
+    geometry = drop.outputs["Geometry"]
+    for k, s in shown:
+        assign = nodes.new("GeometryNodeSetMaterial")
+        links.new(geometry, assign.inputs["Geometry"])
+        links.new(selection[k], assign.inputs["Selection"])
+        assign.inputs["Material"].default_value = obj.data.materials[s]
+        geometry = assign.outputs["Geometry"]
+    links.new(geometry, g_out.inputs[0])
+    for i, n in enumerate(nodes):
+        n.location = (200.0 * (i % 8), -200.0 * (i // 8))
+    mod = obj.modifiers.new(SHELL_MODIFIER, "NODES")
+    mod.node_group = ng
+    return mod
+
+
+def setup_shells(objects, made, report):
+    """Give every shell whose target was imported its modifier; warn about the others."""
+    for rec in objects.values():
+        shell = rec.get("shell")
+        if shell is None or rec["id"] not in made:
+            continue
+        if shell["target"] not in made:
+            report.warn(f"{rec['label']}: shell target {shell['target']} not imported; shell not drawn")
+            continue
+        obj, target = made[rec["id"]], made[shell["target"]]
+        drawn = shells.drawn_faces(objects[shell["target"]], shell)
+        n = 0
+        while f"{SHELL_HIDDEN}{n}" in target.data.attributes:
+            n += 1
+        _set_attribute(target.data, f"{SHELL_HIDDEN}{n}", "BOOLEAN", "FACE", [not d for d in drawn])
+        build_shell(obj, target, shell, f"{SHELL_HIDDEN}{n}")
+        obj["dbb_shell_target"] = target
+        report.objects[rec["id"]]["shell"] = {
+            "target": target.name, "offset_cm": shell["offset"], "drawn_faces": sum(drawn),
+            "hidden_materials": sum(1 for s in shell["materials"] if s is None),
+            "hidden_face_groups": sum(1 for g in shell["face_groups"] if not g),
+        }
+
+
 DEG = 180.0 / math.pi
 
 
@@ -749,7 +848,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             obj.matrix_parent_inverse = Matrix.Identity(4)
             obj.matrix_basis = Matrix.Identity(4)
         else:
-            obj = build_mesh_object(rec, rec["label"], collection, report, images)
+            shell_target = objects.get((rec.get("shell") or {}).get("target"))
+            uv_names = [u["name"] for u in shell_target["mesh"]["uv_sets"]] if shell_target else None
+            obj = build_mesh_object(rec, rec["label"], collection, report, images, uv_names=uv_names)
             add_shape_keys(obj, rec)
             obj.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
         made[rec["id"]] = obj
@@ -764,6 +865,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             sub = made[rec["id"]].modifiers.new("Subdivision", "SUBSURF")
             sub.levels = rec["mesh"]["subd_viewport_level"]
             sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
+    # shells draw their target as it ends up (welded, subdivided)
+    setup_shells(objects, made, report)
 
     # parents (props, and figures parented to another object without being fitted to it)
     for rec in ordered:

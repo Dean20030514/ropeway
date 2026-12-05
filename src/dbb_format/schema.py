@@ -10,7 +10,7 @@ import re
 from . import formula
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.4"
+FORMAT_VERSION = "0.5"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -66,6 +66,7 @@ RECORDS = {
         "parent": F("string|null"),
         "conform_target": F("string|null"),
         "graft": F("Graft|null", "figure"),
+        "shell": F("Shell|null", "no"),
         "source": F("Source"),
         "world_matrix": F("mat4"),
         "mesh": F("Mesh"),
@@ -85,6 +86,12 @@ RECORDS = {
     "Graft": {
         "vertex_pairs": F("array<array<integer>>"),
         "hidden_faces": F("array<integer>"),
+    },
+    "Shell": {
+        "target": F("string"),
+        "offset": F("number"),
+        "materials": F("array<integer|null>"),
+        "face_groups": F("array<boolean>"),
     },
     "Mesh": {
         "vertex_count": F("integer"),
@@ -460,6 +467,38 @@ def _object_rules(obj, path, errors):
     graft = obj.get("graft")
     if graft is not None:
         _graft_rules(obj, graft, path, errors)
+    shell = obj.get("shell")
+    if shell is not None:
+        _shell_rules(obj, shell, path, errors)
+
+
+def _shell_rules(obj, shell, path, errors):
+    """Rule 17, the part that needs only the shell's own object."""
+    spath = f"{path}.shell"
+    if obj["type"] != "prop" or obj["mesh"]["vertex_count"] != 0:
+        errors.append(f"{spath}: a shell is a prop without vertices")
+    if shell["target"] == obj["id"]:
+        errors.append(f"{spath}.target: a shell cannot copy itself")
+    n = len(obj["materials"])
+    for i, m in enumerate(shell["materials"]):
+        if m is not None and not 0 <= m < n:
+            errors.append(f"{spath}.materials[{i}]: {m} out of range ({n} materials)")
+            break
+
+
+def _shell_target_rules(obj, objects, path, errors):
+    """Rule 17, the target side: an object of the package that is not a shell, one entry per target material."""
+    spath = f"{path}.shell"
+    ref = obj["shell"]["target"]
+    target = objects.get(ref)
+    if not isinstance(target, dict):
+        errors.append(f"{spath}.target: {ref!r} is not an object in the package")
+    elif target.get("shell") is not None:
+        errors.append(f"{spath}.target: {ref!r} is itself a shell")
+    else:
+        for key, have in (("materials", len(target["materials"])), ("face_groups", len(target["mesh"]["face_groups"]))):
+            if len(obj["shell"][key]) != have:
+                errors.append(f"{spath}.{key}: {len(obj['shell'][key])} entries for {have} {key} of {ref!r}")
 
 
 def _graft_rules(obj, graft, path, errors):
@@ -635,6 +674,11 @@ def validate_package_data(manifest, objects, strict=True):
         target = obj.get("conform_target")
         if obj.get("graft") is not None and target in valid:
             _graft_target_rules(obj, objects[target], f"objects/{oid}", errors)
+        if obj.get("shell") is not None:  # rule 17, the target side
+            ref = obj["shell"]["target"]
+            if ref in objects and ref not in valid:
+                continue
+            _shell_target_rules(obj, objects, f"objects/{oid}", errors)
     return errors
 
 

@@ -135,7 +135,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.3", "0.5", "1.4", "0", "0.4.0", "x.y", None, 1):
+        for bad in ("0.1", "0.4", "0.6", "1.5", "0", "0.5.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -356,6 +356,42 @@ class RuleTest(unittest.TestCase):
         self.root["objects"]["CubeCap"]["graft"]["hidden_faces"] = [9, 0]
         self.assertEqual(_support.validate_root(self.root), [])
         self.assertEqual(graft["vertex_pairs"][0], [0, 8])
+
+    def test_17_shells(self):
+        def as_figure(s, o):
+            o.update({k: copy.deepcopy(v) for k, v in synth.cube_figure().items() if k not in ("id", "name")})
+            o["shell"] = s
+
+        cases = [
+            (lambda s, o: o["mesh"].update(synth.box_prop()["mesh"]) or o["source"].update(vertex_count=8),
+             "a shell is a prop without vertices"),
+            (as_figure, "a shell is a prop without vertices"),
+            (lambda s, o: s.__setitem__("target", "CubePaint"), "a shell cannot copy itself"),
+            (lambda s, o: s["materials"].__setitem__(1, 2), "2 out of range (2 materials)"),
+            (lambda s, o: s["materials"].__setitem__(0, -1), "-1 out of range"),
+            (lambda s, o: s.__setitem__("target", "Nope"), "'Nope' is not an object in the package"),
+            (lambda s, o: s["materials"].pop(), "1 entries for 2 materials of 'CubeFigure'"),
+            (lambda s, o: s["face_groups"].append(True), "3 entries for 2 face_groups of 'CubeFigure'"),
+            (lambda s, o: s.__setitem__("offset", None), "expected number"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                paint = self.root["objects"]["CubePaint"]
+                mutate(paint["shell"], paint)
+                self.assertReported(text)
+        # a shell's target may not be a shell; hidden surfaces and remapped ones are fine
+        self.root = _support.sample_d2b()
+        other = copy.deepcopy(self.root["objects"]["CubePaint"])
+        other.update(id="Paint2", name="Paint2")
+        other["shell"]["target"] = "CubePaint"
+        other["shell"]["materials"] = [1, 0]
+        self.root["objects"]["Paint2"] = other
+        self.root["manifest"]["objects"].append({"id": "Paint2", "type": "prop", "file": "objects/Paint2.json",
+                                                 "label": "Paint 2"})
+        self.assertReported("'CubePaint' is itself a shell")
+        other["shell"]["target"] = "CubeFigure"
+        self.assertEqual(_support.validate_root(self.root), [])
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

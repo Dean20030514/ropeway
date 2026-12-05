@@ -1,5 +1,5 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.4) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.5) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false })
@@ -9,7 +9,7 @@
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.4";
+const FORMAT_VERSION = "0.5";
 
 // ---------------------------------------------------------------- files
 
@@ -1132,10 +1132,69 @@ function exportGraft(node) {
     return { vertex_pairs: pairs, hidden_faces: hidden };
 }
 
+// ---------------------------------------------------------------- shells
+
+function exportShell(node, materials, idOf, warnings) {
+    // A geometry shell (SPEC.md "Shells"): the target's deformed mesh, pushed out along its normals by the shell's own
+    // push modifier "Offset", without the target material groups and face groups the shell hides. Null when its target
+    // is not exported.
+    const target = node.getTarget();
+    const tid = target ? idOf[nodeKey(target)] : null;
+    if (!tid) {
+        warnings.push(node.getLabel() + ": shell exported without its target " + (target ? target.getLabel() : "(none)")
+            + "; not drawn");
+        return null;
+    }
+    const obj = node.getObject();
+    let offset = 0;
+    for (let i = 0; i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        if (m.inherits("DzPushModifier")) {
+            offset += m.getValueControl().getValue();
+        }
+    }
+    const names = String(node.getTargetPushModifierNames() || "").split(/[,;\n]/).map(function (s) { return s.trim(); })
+        .filter(function (s) { return s; });
+    const tobj = target.getObject();
+    for (let i = 0; i < tobj.getNumModifiers(); i++) {
+        const m = tobj.getModifier(i);
+        if (m.inherits("DzPushModifier") && names.indexOf(String(m.getName())) >= 0 && m.getValueControl().getValue() !== 0) {
+            warnings.push(node.getLabel() + ": target push modifier " + m.getName() + " is not exported (value "
+                + m.getValueControl().getValue() + ")");
+        }
+    }
+    const tshape = tobj.getCurrentShape();
+    const map = [];
+    for (let k = 0; k < tshape.getNumMaterials(); k++) {
+        const name = String(tshape.getMaterial(k).getName());
+        const vis = node.findMaterialGroupVisibilityControl(name);
+        const idx = materials.findIndex(function (m) { return m.name === name; });
+        if (idx < 0) {
+            warnings.push(node.getLabel() + ": no shell surface for " + target.getLabel() + "'s " + name + "; hidden");
+        }
+        map.push(idx >= 0 && (!vis || vis.getValue()) ? idx : null);
+    }
+    // one entry per face group of the target's Mesh.face_groups (exportMesh writes "default" when it has none)
+    const tmesh = tshape.getGeometry();
+    const groups = [];
+    for (let g = 0; g < tmesh.getNumFaceGroups(); g++) {
+        const vis = node.findFacetGroupVisibilityControl(groupName(tmesh.getFaceGroup(g)));
+        groups.push(!vis || !!vis.getValue());
+    }
+    return { target: tid, offset: offset, materials: map, face_groups: groups.length ? groups : [true] };
+}
+
+function emptyMesh() {
+    return {
+        vertex_count: 0, vertices: [], faces: [], face_groups: [], face_group_indices: [], face_materials: [],
+        uv_sets: [], active_uv_set: null, subd_viewport_level: 0, subd_render_level: 0,
+    };
+}
+
 function warnUnsupportedModifiers(node, warnings) {
-    // push modifiers (Daz's "Push Modifier" weight maps) are not part of the rest shape yet
+    // push modifiers (Daz's "Push Modifier" weight maps) are not part of the rest shape yet; a shell's own is its offset
     const obj = node.getObject ? node.getObject() : null;
-    if (!obj) {
+    if (!obj || node.inherits("DzGeometryShellNode")) {
         return;
     }
     for (let i = 0; i < obj.getNumModifiers(); i++) {
@@ -1254,6 +1313,11 @@ function exportPackage(opts) {
                 morphs: f.records,
             };
             warnUnsupportedModifiers(node, warnings);
+            if (node.inherits("DzGeometryShellNode")) {
+                record.shell = exportShell(node, record.materials, idOf, warnings);
+                record.mesh = emptyMesh();
+                record.source.vertex_count = 0;
+            }
             if (e.type === "figure") {
                 const fd = exportFigureData(node, nv, warnings);
                 const corr = corrOf[nodeKey(node)];

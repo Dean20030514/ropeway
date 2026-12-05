@@ -7,8 +7,10 @@ are the numbered list in SPEC.md "Rules across fields".
 import math
 import re
 
+from . import formula
+
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.2"
+FORMAT_VERSION = "0.3"
 
 TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -69,6 +71,8 @@ RECORDS = {
         "skin": F("Skin", "figure"),
         "pose": F("array<BonePose>", "figure"),
         "morphs": F("array<Morph>"),
+        "controls": F("array<Control>", "figure"),
+        "driven_channels": F("array<DrivenChannel>", "figure"),
     },
     "Source": {
         "asset_url": F("string|null"),
@@ -133,6 +137,36 @@ RECORDS = {
         "max": F("number"),
         "source_url": F("string|null"),
         "deltas": F("array<delta>"),
+        "control": F("string|null"),
+    },
+    "Control": {
+        "id": F("string"),
+        "label": F("string"),
+        "value": F("number"),
+        "min": F("number"),
+        "max": F("number"),
+        "clamped": F("boolean"),
+        "inputs": F("array<Input>"),
+    },
+    "Input": {
+        "op": F("string", values=formula.OPS),
+        "source": F("InputSource"),
+        "scalar": F("number", "no"),
+        "addend": F("number", "no"),
+        "keys": F("array<vec2>", "no"),
+        "interpolation": F("string", "no", formula.INTERPOLATIONS),
+    },
+    "InputSource": {
+        "control": F("string", "no"),
+        "bone": F("string", "no"),
+        "channel": F("string", "no", ("rotation",)),
+        "axis": F("string", "no", ("x", "y", "z")),
+    },
+    "DrivenChannel": {
+        "bone": F("string"),
+        "channel": F("string", values=("rotation", "translation")),
+        "axis": F("string", values=("x", "y", "z")),
+        "control": F("string"),
     },
     "AssetEntry": {
         "type": F("string", values=("morph", "pose")),
@@ -264,7 +298,7 @@ def check_record(value, record, path, errors, strict):
             continue
         before = len(errors)
         check_type(value[name], field.type, fpath, errors, strict)
-        if field.values and len(errors) == before and value[name] not in field.values:
+        if field.values and len(errors) == before and value[name] is not None and value[name] not in field.values:
             allowed = ", ".join(field.values)
             errors.append(f"{fpath}: {value[name]!r} is not one of {allowed}")
     if strict:
@@ -354,6 +388,7 @@ def _object_rules(obj, path, errors):
             missing = sorted(bones - set(posed))
             extra = sorted(set(posed) - bones)
             errors.append(f"{path}.pose: needs exactly one entry per bone (missing {missing}, unknown {extra})")
+        _control_rules(obj, bones, path, errors)
 
     for i, mat in enumerate(obj["materials"]):
         for label, prop in mat["properties"].items():
@@ -362,11 +397,19 @@ def _object_rules(obj, path, errors):
                 errors.append(f"{path}.materials[{i}].properties[{label!r}].image: {problem}")
 
     seen = set()
+    controls = {c["id"] for c in obj.get("controls", [])}
     for i, morph in enumerate(obj["morphs"]):
         mpath = f"{path}.morphs[{i}]"
         if morph["name"] in seen:
             errors.append(f"{mpath}: duplicate morph name {morph['name']!r}")
         seen.add(morph["name"])
+        ctl = morph["control"]
+        if morph["kind"] != "corrective" and ctl is not None:
+            errors.append(f"{mpath}.control: only a corrective has a control")
+        elif morph["kind"] == "corrective" and ctl is None and obj["conform_target"] is None:
+            errors.append(f"{mpath}.control: a corrective needs a control unless its object is fitted to a figure")
+        elif ctl is not None and ctl not in controls:
+            errors.append(f"{mpath}.control: {ctl!r} is not a control of the object")
         if morph["min"] > morph["max"]:
             errors.append(f"{mpath}: min is greater than max")
         indices = [d[0] for d in morph["deltas"]]
@@ -374,6 +417,56 @@ def _object_rules(obj, path, errors):
             errors.append(f"{mpath}.deltas: a vertex appears more than once")
         if any(v >= n for v in indices):
             errors.append(f"{mpath}.deltas: vertex index out of range (vertex_count {n})")
+
+
+def _control_rules(obj, bones, path, errors):
+    """Rules 12 and 14 for a figure."""
+    before = len(errors)
+    controls = {}
+    for i, c in enumerate(obj["controls"]):
+        cpath = f"{path}.controls[{i}]"
+        if c["id"] in controls:
+            errors.append(f"{cpath}: duplicate control id {c['id']!r}")
+        controls[c["id"]] = c
+        if c["min"] > c["max"]:
+            errors.append(f"{cpath}: min is greater than max")
+    for i, c in enumerate(obj["controls"]):
+        for j, inp in enumerate(c["inputs"]):
+            ipath = f"{path}.controls[{i}].inputs[{j}]"
+            src = inp["source"]
+            keys = set(src) & set(RECORDS["InputSource"])  # readers ignore unknown fields
+            if "control" in src:
+                if keys != {"control"}:
+                    errors.append(f"{ipath}.source: a control source has no bone, channel or axis")
+                elif src["control"] not in controls:
+                    errors.append(f"{ipath}.source: {src['control']!r} is not a control of the object")
+            elif keys != {"bone", "channel", "axis"}:
+                errors.append(f"{ipath}.source: needs either control, or bone, channel and axis")
+            elif src["bone"] not in bones:
+                errors.append(f"{ipath}.source: {src['bone']!r} is not a bone")
+            own, other = (("keys", "interpolation"), ("scalar", "addend"))[::1 if inp["op"] == "spline" else -1]
+            if not all(k in inp for k in own) or any(k in inp for k in other):
+                errors.append(f"{ipath}: {inp['op']} takes {own[0]} and {own[1]}, not {other[0]} or {other[1]}")
+            elif own[0] == "keys":
+                keys = inp["keys"]
+                if not keys or any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                    errors.append(f"{ipath}.keys: needs at least one key, x increasing")
+    if len(errors) == before:
+        try:
+            formula.order(controls)
+        except formula.FormulaError as e:
+            errors.append(f"{path}.controls: {e}")
+    seen = set()
+    for i, d in enumerate(obj["driven_channels"]):
+        dpath = f"{path}.driven_channels[{i}]"
+        key = (d["bone"], d["channel"], d["axis"])
+        if key in seen:
+            errors.append(f"{dpath}: {d['bone']} {d['channel']} {d['axis']} appears twice")
+        seen.add(key)
+        if d["bone"] not in bones:
+            errors.append(f"{dpath}.bone: {d['bone']!r} is not a bone")
+        if d["control"] not in controls:
+            errors.append(f"{dpath}.control: {d['control']!r} is not a control")
 
 
 def validate_object(obj, strict=True, path="object"):
@@ -443,4 +536,15 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"{path}.{key}: {ref!r} is not an object in the package")
             elif key == "conform_target" and types[ref] != "figure":
                 errors.append(f"{path}.conform_target: {ref!r} is not a figure")
+    for i, entry in enumerate(manifest["objects"]):  # rule 13, followers
+        obj = objects.get(entry["id"])
+        target = objects.get(obj["conform_target"]) if isinstance(obj, dict) and obj.get("conform_target") else None
+        if not isinstance(target, dict) or not isinstance(target.get("morphs"), list):
+            continue
+        names = {m.get("name") for m in target["morphs"] if isinstance(m, dict)}
+        for j, morph in enumerate(obj.get("morphs") or []):
+            if isinstance(morph, dict) and morph.get("kind") == "corrective" and morph.get("control") is None \
+                    and morph.get("name") not in names:
+                errors.append(f"objects/{entry['id']}.morphs[{j}].control: none, and {obj['conform_target']!r} has no "
+                              f"morph {morph.get('name')!r} to follow")
     return errors

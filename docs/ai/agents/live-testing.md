@@ -23,10 +23,16 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 5, Iray side | `python -I tests/daz/make_render_job.py work/render-job`, then `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\render_compare.dsa -Instance Render -Job work\render-job\job.json -TimeoutSec 2400` | make: 0 job written, 1 content missing; run: 0 Iray images, packages and `truth.json` written |
 | Plan item 5, Blender side | `python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<Render run> [--case <name>]` (set `DBB_BLENDER_TIMEOUT=1500`) | 0 every acceptance check passed; run all cases for the negative controls |
 | Render probe (plan item 5) | `daz_run.ps1 -Script tests\daz\probe_render.dsa -Instance Probe` | 0 probe ran: renderers, render elements, properties and enum items |
+| ERC probe (plan item 6) | `daz_run.ps1 -Script tests\daz\probe_erc.dsa -Instance Erc -TimeoutSec 900`, then `python -I tests/daz/check_erc.py work/daz-runs/<run> --negative` | 0 the rules of `dbb_format.formula` match Daz (findings below) |
+| Plan item 6, Daz export | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -TimeoutSec 1200`, job `{"mode": "export"}` | 0 `pkg-rest` (format 0.3, controls) written |
+| Plan item 6, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_jcm.py -- --run work/daz-runs/<export run>` | 0 poses recorded (native and Rigify); writes `jcm-poses-<5.2\|5.3>.json` |
+| Plan item 6, Daz check | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -Then tests\daz\check_jcm.py -TimeoutSec 1200`, job `{"mode": "check", "poses": [<pose files>]}` | 0 every value within 0.001 of Daz, negative control fails |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
   run sent to Blender (its `result.json` `info.morphValues`, non-zero ones): see "Loading what Blender wrote".
+  After a format version change, export again and point `wrongManifest` at the new run: an older 0.x package is
+  refused for its version, not for its direction.
 
 - `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600).
@@ -175,6 +181,43 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   toe and nostril heads differed by 0.2 cm.
 - Timings: loading the morph (loader file, deltas) 0.2 to 0.4 s, the menu script with morph and 138-bone pose 0.25
   to 0.5 s.
+
+## Daz: ERC formulas (DS 6.26, `tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`)
+
+- `DzERCLink` fields: `type`, `scalar`, `addend`, `keyInterpolation`, `active`; keys through `getNumKeyValues()`,
+  `getKey(i)`, `getKeyValue(i)`, `getKeyParamT/C/B(i)` (all 0 on Genesis 9), `getKeyOpValue(x)` evaluates the spline.
+  Types seen: 0 DeltaAdd and 5 Add (both add), 3 Multiply, 6 Keyed (spline). Interpolation 0 linear, 1 constant,
+  2 TCB.
+- Measured rule (24 random poses, every Genesis 9 property the graph reaches, worst relative error 2.75e-7): value =
+  clamp((raw + sum of add inputs `scalar * x + addend` or spline(x)) * product of multiply inputs, min, max). TCB
+  splines are Hermite pieces with slope 0 at both end keys and Catmull-Rom slopes inside; outside the keys they hold
+  the end values. `format/SPEC.md` "Controls" has the rule; `src/dbb_format/formula.py` implements it.
+- Aliases (`isAlias()`, `getAliasTarget()`): a bone's alias of a morph reads the target. Anomaly: Daz reads some
+  Genesis 9 Flex morphs (`body_bs_Flex*`, aliased on bones) at twice the formula (clamped), which ones depending on
+  what the script did before (one run: hamstring, triceps, calf, upper back; another: biceps). Within one script run it
+  is repeatable. The exporter writes the formula; on base Genesis 9 the Flex correctives are 0 anyway
+  (`FlexionAutoStrength` is 0), so nothing exported changes.
+- Genesis 9 counts: 280 pose-driven morphs with deltas, 111 of them not constant (103 `body_cbs_*`, 8 `facs` eye
+  look); 327 bone channels with formulas, 30 of them pose-driven (twist bones, metatarsals, eyelids, pectorals);
+  316 channels follow non-pose controls (expressions, shapes) and are exported as their current values.
+- Blender drivers (5.2.3, 5.3.0): an expression longer than 255 characters is cut without an error, so the importer
+  checks `driver.expression` after setting it. A simple expression (`is_simple_expression`, no Python) accepts
+  conditionals, `clamp()` and parenthesized negative numbers, not `**`; `formula.driver_expression` writes splines in
+  Horner form (longest Genesis 9 expression 243 characters).
+- The check in Daz turns limits and locks off (`setIsClamped(false)`, `lock(false)`): Blender has neither, and
+  Genesis 9 limits every rotation. A Blender pose beyond Daz's limits therefore drives the correctives further than
+  Daz would let the bone go. It also sets raw += target - `getValue()` when they differ (the eyes' -3/+3 degrees;
+  `rawAdjustedChannels` lists 376 channels because float32 rounding of random values already exceeds its 1e-6
+  threshold).
+- Driver variables (TRANSFORMS, rotation mode Auto) on a bone in an Euler mode read Blender's compatible Euler: of the
+  two triples of the rotation, each shifted by whole turns toward the bone's own Euler channels, the closer one (sum
+  of differences), so the middle angle may pass 90 degrees. With Rigify moving the Daz bones by constraints the bones'
+  own channels stay 0 and the drivers still read a triple past 90 for some poses (r_thigh, spine2): the exporter takes
+  the same triple (`rotation.channels_near`), otherwise Daz read other channels (twist off by 42 degrees, correctives
+  off by up to 1.6).
+- Plan item 6 acceptance (run 20261205-044815-Jcm): 31 native and 24 Rigify poses from each of Blender 5.2.3 and
+  5.3.0, 115 correctives and 30 driven channels each, worst 9.3e-5 (correctives) and 7.2e-5 relative (driven
+  channels, 0.0013 degrees at 18.67); Daz load 11.8 s, setting and reading 55 poses 5-7 s.
 
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 

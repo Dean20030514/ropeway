@@ -1,4 +1,4 @@
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.2).
+"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.3).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
@@ -12,7 +12,7 @@ import bpy
 from mathutils import Matrix
 
 from . import shading
-from .dbb_format import axes, dson, package, pose
+from .dbb_format import axes, dson, formula, package, pose
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -58,19 +58,26 @@ _AXIS_MAP = {
 }
 
 
+def _twist_sign(bone, cols, t):
+    """+1 when the bone's end point lies on the positive side of its twist axis, else -1."""
+    c, e = bone["center"], bone["end"]
+    d = [e[i] - c[i] for i in range(3)]
+    return 1.0 if sum(d[i] * cols[t][i] for i in range(3)) >= 0.0 else -1.0
+
+
 def bone_frame(bone):
     """Blender rest frame of a Daz bone: the Daz orientation with its twist axis turned onto Blender's bone Y.
 
     Returns (head, tail, x_axis, y_axis, z_axis) in Blender armature space (metres). With this frame a Blender
-    Euler rotation in `rotation_mode(bone)` holds the Daz rotation channels (relabelled axes, some negated).
-    The tail lies on the twist axis at the length of the Daz bone (centre to end point).
+    Euler rotation in `rotation_mode(bone)` holds the Daz rotation channels (relabelled axes, some negated:
+    `channel_map(bone)`). The tail lies on the twist axis at the length of the Daz bone (centre to end point).
     """
     c, e = bone["center"], bone["end"]
     o = axes.quat_to_matrix(bone["orientation"])
     t = "XYZ".index(bone["rotation_order"][0])
     cols = [_column(o, k) for k in range(3)]
     d = [e[i] - c[i] for i in range(3)]
-    s = 1.0 if sum(d[i] * cols[t][i] for i in range(3)) >= 0.0 else -1.0
+    s = _twist_sign(bone, cols, t)
     length = max(math.sqrt(sum(v * v for v in d)), MIN_BONE_CM)
     X, Y, Z = cols
     if t == 0:
@@ -88,6 +95,34 @@ def bone_frame(bone):
 def rotation_mode(bone):
     amap = _AXIS_MAP[bone["rotation_order"][0]]
     return "".join(amap[a] for a in bone["rotation_order"])
+
+
+def channel_map(bone):
+    """Daz rotation channel -> (Blender Euler index, sign): Daz channel = sign * Blender Euler angle (same unit).
+
+    Follows `bone_frame`: with twist sign s, twist X maps X->+-Y (s), Y->X (-s), Z->Z; twist Y maps X->X (s),
+    Y->Y (s), Z->Z; twist Z maps X->X, Y->Z (-s), Z->Y (s).
+    """
+    o = axes.quat_to_matrix(bone["orientation"])
+    t = "XYZ".index(bone["rotation_order"][0])
+    s = _twist_sign(bone, [_column(o, k) for k in range(3)], t)
+    if t == 0:
+        signs = {"X": s, "Y": -s, "Z": 1.0}
+    elif t == 1:
+        signs = {"X": s, "Y": s, "Z": 1.0}
+    else:
+        signs = {"X": 1.0, "Y": -s, "Z": s}
+    amap = _AXIS_MAP[bone["rotation_order"][0]]
+    return {a.lower(): ("XYZ".index(amap[a]), signs[a]) for a in "XYZ"}
+
+
+def translation_map(bone):
+    """3x3 rows: Blender pose location component i (metres, bone rest frame) = sum over Daz axes a of
+    row[i][a] * Daz translation channel a (cm, the parent's rest axes, see SPEC "Space and units")."""
+    _, _, xb, yb, zb = bone_frame(bone)
+    daz_axes = [axes.vector_to_blender(e) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))]
+    s = axes.DAZ_TO_BLENDER_SCALE
+    return [[s * sum(f[k] * d[k] for k in range(3)) for d in daz_axes] for f in (xb, yb, zb)]
 
 
 def rest_tail_daz(bone):
@@ -398,6 +433,143 @@ def _drive_from(target_obj, obj):
     return n
 
 
+DEG = 180.0 / math.pi
+
+
+def _var_name(i):
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    return letters[i] if i < len(letters) else f"v{i}"
+
+
+def _scripted_driver(fcurve, expr, rig, bone_vars):
+    """Make `fcurve`'s driver the simple expression `expr` over bone rotation variables
+    (`bone_vars`: name -> (bone, Blender Euler index)). Returns a problem string or None."""
+    drv = fcurve.driver
+    drv.type = "SCRIPTED"
+    for name, (bone, idx) in bone_vars.items():
+        var = drv.variables.new()
+        var.name = name
+        var.type = "TRANSFORMS"
+        t = var.targets[0]
+        t.id = rig
+        t.bone_target = bone
+        t.transform_type = "ROT_" + "XYZ"[idx]
+        t.transform_space = "LOCAL_SPACE"  # constraints included (Rigify), parents not
+        t.rotation_mode = "AUTO"  # the bone's own Euler order: the Daz channels
+    drv.expression = expr
+    if drv.expression != expr:
+        return f"expression cut to {len(drv.expression)} characters"
+    if not drv.is_simple_expression:
+        return "not a simple expression"
+    return None
+
+
+def add_correctives(rig, mesh_obj, rec, report):
+    """Drivers for the figure's pose-driven correctives (shape keys) and driven bone channels
+    (format/SPEC.md "Controls"). Returns {"correctives", "constants", "channels"} counts."""
+    counts = {"correctives": 0, "constants": 0, "channels": 0}
+    controls = {c["id"]: c for c in rec.get("controls", [])}
+    morphs = [m for m in rec["morphs"] if m["kind"] == "corrective" and m["control"]]
+    driven = rec.get("driven_channels", [])
+    if not morphs and not driven:
+        return counts
+    bones = {b["name"]: b for b in rec["skeleton"]}
+    maps = {}
+    try:
+        folded = formula.fold(controls, [m["control"] for m in morphs] + [d["control"] for d in driven])
+    except formula.FormulaError as e:
+        report.warn(f"{rec['label']}: correctives not driven: {e}")
+        return counts
+
+    def expression(cid, limit=formula.EXPRESSION_LIMIT, names=None):
+        """(expression, variables) for control `cid`; `names` ((bone, index) -> letter) is shared to build one
+        expression from several parts."""
+        names = {} if names is None else names
+
+        def var_of(src):
+            bone = src["bone"]
+            if bone not in maps:
+                maps[bone] = channel_map(bones[bone])
+            idx, sign = maps[bone][src["axis"]]
+            key = (bone, idx)
+            if key not in names:
+                names[key] = _var_name(len(names))
+            return names[key], sign * DEG
+
+        expr = formula.driver_expression(folded, cid, var_of, limit)
+        return expr, {name: key for key, name in names.items()}
+
+    keys = mesh_obj.data.shape_keys
+    for m in morphs:
+        kb = keys.key_blocks.get(m["name"]) if keys else None
+        if kb is None:
+            continue
+        node = folded[m["control"]]
+        if isinstance(node, float):
+            kb.value = node
+            counts["constants"] += 1
+            continue
+        try:
+            expr, bone_vars = expression(m["control"])
+        except formula.FormulaError as e:
+            report.warn(f"{rec['label']}: corrective {m['name']} not driven: {e}")
+            continue
+        problem = _scripted_driver(kb.driver_add("value"), expr, rig, bone_vars)
+        if problem:
+            report.warn(f"{rec['label']}: corrective {m['name']}: {problem}")
+        counts["correctives"] += 1
+
+    posed = {p["bone"]: p for p in rec["pose"]}
+    by_bone = defaultdict(dict)
+    for d in driven:
+        by_bone[(d["bone"], d["channel"])][d["axis"]] = d["control"]
+    for (bone, channel), axes_ in by_bone.items():
+        pb = rig.pose.bones.get(bone)
+        if pb is None or bone not in bones:
+            continue
+        if channel == "rotation":
+            cmap = channel_map(bones[bone])
+            for axis, cid in axes_.items():
+                idx, sign = cmap[axis]
+                factor = formula.num(sign / DEG, formula.DIGITS)
+                try:
+                    expr, bone_vars = expression(cid, formula.EXPRESSION_LIMIT - len(factor) - 1)
+                except formula.FormulaError as e:
+                    report.warn(f"{rec['label']}: {bone} {channel} {axis} not driven: {e}")
+                    continue
+                problem = _scripted_driver(pb.driver_add("rotation_euler", idx), f"{formula.atom(expr)}*{factor}",
+                                           rig, bone_vars)
+                if problem:
+                    report.warn(f"{rec['label']}: {bone} {channel} {axis}: {problem}")
+                counts["channels"] += 1
+            continue
+        # translation: each Blender location component mixes the Daz axes; undriven axes keep their current value
+        tmap = translation_map(bones[bone])
+        current = dict(zip("xyz", posed[bone]["translation"]))
+        for i in range(3):
+            used = [(axis, tmap[i][k]) for k, axis in enumerate("xyz") if abs(tmap[i][k]) >= 1e-12]
+            parts = [a for a, _ in used if a in axes_]
+            if not parts:
+                continue
+            names, terms = {}, []
+            try:
+                for axis, coef in used:
+                    if axis in axes_:
+                        expr, _ = expression(axes_[axis], formula.EXPRESSION_LIMIT // len(parts) - 20, names)
+                        terms.append(f"{formula.num(coef, formula.DIGITS)}*{formula.atom(expr)}")
+                    elif current[axis]:
+                        terms.append(formula.num(coef * current[axis], formula.DIGITS))
+            except formula.FormulaError as e:
+                report.warn(f"{rec['label']}: {bone} translation (Blender {'XYZ'[i]}) not driven: {e}")
+                continue
+            problem = _scripted_driver(pb.driver_add("location", i), "+".join(terms), rig,
+                                       {name: key for key, name in names.items()})
+            if problem:
+                report.warn(f"{rec['label']}: {bone} translation (Blender {'XYZ'[i]}): {problem}")
+            counts["channels"] += 1
+    return counts
+
+
 def import_package(folder, context, apply_daz_pose=True, subdivision=True):
     """Import every object of the package into a new collection. Returns the report as a dict."""
     t0 = time.monotonic()
@@ -493,6 +665,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         if apply_daz_pose:
             apply_pose(rig, rec, world, order)
     report.timings["pose"] = round(time.monotonic() - t, 3)
+
+    t = time.monotonic()
+    for rec in roots:
+        report.objects[rec["id"]]["drivers"] = add_correctives(rigs[rec["id"]], made[rec["id"]], rec, report)
+    report.timings["drivers"] = round(time.monotonic() - t, 3)
 
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)

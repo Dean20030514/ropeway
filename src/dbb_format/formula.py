@@ -1,0 +1,364 @@
+"""Daz ERC formulas: evaluation, and the same formulas as Blender driver expressions (format/SPEC.md "Controls").
+
+Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`): a property's value is
+
+    clamp((own value + sum of additive inputs) * product of multiplicative inputs, min, max)    (clamp if clamped)
+
+where an additive input is `scalar * source + addend` (Daz DeltaAdd and Add) or a spline of the source (Keyed), and a
+multiplicative input is `scalar * source + addend` (Multiply). A "tcb" spline (tension, continuity and bias 0, the only
+kind Genesis 9 uses) is cubic Hermite per segment with slope 0 at the first and the last key and slope
+`(y[i+1] - y[i-1]) / (x[i+1] - x[i-1])` at the keys between; a "linear" spline joins the keys with lines; outside its
+keys a spline holds the end values.
+
+The expressions use only what Blender evaluates without Python ("simple expressions": arithmetic, comparisons, the
+conditional operator, clamp, degrees), so drivers run with script auto-execution off.
+"""
+
+OPS = ("add", "multiply", "spline")
+INTERPOLATIONS = ("linear", "tcb", "constant")
+
+
+class FormulaError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------ splines
+
+def segments(keys, interpolation):
+    """Polynomial pieces of a spline: [(x0, x1, (c0, c1, c2, c3))], value c0 + c1 u + c2 u^2 + c3 u^3, u = x - x0."""
+    if interpolation not in INTERPOLATIONS:
+        raise FormulaError(f"unknown interpolation {interpolation!r}")
+    if not keys:
+        raise FormulaError("a spline needs at least one key")
+    xs = [float(k[0]) for k in keys]
+    ys = [float(k[1]) for k in keys]
+    if any(b <= a for a, b in zip(xs, xs[1:])):
+        raise FormulaError("spline keys must have increasing x")
+    n = len(keys)
+    out = []
+    m = [0.0] * n
+    if interpolation == "tcb":
+        for i in range(1, n - 1):
+            m[i] = (ys[i + 1] - ys[i - 1]) / (xs[i + 1] - xs[i - 1])
+    for i in range(n - 1):
+        h = xs[i + 1] - xs[i]
+        dy = ys[i + 1] - ys[i]
+        if interpolation == "constant":
+            c = (ys[i], 0.0, 0.0, 0.0)
+        elif interpolation == "linear":
+            c = (ys[i], dy / h, 0.0, 0.0)
+        else:
+            c = (ys[i], m[i], (3.0 * dy / h - 2.0 * m[i] - m[i + 1]) / h, (m[i] + m[i + 1] - 2.0 * dy / h) / (h * h))
+        out.append((xs[i], xs[i + 1], c))
+    return out
+
+
+def spline(keys, interpolation, x):
+    pieces = segments(keys, interpolation)
+    if x <= float(keys[0][0]):
+        return float(keys[0][1])
+    if x >= float(keys[-1][0]):
+        return float(keys[-1][1])
+    for x0, x1, (c0, c1, c2, c3) in pieces:
+        if x <= x1:
+            u = x - x0
+            return c0 + u * (c1 + u * (c2 + u * c3))
+    return float(keys[-1][1])
+
+
+# ------------------------------------------------------------------ evaluation
+
+def input_value(inp, x):
+    """What one input contributes when its source has the value x."""
+    op = inp["op"]
+    if op == "spline":
+        return spline(inp["keys"], inp["interpolation"], x)
+    if op in ("add", "multiply"):
+        return inp["scalar"] * x + inp["addend"]
+    raise FormulaError(f"unknown op {op!r}")
+
+
+def combine(control, contributions):
+    """A control's value from its inputs' contributions (same order as control["inputs"])."""
+    total = control["value"]
+    factor = 1.0
+    for inp, c in zip(control["inputs"], contributions):
+        if inp["op"] == "multiply":
+            factor *= c
+        else:
+            total += c
+    v = total * factor
+    if control["clamped"]:
+        v = min(max(v, control["min"]), control["max"])
+    return v
+
+
+def source_key(source):
+    """A hashable key for an input's source: ("control", id) or ("bone", name, channel, axis)."""
+    if "control" in source:
+        return ("control", source["control"])
+    return ("bone", source["bone"], source["channel"], source["axis"])
+
+
+def evaluate(controls, read_source):
+    """Values of every control. `controls` maps id to Control records; `read_source(source)` gives the value of a
+    source that is not a control (a bone channel). Raises FormulaError on cycles and unknown controls."""
+    values = {}
+    active = set()
+
+    def value_of(cid):
+        if cid in values:
+            return values[cid]
+        if cid not in controls:
+            raise FormulaError(f"unknown control {cid!r}")
+        if cid in active:
+            raise FormulaError(f"cycle through control {cid!r}")
+        active.add(cid)
+        c = controls[cid]
+        contributions = []
+        for inp in c["inputs"]:
+            src = inp["source"]
+            x = value_of(src["control"]) if "control" in src else read_source(src)
+            contributions.append(input_value(inp, x))
+        active.discard(cid)
+        values[cid] = combine(c, contributions)
+        return values[cid]
+
+    for cid in controls:
+        value_of(cid)
+    return values
+
+
+def order(controls):
+    """Control ids with every control after the controls it reads (raises FormulaError on cycles)."""
+    done, active, out = set(), set(), []
+
+    def visit(cid):
+        if cid in done:
+            return
+        if cid in active:
+            raise FormulaError(f"cycle through control {cid!r}")
+        active.add(cid)
+        for inp in controls[cid]["inputs"]:
+            src = inp["source"]
+            if "control" in src:
+                if src["control"] not in controls:
+                    raise FormulaError(f"unknown control {src['control']!r}")
+                visit(src["control"])
+        active.discard(cid)
+        done.add(cid)
+        out.append(cid)
+
+    for cid in controls:
+        visit(cid)
+    return out
+
+
+# ------------------------------------------------------------------ folding
+
+def fold(controls, roots):
+    """Fold what does not depend on the pose. Returns {id: node} for the roots and every control they read, where a
+    node is a float (a constant: the control reads no bone, or a constant factor of 0 cancels what it reads) or a dict
+    {"value", "factor", "clamped", "min", "max", "inputs"}: own value plus constant additive inputs, product of the
+    constant multiplicative inputs, and the inputs that still depend on the pose (sources: bones or non-constant
+    controls). Its value is clamp((value + live additive inputs) * factor * live multiplicative inputs)."""
+    memo, active = {}, set()
+
+    def node(cid):
+        if cid in memo:
+            return memo[cid]
+        if cid not in controls:
+            raise FormulaError(f"unknown control {cid!r}")
+        if cid in active:
+            raise FormulaError(f"cycle through control {cid!r}")
+        active.add(cid)
+        c = controls[cid]
+        base, factor, live = float(c["value"]), 1.0, []
+        for inp in c["inputs"]:
+            src = inp["source"]
+            if "control" in src:
+                sub = node(src["control"])
+                if isinstance(sub, float):
+                    v = input_value(inp, sub)
+                    if inp["op"] == "multiply":
+                        factor *= v
+                    else:
+                        base += v
+                    continue
+            live.append(inp)
+        active.discard(cid)
+        if not live or factor == 0.0:
+            v = base * factor if not live else 0.0
+            if c["clamped"]:
+                v = min(max(v, float(c["min"])), float(c["max"]))
+            memo[cid] = float(v)
+        else:
+            memo[cid] = {"value": base, "factor": factor, "clamped": bool(c["clamped"]), "min": float(c["min"]),
+                         "max": float(c["max"]), "inputs": live}
+        return memo[cid]
+
+    for cid in roots:
+        node(cid)
+    return memo
+
+
+# ------------------------------------------------------------------ Blender expressions
+
+DIGITS = 10  # significant digits written into expressions (Blender stores at most 255 characters)
+EXPRESSION_LIMIT = 255
+
+
+def num(x, digits=None):
+    """A number for a simple expression: no exponent notation, negative numbers in parentheses. With `digits`,
+    rounded to that many significant digits."""
+    x = float(x)
+    if x == 0.0:
+        return "0.0"
+    if digits:
+        x = float(f"{x:.{digits}g}")
+    s = repr(x)
+    if "e" in s or "E" in s:
+        s = format(x, ".20f").rstrip("0")
+        if s.endswith("."):
+            s += "0"
+    return f"({s})" if x < 0 else s
+
+
+def spline_expression(keys, interpolation, var, scale=1.0, digits=None):
+    """The spline of a source whose Daz value is `scale * var`, as an expression in `var` (exact: the knots and
+    slopes are rescaled, the pieces stay the same cubics; `digits` rounds the numbers written)."""
+    if scale == 0.0:
+        raise FormulaError("scale must not be 0")
+    pieces = segments(keys, interpolation)
+    first, last = float(keys[0][1]), float(keys[-1][1])
+
+    def num(x):
+        return globals()["num"](x, digits)
+
+    if not pieces:
+        return num(first)
+    # var = x / scale and u = x - x0 = scale * (var - x0 / scale), so c_k u^k = c_k scale^k (var - x0 / scale)^k
+    conv = [(x0 / scale, x1 / scale, (c0, c1 * scale, c2 * scale * scale, c3 * scale ** 3))
+            for x0, x1, (c0, c1, c2, c3) in pieces]
+    if scale > 0:
+        ordered = [(base, hi, c) for base, hi, c in conv]  # by increasing var
+        low_value, high_value, start = first, last, conv[0][0]
+    else:
+        ordered = [(base, base, c) for base, _, c in reversed(conv)]  # a piece's upper var bound is x0 / scale
+        low_value, high_value, start = last, first, conv[-1][1]
+    expr = num(high_value)
+    for base, hi, c in reversed(ordered):
+        if abs(base) <= EXPAND_LIMIT:
+            piece = _horner(_expand(c, base, abs(hi - base)), var, num)
+        else:
+            u = f"({var}-{num(base)})"
+            piece = _horner(c, u, num)
+        expr = f"({piece} if {var}<={num(hi)} else {expr})"
+    return f"({num(low_value)} if {var}<={num(start)} else {expr})"
+
+
+EXPAND_LIMIT = 4.0  # expand pieces into powers of the variable only near 0 (radians), where no precision is lost
+
+
+def _expand(c, b, width):
+    """Coefficients of c0 + c1 u + c2 u^2 + c3 u^3, u = v - b, as a polynomial in v (v within `width` of b)."""
+    c0, c1, c2, c3 = c
+    p = (c0 - c1 * b + c2 * b * b - c3 * b ** 3, c1 - 2.0 * c2 * b + 3.0 * c3 * b * b, c2 - 3.0 * c3 * b, c3)
+    reach = max(1.0, abs(b) + width)
+    size = max(abs(x) * reach ** k for k, x in enumerate(c))
+    # rounding left over from cancelled terms: a term that stays below 1e-12 of the largest over the piece
+    return tuple(0.0 if abs(x) * reach ** k <= 1e-12 * size else x for k, x in enumerate(p))
+
+
+def _horner(p, var, num):
+    """p[0] + p[1] v + p[2] v^2 + p[3] v^3 in Horner form, zero coefficients left out."""
+    d = max((k for k in range(len(p)) if p[k] != 0.0), default=0)
+    expr = num(p[d])
+    for k in range(d - 1, -1, -1):
+        inner = f"{var}*{atom(expr)}"
+        expr = inner if p[k] == 0.0 else f"{num(p[k])}+{inner}"
+    return atom(expr)
+
+
+def input_expression(inp, var, scale=1.0, digits=None):
+    if inp["op"] == "spline":
+        return spline_expression(inp["keys"], inp["interpolation"], var, scale, digits)
+    if inp["op"] in ("add", "multiply"):
+        k = inp["scalar"] * scale
+        term = var if k == 1.0 else f"{num(k, digits)}*{var}"
+        return term if inp["addend"] == 0 else f"({term}+{num(inp['addend'], digits)})"
+    raise FormulaError(f"unknown op {inp['op']!r}")
+
+
+def atom(s):
+    """`s` as an operand: unchanged when it is a name, a number or wholly enclosed in one pair of parentheses (a
+    function call included), else parenthesized."""
+    if s.replace("_", "a").replace(".", "0").isalnum():
+        return s
+    start = s.find("(")
+    if start < 0 or not s.endswith(")") or not s[:start].replace("_", "a").isalnum() and start != 0:
+        return f"({s})"
+    depth = 0
+    for i, ch in enumerate(s[start:], start):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0 and i != len(s) - 1:
+                return f"({s})"
+    return s
+
+
+def folded_expression(folded, cid, var_of, digits=DIGITS):
+    """The value of `cid` (a node of `fold`) as one simple expression, the controls it reads inlined. `var_of(source)`
+    gives (variable name, scale) for a bone source, with the source's Daz value = scale * variable. A spline must
+    read a bone or a constant (its variable appears in every piece); FormulaError otherwise."""
+    n = folded[cid]
+    if isinstance(n, float):
+        return num(n, digits)
+    adds, mults = [], []
+    for inp in n["inputs"]:
+        src = inp["source"]
+        if "control" in src:
+            if inp["op"] == "spline":
+                raise FormulaError(f"{cid}: a spline of control {src['control']!r} cannot be inlined")
+            var, scale = atom(folded_expression(folded, src["control"], var_of, digits)), 1.0
+        else:
+            var, scale = var_of(src)
+        e = input_expression(inp, var, scale, digits)
+        (mults if inp["op"] == "multiply" else adds).append(e)
+    parts = ([num(n["value"], digits)] if n["value"] != 0 else []) + adds
+    expr = "+".join(parts) if parts else "0.0"
+    factors = ([num(n["factor"], digits)] if n["factor"] != 1.0 else []) + mults
+    if factors:
+        expr = "*".join([atom(expr)] + [atom(f) for f in factors])
+    if n["clamped"]:
+        expr = f"clamp({expr},{num(n['min'], digits)},{num(n['max'], digits)})"
+    return expr
+
+
+def driver_expression(folded, cid, var_of, limit=EXPRESSION_LIMIT):
+    """`folded_expression` short enough for a Blender driver: fewer digits when needed (10, 8, then 7 significant
+    digits). Raises FormulaError when even that is longer than `limit`."""
+    for digits in (DIGITS, 8, 7):
+        expr = folded_expression(folded, cid, var_of, digits)
+        if len(expr) <= limit:
+            return expr
+    raise FormulaError(f"{cid}: expression of {len(expr)} characters is longer than {limit}")
+
+
+def control_expression(control, var_of):
+    """The control's value as an expression. `var_of(source)` gives (variable name, scale) with the source's Daz
+    value = scale * variable."""
+    adds, mults = [], []
+    for inp in control["inputs"]:
+        var, scale = var_of(inp["source"])
+        e = input_expression(inp, var, scale)
+        (mults if inp["op"] == "multiply" else adds).append(e)
+    parts = ([num(control["value"])] if control["value"] != 0 else []) + adds
+    expr = "+".join(parts) if parts else "0.0"
+    if mults:
+        expr = f"({expr})*" + "*".join(f"({m})" if not m.startswith("(") else m for m in mults)
+    if control["clamped"]:
+        expr = f"clamp({expr},{num(control['min'])},{num(control['max'])})"
+    return expr

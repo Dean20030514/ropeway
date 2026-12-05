@@ -14,20 +14,45 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
-from dbb_format import axes, package, synth  # noqa: E402
+from dbb_format import axes, formula, package, pose, synth  # noqa: E402
 
 TOL_CM = 1e-4
+TOL_VALUE = 1e-6
 
 
-def expected_posed(fig):
-    """Linear blend skinning of the rest shape with shape keys at their values (what Daz shows)."""
+def control_values(fig, channels):
+    """Every control's value for the Daz rotation channels in `channels` (format/SPEC.md "Controls")."""
+    rot = {c["bone"]: c["rotation"] for c in channels}
+    return formula.evaluate({c["id"]: c for c in fig["controls"]},
+                            lambda s: rot[s["bone"]]["xyz".index(s["axis"])])
+
+
+def posed_channels(fig, rotations):
+    """Pose channels with the given rotations, driven channels set by their controls, and world matrices."""
+    channels = [dict(c, rotation=list(rotations.get(c["bone"], c["rotation"]))) for c in fig["pose"]]
+    values = control_values(fig, channels)
+    by_bone = {c["bone"]: c for c in channels}
+    for d in fig["driven_channels"]:
+        by_bone[d["bone"]][d["channel"]]["xyz".index(d["axis"])] = values[d["control"]]
+    world = pose.world_matrices(fig["skeleton"], channels)
+    for c in channels:
+        c["world_matrix"] = [list(r) for r in world[c["bone"]]]
+    return channels
+
+
+def expected_posed(fig, channels=None):
+    """Linear blend skinning of the rest shape with shape keys at their values and correctives at their controls'
+    values (what Daz shows)."""
+    channels = channels or fig["pose"]
+    values = control_values(fig, channels)
     verts = [list(v) for v in fig["mesh"]["vertices"]]
     for m in fig["morphs"]:
+        v = values[m["control"]] if m["kind"] == "corrective" else m["value"]
         for i, dx, dy, dz in m["deltas"]:
-            verts[i][0] += m["value"] * dx
-            verts[i][1] += m["value"] * dy
-            verts[i][2] += m["value"] * dz
-    world = {p["bone"]: p["world_matrix"] for p in fig["pose"]}
+            verts[i][0] += v * dx
+            verts[i][1] += v * dy
+            verts[i][2] += v * dz
+    world = {p["bone"]: p["world_matrix"] for p in channels}
     out = [[0.0, 0.0, 0.0] for _ in verts]
     for bone, entries in fig["skin"]["weights"].items():
         for i, w in entries:
@@ -74,28 +99,90 @@ def main():
         abs(upper.rotation_euler[0]) < 1e-5 and abs(upper.rotation_euler[2]) < 1e-5
     checks["lower_rotation_mode"] = arm.pose.bones["lower"].rotation_mode == "YZX"
 
-    bpy.context.view_layer.update()
-    world = {p["bone"]: p["world_matrix"] for p in fig["pose"]}
-    worst = 0.0
-    for b in fig["skeleton"]:
-        head, tail, end = posed_bone_points(arm, b["name"], b["end"])
-        w = world[b["name"]]
-        worst = max(worst, max_error([head, tail, end], [
-            axes.transform_point(w, b["center"]),
-            axes.transform_point(w, importer.rest_tail_daz(b)),
-            axes.transform_point(w, b["end"]),
-        ]))
-    info["bone_error_cm"] = worst
-    checks["bones_posed"] = worst < TOL_CM
+    def bone_error(channels):
+        bpy.context.view_layer.update()
+        world = {p["bone"]: p["world_matrix"] for p in channels}
+        worst = 0.0
+        for b in fig["skeleton"]:
+            head, tail, end = posed_bone_points(arm, b["name"], b["end"])
+            w = world[b["name"]]
+            worst = max(worst, max_error([head, tail, end], [
+                axes.transform_point(w, b["center"]),
+                axes.transform_point(w, importer.rest_tail_daz(b)),
+                axes.transform_point(w, b["end"]),
+            ]))
+        return worst
 
-    rest, posed = expected_posed(fig)
+    info["bone_error_cm"] = bone_error(fig["pose"])
+    checks["bones_posed"] = info["bone_error_cm"] < TOL_CM
+
+    _, posed = expected_posed(fig)
     err = max_error(evaluated_vertices(mesh_obj), posed)
     info["posed_vertex_error_cm"] = err
     checks["vertices_posed"] = err < TOL_CM
+
+    # pose-driven corrective and driven channel (plan item 6): values as Daz computes them, also after re-posing
+    bones = {b["name"]: b for b in fig["skeleton"]}
+    kb = mesh_obj.data.shape_keys.key_blocks["BendFix"]
+
+    def key_value(name):
+        bpy.context.view_layer.update()
+        key = mesh_obj.data.shape_keys.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return key.key_blocks[name].value
+
+    def daz_rotation(bone, axis):
+        bpy.context.view_layer.update()
+        idx, sign = importer.channel_map(bones[bone])[axis]
+        ev = arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return sign * math.degrees(ev.pose.bones[bone].rotation_euler[idx])
+
+    info["drivers"] = report["objects"]["CubeFigure"].get("drivers")
+    checks["drivers_made"] = info["drivers"] == {"correctives": 1, "constants": 0, "channels": 1}
+    expressions = {fc.data_path: fc.driver.expression for fc in mesh_obj.data.shape_keys.animation_data.drivers}
+    expressions.update({f"{fc.data_path}[{fc.array_index}]": fc.driver.expression
+                        for fc in arm.animation_data.drivers})
+    info["expressions"] = expressions
+    for label, rotations in (("imported", {}), ("reposed", {"upper": [60.0, 0.0, 0.0]})):
+        if rotations:
+            idx, sign = importer.channel_map(bones["upper"])["x"]
+            arm.pose.bones["upper"].rotation_euler[idx] = sign * math.radians(rotations["upper"][0])
+        channels = posed_channels(fig, rotations)
+        values = control_values(fig, channels)
+        got = key_value("BendFix")
+        info[f"{label}_bendfix"] = [got, values["BendFix:Value"]]
+        checks[f"{label}_corrective_value"] = abs(got - values["BendFix:Value"]) < TOL_VALUE \
+            and values["BendFix:Value"] > 0.1
+        got = daz_rotation("tip", "x")
+        info[f"{label}_tip_x"] = [got, values["tip:XRotate"]]
+        checks[f"{label}_driven_channel"] = abs(got - values["tip:XRotate"]) < 1e-4
+        err = bone_error(channels)
+        info[f"{label}_bone_error_cm"] = err
+        checks[f"{label}_bones"] = err < TOL_CM
+        err = max_error(evaluated_vertices(mesh_obj), expected_posed(fig, channels)[1])
+        info[f"{label}_vertex_error_cm"] = err
+        checks[f"{label}_vertices"] = err < TOL_CM
+    reposed = channels
+
+    # rest position: Daz's rest shape, correctives at their values for the rest pose
+    rest = expected_posed(fig, posed_channels(fig, {b: [0.0, 0.0, 0.0] for b in bones}))[0]
     arm.data.pose_position = "REST"
     err = max_error(evaluated_vertices(mesh_obj), rest)
     info["rest_vertex_error_cm"] = err
     checks["vertices_rest"] = err < TOL_CM
+    arm.data.pose_position = "POSE"
+
+    # negative controls: without the drivers the same checks fail
+    kb.driver_remove("value")
+    kb.value = 0.0
+    err = max_error(evaluated_vertices(mesh_obj), expected_posed(fig, reposed)[1])
+    info["negative_vertex_error_cm"] = err
+    checks["negative_without_corrective_fails"] = err > 100 * TOL_CM
+    idx, _ = importer.channel_map(bones["tip"])["x"]
+    arm.pose.bones["tip"].driver_remove("rotation_euler", idx)
+    arm.pose.bones["tip"].rotation_euler[idx] = 0.0
+    err = bone_error(reposed)
+    info["negative_bone_error_cm"] = err
+    checks["negative_without_driven_channel_fails"] = err > 100 * TOL_CM
 
     result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
     _ext.write_result(args["result"], result)

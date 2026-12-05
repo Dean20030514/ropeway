@@ -3,6 +3,7 @@
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
 script "Load from Blender".
+Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 """
 
 import os
@@ -11,7 +12,7 @@ import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import exporter, importer
+from . import exporter, importer, rigify_rig
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -44,6 +45,10 @@ TRANSLATIONS = {
         ("*", "Write the armature's pose as a Daz pose preset"): "把骨架的姿势写成 Daz 姿势预设",
         ("*", "Pose Name"): "姿势名称",
         ("*", "Content directory and package folder for exports to Daz"): "导出到 Daz 用的内容目录和交换包文件夹",
+        ("Operator", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
+        ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
+        ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
+            "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
     },
 }
 
@@ -173,6 +178,32 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DBB_OT_add_rigify(bpy.types.Operator):
+    """Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"""
+
+    bl_idname = "object.dbb_add_rigify"
+    bl_label = "Add Rigify Control Rig (Daz)"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return obj is not None and obj.type == "ARMATURE" and "dbb_id" in obj
+
+    def execute(self, context):
+        try:
+            result = rigify_rig.add_rigify(context, context.active_object)
+        except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{result['rig']}: {result['followed']} Daz bones follow it")
+        return {"FINISHED"}
+
+
+def menu_func_object(self, context):
+    self.layout.operator(DBB_OT_add_rigify.bl_idname)
+
+
 def menu_func_import(self, context):
     self.layout.operator(DBB_OT_import_package.bl_idname, text="Daz Exchange Package (manifest.json)")
 
@@ -181,7 +212,7 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
 
 
-CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz)
+CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_add_rigify)
 
 
 def register():
@@ -189,11 +220,13 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
+    bpy.types.VIEW3D_MT_object.append(menu_func_object)
     bpy.app.translations.register(__package__, TRANSLATIONS)
 
 
 def unregister():
     bpy.app.translations.unregister(__package__)
+    bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)
     for cls in reversed(CLASSES):

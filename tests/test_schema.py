@@ -115,7 +115,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.3", "1.2", "0", "0.2.0", "x.y", None, 1):
+        for bad in ("0.1", "0.2", "0.4", "1.3", "0", "0.3.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -241,6 +241,72 @@ class RuleTest(unittest.TestCase):
             with self.subTest(image=bad):
                 props["Base Color"]["image"] = bad
                 self.assertReported("image")
+
+    def _fresh(self):
+        self.root = _support.sample_d2b()
+        self.fig = self.root["objects"]["CubeFigure"]
+        return {c["id"]: c for c in self.fig["controls"]}
+
+    def test_12_controls(self):
+        controls = self._fresh()
+        self.fig["controls"].append(copy.deepcopy(self.fig["controls"][0]))
+        self.assertReported("duplicate control id")
+        controls = self._fresh()
+        controls["CubeFigure:Bend"]["min"] = 2.0
+        self.assertReported("min is greater than max")
+        cases = [
+            (lambda c: c["BendFix:Value"]["inputs"][0]["source"].__setitem__("control", "Nope"), "is not a control"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0]["source"].__setitem__("bone", "nope"), "is not a bone"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0]["source"].pop("axis"), "needs either control"),
+            (lambda c: c["BendFix:Value"]["inputs"][0]["source"].__setitem__("bone", "upper"), "has no bone"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0].__setitem__("scalar", 1.0), "spline takes keys"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0].pop("interpolation"), "spline takes keys"),
+            (lambda c: c["tip:XRotate"]["inputs"][0].pop("addend"), "add takes scalar"),
+            (lambda c: c["tip:XRotate"]["inputs"][0].__setitem__("keys", [[0, 0]]), "add takes scalar"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0].__setitem__("keys", []), "at least one key"),
+            (lambda c: c["CubeFigure:Bend"]["inputs"][0]["keys"].reverse(), "x increasing"),
+            (lambda c: c["CubeFigure:Master"]["inputs"].append(
+                {"op": "add", "source": {"control": "BendFix:Value"}, "scalar": 1.0, "addend": 0.0}), "cycle"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                mutate(self._fresh())
+                self.assertReported(text)
+
+    def test_13_morph_control(self):
+        self._fresh()
+        stretch, fix = self.fig["morphs"]
+        stretch["control"] = "BendFix:Value"
+        self.assertReported("only a corrective has a control")
+        stretch["control"] = None
+        fix["control"] = "Nope"
+        self.assertReported("is not a control of the object")
+        fix["control"] = None
+        self.assertReported("needs a control unless")
+        # a fitted figure's corrective follows the figure's morph of the same name
+        self._fresh()
+        shirt = copy.deepcopy(self.fig)
+        shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
+                     driven_channels=[])
+        shirt["morphs"] = [dict(copy.deepcopy(self.fig["morphs"][1]), control=None)]
+        self.root["objects"]["Shirt"] = shirt
+        self.root["manifest"]["objects"].append(
+            {"id": "Shirt", "type": "figure", "file": "objects/Shirt.json", "label": "Shirt"})
+        self.assertEqual(_support.validate_root(self.root), [])
+        shirt["morphs"][0]["name"] = "Other"
+        self.assertReported("has no morph 'Other' to follow")
+
+    def test_14_driven_channels(self):
+        self._fresh()
+        channels = self.fig["driven_channels"]
+        channels.append(copy.deepcopy(channels[0]))
+        self.assertReported("appears twice")
+        channels.pop()
+        channels[0]["bone"] = "nope"
+        self.assertReported("is not a bone")
+        channels[0]["bone"] = "tip"
+        channels[0]["control"] = "Nope"
+        self.assertReported("is not a control")
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

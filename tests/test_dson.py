@@ -137,7 +137,7 @@ class PoseTest(unittest.TestCase):
         self.assertEqual(d["asset_info"]["type"], "preset_pose")
         anims = d["scene"]["animations"]
         # per bone: 3 rotation + 3 translation + 3 scale + general scale
-        self.assertEqual(len(anims), 3 + 2 * 10 + 1)
+        self.assertEqual(len(anims), 3 + len(fig["pose"]) * 10 + 1)
         for a in anims:
             self.assertTrue(BONE_URL.match(a["url"]) or FIGURE_URL.match(a["url"]) or MORPH_URL.match(a["url"]),
                             a["url"])

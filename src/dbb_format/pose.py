@@ -79,11 +79,14 @@ def world_matrices(skeleton, pose, object_matrix=IDENTITY):
     return out
 
 
-def channels_from_local(bone, local):
+def channels_from_local(bone, local, near=None):
     """Inverse of `local_matrix`: the channels of one bone (BonePose fields without `bone` and `world_matrix`).
 
     The translation is where the joint centre moved; the scale is per axis of the bone orientation with
     `general_scale` 1. Raises ValueError for mirrored (negative) or sheared transforms that channels cannot hold.
+    A rotation has two channel triples: without `near` the one with the middle angle within [-90, 90], with `near`
+    (rotation channels) the one Blender's drivers read for a bone whose Euler channels are `near`
+    (`rotation.channels_near`).
     """
     c = bone["center"]
     moved = axes.transform_point(local, c)
@@ -101,7 +104,10 @@ def channels_from_local(bone, local):
     shear = max(abs(sum(r[a][i] * r[a][j] for a in range(3))) for i in range(3) for j in range(i + 1, 3))
     if det < 0.0 or shear > 1e-4:
         raise ValueError(f"{bone['name']}: the transform is mirrored or sheared; Daz channels cannot hold it")
-    rot = rotation.channels_from_matrix(r, bone["rotation_order"])
+    if near is None:
+        rot = rotation.channels_from_matrix(r, bone["rotation_order"])
+    else:
+        rot = rotation.channels_near(r, bone["rotation_order"], near)
     return {"rotation": [_clean(v) for v in rot], "translation": [_clean(v) for v in t],
             "scale": [_clean(v) for v in s], "general_scale": 1.0}
 
@@ -112,16 +118,18 @@ def _clean(v, eps=1e-9):
     return float(r) if abs(v - r) < eps else v
 
 
-def channels_from_world(skeleton, world_by_bone, object_matrix=IDENTITY):
+def channels_from_world(skeleton, world_by_bone, object_matrix=IDENTITY, near=None):
     """Bone name -> channels (see `channels_from_local`) that reproduce rest-to-world matrices; bones missing
-    from `world_by_bone` keep their rest transform. `skeleton` lists parents first."""
+    from `world_by_bone` keep their rest transform. `skeleton` lists parents first. `near`: bone name -> rotation
+    channels to pick each rotation's solution by (see `channels_from_local`)."""
     out = {}
     world = {}
+    near = near or {}
     for bone in skeleton:
         parent = world[bone["parent"]] if bone["parent"] is not None else object_matrix
         w = world_by_bone.get(bone["name"], parent)
         world[bone["name"]] = w
-        out[bone["name"]] = channels_from_local(bone, mat_mul(mat_inverse(parent), w))
+        out[bone["name"]] = channels_from_local(bone, mat_mul(mat_inverse(parent), w), near.get(bone["name"]))
     return out
 
 

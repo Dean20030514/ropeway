@@ -92,3 +92,52 @@ def channels_from_matrix(r, rotation_order):
         c = 0.0
     values = {rotation_order[0]: a, rotation_order[1]: b, rotation_order[2]: c}
     return tuple(math.degrees(values[axis]) for axis in "XYZ")
+
+
+def _wrap(deg):
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+def euler_solutions(r, rotation_order):
+    """Both channel triples of a rotation matrix: `channels_from_matrix`'s (middle angle within [-90, 90]) and the
+    other one (first and last angle turned half a turn, middle angle 180 - b)."""
+    first = channels_from_matrix(r, rotation_order)
+    v = dict(zip("XYZ", first))
+    i, j, k = rotation_order
+    other = {i: _wrap(v[i] + 180.0), j: _wrap(180.0 - v[j]), k: _wrap(v[k] + 180.0)}
+    return first, tuple(other[a] for a in "XYZ")
+
+
+_PI_THRESH = math.degrees(5.1)
+_BIG, _SMALL = math.degrees(3.2), math.degrees(1.6)
+
+
+def compatible_euler(eul, old):
+    """Blender's `compatible_eul` in degrees: `eul` shifted by whole turns toward `old`."""
+    eul = list(eul)
+    d = [0.0, 0.0, 0.0]
+    for i in range(3):
+        d[i] = eul[i] - old[i]
+        if d[i] > _PI_THRESH:
+            eul[i] -= math.floor(d[i] / 360.0 + 0.5) * 360.0
+        elif d[i] < -_PI_THRESH:
+            eul[i] += math.floor(-d[i] / 360.0 + 0.5) * 360.0
+        d[i] = eul[i] - old[i]
+    for i in range(3):
+        j, k = (i + 1) % 3, (i + 2) % 3
+        if abs(d[i]) > _BIG and abs(d[j]) < _SMALL and abs(d[k]) < _SMALL:
+            eul[i] += -360.0 if d[i] > 0.0 else 360.0
+    return tuple(eul)
+
+
+def channels_near(r, rotation_order, near):
+    """The channels of `r` that Blender's drivers read for a bone whose own Euler channels are `near` (driver
+    variables with rotation mode Auto, Blender's `mat3_normalized_to_compatible_eulO`): of the two solutions, each
+    shifted by whole turns toward `near`, the one with the smaller sum of differences; a tie keeps the first."""
+    best, best_d = None, None
+    for sol in euler_solutions(r, rotation_order):
+        e = compatible_euler(sol, near)
+        d = sum(abs(e[i] - near[i]) for i in range(3))
+        if best is None or d < best_d:
+            best, best_d = e, d
+    return best

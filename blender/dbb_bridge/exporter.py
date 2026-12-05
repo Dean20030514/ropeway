@@ -8,10 +8,12 @@ Everything is checked before anything is written: a mesh whose vertices are no l
 refused with the likely cause.
 """
 
+import math
 import os
 import re
 
 import bpy
+from mathutils import Vector
 
 from .dbb_format import axes, dson, package, pose, schema
 
@@ -165,10 +167,28 @@ def _to_lists(m):
     return [[float(m[i][j]) for j in range(4)] for i in range(4)]
 
 
+EULER_MODES = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
+
+
+def daz_channel_map(bone):
+    """Daz rotation channel -> (Blender Euler index, sign) of a bone imported from Daz (Daz channel = sign * Euler
+    angle): the importer's `channel_map`, worked out from the Daz orientation and the Blender rest frame."""
+    o = axes.quat_to_matrix([float(v) for v in bone["dbb_orientation"]])
+    rest_t = bone.matrix_local.to_3x3().transposed()
+    out = {}
+    for a, axis in enumerate("xyz"):
+        local = rest_t @ Vector(axes.vector_to_blender((o[0][a], o[1][a], o[2][a])))
+        idx = max(range(3), key=lambda i: abs(local[i]))
+        out[axis] = (idx, 1.0 if local[idx] > 0.0 else -1.0)
+    return out
+
+
 def pose_channels(context, arm):
-    """Bone name -> Daz channels of the armature's current pose (constraints and drivers included)."""
+    """Bone name -> Daz channels of the armature's current pose (constraints and drivers included). Of the two
+    channel triples of a rotation it takes the one Blender's drivers read (rotation mode Auto: the one nearest the
+    bone's own Euler channels), so correctives in Daz see the values they had in Blender."""
     context.view_layer.update()
-    skeleton, world = [], {}
+    skeleton, world, near = [], {}, {}
     names = set()
     for bone in _ordered_bones(arm):
         parent = bone.get("dbb_parent") or None
@@ -184,10 +204,13 @@ def pose_channels(context, arm):
         # rest -> posed in armature space, Blender units; then Daz figure space
         moved = pb.matrix @ bone.matrix_local.inverted()
         world[bone.name] = axes.matrix_to_daz(_to_lists(moved))
+        if pb.rotation_mode in EULER_MODES:
+            cmap = daz_channel_map(bone)
+            near[bone.name] = [cmap[a][1] * math.degrees(pb.rotation_euler[cmap[a][0]]) for a in "xyz"]
     if not skeleton:
         raise ExportError_(f"{arm.name} has no bones imported from Daz")
     try:
-        channels = pose.channels_from_world(skeleton, world)
+        channels = pose.channels_from_world(skeleton, world, near=near)
     except ValueError as e:
         raise ExportError_(str(e)) from None
     return [dict(bone=b["name"], **channels[b["name"]]) for b in skeleton]

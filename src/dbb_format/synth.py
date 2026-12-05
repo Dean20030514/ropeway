@@ -1,11 +1,10 @@
 """Small generated packages for tests: no Daz content involved.
 
-`cube_figure_package()` is a two-bone box "figure" plus a prop that uses every record of the format.
+`cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop that uses every
+record of the format.
 """
 
-import math
-
-from . import package
+from . import package, pose
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -13,17 +12,6 @@ CREATED = "2026-12-04T00:00:00Z"
 
 def _identity():
     return [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
-
-
-def _rotation_x_about(deg, center):
-    """World matrix of a rotation about the X axis through `center` (Daz space)."""
-    a = math.radians(deg)
-    c, s = math.cos(a), math.sin(a)
-    _, cy, cz = center
-    # T(center) * Rx * T(-center): translation = center - Rx * center
-    ty = cy - (c * cy - s * cz)
-    tz = cz - (s * cy + c * cz)
-    return [[1.0, 0.0, 0.0, 0.0], [0.0, c, -s, ty], [0.0, s, c, tz], [0.0, 0.0, 0.0, 1.0]]
 
 
 def _box(size, height, y0=0.0):
@@ -41,8 +29,32 @@ def _uv_set(name, faces):
     return {"name": name, "coords": coords, "face_indices": [[0, 1, 2, 3][: len(f)] for f in faces]}
 
 
+BEND_KEYS = [[0.0, 0.0], [45.0, 0.6], [90.0, 1.0]]
+TIP_SCALAR = -0.5
+
+
+def cube_controls():
+    """Controls of the cube figure: corrective BendFix = Bend * Master, Bend a tcb spline of upper's X rotation,
+    Master a constant; tip's X rotation = -0.5 * upper's X rotation (like a twist bone)."""
+    upper_x = {"bone": "upper", "channel": "rotation", "axis": "x"}
+    return [
+        {"id": "CubeFigure:Master", "label": "Correctives", "value": 1.0, "min": 0.0, "max": 1.0, "clamped": False,
+         "inputs": []},
+        {"id": "CubeFigure:Bend", "label": "Bend", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
+         "inputs": [{"op": "spline", "source": upper_x, "keys": [list(k) for k in BEND_KEYS], "interpolation": "tcb"}]},
+        {"id": "BendFix:Value", "label": "Bend Fix", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
+         "inputs": [
+             {"op": "add", "source": {"control": "CubeFigure:Bend"}, "scalar": 1.0, "addend": 0.0},
+             {"op": "multiply", "source": {"control": "CubeFigure:Master"}, "scalar": 1.0, "addend": 0.0},
+         ]},
+        {"id": "tip:XRotate", "label": "Tip Twist", "value": 0.0, "min": -180.0, "max": 180.0, "clamped": True,
+         "inputs": [{"op": "add", "source": upper_x, "scalar": TIP_SCALAR, "addend": 0.0}]},
+    ]
+
+
 def cube_figure():
-    """A box 'figure' 20 cm tall with bones `lower` and `upper`; `upper` is bent 30 degrees about X."""
+    """A box 'figure' 20 cm tall with bones `lower` and `upper` and a bone `tip` at the top that a control turns;
+    `upper` is bent 30 degrees about X."""
     vertices, faces = _box(10.0, 20.0)
     # split at the middle so the two bones have their own vertices
     vertices = vertices[:4] + [[x, 10.0, z] for x, _, z in vertices[:4]] + vertices[4:]
@@ -59,6 +71,29 @@ def cube_figure():
         "upper": [[v, 0.5] for v in middle] + [[v, 1.0] for v in upper],
     }
     identity_q = [1.0, 0.0, 0.0, 0.0]
+    skeleton = [
+        {
+            "name": "lower", "label": "Lower", "parent": None,
+            "center": [0.0, 0.0, 0.0], "end": [0.0, 10.0, 0.0], "orientation": identity_q,
+            "rotation_order": "YZX", "inherits_scale": True,
+        },
+        {
+            "name": "upper", "label": "Upper", "parent": "lower",
+            "center": [0.0, 10.0, 0.0], "end": [0.0, 20.0, 0.0], "orientation": identity_q,
+            "rotation_order": "XYZ", "inherits_scale": False,
+        },
+        {
+            "name": "tip", "label": "Tip", "parent": "upper",
+            "center": [0.0, 20.0, 0.0], "end": [0.0, 22.0, 0.0], "orientation": identity_q,
+            "rotation_order": "XYZ", "inherits_scale": True,
+        },
+    ]
+    rotations = {"lower": [0.0, 0.0, 0.0], "upper": [30.0, 0.0, 0.0], "tip": [TIP_SCALAR * 30.0, 0.0, 0.0]}
+    channels = [{"bone": b["name"], "rotation": rotations[b["name"]], "translation": [0.0, 0.0, 0.0],
+                 "scale": [1.0, 1.0, 1.0], "general_scale": 1.0} for b in skeleton]
+    world = pose.world_matrices(skeleton, channels)
+    for c in channels:
+        c["world_matrix"] = [list(r) for r in world[c["bone"]]]
     return {
         "id": "CubeFigure",
         "type": "figure",
@@ -104,37 +139,23 @@ def cube_figure():
                 },
             },
         ],
-        "skeleton": [
-            {
-                "name": "lower", "label": "Lower", "parent": None,
-                "center": [0.0, 0.0, 0.0], "end": [0.0, 10.0, 0.0], "orientation": identity_q,
-                "rotation_order": "YZX", "inherits_scale": True,
-            },
-            {
-                "name": "upper", "label": "Upper", "parent": "lower",
-                "center": [0.0, 10.0, 0.0], "end": [0.0, 20.0, 0.0], "orientation": identity_q,
-                "rotation_order": "XYZ", "inherits_scale": False,
-            },
-        ],
+        "skeleton": skeleton,
         "skin": {"method": "linear", "weights": weights},
-        "pose": [
-            {
-                "bone": "lower", "rotation": [0.0, 0.0, 0.0], "translation": [0.0, 0.0, 0.0],
-                "scale": [1.0, 1.0, 1.0], "general_scale": 1.0, "world_matrix": _identity(),
-            },
-            {
-                "bone": "upper", "rotation": [30.0, 0.0, 0.0], "translation": [0.0, 0.0, 0.0],
-                "scale": [1.0, 1.0, 1.0], "general_scale": 1.0,
-                "world_matrix": _rotation_x_about(30.0, (0.0, 10.0, 0.0)),
-            },
-        ],
+        "pose": channels,
         "morphs": [
             {
                 "name": "Stretch", "label": "Stretch", "group": "/Morphs/Tests", "kind": "shape",
                 "value": 0.5, "min": 0.0, "max": 1.0, "source_url": None,
-                "deltas": [[v, 0.0, 5.0, 0.0] for v in upper],
+                "deltas": [[v, 0.0, 5.0, 0.0] for v in upper], "control": None,
+            },
+            {
+                "name": "BendFix", "label": "Bend Fix", "group": "/Pose Controls/Tests", "kind": "corrective",
+                "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
+                "deltas": [[v, 0.0, 0.0, 1.0] for v in middle], "control": "BendFix:Value",
             },
         ],
+        "controls": cube_controls(),
+        "driven_channels": [{"bone": "tip", "channel": "rotation", "axis": "x", "control": "tip:XRotate"}],
     }
 
 

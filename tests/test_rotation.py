@@ -85,6 +85,42 @@ class RotationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.channels_from_matrix(self._matrix((0, 0, 0), "XYZ"), "XYY")
 
+    def test_euler_solutions_are_the_same_rotation(self):
+        for order in R.ORDERS:
+            for ch in [(10.0, -20.0, 35.0), (-170.0, 80.0, 120.0), (45.0, -60.0, -45.0)]:
+                m = self._matrix(ch, order)
+                first, other = R.euler_solutions(m, order)
+                mid = "XYZ".index(order[1])
+                self.assertGreater(abs(other[mid]), 90.0)
+                for sol in (first, other):
+                    a = self._matrix(sol, order)
+                    for i in range(3):
+                        self.assertVec(a[i][:3], m[i][:3], 1e-12)
+
+    def test_channels_near_keeps_a_middle_angle_past_90(self):
+        # Genesis 9's upper arm bends to Y -110 (its middle axis): the posed channels come back, not the other triple
+        for order, ch in (("XYZ", (20.0, -110.0, 30.0)), ("YZX", (35.0, 15.0, 100.0))):
+            m = self._matrix(ch, order)
+            self.assertVec(R.channels_near(m, order, ch), ch, 1e-9)
+            # negative control: without the hint the middle angle is folded back below 90
+            self.assertLess(abs(R.channels_from_matrix(m, order)["XYZ".index(order[1])]), 90.0)
+
+    def test_channels_near_picks_the_closer_solution(self):
+        # a rotation whose other solution is closer to 0 in sum (Blender's choice for a bone at rest channels)
+        m = self._matrix((68.0, 30.0, 110.0), "YZX")
+        first, other = R.euler_solutions(m, "YZX")
+        got = R.channels_near(m, "YZX", (0.0, 0.0, 0.0))
+        self.assertVec(got, (68.0, 30.0, 110.0), 1e-9)
+        self.assertLess(abs(first[2]), 90.0)
+        self.assertGreater(sum(abs(v) for v in first), sum(abs(v) for v in got))
+
+    def test_compatible_euler_whole_turns(self):
+        self.assertVec(R.compatible_euler((-175.0, 0.0, 0.0), (170.0, 0.0, 0.0)), (185.0, 0.0, 0.0))
+        self.assertVec(R.compatible_euler((30.0, 725.0, -10.0), (0.0, 0.0, 0.0)), (30.0, 5.0, -10.0))
+        # unwrap near the reference: a channel kept past 180 when the bone's own channel is there
+        m = self._matrix((0.0, 0.0, 190.0), "XYZ")
+        self.assertVec(R.channels_near(m, "XYZ", (0.0, 0.0, 185.0)), (0.0, 0.0, 190.0), 1e-9)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-# Exchange package format 0.2
+# Exchange package format 0.3
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -39,6 +39,8 @@ A package is a folder:
 - Changes in 0.2: the optional `textures/` folder and package-relative `MaterialValue.image` paths (rule 11);
   colours of 8-bit Daz colour properties are written linear like every other colour (0.1 writers gave their sRGB
   values).
+- Changes in 0.3: pose-driven correctives (Morph `kind` `corrective` with `Morph.control`), `Object.controls` and
+  `Object.driven_channels` on figures (see "Controls"), rules 12-14; corrective morphs are left out of the rest shape.
 
 ## Space and units
 
@@ -70,14 +72,45 @@ A package is a folder:
   shows (before skinning) with the figure's bone channels at rest (rotations and translations 0, scales 1; what other
   properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence) and the morphs listed in
   `Object.morphs` at 0. Every other morph is applied at its value in that rest pose, pose-driven correctives (JCMs)
-  included; how correctives change with the pose is not exported in 0.2. A fitted object's rest shape is measured
-  with its figure in the rest pose. The rest shape does not depend on the current pose.
-- Each Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes from 0 to
-  1, including every morph that control drives through formulas. A fitted object carries a Morph of the same name
-  when the figure's morph moves it (projected morphs); importers drive it from the figure's.
-- Setting every shape key to its Morph's `value` reproduces the rest shape Daz Studio shows.
+  that are not exported included. A fitted object's rest shape is measured with its figure in the rest pose. The rest
+  shape does not depend on the current pose.
+- Each `shape` Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes
+  from 0 to 1, including every morph that control drives through formulas (exported correctives excluded). A
+  `corrective` Morph's `deltas` are the morph's own offsets, applied at the value of its control (see "Controls").
+  A fitted object carries a Morph of the same name when the figure's morph moves it (projected morphs); importers
+  drive it from the figure's.
+- Setting every `shape` Morph's shape key to its `value` and every `corrective` one to its control's value in the
+  rest pose reproduces the rest shape Daz Studio shows.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
+
+## Controls
+
+A figure's `controls` are the Daz properties (ERC formulas) that make correctives and some bone channels follow the
+pose. Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_erc.dsa`, `tests/daz/check_erc.py`), a control's value
+is
+
+    clamp((value + sum of additive inputs) * product of multiplicative inputs, min, max)    (clamp when clamped)
+
+- An `add` input contributes `scalar * source + addend` (Daz ERC DeltaAdd and Add), a `multiply` input the same as a
+  factor (ERC Multiply), a `spline` input the spline of the source through its `keys` `[x, y]` (ERC Keyed). Outside
+  its keys a spline holds the first or the last value. `linear` joins the keys with lines, `constant` holds each
+  key's value up to the next key, and `tcb` (tension, continuity and bias 0, all Genesis 9 uses) is cubic Hermite
+  per segment with slope 0 at the first and the last key and slope `(y[i+1] - y[i-1]) / (x[i+1] - x[i-1])` at the
+  keys between. `src/dbb_format/formula.py` implements this.
+- A source is another control or a bone's rotation channel. A bone source's value is the Daz channel in degrees as
+  Daz evaluates it (`BonePose.rotation`: what the user posed plus what formulas add); importers read it from the
+  posed bone (`importer.channel_map` gives the Blender Euler axis and sign).
+- The exporter writes the controls the correctives and driven channels read, down to the bones. A control that does
+  not depend on the pose (an expression slider, a character dial) is written as a constant: no inputs, `value` its
+  current Daz value, not clamped. Correctives that are 0 in every pose that way (e.g. Genesis 9's Flex morphs while
+  Flexion Automatic Strength is 0) are not exported.
+- `Morph.control` names the control whose value the corrective's shape key takes. `driven_channels` name bone
+  channels whose value comes from a control (Genesis 9's twist bones follow the limb's twist); the control's value
+  is the channel value in degrees (rotation) or centimetres (translation), the user's own part included as `value`.
+- Daz Studio 6.26 sometimes reads twice the formula's value for some of Genesis 9's Flex morphs that have an alias
+  property on a bone, which ones depending on what a script did before; the formula above is what is exported
+  (`docs/ai/agents/live-testing.md`).
 
 ## Records
 
@@ -137,6 +170,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `skin` | Skin | figure | | Skin binding. |
 | `pose` | array<BonePose> | figure | | Current pose: one entry per bone in `skeleton`. |
 | `morphs` | array<Morph> | yes | | Morphs exported as shape keys. |
+| `controls` | array<Control> | figure | | Formulas the correctives and driven channels read (see "Controls"). |
+| `driven_channels` | array<DrivenChannel> | figure | | Bone channels a control drives. |
 
 ### Source
 
@@ -222,12 +257,54 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `name` | string | yes | | Daz modifier name, unique in the object. |
 | `label` | string | yes | | Daz property label. |
 | `group` | string | yes | | Daz property group path, e.g. `/Morphs/Custom`. |
-| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz. 0.2 exports `shape` only. |
+| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz: `shape` a user dial, `corrective` the pose. `expression` is not written yet. |
 | `value` | number | yes | | Current value of the control in Daz (its own value, without what ERC adds). |
 | `min` | number | yes | | Slider minimum. |
 | `max` | number | yes | | Slider maximum. |
 | `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |
 | `deltas` | array<delta> | yes | | Sparse offsets from `Mesh.vertices`; each vertex at most once. |
+| `control` | string\|null | yes | | For a `corrective`: id of the control whose value it takes; null for a fitted object's corrective that follows the figure's morph of the same name. Null for a `shape`. |
+
+### Control
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique among the object's controls: `<owner>:<property>`, the owner a Daz modifier, bone or node name (`body_cbs_thigh_z90p_l:Value`, `Genesis9:body_ctrl_basejointcorrectives`). |
+| `label` | string | yes | | Daz property label. |
+| `value` | number | yes | | The property's own value (without what ERC adds); for a constant, its whole value. |
+| `min` | number | yes | | Minimum. |
+| `max` | number | yes | | Maximum. |
+| `clamped` | boolean | yes | | Whether the value is clamped to `min`..`max`. |
+| `inputs` | array<Input> | yes | | ERC inputs; empty for a constant. |
+
+### Input
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `op` | string | yes | `add`, `multiply`, `spline` | How the source enters the value (see "Controls"). |
+| `source` | InputSource | yes | | What it reads. |
+| `scalar` | number | no | | `add` and `multiply` only. |
+| `addend` | number | no | | `add` and `multiply` only. |
+| `keys` | array<vec2> | no | | `spline` only: `[x, y]` with increasing x, at least one. |
+| `interpolation` | string | no | `linear`, `tcb`, `constant` | `spline` only. |
+
+### InputSource
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `control` | string | no | | Id of a control of the same object. |
+| `bone` | string | no | | A bone of the skeleton (with `channel` and `axis`, without `control`). |
+| `channel` | string | no | `rotation` | The bone channel. |
+| `axis` | string | no | `x`, `y`, `z` | The Daz axis of the channel. |
+
+### DrivenChannel
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `bone` | string | yes | | Bone name. |
+| `channel` | string | yes | `rotation`, `translation` | The Daz channel. |
+| `axis` | string | yes | `x`, `y`, `z` | The Daz axis. |
+| `control` | string | yes | | Id of the control whose value the channel takes. |
 
 ### AssetEntry
 
@@ -262,6 +339,13 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 11. `MaterialValue.image` is null, an absolute path (`C:/...` or `/...`), or `textures/<path>` without empty, `.`
     or `..` parts; paths use `/` only. Whether the file exists is the reader's concern (Daz may reference a missing
     texture).
+12. Controls: unique ids; `min` ≤ `max`; an input's source is either `control` alone, naming a control of the object,
+    or `bone`, `channel` and `axis`, naming a bone of the skeleton; no control reads itself through others; `add` and
+    `multiply` inputs have `scalar` and `addend` and no `keys` or `interpolation`; `spline` inputs have `keys` (at
+    least one, x increasing) and `interpolation` and no `scalar` or `addend`.
+13. Morph `control`: a `shape` Morph has none; a `corrective` Morph names a control of the object, or has none when
+    the object has a `conform_target` whose figure has a Morph of the same name.
+14. Driven channels: the bone is in the skeleton, `control` names a control, and no channel appears twice.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -300,6 +384,9 @@ What the Blender exporter writes:
   all ten channels, computed from the posed bone transforms relative to the figure node (`pose.channels_from_world`,
   the inverse of the model in "Space and units"): the translation is where the joint centre moved, the scale is
   per axis of the bone orientation with `scale/general` 1, and the rotation channels are the Euler angles of
-  `O^-1 L O` in the bone's rotation order with the middle angle within [-90, 90]. The figure node's own channels are
-  not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
+  `O^-1 L O` in the bone's rotation order. Of a rotation's two Euler triples the exporter writes the one the
+  importer's corrective drivers read (`rotation.channels_near`, Blender's compatible-Euler rule with the bone's own
+  Euler channels as reference), so a middle angle past 90 degrees (Genesis 9's upper arm at Y -110) comes back as
+  posed and Daz's correctives read the same values as Blender's; bones without Euler channels get the triple with the
+  middle angle within [-90, 90]. The figure node's own channels are not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
   that this is what Daz shows (see the Daz script `Load from Blender`).

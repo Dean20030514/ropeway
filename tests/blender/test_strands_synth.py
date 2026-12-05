@@ -1,7 +1,7 @@
 """Hair strands on the generated cube (plan item 8.2): the hair curves have the file's strands and points at rest, the
 strands on the cube's top face move rigidly with the `upper` bone when posed and with the Stretch shape key, roots on
 a side face that bends stay on it, with the cube subdivided (the binding reads vertices from before subdivision);
-materials, radius, and Cycles/EEVEE outputs.
+materials, radius, one surface for Cycles and EEVEE, and EEVEE's ray tracing switched on.
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_strands_synth.py
 No Daz content involved (dbb_format.synth).
@@ -93,9 +93,14 @@ def main():
         b0 = counts[0]
         checks["radius"] = abs(radius[0] - 0.0001) < 1e-9 and abs(radius[counts[0] - 1] - 0.000025) < 1e-9 and \
             abs(radius[b0] - 0.00015) < 1e-9 and abs(radius[b0 + counts[1] - 1] - 0.00005) < 1e-9
-        outputs = {n.target for m in cd.materials for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"}
-        checks["hair_bsdf"] = outputs == {"CYCLES", "EEVEE"} and all(
-            any(n.bl_idname == "ShaderNodeBsdfHairPrincipled" for n in m.node_tree.nodes) for m in cd.materials)
+        # one set of surface nodes for Cycles and EEVEE, no Principled Hair BSDF (plan item 8.2, 2026-12-05), and EEVEE's
+        # ray tracing switched on by the import
+        outputs = [n.target for m in cd.materials for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"]
+        checks["surface_for_all_engines"] = outputs == ["ALL"] * len(cd.materials) and not any(
+            n.bl_idname == "ShaderNodeBsdfHairPrincipled" for m in cd.materials for n in m.node_tree.nodes)
+        info["scene"] = report.get("scene", {})
+        checks["eevee_raytracing"] = bpy.context.scene.eevee.use_raytracing and \
+            info["scene"].get("eevee_use_raytracing") == [False, True]
         sr = info["strands_report"] or {}
         checks["root_distance"] = abs(sr.get("root_distance_max_cm", 0.0) - 0.2) < 1e-4
 

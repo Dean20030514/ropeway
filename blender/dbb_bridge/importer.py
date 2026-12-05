@@ -892,6 +892,13 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             cycles.transparent_max_bounces < MIN_TRANSPARENT_BOUNCES:
         report.scene["cycles_transparent_max_bounces"] = [cycles.transparent_max_bounces, MIN_TRANSPARENT_BOUNCES]
         cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
+    # strands: without ray tracing EEVEE lights every strand of a dense lock by the whole world, as if no other strand
+    # were in the way (the G8F Strand-Based Hair Mohawk came out flat and 4.5-5.4x as bright as in Iray; with
+    # screen-space ray tracing, Blender's default method, 1.5-2.2)
+    eevee = getattr(context.scene, "eevee", None)
+    if strand_objects and eevee is not None and hasattr(eevee, "use_raytracing") and not eevee.use_raytracing:
+        report.scene["eevee_use_raytracing"] = [False, True]
+        eevee.use_raytracing = True
 
     # parents (props, and figures parented to another object without being fitted to it)
     for rec in ordered:

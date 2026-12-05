@@ -4,8 +4,10 @@ them in Cycles and EEVEE through Daz's cameras under the same uniform dome, and 
 A case runs the checks its truth lists (`checks`; plan item 5's cases: eyes and lashes). Hair (plan item 8.2): over
 the pixels where the hair objects (the case's `hair` pattern) are in front, in every shot but the body shot, the mean
 linear luminance is between MIN_RATIO and MAX_HAIR_RATIO of Iray's, in Cycles and in EEVEE; the import raised Cycles'
-transparent bounces to at least 32. Negative controls for hair, over all cases: cutout opacity dropped, and Cycles at
-Blender's default of 8 transparent bounces; each hair check must fail under one of them for some case.
+transparent bounces to at least 32 when it brought cutout surfaces, and switched EEVEE's ray tracing on when it brought
+strands. Negative controls for hair, over all cases: cutout opacity dropped, Cycles at Blender's default of 8
+transparent bounces, and strands shaded as before 2026-12-05 (a Principled Hair BSDF fed Daz's colour in Cycles, EEVEE
+without ray tracing); each hair check must fail under one of them for some case.
 
 Run: python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<time>-Render
 Checks, per character:
@@ -254,8 +256,29 @@ def region_ratio(blender, iray, sel, dome_blender, dome_iray):
 
 # ---- negative control: what a naive conversion does
 
+def old_strand_shading(mat):
+    """Strands as the importer drew them before 2026-12-05 (plan item 8.2): for Cycles a Principled Hair BSDF (colour
+    parametrisation) fed the hair colour (dual lobe hair's hair lobe, else the base colour), the surface nodes for EEVEE
+    only."""
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+    out.target = "EEVEE"
+    lobe = next((n for n in nt.nodes if n.label == "Hair lobe"), None)
+    if lobe is not None:
+        colour = lobe.inputs["Color"].default_value
+    else:
+        colour = next(n for n in nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled").inputs["Base Color"].default_value
+    hair = nt.nodes.new("ShaderNodeBsdfHairPrincipled")
+    hair.parametrization = "COLOR"
+    hair.inputs["Color"].default_value = tuple(colour)
+    cycles = nt.nodes.new("ShaderNodeOutputMaterial")
+    cycles.target = "CYCLES"
+    nt.links.new(hair.outputs[0], cycles.inputs["Surface"])
+
+
 def naive_materials(objects):
-    """Thin-walled refraction as plain Principled transmission, cutout opacity ignored."""
+    """Thin-walled refraction as plain Principled transmission, cutout opacity ignored, strands shaded the old way
+    (old_strand_shading; the caller also switches EEVEE's ray tracing off)."""
     changed = []
     for obj in objects:
         for slot in obj.material_slots:
@@ -264,6 +287,11 @@ def naive_materials(objects):
                 continue
             kind = mat.get("dbb_kind", "")
             nt = mat.node_tree
+            if kind.endswith("/strands"):
+                old_strand_shading(mat)
+                mat["dbb_naive"] = True
+                changed.append(mat.name)
+                continue
             if kind.endswith("/thin_glass"):
                 for n in list(nt.nodes):
                     nt.nodes.remove(n)
@@ -326,9 +354,13 @@ def run_case(run, name, case_truth, truth, version):
     wanted = case_truth.get("checks", ["eyes", "lashes"])
     hair_pattern = re.compile(case_truth["hair"]) if case_truth.get("hair") else None
     if "hair" in wanted:
-        # the import, not the test, sets Cycles' transparent bounces
+        # the import, not the test, sets Cycles' transparent bounces (when it brings cutout surfaces) and EEVEE's ray
+        # tracing (when it brings strands)
         info["scene_settings"] = report.get("scene", {})
-        checks["transparent_bounces"] = bpy.context.scene.cycles.transparent_max_bounces >= MIN_TRANSPARENT_BOUNCES
+        if any(m["transparent"] for m in report["materials"]):
+            checks["transparent_bounces"] = bpy.context.scene.cycles.transparent_max_bounces >= MIN_TRANSPARENT_BOUNCES
+        if any(o.type == "CURVES" for o in objects):
+            checks["eevee_raytracing"] = bool(bpy.context.scene.eevee.use_raytracing)
     device = use_gpu()  # after read_factory_settings, which resets the preferences
     info["cycles_device"] = device
     bg_node = setup_scene(truth["environment"], truth["size"], device, keep_bounces="hair" in wanted)
@@ -418,12 +450,17 @@ def run_case(run, name, case_truth, truth, version):
             failed[region_check("hair", "CYCLES")] = any(v is not None and not region_ok("hair", v)
                                                          for v in bounces.values())
         info["naive_changed"] = naive_materials(objects)
+        eevee = bpy.context.scene.eevee
+        kept_rt = eevee.use_raytracing
+        if any(o.type == "CURVES" for o in objects):
+            eevee.use_raytracing = False  # strands the old way: EEVEE without ray tracing
         naive = {}
         for shot in control_shots:
             ids, names, owners, iray, pixels = shot_render(shot, f"dbb_{shot}_naive", "-naive")
             reg = regions(ids, names, owners)
             naive[shot] = {e: {k: region_ratio(px, iray, v, dome[e], dome["iray"]) for k, v in reg.items()}
                            for e, px in pixels.items()}
+        eevee.use_raytracing = kept_rt
         info["naive"] = naive
         for e in ENGINES:
             for r in ("eyes", "lashes", "hair"):

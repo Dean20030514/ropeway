@@ -4,7 +4,7 @@ Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|st
 Writes <out>/uniform.hdr (a constant 1.0 latitude-longitude map for Iray's dome) and <out>/job.json (the characters,
 read only from the user's library, and the render settings). Nothing here is Daz content. The default set is item5
 (the characters of plan item 5); hair is plan item 8.2's card hair and shell on Genesis 9; strands is its dForce hair on
-Genesis 9 and Strand-Based Hair on Genesis 8 Female (with one card hair case for the negative controls).
+Genesis 9 and Strand-Based Hair on Genesis 8 Female.
 A case may list its `shots` (body, face, eyes, back; body is needed: its background calibrates the exposure) and its
 `checks` (eyes, lashes, hair; `hair` is a regular expression for the objects that make up the hair region).
 """
@@ -86,10 +86,7 @@ STRAND_CASES = [
         "hair": "(?i)mohawk",
     },
 ]
-# strands: the negative controls (cutout opacity dropped, 8 transparent bounces) only reach card hair, so Mavick runs
-# with the strand cases to show the hair checks can fail
-SETS = {"item5": CASES, "hair": HAIR_CASES, "strands": HAIR_CASES[:1] + STRAND_CASES,
-        "all": CASES + HAIR_CASES + STRAND_CASES}
+SETS = {"item5": CASES, "hair": HAIR_CASES, "strands": STRAND_CASES, "all": CASES + HAIR_CASES + STRAND_CASES}
 
 
 def write_constant_hdr(path, width=16, height=8):

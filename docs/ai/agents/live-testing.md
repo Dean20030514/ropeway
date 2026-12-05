@@ -337,9 +337,11 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   20261205-113712-Render; Iray 4–23 s a shot): with a Principled Hair BSDF (colour parametrisation) fed Daz's colour,
   Cycles shows Pixie light and see-through (hair region 2.92–3.51 of Iray) and the Mohawk red (1.24–1.26); EEVEE
   shows the Mohawk flat and bright (4.47–5.41: no occlusion between strands). The colour parametrisation means the
-  colour of a whole lock after multiple scattering; Daz's colour is the fibre surface's. A scratch run on Blender 5.3
-  with the recipe's surface nodes in Cycles too gave Pixie 1.13–1.18 and the Mohawk 1.69, close in colour; EEVEE with
-  screen-space ray tracing on gave Pixie 0.87–1.00 and the Mohawk 1.53–2.20.
+  colour of a whole lock after multiple scattering; Daz's colour is the fibre surface's. With the recipe's surface
+  nodes in Cycles too and EEVEE's screen-space ray tracing on (the importer since 2026-12-05, plan.md "已答复" 11):
+  Pixie Cycles 1.13–1.18, EEVEE 0.87–1.00; the Mohawk Cycles 1.69, EEVEE 1.53–2.20, close to Iray's colours (Blender
+  5.2.3 and 5.3.0 the same). `render_compare.py` keeps the old shading as a negative control. Blender 5.2 and 5.3
+  start with EEVEE's ray tracing off and its method at "SCREEN".
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

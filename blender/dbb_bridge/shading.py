@@ -404,32 +404,17 @@ def _flat(builder, ch):
 
 
 def strand_recipe(r, builder):
-    """A recipe for hair strands: every channel a plain value (no UVs on strands), no normal map, bump or cutout."""
+    """A recipe for hair strands: every channel a plain value (no UVs on strands), no normal map, bump or cutout.
+
+    Cycles and EEVEE shade the strands with these surface nodes, as Iray shades its curves with the surface's MDL. Not
+    a Principled Hair BSDF: its colour is the colour of a whole lock after scattering through many fibres, Daz's is the
+    surface of one fibre; fed Daz's colour it drew Pixie light and see-through (2.9-3.5x Iray's brightness) and the
+    Mohawk red, against 1.1-1.7x and Iray's colours with these nodes (plan item 8.2, user's choice 2026-12-05)."""
     r = dict(r, inputs={k: _flat(builder, v) for k, v in r["inputs"].items() if k != "Alpha"},
              normal=None, bump=None, transparent=False)
     if r["surface"] == "cutout":
         r["surface"] = "opaque"
     return r
-
-
-def add_hair_bsdf(builder, r):
-    """Cycles renders strands with a Principled Hair BSDF (colour parametrisation) on its own output; the recipe's
-    nodes stay on an EEVEE output (EEVEE has no hair BSDF)."""
-    nodes = builder.nt.nodes
-    eevee = next(n for n in nodes if n.bl_idname == "ShaderNodeOutputMaterial")
-    eevee.target = "EEVEE"
-    hair = builder.node("ShaderNodeBsdfHairPrincipled", 1, "Daz strand colour")
-    hair.parametrization = "COLOR"
-    colour = r["inputs"].get("Base Color")
-    if r["hair"] is not None:
-        colour = r["hair"]["glossy_color"]
-    c = M.constant(_flat(builder, colour)) if colour is not None else None
-    if c is not None:
-        hair.inputs["Color"].default_value = (*(c if isinstance(c, tuple) else (c, c, c)), 1.0)
-    out = nodes.new("ShaderNodeOutputMaterial")
-    out.target = "CYCLES"
-    out.location = (COLUMN, -400)
-    builder.link(hair.outputs[0], out.inputs["Surface"])
 
 
 def build_material(rec, owner_label, report, images, uv_names=(), strands=False):
@@ -448,8 +433,6 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False)
         if r["hair"] is not None:
             r["hair"] = {k: _flat(builder, v) for k, v in r["hair"].items()}
     builder.build(r)
-    if strands:
-        add_hair_bsdf(builder, r)
     for w in r["warnings"]:
         report.warn(f"{owner_label} / {rec['name']}: {w}")
     report.materials.append({"object": owner_label, "material": rec["name"], "kind": M.describe(r),

@@ -1,0 +1,92 @@
+# 规划
+
+> 状态：**已确认**（2026-12-05）。同日起草，用户对 8 个待答问题选择“按你的推荐定”；随后按新事实修订（DAZ 端改用本项目自己的 C++ 插件，见“已答复”第 1、8 条），用户在对话里选择“修订并确认规划，做第 1 项”。
+
+内容来自用户 2026-12-05 在对话里的话和选择（“完全摆脱” DazScriptServer 和它的 API 令牌，自己做 AI to DAZ 和 AI to Blender；一个仓库 `DazBlenderMCP`；GPL-3.0-or-later；本轮先建项目骨架；8 个待答问题按推荐定），DazBlenderBridge 规划里的相关决定（第 7 项的信箱通道按能给本项目复用来设计），以及同日的调研（`docs/调研-2026-12.md`）。没有用户原话支撑的选择写成文末的待答问题。
+
+## 目标
+
+1. 让 AI 助手经 MCP 操作 DAZ Studio 6（“AI to DAZ”）和 Blender 5.x（“AI to Blender”）。
+2. 完全不依赖 DazScriptServer 和它所有 DAZ 实例共用的 API 令牌，也不依赖其他第三方桥（包括 Blender Lab 官方的 MCP 服务器）。
+3. 通道和 DazBlenderBridge 第 7 项的一键发送共用一种格式（它的规划写明，第 7 项的通道按能给本项目复用来设计）。
+
+## 现状（2026-12-05）
+
+- 只有骨架：`AGENTS.md`、`CLAUDE.md`、`README.md`、`LICENSE`（GPL-3.0）、调研报告和本规划草稿。git 已初始化，没有提交，没有 remote。
+- DazBlenderBridge 第 7 项已完成并提交（`6789f20`）：信箱规格（它的 `format/SPEC.md` “Mailbox”，信箱格式 0.1）、Python 参考实现 `src/dbb_format/mailbox.py`、Blender 端监听，以及 DAZ 端的 C++ 插件 `dsp_DazBlenderBridge.dll`（DS6 SDK 6.26.2026.27900，VS 2026 加 Qt 6.10.3 编译；信箱核心 `daz/plugin/src/DbbMailbox.*` 只用 Qt Core，带 10 个单元测试；有弹窗、忙碌光标或正在渲染时不动）。用户已领到 SDK，插件已装进 `C:\Program Files\DAZ 3D\DAZStudio6\plugins`。
+- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；Blender 5.2、5.3；Python 3.15.2；本机的 Claude 已连着 Blender Lab 官方 MCP（无认证，TCP 9876）。
+
+## 方案
+
+- **MCP 服务器**：一个 Python 程序，只用标准库，经 stdio 和 MCP 客户端通信，同时实现 2025-11-25（`initialize` 握手）和 2026-07-28（每个请求带 `_meta`，`server/discover`）两代协议，因为现有客户端还在用旧版。同一个程序登记成两个服务器（DAZ 一个、Blender 一个，用启动参数区分），只用其中一个时不占另一个的上下文。
+- **服务器到 DAZ/Blender 的通道**：沿用 DazBlenderBridge 第 7 项的“信箱”文件夹：请求、回执、presence 都是小 JSON 文件，原子改名认领，每个 DAZ/Blender 进程有自己的 presence。不开端口、不用令牌，Blender 扩展也不需要 `network` 权限；信任边界是用户自己的文件夹。在第 7 项的 `import_package` 之外加“调用工具”的消息，大结果（截图、渲染图）写成文件、回执里给路径。
+- **DAZ 端**：本项目自己的 C++ 插件 `dsp_DazBlenderMCP.dll`（DS6 SDK）监视信箱，DAZ 一开就在监听；信箱核心从 DazBlenderBridge 的 `DbbMailbox` 拷贝过来（文件头注明来源）。工具的实现都是 DAZ Script，由插件在主线程运行；有弹窗、忙碌光标或正在渲染时先不认领。（2026-12-05 改，原为“先用常驻 DAZ Script 循环，以后再加插件”，见“已答复”第 1 条。）
+- **Blender 端**：一个 Blender 扩展，用 `bpy.app.timers` 轮询信箱（不开线程）；另给测试和无头使用提供 `blender -b --command` 的阻塞循环入口，因为后台模式下计时器不触发。
+- **工具**：少而准，按档位分组，默认只开常用的一档，避免工具说明占满上下文。每个工具标只读、可撤销、破坏性三类之一；破坏性的需要确认；每次操作在 DAZ/Blender 里留一条撤销记录。原始脚本执行（DAZ Script / Python）默认关，由用户在 DAZ/Blender 端的设置里手动打开，整个会话有效；客户端自己对每次工具调用的批准照旧。不做任何联网下载；从场景读出的文本标成不可信数据并限长。
+- **版本**：DAZ Studio 6.26 起；Blender 最低 5.2 LTS，5.2 和 5.3 都实测。
+- **客户端**：先支持 Claude Code、Codex、Cursor；dsh 的登记方式还没查，Claude 桌面版以后再说。
+
+## 规划项（按顺序）
+
+### 1. 通道规格和 MCP 服务器核心
+
+- 写通道规格 `protocol/SPEC.md`（英文）：在 DazBlenderBridge “Mailbox” 的基础上加工具调用的请求和回执、错误、超时、取消、大结果走文件。
+  - 2026-12-05 改（用户在对话里选择“各自一份，规则相同”）：原写“两个仓库共用这一份格式”。设计下来两边只有文件规则相同（先写 `.tmp` 再改名、改名认领、presence 心跳），消息内容不同；两个 DAZ 插件不能共用一个收件箱；Claude、Codex 桌面版是 MSIX 打包程序，它们启动的服务器写进 AppData（含 `%TEMP%`，未核实）的文件 DAZ、Blender 可能看不到。所以本仓库的规格自成一体，写明哪几条规则与 DazBlenderBridge 信箱 0.1 相同，共用规则以后要改时两边手动同步；信箱默认放 `%USERPROFILE%\.dazblendermcp\mailbox`。
+- MCP 服务器（标准库，stdio，两代协议）：`tools/list`、`tools/call`、取消；按 presence 找到正在监听的 DAZ/Blender 实例，有多个时可以指定；对方不在时立即给出清楚的错误。要放进 Blender 扩展的信箱代码在 Blender 自带的 Python 3.13 上也要能跑。
+- 一个只用于测试的假应用端，模拟 DAZ/Blender 读信箱、回结果。
+- 验收：
+  - 自测全部通过，每条规格都有测试覆盖，并有负向对照（如往 stdout 混入非 MCP 内容、认领竞争时两个接收者、超时不撤回）会变红。
+  - 用官方 Python SDK 的客户端（临时虚拟环境，不进仓库）分别按 2025-11-25 和 2026-07-28 连上服务器，列出工具，经假应用端调用成功。
+  - Claude Code 用项目作用域的临时 `.mcp.json` 登记后能调用（用完删掉，不改用户的全局配置）。
+- 进展（2026-12-05）：已完成，验收全部通过。
+  - 规格 `protocol/SPEC.md`（信箱格式 `dazblender-mcp-mailbox` 0.1，规则 M1–M16、S1–S14）；代码 `src/dbmcp/`（`records`、`mailbox`、`catalog`、`server`），启动入口 `src/dbmcp_server.py`；假应用端 `tests/fakeapp.py`。工具先只有 `list_instances`、`use_instance`、`get_app_info` 三个，其余随第 2、3 项加。
+  - 自测：`python -I tools/check.py` 在本机 Python 3.15.2 和 Blender 5.2、5.3 自带的 3.13.13 上各 48 个测试通过（1 个建符号链接的测试因权限跳过）；每条规则都有测试点名，`tests/test_spec_sync.py` 检查。负向对照：不独占的认领让两个接收者都拿到请求、认领和撤回两边都“赢”；去掉撤回后请求留在收件箱；去掉 stdout 保护后杂讯混进 stdout；规格表格或规则少测都会被同步检查发现。
+  - 实测发现：DazBlenderBridge 信箱 0.1 的“改名认领、删除撤回”在 Windows 上不互斥（两个线程改名同一文件，2000 个里 940–1250 个两边都成功；改名和删除两边都成功 23–33 个）。本项目改用独占创建的标记文件 `<id>.claim` 仲裁，同样的实验重复 0 次（SPEC.md M7、M9）。
+  - 官方 SDK 验收：`mcp` 2.3.0（临时虚拟环境，不进仓库）的 `Client` 以 `legacy`（协商到 2025-11-25）、固定 `2026-07-28`、`auto`（先探测 discover）三种方式连上，列出工具，经假 DAZ 调通 `get_app_info`，未知工具和错误参数按规范报错，信箱无残留。
+  - Claude Code 验收：`pwsh -NoProfile -File tools\claude_code_check.ps1`，Claude Code 2.1.287 启动服务器、调用 `get_app_info`，答出假 DAZ 的 pid，信箱无残留（第一次因本机 CLI 登录过期失败，用户重新登录后通过）。用的是 `--mcp-config` 临时文件加 `--strict-mcp-config`，没写项目的 `.mcp.json`：同样不碰用户配置，还省去项目服务器的信任确认，属于验收做法的细节调整。
+
+### 2. AI to DAZ 最小可用版
+
+- DAZ 端插件 `dsp_DazBlenderMCP.dll`：监听信箱、写 presence、在主线程运行工具的 DAZ Script、回执；工具：场景摘要、节点详情、视口截图、执行 DAZ Script（默认关）。插件装进 DAZ 的 plugins 文件夹（用户真实的 DAZ 也会载入它）前先在对话里征得同意。
+- 插件认两个环境变量：`DBMCP_MAILBOX`（信箱位置，同 SPEC.md M1）和 `DBMCP_LISTEN=0`（载入但完全不监听：不写 presence、不认领）。DAZ汉化 和 DazBlenderBridge 的测试实例也会载入本插件，靠这两个变量避开（2026-12-05 加入，用户批准；原因：兄弟仓库的协调请求，见 AGENTS.md “Sibling repositories”）。DAZ 端界面在代码里用英文，由 DAZ汉化 在绘制时翻译；工具按 `getName()` 和枚举序号找节点和属性，不按标签。
+- 验收（DS 6.26 独立实例）：经 MCP 调每个工具，结果与 DAZ 里直接读的一致；执行脚本关着时被拒绝；插件监听期间 DAZ 界面照常响应，Iray 渲染、模态对话框出现时监听不死锁、不丢请求（实测记录）；DAZ 没开时 MCP 调用在几秒内返回清楚的错误；设了 `DBMCP_LISTEN=0` 的实例不写 presence、不认领；DazScriptServer 的设置和令牌文件前后不变；实例文件夹和注册表键清理干净。
+
+### 3. AI to Blender 最小可用版
+
+- 扩展：监听信箱、写 presence；工具：场景摘要、物体详情、视口截图、执行 Python（默认关）。
+- 验收（Blender 5.2 和 5.3 各一次，`--factory-startup` 加临时配置）：经 MCP 调每个工具，结果与直接读 `bpy` 一致；执行 Python 关着时被拒绝；同时开两个 Blender 时能分别指定；Blender 没开时 MCP 调用在几秒内返回清楚的错误；测试全程没碰用户的 Blender 配置和正在运行的 Blender。
+
+### 4. 常用工具第一批
+
+- 范围在第 2、3 项完成后确认。候选（来自调研里用户想要的）：DAZ 载入素材、摆姿势、拨形变和表情、相机构图、灯光、渲染；Blender 场景搭建、灯光、材质、渲染、批量改名清理导出。
+- 验收标准随范围一起定，至少包括：破坏性操作没有确认时不执行；每次操作能撤销一步回到原状。
+
+### 5. 与 DazBlenderBridge 联动
+
+- 经工具调用 DazBlenderBridge 的导出和导入，让 AI 一句话把 DAZ 角色送到 Blender，或把 Blender 里的形变、姿势带回 DAZ。范围在第 4 项之后、并看第 7 项进度再确认。
+
+### 6. 安装、登记和发布
+
+- 安装方式；Claude Code、Codex、Cursor 的登记说明（Cursor 在 Windows 上命令路径带空格会被拆开），开工时查 dsh 怎么登记；中文 README 和使用说明；许可和第三方声明。
+- 验收：在干净的 Blender 配置、独立 DAZ 实例和临时的客户端配置里按说明安装、使用、卸载都正常；发布按全局约定在推送日、经用户批准后做。
+
+### 7. （2026-12-05 并入第 2 项）
+
+- 原为“DAZ 端 C++ 插件（以后的升级）”。SDK 和编译环境已经有了，DAZ 端在第 2 项直接用插件，见“已答复”第 1 条。
+
+## 已答复（2026-12-05，用户在对话里对 8 个待答问题选择“按你的推荐定”）
+
+1. DAZ 端监听：先用常驻 DAZ Script 循环，以后加 C++ 插件作为升级，两者共用同一个信箱协议。原因：现在没有 SDK 也能开工；SDK 是 beta，DS6 各版本之间插件不保证兼容，DAZ 每次更新都可能要重编。
+   - 2026-12-05 改（用户在对话里选择“本项目自己的 C++ 插件”）：DazBlenderBridge 第 7 项已用 DS6 SDK 编出插件并实测，SDK 和编译环境都有了，所以 DAZ 端直接用本项目自己的插件 `dsp_DazBlenderMCP.dll`，拷贝它的信箱核心，不再先做常驻脚本，少做一套实现。代价不变：DAZ 每次更新都可能要重编插件。没选的两条：扩展 DazBlenderBridge 的插件（少装一个 DLL，但两个仓库耦合）；照原计划先做常驻脚本。
+2. MCP 服务器只用标准库，不用官方 SDK（`mcp` 2.3.0）。原因：和 DazBlenderBridge 一致，不用建虚拟环境、不带依赖；代价是两代协议和以后的规范变化要自己跟。
+3. 版本范围沿用 DazBlenderBridge：DAZ Studio 6.26 起；Blender 最低 5.2 LTS，5.2 和 5.3 都实测。
+4. 同一个程序登记成 DAZ、Blender 两个服务器，只用其中一个时省上下文。
+5. 原始脚本执行默认关，由用户在 DAZ/Blender 端的设置里手动打开，整个会话有效；客户端对每次调用的批准照旧。
+6. 先支持 Claude Code、Codex、Cursor；dsh 的登记方式还没查。
+7. 第 1 项之后先做 DAZ（第 2 项），再做 Blender（第 3 项）：出发点就是摆脱 DazScriptServer，Blender 端用户已有官方方案能先用着。
+8. DazBlenderBridge 第 7 项：选的是“把它未提交的信箱代码先在本地提交保存，第 7 项暂停，等本项目第 1 项定下通道格式后直接复用”。执行时发现另一个会话正在推进第 7 项，除 DAZ 端插件外都已做完并实测，所以本会话没有替它提交，也没有改它的规划。
+   - 后续（2026-12-05）：第 7 项已由那个会话完成并提交（`6789f20`），DAZ 端用的是 C++ 插件。原来的待答问题“是否改为复用本项目的常驻脚本监听”不再需要回答，已删去。
+
+## 待答问题
+
+（无）

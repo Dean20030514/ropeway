@@ -1,0 +1,318 @@
+"""The MCP server in process (protocol/SPEC.md "MCP server"): rules S2 to S14. S1 is in test_stdio.py."""
+
+import base64
+import contextlib
+import io
+import json
+import os
+import threading
+import time
+import unittest
+from unittest import mock
+
+import _support
+import fakeapp
+from dbmcp import catalog, mailbox
+from dbmcp import server as srv
+
+MODERN = {srv.META_VERSION: "2026-07-28", srv.META_CAPABILITIES: {}}
+EXTRA_TOOLS = [
+    catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}}),
+    catalog.tool("snapshot", "Snapshot", "A fake viewport image."),
+    catalog.tool("big", "Big", "Much text.", {"chars": {"type": "integer"}}),
+    catalog.tool("fail", "Fail", "Fails.", {"message": {"type": "string"}}),
+    catalog.tool("sleep", "Sleep", "Sleeps.", {"seconds": {"type": "number"}}, timeout_s=0.4),
+]
+
+
+class Harness:
+    """A Server writing into a list, plus fake Daz Studio listeners ticking on threads."""
+
+    def __init__(self, test, claim_timeout=0.3):
+        self.root = _support.mailbox_root(test)
+        self.out = []
+        self.cv = threading.Condition()
+        self.server = srv.Server("daz", self._write, root=self.root, tools=catalog.tools("daz") + EXTRA_TOOLS,
+                                 claim_timeout=claim_timeout, poll=0.01)
+        self.stop = threading.Event()
+        self.threads = []
+        self.listeners = []
+        test.addCleanup(self.close)
+
+    def _write(self, message):
+        with self.cv:
+            self.out.append(message)
+            self.cv.notify_all()
+
+    def call(self, method, params=None, rid: object = 1, modern=False, wait=5.0) -> dict:
+        params = dict(params or {})
+        if modern:
+            params["_meta"] = dict(MODERN)
+        message = {"jsonrpc": "2.0", "id": rid, "method": method}
+        if params:
+            message["params"] = params
+        self.server.handle_message(message)
+        return self.response(rid, wait)
+
+    def tool(self, name, arguments=None, rid: object = 1, modern=False, wait=5.0) -> dict:
+        return self.call("tools/call", {"name": name, "arguments": arguments or {}}, rid, modern, wait)
+
+    def maybe_response(self, rid: object, wait=5.0) -> "dict | None":
+        end = time.monotonic() + wait
+        with self.cv:
+            while True:
+                for m in self.out:
+                    if m.get("id") == rid:
+                        self.out.remove(m)
+                        return m
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                self.cv.wait(left)
+
+    def response(self, rid: object, wait=5.0) -> dict:
+        message = self.maybe_response(rid, wait)
+        if message is None:
+            raise AssertionError(f"no response to request {rid!r}")
+        return message
+
+    def app(self, pid=4242, ticking=True, busy=None, tools=None):
+        listener = _support.listener(self.root, pid=pid, busy=busy, tools=tools)
+        listener.start()
+        self.listeners.append(listener)
+        if ticking:
+            def loop():
+                while not self.stop.is_set():
+                    listener.tick()
+                    time.sleep(0.01)
+            t = threading.Thread(target=loop, daemon=True)
+            t.start()
+            self.threads.append(t)
+        return listener
+
+    def close(self):
+        self.stop.set()
+        for t in self.threads:
+            t.join(2)
+        self.server.close()
+        for listener in self.listeners:
+            listener.stop()
+
+
+def text_of(response):
+    return "".join(c["text"] for c in response["result"]["content"] if c["type"] == "text")
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.h = Harness(self)
+
+    def test_revision_is_judged_per_request(self):
+        # rule S2: a probe with server/discover, then initialize on the same process, then requests of both kinds
+        d = self.h.call("server/discover", rid=1, modern=True)
+        self.assertEqual(d["result"]["resultType"], "complete")
+        i = self.h.call("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}}, rid=2)
+        self.assertEqual(i["result"]["protocolVersion"], "2025-11-25")
+        legacy = self.h.call("tools/list", rid=3)
+        self.assertNotIn("resultType", legacy["result"])
+        modern = self.h.call("tools/list", rid=4, modern=True)
+        self.assertEqual(modern["result"]["resultType"], "complete")
+        again = self.h.call("server/discover", rid=5, modern=True)
+        self.assertIn("result", again)
+        self.assertEqual(self.h.call("ping", rid=6)["result"], {})
+
+    def test_initialize(self):
+        # rule S3
+        for requested, answered in (("2025-11-25", "2025-11-25"), ("2025-06-18", "2025-06-18"),
+                                    ("2025-03-26", "2025-03-26"), ("2024-11-05", "2025-11-25"),
+                                    ("2026-07-28", "2025-11-25"), (None, "2025-11-25")):
+            r = self.h.call("initialize", {"protocolVersion": requested, "capabilities": {}}, rid=requested or 0)
+            result = r["result"]
+            self.assertEqual(result["protocolVersion"], answered, requested)
+            self.assertEqual(result["capabilities"], {"tools": {"listChanged": False}})
+            self.assertEqual(result["serverInfo"]["name"], "dazblender-mcp-daz")
+            self.assertIn("instructions", result)
+        self.h.server.handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.assertEqual(self.h.out, [])
+
+    def test_discover(self):
+        # rule S4
+        result = self.h.call("server/discover", modern=True)["result"]
+        self.assertEqual(result["supportedVersions"], ["2026-07-28"])
+        self.assertEqual(result["capabilities"], {"tools": {"listChanged": False}})
+        self.assertEqual(result["_meta"][srv.META_SERVER_INFO]["name"], "dazblender-mcp-daz")
+        self.assertEqual((result["ttlMs"], result["cacheScope"]), (srv.LIST_TTL_MS, "private"))
+
+    def test_bad_modern_requests(self):
+        # rule S5
+        r = self.h.call("server/discover", {"_meta": {srv.META_CAPABILITIES: {}}})
+        self.assertEqual(r["error"]["code"], -32602)
+        r = self.h.call("tools/list", {"_meta": {srv.META_VERSION: "2026-07-28"}})
+        self.assertEqual(r["error"]["code"], -32602)
+        r = self.h.call("tools/list", {"_meta": {srv.META_VERSION: "2099-01-01", srv.META_CAPABILITIES: {}}})
+        self.assertEqual(r["error"]["code"], -32022)
+        self.assertEqual(r["error"]["data"], {"supported": ["2026-07-28"], "requested": "2099-01-01"})
+
+    def test_result_type(self):
+        # rule S6
+        self.h.app()
+        modern = self.h.tool("get_app_info", rid=1, modern=True)
+        self.assertEqual(modern["result"]["resultType"], "complete")
+        legacy = self.h.tool("get_app_info", rid=2)
+        self.assertNotIn("resultType", legacy["result"])
+        error = self.h.call("nope", rid=3, modern=True)
+        self.assertNotIn("result", error)
+
+    def test_ping(self):
+        # rule S7
+        self.assertEqual(self.h.call("ping", rid=1)["result"], {})
+        self.assertEqual(self.h.call("ping", rid=2, modern=True)["error"]["code"], -32601)
+
+    def test_malformed_input(self):
+        # rule S8
+        s = self.h.server
+        s.handle_message([{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
+        s.handle_line(b"{oops\r\n")
+        s.handle_message({"id": 2, "method": "ping"})
+        s.handle_message({"jsonrpc": "2.0", "id": True, "method": "ping"})
+        codes = [(m["id"], m["error"]["code"]) for m in self.h.out]
+        self.assertEqual(codes, [(None, -32600), (None, -32700), (None, -32600), (None, -32600)])
+        self.h.out.clear()
+        self.assertEqual(self.h.call("no/such", rid=3)["error"]["code"], -32601)
+        self.assertEqual(self.h.call("tools/list", {"cursor": None}, rid=9)["result"]["tools"][0]["name"],
+                         "list_instances")
+        s.handle_message({"jsonrpc": "2.0", "id": 4, "result": {}})  # a response: ignored
+        s.handle_line(b"   \n")
+        self.assertEqual(self.h.out, [])
+        log = io.StringIO()
+        with mock.patch.object(catalog, "public", side_effect=RuntimeError("bug")), contextlib.redirect_stderr(log):
+            self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
+        self.assertIn("RuntimeError: bug", log.getvalue())
+        self.assertIn("result", self.h.call("tools/list", rid=6))
+        r = self.h.call("tools/call", {"name": "list_instances", "arguments": []}, rid=7)
+        self.assertTrue(r["result"]["isError"])
+        self.h.server.handle_message({"jsonrpc": "2.0", "id": 8, "method": "tools/list", "params": [1]})
+        self.assertEqual(self.h.response(8)["error"]["code"], -32602)
+
+    def test_tools_list(self):
+        # rule S9
+        tools = self.h.call("tools/list")["result"]["tools"]
+        self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
+        for t in catalog.tools("daz"):
+            self.assertFalse(t["inputSchema"]["additionalProperties"])
+            self.assertTrue(t["annotations"]["readOnlyHint"])
+            self.assertFalse(t["annotations"]["openWorldHint"])
+        for t in tools:
+            self.assertFalse(any(k.startswith("_") for k in t), t["name"])
+        self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
+        modern = self.h.call("tools/list", rid=3, modern=True)["result"]
+        self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))
+        self.h.call("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}}, rid=4)
+        old = self.h.call("tools/list", rid=5)["result"]["tools"]
+        self.assertFalse(any("title" in t for t in old))
+
+    def test_tools_call_arguments(self):
+        # rule S10
+        r = self.h.call("tools/call", {"name": "no_such_tool"})
+        self.assertEqual(r["error"]["code"], -32602)
+        r = self.h.tool("use_instance", {"pid": "x", "extra": 1}, rid=2)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("'pid' must be a integer", text_of(r))
+        self.assertIn("unknown argument 'extra'", text_of(r))
+        r = self.h.tool("use_instance", {}, rid=3)
+        self.assertIn("missing argument 'pid'", text_of(r))
+        r = self.h.tool("use_instance", {"pid": 0}, rid=4)
+        self.assertIn("at least 1", text_of(r))
+        r = self.h.tool("list_instances", rid=5)
+        self.assertFalse(r["result"]["isError"])
+        self.assertIn("没有正在监听", text_of(r))
+
+    def test_instances(self):
+        # rule S11
+        r = self.h.tool("get_app_info", rid=1)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("没有找到正在监听的 DAZ Studio", text_of(r))
+        first = self.h.app(pid=4242)
+        r = self.h.tool("get_app_info", rid=2)
+        self.assertFalse(r["result"]["isError"])
+        self.assertEqual(json.loads(text_of(r))["app"], "DAZ Studio")
+        self.h.app(pid=5151)
+        r = self.h.tool("get_app_info", rid=3)
+        self.assertIn("有 2 个 DAZ Studio 实例在监听", text_of(r))
+        rows = json.loads(text_of(self.h.tool("list_instances", rid=4)))
+        self.assertEqual([(x["pid"], x["in_use"]) for x in rows], [(4242, False), (5151, False)])
+        self.assertIn("pid 5151", text_of(self.h.tool("use_instance", {"pid": 5151}, rid=5)))
+        self.assertFalse(self.h.tool("get_app_info", rid=6)["result"]["isError"])
+        self.assertIn("没有在监听", text_of(self.h.tool("use_instance", {"pid": 777}, rid=7)))
+        self.h.server.selected = 4242
+        first.stop()
+        self.assertIn("已不在监听", text_of(self.h.tool("get_app_info", rid=8)))
+
+    def test_busy_and_missing_tool(self):
+        # rule S11 (with M13)
+        self.h.app(pid=1, busy=lambda: True)
+        r = self.h.tool("get_app_info", rid=1)
+        self.assertIn("正忙", text_of(r))
+        self.assertEqual(os.listdir(mailbox.inbox_path(self.h.root, "daz", 1)), [])
+        self.h.server.handle_message({"jsonrpc": "2.0", "method": "x"})
+        h2 = Harness(self)
+        h2.app(pid=2, tools={"echo": lambda call: [mailbox.text("e")]})
+        r = h2.tool("get_app_info", rid=1)
+        self.assertIn("没有工具 get_app_info", text_of(r))
+
+    def test_cancellation(self):
+        # rule S12
+        h = Harness(self, claim_timeout=5)
+        h.app(ticking=False)
+        h.server.handle_message({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                                 "params": {"name": "get_app_info", "arguments": {}}})
+        inbox = mailbox.inbox_path(h.root, "daz", 4242)
+        end = time.monotonic() + 2
+        while not os.listdir(inbox) and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(len(os.listdir(inbox)), 1)
+        h.server.handle_message({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                 "params": {"requestId": 7, "reason": "user"}})
+        self.assertIsNone(h.maybe_response(7, wait=0.5))
+        self.assertEqual(os.listdir(inbox), [])
+
+    def test_results(self):
+        # rule S13
+        self.h.app()
+        r = self.h.tool("big", {"chars": 50000}, rid=1)
+        self.assertTrue(text_of(r).startswith("x" * srv.MAX_TEXT_CHARS + "\n[已截断"))
+        r = self.h.tool("snapshot", rid=2)
+        blocks = r["result"]["content"]
+        self.assertEqual([b["type"] for b in blocks], ["text", "image"])
+        self.assertEqual(base64.b64decode(blocks[1]["data"]), fakeapp.tiny_png())
+        self.assertEqual(blocks[1]["mimeType"], "image/png")
+        self.assertEqual(os.listdir(os.path.join(self.h.root, "results")), [])
+        r = self.h.tool("fail", {"message": "坏了"}, rid=3)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("报告失败（failed）：坏了", text_of(r))
+        r = self.h.tool("sleep", {"seconds": 1.5}, rid=4)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("没有回执", text_of(r))
+
+    def test_unclaimed(self):
+        # rule S13 (with M9)
+        h = Harness(self, claim_timeout=0.2)
+        h.app(ticking=False)
+        r = h.tool("get_app_info", rid=1)
+        self.assertIn("没有接手", text_of(r))
+        self.assertEqual(os.listdir(mailbox.inbox_path(h.root, "daz", 4242)), [])
+
+    def test_language(self):
+        # rule S14
+        for app in catalog.APP_NAMES:
+            for t in catalog.tools(app):
+                for text in (t["name"], t["title"], t["description"]):
+                    self.assertTrue(text.isascii(), text)
+            s = srv.Server(app, lambda m: None, root=self.h.root)
+            self.assertTrue(s._instructions().isascii())
+        r = self.h.tool("get_app_info", rid=1)
+        self.assertTrue(any("一" <= ch <= "鿿" for ch in text_of(r)))
+
+
+if __name__ == "__main__":
+    unittest.main()

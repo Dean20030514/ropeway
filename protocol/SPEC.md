@@ -1,0 +1,195 @@
+# DazBlenderMCP protocol
+
+How the MCP server (`src/dbmcp/server.py`) talks to MCP clients over stdio, and to Daz Studio and Blender through a
+local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py` (both
+ends) and `src/dbmcp/records.py` (the tables below; `tests/test_spec_sync.py` keeps them equal).
+
+Rules are numbered (`M` for the mailbox, `S` for the MCP server); every rule is covered by a test that names it
+(`tests/test_spec_sync.py` checks that too).
+
+## Relation to DazBlenderBridge
+
+DazBlenderBridge's `format/SPEC.md` "Mailbox" (format `dazblender-mailbox` 0.1, one-click send) uses the same file
+rules for writing (M2, except the retries) and presence (M6), and the same time format. Everything else differs: its
+own folder (two Daz plugins must not claim from one inbox), one inbox per listening program, tool calls instead of
+package imports, and claims (M7, M9): DazBlenderBridge claims by renaming the request and withdraws by deleting it,
+which turned out not to be exclusive on Windows (measured 2026-12-05, Python 3.15.2 and 3.13.13, NTFS, two threads,
+2000 files: both of two renames of one file succeeded for 940 to 1250 files, a rename and a delete both succeeded for
+23 to 33). A change to a shared rule is made in both specifications by hand (human decision, 2026-12-05).
+
+## Mailbox
+
+```
+<mailbox>/
+  presence/<app>-<pid>.json          Presence of a listening program; <app> is daz or blender
+  inbox/<app>-<pid>/<id>.json        Request for that program
+  inbox/<app>-<pid>/<id>.claim       Empty marker: whoever created it owns the request (M7)
+  replies/<id>.json                  Reply to request <id>
+  results/<id>/<file>                Files the reply's image blocks name
+```
+
+- **M1 Folder.** `$DBMCP_MAILBOX` when set (every program, tests too), else `<home>/.dazblendermcp/mailbox` (Windows:
+  `%USERPROFILE%\.dazblendermcp\mailbox`; Qt `QDir::homePath()`, Python `os.path.expanduser("~")`). Not under the
+  system temp folder or AppData: packaged (MSIX) clients such as the Claude and Codex desktop apps may redirect what
+  the servers they start write there, and Daz Studio and Blender would not see it.
+- **M2 Writing.** A message is written as `<name>.tmp` and renamed over `<name>`; readers take only names ending in
+  `.json`. On Windows a rename or read that fails with a sharing violation (a virus scanner or the other end holding
+  the file) is retried for about 0.8 s.
+- **M3 Versions.** Every message has `format` `dazblender-mcp-mailbox` and `format_version` `"MAJOR.MINOR"`. While
+  MAJOR is 0 a reader reads only its own MAJOR.MINOR; from 1 on, any message with its MAJOR. Readers ignore fields
+  they do not know; writers write only the fields below.
+- **M4 Layout.** As in the tree above. Each listening program has its own inbox, named like its presence file, so a
+  request reaches exactly the program the server chose.
+- **M5 Names.** A request id is 1 to 100 letters, digits, `_`, `.` or `-`, and not `.` or `..`. A result file name is
+  1 to 100 of the same characters and does not start with `.`: it is a plain name inside `results/<id>/`.
+- **M6 Presence.** A program writes `presence/<app>-<pid>.json` when it starts listening, rewrites it at least every
+  5 s (`updated`) and whenever `busy` changes, and removes it (and its empty inbox) when it stops. A presence not
+  updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and presences whose
+  file name does not match their `pid` and `program.app`, and may remove stale ones.
+- **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with
+  exclusive creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation
+  succeeds. A receiver that created the marker but finds `<id>.json` gone removes the marker and skips it (the sender
+  withdrew it). Otherwise it runs the request, writes the reply, then removes `<id>.json` and then the marker.
+  Receivers skip requests that have a marker and handle the others oldest first (file time, then name). A rename or a
+  delete does not decide ownership: on Windows two of them on one file can both succeed (see the section above).
+- **M8 Sending.** The server sends only to a program with a fresh presence, into that program's inbox. `deadline` is
+  `created` plus the tool's timeout (55 s unless the tool says otherwise: Codex gives a call 60 s).
+- **M9 Withdrawing.** A sender that stops waiting withdraws the request by creating its marker as in M7; when that
+  succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
+  receiver owns the request, and its reply may still come. A request counts as claimed while its marker exists or
+  once `<id>.json` is gone. The server withdraws a request nobody claimed within 10 s, when the call is cancelled, and
+  when the receiver's presence goes away (checked every second).
+- **M10 Deadline.** A receiver drops a claimed request whose `deadline` has passed, without running it or replying.
+  The server stops waiting for a claimed request at its deadline and reports a timeout; a reply that comes later is
+  left for M14.
+- **M11 Replies.** `replies/<id>.json` answers request `<id>` (same `id`). `ok` is true exactly when `error` is null.
+  The receiver writes the reply before removing the request and its marker. An unreadable request, or one whose `id` does not
+  match its file name, gets an `internal` error.
+- **M12 Content.** A reply's `content` is a list of blocks. A `text` block has `text` and no `file`. An `image` block
+  has `file` and `mime_type` and no `text`; the file lies in `results/<id>/`. The server reads only files that resolve
+  (symbolic links followed) to a plain file in that folder, at most 20 MB each, turns them into MCP image blocks and
+  then removes the folder.
+- **M13 Busy.** A program that cannot run tools now (a modal dialog, a render, a scene loading) sets `busy` and claims
+  nothing; requests wait in its inbox until M9 withdraws them. The server does not send to a busy program and says so.
+- **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers in inboxes
+  older than one hour (left behind by timeouts, cancellations or crashes; every deadline is shorter), at most once a
+  minute, before sending.
+- **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
+  arguments, already checked by the server against the tool's input schema. A tool the receiver does not have gets
+  `unknown_tool`; a tool's expected failure its own code (`invalid_arguments`, `disabled`, `busy`, `failed`); an
+  unexpected exception `failed` with the exception's text. The exception never reaches the host program.
+- **M16 Trust.** The folder is the user's own: whatever can write there already runs as the user. A request carries
+  no code; a receiver runs only its own tools. Running raw DAZ Script or Python is a tool of its own, off until the user
+  turns it on in Daz Studio or Blender (plan items 2 and 3).
+
+## MCP server
+
+One program, started once per client and app: `python -I src/dbmcp_server.py --app daz|blender [--mailbox <folder>]`.
+
+- **S1 stdio.** One JSON-RPC message per line, UTF-8, LF, no newline inside a message. Standard output carries MCP
+  messages only: the server moves file descriptor 1 and `sys.stdout` to standard error before it serves, so a stray
+  print cannot corrupt the stream; logs go to standard error. When standard input closes the server cancels calls in
+  flight (M9) and exits within about 0.2 s (Claude Code on Windows ends the process 300 ms after closing it).
+- **S2 Revisions.** Revision 2026-07-28 and, through `initialize`, 2025-11-25, 2025-06-18 and 2025-03-26. Each
+  request is judged alone: `initialize` and requests without `io.modelcontextprotocol/protocolVersion` in `_meta`
+  follow the older rules, requests with it follow 2026-07-28. Nothing latches: a client may probe with
+  `server/discover` and then fall back to `initialize` on the same process.
+- **S3 initialize.** Answers the requested version when it is one of the three older ones, else 2025-11-25; gives
+  `capabilities.tools.listChanged` false, `serverInfo` and `instructions`. `notifications/initialized` needs nothing.
+- **S4 server/discover.** Answers `supportedVersions` `["2026-07-28"]`, the same capabilities and instructions,
+  `_meta["io.modelcontextprotocol/serverInfo"]`, `ttlMs` 3600000 and `cacheScope` `private`.
+- **S5 2026-07-28 requests.** `server/discover` without a protocol version, or any 2026-07-28 request without
+  `io.modelcontextprotocol/clientCapabilities`, gets -32602. A protocol version other than 2026-07-28 gets -32022 with
+  `data` `{supported, requested}`.
+- **S6 resultType.** Every 2026-07-28 result has `resultType` `complete`; results of older-revision requests have none.
+- **S7 ping.** Answered with `{}` for older-revision requests; a 2026-07-28 `ping` gets -32601 (removed there).
+- **S8 Malformed input.** A JSON array (batch) gets -32600, a line that is not JSON -32700, a message that is not
+  JSON-RPC 2.0 -32600, an unknown method -32601, all with `id` null where the request's id cannot be used. Responses
+  sent to the server are ignored. A failure inside one request answers -32603 and the server keeps serving.
+- **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
+  add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
+  `additionalProperties` false and annotations; all tools of this version are read-only.
+- **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema give an `isError`
+  result that names every problem. Tools of the server itself (`list_instances`, `use_instance`) answer at once; app
+  tools run on a worker thread through the mailbox, so the server keeps reading requests and cancellations.
+- **S11 Instances.** App tools go to the program chosen with `use_instance`; without a choice, to the only fresh
+  presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13), or
+  a program whose presence does not list the tool each give an `isError` result saying what to do.
+- **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9) and
+  suppresses the call's response.
+- **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
+  Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
+  `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
+- **S14 Language.** Tool names, descriptions and `instructions` are English. Messages in results, which users read,
+  are Simplified Chinese.
+
+## Records
+
+Types: `string`, `integer`, `number`, `boolean`, `time` (UTC, ISO 8601 with `Z`: `2026-12-05T13:15:30.592Z`), `id`
+(M5), `object` (any JSON object), `array<T>`, `T|null`. A record name as a type means a JSON object of that record.
+
+### Program
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `app` | string | yes | `DAZ Studio`, `Blender`, `DazBlenderMCP` | The program. |
+| `app_version` | string | yes | | Its version, e.g. `6.26.2026.30901` or `5.3.0`. |
+| `plugin_version` | string | yes | | Version of the DazBlenderMCP part inside it. |
+
+### Presence
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `program` | Program | yes | | The listening program. |
+| `pid` | integer | yes | | Its process id (positive); also in the file name. |
+| `started` | time | yes | | When it started listening. |
+| `updated` | time | yes | | When it last wrote this file (M6). |
+| `busy` | boolean | yes | | M13. |
+| `tools` | array<string> | yes | | The tools it runs (M15). |
+
+### Request
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `id` | id | yes | | Also the file name. |
+| `created` | time | yes | | When the server wrote it. |
+| `deadline` | time | yes | | M10. |
+| `sender` | Program | yes | | The server (`app` `DazBlenderMCP`). |
+| `sender_pid` | integer | yes | | The server's process id. |
+| `tool` | string | yes | | M15. |
+| `arguments` | object | yes | | M15. |
+
+### Reply
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `id` | id | yes | | The request's id. |
+| `created` | time | yes | | When the receiver wrote it. |
+| `program` | Program | yes | | The receiver. |
+| `pid` | integer | yes | | The receiver's process id. |
+| `ok` | boolean | yes | | M11. |
+| `content` | array<Content> | yes | | M12; may be empty. |
+| `error` | Error\|null | yes | | M11. |
+| `seconds` | number | yes | | Time from claim to reply. |
+
+### Content
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `type` | string | yes | `text`, `image` | M12. |
+| `text` | string | no | | The text of a `text` block. |
+| `file` | string | no | | An `image` block's file in `results/<id>/` (M5). |
+| `mime_type` | string | no | `image/png`, `image/jpeg` | An `image` block's type. |
+
+### Error
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `code` | string | yes | `unknown_tool`, `invalid_arguments`, `disabled`, `busy`, `failed`, `internal` | M11, M15. |
+| `message` | string | yes | | For the user (the server passes it on). |

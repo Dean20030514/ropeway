@@ -37,6 +37,24 @@ starting work; the index at the end lists what else to read and when.
 - There is no Git remote yet. Creating the GitHub repository, pushing, tagging and publishing each need the user's
   explicit approval, and pushes happen only on push days (global rules).
 
+## Sibling repositories
+
+- `..\DAZ汉化` translates Daz's UI (a `.qm` in the real profile plus a runtime plugin loaded from the real
+  `StartupScript.dsa`; installed in the user's real Daz). `..\DazBlenderMCP` (MCP server) copies
+  `daz/plugin/src/DbbMailbox.*` and shares the "Mailbox" format.
+- Daz-side UI text (DAZ Script dialogs, captions, buttons, messages) stays English in code, never Chinese: DAZ汉化
+  translates it at paint time (user decision 2026-12-05, its plan item 6; its check reads
+  `daz/Scripts/DazBlenderBridge/` for strings without a translation). Menu titles, menu paths and action names stay
+  English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add duplicate menus.
+- Every Daz instance loads `dsp_DazBlenderBridge.dll`, the siblings' test instances included. They keep it off the
+  user's mailbox with `DBB_MAILBOX` and `DBB_SCRIPTS`, as `tools\daz_run.ps1` does: keep those names and their meaning
+  stable, or say so in the report so the siblings follow.
+- Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
+  `daz_run.ps1`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
+- A change to SPEC.md "Mailbox" or `DbbMailbox.*` affects DazBlenderMCP (copied core, shared format; where the shared
+  spec lives is decided in its plan item 1): say so in the commit body and the report.
+- A new Daz version (DAZ汉化 tracks releases in its plan item 3) means rebuilding and re-testing this plugin.
+
 ## Commands
 
 Python tools use the standard library only; run them with `python -I` from the repository root. Exit code 0 = pass.
@@ -66,8 +84,9 @@ Python tools use the standard library only; run them with `python -I` from the r
 ## Repository conventions
 
 - Language: text for users is Simplified Chinese (`README.md`, `CHANGELOG.md`, `docs/`, the plan in
-  `docs/ai/agents/plan.md`, plugin UI strings shown to Chinese users through translation files). Code, comments, commit
-  messages, script output and this file are English.
+  `docs/ai/agents/plan.md`). Plugin UI strings are English in code and reach Chinese users through translation: in
+  Blender the extension's own translation table, on the Daz side DAZ汉化 (see "Sibling repositories"). Code, comments,
+  commit messages, script output and this file are English.
 - Commit messages: English, imperative subject; the body lists the changes, the tests and any live check.
 - Line endings: LF everywhere, CRLF for `*.ps1` and `*.cmd`.
 

@@ -9,13 +9,15 @@ Rules are numbered (`M` for the mailbox, `S` for the MCP server); every rule is 
 
 ## Relation to DazBlenderBridge
 
-DazBlenderBridge's `format/SPEC.md` "Mailbox" (format `dazblender-mailbox` 0.1, one-click send) uses the same file
-rules for writing (M2, except the retries) and presence (M6), and the same time format. Everything else differs: its
-own folder (two Daz plugins must not claim from one inbox), one inbox per listening program, tool calls instead of
-package imports, and claims (M7, M9): DazBlenderBridge claims by renaming the request and withdraws by deleting it,
-which turned out not to be exclusive on Windows (measured 2026-12-05, Python 3.15.2 and 3.13.13, NTFS, two threads,
-2000 files: both of two renames of one file succeeded for 940 to 1250 files, a rename and a delete both succeeded for
-23 to 33). A change to a shared rule is made in both specifications by hand (human decision, 2026-12-05).
+DazBlenderBridge's `format/SPEC.md` "Mailbox" (format `dazblender-mailbox` 0.2, one-click send) uses the same rules
+for writing (M2, except the retries), presence (M6), claiming and withdrawing through an exclusively created
+`<id>.claim` marker (M7, M9), and the same time format. Everything else differs: its own folder (two Daz plugins must
+not claim from one inbox), one inbox per listening program instead of one per application, tool calls instead of
+package imports, deadlines, busy and result files. A rename or a delete does not decide ownership on Windows
+(measured 2026-12-05, Python 3.15.2 and 3.13.13, NTFS, two threads, 2000 files: both of two renames of one file
+succeeded for 940 to 1250 files, a rename and a delete both succeeded for 23 to 33); DazBlenderBridge's mailbox 0.1
+claimed that way and moved to the marker in 0.2 (its commit `2b8f8dc`). A change to a shared rule is made in both
+specifications by hand (human decision, 2026-12-05); DazBlenderBridge names such changes in its commit messages.
 
 ## Mailbox
 

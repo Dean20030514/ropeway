@@ -101,8 +101,8 @@ session as text when it has one (user decision, 2026-12-05).
   build) and `%USERPROFILE%\Dev\Qt\6.10.3\msvc2022_64` (DAZ汉化's). Build against one of them; never download a third.
 - A new Daz Studio release (DAZ汉化 tracks them in its plan item 3) means rebuilding the plugin. DazBlenderBridge
   flags changes to its `format/SPEC.md` "Mailbox" and `DbbMailbox.*` in its commit messages: carry a change to the
-  shared writing or presence rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our copy of
-  `DbbMailbox` (plan item 2), whose claims stay on the `<id>.claim` marker.
+  shared writing, presence or claim rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our
+  copy of `DbbMailbox` (plan item 2; copy it from Bridge's `2b8f8dc` or later, which claims by the marker).
 
 ## Human decisions
 
@@ -122,6 +122,8 @@ session as text when it has one (user decision, 2026-12-05).
 - 2026-12-05: this repository's `protocol/SPEC.md` stands alone ("各自一份，规则相同"): it shares DazBlenderBridge's
   writing and presence rules, which are kept in step by hand; its own mailbox folder is
   `%USERPROFILE%\.dazblendermcp\mailbox` (not `%TEMP%`: MSIX clients may redirect AppData). Plan item 1.
+  Re-confirmed the same day after DazBlenderBridge's mailbox 0.2 adopted our claim marker ("继续各自一份"): the
+  folders, inbox layout, messages and versions still differ.
   - Raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in the Daz or Blender
     side's settings for the session, and the client's own per-call approval still applies.
   - Clients: Claude Code, Codex and Cursor first.

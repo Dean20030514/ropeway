@@ -1,9 +1,9 @@
 """The mailbox between the MCP server and Daz Studio or Blender (protocol/SPEC.md "Mailbox").
 
-Adapted from DazBlenderBridge src/dbb_format/mailbox.py (same author, GPL-3.0-or-later): the same writing and
-presence rules (write `<name>.tmp`, then rename; presence refreshed every 5 s, stale after 20 s), with one inbox per
-listening program, tool calls instead of package imports, and claims decided by an exclusively created marker instead
-of a rename (a rename is not exclusive on Windows: see SPEC.md M7).
+Adapted from DazBlenderBridge src/dbb_format/mailbox.py (same author, GPL-3.0-or-later): the same writing, presence
+and claim rules (write `<name>.tmp`, then rename; presence refreshed every 5 s, stale after 20 s; claims decided by an
+exclusively created marker, never a rename, which is not exclusive on Windows: see SPEC.md M7), with one inbox per
+listening program and tool calls instead of package imports.
 
     <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
     <root>/inbox/<app>-<pid>/<id>.json   Request for that program

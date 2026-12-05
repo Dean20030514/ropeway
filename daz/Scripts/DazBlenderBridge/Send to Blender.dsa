@@ -1,0 +1,111 @@
+// DAZ Studio version 6 filetype DAZ Script
+// "Daz to Blender": exports the selected figures and props (with everything fitted to them) as an exchange package
+// that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
+// Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
+// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs } to DzScript.execute();
+// the result is then returned instead of shown.
+(function () {
+    const here = new DzFileInfo(getScriptFileName()).path();
+    const dbb = require(here + "/dbb_export.js");
+    const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
+
+    function cleanName(text) {
+        const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
+        return s || "Scene";
+    }
+    function defaultFolder() {
+        const node = Scene.getPrimarySelection();
+        return App.getDocumentsPath() + "/DazBlenderBridge/Exports/" + cleanName(node ? node.getLabel() : "Scene");
+    }
+    function parseList(text) {
+        return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
+            .filter(function (s) { return s.length > 0; });
+    }
+
+    function ask() {
+        const dlg = new DzBasicDialog();
+        dlg.caption = "Send to Blender";
+
+        const folderLabel = new DzLabel(dlg);
+        folderLabel.text = "Package folder (overwritten if it already holds a package):";
+        dlg.addWidget(folderLabel);
+        const folderEdit = new DzLineEdit(dlg);
+        const remembered = settings.getStringValue("folderParent", "");
+        const node = Scene.getPrimarySelection();
+        folderEdit.text = remembered ? remembered + "/" + cleanName(node ? node.getLabel() : "Scene") : defaultFolder();
+        dlg.addWidget(folderEdit);
+        const browse = new DzPushButton(dlg);
+        browse.text = "Browse...";
+        connect(browse, "clicked()", function () {
+            const picked = FileDialog.doDirectoryDialog("Package folder", "", folderEdit.text, dlg);
+            if (picked) { folderEdit.text = picked; }
+        });
+        dlg.addWidget(browse);
+
+        const activeBox = new DzCheckBox(dlg);
+        activeBox.text = "Export every morph that is not at 0 as a shape key";
+        activeBox.checked = settings.getBoolValue("activeMorphs", false);
+        dlg.addWidget(activeBox);
+
+        const morphLabel = new DzLabel(dlg);
+        morphLabel.text = "More morphs to export as shape keys (names or labels, comma separated).\n"
+            + "Every other morph is baked into the shape at its current value.";
+        dlg.addWidget(morphLabel);
+        const morphEdit = new DzLineEdit(dlg);
+        morphEdit.text = settings.getStringValue("morphs", "");
+        dlg.addWidget(morphEdit);
+
+        if (!dlg.exec()) {
+            return null;
+        }
+        const folder = String(folderEdit.text).replace(/\\/g, "/").replace(/\/+$/, "");
+        settings.setStringValue("folderParent", new DzFileInfo(folder).path());
+        settings.setBoolValue("activeMorphs", activeBox.checked);
+        settings.setStringValue("morphs", morphEdit.text);
+        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked };
+    }
+
+    function report(r) {
+        if (!r.ok) {
+            MessageBox.warning("Nothing was exported.\n\n" + r.warnings.join("\n"), "Send to Blender", "&OK", "");
+            return;
+        }
+        const lines = r.objects.map(function (o) {
+            return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys)";
+        });
+        let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
+            + "\n\nIn Blender: File > Import > Daz Exchange Package, then pick manifest.json."
+            + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
+        if (r.warnings.length) {
+            const shown = r.warnings.slice(0, 12);
+            if (r.warnings.length > shown.length) { shown.push("... and " + (r.warnings.length - shown.length) + " more"); }
+            text += "\n\nWarnings:\n" + shown.join("\n");
+        }
+        MessageBox.information(text, "Send to Blender", "&OK");
+    }
+
+    const args = getArguments();
+    const preset = args && args.length && args[0] && args[0].folder ? args[0] : null;
+    if (!preset && Scene.getNumSelectedNodes() === 0) {
+        MessageBox.information("Select a figure or a prop first.", "Send to Blender", "&OK");
+        return;
+    }
+    const opts = preset || ask();
+    if (!opts) {
+        return;
+    }
+    let result;
+    setBusyCursor();
+    try {
+        result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
+            activeMorphs: !!opts.activeMorphs });
+    } catch (e) {
+        result = { ok: false, folder: opts.folder, objects: [], warnings: ["export failed: " + e], timings: {} };
+    } finally {
+        clearBusyCursor();
+    }
+    if (preset) {
+        return result;
+    }
+    report(result);
+})();

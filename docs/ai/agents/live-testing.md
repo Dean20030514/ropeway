@@ -12,6 +12,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Daz, isolated instance | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-Keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 | Rotation model vs Daz | `python -I tests/daz/check_probe.py work/daz-runs/<run>` (after a `tests/daz/probe_api.dsa` run) | 0 match, 1 mismatch |
 | DazScriptServer | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\server_probe.dsa -Instance Server -Then tests\daz\server_check.py` | 0 server answers and refuses `/execute` without a token |
+| Plan item 3, Daz side | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_g9.dsa -Instance Export -TimeoutSec 900` | 0 four packages and `truth.json` written |
+| Plan item 3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_g9.py -- --run work/daz-runs/<run>` | 0 every acceptance check passed |
+| Importer on generated data | `python -I tools/blender_run.py --version all tests/blender/test_import_synth.py` | 0 ok (no Daz content) |
 
 - `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600).
@@ -90,14 +93,40 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   `App.getAssetMgr().getAssetUriForNode(node)` gives the same.
 - Skin: `figure.getSkinBinding()`; `getBoneBinding(i).getWeights()` is a `DzWeightMap` (`getNumWeights()`,
   `getFloatWeight(i)`) with one entry per vertex, mostly zero (Genesis 9: 3.5 million entries, 62282 non-zero): keep
-  only non-zero weights. `getBindingMode()` returns a number (0 for Genesis 9); how it maps to `Skin.method` is not
-  checked yet.
+  only non-zero weights. Binding modes: see the skin enums below.
 - Morph deltas load lazily: every Genesis 9 morph reported `usesDeferredLoading()`; before `loadDeltas()` the 1207
   morphs held 5330 deltas, after it 3.04 million.
 - Materials: `shape.getMaterial(i)` is a `DzUberIrayMaterial` with 121 properties; image maps through
   `property.getMapValue().getFilename()`.
 - Timings for Genesis 9: loading the figure 9 to 13 s, all vertices 50 ms, all facets 160 ms, all weights 1.8 s,
   loading the deltas of all 1207 installed morphs 5.7 s.
+- Modules: `require(<absolute or relative path>)` loads a CommonJS file (`module.exports`); `include()` is broken in
+  6.26 ("Legacy Include"). `DzScript.execute(args)` runs another script, which reads `getArguments()`.
+- Cached geometry: `getCachedGeom()` is subdivided unless the shape's LOD ("Resolution Level") is 0 (Base); after
+  changing it call `object.forceCacheUpdate(node, false)`. At base resolution it has the base vertex count and order.
+- Properties: `getValue()` includes what ERC controllers add, `getRawValue()` is the property's own value and
+  `setValue()` sets that. Genesis 9 loads with `l_eye`/`r_eye` Y rotation at -3/+3 from ERC: `setValue(0)` does not
+  remove it, and eyelid correctives driven by it stay on (about 0.17 mm on 624 vertices). Pose-driven test: follow
+  `getController(i).getProperty()`, `getLinkProperty()` and `getFollowProperty()` to a node transform channel.
+- Colours: `getFloatColorValue()` is linear 0–1, `getColorValue()` 0–255 sRGB. `getMaterialName()` gives the type,
+  e.g. `Iray Uber`, `PBRSkin`.
+- Skin enums: `getBindingMode()` General 0, Local 1, Blended 2; `getGeneralMapMode()` Linear 0, DualQuat 1. Genesis 9
+  is General with DualQuat.
+- Genesis 9 loads as a family: the figure plus fitted `Genesis9Eyelashes`, `Genesis9Tear`, `Genesis9Eyes`,
+  `Genesis9Mouth`, `G9EyebrowCards`. Fitted clothing (G9 Base Shirt) follows through its own rotation channels, with
+  bone centres equal to the figure's; eyes and mouth follow the target bone's world transform with their own channels
+  at 0. `Genesis9Mouth` has extra bones `tongue01`-`05`, and brow bones whose centres differ from the figure's (no
+  weights). Fitted items carry projected morphs that follow the figure's morph of the same name.
+- Auto-follow: Daz adds a projected morph to fitted figures (eyelashes, eyes, brows, clothing) when the figure's morph
+  becomes non-zero, but only from the event loop: nothing appears until `processEvents()` (`Scene.update()`,
+  `node.update()`, `forceCacheUpdate()` do not do it). Right after loading Genesis 9 the eye-look morphs driven by the
+  eye convergence (`facs_bs_EyeLookOut*` at 0.1) are missing on the followers until then, about 0.12 mm on the
+  eyelashes. Values of existing follower morphs follow bone and morph changes at once (`tests/daz/probe_autofollow.dsa`).
+- Viewport capture: `MainWindow.getViewportMgr().getActiveViewport().get3DViewport()` has `setCamera()` and
+  `captureImage(w, h)`, which ignores the size and returns the viewport at device pixels (770x852 logical, 1155x1278
+  captured at 150 %). A new `DzBasicCamera` starts with the active view's orientation: set its channels.
+- Export timings (Genesis 9 with the shirt, 7 objects): about 4 s per package, of which 3.6 to 4 s is writing JSON
+  (about 30 MB of text); measuring 5 morphs 0.1 s.
 - `new DzWidget(w).findChildOfWidget(name)` reaches inner widgets; walking `getChildrenOfWidget` recursively hangs Daz
   (sibling).
 - Exit: `Process.CloseMainWindow()` closes a fresh Daz in about 15 s. Save a modified scene first, or Daz asks.
@@ -127,3 +156,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   with Python 3.13.13). The user's profile exists for 5.2 only.
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`tools/blender_run.py` does both).
+- The extension under test: `tests/blender/_ext.py` copies `blender/dbb_bridge` plus `src/dbb_format`
+  (`tools/build_blender_ext.py assemble`) into that temporary profile's `extensions/user_default` and enables
+  `bl_ext.user_default.dbb_bridge`; it refuses to run when the user resource path is not the temporary one. Blender's
+  extension build skips symlinks, so `dbb_format` is copied, not linked.

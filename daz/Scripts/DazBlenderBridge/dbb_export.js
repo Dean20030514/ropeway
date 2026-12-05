@@ -1,0 +1,890 @@
+// DAZ Studio version 6 filetype DAZ Script
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.1) for figures and props.
+// CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
+//   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
+//                       activeMorphs: false })
+// returns { ok, folder, objects: [{ id, type, label, vertices, morphs }], warnings: [...], timings: {...} }.
+// Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored.
+"use strict";
+
+const PLUGIN_VERSION = "0.1.0";
+const FORMAT = "dazblender-exchange";
+const FORMAT_VERSION = "0.1";
+
+// ---------------------------------------------------------------- files
+
+function asciiJson(value, pretty) {
+    // SPEC "Package layout": pure ASCII, because DzFile writes text as Latin-1.
+    const text = pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value);
+    return text.replace(/[\u007f-\uffff]/g, function (c) {
+        return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+    });
+}
+
+function writeText(path, text) {
+    const f = new DzFile(path);
+    if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) {
+        throw new Error("cannot write " + path);
+    }
+    f.write(text);
+    f.close();
+}
+
+function readText(path) {
+    const f = new DzFile(path);
+    if (!f.exists() || !f.open(DzFile.ReadOnly)) {
+        return null;
+    }
+    const text = f.read();
+    f.close();
+    return text;
+}
+
+function prepareFolder(folder) {
+    const dir = new DzDir(folder);
+    if (!dir.exists() && !dir.mkpath(folder)) {
+        throw new Error("cannot create folder " + folder);
+    }
+    const objects = folder + "/objects";
+    if (!new DzDir(objects).exists() && !dir.mkpath(objects)) {
+        throw new Error("cannot create folder " + objects);
+    }
+    // A package written earlier into the same folder: remove its object files so none are left over.
+    // Only when manifest.json says the folder is an exchange package, so no other files are ever touched.
+    const old = readText(folder + "/manifest.json");
+    if (old && old.indexOf(FORMAT) >= 0) {
+        const od = new DzDir(objects);
+        const names = od.entryList(["*.json"], DzDir.Files);
+        for (let i = 0; i < names.length; i++) {
+            od.remove(names[i]);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- small helpers
+
+function vec3(v) {
+    return [v.x, v.y, v.z];
+}
+
+function quatHamilton(q) {
+    // DzQuat is the conjugate of the Hamilton quaternion (SPEC "Space and units").
+    return [q.w, -q.x, -q.y, -q.z];
+}
+
+function restWorldMatrix(node) {
+    // getWSTransform() maps points relative to the node's centre to world space; the package's matrices map
+    // rest-space points (Mesh.vertices, Bone.center) to world space: M * T(-center).
+    const m = node.getWSTransform();
+    const c = node.getOrigin();
+    return [
+        [m.m11, m.m12, m.m13, m.m14 - (m.m11 * c.x + m.m12 * c.y + m.m13 * c.z)],
+        [m.m21, m.m22, m.m23, m.m24 - (m.m21 * c.x + m.m22 * c.y + m.m23 * c.z)],
+        [m.m31, m.m32, m.m33, m.m34 - (m.m31 * c.x + m.m32 * c.y + m.m33 * c.z)],
+        [0, 0, 0, 1],
+    ];
+}
+
+function nodeKey(node) {
+    return node.elementID !== undefined ? String(node.elementID) : node.getName();
+}
+
+function groupName(group) {
+    if (!group) {
+        return "";
+    }
+    if (typeof group.getName === "function") {
+        return String(group.getName());
+    }
+    return String(group.name);
+}
+
+function assetUrl(element) {
+    try {
+        const u = element.assetUri;
+        return u ? String(u) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function geometryOf(node) {
+    const obj = node.getObject ? node.getObject() : null;
+    const shape = obj ? obj.getCurrentShape() : null;
+    const mesh = shape ? shape.getGeometry() : null;
+    return mesh ? { obj: obj, shape: shape, mesh: mesh } : null;
+}
+
+// ---------------------------------------------------------------- which nodes
+
+function collectEntries(roots, warnings) {
+    // Returns [{ node, type, conform, parent }] where conform/parent are nodes in the list or null; parents first.
+    const entries = [];
+    const byKey = {};
+
+    function add(node, conform, parent) {
+        const key = nodeKey(node);
+        if (byKey[key] || !geometryOf(node)) {
+            return byKey[key] || null;
+        }
+        const e = { node: node, type: node.inherits("DzFigure") ? "figure" : "prop", conform: conform, parent: parent };
+        byKey[key] = e;
+        entries.push(e);
+        return e;
+    }
+
+    function owner(node) {
+        // the scene object a node belongs to: a bone belongs to its figure
+        let n = node;
+        while (n && n.inherits("DzBone")) {
+            n = n.getSkeleton ? n.getSkeleton() : n.getNodeParent();
+        }
+        return n;
+    }
+
+    function addTree(node) {
+        const e = byKey[nodeKey(node)];
+        if (!e) {
+            return;
+        }
+        if (node.inherits("DzFigure")) {
+            for (let i = 0; i < Scene.getNumNodes(); i++) {
+                const f = Scene.getNode(i);
+                if (f.inherits("DzFigure") && f.getFollowTarget && f.getFollowTarget()
+                    && nodeKey(f.getFollowTarget()) === nodeKey(node) && !byKey[nodeKey(f)]) {
+                    if (add(f, node, node)) {
+                        addTree(f);
+                    }
+                }
+            }
+        }
+        const kids = node.getNodeChildren(true);
+        for (let i = 0; i < kids.length; i++) {
+            const k = kids[i];
+            if (k.inherits("DzBone") || byKey[nodeKey(k)]) {
+                continue;
+            }
+            const p = owner(k.getNodeParent());
+            if (add(k, null, p && byKey[nodeKey(p)] ? p : node)) {
+                addTree(k);
+            }
+        }
+    }
+
+    for (let i = 0; i < roots.length; i++) {
+        const r = owner(roots[i]);
+        if (!r || byKey[nodeKey(r)]) {
+            continue;
+        }
+        if (!geometryOf(r)) {
+            warnings.push("skipped " + r.getLabel() + ": no geometry");
+            continue;
+        }
+        add(r, null, null);
+        addTree(r);
+    }
+    for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        if (e.conform && !byKey[nodeKey(e.conform)]) {
+            e.conform = null;
+        }
+        if (e.parent && !byKey[nodeKey(e.parent)]) {
+            e.parent = null;
+        }
+    }
+    return entries;
+}
+
+function assignIds(entries) {
+    const used = {};
+    for (let i = 0; i < entries.length; i++) {
+        let base = String(entries[i].node.getName()).replace(/[^A-Za-z0-9_.-]/g, "_") || "object";
+        let id = base;
+        for (let n = 2; used[id]; n++) {
+            id = base + "-" + n;
+        }
+        used[id] = true;
+        entries[i].id = id;
+    }
+}
+
+// ---------------------------------------------------------------- morphs
+
+function morphsOf(obj) {
+    const list = [];
+    for (let i = 0; i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        if (m.inherits("DzMorph")) {
+            list.push(m);
+        }
+    }
+    return list;
+}
+
+function makePoseDrivenTest() {
+    // A property is pose-driven when an ERC link (or a follow link) leads, directly or through other properties,
+    // to a transform channel of a node: such morphs are joint correctives, not exported as shape keys in 0.1.
+    const memo = {};
+    const transformNames = {};
+
+    function isTransform(node, prop) {
+        const key = nodeKey(node);
+        if (!transformNames[key]) {
+            const names = {};
+            const getters = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl",
+                "getZPosControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];
+            for (let i = 0; i < getters.length; i++) {
+                try {
+                    const c = node[getters[i]]();
+                    if (c) {
+                        names[c.getName()] = true;
+                    }
+                } catch (e) {
+                    // not a transform-bearing node
+                }
+            }
+            transformNames[key] = names;
+        }
+        return !!transformNames[key][prop.getName()];
+    }
+
+    function test(prop, depth) {
+        if (!prop || depth > 16) {
+            return false;
+        }
+        const owner = prop.getOwner ? prop.getOwner() : null;
+        const key = (owner ? nodeKey(owner) : "?") + "|" + prop.getName();
+        if (memo[key] !== undefined) {
+            return memo[key];
+        }
+        memo[key] = false; // cycle guard
+        let result = false;
+        const drivers = [];
+        const n = prop.getNumControllers ? prop.getNumControllers() : 0;
+        for (let i = 0; i < n; i++) {
+            const c = prop.getController(i);
+            if (c && c.getProperty) {
+                drivers.push(c.getProperty());
+            }
+        }
+        if (prop.isLinked && prop.isLinked() && prop.getLinkProperty) {
+            drivers.push(prop.getLinkProperty());
+        }
+        // projected morphs on fitted items follow the figure's morph of the same name (JCMs included)
+        if (prop.getFollowProperty) {
+            drivers.push(prop.getFollowProperty());
+        }
+        for (let i = 0; i < drivers.length && !result; i++) {
+            const p = drivers[i];
+            if (!p) {
+                continue;
+            }
+            const o = p.getOwner ? p.getOwner() : null;
+            if (o && o.inherits && o.inherits("DzNode") && isTransform(o, p)) {
+                result = true;
+            } else {
+                result = test(p, depth + 1);
+            }
+        }
+        memo[key] = result;
+        return result;
+    }
+
+    return function (prop) { return test(prop, 0); };
+}
+
+function readDeltas(morph, nv, cache) {
+    const key = nodeKey(morph);
+    if (cache[key]) {
+        return cache[key];
+    }
+    const out = [];
+    const d = morph.getDeltas();
+    if (d) {
+        if (d.usesDeferredLoading && d.usesDeferredLoading()) {
+            d.loadDeltas();
+        }
+        const n = d.getNumDeltas();
+        const at = {};
+        for (let k = 0; k < n; k++) {
+            const idx = d.getDeltaIndex(k);
+            if (idx < 0 || idx >= nv) {
+                continue;
+            }
+            const v = d.getDeltaVec(k);
+            if (at[idx] !== undefined) {
+                const e = out[at[idx]];
+                e[1] += v.x; e[2] += v.y; e[3] += v.z;
+            } else {
+                at[idx] = out.length;
+                out.push([idx, v.x, v.y, v.z]);
+            }
+        }
+    }
+    cache[key] = out;
+    return out;
+}
+
+function readValues(family) {
+    // every morph value of every object in the family, as evaluated (formulas included)
+    return family.map(function (f) {
+        return f.morphs.map(function (m) { return m.getValueControl().getValue(); });
+    });
+}
+
+function rawValue(prop) {
+    // the property's own value, without what controllers (ERC) add to it
+    return prop.getRawValue ? prop.getRawValue() : prop.getValue();
+}
+
+const REST_CHANNELS = [
+    ["getXRotControl", 0], ["getYRotControl", 0], ["getZRotControl", 0],
+    ["getXPosControl", 0], ["getYPosControl", 0], ["getZPosControl", 0],
+    ["getXScaleControl", 1], ["getYScaleControl", 1], ["getZScaleControl", 1], ["getScaleControl", 1],
+];
+
+function setRestPose(figure, saved) {
+    // Puts the figure's bone channels at their rest values (own values only: what other properties drive through
+    // ERC stays, e.g. Genesis 9's eye convergence), recording in saved what restorePose() needs. Fitted figures follow.
+    if (!figure || !figure.inherits || !figure.inherits("DzFigure")) {
+        return;
+    }
+    figure.getAllBones().forEach(function (b) {
+        REST_CHANNELS.forEach(function (ch) {
+            const c = b[ch[0]] ? b[ch[0]]() : null;
+            if (!c) {
+                return;
+            }
+            const raw = rawValue(c);
+            if (raw === ch[1]) {
+                return;
+            }
+            const locked = c.isLocked ? c.isLocked() : false;
+            if (locked) {
+                c.lock(false);
+            }
+            saved.push([c, raw, locked]);
+            c.setValue(ch[1]);
+        });
+    });
+}
+
+function settle() {
+    // Daz adds auto-follow (projected) morphs to fitted figures from its event loop, not when a value changes
+    // (measured in 6.26: after load, Genesis 9's eye-look morphs reach the eyelashes only then)
+    if (typeof processEvents === "function") {
+        processEvents();
+    }
+}
+
+function primeAutoFollow(entries, opts) {
+    // Lets Daz create the fitted figures' auto-follow morphs for every morph to export (as it does when a user dials
+    // one) before the morph lists are read; values are put back. Followers then carry every projected morph.
+    const wanted = {};
+    (opts.morphs || []).forEach(function (n) { wanted[String(n)] = true; });
+    settle();
+    entries.forEach(function (e) {
+        if (e.conform || e.type !== "figure") {
+            return;
+        }
+        morphsOf(geometryOf(e.node).obj).forEach(function (m) {
+            const ctl = m.getValueControl();
+            if (!wanted[String(m.getName())] && !wanted[String(ctl.getLabel())]) {
+                return;
+            }
+            const raw = rawValue(ctl);
+            if (raw !== 1) {
+                ctl.setValue(1);
+                settle();
+                ctl.setValue(raw);
+            }
+        });
+    });
+    settle();
+}
+
+function restorePose(saved) {
+    for (let i = saved.length - 1; i >= 0; i--) {
+        saved[i][0].setValue(saved[i][1]);
+        if (saved[i][2]) {
+            saved[i][0].lock(true);
+        }
+    }
+}
+
+function processFamilyMorphs(family, opts, warnings) {
+    // family: [{ entry, geo, morphs, rest(Float64Array), records: [] }], the root figure first, then its followers.
+    // Everything is measured with the root figure in its rest pose, so the rest shape is what Daz shows with every
+    // bone channel at 0 (correctives at their rest values included) whatever the current pose. Morph values are
+    // switched to measure what each exported morph does (including morphs it drives through formulas); the pose
+    // and the values are restored afterwards. Sets f.rest (rest shape) and f.records (Morph records).
+    const isPoseDriven = makePoseDrivenTest();
+    const wantedNames = {};
+    (opts.morphs || []).forEach(function (n) { wantedNames[String(n)] = true; });
+
+    // which controls to switch: one per exported morph name, the root's own when it has one
+    const toggles = [];
+    const seenNames = {};
+    family.forEach(function (f, fi) {
+        f.morphs.forEach(function (m, mi) {
+            const ctl = m.getValueControl();
+            const name = String(m.getName());
+            const wanted = wantedNames[name] || wantedNames[String(ctl.getLabel())]
+                || (opts.activeMorphs && rawValue(ctl) !== 0);
+            if (!wanted || seenNames[name]) {
+                return;
+            }
+            if (isPoseDriven(ctl)) {
+                if (wantedNames[name] || wantedNames[String(ctl.getLabel())]) {
+                    warnings.push(f.entry.node.getLabel() + ": morph " + name
+                        + " is driven by the pose (a corrective); format 0.1 does not export correctives");
+                }
+                return;
+            }
+            seenNames[name] = true;
+            // raw value: a control that other properties also drive keeps their part in the rest shape
+            toggles.push({ name: name, family: fi, index: mi, ctl: ctl, saved: rawValue(ctl) });
+        });
+    });
+    const missing = Object.keys(wantedNames).filter(function (n) {
+        return !family.some(function (f) {
+            return f.morphs.some(function (m) { return String(m.getName()) === n || String(m.getValueControl().getLabel()) === n; });
+        });
+    });
+    if (missing.length) {
+        warnings.push("morphs not found: " + missing.join(", "));
+    }
+
+    const deltaCache = {};
+    const pose = [];
+    try {
+        setRestPose(family[0].entry.node, pose);
+        toggles.forEach(function (t) { t.ctl.setValue(0); });
+        const v0 = readValues(family);
+
+        // rest shape: base geometry plus every morph at its rest-pose value with the exported morphs at 0
+        family.forEach(function (f, fi) {
+            const nv = f.geo.mesh.getNumVertices();
+            v0[fi].forEach(function (value, mi) {
+                if (value === 0) {
+                    return;
+                }
+                const deltas = readDeltas(f.morphs[mi], nv, deltaCache);
+                for (let k = 0; k < deltas.length; k++) {
+                    const d = deltas[k], o = d[0] * 3;
+                    f.rest[o] += value * d[1]; f.rest[o + 1] += value * d[2]; f.rest[o + 2] += value * d[3];
+                }
+            });
+        });
+
+        // each exported morph: what changes, per object, when its control goes from 0 to 1
+        toggles.forEach(function (t) {
+            const ctl = t.ctl;
+            let target = 1;
+            if (ctl.getMax() < 1 && ctl.isClamped && ctl.isClamped()) {
+                target = ctl.getMax() !== 0 ? ctl.getMax() : ctl.getMin();
+            }
+            ctl.setValue(target);
+            const v1 = readValues(family);
+            ctl.setValue(0);
+            const step = v1[t.family][t.index] - v0[t.family][t.index];
+            if (Math.abs(step) < 1e-9) {
+                warnings.push("morph " + t.name + " could not be changed (locked or limited); not exported");
+                return;
+            }
+            family.forEach(function (f, fi) {
+                const nv = f.geo.mesh.getNumVertices();
+                const sum = {};
+                let touched = false;
+                v1[fi].forEach(function (value, mi) {
+                    const dv = (value - v0[fi][mi]) / step;
+                    if (Math.abs(dv) < 1e-12) {
+                        return;
+                    }
+                    touched = true;
+                    const deltas = readDeltas(f.morphs[mi], nv, deltaCache);
+                    for (let k = 0; k < deltas.length; k++) {
+                        const d = deltas[k];
+                        const s = sum[d[0]] || (sum[d[0]] = [0, 0, 0]);
+                        s[0] += dv * d[1]; s[1] += dv * d[2]; s[2] += dv * d[3];
+                    }
+                });
+                const own = f.morphs.filter(function (m) { return String(m.getName()) === t.name; })[0] || null;
+                if (!touched && !own) {
+                    return;
+                }
+                const deltas = [];
+                Object.keys(sum).map(Number).sort(function (a, b) { return a - b; }).forEach(function (idx) {
+                    const s = sum[idx];
+                    if (s[0] !== 0 || s[1] !== 0 || s[2] !== 0) {
+                        deltas.push([idx, s[0], s[1], s[2]]);
+                    }
+                });
+                const src = own || family[t.family].morphs[t.index];
+                const sctl = src.getValueControl();
+                f.records.push({
+                    name: t.name,
+                    label: String(sctl.getLabel()),
+                    group: String(sctl.getPath ? sctl.getPath() : "") || "/Morphs",
+                    kind: "shape",
+                    value: t.saved,
+                    min: Math.min(ctl.getMin(), ctl.getMax()),
+                    max: Math.max(ctl.getMin(), ctl.getMax()),
+                    source_url: assetUrl(src),
+                    deltas: deltas,
+                });
+            });
+        });
+    } finally {
+        toggles.forEach(function (t) { t.ctl.setValue(t.saved); });
+        restorePose(pose);
+    }
+}
+
+// ---------------------------------------------------------------- one object
+
+function exportMaterials(shape, mesh, warnings) {
+    const materials = [];
+    for (let i = 0; i < shape.getNumMaterials(); i++) {
+        const mat = shape.getMaterial(i);
+        const props = {};
+        for (let k = 0; k < mat.getNumProperties(); k++) {
+            const p = mat.getProperty(k);
+            let label = String(p.getLabel());
+            if (props[label]) {
+                label = label + " (" + p.getName() + ")";
+            }
+            let value = null;
+            let image = null;
+            try {
+                if (p.inherits("DzFloatColorProperty")) {
+                    const c = p.getFloatColorValue();
+                    value = [c.red, c.green, c.blue];
+                } else if (p.inherits("DzColorProperty")) {
+                    const c = p.getColorValue();
+                    value = [c.red / 255, c.green / 255, c.blue / 255];
+                } else if (p.inherits("DzBoolProperty")) {
+                    value = !!p.getValue();
+                } else if (p.inherits("DzEnumProperty")) {
+                    value = String(p.getStringValue());
+                } else if (p.inherits("DzNumericProperty")) {
+                    value = Number(p.getValue());
+                } else if (p.inherits("DzImageProperty")) {
+                    value = "";
+                } else if (p.getValue) {
+                    const v = p.getValue();
+                    value = typeof v === "number" || typeof v === "boolean" ? v : String(v === undefined || v === null ? "" : v);
+                }
+                if (typeof value === "number" && !isFinite(value)) {
+                    value = 0;
+                }
+                const map = p.inherits("DzImageProperty") ? p.getValue() : (p.getMapValue ? p.getMapValue() : null);
+                if (map && map.getFilename && map.getFilename()) {
+                    image = String(map.getFilename());
+                }
+            } catch (e) {
+                continue;
+            }
+            if (value === null) {
+                continue;
+            }
+            props[label] = { value: value, image: image };
+        }
+        materials.push({
+            name: String(mat.getName()),
+            shader: String(mat.getMaterialName ? mat.getMaterialName() : mat.className()),
+            properties: props,
+        });
+    }
+    if (!materials.length) {
+        warnings.push("no materials on " + mesh.getName());
+        materials.push({ name: "Default", shader: "", properties: {} });
+    }
+    // material groups of the mesh -> index in the material list
+    const groupToMaterial = [];
+    for (let g = 0; g < mesh.getNumMaterialGroups(); g++) {
+        const name = groupName(mesh.getMaterialGroup(g));
+        let idx = materials.findIndex(function (m) { return m.name === name; });
+        if (idx < 0) {
+            idx = g < materials.length ? g : 0;
+        }
+        groupToMaterial.push(idx);
+    }
+    return { materials: materials, groupToMaterial: groupToMaterial };
+}
+
+function exportMesh(geo, rest, groupToMaterial) {
+    const mesh = geo.mesh;
+    const nv = mesh.getNumVertices();
+    const vertices = new Array(nv);
+    for (let i = 0; i < nv; i++) {
+        vertices[i] = [rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]];
+    }
+    const faceGroups = [];
+    for (let g = 0; g < mesh.getNumFaceGroups(); g++) {
+        faceGroups.push(groupName(mesh.getFaceGroup(g)));
+    }
+    if (!faceGroups.length) {
+        faceGroups.push("default");
+    }
+    const uvs = mesh.getUVs();
+    const hasUV = !!uvs && uvs.getNumValues() > 0;
+    const nf = mesh.getNumFacets();
+    const faces = new Array(nf);
+    const fgi = new Array(nf);
+    const fmi = new Array(nf);
+    const fuv = hasUV ? new Array(nf) : null;
+    for (let i = 0; i < nf; i++) {
+        const f = mesh.getFacet(i);
+        const quad = f.vertIdx4 >= 0 && f.vertIdx4 !== f.vertIdx3;
+        faces[i] = quad ? [f.vertIdx1, f.vertIdx2, f.vertIdx3, f.vertIdx4] : [f.vertIdx1, f.vertIdx2, f.vertIdx3];
+        fgi[i] = f.faceGroupIndex >= 0 && f.faceGroupIndex < faceGroups.length ? f.faceGroupIndex : 0;
+        const mg = f.materialIndex;
+        fmi[i] = mg >= 0 && mg < groupToMaterial.length ? groupToMaterial[mg] : 0;
+        if (fuv) {
+            fuv[i] = quad ? [f.uvwIdx1, f.uvwIdx2, f.uvwIdx3, f.uvwIdx4] : [f.uvwIdx1, f.uvwIdx2, f.uvwIdx3];
+        }
+    }
+    const uvSets = [];
+    if (hasUV) {
+        const n = uvs.getNumValues();
+        const coords = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const p = uvs.getPnt2Vec(i);
+            coords[i] = [p.x, p.y];
+        }
+        uvSets.push({ name: String(uvs.getLabel() || uvs.getName() || "UV"), coords: coords, face_indices: fuv });
+    }
+    let subdView = 0, subdRender = 0;
+    try {
+        const lod = geo.shape.getLODControl ? geo.shape.getLODControl() : null;
+        const high = lod ? lod.getValue() !== 0 : false;
+        const active = geo.shape.isSubDivisionActive ? geo.shape.isSubDivisionActive() : high;
+        if (high && active) {
+            subdView = geo.shape.getSubDDrawLevel();
+            subdRender = geo.shape.getSubDRenderLevel();
+        }
+    } catch (e) {
+        // no SubD on this shape
+    }
+    return {
+        vertex_count: nv,
+        vertices: vertices,
+        faces: faces,
+        face_groups: faceGroups,
+        face_group_indices: fgi,
+        face_materials: fmi,
+        uv_sets: uvSets,
+        active_uv_set: uvSets.length ? uvSets[0].name : null,
+        subd_viewport_level: subdView,
+        subd_render_level: subdRender,
+    };
+}
+
+function sortedBones(figure) {
+    const bones = figure.getAllBones();
+    const byName = {};
+    bones.forEach(function (b) { byName[b.getName()] = b; });
+    const out = [];
+    const done = {};
+    function visit(b) {
+        const n = b.getName();
+        if (done[n]) {
+            return;
+        }
+        const p = b.getNodeParent();
+        if (p && p.inherits("DzBone") && byName[p.getName()]) {
+            visit(p);
+        }
+        done[n] = true;
+        out.push(b);
+    }
+    bones.forEach(visit);
+    return out;
+}
+
+function exportFigureData(node, nv, warnings) {
+    const bones = sortedBones(node);
+    const skeleton = [];
+    const pose = [];
+    bones.forEach(function (b) {
+        const p = b.getNodeParent();
+        skeleton.push({
+            name: String(b.getName()),
+            label: String(b.getLabel()),
+            parent: p && p.inherits("DzBone") ? String(p.getName()) : null,
+            center: vec3(b.getOrigin()),
+            end: vec3(b.getEndPoint()),
+            orientation: quatHamilton(b.getOrientation()),
+            rotation_order: String(b.getRotationOrder()),
+            inherits_scale: !!b.inheritsScale(),
+        });
+        pose.push({
+            bone: String(b.getName()),
+            rotation: [b.getXRotControl().getValue(), b.getYRotControl().getValue(), b.getZRotControl().getValue()],
+            translation: [b.getXPosControl().getValue(), b.getYPosControl().getValue(), b.getZPosControl().getValue()],
+            scale: [b.getXScaleControl().getValue(), b.getYScaleControl().getValue(), b.getZScaleControl().getValue()],
+            general_scale: b.getScaleControl().getValue(),
+            world_matrix: restWorldMatrix(b),
+        });
+    });
+    const skin = { method: "linear", weights: {} };
+    const binding = node.getSkinBinding ? node.getSkinBinding() : null;
+    if (binding) {
+        const mode = binding.getBindingMode();
+        if (mode === binding.Blended) {
+            skin.method = "blended";
+        } else {
+            skin.method = binding.getGeneralMapMode() === binding.DualQuat ? "dual_quaternion" : "linear";
+        }
+        if (mode === binding.Local) {
+            warnings.push(node.getLabel() + ": local (TriAx) weight maps are not supported in format 0.1");
+        }
+        const names = {};
+        skeleton.forEach(function (b) { names[b.name] = true; });
+        for (let i = 0; i < binding.getNumBoneBindings(); i++) {
+            const bb = binding.getBoneBinding(i);
+            const bone = bb.getBone();
+            const map = bb.getWeights();
+            if (!bone || !map || !names[bone.getName()]) {
+                continue;
+            }
+            const n = Math.min(map.getNumWeights(), nv);
+            const list = [];
+            for (let k = 0; k < n; k++) {
+                const w = map.getFloatWeight(k);
+                if (w > 0) {
+                    list.push([k, w > 1 ? 1 : w]);
+                }
+            }
+            if (list.length) {
+                skin.weights[String(bone.getName())] = list;
+            }
+        }
+    } else {
+        warnings.push(node.getLabel() + ": figure without a skin binding");
+    }
+    return { skeleton: skeleton, pose: pose, skin: skin };
+}
+
+// ---------------------------------------------------------------- package
+
+function exportPackage(opts) {
+    const t0 = Date.now();
+    const warnings = [];
+    const timings = {};
+    if (!opts || !opts.folder) {
+        throw new Error("exportPackage: folder is required");
+    }
+    const folder = String(opts.folder).replace(/\\/g, "/").replace(/\/+$/, "");
+    const roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
+    const entries = collectEntries(roots, warnings);
+    if (!entries.length) {
+        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure or a prop"]), timings: timings };
+    }
+    assignIds(entries);
+    const idOf = {};
+    entries.forEach(function (e) { idOf[nodeKey(e.node)] = e.id; });
+    primeAutoFollow(entries, opts);
+
+    // families: each root (no conform target in the list) with the objects fitted to it
+    const families = [];
+    const familyOf = {};
+    entries.forEach(function (e) {
+        const geo = geometryOf(e.node);
+        const nv = geo.mesh.getNumVertices();
+        const rest = new Float64Array(nv * 3);
+        for (let i = 0; i < nv; i++) {
+            const v = geo.mesh.getVertex(i);
+            rest[i * 3] = v.x; rest[i * 3 + 1] = v.y; rest[i * 3 + 2] = v.z;
+        }
+        const item = { entry: e, geo: geo, morphs: morphsOf(geo.obj), rest: rest, records: [] };
+        let rootKey = nodeKey(e.node);
+        let c = e.conform;
+        while (c) {
+            rootKey = nodeKey(c);
+            const ce = entries.filter(function (x) { return nodeKey(x.node) === rootKey; })[0];
+            c = ce ? ce.conform : null;
+        }
+        if (!familyOf[rootKey]) {
+            familyOf[rootKey] = [];
+            families.push(familyOf[rootKey]);
+        }
+        if (rootKey === nodeKey(e.node)) {
+            familyOf[rootKey].unshift(item);
+        } else {
+            familyOf[rootKey].push(item);
+        }
+    });
+    timings.geometry = Date.now() - t0;
+
+    let t = Date.now();
+    families.forEach(function (fam) { processFamilyMorphs(fam, opts, warnings); });
+    timings.morphs = Date.now() - t;
+
+    prepareFolder(folder);
+    const written = [];
+    const objectRecords = []; // manifest entries
+    t = Date.now();
+    families.forEach(function (fam) {
+        fam.forEach(function (f) {
+            const e = f.entry;
+            const node = e.node;
+            const nv = f.geo.mesh.getNumVertices();
+            const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings);
+            const record = {
+                id: e.id,
+                type: e.type,
+                name: String(node.getName()),
+                label: String(node.getLabel()),
+                parent: e.parent ? idOf[nodeKey(e.parent)] : null,
+                conform_target: e.conform && e.conform.inherits("DzFigure") ? idOf[nodeKey(e.conform)] : null,
+                source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: nv },
+                world_matrix: restWorldMatrix(node),
+                mesh: exportMesh(f.geo, f.rest, mats.groupToMaterial),
+                materials: mats.materials,
+                morphs: f.records,
+            };
+            if (e.type === "figure") {
+                const fd = exportFigureData(node, nv, warnings);
+                record.skeleton = fd.skeleton;
+                record.skin = fd.skin;
+                record.pose = fd.pose;
+            }
+            objectRecords.push({ id: record.id, type: record.type, label: record.label });
+            writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
+            written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length });
+        });
+    });
+    timings.write = Date.now() - t;
+
+    // manifest last: a reader that finds it can trust the object files are complete
+    const order = {};
+    entries.forEach(function (e, i) { order[e.id] = i; });
+    objectRecords.sort(function (a, b) { return order[a.id] - order[b.id]; });
+    const manifest = {
+        format: FORMAT,
+        format_version: FORMAT_VERSION,
+        direction: "daz_to_blender",
+        created: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+        generator: { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: PLUGIN_VERSION },
+        units: "cm",
+        up_axis: "Y",
+        objects: objectRecords.map(function (r) {
+            return { id: r.id, type: r.type, file: "objects/" + r.id + ".json", label: r.label };
+        }),
+        assets: [],
+    };
+    writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
+    timings.total = Date.now() - t0;
+    return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings };
+}
+
+module.exports = {
+    PLUGIN_VERSION: PLUGIN_VERSION,
+    FORMAT_VERSION: FORMAT_VERSION,
+    exportPackage: exportPackage,
+    asciiJson: asciiJson,
+    writeText: writeText,
+    readText: readText,
+};

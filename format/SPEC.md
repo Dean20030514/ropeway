@@ -48,14 +48,26 @@ A package is a folder:
   `Bone.orientation` and `R` applies the axis rotations in `Bone.rotation_order`, first letter first (`"YZX"`:
   `R = Rx * Rz * Ry`). Its world rotation is the parent's world rotation times the local rotation.
   `src/dbb_format/rotation.py` implements this; `tests/daz/check_probe.py` compares it with Daz.
+- `Object.world_matrix` and `BonePose.world_matrix` map rest-shape points (`Mesh.vertices`, `Bone.center`) to world
+  space: Daz's `getWSTransform()` (which acts on points relative to the node's centre) times a translation by
+  `-center`. A bone's matrix follows from its channels as
+  `W = W_parent * T(center + translation) * (O R O^-1) * (O S O^-1) * T(-center)`, with `S` the scale channels times
+  the general scale, the translation in the parent's frame, and the figure's `Object.world_matrix` as `W_parent` of
+  the root bones. `src/dbb_format/pose.py` implements this; measured on Genesis 9 in Daz Studio 6.26 (138 bones,
+  3 poses) within 2.1e-5 cm. `inherits_scale` is not modelled in 0.1.
 
 ## Shapes and morphs
 
-- `Mesh.vertices` is the rest shape at the base resolution, in the geometry's original vertex order: Daz's base geometry
-  with every currently active shape morph applied **except** the morphs listed in `Object.morphs`. Pose-driven
-  correctives (JCMs) are not applied in 0.1.
-- Each Morph's `deltas` are offsets from `Mesh.vertices`. Setting every shape key to its Morph's `value` reproduces the
-  rest shape Daz Studio shows.
+- `Mesh.vertices` is the rest shape at the base resolution, in the geometry's original vertex order: what Daz Studio
+  shows (before skinning) with the figure's bone channels at rest (rotations and translations 0, scales 1; what other
+  properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence) and the morphs listed in
+  `Object.morphs` at 0. Every other morph is applied at its value in that rest pose, pose-driven correctives (JCMs)
+  included; how correctives change with the pose is not exported in 0.1. A fitted object's rest shape is measured
+  with its figure in the rest pose. The rest shape does not depend on the current pose.
+- Each Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes from 0 to
+  1, including every morph that control drives through formulas. A fitted object carries a Morph of the same name
+  when the figure's morph moves it (projected morphs); importers drive it from the figure's.
+- Setting every shape key to its Morph's `value` reproduces the rest shape Daz Studio shows.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 
@@ -110,7 +122,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `source` | Source | yes | | Where the object came from, for the way back. |
-| `world_matrix` | mat4 | yes | | The node's world transform in Daz, at the current pose. |
+| `world_matrix` | mat4 | yes | | The node's world transform in Daz at the current pose, mapping `Mesh.vertices` to world space (see "Space and units"). |
 | `mesh` | Mesh | yes | | Geometry at the base resolution. |
 | `materials` | array<Material> | yes | | Surfaces; `Mesh.face_materials` indexes this list. |
 | `skeleton` | array<Bone> | figure | | Bones, every parent before its children. The figure node itself is not a bone: it is the object. |
@@ -161,7 +173,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `value` | value | yes | | Number, boolean, string, or colour as 3 numbers (Daz's 0–1 values). |
+| `value` | value | yes | | Number, boolean, string, or colour as 3 linear numbers from 0 to 1 (DAZ Script `getFloatColorValue()`, not sRGB). |
 | `image` | string\|null | yes | | Absolute path of the texture map, or null. |
 
 ### Bone
@@ -193,7 +205,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `translation` | vec3 | yes | | Daz translation channels x, y, z. |
 | `scale` | vec3 | yes | | Daz scale channels x, y, z (1 = unscaled). |
 | `general_scale` | number | yes | | Daz general scale channel. |
-| `world_matrix` | mat4 | yes | | The bone's posed world transform as Daz evaluates it. |
+| `world_matrix` | mat4 | yes | | The bone's posed world transform as Daz evaluates it, mapping rest-shape points to world space (see "Space and units"). |
 
 ### Morph
 
@@ -203,7 +215,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `label` | string | yes | | Daz property label. |
 | `group` | string | yes | | Daz property group path, e.g. `/Morphs/Custom`. |
 | `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz. 0.1 exports `shape` only. |
-| `value` | number | yes | | Current value in Daz. |
+| `value` | number | yes | | Current value of the control in Daz (its own value, without what ERC adds). |
 | `min` | number | yes | | Slider minimum. |
 | `max` | number | yes | | Slider maximum. |
 | `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |

@@ -1,0 +1,59 @@
+"""Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it.
+
+Usage: python -I tools/build_blender_ext.py [--out build] [--zip]
+  default: writes <out>/dbb_bridge/ (the folder Blender loads; Blender's build skips symlinks, so dbb_format is
+  copied, never linked)
+  --zip:   also runs `blender --command extension validate` and `... build` (Blender 5.3) into dist/
+Exit code 0 = done. Tests import `assemble()` from here.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXT_ID = "dbb_bridge"
+BLENDER = os.path.join(os.environ.get("DBB_BLENDER_ROOT", r"C:\Program Files\Blender Foundation"),
+                       "Blender 5.3", "blender.exe")
+
+
+def _copy_tree(src, dst):
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
+def assemble(out_dir):
+    """Write <out_dir>/dbb_bridge and return its path."""
+    dest = os.path.join(out_dir, EXT_ID)
+    if os.path.isdir(dest):
+        shutil.rmtree(dest)
+    _copy_tree(os.path.join(ROOT, "blender", EXT_ID), dest)
+    _copy_tree(os.path.join(ROOT, "src", "dbb_format"), os.path.join(dest, "dbb_format"))
+    return dest
+
+
+def main(argv):
+    out = os.path.join(ROOT, "build")
+    if "--out" in argv:
+        out = os.path.abspath(argv[argv.index("--out") + 1])
+    dest = assemble(out)
+    print(f"assembled {dest}")
+    if "--zip" not in argv:
+        return 0
+    if not os.path.isfile(BLENDER):
+        print(f"Blender 5.3 not found at {BLENDER}")
+        return 2
+    dist = os.path.join(ROOT, "dist")
+    os.makedirs(dist, exist_ok=True)
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="dbb-blender-") as profile:
+        env = dict(os.environ, BLENDER_USER_RESOURCES=profile)  # never the user's own Blender profile
+        for cmd in (["validate", dest], ["build", "--source-dir", dest, "--output-dir", dist]):
+            r = subprocess.run([BLENDER, "--factory-startup", "--command", "extension", *cmd], env=env)
+            if r.returncode:
+                return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

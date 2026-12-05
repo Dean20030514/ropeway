@@ -41,6 +41,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
+| Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
 
 - `src/dbb_format/` will be bundled into the Blender extension: standard library only, code that runs on Python 3.13
   (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no `bpy`.
@@ -48,6 +49,10 @@ Python tools use the standard library only; run them with `python -I` from the r
   `src/dbb_format/schema.py` together (`tests/test_spec_sync.py` fails otherwise), and follows SPEC.md "Versions".
 - The DSON shapes in `tests/test_dson.py` come from files Daz Studio ships; change them only after looking at such
   files again (read only, never copied into the repository).
+- DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
+  run, `node --check` on a `.js` copy catches syntax errors.
+- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`); never import from
+  `src/` in the extension by path.
 - Heavy work, one at a time and never in subagents: starting Daz or Blender (also headless `blender -b`), native builds.
 
 ## Repository conventions

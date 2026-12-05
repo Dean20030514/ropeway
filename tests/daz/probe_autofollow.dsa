@@ -1,0 +1,72 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe: when does Daz add auto-follow (projected) morphs to fitted figures after a figure morph changes, and which call
+// makes it happen at once? Read only; writes result.json into the run folder.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_autofollow.dsa -Instance Follow
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const out = { ok: false, errors: {}, info: { steps: [] } };
+    App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf", false);
+    const fig = Scene.findNode("Genesis9");
+    const followers = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === "Genesis9") { followers.push(n); }
+    }
+    function names() {
+        const r = {};
+        followers.forEach(function (n) {
+            const o = n.getObject();
+            const list = [];
+            for (let i = 0; i < o.getNumModifiers(); i++) { list.push(String(o.getModifier(i).getName())); }
+            r[n.getName()] = list;
+        });
+        return r;
+    }
+    const base = names();
+    function record(label) {
+        const now = names();
+        const added = {};
+        Object.keys(now).forEach(function (k) {
+            const extra = now[k].filter(function (m) { return base[k].indexOf(m) < 0; });
+            if (extra.length) {
+                added[k] = extra.map(function (m) {
+                    const mod = Scene.findNode(k).getObject().findModifier(m);
+                    return m + "=" + mod.getValueControl().getValue();
+                });
+            }
+        });
+        out.info.steps.push({ step: label, added: added });
+    }
+    function morph(name) { return fig.getObject().findModifier(name).getValueControl(); }
+    const tries = [
+        ["Scene.update()", function () { Scene.update(); }],
+        ["processEvents()", function () { processEvents(); }],
+        ["follower.update()", function () { followers.forEach(function (n) { n.update(); }); }],
+        ["forceCacheUpdate(followers)", function () { followers.forEach(function (n) { n.getObject().forceCacheUpdate(n, false); }); }],
+        ["getCachedGeom(followers)", function () { followers.forEach(function (n) { n.getObject().getCachedGeom(); }); }],
+    ];
+    try {
+        morph("head_bs_AsymmetryNoseRotateRight").setValue(0.6);
+        record("set NoseRotateRight 0.6");
+        tries.forEach(function (t) {
+            try { t[1](); record("after " + t[0]); } catch (e) { out.errors[t[0]] = String(e); }
+        });
+        morph("head_bs_AsymmetryNoseBridgeUpperHoriz").setValue(1);
+        record("set NoseBridgeUpperHoriz 1");
+        try { processEvents(); } catch (e) { out.errors.pe2 = String(e); }
+        record("after processEvents() 2");
+        morph("head_bs_AsymmetryNoseBridgeUpperHoriz").setValue(0);
+        try { processEvents(); } catch (e) { out.errors.pe3 = String(e); }
+        record("NoseBridgeUpperHoriz back to 0, after processEvents()");
+        out.info.followMode = followers.map(function (n) {
+            return n.getName() + ":" + (n.getFollowModeControl ? n.getFollowModeControl().getValue() : "?");
+        });
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

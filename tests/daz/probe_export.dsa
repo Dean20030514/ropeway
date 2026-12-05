@@ -1,0 +1,260 @@
+// DAZ Studio version 6 filetype DAZ Script
+// API probe for the exporter (plan item 3): module loading, cached geometry, colours, translation channels, skin
+// blend mode, ERC links, fitted clothing (G9 Base Shirt). Loads content read only; writes only into its run folder.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_export.dsa -Instance Probe -TimeoutSec 600
+(function () {
+    var dir = new DzFileInfo(getScriptFileName()).path();
+    var LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    var G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    var SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    var out = { ok: false, timings: {}, data: {}, errors: {} };
+
+    function asciiJson(value) {
+        return JSON.stringify(value, null, 1).replace(/[\u007f-\uffff]/g, function (c) {
+            return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeRaw(name, text) {
+        var f = new DzFile(dir + "/" + name);
+        if (f.open(DzFile.WriteOnly | DzFile.Truncate)) { f.write(text); f.close(); }
+    }
+    function probe(name, fn) {
+        try { out.data[name] = fn(); } catch (e) { out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : ""); }
+    }
+    function timed(name, fn) {
+        var t = Date.now();
+        try { return fn(); } finally { out.timings[name] = Date.now() - t; }
+    }
+    function vec(v) { return v ? [v.x, v.y, v.z] : null; }
+    function members(obj, pat) {
+        var r = [];
+        for (var k in obj) { if (!pat || pat.test(k)) { r.push(k); } }
+        return r.sort();
+    }
+
+    // --- module loading: require(), include(), DzScript ---
+    writeRaw("mod_cjs.js", "module.exports = { answer: function () { return 42; } };\n");
+    writeRaw("mod_inc.dsa", "var dbbIncluded = 7;\n");
+    writeRaw("mod_script.dsa", "function dbbCalled(a, b) { return a + b; }\nvar dbbArgs = getArguments();\n");
+    probe("require", function () {
+        var r = {};
+        try { r.typeofRequire = typeof require; } catch (e) { r.typeofRequire = "ERR " + e; }
+        try { r.absolute = require(dir + "/mod_cjs.js").answer(); } catch (e) { r.absolute = "ERR " + e; }
+        try { r.relative = require("./mod_cjs.js").answer(); } catch (e) { r.relative = "ERR " + e; }
+        return r;
+    });
+    probe("include", function () {
+        try { include(dir + "/mod_inc.dsa"); return typeof dbbIncluded === "undefined" ? "undefined" : dbbIncluded; }
+        catch (e) { return "ERR " + e; }
+    });
+    probe("dzScript", function () {
+        var s = new DzScript();
+        var r = { members: members(s, /^(load|exec|call|get|is|set|run)/) };
+        try { r.loaded = s.loadFromFile(dir + "/mod_script.dsa"); } catch (e) { r.loaded = "ERR " + e; }
+        try { r.execute = s.execute([1, "x"]); } catch (e) { r.execute = "ERR " + e; }
+        try { r.call = s.call("dbbCalled", [2, 3]); } catch (e) { r.call = "ERR " + e; }
+        try { r.lastError = s.getErrorMessage ? s.getErrorMessage() : null; } catch (e) { r.lastError = "ERR " + e; }
+        return r;
+    });
+
+    // --- load Genesis 9 and the shirt ---
+    timed("loadG9", function () { return App.getContentMgr().openFile(G9, false); });
+    var fig = null;
+    for (var i = 0; i < Scene.getNumNodes(); i++) {
+        var n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && !fig) { fig = n; }
+    }
+    if (!fig) { writeRaw("result.json", asciiJson(out)); writeRaw("done.json", "{}"); return; }
+    Scene.selectAllNodes(false);
+    fig.select(true);
+    Scene.setPrimarySelection(fig);
+    timed("loadShirt", function () { return App.getContentMgr().openFile(SHIRT, true); });
+    var shirt = null;
+    for (var i = 0; i < Scene.getNumNodes(); i++) {
+        var n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n !== fig && !shirt) { shirt = n; }
+    }
+    out.data.nodes = [];
+    for (var i = 0; i < Scene.getNumNodes(); i++) {
+        var n = Scene.getNode(i);
+        out.data.nodes.push({ name: n.getName(), label: n.getLabel(), className: n.className(),
+            parent: n.getNodeParent() ? n.getNodeParent().getName() : null, isRoot: n.isRootNode() });
+    }
+
+    // --- cached geometry vs base geometry ---
+    var obj = fig.getObject();
+    var shape = obj.getCurrentShape();
+    var mesh = shape.getGeometry();
+    probe("geometry", function () {
+        var cached = obj.getCachedGeom();
+        var r = {
+            baseVerts: mesh.getNumVertices(), cachedClass: cached ? cached.className() : null,
+            cachedVerts: cached ? cached.getNumVertices() : null,
+            subdActive: shape.isSubDivisionActive ? shape.isSubDivisionActive() : null,
+            subdDraw: shape.getSubDDrawLevel ? shape.getSubDDrawLevel() : null,
+            subdRender: shape.getSubDRenderLevel ? shape.getSubDRenderLevel() : null,
+            lod: null, base0: vec(mesh.getVertex(0)), cached0: cached ? vec(cached.getVertex(0)) : null,
+            facetMeshSame: shape.getFacetMesh ? shape.getFacetMesh() === mesh : null,
+        };
+        try {
+            var lod = shape.getLODControl();
+            r.lod = { label: lod.getLabel(), value: lod.getValue(), className: lod.className(),
+                items: lod.getItems ? lod.getItems() : null };
+        } catch (e) { r.lod = "ERR " + e; }
+        var maxd = 0;
+        if (cached && cached.getNumVertices() === mesh.getNumVertices()) {
+            for (var j = 0; j < mesh.getNumVertices(); j++) {
+                var a = mesh.getVertex(j), b = cached.getVertex(j);
+                maxd = Math.max(maxd, Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+            }
+        }
+        r.maxBaseVsCached = maxd;
+        return r;
+    });
+
+    // --- move the figure and pose a bone: what does the cached geometry hold? ---
+    probe("cachedSpace", function () {
+        var hip = fig.findBone("hip");
+        var arm = fig.findBone("l_upperarm");
+        var v = 0;
+        var cached0 = vec(obj.getCachedGeom().getVertex(v));
+        fig.getXPosControl().setValue(50);
+        arm.getZRotControl().setValue(-40);
+        hip.getYPosControl().setValue(10);
+        var c = obj.getCachedGeom();
+        var r = { before: cached0, afterFigureMoveAndPose: vec(c.getVertex(v)), hipWsPos: vec(hip.getWSPos()),
+            hipOrigin: vec(hip.getOrigin()), figWsPos: vec(fig.getWSPos()), figLocalPos: vec(fig.getLocalPos()),
+            hipLocalPos: vec(hip.getLocalPos()), hipWsXform: null, cachedVerts: c.getNumVertices() };
+        var m = hip.getWSTransform();
+        r.hipWsXform = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34];
+        var fm = fig.getWSTransform();
+        r.figWsXform = [fm.m11, fm.m12, fm.m13, fm.m14, fm.m21, fm.m22, fm.m23, fm.m24, fm.m31, fm.m32, fm.m33, fm.m34];
+        r.armWsPos = vec(arm.getWSPos());
+        r.armOrigin = vec(arm.getOrigin());
+        r.boneMembersPos = members(arm, /Pos|Trans/);
+        fig.getXPosControl().setValue(0);
+        arm.getZRotControl().setValue(0);
+        hip.getYPosControl().setValue(0);
+        r.restored0 = vec(obj.getCachedGeom().getVertex(v));
+        return r;
+    });
+
+    // --- colours and images ---
+    probe("colour", function () {
+        var m = shape.getMaterial(0);
+        var p = m.findProperty("Diffuse Color") || m.findPropertyByLabel("Base Color");
+        var r = { className: p.className(), members: members(p, /olor|Value|Map|Texture/) };
+        try { var c = p.getColorValue(); r.colorValue = { str: String(c), members: members(c), red: c.red, green: c.green, blue: c.blue }; } catch (e) { r.colorValue = "ERR " + e; }
+        try { var fc = p.getFloatColorValue ? p.getFloatColorValue() : null; r.floatColor = fc ? { str: String(fc), members: members(fc) } : null; } catch (e) { r.floatColor = "ERR " + e; }
+        try { r.isMappable = p.isMappable(); } catch (e) { r.isMappable = "ERR " + e; }
+        r.materialName = m.getMaterialName ? m.getMaterialName() : null;
+        r.materialMembers = members(m, /Name|Type|Shader|Brick/);
+        return r;
+    });
+
+    // --- skin binding modes ---
+    probe("skin", function () {
+        var skin = fig.getSkinBinding();
+        var r = { bindingMode: skin.getBindingMode(), blendMode: skin.getBlendMode ? skin.getBlendMode() : null,
+            generalMapMode: skin.getGeneralMapMode(), scaleMode: skin.getScaleMode ? skin.getScaleMode() : null };
+        ["General", "Local", "Blended", "Linear", "DualQuat", "BlendLinearDualQuat", "BlendLocalGeneral"].forEach(function (k) {
+            try { r["const " + k] = skin[k]; } catch (e) { r["const " + k] = "ERR"; }
+        });
+        r.hasGeneralMaps = skin.hasGeneralMaps(); r.hasLocalMaps = skin.hasLocalMaps(); r.hasScaleMaps = skin.hasScaleMaps();
+        try { var bm = skin.getBlendMap(); r.blendMap = bm ? { className: bm.className(), n: bm.getNumWeights() } : null; } catch (e) { r.blendMap = "ERR " + e; }
+        try { r.bb0Members = members(skin.getBoneBinding(0), /get|has/); r.bb0Bone = skin.getBoneBinding(0).getBone().getName(); } catch (e) { r.bb0Members = "ERR " + e; }
+        return r;
+    });
+
+    // --- morphs: names, groups, ERC links ---
+    probe("morphs", function () {
+        var list = [];
+        var linked = 0;
+        for (var j = 0; j < obj.getNumModifiers(); j++) {
+            var m = obj.getModifier(j);
+            if (!m.inherits("DzMorph")) { continue; }
+            var ctl = m.getValueControl();
+            var e = { name: m.getName(), label: ctl.getLabel(), path: String(ctl.getPath ? ctl.getPath() : ""),
+                value: ctl.getValue(), n: ctl.getNumControllers ? ctl.getNumControllers() : null };
+            if (e.n > 0 && linked < 6) {
+                linked++;
+                var c = ctl.getController(0);
+                e.c0 = { className: c.className(), members: members(c, /get|is/) };
+                try { var p = c.getProperty(); e.c0.prop = p.getName(); e.c0.owner = p.getOwner().getName(); e.c0.ownerClass = p.getOwner().className(); } catch (x) { e.c0.prop = "ERR " + x; }
+            }
+            if (list.length < 40 || e.c0) { list.push(e); }
+        }
+        return list;
+    });
+    probe("morphApis", function () {
+        var m = null;
+        for (var j = 0; j < obj.getNumModifiers() && !m; j++) { if (obj.getModifier(j).inherits("DzMorph")) { m = obj.getModifier(j); } }
+        var ctl = m.getValueControl();
+        return { ctlMembers: members(ctl, /Controller|Slave|ERC|Link|Path|Group|Value|Min|Max|Clamp|Hidden|Percent/) };
+    });
+
+    // --- shirt ---
+    probe("shirt", function () {
+        if (!shirt) { return null; }
+        var so = shirt.getObject();
+        var sm = so.getCurrentShape().getGeometry();
+        var r = { name: shirt.getName(), label: shirt.getLabel(), className: shirt.className(),
+            followTarget: shirt.getFollowTarget() ? shirt.getFollowTarget().getName() : null,
+            parent: shirt.getNodeParent() ? shirt.getNodeParent().getName() : null,
+            assetUri: String(shirt.assetUri), geomUri: String(sm.assetUri), verts: sm.getNumVertices(),
+            facets: sm.getNumFacets(), tris: sm.getNumTris(), quads: sm.getNumQuads(), ngons: sm.getNumNgons ? sm.getNumNgons() : null,
+            bones: shirt.getAllBones().length, modifiers: {} };
+        for (var j = 0; j < so.getNumModifiers(); j++) {
+            var c = so.getModifier(j).className();
+            r.modifiers[c] = (r.modifiers[c] || 0) + 1;
+        }
+        var sb = shirt.findBone("l_upperarm"), fb = fig.findBone("l_upperarm");
+        r.armCompare = { shirtOrigin: vec(sb.getOrigin()), figOrigin: vec(fb.getOrigin()), shirtEnd: vec(sb.getEndPoint()),
+            figEnd: vec(fb.getEndPoint()), shirtFollow: sb.getFollowBone ? (sb.getFollowBone() ? sb.getFollowBone().getName() : null) : "n/a" };
+        var extra = [];
+        var all = shirt.getAllBones();
+        for (var j = 0; j < all.length; j++) { if (!fig.findBone(all[j].getName())) { extra.push(all[j].getName()); } }
+        r.bonesNotInFigure = extra;
+        var tri = null;
+        for (var j = 0; j < sm.getNumFacets() && !tri; j++) { var f = sm.getFacet(j); if (f.vertIdx4 < 0 || f.vertIdx4 === f.vertIdx3) { tri = JSON.parse(JSON.stringify(f)); } }
+        r.sampleTri = tri;
+        var cached = so.getCachedGeom();
+        var maxd = 0;
+        for (var j = 0; j < sm.getNumVertices(); j++) {
+            var a = sm.getVertex(j), b = cached.getVertex(j);
+            maxd = Math.max(maxd, Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
+        }
+        r.maxBaseVsCached = maxd;
+        r.cachedVerts = cached.getNumVertices();
+        r.smoothing = [];
+        for (var j = 0; j < so.getNumModifiers(); j++) {
+            var md = so.getModifier(j);
+            if (md.className().indexOf("Smooth") >= 0) {
+                var props = [];
+                for (var k = 0; k < md.getNumProperties(); k++) { var p = md.getProperty(k); props.push([p.getLabel(), p.getValue ? p.getValue() : null]); }
+                r.smoothing.push({ name: md.getName(), props: props });
+            }
+        }
+        r.materials = [];
+        var ss = so.getCurrentShape();
+        for (var j = 0; j < ss.getNumMaterials(); j++) {
+            var mat = ss.getMaterial(j);
+            var imgs = [];
+            for (var k = 0; k < mat.getNumProperties(); k++) {
+                var p = mat.getProperty(k);
+                try { var mv = p.getMapValue ? p.getMapValue() : null; if (mv) { imgs.push([p.getLabel(), mv.getFilename()]); } } catch (x) { }
+            }
+            r.materials.push({ name: mat.getName(), className: mat.className(), materialName: mat.getMaterialName ? mat.getMaterialName() : null, images: imgs });
+        }
+        r.faceGroups = sm.getNumFaceGroups();
+        r.materialGroups = sm.getNumMaterialGroups();
+        r.groupName0 = sm.getFaceGroup(0).name;
+        r.materialGroupName0 = sm.getMaterialGroup(0).name;
+        r.fgMembers = members(sm.getFaceGroup(0), /ame|get/);
+        return r;
+    });
+
+    out.ok = !!fig && !!shirt;
+    writeRaw("result.json", asciiJson(out));
+    writeRaw("done.json", "{}");
+})();

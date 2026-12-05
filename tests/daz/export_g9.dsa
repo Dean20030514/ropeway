@@ -1,0 +1,286 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 3 acceptance, Daz side: loads Genesis 9 and the G9 Base Shirt (read only), exports packages with
+// daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses, and records what Daz itself computes
+// (cached geometry at base resolution, posed bone positions) in truth.json for tests/blender/check_g9.py.
+// Everything is written into the run folder (work/, not committed).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_g9.dsa -Instance Export -TimeoutSec 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { rest: {}, morphs: {}, poses: {}, posed_vertices: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function vec(v) { return [v.x, v.y, v.z]; }
+
+    // --- scene ---
+    step("load", function () {
+        App.getContentMgr().openFile(G9, false);
+        const fig = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(SHIRT, true);
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+        return;
+    }
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    out.info.family = family.map(function (n) { return n.getName(); });
+
+    // Rest means every channel at 0. Genesis 9 loads with its eyes turned 3 degrees, which drives eyelid
+    // correctives (JCMs, not part of the rest shape in format 0.1): zero them for the rest comparison.
+    step("zeroPose", function () {
+        out.info.nonZeroAtLoad = [];
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                const c = b[g]();
+                if (c.getValue() !== 0) {
+                    out.info.nonZeroAtLoad.push([b.getName(), g, c.getValue()]);
+                    c.setValue(0);
+                }
+            });
+        });
+    });
+
+    // --- morphs: 5 exported (one at 0.5), 2 baked into the rest shape ---
+    const picked = step("pickMorphs", function () {
+        const obj = fig.getObject();
+        const cands = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph")) { continue; }
+            const ctl = m.getValueControl();
+            const path = String(ctl.getPath());
+            if (path.indexOf("/Actor/") !== 0 || ctl.isHidden() || ctl.getNumControllers() > 0 || ctl.getMax() < 1) { continue; }
+            cands.push(m);
+        }
+        cands.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+        const withDeltas = [];
+        const stride = Math.max(1, Math.floor(cands.length / 12));
+        for (let i = 0; i < cands.length && withDeltas.length < 7; i += stride) {
+            const d = cands[i].getDeltas();
+            if (d.usesDeferredLoading()) { d.loadDeltas(); }
+            if (d.getNumDeltas() > 200) { withDeltas.push(cands[i]); }
+        }
+        return {
+            candidates: cands.length,
+            exported: withDeltas.slice(0, 5).map(function (m) { return m.getName(); }),
+            baked: withDeltas.slice(5, 7).map(function (m) { return m.getName(); }),
+        };
+    });
+    out.info.morphs = picked;
+    const obj = fig.getObject();
+    function morph(name) { return obj.findModifier(name); }
+    step("setMorphs", function () {
+        morph(picked.baked[0]).getValueControl().setValue(0.6);
+        morph(picked.baked[1]).getValueControl().setValue(0.3);
+        morph(picked.exported[0]).getValueControl().setValue(0.5);
+        out.info.morphValues = picked.exported.concat(picked.baked).map(function (n) {
+            return [n, morph(n).getValueControl().getValue()];
+        });
+    });
+
+    function exportTo(name) {
+        const r = step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: [fig], morphs: picked.exported, activeMorphs: false });
+        });
+        out.exports[name] = r;
+        return r;
+    }
+
+    function baseCached(node) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const flat = new Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z;
+        }
+        return flat;
+    }
+
+    // --- rest: package and truth ---
+    exportTo("pkg-rest");
+    step("truthRest", function () {
+        family.forEach(function (n) { truth.rest[n.getName()] = baseCached(n); });
+    });
+    step("truthMorphs", function () {
+        picked.exported.forEach(function (name) {
+            const ctl = morph(name).getValueControl();
+            const saved = ctl.getValue();
+            ctl.setValue(1);
+            const states = {};
+            family.forEach(function (n) { states[n.getName()] = baseCached(n); });
+            truth.morphs[name] = states;
+            ctl.setValue(saved);
+        });
+        // sanity: the cache really followed the morph
+        const a = truth.rest.Genesis9, b = truth.morphs[picked.exported[1]].Genesis9;
+        let maxd = 0;
+        for (let i = 0; i < a.length; i++) { maxd = Math.max(maxd, Math.abs(a[i] - b[i])); }
+        out.info.morphCacheMaxChange = maxd;
+    });
+
+    // --- side-by-side screenshots: a camera both sides can reproduce ---
+    const camera = step("camera", function () {
+        const cam = new DzBasicCamera();
+        cam.setName("dbbTestCamera");
+        cam.setLabel("dbbTestCamera");
+        Scene.addNode(cam);
+        // a new camera starts with the active view's orientation: set every channel explicitly (looking down -Z)
+        cam.getXPosControl().setValue(0); cam.getYPosControl().setValue(95); cam.getZPosControl().setValue(420);
+        cam.getXRotControl().setValue(0); cam.getYRotControl().setValue(0); cam.getZRotControl().setValue(0);
+        cam.getFocalLengthControl().setValue(65);
+        const m = cam.getWSTransform();
+        truth.camera = {
+            matrix: [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34], [0, 0, 0, 1]],
+            focal_length_mm: cam.getFocalLengthControl().getValue(),
+            frame_width_mm: cam.getFrameWidthControl ? cam.getFrameWidthControl().getValue() : 36,
+            width: 600, height: 900,
+            members: {},
+        };
+        for (const k in cam) {
+            if (/^(get|is).*(ov|Fov|ield|rame|spect|ixel)/.test(k) && typeof cam[k] === "function") {
+                try { truth.camera.members[k] = String(cam[k]()); } catch (e) { truth.camera.members[k] = "error"; }
+            }
+        }
+        return cam;
+    });
+    function capture(name) {
+        step("capture_" + name, function () {
+            const v3 = MainWindow.getViewportMgr().getActiveViewport().get3DViewport();
+            v3.setCamera(camera);
+            // the first capture after a camera switch still shows the previous view: capture twice
+            v3.captureImage(truth.camera.width, truth.camera.height);
+            const img = v3.captureImage(truth.camera.width, truth.camera.height);
+            out.info["capture_" + name] = img ? String(img.save(dir + "/daz-" + name + ".png")) : "no image";
+            // captureImage keeps the viewport's own size: record it for the Blender render
+            function size(o, k) { return typeof o[k] === "function" ? o[k]() : o[k]; }
+            if (img) { truth.camera.width = size(img, "width"); truth.camera.height = size(img, "height"); }
+            truth.camera.viewport = [size(v3, "width"), size(v3, "height")];
+        });
+    }
+    capture("rest");
+
+    // --- three poses ---
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    function setPose(amp) {
+        bones.forEach(function (b) {
+            b.getXRotControl().setValue(amp * rnd());
+            b.getYRotControl().setValue(amp * rnd());
+            b.getZRotControl().setValue(amp * rnd());
+        });
+    }
+    function boneTruth() {
+        const r = {};
+        bones.forEach(function (b) {
+            const m = b.getWSTransform();
+            const c = b.getOrigin(), e = b.getEndPoint();
+            const d = [e.x - c.x, e.y - c.y, e.z - c.z];
+            r[b.getName()] = {
+                head: vec(b.getWSPos()),
+                tail: [m.m11 * d[0] + m.m12 * d[1] + m.m13 * d[2] + m.m14,
+                    m.m21 * d[0] + m.m22 * d[1] + m.m23 * d[2] + m.m24,
+                    m.m31 * d[0] + m.m32 * d[1] + m.m33 * d[2] + m.m34],
+            };
+        });
+        return r;
+    }
+    const poses = [
+        { name: "pose1", amp: 10 },
+        { name: "pose2", amp: 30 },
+        { name: "pose3", amp: 45, translate: true },
+    ];
+    poses.forEach(function (p) {
+        step("pose_" + p.name, function () {
+            setPose(p.amp);
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+                const sh = fig.findBone("l_shoulder");
+                sh.getXPosControl().setValue(0.5); sh.getYPosControl().setValue(0.3); sh.getZPosControl().setValue(-0.2);
+                fig.getXPosControl().setValue(20); fig.getZPosControl().setValue(-10);
+                fig.getYRotControl().setValue(30);
+            }
+            truth.poses[p.name] = boneTruth();
+        });
+        exportTo("pkg-" + p.name);
+        if (p.name === "pose1") {
+            step("truthPosedVertices", function () { truth.posed_vertices.pose1 = { Genesis9: baseCached(fig) }; });
+        }
+        if (p.name === "pose2") {
+            capture("pose2");
+        }
+    });
+
+    // --- the menu script, without its dialog: must write the same package as the module call for pose 3 ---
+    step("actionScript", function () {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        const s = new DzScript();
+        if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+            throw new Error("could not load Send to Blender.dsa");
+        }
+        out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-action", morphs: picked.exported }]));
+    });
+
+    // --- viewport capture API, for the side-by-side screenshots ---
+    step("viewportProbe", function () {
+        const vm = MainWindow.getViewportMgr();
+        const vp = vm.getActiveViewport();
+        const v3 = vp.get3DViewport();
+        const names = [];
+        for (const k in v3) { if (/apture|rab|ender|mage|ave|Camera/.test(k)) { names.push(k); } }
+        out.info.viewport3DMembers = names.sort();
+    });
+
+    // screenshots are evidence, not part of the pass/fail
+    out.ok = Object.keys(out.errors).filter(function (k) { return k !== "camera" && k.indexOf("capture_") !== 0; }).length === 0
+        && ["pkg-rest", "pkg-pose1", "pkg-pose2", "pkg-pose3"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
+    dbb.writeText(dir + "/truth.json", dbb.asciiJson(truth, false));
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

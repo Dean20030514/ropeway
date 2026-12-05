@@ -114,6 +114,11 @@ Python tools use the standard library only; run them with `python -I` from the r
   msvc2022_64 devkit downloaded with approval to `%USERPROFILE%\Qt\6.10.3\msvc2022_64`.
 - 2026-12-05: "AI to DAZ" and "AI to Blender" (MCP, AI assistants operating Daz and Blender) are a separate project
   next to this one and `..\DAZ汉化`, started after plan item 7; item 7's channel is designed so it can reuse it.
+- 2026-12-05: plan item 8 covers geografts, hair, HD morphs and Blender-made clothing, in that order (8.1–8.4); adjustable
+  expression sliders become a new item 9 (animation and packaging move to 10 and 11). Blender->Daz HD never writes
+  `.dhdm` (PA-only feature, reverse-engineered format, EULA clause): base-resolution morph plus baked normal or
+  displacement maps. Third-party G9 hair (Eirgrid, Mavick, BJ Shaved Hair V3) and the G8 Strand-Based Hair Mohawk may be
+  read in live tests on the same read-only terms (plan.md "已答复" 9–10).
 
 ## Read on demand
 

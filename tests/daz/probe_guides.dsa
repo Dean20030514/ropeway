@@ -1,0 +1,178 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe (plan item 8.2): how does Daz move dForce render strands with a pose? G9 Base dForce Pixie Hair moves each block
+// of 8 consecutive render strands rigidly (tests/daz/export_strands.dsa runs), so this records, at rest and in the same
+// three seeded poses as export_strands.dsa: the hair's strands as Daz caches them with "Preview PR Hairs" off
+// (guides-<state>.bin, the strand file layout of SPEC.md "Strands" with every point), the follow target's cached mesh
+// (cap-<state>.bin: uint32 vertex count, float32 xyz), and once the modifiers' properties (result.json).
+// Loads Genesis 9 and the hair read only; writes into the run folder (work/, not committed).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_guides.dsa -Instance Guides -TimeoutSec 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const HAIR = "Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf";
+    const out = { ok: false, timings: {}, info: { states: {} }, errors: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function writeText(path, text) {
+        const f = new DzFile(path);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text);
+        f.close();
+    }
+    function writeBinary(path, buffers) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { throw new Error("cannot write " + path); }
+        buffers.forEach(function (b) {
+            if (f.writeBytes(b) !== b.byteLength) { throw new Error("short write to " + path); }
+        });
+        f.close();
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        writeText(dir + "/result.json", JSON.stringify(out, null, 1));
+        writeText(dir + "/done.json", "{}");
+    }
+    function properties(el) {
+        const r = {};
+        for (let i = 0; i < el.getNumProperties(); i++) {
+            const p = el.getProperty(i);
+            let v = null;
+            try { v = p.getValue ? p.getValue() : null; } catch (e) { v = "?"; }
+            r[String(p.getLabel())] = (typeof v === "object" && v !== null) ? String(v) : v;
+        }
+        return r;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(PEOPLE + HAIR, true);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+
+    let hair = null, gen = null, cap = null;
+    step("hair", function () {
+        for (let i = 0; i < Scene.getNumNodes() && !hair; i++) {
+            const n = Scene.getNode(i);
+            const obj = n.getObject ? n.getObject() : null;
+            if (!obj || !n.inherits("DzFigure")) { continue; }
+            for (let k = 0; k < obj.getNumModifiers(); k++) {
+                const m = obj.getModifier(k);
+                if (m.inherits("DzDForceHairGenerationModifier") && m.getGeneratesForRender()) { hair = n; gen = m; }
+            }
+        }
+        if (!hair) { throw new Error("no dForce hair with a render generator"); }
+        cap = hair.getFollowTarget();
+        out.info.hair = String(hair.getName());
+        out.info.cap = cap ? String(cap.getName()) : null;
+        const obj = hair.getObject();
+        out.info.modifiers = [];
+        for (let k = 0; k < obj.getNumModifiers(); k++) {
+            const m = obj.getModifier(k);
+            out.info.modifiers.push({ name: String(m.getName()), className: String(m.className()),
+                properties: properties(m) });
+        }
+        const base = obj.getCurrentShape().getGeometry();
+        out.info.baseGeometry = { polylines: base.getNumPolylines ? base.getNumPolylines() : null,
+            vertices: base.getNumVertices(), facets: base.getNumFacets ? base.getNumFacets() : null };
+        if (cap) {
+            const cobj = cap.getObject();
+            const cs = cobj.getCurrentShape();
+            out.info.capShape = properties(cs);
+            out.info.capModifiers = [];
+            for (let k = 0; k < cobj.getNumModifiers(); k++) {
+                out.info.capModifiers.push(String(cobj.getModifier(k).className()) + " " + cobj.getModifier(k).getName());
+            }
+        }
+    });
+    if (!hair || !cap) { finish(); return; }
+
+    step("zeroPose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+    });
+
+    function record(state) {
+        step("guides_" + state, function () {
+            processEvents();
+            const preview = gen.getPreviewRenderHairsControl();
+            if (preview.getValue()) { preview.setValue(false); }
+            const obj = hair.getObject();
+            obj.forceCacheUpdate(hair, false);
+            const c = obj.getCachedGeom();
+            const n = c.getNumPolylines();
+            const counts = new Uint32Array(n), groups = new Uint32Array(n);
+            const lists = new Array(n);
+            let total = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = c.getPolylineVertexIndices(i);
+                lists[i] = idx; counts[i] = idx.length; total += idx.length;
+                groups[i] = c.getPolylineMaterialGroupIndex(i);
+            }
+            const pts = new Float32Array(total * 3);
+            let o = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = lists[i];
+                for (let j = 0; j < idx.length; j++) {
+                    const p = c.getVertex(idx[j]);
+                    pts[o++] = p.x; pts[o++] = p.y; pts[o++] = p.z;
+                }
+            }
+            writeBinary(dir + "/guides-" + state + ".bin", [counts.buffer, groups.buffer, pts.buffer]);
+            out.info.states[state] = { guides: n, guidePoints: total };
+        });
+        step("cap_" + state, function () {
+            const cobj = cap.getObject();
+            cobj.forceCacheUpdate(cap, false);
+            const c = cobj.getCachedGeom();
+            const nv = c.getNumVertices();
+            const pts = new Float32Array(nv * 3);
+            for (let i = 0; i < nv; i++) {
+                const p = c.getVertex(i);
+                pts[3 * i] = p.x; pts[3 * i + 1] = p.y; pts[3 * i + 2] = p.z;
+            }
+            writeBinary(dir + "/cap-" + state + ".bin", [new Uint32Array([nv]).buffer, pts.buffer]);
+            out.info.states[state].capVertices = nv;
+            out.info.states[state].capFacets = c.getNumFacets ? c.getNumFacets() : null;
+        });
+    }
+
+    record("rest");
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    [{ name: "pose1", amp: 10 }, { name: "pose2", amp: 30 }, { name: "pose3", amp: 45, translate: true }].forEach(function (p) {
+        step("pose_" + p.name, function () {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(p.amp * rnd());
+                b.getYRotControl().setValue(p.amp * rnd());
+                b.getZRotControl().setValue(p.amp * rnd());
+            });
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+            }
+        });
+        record(p.name);
+    });
+    finish();
+})();

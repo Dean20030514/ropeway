@@ -4,7 +4,7 @@ import datetime
 import json
 import os
 
-from . import schema
+from . import schema, strands
 
 
 class PackageError(Exception):
@@ -135,6 +135,16 @@ def read_package(folder, strict=False):
             raise PackageError(f"{folder}: {entry['file']} is missing")
         objects[entry["id"]] = load_json(path)
     errors = schema.validate_package_data(manifest, objects, strict)
+    for oid, obj in objects.items():  # rule 18: the strand file is there with the size its record says
+        rec = obj.get("strands")
+        if rec is None:
+            continue
+        path = os.path.join(folder, *rec["file"].split("/"))
+        want = strands.file_size(rec["strand_count"], rec["point_count"])
+        if not os.path.isfile(path):
+            errors.append(f"objects/{oid}.strands.file: {rec['file']} is missing")
+        elif os.path.getsize(path) != want:
+            errors.append(f"objects/{oid}.strands.file: {os.path.getsize(path)} bytes, expected {want}")
     if errors:
         raise PackageError(f"{folder}: invalid package", errors)
     return Package(manifest, objects)

@@ -366,8 +366,74 @@ class Builder:
             self.mat.surface_render_method = "DITHERED"
 
 
-def build_material(rec, owner_label, report, images, uv_names=()):
-    """A Blender material for a package Material record (format/SPEC.md)."""
+STRAND_PREVIEW_SIZE = 32  # textures of strand materials are averaged on a copy this small
+
+
+def _mean_texture(builder, tex):
+    """The average colour (or value) of a texture: strands have no UVs to look it up with."""
+    img = builder.load_image(tex.path, tex.data)
+    if img is None:
+        return 1.0
+    small = img.copy()
+    try:
+        small.scale(STRAND_PREVIEW_SIZE, STRAND_PREVIEW_SIZE)
+        px = list(small.pixels)
+    finally:
+        bpy.data.images.remove(small)
+    n = len(px) // 4
+    rgb = tuple(sum(px[i::4]) / max(1, n) for i in range(3))
+    return sum(rgb) / 3.0 if tex.data else rgb
+
+
+def _flat(builder, ch):
+    """A channel tree folded to one value, textures replaced by their average."""
+    if isinstance(ch, M.Texture):
+        return M.Value(_mean_texture(builder, ch))
+    if isinstance(ch, M.Product):
+        out = M.Value(1.0)
+        for f in ch.factors:
+            out = M._times(out, _flat(builder, f))
+        return out
+    if isinstance(ch, M.OneMinus):
+        return M._one_minus(_flat(builder, ch.x))
+    if isinstance(ch, M.Mix):
+        return M._mix(_flat(builder, ch.fac), _flat(builder, ch.a), _flat(builder, ch.b))
+    if isinstance(ch, M.Sum):
+        return M._sum(*[_flat(builder, t) for t in ch.terms])
+    return ch
+
+
+def strand_recipe(r, builder):
+    """A recipe for hair strands: every channel a plain value (no UVs on strands), no normal map, bump or cutout."""
+    r = dict(r, inputs={k: _flat(builder, v) for k, v in r["inputs"].items() if k != "Alpha"},
+             normal=None, bump=None, transparent=False)
+    if r["surface"] == "cutout":
+        r["surface"] = "opaque"
+    return r
+
+
+def add_hair_bsdf(builder, r):
+    """Cycles renders strands with a Principled Hair BSDF (colour parametrisation) on its own output; the recipe's
+    nodes stay on an EEVEE output (EEVEE has no hair BSDF)."""
+    nodes = builder.nt.nodes
+    eevee = next(n for n in nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+    eevee.target = "EEVEE"
+    hair = builder.node("ShaderNodeBsdfHairPrincipled", 1, "Daz strand colour")
+    hair.parametrization = "COLOR"
+    colour = r["inputs"].get("Base Color")
+    if r["hair"] is not None:
+        colour = r["hair"]["glossy_color"]
+    c = M.constant(_flat(builder, colour)) if colour is not None else None
+    if c is not None:
+        hair.inputs["Color"].default_value = (*(c if isinstance(c, tuple) else (c, c, c)), 1.0)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    out.target = "CYCLES"
+    out.location = (COLUMN, -400)
+    builder.link(hair.outputs[0], out.inputs["Surface"])
+
+
+def build_material(rec, owner_label, report, images, uv_names=(), strands=False):
+    """A Blender material for a package Material record (format/SPEC.md); `strands`: for hair curves."""
     folder = report.folder
     r = M.recipe(rec, resolve=lambda p: package.resolve_image(folder, p))
     mat = bpy.data.materials.new(rec["name"])
@@ -375,8 +441,15 @@ def build_material(rec, owner_label, report, images, uv_names=()):
         mat.use_nodes = True
     mat["dbb_shader"] = rec["shader"]
     mat["dbb_owner"] = owner_label
-    mat["dbb_kind"] = M.describe(r)
-    Builder(mat, report, images, folder, uv_names).build(r)
+    mat["dbb_kind"] = M.describe(r) + ("/strands" if strands else "")
+    builder = Builder(mat, report, images, folder, uv_names)
+    if strands:
+        r = strand_recipe(r, builder)
+        if r["hair"] is not None:
+            r["hair"] = {k: _flat(builder, v) for k, v in r["hair"].items()}
+    builder.build(r)
+    if strands:
+        add_hair_bsdf(builder, r)
     for w in r["warnings"]:
         report.warn(f"{owner_label} / {rec['name']}: {w}")
     report.materials.append({"object": owner_label, "material": rec["name"], "kind": M.describe(r),

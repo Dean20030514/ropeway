@@ -4,7 +4,7 @@
 and the paint shell it uses every record of the format.
 """
 
-from . import package, pose
+from . import package, pose, strands
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -292,10 +292,68 @@ def cube_shell():
     }
 
 
-def cube_figure_package(graft=False, shell=False):
+HAIR_POINTS = 5
+HAIR_STEP_CM = 1.5
+
+
+def cube_hair_strands():
+    """(counts, materials, points) of the cube's hair at rest with Stretch at 0.5 (the top face at y 22.5): a 3 x 3
+    grid of strands standing on the top face, two lying out of the +X side of the upper half (one rooted 0.2 cm off
+    the face), each curling a little; the second material on every other strand."""
+    roots = [([x, 22.5, z], [0.0, 1.0, 0.0]) for x in (-3.0, 0.0, 3.0) for z in (-3.0, 0.0, 3.0)]
+    roots += [([5.0, 15.0, -2.0], [1.0, 0.0, 0.0]), ([5.2, 18.0, 2.0], [1.0, 0.0, 0.0])]
+    counts, materials, points = [], [], []
+    for i, (root, d) in enumerate(roots):
+        counts.append(HAIR_POINTS)
+        materials.append(i % 2)
+        for k in range(HAIR_POINTS):
+            curl = 0.1 * k * k
+            points += [root[0] + HAIR_STEP_CM * k * d[0], root[1] + HAIR_STEP_CM * k * d[1], root[2] + curl]
+    return counts, materials, points
+
+
+def cube_hair():
+    """Hair on the cube written as strands (the binary file comes from cube_hair_strands())."""
+    counts, _, _ = cube_hair_strands()
+    line = {"Line Start Width (mm)": {"value": 0.2, "image": None},
+            "Line End Width (mm)": {"value": 0.05, "image": None}}
+    return {
+        "id": "CubeHair",
+        "type": "prop",
+        "name": "CubeHair",
+        "label": "Cube Hair",
+        "parent": "CubeFigure",
+        "conform_target": None,
+        "strands": {"file": "strands/CubeHair.bin", "strand_count": len(counts), "point_count": sum(counts),
+                    "surface": "CubeFigure"},
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/CubeHair.dsf#CubeHair", "geometry_url": None,
+                   "vertex_count": 0},
+        "world_matrix": _identity(),
+        "mesh": {
+            "vertex_count": 0, "vertices": [], "faces": [], "face_groups": [], "face_group_indices": [],
+            "face_materials": [], "uv_sets": [], "active_uv_set": None, "subd_viewport_level": 0,
+            "subd_render_level": 0,
+        },
+        "materials": [
+            {"name": "HairA", "shader": "Iray Uber",
+             "properties": dict(line, **{"Base Color": {"value": [0.3, 0.15, 0.05], "image": None}})},
+            {"name": "HairB", "shader": "Iray Uber",
+             "properties": dict(line, **{"Base Color": {"value": [0.6, 0.5, 0.3], "image": None}})},
+        ],
+        "morphs": [],
+    }
+
+
+def write_cube_hair(folder, objects):
+    """Writes the strand file of `objects["CubeHair"]` into a package folder."""
+    return strands.write(folder, objects["CubeHair"]["strands"], *cube_hair_strands())
+
+
+def cube_figure_package(graft=False, shell=False, hair=False):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
-    the paint shell)."""
+    the paint shell, the hair: write its strand file with write_cube_hair())."""
     objects = [cube_figure(), box_prop()] + ([cube_cap_graft()] if graft else []) + ([cube_shell()] if shell else [])
+    objects += [cube_hair()] if hair else []
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED
     )

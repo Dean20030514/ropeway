@@ -1,0 +1,152 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe (plan item 8.2): can DAZ Script write binary files fast enough for hair strands (millions of float32 points)?
+// Records which typed-array classes exist, what DzFile.writeBytes accepts (ArrayBuffer, typed arrays, ByteArray), the
+// bytes written for a known Float32Array/Uint32Array, and how long filling and writing 3 x 3.3 million floats takes.
+// With a job (figure and hair items under the Public library's People folder), also loads them and, for each node with
+// a dForce render hair generator, reads the render strands (cache with "Preview PR Hairs" on) into typed arrays and
+// writes them (strands-<n>.bin: uint32 point counts, then float32 xyz), timing each step, with the per-strand material
+// groups and the cached geometry's polyline and vertex methods.
+// Writes probe-*.bin and result.json into the run folder; check with Python (little-endian float32 1.5, -2.25, ...).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_binary.dsa -Instance Binary -TimeoutSec 300
+//   [-Job <job.json>]  job: {"figure": "Genesis 9/Genesis 9.duf", "items": ["Genesis 9/Hair/.../G9 Base dForce Pixie Hair.duf"]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {} };
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    let job = null;
+    if (new DzFileInfo(dir + "/job.json").exists()) {
+        const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); job = JSON.parse(f0.read()); f0.close();
+    }
+
+    function writeText(name, text) {
+        const f = new DzFile(dir + "/" + name);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text);
+        f.close();
+    }
+    function tryWrite(label, name, make) {
+        try {
+            const data = make();
+            const f = new DzFile(dir + "/" + name);
+            if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { out.info[label] = "open failed"; return; }
+            const n = f.writeBytes(data);
+            f.close();
+            out.info[label] = { returned: n, size: new DzFileInfo(dir + "/" + name).size() };
+        } catch (e) {
+            out.info[label] = "error: " + e;
+        }
+    }
+
+    function renderGenerator(obj) {
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (m.inherits("DzDForceHairGenerationModifier") && m.getGeneratesForRender()) { return m; }
+        }
+        return null;
+    }
+    function methodsOf(o, pattern) {
+        const r = [];
+        for (const k in o) { if (typeof o[k] === "function" && pattern.test(k)) { r.push(k); } }
+        return r.sort();
+    }
+    function readStrands() {
+        let t = Date.now();
+        App.getContentMgr().openFile(lib + job.figure, false);
+        const fig = Scene.getPrimarySelection();
+        job.items.forEach(function (item) {
+            Scene.selectAllNodes(false); fig.select(true); Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(lib + item, true);
+        });
+        out.info.loadMs = Date.now() - t;
+        out.info.strands = [];
+        Scene.getNodeList().forEach(function (node, k) {
+            const obj = node.getObject();
+            const gen = obj ? renderGenerator(obj) : null;
+            if (!gen) { return; }
+            const s = { node: String(node.getName()), label: String(node.getLabel()) };
+            out.info.strands.push(s);
+            t = Date.now();
+            gen.getPreviewRenderHairsControl().setValue(true);
+            obj.forceCacheUpdate(node, false);
+            const c = obj.getCachedGeom();
+            s.cacheMs = Date.now() - t;
+            s.methods = methodsOf(c, /olyline|Vertex|Vertices|Array|Material/);
+            const n = c.getNumPolylines();
+            s.strands = n;
+            t = Date.now();
+            const counts = new Uint32Array(n);
+            const groups = {};
+            const lists = new Array(n);
+            let total = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = c.getPolylineVertexIndices(i);
+                lists[i] = idx;
+                counts[i] = idx.length;
+                total += idx.length;
+                const g = c.getPolylineMaterialGroupIndex(i);
+                groups[g] = (groups[g] || 0) + 1;
+            }
+            s.indicesMs = Date.now() - t;
+            s.points = total;
+            s.materialGroups = groups;
+            t = Date.now();
+            const pts = new Float32Array(total * 3);
+            let o = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = lists[i];
+                for (let j = 0; j < idx.length; j++) {
+                    const p = c.getVertex(idx[j]);
+                    pts[o++] = p.x; pts[o++] = p.y; pts[o++] = p.z;
+                }
+            }
+            s.pointsMs = Date.now() - t;
+            s.first = Array.prototype.slice.call(pts, 0, 6);
+            t = Date.now();
+            const f = new DzFile(dir + "/strands-" + k + ".bin");
+            f.open(DzFile.WriteOnly | DzFile.Truncate);
+            s.countBytes = f.writeBytes(counts.buffer);
+            s.pointBytes = f.writeBytes(pts.buffer);
+            f.close();
+            s.writeMs = Date.now() - t;
+            s.file = "strands-" + k + ".bin";
+        });
+    }
+
+    try {
+        out.info.types = {};
+        ["ArrayBuffer", "Float32Array", "Uint32Array", "Uint8Array", "DataView", "ByteArray"].forEach(function (t) {
+            out.info.types[t] = eval("typeof " + t);
+        });
+        const known = [1.5, -2.25, 3.0e-3, 123456.789];
+        tryWrite("arrayBuffer", "probe-buffer.bin", function () { return new Float32Array(known).buffer; });
+        tryWrite("float32Array", "probe-f32.bin", function () { return new Float32Array(known); });
+        tryWrite("uint8Array", "probe-u8.bin", function () { return new Uint8Array(new Float32Array(known).buffer); });
+        tryWrite("uint32Buffer", "probe-u32.bin", function () { return new Uint32Array([1, 2, 4294967295, 7]).buffer; });
+        tryWrite("byteArray", "probe-bytearray.bin", function () {
+            const b = new ByteArray();
+            out.info.byteArrayMembers = Object.keys(Object.getPrototypeOf(b)).sort();
+            return b;
+        });
+        // speed: 3.3 million points (Pixie's render strands are 3.24 million)
+        const n = 3300000 * 3;
+        let t = Date.now();
+        const big = new Float32Array(n);
+        for (let i = 0; i < n; i++) { big[i] = i * 0.001; }
+        out.info.fillMs = Date.now() - t;
+        t = Date.now();
+        const f = new DzFile(dir + "/probe-big.bin");
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        out.info.bigReturned = f.writeBytes(big.buffer);
+        f.close();
+        out.info.bigWriteMs = Date.now() - t;
+        out.info.bigSize = new DzFileInfo(dir + "/probe-big.bin").size();
+        if (job && job.items) {
+            readStrands();
+        }
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    out.ok = Object.keys(out.errors).length === 0;
+    writeText("result.json", JSON.stringify(out, null, 1));
+    writeText("done.json", "{}");
+})();

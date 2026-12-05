@@ -10,7 +10,7 @@ import re
 from . import formula
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.5"
+FORMAT_VERSION = "0.6"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -67,6 +67,7 @@ RECORDS = {
         "conform_target": F("string|null"),
         "graft": F("Graft|null", "figure"),
         "shell": F("Shell|null", "no"),
+        "strands": F("Strands|null", "no"),
         "source": F("Source"),
         "world_matrix": F("mat4"),
         "mesh": F("Mesh"),
@@ -92,6 +93,12 @@ RECORDS = {
         "offset": F("number"),
         "materials": F("array<integer|null>"),
         "face_groups": F("array<boolean>"),
+    },
+    "Strands": {
+        "file": F("string"),
+        "strand_count": F("integer"),
+        "point_count": F("integer"),
+        "surface": F("string|null"),
     },
     "Mesh": {
         "vertex_count": F("integer"),
@@ -470,6 +477,24 @@ def _object_rules(obj, path, errors):
     shell = obj.get("shell")
     if shell is not None:
         _shell_rules(obj, shell, path, errors)
+    strands = obj.get("strands")
+    if strands is not None:
+        _strands_rules(obj, strands, path, errors)
+
+
+def _strands_rules(obj, strands, path, errors):
+    """Rule 18, the part that needs only the object itself (the file is checked by its reader)."""
+    spath = f"{path}.strands"
+    if obj["type"] != "prop" or obj["mesh"]["vertex_count"] != 0 or obj.get("shell") is not None:
+        errors.append(f"{spath}: strands belong to a prop without vertices that is not a shell")
+    if not obj["materials"]:
+        errors.append(f"{spath}: strands need at least one material")
+    if strands["file"] != f"strands/{obj['id']}.bin":
+        errors.append(f"{spath}.file: must be 'strands/{obj['id']}.bin'")
+    if strands["strand_count"] < 1 or strands["point_count"] < 2 * strands["strand_count"]:
+        errors.append(f"{spath}: {strands['strand_count']} strands with {strands['point_count']} points")
+    if strands["surface"] == obj["id"]:
+        errors.append(f"{spath}.surface: strands cannot follow their own object")
 
 
 def _shell_rules(obj, shell, path, errors):
@@ -679,6 +704,12 @@ def validate_package_data(manifest, objects, strict=True):
             if ref in objects and ref not in valid:
                 continue
             _shell_target_rules(obj, objects, f"objects/{oid}", errors)
+        surface = (obj.get("strands") or {}).get("surface")
+        if surface is not None:  # rule 18, the surface side
+            if surface not in objects:
+                errors.append(f"objects/{oid}.strands.surface: {surface!r} is not an object in the package")
+            elif surface in valid and not objects[surface]["mesh"]["faces"]:
+                errors.append(f"objects/{oid}.strands.surface: {surface!r} has no faces")
     return errors
 
 

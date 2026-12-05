@@ -1,4 +1,4 @@
-# Exchange package format 0.5
+# Exchange package format 0.6
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -16,6 +16,7 @@ A package is a folder:
   manifest.json          the Manifest record
   objects/<id>.json      one Object record per entry in manifest.objects
   textures/...           optional: images the writer created, referenced by MaterialValue.image
+  strands/<id>.bin       optional: the strands of an Object with `strands` (binary, see "Strands")
 ```
 
 - `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
@@ -45,6 +46,8 @@ A package is a folder:
   own correctives and `controls` (see "Controls"), and projected morphs follow the `conform_target`'s (rule 13) rather
   than the root figure's.
 - Changes in 0.5: geometry shells (`Object.shell`, the Shell record, rule 17; see "Shells").
+- Changes in 0.6: hair strands (`Object.strands`, the Strands record, the `strands/` folder, rule 18; see
+  "Strands").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -137,6 +140,31 @@ Genesis 9 Toon Base Anime Hair outline on its hair (0.1 cm).
   vertex normals, without the hidden faces, with the shell's materials; the shell follows the target's pose and morphs.
   Measured with Blender's normals: within 2 × `offset` of Daz everywhere, median 7e-5 cm for 0.005 cm and 0.0016 cm
   for 0.1 cm.
+
+## Strands
+
+dForce hair (a `DzFigure` of polyline guides that Daz's "dForce Render Hair Generator" turns into render strands, such
+as G9 Base dForce Pixie Hair) is written as the strands Daz renders, not as its guides. Its Object is a `prop` with an
+empty mesh whose `strands` points to a binary file. Measured in Daz Studio 6.26 (`tests/daz/probe_binary.dsa`): Pixie
+has 174040 render strands of 18 or 28 points (3238640 points, a 39.6 MB file), read in about 8 s.
+
+- `strands/<id>.bin`, little-endian, no header: `strand_count` uint32 point counts, `strand_count` uint32 material
+  indices (into `Object.materials`, from Daz's polyline material groups), then `point_count` × 3 float32 coordinates,
+  strand after strand, root first. Its size is `8 × strand_count + 12 × point_count` bytes. `src/dbb_format/strands.py`
+  reads and writes it.
+- The points are where Daz draws the render strands (the generator's "Preview PR Hairs" on), in Daz world space, with
+  the hair's root figure in its rest pose (bone channels at rest, as for `Mesh.vertices`) and every morph at its value:
+  where the surface's rest shape lies with its morphs at their values.
+- `surface` names the object Daz moves the strands with (the hair's follow target, such as its cap). Importers attach
+  each strand where its root is on that surface and carry it rigidly with that part of the surface as it is posed and
+  morphed; Daz moves them in its own way (dForce follow), so only the roots are expected to match. Null: the strands
+  stay where they are. Measured on Pixie (`tests/daz/export_strands.dsa`, `tests/blender/check_strands.py`): each
+  strand bound to its root's triangle of the cap (before subdivision) is within 0.00004 cm of Daz at rest; in three
+  random poses the roots are within 0.00005 cm (median), 0.015–0.043 cm (99%) and 0.075–0.36 cm (max). Daz moves the
+  8 render strands of each guide (21755 guides, 2 simulation hairs each, 4 render strands each) as one rigid block,
+  with a transform that no frame of the cap tried reproduces (`tests/daz/probe_guides.dsa`).
+- Widths come from the strand materials' properties "Line Start Width (mm)" and "Line End Width (mm)" (millimetres,
+  root to tip; Pixie: 0.05 and 0.02). A dForce simulation result is not written: the strands are read at rest.
 
 ## Controls
 
@@ -238,7 +266,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.5`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.6`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -276,6 +304,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
+| `strands` | Strands\|null | no | | For hair written as strands, its strand file (see "Strands"); absent or null for other objects. |
 | `source` | Source | yes | | Where the object came from, for the way back. |
 | `world_matrix` | mat4 | yes | | The node's world transform in Daz at the current pose, mapping `Mesh.vertices` to world space (see "Space and units"). |
 | `mesh` | Mesh | yes | | Geometry at the base resolution. |
@@ -310,6 +339,15 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `offset` | number | yes | | Distance along the target's vertex normals, in cm (the shell's push modifier "Offset"). |
 | `materials` | array<integer\|null> | yes | | One entry per material of the target: the index into the shell's `Object.materials` its faces take, or null when the shell hides them. |
 | `face_groups` | array<boolean> | yes | | One entry per face group of the target (`Mesh.face_groups`): false when the shell hides its faces. |
+
+### Strands
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `file` | string | yes | | `strands/<id>.bin`, the binary strand file (see "Strands"). |
+| `strand_count` | integer | yes | | Number of strands, at least 1. |
+| `point_count` | integer | yes | | Number of points of all strands, at least 2 per strand. |
+| `surface` | string\|null | yes | | `id` of the object the strands move with (Daz's follow target of the hair), or null. |
 
 ### Mesh
 
@@ -524,6 +562,10 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 17. Shells: an object with a `shell` is a `prop` without vertices; `shell.target` names another object in the
     package that is not a shell; `shell.materials` has one entry per material of the target, each null or an index
     into the shell's `materials`; `shell.face_groups` has one entry per face group of the target.
+18. Strands: an object with `strands` is a `prop` without vertices and not a shell, with at least one material;
+    `strands.file` is `strands/<id>.bin`; `point_count` is at least 2 × `strand_count`; `strands.surface` is null or
+    names another object in the package that has faces. The reader checks the file: its size, that the point counts
+    add up to `point_count` and are at least 2, the material indices are in range, and the coordinates are finite.
 
 ## DSON assets written by "Blender to Daz"
 

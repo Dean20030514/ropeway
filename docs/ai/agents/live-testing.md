@@ -307,6 +307,23 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   the normals when posed. Blender's own normals give, over the drawn vertices: shaved hair (0.005 cm) median 7e-5 cm,
   largest 0.0094 cm; outline (0.1 cm) median 0.0016 cm, largest 0.195 cm, at split vertices (plan item 8.2's acceptance
   was changed for this, plan.md "已答复" 11).
+- Binary files from DAZ Script (`tests/daz/probe_binary.dsa`): DS 6.26 has ES2016 typed arrays; `DzFile.writeBytes()`
+  writes an `ArrayBuffer` (returns its byte length) but 0 bytes for a typed array, and `new ByteArray()` is empty. Pass
+  `typed.buffer` and compare the return value with `byteLength`. 3.3 million float32 points: 0.4 s to fill, 0.1 s to
+  write. The exporter's strands step for Pixie (rest pose, preview on, read, write 39.6 MB) takes 8–11 s.
+- The strand material widths are the properties "Line Start Width (mm)" and "Line End Width (mm)" (with the unit in the
+  label; Pixie 0.05 and 0.02 mm).
+- How dForce hair follows a pose (`tests/daz/export_strands.dsa`, `tests/daz/probe_guides.dsa`, three seeded random
+  poses): Pixie's 21755 guides become 43510 simulation hairs (preview off, 8 points each) and 174040 render strands
+  (preview on), in order: render strands 8g to 8g+7 belong to guide g, and Daz moves each such block as one rigid body
+  (Kabsch residual at most 0.00002 cm). "dForce Hair Follow" has "Hair Mesh Association" "Closest To Root Segment"; the
+  hair's own skin binding has no joints. The cap's cached mesh is its 1085-vertex cage (the SubD level is 1) and
+  Blender's posed cap matches it (median 0.00002–0.00005 cm). The block transforms do not come from any cap frame tried:
+  nearest triangle or quad (rigid fit or frame), the face closest to the guide's root segment, interpolated vertex
+  normals with an edge, on the cage or the subdivided cap; a few blocks turn 30–93 degrees away from the surface under
+  their roots, and Daz's own rotation with a barycentric origin still leaves up to 0.2 cm. Binding each strand to its
+  root's triangle (what the importer does) gives roots within 0.00005 cm (median), 0.015–0.043 cm (99%),
+  0.075–0.36 cm (max); plan item 8.2's pose acceptance for dForce hair was relaxed for this (plan.md "已答复" 11).
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

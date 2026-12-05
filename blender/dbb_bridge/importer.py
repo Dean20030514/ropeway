@@ -11,7 +11,7 @@ from collections import defaultdict
 import bpy
 from mathutils import Matrix
 
-from . import shading
+from . import hair, shading
 from .dbb_format import axes, dson, formula, package, pose, shells
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
@@ -840,6 +840,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
     report.timings["armatures"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
+    strand_objects = {}  # object id -> (curves object, point counts, points)
     for rec in ordered:
         if rec["type"] == "figure":
             root = _figure_root(rec, objects)
@@ -857,6 +858,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             obj.parent = rig
             obj.matrix_parent_inverse = Matrix.Identity(4)
             obj.matrix_basis = Matrix.Identity(4)
+        elif rec.get("strands") is not None:
+            obj, counts, pts = hair.build_strands_object(rec, folder, collection, report, images)
+            strand_objects[rec["id"]] = (obj, counts, pts)
         else:
             shell_target = objects.get((rec.get("shell") or {}).get("target"))
             uv_names = [u["name"] for u in shell_target["mesh"]["uv_sets"]] if shell_target else None
@@ -877,6 +881,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
     # shells draw their target as it ends up (welded, subdivided)
     setup_shells(objects, made, report)
+    # strands are bound to their surface now, while it is at rest (no pose applied yet, no pose-driven shape keys)
+    t = time.monotonic()
+    hair.setup_strands(objects, made, strand_objects, report)
+    report.timings["strands"] = round(time.monotonic() - t, 3)
     # cutout surfaces stack up (hair cards, lashes): Cycles shows black where a ray passes more of them than its
     # transparent bounce limit allows (Blender's default is 8)
     cycles = getattr(context.scene, "cycles", None)

@@ -135,7 +135,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.4", "0.6", "1.5", "0", "0.5.0", "x.y", None, 1):
+        for bad in ("0.1", "0.5", "0.7", "1.6", "0", "0.6.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -391,6 +391,34 @@ class RuleTest(unittest.TestCase):
                                                  "label": "Paint 2"})
         self.assertReported("'CubePaint' is itself a shell")
         other["shell"]["target"] = "CubeFigure"
+        self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_18_strands(self):
+        def as_figure(s, o):
+            o.update({k: copy.deepcopy(v) for k, v in synth.cube_figure().items() if k not in ("id", "name")})
+            o["strands"] = s
+
+        cases = [
+            (lambda s, o: o["mesh"].update(synth.box_prop()["mesh"]) or o["source"].update(vertex_count=8),
+             "strands belong to a prop without vertices that is not a shell"),
+            (as_figure, "strands belong to a prop without vertices that is not a shell"),
+            (lambda s, o: o.__setitem__("materials", []), "strands need at least one material"),
+            (lambda s, o: s.__setitem__("file", "strands/Other.bin"), "must be 'strands/CubeHair.bin'"),
+            (lambda s, o: s.__setitem__("strand_count", 0), "0 strands with"),
+            (lambda s, o: s.__setitem__("point_count", 21), "11 strands with 21 points"),
+            (lambda s, o: s.__setitem__("surface", "CubeHair"), "strands cannot follow their own object"),
+            (lambda s, o: s.__setitem__("surface", "Nope"), "'Nope' is not an object in the package"),
+            (lambda s, o: s.__setitem__("surface", "CubePaint"), "'CubePaint' has no faces"),
+            (lambda s, o: s.__setitem__("strand_count", 1.5), "expected integer"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                hair = self.root["objects"]["CubeHair"]
+                mutate(hair["strands"], hair)
+                self.assertReported(text)
+        self.root = _support.sample_d2b()
+        self.root["objects"]["CubeHair"]["strands"]["surface"] = None  # free strands are fine
         self.assertEqual(_support.validate_root(self.root), [])
 
     def test_numbers_reject_bool_and_nan(self):

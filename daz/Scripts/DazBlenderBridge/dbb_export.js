@@ -1,5 +1,5 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.5) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.6) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false })
@@ -9,7 +9,7 @@
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.5";
+const FORMAT_VERSION = "0.6";
 
 // ---------------------------------------------------------------- files
 
@@ -63,6 +63,13 @@ function prepareFolder(folder) {
             const files = td.entryList(["*"], DzDir.Files);
             for (let i = 0; i < files.length; i++) {
                 td.remove(files[i]);
+            }
+        }
+        const sd = new DzDir(folder + "/" + STRAND_DIR);
+        if (sd.exists()) {
+            const files = sd.entryList(["*.bin"], DzDir.Files);
+            for (let i = 0; i < files.length; i++) {
+                sd.remove(files[i]);
             }
         }
     }
@@ -1184,6 +1191,97 @@ function exportShell(node, materials, idOf, warnings) {
     return { target: tid, offset: offset, materials: map, face_groups: groups.length ? groups : [true] };
 }
 
+// ---------------------------------------------------------------- strands
+
+const STRAND_DIR = "strands";
+
+function renderHairGenerator(node) {
+    // dForce hair: the generator that makes the render strands ("dForce Render Hair Generator"), or null
+    const obj = node.getObject ? node.getObject() : null;
+    if (!obj || !node.inherits("DzFigure")) {
+        return null;
+    }
+    for (let i = 0; i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        if (m.inherits("DzDForceHairGenerationModifier") && m.getGeneratesForRender && m.getGeneratesForRender()) {
+            const geo = geometryOf(node);
+            return geo && geo.mesh.getNumPolylines && geo.mesh.getNumPolylines() > 0 ? m : null;
+        }
+    }
+    return null;
+}
+
+function writeBinary(path, buffers) {
+    // DzFile.writeBytes takes an ArrayBuffer (a typed array writes nothing; measured in DS 6.26)
+    const f = new DzFile(path);
+    if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) {
+        throw new Error("cannot write " + path);
+    }
+    try {
+        buffers.forEach(function (b) {
+            if (f.writeBytes(b) !== b.byteLength) {
+                throw new Error("short write to " + path);
+            }
+        });
+    } finally {
+        f.close();
+    }
+}
+
+function exportStrands(node, root, folder, id, groupToMaterial, surface, warnings) {
+    // dForce hair as the strands Daz renders (SPEC.md "Strands"): the render generator's "Preview PR Hairs" switched on
+    // for the read, the hair's root figure in its rest pose, morphs at their values; both put back afterwards.
+    const obj = node.getObject();
+    const preview = renderHairGenerator(node).getPreviewRenderHairsControl();
+    const was = !!preview.getValue();
+    const pose = [];
+    let n = 0, total = 0;
+    try {
+        setRestPose(root, pose);
+        settle();
+        if (!was) {
+            preview.setValue(true);
+        }
+        obj.forceCacheUpdate(node, false);
+        const c = obj.getCachedGeom();
+        n = c.getNumPolylines();
+        const counts = new Uint32Array(n);
+        const mats = new Uint32Array(n);
+        const lists = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const idx = c.getPolylineVertexIndices(i);
+            lists[i] = idx;
+            counts[i] = idx.length;
+            total += idx.length;
+            const g = c.getPolylineMaterialGroupIndex(i);
+            mats[i] = g >= 0 && g < groupToMaterial.length ? groupToMaterial[g] : 0;
+        }
+        const pts = new Float32Array(total * 3);
+        let o = 0;
+        for (let i = 0; i < n; i++) {
+            const idx = lists[i];
+            for (let j = 0; j < idx.length; j++) {
+                const p = c.getVertex(idx[j]);
+                pts[o++] = p.x; pts[o++] = p.y; pts[o++] = p.z;
+            }
+        }
+        const dir = new DzDir(folder);
+        if (!new DzDir(folder + "/" + STRAND_DIR).exists() && !dir.mkpath(folder + "/" + STRAND_DIR)) {
+            throw new Error("cannot create folder " + folder + "/" + STRAND_DIR);
+        }
+        writeBinary(folder + "/" + STRAND_DIR + "/" + id + ".bin", [counts.buffer, mats.buffer, pts.buffer]);
+    } finally {
+        if (!was) {
+            preview.setValue(false);
+        }
+        restorePose(pose);
+    }
+    if (!surface) {
+        warnings.push(node.getLabel() + ": strands exported without the figure they follow; they will not move");
+    }
+    return { file: STRAND_DIR + "/" + id + ".bin", strand_count: n, point_count: total, surface: surface || null };
+}
+
 function emptyMesh() {
     return {
         vertex_count: 0, vertices: [], faces: [], face_groups: [], face_group_indices: [], face_materials: [],
@@ -1223,7 +1321,14 @@ function exportPackage(opts) {
     }
     assignIds(entries);
     const idOf = {};
-    entries.forEach(function (e) { idOf[nodeKey(e.node)] = e.id; });
+    entries.forEach(function (e) {
+        idOf[nodeKey(e.node)] = e.id;
+        // dForce hair: written as its render strands on a prop, not as a figure of guides (SPEC.md "Strands")
+        if (renderHairGenerator(e.node)) {
+            e.strands = true;
+            e.type = "prop";
+        }
+    });
 
     // pose-driven correctives and driven channels of every root figure, and fitted figures' own correctives
     // (opts.correctives false: none)
@@ -1255,13 +1360,13 @@ function exportPackage(opts) {
     const familyOf = {};
     entries.forEach(function (e) {
         const geo = geometryOf(e.node);
-        const nv = geo.mesh.getNumVertices();
+        const nv = e.strands ? 0 : geo.mesh.getNumVertices();
         const rest = new Float64Array(nv * 3);
         for (let i = 0; i < nv; i++) {
             const v = geo.mesh.getVertex(i);
             rest[i * 3] = v.x; rest[i * 3 + 1] = v.y; rest[i * 3 + 2] = v.z;
         }
-        const item = { entry: e, geo: geo, morphs: morphsOf(geo.obj), rest: rest, records: [],
+        const item = { entry: e, geo: geo, morphs: e.strands ? [] : morphsOf(geo.obj), rest: rest, records: [],
             corr: corrOf[nodeKey(e.node)] || null };
         let rootKey = nodeKey(e.node);
         let c = e.conform;
@@ -1293,11 +1398,12 @@ function exportPackage(opts) {
     const written = [];
     const objectRecords = []; // manifest entries
     t = Date.now();
+    timings.strands = 0;
     families.forEach(function (fam) {
         fam.forEach(function (f) {
             const e = f.entry;
             const node = e.node;
-            const nv = f.geo.mesh.getNumVertices();
+            const nv = f.rest.length / 3;
             const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
             const record = {
                 id: e.id,
@@ -1305,13 +1411,19 @@ function exportPackage(opts) {
                 name: String(node.getName()),
                 label: String(node.getLabel()),
                 parent: e.parent ? idOf[nodeKey(e.parent)] : null,
-                conform_target: e.conform && e.conform.inherits("DzFigure") ? idOf[nodeKey(e.conform)] : null,
+                conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: nv },
                 world_matrix: restWorldMatrix(node),
-                mesh: exportMesh(f.geo, f.rest, mats.groupToMaterial),
+                mesh: e.strands ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
                 materials: mats.materials,
                 morphs: f.records,
             };
+            if (e.strands) {
+                const ts = Date.now();
+                record.strands = exportStrands(node, fam[0].entry.node, folder, e.id, mats.groupToMaterial,
+                    e.conform ? idOf[nodeKey(e.conform)] : null, warnings);
+                timings.strands += Date.now() - ts;
+            }
             warnUnsupportedModifiers(node, warnings);
             if (node.inherits("DzGeometryShellNode")) {
                 record.shell = exportShell(node, record.materials, idOf, warnings);

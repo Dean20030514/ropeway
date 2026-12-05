@@ -13,9 +13,9 @@ from dbb_format import schema, synth  # noqa: E402
 
 
 def sample_d2b():
-    """Fresh copy of the generated daz_to_blender package (cube figure, hat prop, cap graft, paint shell) as a root
-    dict."""
-    manifest, objects = synth.cube_figure_package(graft=True, shell=True)
+    """Fresh copy of the generated daz_to_blender package (cube figure, hat prop, cap graft, paint shell, hair) as a
+    root dict (the hair's strand file is not written)."""
+    manifest, objects = synth.cube_figure_package(graft=True, shell=True, hair=True)
     return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
 
 

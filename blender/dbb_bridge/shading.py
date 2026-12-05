@@ -1,6 +1,7 @@
 """Blender materials from Daz materials: builds the node set-up that dbb_format.material.recipe describes.
 
-Every surface is a Principled BSDF. Thin-walled refraction (eye moisture, cornea, tear) becomes a transparent pass-through
+Every surface is a Principled BSDF, except Daz's dual lobe hair: its tinted glossy layers become Glossy BSDFs layered
+with Mix Shaders as in Daz's MDL (surface "hair_card"). Thin-walled refraction (eye moisture, cornea, tear) becomes a transparent pass-through
 plus a specular-only Principled BSDF, so the eyes under it are neither shadowed in Cycles nor replaced by probe
 refraction in EEVEE. The same nodes work in Cycles and EEVEE (materials stay on EEVEE's Dithered render method).
 """
@@ -286,6 +287,46 @@ class Builder:
         self.cache["normal"] = out
         return out
 
+    def glossy(self, colour, roughness, r, label):
+        n = self.node("ShaderNodeBsdfAnisotropic", 1, label)
+        n.distribution = "GGX"
+        self.set_or_link(n.inputs["Color"], self.channel(colour, True, r["uv"]))
+        self.set_or_link(n.inputs["Roughness"], self.channel(roughness, False, r["uv"]))
+        normal = self.normal(r)
+        if normal is not None:
+            self.link(normal, n.inputs["Normal"])
+        return n.outputs["BSDF"]
+
+    def layer(self, weight, layer, base, r, label):
+        """MDL weighted_layer: weight * layer + (1 - weight) * base."""
+        mix = self.node("ShaderNodeMixShader", 0, label)
+        self.set_or_link(mix.inputs["Fac"], self.channel(weight, False, r["uv"]))
+        self.link(base, mix.inputs[1])
+        self.link(layer, mix.inputs[2])
+        return mix.outputs[0]
+
+    def hair_card(self, r):
+        """Daz's dual lobe hair on cards: highlight glossy over hair glossy over a half diffuse, half translucent base.
+        The same nodes in Cycles and EEVEE."""
+        h, uv = r["hair"], r["uv"]
+        normal = self.normal(r)
+        base_colour = self.channel(h["base_color"], True, uv)
+        diffuse = self.node("ShaderNodeBsdfDiffuse", 1, "Hair base")
+        translucent = self.node("ShaderNodeBsdfTranslucent", 1, "Hair base transmission")
+        for n in (diffuse, translucent):
+            self.set_or_link(n.inputs["Color"], base_colour)
+            if normal is not None:
+                self.link(normal, n.inputs["Normal"])
+        base = self.node("ShaderNodeMixShader", 0, "Hair base")
+        base.inputs["Fac"].default_value = 0.5
+        self.link(diffuse.outputs[0], base.inputs[1])
+        self.link(translucent.outputs[0], base.inputs[2])
+        shader = self.layer(h["glossy_weight"], self.glossy(h["glossy_color"], h["glossy_roughness"], r, "Hair lobe"),
+                            base.outputs[0], r, "Glossy Layer Weight")
+        return self.layer(h["highlight_weight"],
+                          self.glossy(h["highlight_color"], h["highlight_roughness"], r, "Highlight lobe"),
+                          shader, r, "Highlight Weight")
+
     def build(self, r):
         nodes = self.nt.nodes
         for n in list(nodes):
@@ -293,9 +334,11 @@ class Builder:
         out = nodes.new("ShaderNodeOutputMaterial")
         out.location = (COLUMN, 0)
         inputs = dict(r["inputs"])
-        alpha = inputs.pop("Alpha", None) if r["surface"] == "thin_glass" else None
-        main = self.principled(inputs, r)
-        shader = main.outputs["BSDF"]
+        alpha = inputs.pop("Alpha", None) if r["surface"] in ("thin_glass", "hair_card") else None
+        if r["surface"] == "hair_card":
+            shader = self.hair_card(r)
+        else:
+            shader = self.principled(inputs, r).outputs["BSDF"]
         if r["surface"] == "thin_glass":
             tg = r["thin_glass"]
             spec = self.principled(inputs, r, specular_only=True)
@@ -309,13 +352,13 @@ class Builder:
             self.link(shader, mix.inputs[1])
             self.link(add.outputs[0], mix.inputs[2])
             shader = mix.outputs[0]
-            if alpha is not None:
-                hole = self.node("ShaderNodeBsdfTransparent", 0, "Cutout")
-                cut = self.node("ShaderNodeMixShader", 0, "Cutout Opacity")
-                self.set_or_link(cut.inputs["Fac"], self.channel(alpha, False, r["uv"]))
-                self.link(hole.outputs[0], cut.inputs[1])
-                self.link(shader, cut.inputs[2])
-                shader = cut.outputs[0]
+        if alpha is not None:
+            hole = self.node("ShaderNodeBsdfTransparent", 0, "Cutout")
+            cut = self.node("ShaderNodeMixShader", 0, "Cutout Opacity")
+            self.set_or_link(cut.inputs["Fac"], self.channel(alpha, False, r["uv"]))
+            self.link(hole.outputs[0], cut.inputs[1])
+            self.link(shader, cut.inputs[2])
+            shader = cut.outputs[0]
         self.link(shader, out.inputs["Surface"])
         if r["surface"] == "glass":
             self.mat.use_raytrace_refraction = True
@@ -336,5 +379,6 @@ def build_material(rec, owner_label, report, images, uv_names=()):
     Builder(mat, report, images, folder, uv_names).build(r)
     for w in r["warnings"]:
         report.warn(f"{owner_label} / {rec['name']}: {w}")
-    report.materials.append({"object": owner_label, "material": rec["name"], "kind": M.describe(r)})
+    report.materials.append({"object": owner_label, "material": rec["name"], "kind": M.describe(r),
+                             "transparent": bool(r["transparent"])})
     return mat

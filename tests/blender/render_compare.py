@@ -1,5 +1,11 @@
-"""Plan item 5 acceptance, Blender side: import the packages of a tests/daz/render_compare.dsa run, render them in
-Cycles and EEVEE through Daz's cameras under the same uniform dome, and compare with the Iray images.
+"""Plan items 5 and 8.2 acceptance, Blender side: import the packages of a tests/daz/render_compare.dsa run, render
+them in Cycles and EEVEE through Daz's cameras under the same uniform dome, and compare with the Iray images.
+
+A case runs the checks its truth lists (`checks`; plan item 5's cases: eyes and lashes). Hair (plan item 8.2): over
+the pixels where the hair objects (the case's `hair` pattern) are in front, in every shot but the body shot, the mean
+linear luminance is between MIN_RATIO and MAX_HAIR_RATIO of Iray's, in Cycles and in EEVEE; the import raised Cycles'
+transparent bounces to at least 32. Negative controls for hair, over all cases: cutout opacity dropped, and Cycles at
+Blender's default of 8 transparent bounces; each hair check must fail under one of them for some case.
 
 Run: python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<time>-Render
 Checks, per character:
@@ -36,8 +42,11 @@ from dbb_format import material as M  # noqa: E402
 
 MIN_RATIO = 0.6
 MAX_EYE_RATIO = 3.0
+MAX_HAIR_RATIO = 3.0
+MIN_TRANSPARENT_BOUNCES = 32
+BLENDER_DEFAULT_TRANSPARENT_BOUNCES = 8
 ENGINES = ("CYCLES", "BLENDER_EEVEE")
-SHOTS = ("body", "face", "eyes")
+SHOTS = ("body", "face", "eyes", "back")
 # test-side region selection (the importer itself never looks at names): Genesis 9 and Genesis 3 surface names
 EYE = re.compile(r"(?i)^(eye ?moisture( left| right)?|eye (left|right)|cornea|irises|pupils|sclera|tear)$")
 LASH = re.compile(r"(?i)lash")
@@ -71,7 +80,8 @@ def use_gpu():
     return "CPU"
 
 
-def setup_scene(environment, size, device):
+def setup_scene(environment, size, device, keep_bounces=False):
+    """keep_bounces: leave Cycles' transparent bounces as the import set them (plan item 5's runs used 64)."""
     scene = bpy.context.scene
     world = bpy.data.worlds.new("dbbDome")
     if world.node_tree is None:
@@ -89,7 +99,8 @@ def setup_scene(environment, size, device):
     scene.view_settings.gamma = 1.0
     scene.cycles.device = "CPU" if device == "CPU" else "GPU"
     scene.cycles.use_denoising = False
-    scene.cycles.transparent_max_bounces = 64
+    if not keep_bounces:
+        scene.cycles.transparent_max_bounces = 64
     scene.eevee.taa_render_samples = 64
     return bg
 
@@ -174,28 +185,44 @@ def save_row(paths, out):
 
 def mask_render(objects, path, bg_node):
     scene = bpy.context.scene
-    ids, saved, mask_mats = {}, [], {}
+    ids, saved, mask_mats, owners = {}, [], {}, {}
+
+    def mask_of(mat, obj):
+        if mat.name not in ids:
+            ids[mat.name] = len(ids) + 1
+            owners[mat.name] = obj.get("dbb_name") or obj.name
+            mm = bpy.data.materials.new("dbbMask")
+            if mm.node_tree is None:
+                mm.use_nodes = True
+            nt = mm.node_tree
+            for n in list(nt.nodes):
+                nt.nodes.remove(n)
+            em = nt.nodes.new("ShaderNodeEmission")
+            em.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+            em.inputs["Strength"].default_value = float(ids[mat.name])
+            out = nt.nodes.new("ShaderNodeOutputMaterial")
+            nt.links.new(em.outputs[0], out.inputs["Surface"])
+            mask_mats[mat.name] = mm
+        return mask_mats[mat.name]
+
     for obj in objects:
         for slot in obj.material_slots:
             mat = slot.material
             if mat is None:
                 continue
-            if mat.name not in ids:
-                ids[mat.name] = len(ids) + 1
-                mm = bpy.data.materials.new("dbbMask")
-                if mm.node_tree is None:
-                    mm.use_nodes = True
-                nt = mm.node_tree
-                for n in list(nt.nodes):
-                    nt.nodes.remove(n)
-                em = nt.nodes.new("ShaderNodeEmission")
-                em.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-                em.inputs["Strength"].default_value = float(ids[mat.name])
-                out = nt.nodes.new("ShaderNodeOutputMaterial")
-                nt.links.new(em.outputs[0], out.inputs["Surface"])
-                mask_mats[mat.name] = mm
             saved.append((slot, mat))
-            slot.material = mask_mats[mat.name]
+            slot.material = mask_of(mat, obj)
+    # materials that geometry nodes set (a shell's "Daz Shell" modifier) are not in the slots
+    sockets = []
+    for obj in objects:
+        for mod in obj.modifiers:
+            if mod.type != "NODES" or mod.node_group is None:
+                continue
+            for n in mod.node_group.nodes:
+                if n.bl_idname == "GeometryNodeSetMaterial" and n.inputs["Material"].default_value is not None:
+                    mat = n.inputs["Material"].default_value
+                    sockets.append((n.inputs["Material"], mat))
+                    n.inputs["Material"].default_value = mask_of(mat, obj)
     strength = bg_node.inputs["Strength"].default_value
     bg_node.inputs["Strength"].default_value = 0.0
     filt = scene.cycles.pixel_filter_type
@@ -207,10 +234,12 @@ def mask_render(objects, path, bg_node):
         scene.cycles.pixel_filter_type = filt
         for slot, mat in saved:
             slot.material = mat
+        for socket, mat in sockets:
+            socket.default_value = mat
         for mm in mask_mats.values():
             bpy.data.materials.remove(mm)
     ids_img = np.rint(load_pixels(path, "linear")[..., 0]).astype(np.int32)
-    return ids_img, {v: k for k, v in ids.items()}
+    return ids_img, {v: k for k, v in ids.items()}, {ids[k]: v for k, v in owners.items()}
 
 
 def region_ratio(blender, iray, sel, dome_blender, dome_iray):
@@ -294,48 +323,58 @@ def run_case(run, name, case_truth, truth, version):
                                                                      package.read_package(folder).object_list()),
         "recognition_name_independent": not info["name_independence"]["changed"],
     }
+    wanted = case_truth.get("checks", ["eyes", "lashes"])
+    hair_pattern = re.compile(case_truth["hair"]) if case_truth.get("hair") else None
+    if "hair" in wanted:
+        # the import, not the test, sets Cycles' transparent bounces
+        info["scene_settings"] = report.get("scene", {})
+        checks["transparent_bounces"] = bpy.context.scene.cycles.transparent_max_bounces >= MIN_TRANSPARENT_BOUNCES
     device = use_gpu()  # after read_factory_settings, which resets the preferences
     info["cycles_device"] = device
-    bg_node = setup_scene(truth["environment"], truth["size"], device)
+    bg_node = setup_scene(truth["environment"], truth["size"], device, keep_bounces="hair" in wanted)
     tag = version.split(" ")[0].replace(".", "")
 
-    def shot_render(shot, cam_name, suffix=""):
-        """Mask, Iray pixels and one render per engine for a shot; returns (ids, names, iray, {engine: pixels})."""
+    def shot_render(shot, cam_name, suffix="", engines=ENGINES):
+        """Mask, Iray pixels and one render per engine for a shot; returns (ids, names, owners, iray, {engine: px})."""
         bpy.context.scene.camera = make_camera(cam_name, case_truth["shots"][shot])
-        ids, names = mask_render(objects, os.path.join(out_dir, f"mask-{tag}-{shot}.exr"), bg_node)
+        ids, names, owners = mask_render(objects, os.path.join(out_dir, f"mask-{tag}-{shot}.exr"), bg_node)
         iray_path = os.path.join(out_dir, f"iray-{shot}.png")
         row, pixels = [iray_path], {}
-        for engine in ENGINES:
+        for engine in engines:
             path = os.path.join(out_dir, f"blender-{tag}-{engine.lower()}-{shot}{suffix}.png")
             render(engine, path)
             row.append(path)
             pixels[engine] = load_pixels(path, "srgb")
         save_row(row, os.path.join(out_dir, f"compare-{tag}-{shot}{suffix}.png"))
-        return ids, names, load_pixels(iray_path, "gamma22"), pixels
+        return ids, names, owners, load_pixels(iray_path, "gamma22"), pixels
 
-    def regions(ids, names):
+    def regions(ids, names, owners):
         eyes = np.isin(ids, [i for i, n in names.items() if EYE.match(base_name(n))])
         lash = np.isin(ids, [i for i, n in names.items() if LASH.search(base_name(n))])
-        return eyes, lash
+        hair = np.isin(ids, [i for i, o in owners.items() if hair_pattern and hair_pattern.search(o)])
+        return {"eyes": eyes, "lashes": lash, "hair": hair}
 
+    shots = [s for s in SHOTS if s in case_truth["shots"]]
+    hair_shots = [s for s in shots if s != "body"]
     ratios, missing_shots = {}, []
     dome = None  # {"iray": .., engine: ..}: dome brightness in the body shot, the scale for every shot
-    for shot in SHOTS:
-        if shot not in case_truth["shots"] or not os.path.isfile(os.path.join(out_dir, f"iray-{shot}.png")):
+    for shot in shots:
+        if not os.path.isfile(os.path.join(out_dir, f"iray-{shot}.png")):
             missing_shots.append(shot)
             continue
-        ids, names, iray, pixels = shot_render(shot, "dbb_" + shot)
+        ids, names, owners, iray, pixels = shot_render(shot, "dbb_" + shot)
         bg = ids == 0
         if dome is None:
             if bg.sum() < 1000:
                 raise RuntimeError(f"{name}/{shot}: too little background to calibrate ({int(bg.sum())} pixels)")
             dome = {"iray": float(luminance(iray)[bg].mean())}
             dome.update({e: float(luminance(px)[bg].mean()) for e, px in pixels.items()})
-        eyes, lash = regions(ids, names)
-        per = {"eye_pixels": int(eyes.sum()), "lash_pixels": int(lash.sum()), "background_pixels": int(bg.sum())}
+        reg = regions(ids, names, owners)
+        per = {f"{k}_pixels": int(v.sum()) for k, v in reg.items()}
+        per["background_pixels"] = int(bg.sum())
         for engine, px in pixels.items():
-            e = {"eyes": region_ratio(px, iray, eyes, dome[engine], dome["iray"]),
-                 "lashes": region_ratio(px, iray, lash, dome[engine], dome["iray"]), "materials": {}}
+            e = {k: region_ratio(px, iray, v, dome[engine], dome["iray"]) for k, v in reg.items()}
+            e["materials"] = {}
             for i, n in names.items():
                 sel = ids == i
                 if sel.sum() >= 200:
@@ -352,32 +391,65 @@ def run_case(run, name, case_truth, truth, version):
     eyes_shot = ratios.get("eyes")
     for engine in ENGINES:
         for region in ("eyes", "lashes"):
-            checks[region_check(region, engine)] = region_ok(region, eyes_shot[engine][region] if eyes_shot else None)
+            if region in wanted:
+                checks[region_check(region, engine)] = region_ok(region, eyes_shot[engine][region] if eyes_shot else None)
+        if "hair" in wanted:
+            checks[region_check("hair", engine)] = bool(hair_shots) and all(
+                shot in ratios and region_ok("hair", ratios[shot][engine]["hair"]) for shot in hair_shots)
 
-    # negative control in the eyes shot: the naive conversion; main() requires each check to fail for some case
-    naive_failed = {}
-    if eyes_shot and dome:
+    # negative controls; main() requires each check to fail under a control for some case
+    failed = {}
+    if dome and (("eyes" in wanted and eyes_shot) or "hair" in wanted):
+        control_shots = (["eyes"] if "eyes" in wanted and eyes_shot else []) + \
+            [s for s in hair_shots if s in ratios and "hair" in wanted]
+        if "hair" in wanted:
+            # Blender's default transparent bounces, Cycles only (EEVEE has no such limit)
+            cycles = bpy.context.scene.cycles
+            kept = cycles.transparent_max_bounces
+            cycles.transparent_max_bounces = BLENDER_DEFAULT_TRANSPARENT_BOUNCES
+            bounces = {}
+            for shot in control_shots:
+                ids, names, owners, iray, pixels = shot_render(shot, f"dbb_{shot}_bounces", "-bounces8",
+                                                               engines=("CYCLES",))
+                bounces[shot] = region_ratio(pixels["CYCLES"], iray, regions(ids, names, owners)["hair"],
+                                             dome["CYCLES"], dome["iray"])
+            cycles.transparent_max_bounces = kept
+            info["bounces8_hair"] = bounces
+            failed[region_check("hair", "CYCLES")] = any(v is not None and not region_ok("hair", v)
+                                                         for v in bounces.values())
         info["naive_changed"] = naive_materials(objects)
-        ids, names, iray, pixels = shot_render("eyes", "dbb_eyes_naive", "-naive")
-        eyes, lash = regions(ids, names)
-        naive = {e: {"eyes": region_ratio(px, iray, eyes, dome[e], dome["iray"]),
-                     "lashes": region_ratio(px, iray, lash, dome[e], dome["iray"])} for e, px in pixels.items()}
+        naive = {}
+        for shot in control_shots:
+            ids, names, owners, iray, pixels = shot_render(shot, f"dbb_{shot}_naive", "-naive")
+            reg = regions(ids, names, owners)
+            naive[shot] = {e: {k: region_ratio(px, iray, v, dome[e], dome["iray"]) for k, v in reg.items()}
+                           for e, px in pixels.items()}
         info["naive"] = naive
-        naive_failed = {region_check(r, e): naive[e][r] is not None and not region_ok(r, naive[e][r])
-                        for e in ENGINES for r in ("eyes", "lashes")}
-        info["naive_failed"] = naive_failed
-    return checks, info, naive_failed
+        for e in ENGINES:
+            for r in ("eyes", "lashes", "hair"):
+                if r not in wanted:
+                    continue
+                vals = [naive[s][e][r] for s in (["eyes"] if r != "hair" else hair_shots) if s in naive]
+                hit = any(v is not None and not region_ok(r, v) for v in vals)
+                failed[region_check(r, e)] = failed.get(region_check(r, e), False) or hit
+        info["controls_failed"] = failed
+    return checks, info, failed
 
 
 def region_check(region, engine):
     short = "cycles" if engine == "CYCLES" else "eevee"
-    return f"eyes_not_dark_or_glowing_{short}" if region == "eyes" else f"lashes_not_dark_{short}"
+    return {"eyes": f"eyes_not_dark_or_glowing_{short}", "lashes": f"lashes_not_dark_{short}",
+            "hair": f"hair_brightness_{short}"}[region]
 
 
 def region_ok(region, v):
     if v is None:
         return False
-    return MIN_RATIO <= v <= MAX_EYE_RATIO if region == "eyes" else v >= MIN_RATIO
+    if region == "eyes":
+        return MIN_RATIO <= v <= MAX_EYE_RATIO
+    if region == "hair":
+        return MIN_RATIO <= v <= MAX_HAIR_RATIO
+    return v >= MIN_RATIO
 
 
 def main():
@@ -401,11 +473,13 @@ def main():
                 controls[k].append(name)
         _ext.write_result(os.path.join(run, name, f"render-compare-{version.split(' ')[0]}.json"),
                           {"checks": c, "info": i})
-    # every eye/lash check must be shown to go red with the naive conversion, for at least one character
+    # every eye/lash/hair check the run made must be shown to go red under a control, for at least one character
+    made = {k.split(": ", 1)[1] for k in checks if ": " in k}
     for engine in ENGINES:
-        for region in ("eyes", "lashes"):
+        for region in ("eyes", "lashes", "hair"):
             k = region_check(region, engine)
-            checks[f"negative_control: {k}"] = bool(controls.get(k))
+            if k in made:
+                checks[f"negative_control: {k}"] = bool(controls.get(k))
     info["negative_control_failed_for"] = controls
     result = {"ok": bool(checks) and all(checks.values()), "checks": checks, "info": info}
     _ext.write_result(args["result"], result)

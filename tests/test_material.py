@@ -40,6 +40,8 @@ class FamilyTest(unittest.TestCase):
         self.assertEqual(M.family("PBRSkin"), M.FAMILY_PBRSKIN)
         for other in ("DAZ Studio Default", "AoA_Subsurface", "omUberSurface", "", None):
             self.assertEqual(M.family(other), M.FAMILY_GENERIC, other)
+        for hair in ("Blended Dual Lobe Hair", "Dual Lobe Hair"):
+            self.assertEqual(M.family(hair), M.FAMILY_HAIR, hair)
 
     def test_ior_from_reflectivity(self):
         self.assertAlmostEqual(M.ior_from_reflectivity(0.5), 1.5, places=6)
@@ -293,6 +295,48 @@ class GenericTest(unittest.TestCase):
         r = M.recipe({"name": "x", "shader": "Iray Uber", "properties": {}})
         self.assertEqual(M.describe(r), "uber/opaque")
         self.assertIn("Base Color", r["inputs"])
+
+
+class HairTest(unittest.TestCase):
+    """Blended Dual Lobe Hair, with the labels of a G9 hair (values made up)."""
+
+    PROPS = dict(
+        Hair_Root_Color=(0.2, 0.1, 0.05), Hair_Tip_Color=(0.6, 0.4, 0.2), Hair_Root_Highlight=(0.5, 0.5, 0.5),
+        Hair_Tip_Highlight=(0.9, 0.9, 0.9), Root_Transmission_Color=(0.3, 0.2, 0.1),
+        Tip_Transmission_Color=(0.7, 0.5, 0.3), Root_To_Tip_Bias=0.5, Root_to_Tip_Gain=0.5, Glossy_Layer_Weight=0.8,
+        Base_Roughness=0.4, Highlight_Weight=0.25, Highlight_Roughness=0.2, Roughness_Squared=True,
+        Cutout_Opacity=(1.0, "C:/t/hair_alpha.png"), Bump=0.0, UV_Set="Default UVs",
+    )
+
+    def test_bias_and_gain(self):
+        for t in (0.0, 0.25, 0.5, 0.75, 1.0):  # 0.5 / 0.5 is the identity
+            self.assertAlmostEqual(M.bias_and_gain(t, 0.5, 0.5), t, places=6)
+        self.assertGreater(M.bias_and_gain(0.5, 0.8, 0.5), 0.5)  # bias above 0.5 moves the tip colour rootwards
+        self.assertAlmostEqual(M.root_to_tip_mean(0.5, 0.5), 0.5, places=6)
+        self.assertLess(M.root_to_tip_mean(0.2, 0.5), 0.5)
+        self.assertGreater(M.root_to_tip_mean(0.8, 0.5), 0.5)
+
+    def test_layers_and_cutout(self):
+        r = M.recipe(mat("Blended Dual Lobe Hair", **self.PROPS))
+        self.assertEqual(M.describe(r), "hair/hair_card")
+        self.assertTrue(r["transparent"])
+        self.assertEqual(r["inputs"]["Alpha"], Texture("C:/t/hair_alpha.png", True))
+        h = r["hair"]
+        for key, want in (("glossy_color", (0.4, 0.25, 0.125)), ("highlight_color", (0.7, 0.7, 0.7)),
+                          ("base_color", (0.5, 0.35, 0.2))):
+            for a, b in zip(M.constant(h[key]), want):
+                self.assertAlmostEqual(a, b, places=4, msg=key)
+        self.assertEqual((M.constant(h["glossy_weight"]), M.constant(h["highlight_weight"])), (0.8, 0.25))
+        self.assertEqual((M.constant(h["glossy_roughness"]), M.constant(h["highlight_roughness"])), (0.4, 0.2))
+        self.assertEqual(r["inputs"]["Base Color"], h["glossy_color"])
+
+    def test_unsquared_roughness_and_single_colours(self):
+        props = {k: v for k, v in self.PROPS.items() if not k.startswith(("Hair_", "Root_T", "Tip_T"))}
+        props.update(Roughness_Squared=False, Hair_Color=(0.1, 0.1, 0.1), Viewport_Color=(0.2, 0.2, 0.2))
+        h = M.recipe(mat("Dual Lobe Hair", **props))["hair"]
+        self.assertAlmostEqual(M.constant(h["glossy_roughness"]), math.sqrt(0.4))
+        self.assertEqual(M.constant(h["glossy_color"]), (0.1, 0.1, 0.1))
+        self.assertEqual(M.constant(h["base_color"]), (0.2, 0.2, 0.2))
 
 
 class ChannelTest(unittest.TestCase):

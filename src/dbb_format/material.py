@@ -310,6 +310,7 @@ class _Props:
 
 FAMILY_UBER = "uber"
 FAMILY_PBRSKIN = "pbrskin"
+FAMILY_HAIR = "hair"
 FAMILY_GENERIC = "generic"
 
 DEFAULT_RADIUS = (1.0, 0.2, 0.1)  # Blender's default Subsurface Radius (red scatters farthest in skin)
@@ -327,7 +328,24 @@ def family(shader):
         return FAMILY_PBRSKIN
     if s.startswith("iray uber") or s in ("uber iray", "iray uber shader"):
         return FAMILY_UBER
+    if "dual lobe hair" in s:  # "Blended Dual Lobe Hair" (Daz's hair cards and strands), "Dual Lobe Hair"
+        return FAMILY_HAIR
     return FAMILY_GENERIC
+
+
+def bias_and_gain(t, bias, gain):
+    """Daz's root-to-tip curve (basic.mdl get_bias_and_gain: Schlick's bias, then gain built from it)."""
+    def b(x, k):
+        return x / (((1.0 / k) - 2.0) * (1.0 - x) + 1.0)
+    bias = min(0.99999, max(0.00001, bias))
+    gain = min(0.99999, max(0.00001, gain))
+    x = b(min(1.0, max(0.0, t)), bias)
+    return b(x * 2.0, gain) / 2.0 if x < 0.5 else b(x * 2.0 - 1.0, 1.0 - gain) / 2.0 + 0.5
+
+
+def root_to_tip_mean(bias, gain, samples=256):
+    """How far towards the tip colour a hair is on average along its length (0 root, 1 tip)."""
+    return sum(bias_and_gain((i + 0.5) / samples, bias, gain) for i in range(samples)) / samples
 
 
 def ior_from_reflectivity(r):
@@ -461,6 +479,7 @@ def _base_recipe():
         "bump": None,
         "uv": {"set": None, "tiles": (1.0, 1.0), "offset": (0.0, 0.0)},
         "thin_glass": None,
+        "hair": None,
         "warnings": [],
     }
 
@@ -607,6 +626,50 @@ def _pbrskin(p, r):
     r["uv"] = _uv(p)
 
 
+def _hair(p, r):
+    """Blended Dual Lobe Hair (plan item 8.2): a highlight glossy lobe over a hair glossy lobe, both tinted, over a base.
+
+    As in Daz's dual_lobe_hair.mdl: weighted_layer(Highlight Weight, glossy tinted by the highlight colour, highlight
+    roughness) over weighted_layer(Glossy Layer Weight, glossy tinted by the hair colour, base roughness) over the base.
+    The colour is the hair's, not a diffuse one, so a Principled BSDF (white dielectric specular over a diffuse base)
+    shows dark hair far too bright: the importer builds the layers as nodes (surface "hair_card").
+    Approximations: the blended shader varies each colour from root to tip along the fibre (bias and gain); a card's
+    fibre direction is not known here, so each colour is its average along the hair (`root_to_tip_mean`). The base is
+    taken as the transmission colours, half diffuse reflection and half diffuse transmission (thin cards). Highlight
+    separation and anisotropy are left out (they move the highlights, not the brightness).
+    """
+    inputs = r["inputs"]
+    f = Value(root_to_tip_mean(p.number("Root To Tip Bias", 0.5), p.number("Root to Tip Gain", 0.5)))
+
+    def blend(root, tip, single, default):
+        if p.has(root) or p.has(tip):
+            return _mix(f, p.color(root, default), p.color(tip, default))
+        return p.color(single, default)
+
+    def rough(label, default):
+        ch = p.scalar(label, default)
+        if not p.flag("Roughness Squared", True):  # Iray then uses the value as is; Blender squares its roughness
+            c = constant(ch)
+            ch = Value(math.sqrt(max(0.0, c))) if isinstance(c, float) else ch
+        return ch
+
+    hair = blend("Hair Root Color", "Hair Tip Color", "Hair Color", (0.5, 0.25, 0.1))
+    r["surface"] = "hair_card"
+    r["hair"] = {
+        "highlight_weight": p.scalar("Highlight Weight", 0.11),
+        "highlight_color": blend("Hair Root Highlight", "Hair Tip Highlight", "Hair Highlight", (1.0, 1.0, 1.0)),
+        "highlight_roughness": rough("Highlight Roughness", 0.1),
+        "glossy_weight": p.scalar(p.first("Glossy Layer Weight", "Hair Weight"), 1.0),
+        "glossy_color": hair,
+        "glossy_roughness": rough("Base Roughness", 0.2),
+        "base_color": blend("Root Transmission Color", "Tip Transmission Color", "Viewport Color", (0.5, 0.5, 0.5)),
+    }
+    inputs["Base Color"] = hair  # what a viewport or a Principled fallback shows
+    _cutout(p, r)
+    r["normal"], r["bump"] = _normal_and_bump(p)
+    r["uv"] = _uv(p)
+
+
 def _generic(p, r):
     """Other shaders (Daz Studio Default, AoA, ...): the common channels by label, as before plan item 5."""
     inputs = r["inputs"]
@@ -649,6 +712,8 @@ def recipe(material, resolve=lambda path: path):
         _uber(p, r)
     elif r["family"] == FAMILY_PBRSKIN:
         _pbrskin(p, r)
+    elif r["family"] == FAMILY_HAIR:
+        _hair(p, r)
     else:
         _generic(p, r)
     if r["surface"] == "thin_glass":

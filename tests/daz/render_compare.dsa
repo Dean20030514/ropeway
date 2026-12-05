@@ -178,14 +178,14 @@
         if (lod && lod.getValue() !== 0) { lod.setValue(0); }
     }
 
-    function makeCamera(name, pos, focal) {
+    function makeCamera(name, pos, focal, yRot) {
         const cam = new DzBasicCamera();
         cam.setName(name);
         cam.setLabel(name);
         Scene.addNode(cam);
-        // a new camera starts with the active view's orientation: set every channel (looking down -Z)
+        // a new camera starts with the active view's orientation: set every channel (looking down -Z, or turned about Y)
         cam.getXPosControl().setValue(pos[0]); cam.getYPosControl().setValue(pos[1]); cam.getZPosControl().setValue(pos[2]);
-        cam.getXRotControl().setValue(0); cam.getYRotControl().setValue(0); cam.getZRotControl().setValue(0);
+        cam.getXRotControl().setValue(0); cam.getYRotControl().setValue(yRot || 0); cam.getZRotControl().setValue(0);
         cam.getFocalLengthControl().setValue(focal);
         const log = {};
         setProp([cam], "Depth of Field", false, log); // the headlamp follows "Auto Headlamp" (Never) by default
@@ -258,7 +258,7 @@
         new DzDir(dir).mkpath(caseDir);
         const info = { shots: {} };
         out.info[c.name] = info;
-        const ct = { shots: {}, eyes: {} };
+        const ct = { shots: {}, eyes: {}, checks: c.checks || ["eyes", "lashes"], hair: c.hair || null };
         truth.cases[c.name] = ct;
         const loaded = step(c.name + "_load", function () {
             Scene.clear();
@@ -309,7 +309,8 @@
             return;
         }
 
-        // cameras: whole figure, face, eyes (all square, looking down -Z at the figure's front)
+        // cameras: whole figure, face, eyes (all square, looking down -Z at the figure's front), back of the head
+        // (looking down +Z); a case may list the ones it needs
         const box = fig.getWSBoundingBox();
         const h = box.max.y - box.min.y;
         const cx = (box.min.x + box.max.x) / 2;
@@ -320,12 +321,13 @@
             { name: "body", pos: [cx, box.min.y + h / 2, mid[2] + 1.6 * h], focal: 50 },
             { name: "face", pos: [mid[0], mid[1] - 3, mid[2] + 60], focal: 85 },
             { name: "eyes", pos: [mid[0], mid[1], mid[2] + 30], focal: 85 },
-        ];
+            { name: "back", pos: [mid[0], mid[1] + 2, mid[2] - 70], focal: 85, yRot: 180 },
+        ].filter(function (s) { return !c.shots || c.shots.indexOf(s.name) >= 0; });
         shots.forEach(function (s) {
             const shotLog = {};
             info.shots[s.name] = shotLog;
             const r = step(c.name + "_render_" + s.name, function () {
-                const cam = makeCamera("dbb_" + c.name + "_" + s.name, s.pos, s.focal);
+                const cam = makeCamera("dbb_" + c.name + "_" + s.name, s.pos, s.focal, s.yRot);
                 ct.shots[s.name] = cam.truth;
                 render(cam.cam, caseDir + "/iray-" + s.name + ".png", shotLog);
                 return true;

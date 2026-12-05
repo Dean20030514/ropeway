@@ -26,6 +26,7 @@ GRAFT_MODIFIER = "Daz Geografts"
 WELD_DISTANCE_M = 1e-6  # paired vertices are moved exactly onto the target's first
 SHELL_MODIFIER = "Daz Shell"
 SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (format/SPEC.md "Shells")
+MIN_TRANSPARENT_BOUNCES = 32  # plan item 8.2: Cycles' transparent bounce limit when cutout surfaces are imported
 
 
 class ImportError_(Exception):
@@ -151,6 +152,7 @@ class Report:
         self.pose_deviation_cm = {}
         self.follower_offsets = {}
         self.materials = []
+        self.scene = {}  # scene settings the import changed: name -> [before, after]
 
     def warn(self, text):
         self.warnings.append(text)
@@ -164,6 +166,7 @@ class Report:
             "timings": self.timings,
             "pose_deviation_cm": self.pose_deviation_cm,
             "follower_offsets": self.follower_offsets,
+            "scene": self.scene,
         }
 
 
@@ -593,13 +596,20 @@ def build_shell(obj, target, shell, hidden_attr):
     scale.inputs["Scale"].default_value = shell["offset"] * axes.DAZ_TO_BLENDER_SCALE
     links.new(scale.outputs["Vector"], push.inputs["Offset"])
     geometry = push.outputs["Geometry"]
-    target_mats = list(target.data.materials)
-    shown = [(k, s) for k, s in enumerate(shell["materials"]) if s is not None and k < len(target_mats)]
+    # by material index, not by material: the target's own materials may be replaced (by the user, or a test's mask)
+    # without taking the shell away; a welded graft's faces come after the target's materials
+    n_target = len(target.data.materials)
+    shown = [(k, s) for k, s in enumerate(shell["materials"]) if s is not None and k < n_target]
+    index = nodes.new("GeometryNodeInputMaterialIndex")
     selection, keep = {}, None
     for k, _ in shown:
-        sel = nodes.new("GeometryNodeMaterialSelection")
-        sel.inputs["Material"].default_value = target_mats[k]
-        selection[k] = sel.outputs["Selection"]
+        sel = nodes.new("FunctionNodeCompare")
+        sel.data_type = "INT"
+        sel.operation = "EQUAL"
+        a, b = [s for s in sel.inputs if s.type == "INT"][:2]
+        links.new(index.outputs[0], a)
+        b.default_value = k
+        selection[k] = sel.outputs["Result"]
         if keep is None:
             keep = selection[k]
         else:
@@ -867,6 +877,13 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
     # shells draw their target as it ends up (welded, subdivided)
     setup_shells(objects, made, report)
+    # cutout surfaces stack up (hair cards, lashes): Cycles shows black where a ray passes more of them than its
+    # transparent bounce limit allows (Blender's default is 8)
+    cycles = getattr(context.scene, "cycles", None)
+    if cycles is not None and any(m["transparent"] for m in report.materials) and \
+            cycles.transparent_max_bounces < MIN_TRANSPARENT_BOUNCES:
+        report.scene["cycles_transparent_max_bounces"] = [cycles.transparent_max_bounces, MIN_TRANSPARENT_BOUNCES]
+        cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
 
     # parents (props, and figures parented to another object without being fitted to it)
     for rec in ordered:

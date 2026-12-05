@@ -1,8 +1,11 @@
-"""Plan item 5 acceptance: writes the job for tests/daz/render_compare.dsa.
+"""Plan items 5 and 8.2 acceptance: writes the job for tests/daz/render_compare.dsa.
 
-Run: python -I tests/daz/make_render_job.py work/render-job
+Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|all]
 Writes <out>/uniform.hdr (a constant 1.0 latitude-longitude map for Iray's dome) and <out>/job.json (the characters,
-read only from the user's library, and the render settings). Nothing here is Daz content.
+read only from the user's library, and the render settings). Nothing here is Daz content. The default set is item5
+(the characters of plan item 5); hair is plan item 8.2's hair on Genesis 9.
+A case may list its `shots` (body, face, eyes, back; body is needed: its background calibrates the exposure) and its
+`checks` (eyes, lashes, hair; `hair` is a regular expression for the objects that make up the hair region).
 """
 
 import json
@@ -27,6 +30,41 @@ CASES = [
     },
 ]
 
+G9 = LIB + "/People/Genesis 9/Genesis 9.duf"
+G9_HAIR = LIB + "/People/Genesis 9/Hair/"
+HAIR_CASES = [
+    {
+        # mesh hair, Blended Dual Lobe Hair cards over an Iray Uber cap
+        "name": "g9-mavick",
+        "figure": G9,
+        "presets": [G9_HAIR + "Daz Originals/Mavick Hair and Beard/Mavick Hair.duf"],
+        "eyes": ["l_eye", "r_eye"],
+        "shots": ["body", "face", "back"],
+        "checks": ["hair"],
+        "hair": "(?i)mavick",
+    },
+    {
+        "name": "g9-eirgrid",
+        "figure": G9,
+        "presets": [G9_HAIR + "Daz Originals/Eirgrid Hair/Eirgrid Hair G9.duf"],
+        "eyes": ["l_eye", "r_eye"],
+        "shots": ["body", "face", "back"],
+        "checks": ["hair"],
+        "hair": "(?i)eirgrid",
+    },
+    {
+        # a geometry shell on the body (plan item 8.2 shells)
+        "name": "g9-shaved",
+        "figure": G9,
+        "presets": [G9_HAIR + "bluejaunte/BJ Shaved Hair V3/BJ Shaved Hair V3.duf"],
+        "eyes": ["l_eye", "r_eye"],
+        "shots": ["body", "face", "back"],
+        "checks": ["hair"],
+        "hair": "(?i)shaved",
+    },
+]
+SETS = {"item5": CASES, "hair": HAIR_CASES, "all": CASES + HAIR_CASES}
+
 
 def write_constant_hdr(path, width=16, height=8):
     """Radiance RGBE, flat scanlines (allowed below width 8 or when a line does not start with 2, 2): 1.0 everywhere."""
@@ -38,14 +76,18 @@ def write_constant_hdr(path, width=16, height=8):
 
 
 def main(argv):
-    if len(argv) != 1:
+    which = "item5"
+    if len(argv) == 3 and argv[1] == "--set" and argv[2] in SETS:
+        which = argv[2]
+    elif len(argv) != 1:
         print(__doc__)
         return 2
+    cases = SETS[which]
     out = os.path.abspath(argv[0])
     os.makedirs(out, exist_ok=True)
     hdr = os.path.join(out, "uniform.hdr")
     write_constant_hdr(hdr)
-    missing = [p for c in CASES for p in [c["figure"], *c["presets"]] if not os.path.isfile(p)]
+    missing = [p for c in cases for p in [c["figure"], *c["presets"]] if not os.path.isfile(p)]
     if missing:
         print("not installed:", *missing, sep="\n  ")
         return 1
@@ -59,7 +101,7 @@ def main(argv):
         "size": 512,
         "maxSamples": 400,
         "maxTimeSec": 90,
-        "cases": CASES,
+        "cases": cases,
     }
     with open(os.path.join(out, "job.json"), "w", encoding="ascii") as f:
         json.dump(job, f, indent=1)

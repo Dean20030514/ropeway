@@ -88,6 +88,14 @@ def main():
         shell_checks("imported")
         shell_checks("imported_subdivided", without_subdivision=False)
 
+        # the cube's own materials replaced (by a user, or a render test's masks): the shell stays, with its material
+        saved_mats = list(cube.data.materials)
+        for i in range(len(cube.data.materials)):
+            cube.data.materials[i] = bpy.data.materials.new(f"Replacement{i}")
+        shell_checks("target_material_replaced")
+        for i, m in enumerate(saved_mats):
+            cube.data.materials[i] = m
+
         # a new pose and a shape key: the shell follows
         idx, sign = importer.channel_map(next(b for b in cube_rec["skeleton"] if b["name"] == "upper"))["x"]
         arm.pose.bones["upper"].rotation_euler[idx] = sign * math.radians(70.0)

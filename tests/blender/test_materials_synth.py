@@ -58,10 +58,19 @@ def materials(tmp):
         u("Leaf", **{"Translucency Weight": prop(0.5), "Translucency Color": prop((0.2, 0.6, 0.1))}),
         u("Cloth", **{"Base Mixing": prop("PBR Specular/Glossiness"), "Glossiness": prop(0.6, f"{d}/lash_c.png"),
                       "Horizontal Tiles": prop(2.0)}),
+        {"name": "Hair", "shader": "Blended Dual Lobe Hair", "properties": {
+            "Hair Root Color": prop((0.05, 0.03, 0.02)), "Hair Tip Color": prop((0.3, 0.2, 0.1)),
+            "Hair Root Highlight": prop((0.5, 0.5, 0.5)), "Hair Tip Highlight": prop((0.8, 0.8, 0.8)),
+            "Root Transmission Color": prop((0.1, 0.05, 0.02)), "Tip Transmission Color": prop((0.4, 0.3, 0.2)),
+            "Glossy Layer Weight": prop(0.8), "Base Roughness": prop(0.4), "Highlight Weight": prop(0.2),
+            "Highlight Roughness": prop(0.2), "Roughness Squared": prop(True),
+            "Cutout Opacity": prop(1.0, f"{d}/lash_c.png"), "UV Set": prop("Default"),
+        }},
     ]
 
 
-EXPECTED = ["pbrskin/skin", "uber/thin_glass", "uber/cutout", "uber/glass", "uber/thin_translucent", "uber/opaque"]
+EXPECTED = ["pbrskin/skin", "uber/thin_glass", "uber/cutout", "uber/glass", "uber/thin_translucent", "uber/opaque",
+            "hair/hair_card"]
 
 
 def build_package(folder, mats):
@@ -203,6 +212,26 @@ def main():
         lashes = by_name["uber/cutout"].node_tree.nodes
         lb = next(n for n in lashes if n.bl_idname == "ShaderNodeBsdfPrincipled")
         checks["cutout_alpha_linked"] = lb.inputs["Alpha"].is_linked
+
+        # dual lobe hair: two tinted glossy lobes over a diffuse and translucent base, then the cutout; Cycles gets
+        # enough transparent bounces for layered cards (Blender's default 8 leaves them dark)
+        hair = by_name.get("hair/hair_card")
+        if hair is not None:
+            hn = hair.node_tree.nodes
+            glossy = [n for n in hn if n.bl_idname == "ShaderNodeBsdfAnisotropic"]
+            info["hair_nodes"] = sig["hair/hair_card"]
+            out = next(n for n in hn if n.bl_idname == "ShaderNodeOutputMaterial")
+            top = out.inputs["Surface"].links[0].from_node
+            checks["hair_card_layers"] = len(glossy) == 2 and all(n.distribution == "GGX" for n in glossy) and \
+                {"ShaderNodeBsdfDiffuse", "ShaderNodeBsdfTranslucent"} <= set(sig["hair/hair_card"]) and \
+                sorted(round(n.inputs["Color"].default_value[0], 3) for n in glossy) == [0.175, 0.65]
+            checks["hair_card_cutout"] = top.bl_idname == "ShaderNodeMixShader" and top.inputs["Fac"].is_linked and \
+                top.inputs[1].links[0].from_node.bl_idname == "ShaderNodeBsdfTransparent" and \
+                hair.surface_render_method == "DITHERED"
+        else:
+            checks["hair_card_layers"] = checks["hair_card_cutout"] = False
+        info["scene_report"] = report.get("scene")
+        checks["transparent_bounces"] = bpy.context.scene.cycles.transparent_max_bounces >= 32
 
         # renamed surfaces: same classes and the same nodes
         renamed = copy.deepcopy(mats)

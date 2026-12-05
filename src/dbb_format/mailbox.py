@@ -1,7 +1,9 @@
 """The mailbox of one-click send (format/SPEC.md "Mailbox").
 
-A sender writes a MailboxRequest into the receiver's inbox; the receiver claims it by renaming it (atomic: exactly one
-receiver wins), brings the package in and writes a MailboxReply. Listening programs keep a MailboxPresence fresh.
+A sender writes a MailboxRequest into the receiver's inbox; the receiver claims it by creating the empty marker
+`<id>.claim` next to it with exclusive creation (exactly one creator wins, a sender withdrawing it included: a rename or
+a delete is not exclusive on Windows), brings the package in, writes a MailboxReply and then removes the request and
+its marker. Listening programs keep a MailboxPresence fresh.
 Every function takes the mailbox folder (`root`) so tests can use their own; `default_root()` is the shared one.
 """
 
@@ -22,7 +24,7 @@ REFRESH_S = 5.0  # a listener rewrites its presence at least this often
 STALE_S = 20.0  # a presence older than this belongs to a program that ended
 CLAIM_WAIT_S = 10.0  # a sender withdraws a request nobody claimed in this time
 MAX_AGE_S = 24 * 3600.0  # older requests are ignored
-CLAIMED = ".claimed"
+CLAIM = ".claim"  # <inbox>/<id>.claim: whoever created it owns request <id>
 ENV = "DBB_MAILBOX"
 
 
@@ -152,6 +154,30 @@ def reply_path(root, request_id):
     return os.path.join(root, "replies", request_id + ".json")
 
 
+def marker_path(request_file):
+    """`<inbox>/<id>.claim` for the request `<inbox>/<id>.json`."""
+    return (request_file[:-5] if request_file.endswith(".json") else request_file) + CLAIM
+
+
+def _take_marker(marker):
+    """Create `marker` exclusively (O_EXCL: the operating system lets exactly one creator succeed). True when this call
+    created it; False when it exists (or is being removed), or the inbox is gone."""
+    try:
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except (FileExistsError, FileNotFoundError, PermissionError):
+        return False
+    os.close(fd)
+    return True
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
 def new_request(manifest, sender, options=None, action="import_package", app=None):
     manifest = os.path.abspath(manifest).replace("\\", "/")
     if not manifest.endswith("/manifest.json"):
@@ -172,7 +198,8 @@ def send_request(root, to, manifest, sender, options=None):
 
 
 def pending(root, inbox, now=None, max_age_s=MAX_AGE_S, newest_first=False):
-    """Paths of unclaimed requests in `inbox` ("blender" or "daz") not older than `max_age_s`, oldest first."""
+    """Paths of unclaimed requests (no marker) in `inbox` ("blender" or "daz") not older than `max_age_s`, oldest
+    first (file time, then name)."""
     folder = inbox_path(root, inbox)
     now = time.time() if now is None else now
     found = []
@@ -180,8 +207,9 @@ def pending(root, inbox, now=None, max_age_s=MAX_AGE_S, newest_first=False):
         names = os.listdir(folder)
     except OSError:
         return []
+    claimed = {n[: -len(CLAIM)] for n in names if n.endswith(CLAIM)}
     for name in names:
-        if not name.endswith(".json") or not schema.ID_PATTERN.match(name[:-5]):
+        if not name.endswith(".json") or not schema.ID_PATTERN.match(name[:-5]) or name[:-5] in claimed:
             continue
         path = os.path.join(folder, name)
         try:
@@ -195,45 +223,53 @@ def pending(root, inbox, now=None, max_age_s=MAX_AGE_S, newest_first=False):
 
 
 def claim(path):
-    """Claim the request at `path`: returns the claimed file's path, or None when another receiver was first."""
-    target = path + CLAIMED
-    try:
-        os.rename(path, target)
-    except (FileNotFoundError, FileExistsError, PermissionError):
+    """Claim the request `<inbox>/<id>.json` by creating its marker: returns `path` when this receiver now owns it,
+    None when another receiver or a withdrawing sender was first, or the request is gone. The request stays in place
+    until `finish()`."""
+    marker = marker_path(path)
+    if not _take_marker(marker):
         return None
-    return target
+    if not os.path.exists(path):
+        _remove(marker)  # withdrawn (or handled) before our marker existed: not ours
+        return None
+    return path
 
 
-def read_claimed(claimed_path):
-    """The request in a claimed file. Raises MailboxError when it is not a valid request."""
-    return read_message(claimed_path, "MailboxRequest")
+def read_claimed(path):
+    """The request a receiver claimed. Raises MailboxError when it is not a valid request."""
+    return read_message(path, "MailboxRequest")
 
 
 def request_id_of(path):
     name = os.path.basename(path)
-    if name.endswith(CLAIMED):
-        name = name[: -len(CLAIMED)]
-    return name[:-5] if name.endswith(".json") else name
+    for suffix in (".json", CLAIM):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
 
 
-def finish(claimed_path):
-    try:
-        os.remove(claimed_path)
-    except OSError:
-        pass
+def finish(path):
+    """After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again)."""
+    _remove(path)
+    _remove(marker_path(path))
 
 
 def withdraw(root, to, request_id):
-    """Remove an unclaimed request. True when it was removed, False when a receiver had claimed it already."""
-    try:
-        os.remove(request_path(root, to, request_id))
-        return True
-    except FileNotFoundError:
+    """Remove an unclaimed request: True when it was removed, False when a receiver had claimed it (its reply may
+    still come). The sender takes the marker a receiver claims with, so exactly one of them wins."""
+    path = request_path(root, to, request_id)
+    marker = marker_path(path)
+    if not _take_marker(marker):
         return False
+    removed = _remove(path)
+    _remove(marker)
+    return removed
 
 
 def is_claimed(root, to, request_id):
-    return os.path.exists(request_path(root, to, request_id) + CLAIMED)
+    """True while a receiver holds the request's marker, and once the request is gone (handled or withdrawn)."""
+    path = request_path(root, to, request_id)
+    return os.path.exists(marker_path(path)) or not os.path.exists(path)
 
 
 def write_reply(root, request_id, sender, ok, message, warnings=(), seconds=0.0):
@@ -270,7 +306,7 @@ def wait(root, to, request_id, claim_timeout=CLAIM_WAIT_S, reply_timeout=300.0, 
         if reply is not None:
             return "replied", reply
         if not claimed:
-            claimed = not os.path.exists(request_path(root, to, request_id))
+            claimed = is_claimed(root, to, request_id)
             if not claimed and clock() - start > claim_timeout:
                 if withdraw(root, to, request_id):
                     return "withdrawn", None

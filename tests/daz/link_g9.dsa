@@ -7,7 +7,7 @@
 // silent), so the request waits and Load from Blender (menu script, no dialog) loads it; with job.plugin the
 // DazBlenderBridge plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
 // is recorded like tests/daz/load_g9.dsa does, and the negative cases run: nobody listening, a stale presence, a
-// presence that never claims, nothing pending.
+// presence that never claims, nothing pending, claims and withdrawals by marker in DAZ Script.
 // No content directory is added to Daz; everything is written into the run folder and the test mailbox.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
@@ -85,6 +85,7 @@
         out.info.paths = {
             systemTemp: link.systemTemp(), defaultRoot: link.defaultRoot(), root: link.root(""),
             appTemp: String(App.getTempPath()), envTemp: env("TEMP"), envMailbox: env("DBB_MAILBOX"),
+            envDbmcpMailbox: env("DBMCP_MAILBOX"), envDbmcpListen: env("DBMCP_LISTEN"),
         };
     });
 
@@ -325,6 +326,27 @@
     });
     step("nothingPending", function () {
         out.info.nothingPending = link.loadNewestPending(dir + "/mailbox-empty") === null;
+    });
+    // claims and withdrawals by the marker <id>.claim (DzFile opened NewOnly must refuse an existing file)
+    step("claimMarker", function () {
+        const root = dir + "/mailbox-claim";
+        const a = link.sendRequest(root, "daz", pkg, {});
+        const pa = link.requestPath(root, "daz", a.id);
+        const r = { first: link.claim(pa) === pa };
+        r.second = link.claim(pa);
+        r.whileClaimed = files(root + "/to-daz");
+        r.hidden = link.pending(root, "daz").length === 0;
+        r.claimedCounts = link.isClaimed(root, "daz", a.id);
+        r.withdrawClaimed = link.withdraw(root, "daz", a.id);
+        link.finish(pa);
+        r.afterFinish = files(root + "/to-daz");
+        const b = link.sendRequest(root, "daz", pkg, {});
+        r.unclaimedCounts = link.isClaimed(root, "daz", b.id);
+        r.withdrawUnclaimed = link.withdraw(root, "daz", b.id);
+        r.claimWithdrawn = link.claim(link.requestPath(root, "daz", b.id));
+        r.left = files(root + "/to-daz");
+        r.ids = [a.id, b.id];
+        out.info.claimMarker = r;
     });
     step("contentDirs", function () {
         const cm = App.getContentMgr();

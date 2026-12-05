@@ -183,7 +183,7 @@ def send_to_daz(root, manifest, options=None, claim_wait_s=mailbox.CLAIM_WAIT_S,
                 f" ({len(reply['warnings'])} warnings: " + "; ".join(reply["warnings"][:3]) + ")"
                 if reply["warnings"] else ""), reply)
         now = time.monotonic()
-        if claimed_t is None and not os.path.exists(mailbox.request_path(root, "daz", rid)):
+        if claimed_t is None and mailbox.is_claimed(root, "daz", rid):
             claimed_t = now
         if claimed_t is None and now - start_t > claim_wait_s:
             return done("pending", "Daz Studio did not take the package within "

@@ -4,6 +4,8 @@
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
+// A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
+// one program wins; a rename or a delete is not exclusive on Windows.
 // A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
 // presence and the automatic loading come from the DazBlenderBridge plugin, which runs Load from Blender with a
 // claimed request. Without it, Load from Blender loads the newest pending request when the user runs it.
@@ -12,12 +14,14 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-mailbox";
-const VERSION = "0.1";
+const VERSION = "0.2";
 const INBOX = { blender: "to-blender", daz: "to-daz" };
 const STALE_MS = 20000;
 const CLAIM_WAIT_MS = 10000;
 const MAX_AGE_MS = 24 * 3600 * 1000;
-const CLAIMED = ".claimed";
+const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <id>
+// QIODevice::NewOnly: open fails when the file exists, and the operating system lets exactly one creator succeed
+const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
 const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const SETTINGS = "DazBlenderBridge/Link";
 
@@ -130,11 +134,26 @@ function replyPath(rootPath, id) {
 }
 
 function requestIdOf(path) {
-    let name = nameOf(path);
-    if (name.slice(-CLAIMED.length) === CLAIMED) {
-        name = name.slice(0, -CLAIMED.length);
+    const name = nameOf(path);
+    if (name.slice(-5) === ".json") {
+        return name.slice(0, -5);
     }
-    return name.slice(-5) === ".json" ? name.slice(0, -5) : name;
+    return name.slice(-CLAIM.length) === CLAIM ? name.slice(0, -CLAIM.length) : name;
+}
+
+// <inbox>/<id>.json -> <inbox>/<id>.claim
+function markerPath(path) {
+    return (path.slice(-5) === ".json" ? path.slice(0, -5) : path) + CLAIM;
+}
+
+// Create `marker` only if it does not exist: true for exactly one of any number of concurrent callers.
+function takeMarker(marker) {
+    const f = new DzFile(marker);
+    if (!f.open(NEW_ONLY | DzFile.WriteOnly)) {
+        return false; // exists, or the inbox is gone
+    }
+    f.close();
+    return true;
 }
 
 // ---------------------------------------------------------------- presence
@@ -185,9 +204,23 @@ function readReply(rootPath, id, keep) {
     return reply;
 }
 
-// Remove an unclaimed request: true when removed, false when a receiver had claimed it already.
+// Remove an unclaimed request: true when removed, false when a receiver had claimed it (its reply may still come).
+// The sender takes the marker a receiver claims with, so exactly one of them wins.
 function withdraw(rootPath, to, id) {
-    return new DzFile(requestPath(rootPath, to, id)).remove();
+    const path = requestPath(rootPath, to, id);
+    const marker = markerPath(path);
+    if (!takeMarker(marker)) {
+        return false;
+    }
+    const removed = new DzFile(path).remove();
+    new DzFile(marker).remove();
+    return removed;
+}
+
+// True while a receiver holds the request's marker, and once the request is gone (handled or withdrawn).
+function isClaimed(rootPath, to, id) {
+    const path = requestPath(rootPath, to, id);
+    return new DzFile(markerPath(path)).exists() || !new DzFile(path).exists();
 }
 
 // Wait for a request's fate, keeping Daz responsive: { state: "replied", reply }, { state: "withdrawn" } when
@@ -201,7 +234,7 @@ function wait(rootPath, to, id, claimMs, replyMs) {
             return { state: "replied", reply: reply };
         }
         if (!claimed) {
-            claimed = !new DzFile(requestPath(rootPath, to, id)).exists();
+            claimed = isClaimed(rootPath, to, id);
             if (!claimed && Date.now() - start > claimMs) {
                 if (withdraw(rootPath, to, id)) {
                     return { state: "withdrawn", reply: null };
@@ -237,7 +270,7 @@ function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
 
 // ---------------------------------------------------------------- receiving
 
-// Unclaimed requests in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
+// Unclaimed requests (no marker) in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
 function pending(rootPath, inbox, newestFirst) {
     const folder = rootPath + "/" + INBOX[inbox];
     const dir = new DzDir(folder);
@@ -246,9 +279,12 @@ function pending(rootPath, inbox, newestFirst) {
     }
     const now = Date.now();
     const found = [];
+    const claimed = {};
+    dir.entryList(["*" + CLAIM], DzDir.Files).forEach(function (n) { claimed[requestIdOf(String(n))] = true; });
     dir.entryList(["*.json"], DzDir.Files).forEach(function (n) {
         const name = String(n);
-        if (!ID_PATTERN.test(name.slice(0, -5))) {
+        const id = name.slice(0, -5);
+        if (!ID_PATTERN.test(id) || claimed.hasOwnProperty(id)) {
             return;
         }
         const path = folder + "/" + name;
@@ -264,10 +300,24 @@ function pending(rootPath, inbox, newestFirst) {
     return found.map(function (f) { return f.path; });
 }
 
-// Claim a request: the claimed file's path, or null when another receiver was first.
+// Claim the request <inbox>/<id>.json by creating its marker: `path` when this program now owns it, or null when
+// another receiver or a withdrawing sender was first, or the request is gone. The request stays until finish().
 function claim(path) {
-    const name = nameOf(path);
-    return new DzDir(folderOf(path)).rename(name, name + CLAIMED) ? path + CLAIMED : null;
+    const marker = markerPath(path);
+    if (!takeMarker(marker)) {
+        return null;
+    }
+    if (!new DzFile(path).exists()) {
+        new DzFile(marker).remove(); // withdrawn (or handled) before our marker existed: not ours
+        return null;
+    }
+    return path;
+}
+
+// After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again).
+function finish(path) {
+    new DzFile(path).remove();
+    new DzFile(markerPath(path)).remove();
 }
 
 function writeReply(rootPath, id, ok, message, warnings, seconds) {
@@ -287,7 +337,7 @@ function summary(r) {
     return parts.length ? "Daz Studio loaded " + parts.join(", ") + (on ? " on " + on : "") : "Daz Studio loaded nothing";
 }
 
-// Load the package of a claimed request with dbb_import.js, reply, and remove the claimed file.
+// Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker.
 // Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
 function handleClaimed(rootPath, claimedPath) {
     const t0 = Date.now();
@@ -316,7 +366,7 @@ function handleClaimed(rootPath, claimedPath) {
     try {
         reply = writeReply(rootPath, requestIdOf(claimedPath), ok, message, warnings, (Date.now() - t0) / 1000);
     } finally {
-        new DzFile(claimedPath).remove();
+        finish(claimedPath);
     }
     return { reply: reply, result: result };
 }
@@ -360,10 +410,12 @@ module.exports = {
     sendRequest: sendRequest,
     readReply: readReply,
     withdraw: withdraw,
+    isClaimed: isClaimed,
     wait: wait,
     sendPackage: sendPackage,
     pending: pending,
     claim: claim,
+    finish: finish,
     writeReply: writeReply,
     handleClaimed: handleClaimed,
     newestPending: newestPending,

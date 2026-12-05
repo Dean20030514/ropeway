@@ -12,7 +12,7 @@ from . import formula
 FORMAT = "dazblender-exchange"
 FORMAT_VERSION = "0.4"
 MAILBOX_FORMAT = "dazblender-mailbox"
-MAILBOX_VERSION = "0.1"
+MAILBOX_VERSION = "0.2"
 
 TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")

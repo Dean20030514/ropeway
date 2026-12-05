@@ -270,7 +270,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   `new DzDir(App.getHomePath()).tempPath()` is `%TEMP%`, the same folder Python's `tempfile.gettempdir()` gives in
   Blender (`tempPath()` is not static: `DzDir.tempPath()` is a TypeError). `DzProcess.systemEnvironment` lists the
   environment (`NAME=value`).
-- `DzDir.rename(old, new)` fails when `old` is gone or `new` exists: it serves as the atomic claim.
+- A rename is not an exclusive claim on Windows: two renames of one file both succeed in most trials (Python
+  `os.rename`, C++ `MoveFileExW`; `DzDir.rename` was not measured but goes the same way). Mailbox 0.2 claims and
+  withdraws by creating `<id>.claim` exclusively; in DAZ Script `DzFile.open(0x0040 | DzFile.WriteOnly)`
+  (`QIODevice::NewOnly`) does it (`tests/daz/link_g9.dsa` step `claimMarker`).
   `new Date(new DzFileInfo(path).lastModified())` gives the file time (the 24-hour limit works on it).
 - `DzScript.execute()` gives no return value (see above), so tests call `dbb_link.js` (`sendPackage`,
   `loadNewestPending`) for states and read the menu scripts' effects from the mailbox (requests gone, reply files).
@@ -297,6 +300,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   `Scripts/DazBlenderBridge/Load from Blender.dsa` in the content directories. The user's real Daz has no such script
   installed (2026-12-05), so there it only logs "plugin ... started". `daz_run.ps1` sets `DBB_SCRIPTS` to the
   repository's scripts for a job with `"plugin": true`, else to a missing folder, so other tests are not raced.
+- The sibling DazBlenderMCP's plugin (`dsp_DazBlenderMCP.dll`, not installed on 2026-12-05) would load in every
+  instance too: `daz_run.ps1` sets `DBMCP_MAILBOX` to `<run folder>\dbmcp-mailbox` and `DBMCP_LISTEN=0` (no presence,
+  no claims), and `check_link_g9.py` checks Daz saw both.
 - Its log lines start with `DazBlenderBridge: ` (started, listening on, loading request, request ... done, stopped
   listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
 - Live test with the plugin: `python -I tests/link_g9.py --plugin` (refuses to start unless the installed DLL is the

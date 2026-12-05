@@ -12,6 +12,9 @@
 #include <QTimeZone>
 #include <QtTest>
 
+#include <atomic>
+#include <thread>
+
 using namespace dbb;
 
 namespace {
@@ -73,8 +76,9 @@ private slots:
         QVERIFY(!isRequestId("a/b"));
         QVERIFY(!isRequestId(".."));
         QVERIFY(!isRequestId(""));
-        QCOMPARE(requestIdOf("C:/m/to-daz/20261205T000000-blender-0a.json.claimed"), QStringLiteral("20261205T000000-blender-0a"));
+        QCOMPARE(requestIdOf("C:/m/to-daz/20261205T000000-blender-0a.claim"), QStringLiteral("20261205T000000-blender-0a"));
         QCOMPARE(requestIdOf("C:/m/to-daz/20261205T000000-blender-0a.json"), QStringLiteral("20261205T000000-blender-0a"));
+        QCOMPARE(markerPath("C:/m/to-daz/20261205T000000-blender-0a.json"), QStringLiteral("C:/m/to-daz/20261205T000000-blender-0a.claim"));
     }
 
     void presence()
@@ -86,7 +90,7 @@ private slots:
         QVERIFY(mb.writePresence(start.addMSecs(5000)));  // rewritten over the old one
         const QJsonObject p = readJson(dir.path() + "/presence/daz-4242.json");
         QCOMPARE(p.value("format").toString(), QStringLiteral("dazblender-mailbox"));
-        QCOMPARE(p.value("format_version").toString(), QStringLiteral("0.1"));
+        QCOMPARE(p.value("format_version").toString(), QStringLiteral("0.2"));
         QCOMPARE(p.value("pid").toInteger(), qint64(4242));
         QCOMPARE(p.value("started").toString(), utc(start));
         QCOMPARE(p.value("updated").toString(), utc(start.addMSecs(5000)));
@@ -107,7 +111,9 @@ private slots:
         writeFile(inbox + "20261205T000003-blender-cccc.json", "{}", now.addSecs(-60));      // same time: by name
         writeFile(inbox + "20261101T000000-blender-0e0e.json", "{}", now.addDays(-2));       // older than a day
         writeFile(inbox + "not a request!.json", "{}", now);                                 // not an id
-        writeFile(inbox + "20261205T000004-blender-dddd.json.claimed", "{}", now);           // claimed
+        writeFile(inbox + "20261205T000004-blender-dddd.json", "{}", now);                   // claimed: its marker
+        writeFile(inbox + "20261205T000004-blender-dddd.claim", "", now);
+        writeFile(inbox + "20261205T000006-blender-ffff.claim", "", now);                    // a marker alone
         writeFile(inbox + "20261205T000005-blender-eeee.json.tmp", "{}", now);               // being written
         const Mailbox mb(dir.path(), kProgram, 1, now);
         QStringList names;
@@ -123,16 +129,57 @@ private slots:
     {
         QTemporaryDir dir;
         const QString path = dir.path() + "/to-daz/20261205T000001-blender-aaaa.json";
+        const QString marker = dir.path() + "/to-daz/20261205T000001-blender-aaaa.claim";
         writeFile(path, "{\"id\": 1}");
-        const QString claimed = claim(path);
-        QCOMPARE(claimed, path + ".claimed");
-        QVERIFY(!QFile::exists(path));
+        QCOMPARE(claim(path), path);  // the request stays in place while it is handled
+        QVERIFY(QFile::exists(path) && QFile::exists(marker));
         QCOMPARE(claim(path), QString());  // a second receiver loses
-        // a leftover claimed file is never replaced: the request stays for later
+        QCOMPARE(readJson(path).value("id").toInt(), 1);
+        finish(path);  // after the reply
+        QCOMPARE(QDir(dir.path() + "/to-daz").entryList(QDir::Files), QStringList());
+        QCOMPARE(claim(path), QString());  // handled: gone, and the failed claim leaves no marker
+        QCOMPARE(QDir(dir.path() + "/to-daz").entryList(QDir::Files), QStringList());
+        // a marker left behind (a program ended while holding it) keeps the request claimed: never run twice
         writeFile(path, "{\"id\": 2}");
+        writeFile(marker, "");
         QCOMPARE(claim(path), QString());
         QVERIFY(QFile::exists(path));
-        QCOMPARE(readJson(claimed).value("id").toInt(), 1);
+    }
+
+    // Two receivers claim one request at the same moment, many times: exactly one may win each time (tests/test_mailbox.py
+    // race(); a rename-based claim let both win in most trials on Windows).
+    void claimRace()
+    {
+        QTemporaryDir dir;
+        const QString inbox = dir.path() + "/to-daz/";
+        constexpr int kTrials = 1000;
+        int both = 0;
+        int neither = 0;
+        for (int i = 0; i < kTrials; ++i) {
+            const QString path = inbox + QStringLiteral("20261205T000000-race-%1.json").arg(i, 5, 10, QLatin1Char('0'));
+            writeFile(path, "{}");
+            std::atomic<int> ready{0};
+            std::atomic<bool> go{false};
+            bool won[2] = {false, false};
+            auto racer = [&](int slot) {
+                ready.fetch_add(1);
+                while (!go.load()) {
+                }
+                won[slot] = !claim(path).isEmpty();
+            };
+            std::thread a(racer, 0);
+            std::thread b(racer, 1);
+            while (ready.load() < 2) {
+            }
+            go.store(true);
+            a.join();
+            b.join();
+            both += won[0] && won[1];
+            neither += !won[0] && !won[1];
+        }
+        QVERIFY2(both == 0 && neither == 0,
+                 qPrintable(QStringLiteral("two receivers at once, %1 trials: both claimed %2, neither %3")
+                                .arg(kTrials).arg(both).arg(neither)));
     }
 
     void reply()

@@ -7,7 +7,8 @@
 // Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
 //   { manifest, morphs, pose }   load that package;
 //   { pending: true, mailbox }   load the newest package Blender sent, and reply to Blender;
-//   { claimed, mailbox }         load a request the DazBlenderBridge plugin claimed, and reply to Blender.
+//   { claimed, mailbox }         load a request the DazBlenderBridge plugin claimed (the request's path; the plugin
+//                                holds its marker), reply to Blender, and remove the request and its marker.
 // DzScript.result() gives null in Daz Studio 6.26: callers that need the report use dbb_import.js / dbb_link.js.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();

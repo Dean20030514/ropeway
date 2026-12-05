@@ -71,7 +71,7 @@ def seed(mailbox):
     old_id = "20261101T000000-blender-0e0e0e0e"
     old = os.path.join(inbox, old_id + ".json")
     with open(old, "w", encoding="ascii") as f:
-        json.dump({"format": "dazblender-mailbox", "format_version": "0.1", "id": old_id,
+        json.dump({"format": "dazblender-mailbox", "format_version": "0.2", "id": old_id,
                    "created": "2026-11-01T00:00:00.000Z",
                    "sender": {"app": "Blender", "app_version": "5.2.3", "plugin_version": "0.0.0-test"},
                    "action": "import_package", "manifest": os.path.join(mailbox, "gone", "manifest.json").replace("\\", "/"),

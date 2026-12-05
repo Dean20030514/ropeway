@@ -19,7 +19,8 @@
 #   - compares what all instances share with the real Daz (the DazScriptServer settings key and token file) and fails
 #     the run when they changed, without restoring them (see Get-SharedState);
 #   - starts Daz with DBB_MAILBOX set to the job's "mailbox" or <run folder>\mailbox, never the shared one, and
-#     DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true.
+#     DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true; and with
+#     DBMCP_MAILBOX (<run folder>\dbmcp-mailbox) and DBMCP_LISTEN=0, so the sibling DazBlenderMCP plugin stays off.
 #
 # Exit code: 0 = result ok and profile unchanged; 1 = script failed, gave no result, or the profile changed;
 # 2 = usage or infrastructure error; 3 = Daz Studio is already running.
@@ -109,6 +110,12 @@ function Invoke-Inner {
     # silent and the job's own steps take every request.
     $env:DBB_SCRIPTS = if ($jobData.plugin) { Join-Path $RepoRoot 'daz\Scripts\DazBlenderBridge' } else { Join-Path $RunDir 'no-plugin' }
     $summary.pluginScripts = $env:DBB_SCRIPTS
+    # The sibling DazBlenderMCP's plugin (dsp_DazBlenderMCP.dll, when installed) honours these two: a scratch mailbox
+    # of this run instead of the user's (%USERPROFILE%\.dazblendermcp\mailbox), and no listening at all (no presence,
+    # no claims, no listener), so a test instance here never answers the user's MCP calls.
+    $env:DBMCP_MAILBOX = Join-Path $RunDir 'dbmcp-mailbox'
+    $env:DBMCP_LISTEN = '0'
+    $summary.dbmcpMailbox = $env:DBMCP_MAILBOX
     $p = Start-Process -FilePath $DazExe -PassThru -ArgumentList @(
         '-instanceName', "Bx$Instance", '-noPrompt', '-noCMSWarning', "`"$jobDsa`"")
     $deadline = (Get-Date).AddSeconds($TimeoutSec)

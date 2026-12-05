@@ -65,7 +65,7 @@ def main():
         r1 = link.handle_next()
         broken = os.path.join(mb.inbox_path(root, "blender"), "20261205T000000-daz-0bad.json")
         with open(broken, "w", encoding="ascii") as f:
-            f.write('{"format": "dazblender-mailbox", "format_version": "0.1"}')
+            f.write('{"format": "dazblender-mailbox", "format_version": "%s"}' % mb.VERSION)
         r2 = link.handle_next()
         info["refusals"] = [r1 and r1["message"], r2 and r2["message"]]
         checks["wrong_direction_refused"] = r1 is not None and not r1["ok"] and r1["id"] == bad["id"] \

@@ -1,6 +1,7 @@
 // The DazBlenderBridge plugin for Daz Studio 6: Daz Studio's listener on the one-click mailbox (format/SPEC.md
 // "Mailbox"). While Load from Blender.dsa can be found it announces itself in presence/, claims requests Blender
-// puts in to-daz/ and hands each one to that script ({claimed, mailbox}), which loads the package and replies.
+// puts in to-daz/ (by their marker) and hands each one to that script ({claimed, mailbox}), which loads the package,
+// replies and removes the request and its marker.
 // Everything else stays in DAZ Script; without this plugin the user loads the same requests with Load from Blender.
 #include "DbbMailbox.h"
 
@@ -181,7 +182,8 @@ private:
         m_listening = false;
     }
 
-    // Hand a claimed request to Load from Blender.dsa, which loads it, replies and removes the claimed file.
+    // Hand a claimed request (its path; the plugin holds its marker) to Load from Blender.dsa, which loads it, replies
+    // and removes the request and then the marker.
     void load(const QString &claimed)
     {
         m_running = true;
@@ -202,18 +204,18 @@ private:
         }
         script->unref();
         if (QFile::exists(claimed)) {
-            // the script stopped before its reply: tell Blender here, and drop the request
+            // the script stopped before its reply (it removes the request only after replying): tell Blender here
             const QString message = QStringLiteral("Daz Studio could not run Load from Blender: %1")
                                         .arg(error.isEmpty() ? QStringLiteral("it left the request unanswered") : error);
             if (!m_mailbox->writeReply(id, false, message, {}, clock.elapsed() / 1000.0,
                                        QDateTime::currentDateTimeUtc())) {
                 note(m_mailbox->lastError(), true);
             }
-            QFile::remove(claimed);
             note(message, true);
         } else {
             note(QStringLiteral("request %1 done in %2 s").arg(id).arg(clock.elapsed() / 1000.0, 0, 'f', 1));
         }
+        dbb::finish(claimed);  // drop the request if still there, and the marker, so neither is left behind
         m_running = false;
     }
 

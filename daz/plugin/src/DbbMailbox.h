@@ -11,11 +11,11 @@
 namespace dbb {
 
 inline constexpr char kFormat[] = "dazblender-mailbox";
-inline constexpr char kVersion[] = "0.1";
+inline constexpr char kVersion[] = "0.2";
 inline constexpr int kRefreshMs = 5000;                  // a listener rewrites its presence at least this often
 inline constexpr qint64 kMaxAgeMs = 24LL * 3600 * 1000;  // older requests are ignored (by file time)
 inline constexpr char kEnv[] = "DBB_MAILBOX";
-inline constexpr char kClaimed[] = ".claimed";
+inline constexpr char kClaim[] = ".claim";  // <inbox>/<id>.claim: whoever created it owns request <id>
 
 // UTC time as ISO 8601 with milliseconds and Z: 2026-12-05T13:15:30.592Z
 QString utc(const QDateTime &time);
@@ -23,11 +23,17 @@ QString utc(const QDateTime &time);
 QString defaultRoot();
 // A request id as SPEC.md rule 15 allows it: letters, digits, "_", "." and "-", not "." or ".."
 bool isRequestId(const QString &id);
-// <inbox>/<id>.json or <inbox>/<id>.json.claimed -> <id>
+// <inbox>/<id>.json or <inbox>/<id>.claim -> <id>
 QString requestIdOf(const QString &path);
-// Rename <path> to <path>.claimed. Returns the claimed path, or an empty string when the request is gone or another
-// receiver claimed it first (the rename is atomic and never replaces a file).
+// <inbox>/<id>.json -> <inbox>/<id>.claim
+QString markerPath(const QString &requestPath);
+// Claim <inbox>/<id>.json by creating its marker <inbox>/<id>.claim exclusively (the operating system lets exactly
+// one creator succeed; a rename is not exclusive on Windows). Returns `requestPath` when this receiver now owns the
+// request, or an empty string when another receiver or a withdrawing sender was first, or the request is gone. The
+// request stays in place until finish().
 QString claim(const QString &requestPath);
+// After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again).
+void finish(const QString &requestPath);
 
 class Mailbox
 {
@@ -40,7 +46,7 @@ public:
     // presence/daz-<pid>.json, written as <name>.tmp and renamed over the old one
     bool writePresence(const QDateTime &now);
     bool removePresence() const;
-    // Unclaimed requests for Daz Studio not older than a day, oldest first (file time, then name).
+    // Unclaimed requests (no marker) for Daz Studio not older than a day, oldest first (file time, then name).
     QStringList pending(const QDateTime &now) const;
     // replies/<id>.json, for requests the plugin cannot hand to Load from Blender
     bool writeReply(const QString &id, bool ok, const QString &message, const QStringList &warnings, double seconds,

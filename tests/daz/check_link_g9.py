@@ -10,11 +10,13 @@ Per Blender version (5.2, 5.3):
   - what Daz shows, as in plan item 4: the morph moves every vertex as the shape key did within 0.001 cm, slider label,
     group, limits 0..1 and value carried over, one modifier; every bone within 0.1 degrees and 0.01 cm of Blender's
     pose; every preset channel reached; the only warning is the "not a Daz content directory" one.
-Once: the instance's default mailbox is the test mailbox (DBB_MAILBOX from daz_run.ps1), and without it the default
+Once: the instance's default mailbox is the test mailbox (DBB_MAILBOX from daz_run.ps1), DBMCP_MAILBOX is the run's
+scratch folder and DBMCP_LISTEN is 0 (the sibling DazBlenderMCP plugin stays off), and without DBB_MAILBOX the default
 would be in the system temp folder (Daz's TEMP), not the instance's; the plugin is listed by Daz and has exactly one
 valid presence (job "plugin"), or none at all (otherwise); with nobody listening or
 only a stale presence nothing is written ("not_listening"); a presence that never claims gets its request withdrawn;
-nothing pending loads nothing; a request older than a day and a file with another name stay untouched; no content
+nothing pending loads nothing; DAZ Script's claim marker is exclusive (a second claim and a withdrawal of a claimed
+request fail, a withdrawn request cannot be claimed, nothing is left behind); a request older than a day and a file with another name stay untouched; no content
 directory of Daz is under work/; nothing was written into the user's libraries.
 Exit code 0 = all passed.
 """
@@ -166,6 +168,9 @@ def main(run):
     checks["default_is_test_mailbox"] = bool(paths.get("envMailbox")) \
         and norm(paths["envMailbox"]) == norm(job["mailbox"]) \
         and norm(paths.get("defaultRoot")) == norm(job["mailbox"]) and norm(paths.get("root")) == norm(job["mailbox"])
+    # and keeps the sibling DazBlenderMCP's plugin (if installed) off the user's MCP mailbox and from listening
+    checks["sibling_mcp_plugin_off"] = paths.get("envDbmcpListen") == "0" \
+        and norm(paths.get("envDbmcpMailbox")) == norm(os.path.join(run, "dbmcp-mailbox"))
     # without DBB_MAILBOX the default is under the system temp folder (Blender's too), not this instance's temp folder
     checks["fallback_in_system_temp"] = bool(paths.get("envTemp")) \
         and norm(paths.get("systemTemp")) == norm(paths["envTemp"]) \
@@ -182,6 +187,15 @@ def main(run):
     checks["silent_listener_withdrawn"] = silent.get("state") == "withdrawn" and silent.get("left") == [] \
         and 3000 <= silent.get("ms", 0) < 10000
     checks["nothing_pending"] = ri.get("nothingPending") is True
+    # DAZ Script's claim: one marker, exclusive; withdrawal by the same marker; nothing left behind
+    cm = ri.get("claimMarker") or {}
+    info["claimMarker"] = cm
+    a = (cm.get("ids") or ["?"])[0]
+    checks["daz_script_claim_marker"] = cm.get("first") is True and cm.get("second") is None \
+        and cm.get("whileClaimed") == [a + ".claim", a + ".json"] and cm.get("hidden") is True \
+        and cm.get("claimedCounts") is True and cm.get("withdrawClaimed") is False and cm.get("afterFinish") == [] \
+        and cm.get("unclaimedCounts") is False and cm.get("withdrawUnclaimed") is True \
+        and cm.get("claimWithdrawn") is None and cm.get("left") == []
     after = ri.get("mailboxAfter") or {}
     info["mailbox_after"] = after
     seeded = [os.path.basename(s) for s in job.get("seeded", [])]

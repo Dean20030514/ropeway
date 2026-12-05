@@ -3,6 +3,7 @@
 import os
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 
@@ -11,6 +12,56 @@ from dbb_format import mailbox, schema
 
 BLENDER = {"app": "Blender", "app_version": "5.3.0", "plugin_version": "0.0.0-test"}
 DAZ = {"app": "DAZ Studio", "app_version": "6.26.2026.30901", "plugin_version": "0.0.0-test"}
+RACE_TRIALS = 1000  # rename-based claims lost about half of these on Windows (plan.md item 7, 2026-12-05)
+
+
+def race(root, first, second, trials=RACE_TRIALS):
+    """Run first(id) and second(id) at the same moment on a fresh request for Daz, `trials` times.
+
+    Each returns True when it won the request. Returns (both, neither, errors): how many trials both or neither won,
+    and the exceptions raised. A claim must be exclusive: exactly one wins every trial.
+    """
+    inbox = mailbox.inbox_path(root, "daz")
+    os.makedirs(inbox, exist_ok=True)
+    start, end = threading.Barrier(3), threading.Barrier(3)
+    current: dict = {"id": None}
+    won: list = [None, None]
+
+    def worker(slot, op):
+        while True:
+            start.wait()
+            if current["id"] is None:
+                return
+            try:
+                won[slot] = bool(op(current["id"]))
+            except Exception as e:  # a crash is a defect too: reported, counted as a loss
+                won[slot] = e
+            end.wait()
+
+    threads = [threading.Thread(target=worker, args=(0, first), daemon=True),
+               threading.Thread(target=worker, args=(1, second), daemon=True)]
+    for t in threads:
+        t.start()
+    both = neither = 0
+    errors = []
+    try:
+        for i in range(trials):
+            rid = f"20261205T000000-race-{i:05d}"
+            with open(mailbox.request_path(root, "daz", rid), "w", encoding="ascii") as f:
+                f.write("{}")
+            current["id"] = rid
+            start.wait()
+            end.wait()
+            errors += [w for w in won if isinstance(w, Exception)]
+            wins = [w is True for w in won]
+            both += all(wins)
+            neither += not any(wins)
+    finally:
+        current["id"] = None
+        start.wait()
+        for t in threads:
+            t.join()
+    return both, neither, errors
 
 
 class FakeClock:
@@ -49,20 +100,27 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(paths, [mailbox.request_path(self.root, "blender", req["id"])])
         self.assertEqual(mailbox.pending(self.root, "daz"), [])
 
+        self.assertFalse(mailbox.is_claimed(self.root, "blender", req["id"]))
         claimed = mailbox.claim(paths[0])
-        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed, paths[0], "the request stays in place while it is handled")
+        self.assertEqual(self.files("to-blender"), [req["id"] + ".claim", req["id"] + ".json"])
         self.assertIsNone(mailbox.claim(paths[0]), "a second receiver must lose")
         self.assertEqual(mailbox.pending(self.root, "blender"), [])
         self.assertTrue(mailbox.is_claimed(self.root, "blender", req["id"]))
         got = mailbox.read_claimed(claimed)
         self.assertEqual(got, req)
         self.assertEqual(mailbox.request_id_of(claimed), req["id"])
+        self.assertEqual(mailbox.request_id_of(mailbox.marker_path(claimed)), req["id"])
         self.assertFalse(mailbox.withdraw(self.root, "blender", req["id"]), "claimed requests cannot be withdrawn")
+        self.assertEqual(self.files("to-blender"), [req["id"] + ".claim", req["id"] + ".json"])
 
         self.assertIsNone(mailbox.read_reply(self.root, req["id"]))
         mailbox.write_reply(self.root, req["id"], BLENDER, True, "Imported 7 objects", ["w1"], 1.25)
         mailbox.finish(claimed)
         self.assertEqual(self.files("to-blender"), [])
+        self.assertTrue(mailbox.is_claimed(self.root, "blender", req["id"]), "a handled request counts as claimed")
+        self.assertIsNone(mailbox.claim(paths[0]), "a handled request cannot be claimed again")
+        self.assertEqual(self.files("to-blender"), [], "a failed claim leaves no marker")
         reply = mailbox.read_reply(self.root, req["id"])
         self.assertEqual((reply["ok"], reply["message"], reply["warnings"], reply["seconds"]),
                          (True, "Imported 7 objects", ["w1"], 1.25))
@@ -76,9 +134,48 @@ class MailboxTest(unittest.TestCase):
 
     def test_withdraw_unclaimed(self):
         req = mailbox.send_request(self.root, "daz", self.manifest, BLENDER)
+        path = mailbox.request_path(self.root, "daz", req["id"])
         self.assertTrue(mailbox.withdraw(self.root, "daz", req["id"]))
-        self.assertEqual(self.files("to-daz"), [])
+        self.assertEqual(self.files("to-daz"), [], "the request and the sender's marker are gone")
         self.assertFalse(mailbox.withdraw(self.root, "daz", req["id"]))
+        self.assertIsNone(mailbox.claim(path), "a withdrawn request cannot be claimed")
+        self.assertEqual(self.files("to-daz"), [])
+
+    def test_marker_left_behind(self):
+        # a program that ended between creating a marker and removing it: the request stays claimed (never run twice)
+        req = mailbox.send_request(self.root, "daz", self.manifest, BLENDER)
+        path = mailbox.request_path(self.root, "daz", req["id"])
+        with open(mailbox.marker_path(path), "w"):
+            pass
+        self.assertEqual(mailbox.pending(self.root, "daz"), [])
+        self.assertIsNone(mailbox.claim(path))
+        self.assertFalse(mailbox.withdraw(self.root, "daz", req["id"]))
+        self.assertTrue(os.path.exists(path))
+        # a marker without its request hides nothing
+        other = mailbox.send_request(self.root, "daz", self.manifest, BLENDER)
+        with open(os.path.join(mailbox.inbox_path(self.root, "daz"), "20261205T000000-blender-gone.claim"), "w"):
+            pass
+        self.assertEqual(mailbox.pending(self.root, "daz"), [mailbox.request_path(self.root, "daz", other["id"])])
+
+    def test_concurrent_claims_are_exclusive(self):
+        def claim(rid):
+            return mailbox.claim(mailbox.request_path(self.root, "daz", rid)) is not None
+
+        both, neither, errors = race(self.root, claim, claim)
+        self.assertEqual((both, neither, errors), (0, 0, []),
+                         f"two receivers at once, {RACE_TRIALS} trials: both claimed {both}, neither {neither}")
+
+    def test_claim_and_withdraw_are_exclusive(self):
+        def claim(rid):
+            return mailbox.claim(mailbox.request_path(self.root, "daz", rid)) is not None
+
+        def withdraw(rid):
+            return mailbox.withdraw(self.root, "daz", rid)
+
+        both, neither, errors = race(self.root, claim, withdraw)
+        self.assertEqual((both, neither, errors), (0, 0, []),
+                         f"a receiver and a withdrawing sender at once, {RACE_TRIALS} trials: both won {both}, "
+                         f"neither {neither}")
 
     def test_wait_withdraws_when_nobody_claims(self):
         req = mailbox.send_request(self.root, "blender", self.manifest, DAZ)
@@ -96,7 +193,8 @@ class MailboxTest(unittest.TestCase):
         state, _ = mailbox.wait(self.root, "blender", req["id"], claim_timeout=1, reply_timeout=3,
                                 clock=clock, sleep=clock.sleep)
         self.assertEqual(state, "no_reply")
-        self.assertTrue(os.path.exists(claimed), "a claimed request is the receiver's to remove")
+        self.assertTrue(os.path.exists(claimed) and os.path.exists(mailbox.marker_path(claimed)),
+                        "a claimed request is the receiver's to remove")
 
         replied_at = []
 
@@ -116,8 +214,10 @@ class MailboxTest(unittest.TestCase):
         new = mailbox.send_request(self.root, "daz", self.manifest, BLENDER)
         now = time.time()
         os.utime(mailbox.request_path(self.root, "daz", old["id"]), (now - 100, now - 100))
+        claimed = mailbox.send_request(self.root, "daz", self.manifest, BLENDER)
+        self.assertIsNotNone(mailbox.claim(mailbox.request_path(self.root, "daz", claimed["id"])))
         folder = mailbox.inbox_path(self.root, "daz")
-        for junk in ("x.json.tmp", "y.json.claimed", "bad name!.json", "notes.txt"):
+        for junk in ("x.json.tmp", "y.json.claimed", "z.claim", "bad name!.json", "notes.txt"):
             with open(os.path.join(folder, junk), "w") as f:
                 f.write("{}")
         ids = [mailbox.request_id_of(p) for p in mailbox.pending(self.root, "daz")]
@@ -158,7 +258,8 @@ class MailboxTest(unittest.TestCase):
             ("manifest", "C:/pkg/other.json"),
             ("manifest", "C:\\pkg\\manifest.json"),
             ("manifest", "pkg/manifest.json"),
-            ("format_version", "0.2"),
+            ("format_version", "0.1"),  # 0.1 claimed by renaming: its programs must not take part
+            ("format_version", "0.3"),
             ("format", "dazblender-exchange"),
             ("action", "run_script"),
             ("created", "2026-12-05 13:00:00"),

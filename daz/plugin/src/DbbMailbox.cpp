@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <algorithm>
 #include <filesystem>
@@ -17,8 +18,6 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
-#include <unistd.h>
 #endif
 
 namespace dbb {
@@ -46,30 +45,63 @@ bool isRequestId(const QString &id)
 QString requestIdOf(const QString &path)
 {
     QString name = QFileInfo(path).fileName();
-    if (name.endsWith(QLatin1String(kClaimed))) {
-        name.chop(int(qstrlen(kClaimed)));
-    }
-    if (name.endsWith(QLatin1String(".json"))) {
-        name.chop(5);
+    for (const QLatin1String suffix : {QLatin1String(".json"), QLatin1String(kClaim)}) {
+        if (name.endsWith(suffix)) {
+            name.chop(suffix.size());
+            break;
+        }
     }
     return name;
 }
 
+QString markerPath(const QString &requestPath)
+{
+    return (requestPath.endsWith(QLatin1String(".json")) ? requestPath.chopped(5) : requestPath)
+        + QLatin1String(kClaim);
+}
+
+namespace {
+
+// Create `marker` only if it does not exist: true for exactly one of any number of concurrent callers
+bool takeMarker(const QString &marker)
+{
+#ifdef Q_OS_WIN
+    const std::wstring path = QDir::toNativeSeparators(marker).toStdWString();
+    const HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;  // exists (or is being removed), or the inbox is gone
+    }
+    CloseHandle(h);
+    return true;
+#else
+    QFile file(marker);
+    if (!file.open(QIODevice::NewOnly)) {  // O_CREAT | O_EXCL
+        return false;
+    }
+    file.close();
+    return true;
+#endif
+}
+
+}  // namespace
+
 QString claim(const QString &requestPath)
 {
-    const QString target = requestPath + QLatin1String(kClaimed);
-#ifdef Q_OS_WIN
-    // flags 0: fails when the source is gone or the target exists (QFile::rename would fall back to copying)
-    const std::wstring from = QDir::toNativeSeparators(requestPath).toStdWString();
-    const std::wstring to = QDir::toNativeSeparators(target).toStdWString();
-    const bool ok = MoveFileExW(from.c_str(), to.c_str(), 0) != 0;
-#else
-    // link() refuses an existing target, so only one receiver gets past it
-    const QByteArray from = QFile::encodeName(requestPath);
-    const QByteArray to = QFile::encodeName(target);
-    const bool ok = ::link(from.constData(), to.constData()) == 0 && ::unlink(from.constData()) == 0;
-#endif
-    return ok ? target : QString();
+    const QString marker = markerPath(requestPath);
+    if (!takeMarker(marker)) {
+        return QString();
+    }
+    if (!QFileInfo::exists(requestPath)) {
+        QFile::remove(marker);  // withdrawn (or handled) before our marker existed: not ours
+        return QString();
+    }
+    return requestPath;
+}
+
+void finish(const QString &requestPath)
+{
+    QFile::remove(requestPath);
+    QFile::remove(markerPath(requestPath));
 }
 
 Mailbox::Mailbox(const QString &root, const QJsonObject &program, qint64 pid, const QDateTime &started)
@@ -109,10 +141,14 @@ QStringList Mailbox::pending(const QDateTime &now) const
     };
     QList<Entry> found;
     const QDir inbox(m_root + QStringLiteral("/to-daz"));
+    QSet<QString> claimed;
+    for (const QString &marker : inbox.entryList({QStringLiteral("*") + QLatin1String(kClaim)}, QDir::Files)) {
+        claimed.insert(requestIdOf(marker));
+    }
     const QFileInfoList files = inbox.entryInfoList({QStringLiteral("*.json")}, QDir::Files);
     for (const QFileInfo &info : files) {
         const QString name = info.fileName();
-        if (!name.endsWith(QLatin1String(".json")) || !isRequestId(name.chopped(5))) {
+        if (!name.endsWith(QLatin1String(".json")) || !isRequestId(name.chopped(5)) || claimed.contains(name.chopped(5))) {
             continue;
         }
         const QDateTime time = info.lastModified().toUTC();

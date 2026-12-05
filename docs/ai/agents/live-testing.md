@@ -135,6 +135,20 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   loading the deltas of all 1207 installed morphs 5.7 s.
 - Modules: `require(<absolute or relative path>)` loads a CommonJS file (`module.exports`); `include()` is broken in
   6.26 ("Legacy Include"). `DzScript.execute(args)` runs another script, which reads `getArguments()`.
+- Plain objects (sibling DazBlenderMCP, DS 6.26.2026.30901, 2026-12-05, its commit 29c0a32): `Object.prototype`
+  carries getter-only accessors named after the Qt signals of the registered widget classes. Most have the signature
+  in the name (`clicked(int)`), `selected` is bare, and the set changes with the classes and plugins loaded
+  (`Object.getOwnPropertyNames(Object.prototype)` lists them). Outside strict mode `obj.selected = true` on a plain
+  object is ignored without an error and the key is missing from the JSON; an object literal (`{selected: true}`),
+  `Object.defineProperty` and objects from `Object.create(null)` are not affected. DazBlenderMCP lost the "selected"
+  flag of its scene summaries this way. Here the exporter's maps keyed by Daz names (material property labels,
+  `skin.weights` bone names, morph and control ids, node keys) would drop a key named like that; none seen so far.
+- Since DAZ Script 6.25 every object has `className()` and `inherits()`, plain objects and arrays too (a plain
+  object's `className()` is `"Object"`): tell Daz objects from plain ones by `className() !== "Object"`, not by
+  `typeof x.className` (sibling, same date).
+- `setBusyCursor()` is a slot of the running script's `DzScriptContext`, like progress and undo: a busy cursor a
+  script set is gone once the script returns (sibling, same date). The plugin's `uiBusy()` sees it only while that
+  script runs.
 - Cached geometry: `getCachedGeom()` is subdivided unless the shape's LOD ("Resolution Level") is 0 (Base); after
   changing it call `object.forceCacheUpdate(node, false)`. At base resolution it has the base vertex count and order.
 - Properties: `getValue()` includes what ERC controllers add, `getRawValue()` is the property's own value and

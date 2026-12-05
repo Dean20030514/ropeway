@@ -120,6 +120,16 @@ public:
         }
     }
 
+    // setBusy, then wait (at most 1 s) until the presence on disk says so: a reply written after this cannot reach a
+    // client before the presence does, so the client's next call is not refused as busy because of the last one (D2)
+    void settle(bool busy)
+    {
+        setBusy(busy);
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_shownChanged.wait_for(lock, std::chrono::milliseconds(1000),
+                                [&] { return m_stopped || (!m_writing && m_shown == busy); });
+    }
+
     // stop writing, then remove the presence and the empty inbox
     void stop()
     {
@@ -158,18 +168,22 @@ private:
         while (!m_stopped) {
             const bool busy = m_busy.load();
             if (!written || busy != last || refreshed.elapsed() >= dbmcp::kRefreshMs - kTickMs) {
+                m_writing = true;  // settle() must not take the presence for written while this write is under way
                 lock.unlock();
                 written = m_mailbox.writePresence(QDateTime::currentDateTimeUtc(), busy, toolNames());
                 const QString error = written ? QString() : m_mailbox.lastError();
                 lock.lock();
+                m_writing = false;
                 refreshed.start();
                 last = busy;
                 if (written) {
                     m_written.store(true);
+                    m_shown = busy;
                 } else if (error != m_lastError) {
                     m_error = error;
                 }
                 m_lastError = error;
+                m_shownChanged.notify_all();
             }
             m_wake.wait_for(lock, std::chrono::milliseconds(kTickMs));
         }
@@ -178,9 +192,12 @@ private:
     dbmcp::Mailbox m_mailbox;  // this thread's own: Mailbox is not shared between threads
     std::atomic<bool> m_busy{false};
     std::atomic<bool> m_written{false};
-    std::mutex m_mutex;  // guards m_stopped, m_error, m_lastError
+    std::mutex m_mutex;  // guards m_stopped, m_writing, m_shown, m_error, m_lastError
     std::condition_variable m_wake;
+    std::condition_variable m_shownChanged;
     bool m_stopped = false;
+    bool m_writing = false;  // a presence write is under way
+    bool m_shown = false;    // `busy` of the last presence written
     QString m_error;
     QString m_lastError;
     std::thread m_thread;
@@ -343,6 +360,8 @@ private:
         } else {
             runTool(request, &content, &error);
         }
+        m_running = false;
+        m_heartbeat->settle(uiBusy());  // the presence first, then the reply (D2, M13)
         if (reply && !m_mailbox->writeReply(id, content, error, clock.elapsed() / 1000.0,
                                             QDateTime::currentDateTimeUtc())) {
             note(m_mailbox->lastError(), true);

@@ -146,8 +146,8 @@ class DazScriptTest(unittest.TestCase):
     def test_node_details(self):
         # rule D3
         d = self.text("get_node_details", {"node": "Genesis9"})
-        self.assertEqual((d["name"], d["label"], d["kind"], d["parent"], d["children"], d["bones"]),
-                         ("Genesis9", "Genesis 9", "figure", None, ["hip"], 3))
+        self.assertEqual((d["name"], d["label"], d["kind"], d["parent"], d["children"], d["bones"], d["selected"]),
+                         ("Genesis9", "Genesis 9", "figure", None, ["hip"], 3, True))
         self.assertEqual(d["object"], {"shapes": 1, "modifiers": 2, "materials": 18, "vertices": 25182})
         self.assertEqual(d["channels"]["translate"], [0, 0, 0])
         # changed only: the user's own values, not what other properties add (ERC), nor values at their default

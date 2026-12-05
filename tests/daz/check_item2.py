@@ -2,7 +2,7 @@
 
 usage: python -I tests/daz/check_item2.py <run folder>
 
-Reads job.json (mode: tools, raw, off, modal), daz.pid and truth.json (written by tests/daz/item2_scene.dsa), starts
+Reads job.json (mode: tools, raw, off, modal, cursor), daz.pid and truth.json (written by tests/daz/item2_scene.dsa), starts
 this repository's MCP server on the run's mailbox (<run>/dbmcp-mailbox) over stdio, calls the tools like a client and
 compares what they return with what Daz Studio read itself. Writes check.json into the run folder and prints one
 line per check. Exit code 0 = every check passed. Rules: protocol/SPEC.md (named in each check).
@@ -85,7 +85,11 @@ def text_of(result):
 
 
 def data_of(result):
-    return json.loads(text_of(result))
+    text = text_of(result)
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ValueError(f"not JSON (isError {result.get('isError')}): {text[:1000]}") from None
 
 
 def png_size(data):
@@ -184,6 +188,13 @@ class Check:
         self.check("get_app_info", not info_result["isError"] and info["pid"] == self.pid and not info["raw_script"]
                    and info["app_version"].startswith("6.") and os.path.samefile(info["mailbox"], self.root),
                    f"{info} in {seconds} s")
+        # rule D2: the presence is up to date before a reply, so calls back to back are not refused as busy
+        refused = []
+        for _ in range(5):
+            r, seconds = self.client.tool("get_app_info")
+            if r["isError"]:
+                refused.append(f"{text_of(r)} ({seconds} s)")
+        self.check("calls back to back are not refused as busy (rule D2)", not refused, refused)
         self.summary(truth)
         self.details(truth)
         self.viewport()
@@ -241,8 +252,10 @@ class Check:
                 continue
             d = data_of(r)
             far = max(abs(a - b) for a, b in zip(d["world_position"], t["world_position"]))
-            want = (t["path"], t["name"], t["label"], expected_kind(t), t["parent"], t["vertices"])
-            got = (d["path"], d["name"], d["label"], d["kind"], d["parent"], (d.get("object") or {}).get("vertices"))
+            want = (t["path"], t["name"], t["label"], expected_kind(t), t["parent"], t["vertices"], t["visible"],
+                    t["selected"])
+            got = (d["path"], d["name"], d["label"], d["kind"], d["parent"], (d.get("object") or {}).get("vertices"),
+                   d.get("visible"), d.get("selected"))
             if got != want or far > 1e-3 or (t["is_a"]["DzSkeleton"] and (d["bones"], d["fitted_to"]) != (t["bones"], t["follow"])):
                 wrong.append({"id": t["id"], "want": want, "got": got, "position_off": far})
         self.check("details of every node by #id match Daz (rule D3)", not wrong, wrong)
@@ -321,6 +334,10 @@ class Check:
         self.check("an error gives message, line and what was printed (rule D5)",
                    r["isError"] and "failed" in message and "noSuchFunction" in message and "(line" in message
                    and "before" in message, message)
+        # a plain object and an array come back as data (DAZ Script 6.25+ gives every object className())
+        r, _ = self.client.tool("run_daz_script", {"code": "({a: 1, b: [1, 'x'], c: {d: null}})"})
+        self.check("a plain object comes back as data (rule D5)",
+                   not r["isError"] and data_of(r) == {"value": {"a": 1, "b": [1, "x"], "c": {"d": None}}}, text_of(r))
         empty = [t for t in truth["nodes"] if t["name"] == "Empty"][0]
         code = f"Scene.findNodeByElementID({empty['id']}).getXPosControl().setValue(30); 'moved'"
         r, _ = self.client.tool("run_daz_script", {"code": code})
@@ -329,7 +346,6 @@ class Check:
                    not r["isError"] and not r2["isError"] and data_of(r2)["value"] == "DazBlenderMCP script",
                    text_of(r2))
         self.render_while_calling()
-        self.busy_cursor()
 
     def render_while_calling(self):
         # rules D2 and M13: a tool that keeps Daz Studio's main thread (an Iray render) leaves the presence fresh
@@ -408,14 +424,47 @@ var ok = rm.doRender(opts);
         self.check("Daz answers again after the render", p and not r["isError"], f"{seconds} s")
         self.check("mailbox left clean after the render (rule M7)", not self.leftovers(), self.leftovers())
 
-    def busy_cursor(self):
-        # rule D2: the busy cursor makes the plugin busy (last: nothing here can clear it again)
-        r, _ = self.client.tool("run_daz_script", {"code": "setBusyCursor(); 'busy cursor set'"})
-        p = self.wait_until(lambda: (q := self.presence()) and q["busy"] and q, 5)
-        r2, seconds = self.client.tool("get_app_info")
-        self.record["busy_cursor"] = {"set": text_of(r), "presence_busy": bool(p), "call": text_of(r2)[:200]}
+    def phase(self):
+        try:
+            with open(os.path.join(self.run, "phase.json"), encoding="utf-8") as f:
+                return json.load(f)["phase"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def mode_cursor(self):
+        # rule D2, driven by the job script, not by a tool (a script's busy cursor ends with the script: it belongs to
+        # its DzScriptContext). The job script pumps events: first plain, then with the busy cursor, then clears it.
+        p = self.wait_until(lambda: self.phase() == "plain" and self.presence(), 60)
+        if not self.check("presence while the job script pumps events", p, self.phase()):
+            return
+        self.start_client()
+        plain_busy = (self.presence() or p)["busy"]
+        r, seconds = self.client.tool("get_app_info", timeout=60)
+        self.record["plain"] = {"presence_busy": plain_busy, "error": r["isError"], "text": text_of(r)[:200],
+                                "seconds": seconds}
+        # a tool started from inside another script's processEvents: it must come back (no deadlock), as the
+        # presence said (not busy: it runs; busy: refused at once)
+        self.check("a call while another script pumps events comes back as the presence said (rule D2)",
+                   seconds < 10 and r["isError"] == plain_busy, self.record["plain"])
+        busy = self.wait_until(lambda: self.phase() == "cursor" and (q := self.presence()) and q["busy"] and q,
+                               self.job.get("pumpSeconds", 15) + 15)
+        r, seconds = self.client.tool("get_app_info")
+        self.record["cursor"] = {"presence_busy": bool(busy), "error": r["isError"], "text": text_of(r)[:200],
+                                 "seconds": seconds}
         self.check("the busy cursor makes the plugin busy (rule D2)",
-                   p and r2["isError"] and "正忙" in text_of(r2) and seconds < 3, self.record["busy_cursor"])
+                   not plain_busy and busy and r["isError"] and "正忙" in text_of(r) and seconds < 3,
+                   self.record["cursor"])
+        request = mailbox.send(self.root, "daz", self.pid, "get_app_info", {}, SENDER, 30)
+        time.sleep(3)
+        claimed = mailbox.is_claimed(self.root, "daz", self.pid, request["id"])
+        withdrawn = mailbox.withdraw(self.root, "daz", self.pid, request["id"])
+        self.check("a request is not claimed under the busy cursor (rule M13)", not claimed and withdrawn,
+                   (claimed, withdrawn))
+        idle = self.wait_until(lambda: self.phase() == "done" and (q := self.presence()) and not q["busy"] and q,
+                               self.job.get("pumpSeconds", 15) + 30)
+        r, seconds = self.client.tool("get_app_info")
+        self.check("calls work again after the busy cursor cleared", idle and not r["isError"], f"{seconds} s")
+        self.check("mailbox left clean (rule M7)", not self.leftovers(), self.leftovers())
 
     def mode_off(self):
         # rule D1: DBMCP_LISTEN=0 writes no presence and claims nothing
@@ -467,7 +516,7 @@ var ok = rm.doRender(opts);
         try:
             getattr(self, "mode_" + mode)()
         except Exception as e:  # a crash of the check is a failed check, with its record kept
-            self.check("check ran", False, f"{type(e).__name__}: {e}")
+            self.check("check ran", False, f"{type(e).__name__}: {e}; presence then: {self.presence()}")
         finally:
             if self.client:
                 self.client.close()

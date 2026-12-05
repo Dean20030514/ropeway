@@ -1,15 +1,16 @@
-"""Plan item 2 acceptance in isolated Daz Studio instances (heavy: starts Daz four times, one after another).
+"""Plan item 2 acceptance in isolated Daz Studio instances (heavy: starts Daz five times, one after another).
 
-usage: python -I tests/daz/accept_item2.py [--only tools,raw,off,modal] [--repo-scripts]
+usage: python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor] [--repo-scripts]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
 copy. Each run goes through tools/daz_run.ps1 (instance Mc<Item2...>, removed afterwards) with tests/daz/item2_scene.dsa
 and tests/daz/check_item2.py:
   tools  every read tool through MCP against what Daz reads itself; raw script refused while off
-  raw    the switch on: value, print, errors, undo step, an Iray render with a second call meanwhile, busy cursor
+  raw    the switch on: value, print, errors, undo step, an Iray render with a second call meanwhile
   off    DBMCP_LISTEN=0: no presence, nothing claimed
   modal  without -noPrompt, a modal dialog: busy, refused, nothing claimed, working again afterwards
+  cursor another script pumps events, then holds the busy cursor: a call comes back, then busy, nothing claimed
 After each run, with Daz closed: its presence and inbox are gone (rule D2) and an MCP call fails clearly within
 seconds; the real profile and DazScriptServer's settings and token file are unchanged; the instance folder and key
 are gone. --repo-scripts runs the repository's tool script (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not
@@ -40,12 +41,14 @@ RUNS = {
     "raw": {"flags": [], "timeout": 300, "then": 400},
     "off": {"flags": ["-NoListen"], "timeout": 300, "then": 200},
     "modal": {"flags": ["-Prompts", "-ThenAtStart"], "timeout": 300, "then": 420},
+    "cursor": {"flags": [], "timeout": 300, "then": 200},
 }
 LOG_LINES = {
     "tools": ["DazBlenderMCP: plugin 0.1.0 started", "DazBlenderMCP: listening on", "DazBlenderMCP: stopped listening"],
     "raw": ["DazBlenderMCP: listening on", "raw DAZ Script for AI clients turned on"],
     "off": ["DazBlenderMCP: plugin 0.1.0 started, not listening (DBMCP_LISTEN=0)"],
     "modal": ["DazBlenderMCP: listening on"],
+    "cursor": ["DazBlenderMCP: listening on"],
 }
 
 
@@ -59,7 +62,7 @@ def run_one(mode, repo_scripts):
     with tempfile.TemporaryDirectory(prefix="dbmcp-item2-") as tmp:
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
-            json.dump({"mode": mode, "modalSeconds": 30}, f)
+            json.dump({"mode": mode, "modalSeconds": 30, "pumpSeconds": 15}, f)
         cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item2" + mode.capitalize(),
                "-Job", job, "-TimeoutSec", str(spec["timeout"]), "-Then", CHECK, "-ThenTimeoutSec", str(spec["then"])]
         cmd += spec["flags"] + (["-RepoScripts"] if repo_scripts else [])

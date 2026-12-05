@@ -189,6 +189,18 @@ const sandbox = {
     },
 };
 vm.createContext(sandbox);
+// DAZ Script 6.25+ gives every object className() and inherits(), plain ones too (SDK docs, class Object); DS 6.26
+// also has getter-only accessors named after Qt signals on Object.prototype ("selected" seen live, 2026-12-05), so
+// assigning those keys to a plain object does nothing; "code" and "message" stand in for names that other plugins'
+// classes may add
+vm.runInContext(`for (const [name, value] of [
+    ["className", function () { return Array.isArray(this) ? "Array" : "Object"; }],
+    ["inherits", function (c) { return c === "Object"; }]]) {
+    Object.defineProperty(Object.prototype, name, {value, writable: true, configurable: true});
+}
+for (const name of ["selected", "code", "message"]) {
+    Object.defineProperty(Object.prototype, name, {get() { return undefined; }, configurable: true});
+}`, sandbox);
 vm.runInContext(fs.readFileSync(scriptPath, "latin1"), sandbox, {filename: scriptPath});
 const written = fs.readFileSync(spec.job.outFile);
 for (const byte of written) {

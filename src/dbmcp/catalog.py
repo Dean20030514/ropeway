@@ -85,7 +85,9 @@ def _daz_tools():
              "and what it print()ed. Off by default: until the user turns it on in Daz Studio (Connect > "
              "DazBlenderMCP > Allow AI Scripts (This Session)) the call fails with 'disabled'. The code can change "
              "or delete anything in the scene and on disk; it runs as one undo step. Prefer the other tools; read "
-             "with them first. " + DATA_NOTE,
+             "with them first. In Daz Studio 6.26 assigning some keys to a plain object (obj.selected = ...) does "
+             "nothing, as Object.prototype has getter-only keys of those names: build objects as literals. "
+             + DATA_NOTE,
              {"code": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "DAZ Script code."}},
              required=("code",), read_only=False, destructive=True, idempotent=False),
     ]

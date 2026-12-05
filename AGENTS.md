@@ -56,7 +56,7 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Claude Code end to end (plan item 1 acceptance) | `pwsh -NoProfile -File tools\claude_code_check.ps1 [-App daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
 | Build the Daz plugin and run its C++ tests (heavy) | `python -I tools/build_daz_plugin.py` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `DBMCP_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
 | One run in an isolated Daz (heavy) | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> -Instance <Name> [-Then <check.py>] [-NoListen] [-RepoScripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
-| Plan item 2 acceptance (heavy, four Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
+| Plan item 2 acceptance (heavy, five Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
 
 - `src/dbmcp/records.py` and `mailbox.py` go into the Blender extension (plan item 3): code that runs on Python 3.13
   (Blender 5.2/5.3 ship 3.13.13), relative imports only, no `bpy`. `tools/check.py` runs every test on that Python.
@@ -70,6 +70,14 @@ Python uses the standard library only; run it with `python -I` from the reposito
   (`daz_run.ps1 -RepoScripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
   writes Latin-1, so non-ASCII goes out as `\uXXXX` escapes built with `String.fromCharCode` or `\x` (an editor tool
   may turn a written `\uXXXX` into the character itself).
+- DS 6.26's `Object.prototype` carries getter-only accessors named after the Qt signals of registered widget classes
+  (`selected` measured 2026-12-05; the set depends on the plugins loaded), so `obj.selected = true` on a plain object
+  does nothing, silently. In DAZ Script, give an object every key in its literal, or make it with `record()`
+  (`Object.create(null)`) or `Object.defineProperty`. Every object also has `className()` and `inherits()`: tell Daz
+  objects from plain ones by `className() !== "Object"`.
+- DAZ Script's `setBusyCursor()` is a slot of the script's `DzScriptContext` (as are progress and undo, per
+  `dzscriptcontext.h`): a busy cursor a tool set was gone when the tool returned (measured 2026-12-05), so a live
+  check of the busy cursor needs a running script that holds it (`item2_scene.dsa`, mode `cursor`).
 - `tests/test_daz_tools.py` runs the tool script under Node (`node` on PATH, skipped without it) against the stand-ins
   in `tests/daz_stub.js`. A DAZ Script call the stub lacks goes into the stub, after checking it exists in the SDK's
   DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).

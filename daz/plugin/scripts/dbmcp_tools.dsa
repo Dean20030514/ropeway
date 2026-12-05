@@ -9,9 +9,9 @@
     var MAX_LABEL = 200;  // text from the scene is the user's data: limited in length
     var MAX_TEXT = 20000;  // a value or printed output of run_daz_script
 
-    function ToolError(code, message) {
-        this.code = code;
-        this.message = message;
+    function ToolError(code, message) {  // defined, not assigned: see record()
+        Object.defineProperty(this, "code", {value: code, enumerable: true});
+        Object.defineProperty(this, "message", {value: message, enumerable: true});
     }
 
     function fail(code, message) {
@@ -30,6 +30,16 @@
 
     function vec(v) {
         return [round(v.x), round(v.y), round(v.z)];
+    }
+
+    // DS 6.26 puts getter-only accessors on Object.prototype, named after the Qt signals of the widget classes it has
+    // registered ("selected" among them; which ones depends on the plugins loaded): assigning such a key to a plain
+    // object does nothing, silently. Objects that get keys after they are made start from record(), which has no
+    // prototype. (A literal's own keys are not affected.)
+    function record(fields) {
+        var o = Object.create(null);
+        Object.keys(fields).forEach(function (k) { o[k] = fields[k]; });
+        return o;
     }
 
     function text(value) {
@@ -156,8 +166,8 @@
     }
 
     function nodeRow(node, kind) {
-        var row = {id: node.elementID, path: pathOf(node), label: clip(node.getLabel()), kind: kind,
-                   type: node.className()};
+        var row = record({id: node.elementID, path: pathOf(node), label: clip(node.getLabel()), kind: kind,
+                          type: node.className()});
         if (!node.isVisible()) {
             row.hidden = true;
         }
@@ -177,7 +187,7 @@
     // ------------------------------------------------------------------ properties
 
     function propertyRow(prop, owner) {
-        var row = {name: prop.getName(), label: clip(prop.getLabel())};
+        var row = record({name: prop.getName(), label: clip(prop.getLabel())});
         var changed = false;
         if (owner) {
             row.owner = owner;
@@ -314,8 +324,8 @@
     tools.get_node_details = function (args) {
         var node = findNode(args.node);
         var kind = kindOf(node);
-        var out = {id: node.elementID, path: pathOf(node), name: node.getName(), label: clip(node.getLabel()),
-                   kind: kind, type: node.className()};
+        var out = record({id: node.elementID, path: pathOf(node), name: node.getName(), label: clip(node.getLabel()),
+                          kind: kind, type: node.className()});
         var parent = node.getNodeParent();
         out.parent = parent ? pathOf(parent) : null;
         var children = node.getNodeChildren(false);
@@ -444,7 +454,7 @@
 
     // A Daz Studio object in a script's value: what it is, not its Qt properties (they may be huge or circular)
     function describe(object) {
-        var d = {"class": String(object.className())};
+        var d = record({"class": String(object.className())});
         try {
             if (typeof object.getName === "function") {
                 d.name = clip(object.getName());
@@ -461,6 +471,18 @@
         return d;
     }
 
+    // DAZ Script 6.25+ gives every object className(), "Object" for a plain one: arrays and plain objects stay data
+    function isDazObject(v) {
+        if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.className !== "function") {
+            return false;
+        }
+        try {
+            return String(v.className()) !== "Object";
+        } catch (e) {
+            return false;
+        }
+    }
+
     // The value of run_daz_script's code as JSON text: plain values as they are, Daz objects described, anything
     // that does not convert as its text; JSON longer than the limit becomes a cut string.
     function valueJson(value) {
@@ -473,7 +495,7 @@
         var json;
         try {
             json = JSON.stringify(value, function (key, v) {
-                return v && typeof v === "object" && typeof v.className === "function" ? describe(v) : v;
+                return isDazObject(v) ? describe(v) : v;
             });
         } catch (e) {
             json = undefined;

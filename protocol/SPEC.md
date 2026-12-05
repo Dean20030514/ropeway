@@ -146,7 +146,9 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   cursor or a progress bar shows, while a render runs, and while a scene loads or clears. A thread of its own writes
   the presence (M6: on start, when `busy` changes, at least every 5 s), so a tool that keeps the main thread longer
   than a presence lives (loading a big scene, a render) does not look like a program that ended; a main thread that
-  hangs for good shows as requests nobody claims (M9). When Daz Studio closes the plugin removes its presence and its
+  hangs for good shows as requests nobody claims (M9). After a tool and before its reply, the plugin waits (at most
+  1 s) until its presence shows whether it is still busy, so a client's next call right after a reply is not refused
+  as busy because of the call before. When Daz Studio closes the plugin removes its presence and its
   empty inbox. Errors and exceptions become replies (M15) or log lines, never a crash of Daz Studio.
 - **D3 Reading the scene.** `get_scene_summary` lists the scene's nodes in tree order (roots in scene order, then
   children), leaves out editor nodes, counts bones without listing them, and tells a light from a camera before a
@@ -167,8 +169,10 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   running anything, and the server tells the user that only they can turn it on. When on, the code runs with a
   `print` that collects its output, inside one undo step named `DazBlenderMCP script` (kept when the code fails, so
   the user can undo what it did). The result is the value of the code's last expression, as JSON when it converts,
-  else its text, and what it printed, each cut at 20,000 characters; an exception gives `failed` with its message,
-  line and what was printed before it. The client's own per-call approval still applies (S9).
+  else its text, and what it printed, each cut at 20,000 characters; plain objects and arrays stay data, other Daz
+  Studio objects become `{class, name, label, id}` (every object has `className()` in DAZ Script 6.25 and later: a
+  plain one answers `Object`). An exception gives `failed` with its message, line and what was printed before it.
+  The client's own per-call approval still applies (S9).
 
 ## Records
 

@@ -1,0 +1,119 @@
+"""Running Python code for run_blender_python (protocol/SPEC.md rule B5), without Blender.
+
+`run()` executes code in a namespace the caller gives, collects what it prints, and returns the value of its last
+expression as JSON text; a failure raises CodeError with the line and what was printed before it. Blender's own types
+are turned into data by a `describe` function the Blender side passes in. Standard library only; also runs inside
+Blender (Python 3.13).
+"""
+
+import ast
+import contextlib
+import io
+import json
+import math
+import traceback
+
+MAX_TEXT = 20000  # a value or printed output, as for run_daz_script (rule D5)
+MAX_ITEMS = 1000  # items listed from one list or dict of a value
+MAX_DEPTH = 8
+FILENAME = "<dbmcp>"
+NOT_MINE = object()  # what `describe` returns for a value it does not know
+
+
+class CodeError(Exception):
+    """The code failed: `message` names the exception, `line` is its line in the code (or None), `printed` is what
+    it printed before."""
+
+    def __init__(self, message, line, printed):
+        super().__init__(message)
+        self.message = message
+        self.line = line
+        self.printed = printed
+
+    def text(self, limit=MAX_TEXT):
+        where = f" (line {self.line})" if self.line else ""
+        before = f"\nprinted before the error:\n{clip(self.printed, limit)}" if self.printed else ""
+        return clip(self.message, 2000) + where + before
+
+
+def clip(text, limit=MAX_TEXT):
+    text = "" if text is None else str(text)
+    return text if len(text) <= limit else text[:limit] + "...[cut]"
+
+
+def to_data(value, describe=None, depth=0):
+    """`value` as JSON data: plain values as they are, lists and dicts item by item (at most MAX_ITEMS each, nested at
+    most MAX_DEPTH), what `describe` knows as it says, anything else as its text."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if describe is not None:
+        described = describe(value)
+        if described is not NOT_MINE:
+            return described
+    if depth >= MAX_DEPTH:
+        return clip(repr(value), 200)
+    if isinstance(value, dict):
+        out = {}
+        for i, (k, v) in enumerate(value.items()):
+            if i == MAX_ITEMS:
+                out["..."] = f"{len(value) - MAX_ITEMS} more"
+                break
+            out[k if isinstance(k, str) else str(k)] = to_data(v, describe, depth + 1)
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+        out = [to_data(v, describe, depth + 1) for v in items[:MAX_ITEMS]]
+        if len(items) > MAX_ITEMS:
+            out.append(f"... {len(items) - MAX_ITEMS} more")
+        return out
+    return clip(str(value), 200)
+
+
+def value_json(value, describe=None, limit=MAX_TEXT):
+    """The JSON text of a code's value; JSON longer than `limit` becomes a cut string."""
+    if value is None:
+        return "null"
+    if isinstance(value, str):
+        return json.dumps(clip(value, limit), ensure_ascii=False)
+    try:
+        text = json.dumps(to_data(value, describe), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        text = json.dumps(clip(str(value), limit), ensure_ascii=False)
+    return text if len(text) <= limit else json.dumps(clip(text, limit), ensure_ascii=False)
+
+
+def _line_of(error):
+    """The line in the user's code where `error` was raised, or None."""
+    line = None
+    for frame in traceback.extract_tb(error.__traceback__):
+        if frame.filename == FILENAME:
+            line = frame.lineno
+    if line is None and isinstance(error, SyntaxError) and error.filename == FILENAME:
+        line = error.lineno
+    return line
+
+
+def run(code, namespace, describe=None, limit=MAX_TEXT):
+    """Run `code` in `namespace`. Returns (value JSON text, printed text); raises CodeError.
+
+    The value is that of the code's last statement when it is an expression, else null. Output written to
+    `sys.stdout` (print included) is collected, not shown. Every exception of the code, SystemExit and
+    KeyboardInterrupt included, becomes a CodeError: it never reaches the host program.
+    """
+    printed = io.StringIO()
+    try:
+        tree = ast.parse(code, FILENAME, "exec")
+    except SyntaxError as e:
+        raise CodeError(f"SyntaxError: {e.msg}", e.lineno, "") from None
+    last = None
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last = ast.Expression(tree.body.pop().value)
+    try:
+        with contextlib.redirect_stdout(printed):
+            exec(compile(tree, FILENAME, "exec"), namespace)
+            value = eval(compile(last, FILENAME, "eval"), namespace) if last is not None else None
+    except BaseException as e:  # noqa: B036 - the code's sys.exit() must not end Blender
+        raise CodeError(f"{type(e).__name__}: {e}", _line_of(e), printed.getvalue()) from None
+    return value_json(value, describe, limit), clip(printed.getvalue(), limit)

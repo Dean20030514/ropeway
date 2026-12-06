@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "dazblender_mcp"
+version = "0.1.0"
+name = "DazBlenderMCP"
+tagline = "Let AI assistants work in Blender through a local MCP server"
+maintainer = "Dean20030514"
+type = "add-on"
+
+blender_version_min = "5.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Exchange requests with the MCP server through a mailbox folder"

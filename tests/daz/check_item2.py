@@ -11,8 +11,6 @@ line per check. Exit code 0 = every check passed. Rules: protocol/SPEC.md (named
 import base64
 import json
 import os
-import struct
-import subprocess
 import sys
 import threading
 import time
@@ -22,91 +20,11 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from dbmcp import mailbox  # noqa: E402
 
-SERVER = os.path.join(ROOT, "src", "dbmcp_server.py")
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from mcp_client import Client, data_of, jpeg_size, png_size, text_of  # noqa: E402
+
 SENDER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"}
 DAZ_TOOLS = ["capture_viewport", "get_app_info", "get_node_details", "get_scene_summary", "run_daz_script"]
-
-
-class Client:
-    """A minimal MCP client of the server over stdio (protocol revision 2025-11-25), safe for calls from threads."""
-
-    def __init__(self, root, log):
-        self.proc = subprocess.Popen([sys.executable, "-I", SERVER, "--app", "daz", "--mailbox", root],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
-        self.responses = {}
-        self.cond = threading.Condition()
-        self.next_id = 0
-        threading.Thread(target=self._read, daemon=True).start()
-        r = self.call("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
-                                     "clientInfo": {"name": "check_item2", "version": "0"}})
-        self.server_info = r["result"]["serverInfo"]
-        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-
-    def _read(self):
-        for line in self.proc.stdout:
-            message = json.loads(line)
-            with self.cond:
-                self.responses[message.get("id")] = message
-                self.cond.notify_all()
-
-    def _send(self, message):
-        with self.cond:
-            self.proc.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
-            self.proc.stdin.flush()
-
-    def call(self, method, params=None, timeout=90):
-        with self.cond:
-            self.next_id += 1
-            rid = self.next_id
-        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
-        end = time.monotonic() + timeout
-        with self.cond:
-            while rid not in self.responses:
-                if not self.cond.wait(max(0.0, end - time.monotonic())):
-                    raise TimeoutError(f"{method}: no response in {timeout} s")
-            return self.responses.pop(rid)
-
-    def tool(self, name, arguments=None, timeout=90):
-        """(result, seconds) of tools/call."""
-        t = time.monotonic()
-        r = self.call("tools/call", {"name": name, "arguments": arguments or {}}, timeout)
-        return r["result"], round(time.monotonic() - t, 2)
-
-    def close(self):
-        self.proc.stdin.close()
-        try:
-            self.proc.wait(10)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-
-
-def text_of(result):
-    return "\n".join(b["text"] for b in result.get("content", []) if b["type"] == "text")
-
-
-def data_of(result):
-    text = text_of(result)
-    try:
-        return json.loads(text)
-    except ValueError:
-        raise ValueError(f"not JSON (isError {result.get('isError')}): {text[:1000]}") from None
-
-
-def png_size(data):
-    return struct.unpack(">II", data[16:24]) if data[:8] == b"\x89PNG\r\n\x1a\n" else None
-
-
-def jpeg_size(data):
-    i = 2
-    while data[:2] == b"\xff\xd8" and i + 9 < len(data):
-        if data[i] != 0xFF:
-            return None
-        marker, length = data[i + 1], struct.unpack(">H", data[i + 2:i + 4])[0]
-        if marker in (0xC0, 0xC1, 0xC2):
-            height, width = struct.unpack(">HH", data[i + 5:i + 9])
-            return width, height
-        i += 2 + length
-    return None
 
 
 def expected_kind(row):

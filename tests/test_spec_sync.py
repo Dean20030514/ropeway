@@ -11,12 +11,13 @@ from dbmcp import records
 
 SPEC = os.path.join(_support.ROOT, "protocol", "SPEC.md")
 CELL_SPLIT = re.compile(r"(?<!\\)\|")
-RULE_DEF = re.compile(r"^- \*\*([MSD]\d+) ", re.M)
-RULE_USE = re.compile(r"\brules? ([MSD]\d+)(?: and ([MSD]\d+))?")
+RULE_DEF = re.compile(r"^- \*\*([MSDB]\d+) ", re.M)
+RULE_USE = re.compile(r"\brules? ([MSDB]\d+)(?: and ([MSDB]\d+))?")
 TESTS = os.path.dirname(os.path.abspath(__file__))
-# unit tests, and the live checks in an isolated Daz Studio (rules D1 and D2 need a running Daz Studio)
+# unit tests, and the live checks in an isolated Daz Studio or Blender (D1, D2, B1, B2, B4 need the program)
 TEST_FILES = [os.path.join(TESTS, n) for n in os.listdir(TESTS) if n.startswith("test_") and n.endswith(".py")]
-TEST_FILES += [os.path.join(TESTS, "daz", n) for n in os.listdir(os.path.join(TESTS, "daz")) if n.endswith(".py")]
+for _live in ("daz", "blender"):
+    TEST_FILES += [os.path.join(TESTS, _live, n) for n in os.listdir(os.path.join(TESTS, _live)) if n.endswith(".py")]
 
 
 def parse_tables(text):

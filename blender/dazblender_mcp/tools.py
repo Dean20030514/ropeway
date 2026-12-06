@@ -1,0 +1,388 @@
+"""Blender's tools (protocol/SPEC.md rules B3 to B5), run by listen.py on Blender's main thread.
+
+Each handler takes a mailbox Call and returns Content blocks; an expected failure raises ToolError. Every tool runs
+inside a context override of the largest 3D viewport (B2), so context members and operators work as in the UI.
+Objects are found by name, never by anything the user sees translated. Text from the file is the user's data: the
+model is told so in the tool descriptions, and it is cut in length here.
+"""
+
+import contextlib
+import json
+import os
+
+import bpy
+import imbuf
+import mathutils
+
+from .dbmcp import pyrun
+from .dbmcp.mailbox import ToolError, image, text
+
+MAX_TEXT = 200  # B3: text from the file
+MAX_PATH = 500
+GEOMETRY = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES", "GREASEPENCIL", "LATTICE"}
+UNDO_NAME = "DazBlenderMCP script"
+
+
+def _listen():
+    from . import listen  # listen imports this module
+    return listen
+
+
+def clip(value, limit=MAX_TEXT):
+    return pyrun.clip(value, limit)
+
+
+def num(x):
+    return round(float(x), 4) + 0.0  # + 0.0 turns -0.0 into 0.0
+
+
+def vec(v):
+    return [num(x) for x in v]
+
+
+# ---------------------------------------------------------------- context
+
+def view3d():
+    """(window, area, region) of the largest 3D viewport in Blender's windows, or None."""
+    best = None
+    for window in bpy.context.window_manager.windows:
+        if window.screen.is_temporary:  # a render or preferences window: cannot be overridden
+            continue
+        for area in window.screen.areas:
+            if area.type != "VIEW_3D":
+                continue
+            region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            if region is not None and (best is None or area.width * area.height > best[1].width * best[1].height):
+                best = (window, area, region)
+    return best
+
+
+def override():
+    """temp_override arguments for B2: the largest 3D viewport, else the first window, else nothing (background)."""
+    found = view3d()
+    if found is not None:
+        window, area, region = found
+        return {"window": window, "area": area, "region": region}
+    window = next((w for w in bpy.context.window_manager.windows if not w.screen.is_temporary), None)
+    return {"window": window} if window is not None else {}
+
+
+def in_context(handler):
+    def run(call):
+        with bpy.context.temp_override(**override()):
+            return handler(call)
+    run.__name__ = handler.__name__
+    return run
+
+
+# ---------------------------------------------------------------- data
+
+def describe(value):
+    """Blender's own types as JSON data (B5); pyrun.NOT_MINE for anything else."""
+    if isinstance(value, bpy.types.ID):
+        out = {"type": value.bl_rna.identifier, "name": value.name}
+        if value.library is not None:
+            out["library"] = clip(value.library.filepath, MAX_PATH)
+        return out
+    if isinstance(value, bpy.types.bpy_struct):
+        out = {"type": value.bl_rna.identifier}
+        name = getattr(value, "name", None)
+        if isinstance(name, str):
+            out["name"] = name
+        return out
+    if isinstance(value, mathutils.Matrix):
+        return [[num(x) for x in row] for row in value]
+    if isinstance(value, (mathutils.Vector, mathutils.Euler, mathutils.Quaternion, mathutils.Color)):
+        return vec(value)
+    if isinstance(value, (bpy.types.bpy_prop_collection, bpy.types.bpy_prop_array)):
+        return pyrun.to_data(list(value[:pyrun.MAX_ITEMS + 1]), describe, 1)
+    if hasattr(value, "to_dict"):  # ID properties: groups and arrays of custom properties
+        return pyrun.to_data(value.to_dict(), describe, 1)
+    if hasattr(value, "to_list"):
+        return pyrun.to_data(value.to_list(), describe, 1)
+    return pyrun.NOT_MINE
+
+
+def custom_properties(owner, limit):
+    out = {}
+    for i, key in enumerate(k for k in owner.keys() if not k.startswith("_")):
+        if i == limit:
+            out["..."] = "more not shown"
+            break
+        value = pyrun.to_data(owner[key], describe)
+        out[clip(key)] = clip(value) if isinstance(value, str) else value
+    return out
+
+
+def scene_objects(scene):
+    """The scene's objects in tree order: roots in scene order, then each one's children (B3)."""
+    names = {o.name for o in scene.objects}
+    out = []
+
+    def visit(obj):
+        out.append(obj)
+        for child in obj.children:
+            if child.name in names:
+                visit(child)
+
+    for obj in scene.objects:
+        if obj.parent is None or obj.parent.name not in names:
+            visit(obj)
+    return out
+
+
+def find_object(scene, name):
+    """B3: the exact name, else a unique case-insensitive match; otherwise invalid_arguments with candidates."""
+    exact = [o for o in scene.objects if o.name == name]
+    if len(exact) == 1:
+        return exact[0]
+    if not exact:
+        folded = name.casefold()
+        loose = [o for o in scene.objects if o.name.casefold() == folded]
+        if len(loose) == 1:
+            return loose[0]
+        if not loose:
+            near = [o.name for o in scene.objects if folded in o.name.casefold()][:10]
+            where = "" if name not in bpy.data.objects else " (it exists in the file, but not in this scene)"
+            raise ToolError("invalid_arguments", f"no object named {name!r} in scene {scene.name!r}{where}"
+                            + (f"; similar: {', '.join(near)}" if near else ""))
+        exact = loose
+    listed = ", ".join(o.name + (f" (library {clip(o.library.filepath, MAX_PATH)})" if o.library else "")
+                       for o in exact[:10])
+    raise ToolError("invalid_arguments", f"{len(exact)} objects match {name!r}: {listed}")
+
+
+def first_n(items, limit):
+    items = list(items)
+    return items[:limit], len(items)
+
+
+# ---------------------------------------------------------------- tools
+
+def get_app_info(call):
+    listen = _listen()
+    return [text(json.dumps({
+        "app": "Blender", "app_version": bpy.app.version_string, "plugin_version": listen.VERSION,
+        "pid": os.getpid(), "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
+        "background": bpy.app.background, "raw_script": listen.state["allow_python"], "mailbox": listen.root(),
+    }, ensure_ascii=False))]
+
+
+def get_scene_summary(call):
+    limit = call.arguments.get("max_objects", 200)
+    context = bpy.context
+    scene, layer = context.scene, context.view_layer
+    objects = scene_objects(scene)
+    by_type = {}
+    for obj in objects:
+        by_type[obj.type] = by_type.get(obj.type, 0) + 1
+    rows = []
+    for obj in objects[:limit]:
+        rows.append({"name": obj.name, "type": obj.type, "parent": obj.parent.name if obj.parent else None,
+                     "collection": obj.users_collection[0].name if obj.users_collection else None,
+                     "data": obj.data.name if obj.data is not None else None,
+                     "visible": obj.visible_get(view_layer=layer), "selected": obj.select_get(view_layer=layer)})
+    selected = [o.name for o in context.selected_objects] if hasattr(context, "selected_objects") else []
+    render = scene.render
+    active = layer.objects.active
+    return [text(json.dumps({
+        "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
+        "scene": {"name": scene.name, "frame": scene.frame_current, "frame_start": scene.frame_start,
+                  "frame_end": scene.frame_end, "fps": num(render.fps / render.fps_base),
+                  "render_engine": render.engine,
+                  "resolution": [render.resolution_x, render.resolution_y, render.resolution_percentage],
+                  "camera": scene.camera.name if scene.camera else None,
+                  "unit_system": scene.unit_settings.system, "unit_scale": num(scene.unit_settings.scale_length)},
+        "view_layer": layer.name, "mode": context.mode,
+        "counts": {"objects": len(objects), "by_type": by_type,
+                   "collections": len(scene.collection.children_recursive), "materials": len(bpy.data.materials)},
+        "active_object": active.name if active else None, "selected": selected[:50],
+        "selected_total": len(selected), "objects": rows, "shown": len(rows), "truncated": len(rows) < len(objects),
+    }, ensure_ascii=False))]
+
+
+def _data_details(obj, limit):
+    data = obj.data
+    if obj.type == "MESH":
+        keys = data.shape_keys.key_blocks if data.shape_keys else []
+        shape_keys, shape_total = first_n((k.name for k in keys), limit)
+        groups, groups_total = first_n((g.name for g in obj.vertex_groups), limit)
+        return "mesh", {"vertices": len(data.vertices), "edges": len(data.edges), "faces": len(data.polygons),
+                        "uv_maps": [u.name for u in data.uv_layers][:limit],
+                        "color_attributes": [a.name for a in data.color_attributes][:limit],
+                        "shape_keys": shape_keys, "shape_keys_total": shape_total,
+                        "vertex_groups": groups, "vertex_groups_total": groups_total}
+    if obj.type == "ARMATURE":
+        return "armature", {"bones": len(data.bones), "pose_position": data.pose_position,
+                            "display_type": data.display_type}
+    if obj.type == "CAMERA":
+        dof = data.dof
+        return "camera", {"type": data.type, "lens": num(data.lens), "lens_unit": data.lens_unit,
+                          "sensor_width": num(data.sensor_width), "sensor_fit": data.sensor_fit,
+                          "ortho_scale": num(data.ortho_scale), "clip_start": num(data.clip_start),
+                          "clip_end": num(data.clip_end), "use_dof": dof.use_dof,
+                          "focus_distance": num(dof.focus_distance),
+                          "focus_object": dof.focus_object.name if dof.focus_object else None}
+    if obj.type == "LIGHT":
+        out = {"type": data.type, "energy": num(data.energy), "color": vec(data.color),
+               "shadow_soft_size": num(data.shadow_soft_size)}
+        if data.type == "SPOT":
+            out["spot_size"] = num(data.spot_size)
+        return "light", out
+    if obj.type in ("CURVE", "SURFACE"):
+        return "curve", {"splines": len(data.splines), "dimensions": data.dimensions,
+                         "bevel_depth": num(data.bevel_depth), "extrude": num(data.extrude)}
+    if obj.type == "FONT":
+        return "text", {"body": clip(data.body), "size": num(data.size), "extrude": num(data.extrude)}
+    if obj.type == "EMPTY":
+        return "empty", {"display_type": obj.empty_display_type, "display_size": num(obj.empty_display_size)}
+    return None, None
+
+
+def get_object_details(call):
+    limit = call.arguments.get("max_items", 50)
+    context = bpy.context
+    scene, layer = context.scene, context.view_layer
+    obj = find_object(scene, call.arguments["object"])
+    in_scene = {o.name for o in scene.objects}
+    children, children_total = first_n((c.name for c in obj.children if c.name in in_scene), limit)
+    transform = {"location": vec(obj.location), "rotation_mode": obj.rotation_mode}
+    if obj.rotation_mode == "QUATERNION":
+        transform["rotation_quaternion"] = vec(obj.rotation_quaternion)
+    elif obj.rotation_mode == "AXIS_ANGLE":
+        transform["rotation_axis_angle"] = vec(obj.rotation_axis_angle)
+    else:
+        transform["rotation_euler"] = vec(obj.rotation_euler)
+    transform.update(scale=vec(obj.scale), dimensions=vec(obj.dimensions))
+    world: dict = {"location": vec(obj.matrix_world.translation)}
+    if obj.type in GEOMETRY:
+        corners = [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
+        world["bounding_box"] = {"min": [num(min(c[i] for c in corners)) for i in range(3)],
+                                 "max": [num(max(c[i] for c in corners)) for i in range(3)]}
+    modifiers, modifiers_total = first_n(({"name": m.name, "type": m.type, "show_viewport": m.show_viewport,
+                                           "show_render": m.show_render} for m in obj.modifiers), limit)
+    constraints, constraints_total = first_n(({"name": c.name, "type": c.type, "enabled": not c.mute}
+                                              for c in obj.constraints), limit)
+    materials, materials_total = first_n((s.material.name if s.material else None for s in obj.material_slots), limit)
+    anim = obj.animation_data
+    out = {
+        "name": obj.name, "type": obj.type, "data": obj.data.name if obj.data is not None else None,
+        "library": clip(obj.library.filepath, MAX_PATH) if obj.library else None,
+        "parent": obj.parent.name if obj.parent else None, "parent_type": obj.parent_type,
+        "parent_bone": obj.parent_bone or None, "children": children, "children_total": children_total,
+        "collections": [c.name for c in obj.users_collection][:limit],
+        "visible": obj.visible_get(view_layer=layer), "hide": obj.hide_get(view_layer=layer),
+        "hide_viewport": obj.hide_viewport, "hide_render": obj.hide_render,
+        "selected": obj.select_get(view_layer=layer), "active": layer.objects.active == obj,
+        "transform": transform, "world": world,
+        "modifiers": modifiers, "modifiers_total": modifiers_total,
+        "constraints": constraints, "constraints_total": constraints_total,
+        "materials": materials, "materials_total": materials_total,
+        "custom_properties": custom_properties(obj, limit),
+        "animation": {"action": anim.action.name if anim.action else None, "drivers": len(anim.drivers)}
+        if anim else None,
+    }
+    key, details = _data_details(obj, limit)
+    if key:
+        out[key] = details
+    return [text(json.dumps(out, ensure_ascii=False))]
+
+
+def _looks_black(buffer):
+    """25 samples on a grid, each at most 8 in every colour channel: a failed capture (B4)."""
+    height, width, channels = buffer.shape
+    for i in range(5):
+        for j in range(5):
+            y, x = int((i + 0.5) * height / 5), int((j + 0.5) * width / 5)
+            if any(buffer[y, x, c] > 8 for c in range(min(channels, 3))):
+                return False
+    return True
+
+
+def capture_viewport(call):
+    max_size = call.arguments.get("max_size", 1024)
+    fmt = call.arguments.get("format", "jpeg")
+    if bpy.app.background:  # the file's screens are still there, but nothing is drawn
+        raise ToolError("failed", "Blender runs in background mode: there is no viewport to capture")
+    found = view3d()
+    if found is None:
+        raise ToolError("failed", "there is no 3D viewport to capture")
+    window, area, region = found
+    folder = call.results_dir()
+    raw = os.path.join(folder, "capture.png")
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        result = bpy.ops.screen.screenshot_area(filepath=raw, check_existing=False)
+    if "FINISHED" not in result:
+        raise ToolError("failed", f"the screenshot did not finish: {sorted(result)}")
+    # the operator writes the scene's output format and fixes the extension to match it
+    written = [n for n in os.listdir(folder) if n.startswith("capture.")]
+    if not written:
+        raise ToolError("failed", "the screenshot wrote no file")
+    raw = os.path.join(folder, written[0])
+    picture = imbuf.load(raw)
+    try:
+        if picture.buffer_type != "BYTE":
+            picture.convert_buffer_type("BYTE")
+        captured = list(picture.size)
+        with picture.with_buffer() as buffer:
+            black = _looks_black(buffer)
+        if black:
+            raise ToolError("failed", f"the viewport image is all black ({captured[0]}x{captured[1]}): Blender's "
+                                      "window may be minimized; try again with it shown")
+        longest = max(captured)
+        if longest > max_size:
+            k = max_size / longest
+            picture.resize((max(1, round(captured[0] * k)), max(1, round(captured[1] * k))), method="BILINEAR")
+        name = "viewport.png" if fmt == "png" else "viewport.jpg"
+        picture.file_type = "PNG" if fmt == "png" else "JPEG"
+        if fmt != "png":
+            picture.quality = 85
+        imbuf.write(picture, filepath=os.path.join(folder, name))
+        size = list(picture.size)
+    finally:
+        picture.free()
+        with contextlib.suppress(OSError):
+            os.remove(raw)
+    space = area.spaces.active
+    view = space.region_3d.view_perspective if space.region_3d else None
+    info = {"width": size[0], "height": size[1], "captured": captured, "format": fmt,
+            "view": view, "camera": bpy.context.scene.camera.name if view == "CAMERA" and bpy.context.scene.camera
+            else None, "shading": space.shading.type}
+    return [image(name, "image/png" if fmt == "png" else "image/jpeg"), text(json.dumps(info, ensure_ascii=False))]
+
+
+def run_blender_python(call):
+    listen = _listen()
+    if not listen.state["allow_python"]:
+        raise ToolError("disabled", "Running Python is off. The user can turn it on in Blender: 3D View sidebar > "
+                                    "MCP > Allow AI Python (This Session).")
+    namespace = {"__name__": "__dbmcp__", "bpy": bpy, "C": bpy.context, "D": bpy.data}
+    try:
+        try:
+            value, printed = pyrun.run(call.arguments["code"], namespace, describe)
+        finally:
+            _push_undo()
+    except pyrun.CodeError as e:
+        raise ToolError("failed", e.text()) from None
+    out = '{"value":' + value
+    if printed:
+        out += ',"printed":' + json.dumps(printed, ensure_ascii=False)
+    return [text(out + "}")]
+
+
+def _push_undo():
+    """B5: what the code did becomes one undo step, kept when it failed. Needs a window (none in background mode);
+    the code may have changed the context, so a failure here is only reported."""
+    if bpy.app.background or not len(bpy.context.window_manager.windows):
+        return
+    try:
+        with bpy.context.temp_override(**override()):
+            bpy.ops.ed.undo_push(message=UNDO_NAME)
+    except Exception as e:
+        _listen().note(f"could not push the undo step: {type(e).__name__}: {e}")
+
+
+def handlers():
+    return {"get_app_info": get_app_info, "get_scene_summary": in_context(get_scene_summary),
+            "get_object_details": in_context(get_object_details), "capture_viewport": capture_viewport,
+            "run_blender_python": in_context(run_blender_python)}

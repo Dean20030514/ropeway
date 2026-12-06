@@ -242,8 +242,7 @@ class CatalogTest(unittest.TestCase):
         # rules D4 and D5 (with S9): the Daz tools, their limits, and which one changes the scene
         tools = {t["name"]: t for t in catalog.tools("daz")}
         self.assertEqual(list(tools)[3:], DAZ_TOOLS)
-        self.assertEqual([t["name"] for t in catalog.tools("blender")], ["list_instances", "use_instance",
-                                                                          "get_app_info"])
+        self.assertNotIn("run_daz_script", [t["name"] for t in catalog.tools("blender")])
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]

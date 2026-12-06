@@ -495,13 +495,18 @@ class Listener:
         found.sort()
         return [p for _, _, p in found]
 
-    def tick(self, now=None):
-        """Refresh the presence when due and answer up to `max_per_tick` requests. Returns how many."""
-        now = time.time() if now is None else now
+    def _refresh(self, now):
+        """Rewrite the presence when `busy` changed or it is due (M6, M13). Returns whether the program is busy."""
         busy = bool(self.busy()) if self.busy is not None else False
         if busy != self._busy or now - self._written >= REFRESH_S:
             self._busy = busy
             self._write_presence(now)
+        return busy
+
+    def tick(self, now=None):
+        """Refresh the presence when due and answer up to `max_per_tick` requests. Returns how many."""
+        now = time.time() if now is None else now
+        busy = self._refresh(now)
         if busy:
             return 0
         handled = 0
@@ -515,6 +520,10 @@ class Listener:
         return handled
 
     def _reply(self, request_id, t0, content=(), error=None):
+        try:
+            self._refresh(time.time())  # M13: a tool that left the program busy shows in the presence first
+        except (OSError, MailboxError):
+            pass  # the reply matters more than the presence; the next tick tries again
         reply = {
             "format": records.FORMAT, "format_version": records.VERSION, "id": request_id, "created": utc(),
             "program": self.program, "pid": self.pid, "ok": error is None, "content": list(content),

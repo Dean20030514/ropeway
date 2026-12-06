@@ -6,7 +6,11 @@
 
 第 1 项（通道规格和 MCP 服务器核心）已完成：服务器已能和 MCP 客户端对话（新旧两代协议），经本机信箱把工具调用交给 DAZ 或 Blender。
 
-第 2 项（DAZ 端插件 `dsp_DazBlenderMCP.dll`）已完成，在独立 DAZ 实例里实测验收通过。工具有场景摘要、节点详情、视口截图和执行 DAZ Script（默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次会话）。在客户端里登记的说明属于第 6 项，还没写。Blender 扩展（第 3 项）还没有做。
+第 2 项（DAZ 端插件 `dsp_DazBlenderMCP.dll`）已完成，在独立 DAZ 实例里实测验收通过。工具有场景摘要、节点详情、视口截图和执行 DAZ Script（默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次会话）。
+
+第 3 项（Blender 扩展 `dazblender_mcp`，Blender 5.2 起）已完成，在 Blender 5.2 和 5.3 的临时配置里实测验收通过。工具有场景摘要、物体详情、视口截图和执行 Python（默认关，要你在 3D 视图侧栏 MCP 页里自己打开，只管本次会话）；无头使用时可以 `blender -b --command dbmcp`。
+
+安装和在客户端里登记的说明属于第 6 项，还没写。
 
 - 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
@@ -24,6 +28,12 @@ python -I tools/check.py
 
 ```powershell
 python -I tools/build_daz_plugin.py
+```
+
+组装 Blender 扩展（加 `--zip` 用 Blender 5.3 校验并打包到 `dist/`；只打包，不安装）：
+
+```powershell
+python -I tools/build_blender_ext.py --zip
 ```
 
 用 Claude Code 端到端试一次（会用掉一点 Claude 额度；只用临时配置，不改你的 MCP 设置）：

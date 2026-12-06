@@ -379,6 +379,30 @@ class MailboxTest(unittest.TestCase):
         self.assertTrue(mailbox.listeners(self.root, "daz")[0]["busy"])
         self.assertTrue(os.path.exists(mailbox.request_path(self.root, "daz", 4242, request["id"])))
 
+    def test_tool_that_leaves_the_program_busy(self):
+        # rule M13: a tool that started something long (a render) shows as busy before its reply is written
+        busy = [False]
+
+        def start_render(call):
+            busy[0] = True
+            return [mailbox.text("render started")]
+
+        listener = _support.listener(self.root, tools={"render": start_render}, busy=lambda: busy[0])
+        listener.start()
+        request = send(self.root, tool="render")
+        order = []
+        real = mailbox.write_message
+
+        def spy(path, record, message):
+            order.append((record, message.get("busy")))
+            return real(path, record, message)
+
+        with mock.patch.object(mailbox, "write_message", spy):
+            self.assertEqual(listener.tick(), 1)
+        self.assertEqual(order, [("Presence", True), ("Reply", None)])
+        self.assertTrue(mailbox.listeners(self.root, "daz")[0]["busy"])
+        take(self, self.root, request["id"])
+
     def test_sweep(self):
         # rule M14
         old = time.time() - mailbox.SWEEP_AGE_S - 10

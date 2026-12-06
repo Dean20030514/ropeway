@@ -1,0 +1,81 @@
+"""Running Python for run_blender_python without Blender (src/dbmcp/pyrun.py): rule B5."""
+
+import json
+import unittest
+
+import _support  # noqa: F401 - puts src/ on sys.path
+from dbmcp import pyrun
+
+
+def run(code, describe=None, limit=pyrun.MAX_TEXT, **names):
+    value, printed = pyrun.run(code, dict(names), describe, limit)
+    return json.loads(value), printed
+
+
+class PyRunTest(unittest.TestCase):
+    def test_value_of_last_expression_and_print(self):
+        # rule B5: the value is that of the last expression; print() is collected
+        value, printed = run("x = 2\nprint('hi', x)\nx * 21")
+        self.assertEqual(value, 42)
+        self.assertEqual(printed, "hi 2\n")
+        self.assertEqual(run("y = 1")[0], None)  # no trailing expression: null
+        self.assertEqual(run("")[0], None)
+        self.assertEqual(run("{'a': [1, 2.5, None, True]}")[0], {"a": [1, 2.5, None, True]})
+        self.assertEqual(run("n + 1", n=4)[0], 5)  # the caller's names are there
+
+    def test_errors_name_the_line_and_keep_what_was_printed(self):
+        # rule B5
+        with self.assertRaises(pyrun.CodeError) as cm:
+            run("print('before')\na = 1\nraise ValueError('nope')\n")
+        e = cm.exception
+        self.assertEqual((e.message, e.line, e.printed), ("ValueError: nope", 3, "before\n"))
+        self.assertIn("(line 3)", e.text())
+        self.assertIn("printed before the error:\nbefore", e.text())
+        with self.assertRaises(pyrun.CodeError) as cm:
+            run("x = 1\ndef f(:\n")
+        self.assertEqual(cm.exception.line, 2)
+        self.assertTrue(cm.exception.message.startswith("SyntaxError"))
+        with self.assertRaises(pyrun.CodeError) as cm:
+            run("def f():\n    return 1 / 0\n\nf()")
+        self.assertEqual(cm.exception.line, 2)  # the innermost line of the user's code
+        self.assertTrue(cm.exception.message.startswith("ZeroDivisionError"))
+
+    def test_exit_never_reaches_the_host(self):
+        # rule B5: sys.exit() and KeyboardInterrupt in the code become failures, not the end of Blender
+        for code in ("import sys\nsys.exit(3)", "raise KeyboardInterrupt"):
+            with self.assertRaises(pyrun.CodeError):
+                run(code)
+
+    def test_values_that_are_not_json(self):
+        # rule B5: unknown objects become their text, non-finite floats strings, keys strings
+        value, _ = run("class T:\n    def __str__(self):\n        return 'a T'\n[T(), float('nan'), {1: 'one'}]")
+        self.assertEqual(value, ["a T", "nan", {"1": "one"}])
+        value, _ = run("list(range(1500))")
+        self.assertEqual(len(value), pyrun.MAX_ITEMS + 1)
+        self.assertEqual(value[-1], "... 500 more")
+        value, _ = run("x = []\nx.append(x)\nx")  # a cycle ends at the depth limit
+        self.assertIsInstance(value, list)
+
+    def test_describe_hook(self):
+        # rule B5: Blender's types are described by the Blender side's function
+        class Obj:
+            name = "Cube"
+
+        def describe(v):
+            return {"type": "Object", "name": v.name} if isinstance(v, Obj) else pyrun.NOT_MINE
+
+        value, _ = run("[o, 1]", describe, o=Obj())
+        self.assertEqual(value, [{"type": "Object", "name": "Cube"}, 1])
+
+    def test_cut_at_the_limit(self):
+        # rule B5: values and printed output are cut at the limit
+        value, printed = run("print('p' * 50)\n'v' * 50", limit=10)
+        self.assertEqual(value, "v" * 10 + "...[cut]")
+        self.assertEqual(printed, "p" * 10 + "...[cut]")
+        value, _ = run("list(range(100))", limit=20)
+        self.assertIsInstance(value, str)  # JSON longer than the limit becomes a cut string
+        self.assertTrue(value.endswith("...[cut]"))
+
+
+if __name__ == "__main__":
+    unittest.main()

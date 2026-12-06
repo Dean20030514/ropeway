@@ -4,9 +4,9 @@ How the MCP server (`src/dbmcp/server.py`) talks to MCP clients over stdio, and 
 local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py` (both
 ends) and `src/dbmcp/records.py` (the tables below; `tests/test_spec_sync.py` keeps them equal).
 
-Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side); every rule is covered
-by a test that names it, in `tests/test_*.py` or in a live check under `tests/daz/` (`tests/test_spec_sync.py` checks
-that too).
+Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
+side); every rule is covered by a test that names it, in `tests/test_*.py` or in a live check under `tests/daz/` or
+`tests/blender/` (`tests/test_spec_sync.py` checks that too).
 
 ## Relation to DazBlenderBridge
 
@@ -74,6 +74,8 @@ specifications by hand (human decision, 2026-12-05); DazBlenderBridge names such
   then removes the folder.
 - **M13 Busy.** A program that cannot run tools now (a modal dialog, a render, a scene loading) sets `busy` and claims
   nothing; requests wait in its inbox until M9 withdraws them. The server does not send to a busy program and says so.
+  A tool that leaves the program busy (it started a render) has the program rewrite its presence before the reply,
+  so the client's next call is told "busy" at once instead of waiting for M9.
 - **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers in inboxes
   older than one hour (left behind by timeouts, cancellations or crashes; every deadline is shorter), at most once a
   minute, before sending.
@@ -111,8 +113,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   sent to the server are ignored. A failure inside one request answers -32603 and the server keeps serving.
 - **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
-  `additionalProperties` false and annotations. Tools that run raw scripts (`run_daz_script`, D5) are marked not
-  read-only, destructive and not idempotent, so clients ask the user before each call; all other tools are read-only.
+  `additionalProperties` false and annotations. Tools that run raw scripts (`run_daz_script`, D5;
+  `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients ask the user before
+  each call; all other tools are read-only.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema give an `isError`
   result that names every problem. Tools of the server itself (`list_instances`, `use_instance`) answer at once; app
   tools run on a worker thread through the mailbox, so the server keeps reading requests and cancellations.
@@ -173,6 +176,48 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   Studio objects become `{class, name, label, id}` (every object has `className()` in DAZ Script 6.25 and later: a
   plain one answers `Object`). An exception gives `failed` with its message, line and what was printed before it.
   The client's own per-call approval still applies (S9).
+
+## Blender side
+
+The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
+`records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
+enabled. Its tools are Python on Blender's main thread. B1, B2 and B4 are checked live (`tests/blender/`); B3 and B5
+live too, and B5 also by `tests/test_pyrun.py`.
+
+- **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
+  Assistants" is on (the default); `DBMCP_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never
+  listens by itself, since timers do not run there: `blender -b [file.blend] --command dbmcp [--max-seconds N]
+  [--allow-python]` listens in a blocking loop until N seconds pass or the process is interrupted. When Blender quits
+  (`exit_pre`) or the extension is disabled or stops listening, it removes its presence and its empty inbox.
+- **B2 Main thread.** A persistent timer (it survives opening another file) every 0.1 s on Blender's main thread
+  claims at most one request and runs it there, inside a context override of the largest 3D viewport (else the first
+  window) so that context members and operators work as in the UI. Blender is busy (M13) while a render or bake job
+  runs or a modal operator (a transform, a file browser) runs in any window. The operators that only watch a render or
+  bake job do not count: they end at the next input event after their job, so a finished render with no mouse moving
+  would otherwise look busy for good (measured 2026-12-05). There is no thread of its own (Blender's
+  API is for its main thread only): while a tool runs nothing refreshes the presence, so a call longer than 20 s
+  looks like a Blender that ended (M6), and `run_blender_python` asks for short calls. An error in the timer becomes a
+  status line, never an exception that would unregister the timer.
+- **B3 Reading the scene.** `get_scene_summary` lists the current scene's objects in tree order (roots in scene
+  order, then each one's children). `get_object_details` finds `object` by exact name, then by a unique
+  case-insensitive match; none or several give `invalid_arguments` listing up to 10 candidates. Names are given whole
+  (Blender keeps them under 256 bytes) because tools take them back; other text from the file (custom properties,
+  text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total. Transforms are as
+  Blender stores them (`rotation_euler` in radians, per `rotation_mode`), rounded to 4 decimals.
+- **B4 Viewport.** `capture_viewport` takes the largest 3D viewport of Blender's windows with
+  `screen.screenshot_area` (as drawn, header and sidebars included), scales it down so its longer side is at most
+  `max_size` (as D4), saves it as JPEG quality 85 or PNG with `imbuf` (no data-block is made), and returns an image
+  block, then a text block with sizes, view (`PERSP`, `ORTHO`, `CAMERA`), camera and shading. An all-black capture (25
+  sampled pixels at most 8 in every channel) gives `failed`, and so does background mode, which has no viewport.
+- **B5 Raw Python.** `run_blender_python` is off at every start of Blender. The user turns it on for the session with
+  3D View sidebar > MCP > Allow AI Python (This Session), or with `--allow-python` on the `--command dbmcp` line; the
+  setting lives in memory only. While off, it answers `disabled` without running anything (the server's message as
+  in D5). When on, the code runs in a fresh namespace holding `bpy`, `C` (`bpy.context`) and `D` (`bpy.data`), inside
+  the context override of B2, with what it writes to `sys.stdout` collected. The result is the value of its last
+  expression (as JSON when it converts, Blender data-blocks as `{type, name}`, vectors and matrices as lists, else its
+  text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
+  `DazBlenderMCP script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
+  and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
 
 ## Records
 

@@ -29,7 +29,9 @@ before starting work; the index at the end lists what else to read and when.
   scratch folder and `DBB_SCRIPTS` to an empty folder, as the sibling's `daz_run.ps1` does. Our own tests set
   `DBMCP_MAILBOX` to a temporary folder, never the default one. What the siblings set for our plugin: "Sibling
   repositories" below.
-- Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only).
+- Blender test runs use `--factory-startup`, a temporary `BLENDER_USER_RESOURCES` and their own `TEMP`/`TMP` (set for
+  that one process only): a Blender with a window writes `quit.blend`, the user's "Recover Last Session" file, and its
+  autosaves into the system temp folder (a test run overwrote the user's, 2026-12-05).
 - This project does not use DazScriptServer (human decision below). Never read its API token
   (`%USERPROFILE%\.daz3d\dazscriptserver_token.txt`) and never change its settings (`HKCU\Software\DAZ 3D\DazScriptServer`):
   isolated instances share both with the user's real Daz, and the plugin writes its settings back when Daz closes.
@@ -57,9 +59,12 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Build the Daz plugin and run its C++ tests (heavy) | `python -I tools/build_daz_plugin.py` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `DBMCP_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
 | One run in an isolated Daz (heavy) | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> -Instance <Name> [-Then <check.py>] [-NoListen] [-RepoScripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
 | Plan item 2 acceptance (heavy, five Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
+| Assemble the Blender extension | `python -I tools/build_blender_ext.py [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
+| Plan item 3 acceptance (heavy: Blenders with windows on the user's screen) | `python -I tests/blender/accept_item3.py [--only window,background] [--versions 5.2,5.3]` (starts its own Blenders with throwaway profiles and temp folders; background mode uses the newest listed version; record in `work\blender-runs\`) |
 
-- `src/dbmcp/records.py` and `mailbox.py` go into the Blender extension (plan item 3): code that runs on Python 3.13
-  (Blender 5.2/5.3 ship 3.13.13), relative imports only, no `bpy`. `tools/check.py` runs every test on that Python.
+- `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`tools/build_blender_ext.py`
+  copies them into its `dbmcp/`): code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative imports only,
+  no `bpy`. `tools/check.py` runs every test on that Python.
 - A change to the mailbox or the server's behaviour changes `protocol/SPEC.md` with it: the record tables must match
   `records.RECORDS`, and every numbered rule needs a test that names it (`rule M7`); `tests/test_spec_sync.py` checks
   both.
@@ -82,9 +87,12 @@ Python uses the standard library only; run it with `python -I` from the reposito
   in `tests/daz_stub.js`. A DAZ Script call the stub lacks goes into the stub, after checking it exists in the SDK's
   DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).
 
-Until this repository has its own Blender driver, Blender live checks reuse the sibling's, run from
-`..\DazBlenderBridge` (heavy: one at a time, never in subagents):
-`python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py>`. Daz runs are heavy too.
+Blender and Daz live checks are heavy: one at a time, never in subagents. A one-off headless Blender script can use the
+sibling's driver, run from `..\DazBlenderBridge`: `python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py>`.
+
+- A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
+  is drawn there, popups included: a test scene script sets `preferences.view.show_splash = False` (throwaway profile
+  only) and checks the picture's pixels, not just its size (`tests/blender/item3_scene.py`).
 
 ## Repository conventions
 

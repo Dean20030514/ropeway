@@ -25,9 +25,12 @@ def _roots():
     """(label, root, validate, key, record) for both package directions and the mailbox messages."""
     d2b = _support.sample_d2b()
     b2d = {"manifest": synth.blender_to_daz_manifest(displacement=True)}  # the map first: its fields get checked
+    cloth = {"manifest": synth.blender_to_daz_manifest(clothing=True)}  # and here the clothing's
     out = [
         ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
         ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
+         "manifest", "Manifest"),
+        ("blender_to_daz clothing", cloth, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
          "manifest", "Manifest"),
     ]
     for record, message in _mailbox_samples():
@@ -135,7 +138,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.6", "0.8", "1.7", "0", "0.7.0", "x.y", None, 1):
+        for bad in ("0.1", "0.7", "0.9", "1.8", "0", "0.8.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -445,6 +448,33 @@ class RuleTest(unittest.TestCase):
         m = synth.blender_to_daz_manifest(displacement=True)
         m["assets"] = m["assets"][:1]  # a package of maps alone is fine
         self.assertEqual(schema.validate_manifest(m), [])
+
+    def test_21_clothing(self):
+        cases = [
+            (lambda a, m: a.pop("projection"), "a clothing asset needs projection"),
+            (lambda a, m: [a.pop(k) for k in ("projection", "saved_path")], "needs projection, saved_path"),
+            (lambda a, m: a.__setitem__("target_geometry_url", None), "has a target_geometry_url and value null"),
+            (lambda a, m: a.__setitem__("value", 0.0), "has a target_geometry_url and value null"),
+            (lambda a, m: a.__setitem__("name", "My Skirt"), "letters, digits and '_' only"),
+            (lambda a, m: a.__setitem__("path", a["path"][:-4] + ".obj"), "clothing is a .duf file"),
+            (lambda a, m: a.__setitem__("saved_path", "D:/Elsewhere/Skirt.duf"), "inside content_dir"),
+            (lambda a, m: a.__setitem__("saved_path", a["content_dir"] + "/../Skirt.duf"), "inside content_dir"),
+            (lambda a, m: a.__setitem__("saved_path", a["content_dir"] + "x/Skirt.duf"), "inside content_dir"),
+            (lambda a, m: a.__setitem__("saved_path", a["saved_path"][:-4] + ".dsf"), "inside content_dir"),
+            (lambda a, m: m["assets"][1].__setitem__("projection", "figure"), "projection is only for clothing"),
+            (lambda a, m: m["assets"][2].__setitem__("saved_path", None), "saved_path is only for clothing"),
+            (lambda a, m: a.__setitem__("material", "Skin"), "material is only for displacement assets"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                m = synth.blender_to_daz_manifest(clothing=True)
+                mutate(m["assets"][0], m)
+                errors = schema.validate_manifest(m)
+                self.assertTrue(any(text in e for e in errors), f"{text!r} not in {errors}")
+        for saved in (True, False):  # clothing alone, saved or not, is fine
+            m = synth.blender_to_daz_manifest(clothing=True)
+            m["assets"] = [synth.clothing_asset(saved=saved)]
+            self.assertEqual(schema.validate_manifest(m), [])
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

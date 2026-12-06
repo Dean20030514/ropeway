@@ -1,0 +1,376 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 8.4 probe: what Daz Studio 6.26 does with a static prop .duf written by dbb_format.dson.prop_duf (vertex
+// order, UVs, groups, Iray Uber materials), the Transfer Utility's defaults and a scripted transfer onto Genesis 9
+// (output node, bones, weights, following, template path), the OBJ importer's options, and saving the fitted item
+// as a Figure/Prop asset (which also writes a wearable .duf) into a temporary content directory (added for this session
+// only, addContentDirectory(dir, false)) and loading it again in a new scene. Inputs: tests/daz/make_clothing_probe.py.
+// Writes result.json in the run folder; the content directory is under work/.
+// Run: python -I tests/daz/make_clothing_probe.py work/clothing-probe, then
+//      pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_clothing.dsa -Instance Cloth -Job work\clothing-probe\job.json -TimeoutSec 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, info: {}, errors: {}, timings: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            const r = fn();
+            if (r !== undefined) { out.info[name] = r; }
+            return r;
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function v3(v) { return [v.x, v.y, v.z]; }
+    function nodesByLabel(label) {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            if (String(Scene.getNode(i).getLabel()) === label) { r.push(Scene.getNode(i)); }
+        }
+        return r;
+    }
+    function nodeNames() {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!n.inherits("DzBone")) { r.push(String(n.getName()) + "|" + String(n.getLabel()) + "|" + n.className()); }
+        }
+        return r;
+    }
+    function selectOnly(node) {
+        Scene.selectAllNodes(false);
+        if (node) { node.select(true); Scene.setPrimarySelection(node); }
+    }
+    function propValue(mat, label) {
+        const p = mat.findProperty(label) || mat.findPropertyByLabel(label);
+        if (!p) { return null; }
+        const r = { cls: p.className() };
+        if (p.inherits("DzColorProperty")) { const c = p.getColorValue(); r.value = [c.red, c.green, c.blue]; }
+        else if (p.getValue) { r.value = p.getValue(); }
+        if (p.getMapValue && p.getMapValue()) { r.map = String(p.getMapValue().getFilename()); }
+        return r;
+    }
+    function describe(node) {
+        const obj = node.getObject();
+        const shape = obj.getCurrentShape();
+        const mesh = shape.getGeometry();
+        const r = { name: String(node.getName()), label: String(node.getLabel()), cls: node.className(),
+            shape: shape.className(), mesh: mesh.className(), vertices: mesh.getNumVertices(),
+            facets: mesh.getNumFacets(), first: [], faces: [], uvs: mesh.getUVs() ? mesh.getUVs().getNumValues() : -1,
+            groups: [], materials: [], assetUri: String(node.assetUri || ""), modifiers: [] };
+        for (let i = 0; i < 5; i++) { r.first.push(v3(mesh.getVertex(i))); }
+        r.last = [v3(mesh.getVertex(mesh.getNumVertices() - 2)), v3(mesh.getVertex(mesh.getNumVertices() - 1))];
+        for (let i = 0; i < 3; i++) {
+            const f = mesh.getFacet(i);
+            r.faces.push({ v: [f.vertIdx1, f.vertIdx2, f.vertIdx3, f.vertIdx4], uv: [f.uvwIdx1, f.uvwIdx2, f.uvwIdx3, f.uvwIdx4],
+                mat: f.materialIndex, group: f.faceGroupIndex });
+        }
+        const seam = mesh.getFacet(31);
+        r.seamFace = { v: [seam.vertIdx1, seam.vertIdx2, seam.vertIdx3, seam.vertIdx4], uv: [seam.uvwIdx1, seam.uvwIdx2, seam.uvwIdx3, seam.uvwIdx4] };
+        for (let i = 0; i < mesh.getNumFaceGroups(); i++) { r.groups.push(String(mesh.getFaceGroup(i).name)); }
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            r.materials.push({ name: String(m.getName()), cls: m.className(), type: String(m.getMaterialName()),
+                base: propValue(m, "Base Color") || propValue(m, "Diffuse Color"), metal: propValue(m, "Metallicity"),
+                rough: propValue(m, "Glossy Roughness"), layered: propValue(m, "Glossy Layered Weight"),
+                refl: propValue(m, "Glossy Reflectivity"), cutout: propValue(m, "Cutout Opacity"),
+                mixing: propValue(m, "Base Mixing") });
+        }
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            r.modifiers.push(String(m.getName()) + "|" + m.className());
+        }
+        if (node.getFollowTarget) { const t = node.getFollowTarget(); r.follows = t ? String(t.getName()) : null; }
+        r.parent = node.getNodeParent() ? String(node.getNodeParent().getName()) : null;
+        if (node.inherits("DzFigure")) {
+            r.bones = node.getAllBones().length;
+            const sb = node.getSkinBinding();
+            if (sb) {
+                let used = 0;
+                for (let i = 0; i < sb.getNumBoneBindings(); i++) {
+                    const w = sb.getBoneBinding(i).getWeights();
+                    let any = false;
+                    for (let k = 0; k < w.getNumWeights() && !any; k++) { any = w.getFloatWeight(k) > 0; }
+                    if (any) { used++; }
+                }
+                r.skin = { bindings: sb.getNumBoneBindings(), used: used, mode: sb.getBindingMode(), general: sb.getGeneralMapMode() };
+            }
+        }
+        return r;
+    }
+    function cachedPoints(node) {
+        processEvents();
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const pts = [];
+        for (let i = 0; i < g.getNumVertices(); i++) { pts.push(v3(g.getVertex(i))); }
+        return pts;
+    }
+    function maxDiff(a, b) {
+        let m = 0;
+        for (let i = 0; i < Math.min(a.length, b.length); i++) {
+            m = Math.max(m, Math.abs(a[i][0] - b[i][0]), Math.abs(a[i][1] - b[i][1]), Math.abs(a[i][2] - b[i][2]));
+        }
+        return m;
+    }
+
+    step("env", function () {
+        return { transfer: typeof DzTransferUtility, uber: typeof DzUberIrayMaterial, nodeSupport: typeof DzNodeSupportAssetFilter,
+            wearables: typeof DzWearablesAssetFilter, objImporter: typeof DzObjImporter, version: String(App.longVersionString) };
+    });
+    step("load", function () { App.getContentMgr().openFile(G9, false); processEvents(); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+
+    // 1. the prop .duf
+    step("duf", function () {
+        selectOnly(null);
+        const t = Date.now();
+        App.getContentMgr().openFile(job.duf, true);
+        processEvents();
+        const r = { ms: Date.now() - t, nodes: nodeNames() };
+        const n = Scene.findNode("DbbProbeSkirt");
+        if (n) { r.prop = describe(n); }
+        return r;
+    });
+    step("bare", function () {
+        selectOnly(null);
+        App.getContentMgr().openFile(job.bare, true);
+        processEvents();
+        const n = Scene.findNode("DbbProbeSkirtBare");
+        return n ? describe(n) : { missing: true, nodes: nodeNames() };
+    });
+    step("uberCtor", function () {
+        if (typeof DzUberIrayMaterial !== "function") { return "no constructor"; }
+        const m = new DzUberIrayMaterial();
+        return { cls: m.className(), type: String(m.getMaterialName()), props: m.getNumProperties() };
+    });
+
+    // 2. the Transfer Utility
+    const GETTERS = ["getAdaptiveTolerance", "getAddSmoothModifier", "getAdjustTargetBase", "getConsiderLinesAsRigid",
+        "getContentType", "getDistanceSquaredTolerance", "getFitToFigure", "getLockViewOnTransfer", "getMergeHierarchies",
+        "getMorphTransferList", "getNearness", "getOverrideExistingMorphs", "getParentToFigure", "getProjectionTemplatePath",
+        "getRemoveOriginalTarget", "getRemoveUnusedTargetBones", "getRemoveUnusedTargetBonesIsGreedy", "getRespectHiddenFacets",
+        "getSmartLeftRightHandling", "getSourceBase", "getSourceType", "getTargetBase", "getTargetReplacesSource",
+        "getTargetType", "getTransferBinding", "getTransferFaceGroups", "getTransferMaterialGroups", "getTransferMorphs",
+        "getTransferRegionGroups", "getTransferSelectionMap", "getTransferSourceMorphs", "getTransferTemplateMorphs",
+        "getTransferUVs", "getUseNearness", "getUseSpecifiedContentType", "getUVSpaceProjection", "getVertexFirstProjection"];
+    function settings(tu) {
+        const r = {};
+        GETTERS.forEach(function (g) {
+            try { const v = tu[g](); r[g] = Array.isArray(v) ? v.map(String) : (typeof v === "object" && v !== null ? String(v) : v); }
+            catch (e) { r[g] = "error: " + e; }
+        });
+        return r;
+    }
+    step("tuDefaults", function () { return settings(new DzTransferUtility()); });
+
+    let fitted = null;
+    let restBefore = null;
+    const propRest = { DbbProbeSkirt: null, DbbProbeSkirtBare: null };
+    function transfer(propName, adjust) {
+        const prop = Scene.findNode(propName);
+        propRest[propName] = cachedPoints(prop);
+        const label = String(prop.getLabel());
+        const tu = new DzTransferUtility();
+        tu.setSilentImporters(true);
+        const r = { setSource: tu.setSource(fig), baseCurrent: tu.setSourceBaseCurrent(), setTarget: tu.setTarget(prop) };
+        tu.setProjectionTemplatePath(job.template);
+        tu.setTransferTemplateMorphs(false);
+        tu.setTransferBinding(true);
+        tu.setTransferFaceGroups(true);
+        tu.setTransferRegionGroups(true);
+        tu.setTransferSelectionMap(true);
+        tu.setTransferMorphs(false);
+        tu.setFitToFigure(true);
+        tu.setParentToFigure(true);
+        tu.setAdjustTargetBase(adjust);
+        r.templateBack = String(tu.getProjectionTemplatePath());
+        r.before = settings(tu);
+        const t = Date.now();
+        r.ok = tu.doTransfer();
+        r.ms = Date.now() - t;
+        processEvents();
+        let outFig = null;
+        try { outFig = tu.getTargetOutputFigure(); } catch (e) { r.outputError = String(e); }
+        r.outputFigure = outFig ? String(outFig.getName()) + "|" + outFig.className() : null;
+        r.byLabel = nodesByLabel(label).map(function (n) { return String(n.getName()) + "|" + n.className(); });
+        r.byName = Scene.findNode(propName) ? Scene.findNode(propName).className() : null;
+        r.nodes = nodeNames();
+        r.node = outFig || nodesByLabel(label).filter(function (n) { return n.inherits("DzFigure"); })[0] || null;
+        if (r.node) { r.fitted = describe(r.node); }
+        return r;
+    }
+    step("transfer", function () {
+        const r = transfer("DbbProbeSkirt", false);
+        fitted = r.node;
+        delete r.node;
+        if (fitted) {
+            restBefore = cachedPoints(fitted);
+            r.vsProp = maxDiff(restBefore, propRest.DbbProbeSkirt);
+        }
+        return r;
+    });
+    // the figure with a body shape dialled, "Reverse Source Shape From Target" on: at the figure's base shape the item
+    // should take the base body's shape, and with the morph back on it should be where it was modelled
+    // body shapes the user's Genesis 9 Starter Essentials has (data/DAZ 3D/Genesis 9/Base/Morphs/Daz 3D/Base *9)
+    const BODY_MORPHS = ["BaseFeminine_body_bs_Body", "BaseMasculine_body_bs_Body"];
+    function bodyMorph(index) {
+        const obj = fig.getObject();
+        const found = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const n = String(obj.getModifier(i).getName());
+            if (BODY_MORPHS.indexOf(n) >= 0) { found.push(n); }
+        }
+        found.sort(function (a, b) { return BODY_MORPHS.indexOf(a) - BODY_MORPHS.indexOf(b); });
+        return found.length > index ? obj.findModifier(found[index]) : null;
+    }
+    step("transferMorphed", function () {
+        const morph = bodyMorph(0);
+        if (!morph) { return { none: true }; }
+        morph.getValueControl().setValue(1);
+        processEvents();
+        const r = transfer("DbbProbeSkirtBare", true);
+        r.morph = String(morph.getName());
+        const node = r.node;
+        delete r.node;
+        if (node) {
+            const on = cachedPoints(node);
+            r.onVsModelled = maxDiff(on, propRest.DbbProbeSkirtBare);
+            morph.getValueControl().setValue(0);
+            const off = cachedPoints(node);
+            r.offVsModelled = maxDiff(off, propRest.DbbProbeSkirtBare);
+            r.ownMorphs = [];
+            const o = node.getObject();
+            for (let i = 0; i < o.getNumModifiers(); i++) { r.ownMorphs.push(String(o.getModifier(i).getName())); }
+            Scene.removeNode(node);
+        } else {
+            morph.getValueControl().setValue(0);
+        }
+        processEvents();
+        return r;
+    });
+
+    // 3. poses and a body morph move it
+    step("pose", function () {
+        if (!fitted) { throw new Error("no fitted figure"); }
+        const thigh = fig.findBone("l_thigh");
+        thigh.getXRotControl().setValue(-45);
+        const posed = cachedPoints(fitted);
+        thigh.getXRotControl().setValue(0);
+        let moved = 0;
+        for (let i = 0; i < posed.length; i++) {
+            if (Math.abs(posed[i][1] - restBefore[i][1]) + Math.abs(posed[i][2] - restBefore[i][2]) > 0.01) { moved++; }
+        }
+        return { moved: moved, count: posed.length, back: maxDiff(cachedPoints(fitted), restBefore) };
+    });
+    step("morph", function () {
+        if (!fitted) { throw new Error("no fitted figure"); }
+        const m = bodyMorph(1) || bodyMorph(0);
+        if (!m) { return { none: true }; }
+        const name = String(m.getName());
+        m.getValueControl().setValue(1);
+        processEvents();
+        const pts = cachedPoints(fitted);
+        const own = fitted.getObject().findModifier(name);
+        const r = { morph: name, moved: maxDiff(pts, restBefore), projected: !!own };
+        m.getValueControl().setValue(0);
+        r.back = maxDiff(cachedPoints(fitted), restBefore);
+        return r;
+    });
+
+    // 4. the OBJ importer
+    step("obj", function () {
+        const imp = App.getImportMgr().findImporterByClassName("DzObjImporter");
+        const s = new DzFileIOSettings();
+        imp.getDefaultOptions(s);
+        const r = { defaults: String(s.toJsonString()) };
+        s.setIntValue("RunSilent", 1);
+        s.setFloatValue("Scale", 1.0);
+        selectOnly(null);
+        const err = imp.readFile(job.obj, s);
+        r.err = err && err.valueOf ? err.valueOf() : String(err);
+        processEvents();
+        const n = Scene.findNodeByLabel("DbbObjSkirt") || Scene.findNode("DbbObjSkirt");
+        r.nodes = nodeNames();
+        if (n) { r.prop = describe(n); }
+        return r;
+    });
+
+    // 5. save as a Figure/Prop asset and a wearable preset, then load them in a new scene
+    const content = job.content;
+    // the Figure/Prop asset filter also writes this wearable .duf (parent and conform target "@selection")
+    const wearable = content + "/People/Genesis 9/Clothing/DazBlenderBridge/DbbProbeSkirt support.duf";
+    step("save", function () {
+        if (!fitted) { throw new Error("no fitted figure"); }
+        new DzDir(content).mkpath(content + "/People/Genesis 9/Clothing/DazBlenderBridge");
+        const cm = App.getContentMgr();
+        cm.addContentDirectory(content, false);
+        const r = { mapped: !!cm.contentDirectoryIsMapped(content) };
+        const f = new DzNodeSupportAssetFilter();
+        f.setNode(fitted);
+        const s = new DzFileIOSettings();
+        f.getDefaultOptions(s);
+        r.supportDefaults = String(s.toJsonString());
+        s.setStringValue("RunSilent", "yes");
+        s.setStringValue("BaseDataPath", content);
+        s.setStringValue("VendorName", "DazBlenderBridge");
+        s.setStringValue("ProductName", "Probe");
+        s.setStringValue("ItemName", "DbbProbeSkirt");
+        r.supportAfter = String(s.toJsonString());
+        const e1 = f.doSave(s, wearable, "");
+        r.supportErr = e1 && e1.valueOf ? e1.valueOf() : String(e1);
+        r.files = [];
+        const walk = function (d) {
+            const dd = new DzDir(d);
+            dd.entryList(["*"], DzDir.Files).forEach(function (n) { r.files.push((d + "/" + n).substring(content.length)); });
+            dd.entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).forEach(function (n) { walk(d + "/" + n); });
+        };
+        walk(content);
+        r.fittedUri = String(fitted.assetUri || "");
+        return r;
+    });
+    step("reload", function () {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const g = Scene.findNode("Genesis9");
+        selectOnly(g);
+        App.getContentMgr().openFile(wearable, true);
+        processEvents();
+        const r = { nodes: nodeNames() };
+        const items = nodesByLabel("DbbProbeSkirt");
+        if (items.length) {
+            r.item = describe(items[0]);
+            r.restDiff = restBefore ? maxDiff(cachedPoints(items[0]), restBefore) : null;
+            const thigh = g.findBone("l_thigh");
+            thigh.getXRotControl().setValue(-45);
+            r.posedDiff = maxDiff(cachedPoints(items[0]), restBefore);
+            thigh.getXRotControl().setValue(0);
+        }
+        return r;
+    });
+
+    finish();
+})();

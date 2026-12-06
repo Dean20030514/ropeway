@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Blender to Daz": loads the morphs and the pose that the DazBlenderBridge Blender add-on wrote
-// (File > Export > Daz Morph and Pose, or Send to Daz) into the current scene.
+// "Blender to Daz": loads the morphs, the pose and the clothing that the DazBlenderBridge Blender add-on wrote
+// (File > Export > Daz Morph and Pose or Daz Clothing, or Send to Daz) into the current scene.
 // When Blender's Send to Daz left a package in the mailbox (format/SPEC.md "Mailbox"), it offers that one first;
 // otherwise, or on request, pick the package's manifest.json.
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
@@ -66,6 +66,10 @@
         (r.maps || []).forEach(function (m) {
             lines.push("Displacement map on " + m.figure + " / " + m.material + ": " + m.min + " to " + m.max
                 + " cm, SubD Displacement Level " + m.subd_level);
+        });
+        (r.clothing || []).forEach(function (c) {
+            lines.push("Clothing " + c.label + " fitted to " + c.figure + ": " + c.vertices + " vertices, " + c.bones
+                + " bones" + (c.saved ? ", saved as " + c.saved : ""));
         });
         let text = (lines.length ? lines.join("\n") : "Nothing was loaded.") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {

@@ -1,5 +1,5 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.7) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.8) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false })
@@ -9,7 +9,7 @@
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.7";
+const FORMAT_VERSION = "0.8";
 
 // ---------------------------------------------------------------- files
 
@@ -642,30 +642,34 @@ const REST_CHANNELS = [
     ["getXScaleControl", 1], ["getYScaleControl", 1], ["getZScaleControl", 1], ["getScaleControl", 1],
 ];
 
+function setRestChannels(node, saved) {
+    // Puts one node's transform channels at their rest values (own values only), recording in saved what
+    // restorePose() needs.
+    REST_CHANNELS.forEach(function (ch) {
+        const c = node[ch[0]] ? node[ch[0]]() : null;
+        if (!c) {
+            return;
+        }
+        const raw = rawValue(c);
+        if (raw === ch[1]) {
+            return;
+        }
+        const locked = c.isLocked ? c.isLocked() : false;
+        if (locked) {
+            c.lock(false);
+        }
+        saved.push([c, raw, locked]);
+        c.setValue(ch[1]);
+    });
+}
+
 function setRestPose(figure, saved) {
     // Puts the figure's bone channels at their rest values (own values only: what other properties drive through
     // ERC stays, e.g. Genesis 9's eye convergence), recording in saved what restorePose() needs. Fitted figures follow.
     if (!figure || !figure.inherits || !figure.inherits("DzFigure")) {
         return;
     }
-    figure.getAllBones().forEach(function (b) {
-        REST_CHANNELS.forEach(function (ch) {
-            const c = b[ch[0]] ? b[ch[0]]() : null;
-            if (!c) {
-                return;
-            }
-            const raw = rawValue(c);
-            if (raw === ch[1]) {
-                return;
-            }
-            const locked = c.isLocked ? c.isLocked() : false;
-            if (locked) {
-                c.lock(false);
-            }
-            saved.push([c, raw, locked]);
-            c.setValue(ch[1]);
-        });
-    });
+    figure.getAllBones().forEach(function (b) { setRestChannels(b, saved); });
 }
 
 function settle() {
@@ -1657,4 +1661,7 @@ module.exports = {
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,
+    setRestChannels: setRestChannels,
+    setRestPose: setRestPose,
+    restorePose: restorePose,
 };

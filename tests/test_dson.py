@@ -158,6 +158,101 @@ class PoseTest(unittest.TestCase):
             dson.pose_duf("/p.duf", [], morphs={"bad name": 1.0})
 
 
+def _prop_mesh():
+    """A pentagon and a quad sharing the edge 1-2; vertex 1 has another UV in the quad (a seam), vertex 2 the same
+    UV value under another index."""
+    verts = [[0, 0, 0], [2, 0, 0], [2, 2, 0], [1, 3, 0], [0, 2, 0], [4, 0, 0], [4, 2, 0]]
+    coords = [[0, 0], [0.5, 0], [0.5, 0.5], [0.25, 0.75], [0, 0.5], [0.6, 0], [1, 0], [1, 0.5], [0.5, 0.5]]
+    return {"vertices": verts, "faces": [[0, 1, 2, 3, 4], [1, 5, 6, 2]], "face_groups": ["Shirt"],
+            "face_group_indices": [0, 0], "face_materials": [0, 1],
+            "uv": {"name": "Blender UVs", "coords": coords, "face_indices": [[0, 1, 2, 3, 4], [5, 6, 7, 8]]}}
+
+
+class PropTest(unittest.TestCase):
+    """Clothing props (format/SPEC.md "DSON assets written by Blender to Daz", static prop): the shape of scene files
+    Daz Studio saves with a prop inside, as loaded in Daz Studio 6.26 by tests/daz/probe_clothing.dsa."""
+
+    def make(self, mesh=None, materials=None):
+        mats = materials if materials is not None else [
+            ("Cloth", dson.uber_channels(base_color=(0.1, 0.2, 0.6), base_image="C:/Tex/cloth col.png",
+                                         roughness=0.7, normal_image="C:/Tex/n.png", normal_strength=0.5)),
+            ("Trim", dson.uber_channels())]
+        return dson.prop_duf("/C%3A/Pkg/clothing/Shirt-1.duf", "Shirt", "Shirt", mesh or _prop_mesh(), mats,
+                             modified="2026-12-05T00:00:00Z")
+
+    def test_split_faces(self):
+        self.assertEqual(dson.split_faces([[0, 1, 2, 3, 4], [1, 5, 6, 2], [0, 1, 2]]),
+                         ([[0, 1, 2], [0, 2, 3], [0, 3, 4], [1, 5, 6, 2], [0, 1, 2]], [0, 0, 0, 1, 2]))
+        with self.assertRaises(dson.DsonError):
+            dson.split_faces([[0, 1]])
+
+    def test_shape(self):
+        d, source = self.make()
+        self.assertEqual(source, [0, 0, 0, 1])
+        self.assertEqual(set(d), {"file_version", "asset_info", "geometry_library", "node_library",
+                                  "material_library", "uv_set_library", "scene"})
+        self.assertEqual(d["asset_info"]["type"], "scene_subset")
+        (geo,) = d["geometry_library"]
+        self.assertEqual(geo["id"], "Shirt-geometry")
+        self.assertEqual(geo["vertices"]["count"], 7)
+        self.assertEqual(geo["polylist"]["values"],
+                         [[0, 0, 0, 1, 2], [0, 0, 0, 2, 3], [0, 0, 0, 3, 4], [0, 1, 1, 5, 6, 2]])
+        self.assertEqual(geo["polygon_material_groups"]["values"], ["Cloth", "Trim"])
+        self.assertEqual(geo["default_uv_set"], "#Blender%20UVs")
+        (node,) = d["node_library"]
+        self.assertEqual((node["type"], node["presentation"]["type"]), ("node", "Prop"))
+        self.assertEqual([c["value"] for c in node["center_point"]], [2.0, 0.0, 0.0])  # bottom centre of the box
+        scene = d["scene"]
+        self.assertEqual(scene["nodes"][0]["geometries"][0]["url"], "#Shirt-geometry")
+        self.assertEqual([m["groups"] for m in scene["materials"]], [["Cloth"], ["Trim"]])
+        self.assertEqual(scene["uvs"][0]["parent"], "#Shirt-geometry-1")
+
+    def test_uv_overrides(self):
+        (uv,) = self.make()[0]["uv_set_library"]
+        self.assertEqual(uv["vertex_count"], 7)
+        # one UV per vertex (its first corner's), then the seam corner's UV as an override; equal values need none
+        self.assertEqual(uv["uvs"]["values"][:7], [[0, 0], [0.5, 0], [0.5, 0.5], [0.25, 0.75], [0, 0.5], [1, 0],
+                                                    [1, 0.5]])
+        self.assertEqual(uv["uvs"]["values"][7:], [[0.6, 0]])
+        self.assertEqual(uv["polygon_vertex_indices"], [[3, 1, 7]])
+
+    def test_materials(self):
+        d = self.make()[0]
+        cloth = d["material_library"][0]
+        self.assertEqual(cloth["extra"][0], {"type": "studio/material/uber_iray", "version": "1.1.0.0"})
+        self.assertEqual(cloth["diffuse"]["channel"]["value"], [0.1, 0.2, 0.6])
+        self.assertEqual(cloth["diffuse"]["channel"]["image_file"], "/C%3A/Tex/cloth%20col.png")
+        chans = {c["channel"]["id"]: c["channel"] for c in cloth["extra"][1]["channels"]}
+        self.assertEqual(chans["Glossy Roughness"]["value"], 0.7)
+        self.assertEqual((chans["Glossy Layered Weight"]["value"], chans["Glossy Reflectivity"]["value"]), (1.0, 0.5))
+        self.assertEqual((chans["Normal Map"]["value"], chans["Normal Map"]["image_file"]), (0.5, "/C%3A/Tex/n.png"))
+        trim = {c["channel"]["id"] for c in d["material_library"][1]["extra"][1]["channels"]}
+        self.assertNotIn("Normal Map", trim)  # only with an image
+        inst = d["scene"]["materials"][0]
+        self.assertEqual((inst["id"], inst["url"], inst["geometry"]), ("Cloth-1", "#Cloth", "#Shirt-geometry-1"))
+
+    def test_without_uvs(self):
+        mesh = _prop_mesh()
+        del mesh["uv"]
+        d = self.make(mesh)[0]
+        self.assertNotIn("uv_set_library", d)
+        self.assertNotIn("default_uv_set", d["geometry_library"][0])
+
+    def test_bad_input(self):
+        def broken(**changes):
+            m = _prop_mesh()
+            m.update(changes)
+            return m
+        for mesh in (broken(faces=[[0, 1, 7]]), broken(faces=[[0, 1, 1]]), broken(face_materials=[0, 2]),
+                     broken(face_group_indices=[0]), broken(vertices=[[0, 0, float("nan")]] * 7)):
+            with self.assertRaises(dson.DsonError):
+                self.make(mesh)
+        with self.assertRaises(dson.DsonError):
+            self.make(materials=[("Cloth", {}), ("Cloth", {})])
+        with self.assertRaises(dson.DsonError):
+            dson.prop_duf("/x.duf", "My Shirt", "My Shirt", _prop_mesh(), [("A", {}), ("B", {})])
+
+
 class BlenderToDazFlowTest(unittest.TestCase):
     """The way back with the generated figure: edited vertices -> .dsf in a content dir -> blender_to_daz manifest."""
 

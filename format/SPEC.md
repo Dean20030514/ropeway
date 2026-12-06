@@ -1,8 +1,8 @@
-# Exchange package format 0.7
+# Exchange package format 0.8
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
-writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory and a
-package that lists them, which Daz Studio reads.
+writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
+clothing made in Blender (`.duf` props) into the package, with a package that lists them, which Daz Studio reads.
 
 The reference implementation is `src/dbb_format/` (Python standard library only). The record tables below are parsed
 by `tests/test_spec_sync.py` and must match `src/dbb_format/schema.py`: change both together.
@@ -18,6 +18,7 @@ A package is a folder:
   textures/...           optional: images the writer created, referenced by MaterialValue.image
   strands/<id>.bin       optional: the strands of an Object with `strands` (binary, see "Strands")
   hd/<id>.bin            optional: the subdivided shape of an Object with `hd` (binary, see "HD shapes")
+  clothing/<name>-<time>.duf   optional (blender_to_daz): the prop of a `clothing` asset (see "Clothing")
 ```
 
 - `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
@@ -51,6 +52,8 @@ A package is a folder:
   "Strands").
 - Changes in 0.7: HD shapes (`Object.hd`, the HD record, the `hd/` folder, rule 19; see "HD shapes"); displacement
   map assets (AssetEntry `type` `displacement` and its four fields, rule 20; see "Displacement maps").
+- Changes in 0.8: clothing made in Blender (AssetEntry `type` `clothing`, `projection` and `saved_path`, rule 21, the
+  package's `clothing/` folder; see "Clothing").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -236,6 +239,46 @@ base resolution. An AssetEntry of `type` `displacement` lists each map.
   with those properties (strength 0 to 2, default 0; minimum and maximum default ±0.1; SubD Displacement Level 0 to 12,
   default 0), and an image the image manager loads has gamma 0 (automatic) until it is set.
 
+## Clothing
+
+A mesh made in Blender (not imported from Daz) reaches Daz as clothing for a figure imported from Daz (plan item 8.4).
+An AssetEntry of `type` `clothing` lists it.
+
+- The Blender side writes the mesh as a static prop `.duf` with geometry, UVs and materials inside (see "DSON assets
+  written by Blender to Daz") into the package: `clothing/<name>-<time>.duf`, a new name each time, because Daz keeps
+  what it loaded from a path. Vertices are in the figure's rest space: where the clothing sits around the figure in
+  Blender, relative to the figure's mesh object, converted to Daz units and axes. The figure's armature must be at
+  rest, because the Transfer Utility fits to the rest pose: Pose Position "Rest Position", or a pose that moves no
+  vertex of the figure's mesh more than 0.01 cm (Armature modifier blend of the posed deform bones). Daz's own rest
+  pose keeps what controllers add to the bones (Genesis 9's eyes stay turned 3 degrees; no body vertex is weighted to
+  them), so a figure imported at rest has such bones posed.
+- The Daz loader opens the `.duf` (a new prop at the origin), puts the figure's bones and its node's own channels at
+  rest (morphs keep their values), runs Daz's Transfer Utility from the figure to the prop, and puts the channels
+  back. Settings, all set explicitly because the script object's defaults differ from Daz's dialog (DS 6.26: binding,
+  fitting and face groups off): bone weights (binding), face groups, region groups and the selection map on; morph
+  transfer and template morphs off (auto-follow projects the figure's morphs when they are dialled); fit to and parent
+  to the figure; "Reverse Source Shape From Target" on, so morphs that are on while fitting are taken out of the
+  clothing's base shape and come back through auto-follow. The result is a fitted figure named `name` that follows the
+  figure; the prop is gone.
+- `projection`: `figure` projects from the figure; the other values use the figure's projection template of that kind,
+  as the Transfer Utility lists them: the `.dsf` in `<folder of the figure's .dsf>/Tools/Projection Templates/<prefix>
+  <Kind>/`, Kind `Bodysuit Loose`, `Bodysuit Tight`, `Dress Loose`, `Dress Tight`, `Footwear` or `Long Gloves`
+  (Genesis 9: `G9 Dress Loose/G9LooseDressTemplate.dsf`). Without such a template the loader warns and uses `figure`.
+- `saved_path`: unless null, the fitted item is saved as Daz's File > Save As > Support Asset > Figure/Prop Assets
+  does (`DzNodeSupportAssetFilter`): support files under `<content_dir>/data/<author>/Clothing/<name>/`, the author
+  being the prop's `asset_info.contributor.author`, and at `saved_path` a wearable `.duf` whose parent and
+  `conform_target` are `name://@selection:`, so loading it with the figure selected fits it again.
+- Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_clothing.dsa`): the prop keeps the vertex order, the UVs
+  of every corner, face groups and materials, and Daz shows the Iray Uber values written; fitted with no morph on, the
+  item's rest shape equals the prop's within 2e-5 cm, it gets 18 bones and a skin binding, a bent thigh moves it, a
+  body morph moves it through a projected morph; the saved wearable loaded into a new scene with Genesis 9 selected
+  is fitted again (rest shape within 1e-5 cm, materials kept). Fitted with a morph at 1 (BaseFeminine), the item with
+  that morph on is within 0.77 cm of where it was modelled: the Transfer Utility's projection is not exact.
+  On the default Genesis 9 (its own morphs on; `tests/daz/fit_clothing_g9.dsa`) a top fitted from the figure is
+  within 0.16 cm and a skirt fitted from `G9 Dress Loose` within 0.058 cm, near the navel, the same as Daz's own
+  Transfer Utility on the same mesh imported as OBJ. The fitted item's face groups are the figure's (the Transfer
+  Utility replaces them); its material groups are kept.
+
 ## Controls
 
 A figure's `controls` are the Daz properties (ERC formulas) that make correctives and some bone channels follow the
@@ -336,7 +379,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.7`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.8`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -557,17 +600,19 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `type` | string | yes | `morph`, `pose`, `displacement` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"). |
+| `type` | string | yes | `morph`, `pose`, `displacement`, `clothing` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"); `clothing`: a `.duf` prop to fit to the figure (see "Clothing"). |
 | `path` | string | yes | | Absolute path of the written file. |
-| `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into. |
-| `name` | string | yes | | Morph name, pose preset name, or the map's file name without `.png`. |
-| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's figure); null for poses. |
+| `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into; for clothing, the one `saved_path` is in. |
+| `name` | string | yes | | Morph name, pose preset name, the map's file name without `.png`, or the clothing's node name. |
+| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's or the clothing's figure); null for poses. |
 | `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages. |
-| `value` | number\|null | yes | | Morph value to set after loading; null for poses and maps. |
+| `value` | number\|null | yes | | Morph value to set after loading; null for poses, maps and clothing. |
 | `material` | string | no | | Displacement maps only: name of the figure's material that gets the map (`Material.name`). |
 | `displacement_min` | number | no | | Displacement maps only: displacement (cm, along the normal) of grey value 0. |
 | `displacement_max` | number | no | | Displacement maps only: displacement (cm) of grey value 65535. |
 | `detail_level` | integer | no | | Displacement maps only: subdivision level the map was baked at (Catmull-Clark steps from the base mesh). |
+| `projection` | string | no | `figure`, `bodysuit_loose`, `bodysuit_tight`, `dress_loose`, `dress_tight`, `footwear`, `long_gloves` | Clothing only: what the Transfer Utility projects weights from: the figure itself or one of its projection templates (see "Clothing"). |
+| `saved_path` | string\|null | no | | Clothing only: absolute path of the wearable `.duf` the fitted item is saved as, inside `content_dir`; null to leave it unsaved. |
 
 ### MailboxPresence
 
@@ -655,6 +700,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 20. Assets: a `displacement` asset has `material`, `displacement_min`, `displacement_max` and `detail_level`, a
     `target_geometry_url` and `value` null; its `path` ends in `.png`; `displacement_min` < `displacement_max`;
     `detail_level` is 1 to 12. Other assets have none of these four fields.
+21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither), a
+    `target_geometry_url` and `value` null; `name` uses letters, digits and `_` only; `path` ends in `.duf`;
+    `saved_path` is null or a `.duf` path inside `content_dir`.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -678,6 +726,24 @@ Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<aut
 - `scene.animations`: one entry per channel, `url` `name://@selection/<bone>:?<channel>/<axis>/value` (bones),
   `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<morph>:?value/value` (morph values),
   `keys` `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.
+
+Static prop (`.duf`) of a clothing asset, written into the package (see "Clothing"), shaped like the scene files Daz
+Studio saves with a prop's geometry inside (`dson.prop_duf`):
+
+- `file_version` `0.6.1.0`; `asset_info` with `id` (the file's URL), `type` `scene_subset`, `contributor.author`.
+- `geometry_library`: one `polygon_mesh` with id `<name>-geometry`: `vertices`, `polygon_groups`,
+  `polygon_material_groups`, `polylist` with `[group, material, v0, v1, v2(, v3)]` per polygon (3 or 4 corners),
+  `default_uv_set`.
+- `uv_set_library`: one UV set: a UV per vertex (that of the vertex's first corner) and, for each corner whose UV
+  differs, `polygon_vertex_indices` entries `[polygon, vertex, uv]`.
+- `node_library`: one node of `type` `node` with `presentation.type` `Prop`, its centre at the bottom centre of the
+  bounding box.
+- `material_library`: an Iray Uber material per material (`extra` `{"type": "studio/material/uber_iray", "version":
+  "1.1.0.0"}`, then `studio_material_channels`): `diffuse` (Base Color) at the top level; `Metallic Weight`,
+  `Glossy Layered Weight`, `Glossy Reflectivity`, `Glossy Roughness`, `Cutout Opacity` and, with an image, `Normal Map`
+  in the channels; images as `image_file` URLs of absolute paths.
+- `scene`: the node with its geometry instance, the UV set instance, and one material instance per material whose
+  `groups` is its name.
 
 What the Blender exporter writes:
 
@@ -707,3 +773,12 @@ What the Blender exporter writes:
   posed and Daz's correctives read the same values as Blender's; bones without Euler channels get the triple with the
   middle angle within [-90, 90]. The figure node's own channels are not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
   that this is what Daz shows (see the Daz script `Load from Blender`).
+- Clothing: the mesh as the viewport shows it (modifiers and shape keys evaluated), in the figure's rest space (see
+  "Clothing"); faces with more than 4 corners become fans of triangles from their first corner; one face group named
+  after the object; the active UV map (none without one); a material per material slot (an empty slot becomes
+  `Default`), with Iray Uber values from its Principled BSDF: Base Color (value or image texture) to `diffuse`,
+  Metallic to `Metallic Weight`, Roughness to `Glossy Roughness`, Specular IOR Level to `Glossy Reflectivity` (with
+  `Glossy Layered Weight` 1, the inverse of the importer's reading), Alpha to `Cutout Opacity`, a Normal Map node's
+  image and strength to `Normal Map`. Images packed into the .blend or generated are left out with a warning. A mesh
+  imported from Daz, a figure without a geometry asset, or an armature posed so that it moves the figure's mesh is
+  refused.

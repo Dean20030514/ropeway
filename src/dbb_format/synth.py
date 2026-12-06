@@ -426,10 +426,20 @@ def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):
             "displacement_max": 0.25, "detail_level": HD_LEVEL}
 
 
-def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False):
+def clothing_asset(content_dir="C:/Temp/DbbContent", package_dir="C:/Temp/DbbPackage", saved=True):
+    """An AssetEntry of clothing for the cube figure (format/SPEC.md "Clothing")."""
+    return {"type": "clothing", "path": f"{package_dir}/clothing/Skirt-20261205-120000.duf",
+            "content_dir": content_dir, "name": "Skirt",
+            "target_geometry_url": "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure-1",
+            "target_label": "Cube Figure", "value": None, "projection": "dress_loose",
+            "saved_path": f"{content_dir}/People/Cube Figure/Clothing/DazBlenderBridge/Skirt.duf" if saved else None}
+
+
+def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False, clothing=False):
     """A blender_to_daz manifest listing one morph and one pose preset (with `displacement`, a displacement map
-    first)."""
-    assets = [displacement_asset(content_dir)] if displacement else []
+    first; with `clothing`, a clothing asset first)."""
+    assets = [clothing_asset(content_dir)] if clothing else []
+    assets += [displacement_asset(content_dir)] if displacement else []
     assets += [
         {
             "type": "morph",

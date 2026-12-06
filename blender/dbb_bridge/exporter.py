@@ -296,22 +296,44 @@ def displacement_maps(context, mesh, arm, content_dir, label, size, author):
     return files, assets, result
 
 
+def check_folders(content_dir, package_dir):
+    """(content dir, package folder) as absolute paths: the content directory exists and holds no package."""
+    if not content_dir or not os.path.isdir(content_dir):
+        raise ExportError_(f"the Daz content directory {content_dir!r} does not exist")
+    if not package_dir:
+        raise ExportError_("no package folder given")
+    content_dir, package_dir = os.path.abspath(content_dir), os.path.abspath(package_dir)
+    try:
+        inside = os.path.commonpath([content_dir, package_dir]) == content_dir
+    except ValueError:  # different drives
+        inside = False
+    if inside:
+        raise ExportError_("put the package folder outside the content directory (Daz would list it as content)")
+    return content_dir, package_dir
+
+
+def write_export(files, manifest, package_dir):
+    """Validate the package, then write the files and the package."""
+    os.makedirs(package_dir, exist_ok=True)
+    errors = schema.validate_package_data(manifest, {}, True)
+    if errors:
+        raise package.PackageError("invalid package", errors)
+    for path, data in files:
+        if isinstance(data, bytes):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        else:
+            dson.write_dson(path, data)
+    package.write_package(package_dir, manifest, {})
+
+
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
                 report=None):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
     `report` (a dict) gets the bake's report."""
-    if not content_dir or not os.path.isdir(content_dir):
-        raise ExportError_(f"the Daz content directory {content_dir!r} does not exist")
-    if not package_dir:
-        raise ExportError_("no package folder given")
-    content_dir = os.path.abspath(content_dir)
-    try:
-        inside = os.path.commonpath([content_dir, os.path.abspath(package_dir)]) == content_dir
-    except ValueError:  # different drives
-        inside = False
-    if inside:
-        raise ExportError_("put the package folder outside the content directory (Daz would list it as content)")
+    content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
     label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
     if shape_keys and getattr(mesh, "use_dynamic_topology_sculpting", False):  # only true in Sculpt mode
@@ -382,19 +404,7 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     """Write the assets and the package. Returns a report dict."""
     report = {}
     files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
-    os.makedirs(package_dir, exist_ok=True)
-    # the package is validated before any asset is written
-    errors = schema.validate_package_data(manifest, {}, True)
-    if errors:
-        raise package.PackageError("invalid package", errors)
-    for path, data in files:
-        if isinstance(data, bytes):
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "wb") as f:
-                f.write(data)
-        else:
-            dson.write_dson(path, data)
-    package.write_package(package_dir, manifest, {})
+    write_export(files, manifest, package_dir)  # the package is validated before any asset is written
     mesh, _ = figure_parts(obj)
     warnings = [] if options.get("bake_detail") else [
         f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (turn on \"Bake sculpted "

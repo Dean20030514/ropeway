@@ -1,11 +1,12 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Blender to Daz" loader: brings the morphs, pose presets and displacement maps of a blender_to_daz package
-// (format/SPEC.md, format 0.7) into the current scene.
+// "Blender to Daz" loader: brings the morphs, pose presets, displacement maps and clothing of a blender_to_daz
+// package (format/SPEC.md, format 0.8) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
-//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true })
+//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
 //           poses: [{ name, figure, channels, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
+//           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
 //           warnings: [...], timings: {...} }.
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/live-testing.md):
@@ -22,7 +23,7 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.7";
+const FORMAT_VERSION = "0.8";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },
@@ -346,20 +347,239 @@ function loadDisplacement(fig, asset, warnings) {
     };
 }
 
+// ---------------------------------------------------------------- clothing
+
+// AssetEntry.projection -> the end of a projection template folder's name (format/SPEC.md "Clothing")
+const TEMPLATE_KINDS = {
+    bodysuit_loose: "Bodysuit Loose", bodysuit_tight: "Bodysuit Tight", dress_loose: "Dress Loose",
+    dress_tight: "Dress Tight", footwear: "Footwear", long_gloves: "Long Gloves",
+};
+const FIT_TOLERANCE = 0.1; // cm: a fitted item further than this from where it was modelled gets a warning
+
+function projectionTemplate(fig, kind) {
+    // the .dsf in <folder of the figure's .dsf>/Tools/Projection Templates/<prefix> <Kind>/, as the content path the
+    // Transfer Utility takes (/data/DAZ 3D/Genesis 9/Base/Tools/Projection Templates/G9 Dress Loose/...dsf)
+    const words = TEMPLATE_KINDS[kind];
+    const uri = decodeURIComponent(String(fig.assetUri || "").split("#")[0]);
+    if (!words || uri.indexOf("/data/") !== 0) {
+        return null;
+    }
+    const base = uri.replace(/\/[^\/]*$/, "") + "/Tools/Projection Templates";
+    const cm = App.getContentMgr();
+    for (let i = 0; i < cm.getNumContentDirectories(); i++) {
+        const root = String(cm.getContentDirectoryPath(i)).replace(/\\/g, "/");
+        const dir = new DzDir(root + base);
+        if (!dir.exists()) {
+            continue;
+        }
+        const subs = dir.entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).map(String).filter(function (n) {
+            return n === words || n.slice(-words.length - 1) === " " + words;
+        });
+        for (let k = 0; k < subs.length; k++) {
+            const files = new DzDir(root + base + "/" + subs[k]).entryList(["*.dsf"], DzDir.Files);
+            if (files.length) {
+                return base + "/" + subs[k] + "/" + files[0];
+            }
+        }
+    }
+    return null;
+}
+
+function sceneNodes() {
+    const out = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        out.push(Scene.getNode(i));
+    }
+    return out;
+}
+
+function elementKey(node) {
+    return node.elementID !== undefined ? String(node.elementID) : String(node.getName());
+}
+
+function worldPoints(node) {
+    // the shape Daz draws (pose, morphs and node transform included)
+    settle();
+    const obj = node.getObject();
+    obj.forceCacheUpdate(node, false);
+    const g = obj.getCachedGeom();
+    const pts = new Float64Array(g.getNumVertices() * 3);
+    for (let i = 0; i < g.getNumVertices(); i++) {
+        const p = g.getVertex(i);
+        pts[3 * i] = p.x;
+        pts[3 * i + 1] = p.y;
+        pts[3 * i + 2] = p.z;
+    }
+    return pts;
+}
+
+function maxDistance(a, b) {
+    let m = 0;
+    for (let i = 0; i + 2 < Math.min(a.length, b.length); i += 3) {
+        m = Math.max(m, Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2]));
+    }
+    return m;
+}
+
+function transfer(fig, prop, template) {
+    // Daz's Transfer Utility from the figure to the prop, every setting explicit: the script object's defaults differ
+    // from the dialog's (DS 6.26: no binding, no fitting, no face groups)
+    const tu = new DzTransferUtility();
+    tu.setSilentImporters(true);
+    tu.setSource(fig);
+    tu.setSourceBaseCurrent();
+    tu.setTarget(prop);
+    if (template) {
+        tu.setProjectionTemplatePath(template);
+    }
+    tu.setTransferTemplateMorphs(false);
+    tu.setTransferBinding(true);
+    tu.setTransferFaceGroups(true);
+    tu.setTransferRegionGroups(true);
+    tu.setTransferSelectionMap(true);
+    tu.setTransferMorphs(false);
+    tu.setFitToFigure(true);
+    tu.setParentToFigure(true);
+    tu.setAdjustTargetBase(true); // "Reverse Source Shape From Target": morphs on now come back through auto-follow
+    if (!tu.doTransfer()) {
+        return null;
+    }
+    settle();
+    let out = null;
+    try {
+        out = tu.getTargetOutputFigure();
+    } catch (e) {
+        out = null;
+    }
+    return out;
+}
+
+function saveClothing(item, asset, author, warnings) {
+    // as File > Save As > Support Asset > Figure/Prop Assets: data/<author>/Clothing/<name>/ and the wearable .duf at
+    // saved_path, which fits the item to the selected figure when loaded
+    const cm = App.getContentMgr();
+    if (!cm.contentDirectoryIsMapped(asset.content_dir)) {
+        warnings.push(asset.name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not find "
+            + "the saved clothing's files; add it in Edit > Preferences > Content Directory Manager");
+    }
+    new DzDir(folderOf(asset.saved_path)).mkpath(folderOf(asset.saved_path));
+    const filter = new DzNodeSupportAssetFilter();
+    filter.setNode(item);
+    const s = new DzFileIOSettings();
+    filter.getDefaultOptions(s);
+    s.setStringValue("RunSilent", "yes");
+    s.setStringValue("BaseDataPath", asset.content_dir);
+    s.setStringValue("VendorName", author);
+    s.setStringValue("ProductName", "Clothing");
+    s.setStringValue("ItemName", asset.name);
+    const err = filter.doSave(s, asset.saved_path, "");
+    const code = err && err.valueOf ? err.valueOf() : err;
+    if (code || !new DzFileInfo(asset.saved_path).exists()) {
+        throw new Error("Daz could not save " + asset.saved_path + " (error " + code + ")");
+    }
+    return asset.saved_path;
+}
+
+function loadClothing(fig, asset, warnings) {
+    // format/SPEC.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
+    // back, and save it when asked
+    if (!new DzFileInfo(asset.path).exists()) {
+        throw new Error("the clothing file " + asset.path + " is missing");
+    }
+    const author = (function () {
+        try {
+            return String(readJson(asset.path).asset_info.contributor.author || "DazBlenderBridge");
+        } catch (e) {
+            return "DazBlenderBridge";
+        }
+    })();
+    let template = null;
+    if (asset.projection !== "figure") {
+        template = projectionTemplate(fig, asset.projection);
+        if (!template) {
+            warnings.push(asset.name + ": " + fig.getLabel() + " has no " + TEMPLATE_KINDS[asset.projection]
+                + " projection template; weights come from the figure itself");
+        }
+    }
+    if (fig.getNodeParent && fig.getNodeParent()) {
+        warnings.push(asset.name + ": " + fig.getLabel() + " is parented to " + fig.getNodeParent().getLabel()
+            + "; the clothing was placed for the figure at the origin");
+    }
+    const known = {};
+    sceneNodes().forEach(function (n) { known[elementKey(n)] = true; });
+    Scene.selectAllNodes(false);
+    App.getContentMgr().openFile(asset.path, true);
+    settle();
+    const added = sceneNodes().filter(function (n) { return !known[elementKey(n)] && !n.inherits("DzBone"); });
+    const prop = added.filter(function (n) { return n.getObject() && String(n.getName()) === asset.name; })[0]
+        || added.filter(function (n) { return n.getObject(); })[0];
+    if (!prop) {
+        throw new Error("Daz did not load " + asset.path + " (see Help > Troubleshooting > View Log File)");
+    }
+    const label = String(prop.getLabel());
+    const saved = [];
+    let item = null;
+    let fitError = null;
+    try {
+        dbb.setRestChannels(fig, saved); // the clothing is in the figure's rest space, at the origin
+        dbb.setRestPose(fig, saved);
+        settle();
+        const modelled = worldPoints(prop);
+        item = transfer(fig, prop, template);
+        if (!item) {
+            // the result is a new figure fitted to this one, labelled with the prop's name (DS 6.26)
+            item = sceneNodes().filter(function (n) {
+                const target = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
+                const l = String(n.getLabel());
+                return target && elementKey(target) === elementKey(fig) && (l === label || l === asset.name)
+                    && !known[elementKey(n)];
+            })[0] || null;
+        }
+        if (!item) {
+            throw new Error("the Transfer Utility did not fit " + label + " to " + fig.getLabel()
+                + "; it stays in the scene as a prop");
+        }
+        if (String(item.getName()) !== asset.name) {
+            item.setName(asset.name); // the Transfer Utility appends the vertex count (DS 6.26)
+        }
+        if (String(item.getLabel()) !== label) {
+            item.setLabel(label); // and labels it with the prop's name: back to the Blender object's name
+        }
+        fitError = maxDistance(worldPoints(item), modelled);
+    } finally {
+        dbb.restorePose(saved);
+        settle();
+    }
+    if (fitError > FIT_TOLERANCE) {
+        warnings.push(label + ": up to " + fitError.toFixed(2) + " cm from where it was modelled; the Transfer "
+            + "Utility carries the figure's morphs that are on through its projection, which is not exact");
+    }
+    const info = {
+        name: asset.name, label: label, figure: String(fig.getLabel()), vertices: item.getObject().getCurrentShape()
+            .getGeometry().getNumVertices(), bones: item.getAllBones ? item.getAllBones().length : 0, template: template,
+        fit_error: fitError, saved: null,
+    };
+    if (asset.saved_path) {
+        info.saved = saveClothing(item, asset, author, warnings);
+    }
+    return info;
+}
+
 // ---------------------------------------------------------------- package
 
 function loadPackage(opts) {
     const t0 = Date.now();
-    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], warnings: [], timings: {} };
+    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], warnings: [],
+        timings: {} };
     const manifest = readManifest(opts.manifest);
     const packageDir = folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
     let failed = 0;
     try {
-        ["morph", "pose", "displacement"].forEach(function (type) {
+        ["morph", "pose", "displacement", "clothing"].forEach(function (type) {
             if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)
-                || (type === "displacement" && opts.maps === false)) {
+                || (type === "displacement" && opts.maps === false) || (type === "clothing" && opts.clothing === false)) {
                 return;
             }
             const loaded = [];
@@ -372,6 +592,8 @@ function loadPackage(opts) {
                         loaded.push(r);
                     } else if (type === "pose") {
                         result.poses.push(applyPose(fig, asset, result.warnings));
+                    } else if (type === "clothing") {
+                        result.clothing.push(loadClothing(fig, asset, result.warnings));
                     } else {
                         result.maps.push(loadDisplacement(fig, asset, result.warnings));
                     }
@@ -394,7 +616,8 @@ function loadPackage(opts) {
     } finally {
         restoreSelection(saved);
     }
-    result.ok = failed === 0 && result.morphs.length + result.poses.length + result.maps.length > 0;
+    result.ok = failed === 0
+        && result.morphs.length + result.poses.length + result.maps.length + result.clothing.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }
@@ -403,5 +626,7 @@ module.exports = {
     loadPackage: loadPackage,
     readManifest: readManifest,
     channelOf: channelOf,
+    transfer: transfer, // for tests: the same Transfer Utility settings on another mesh
+    projectionTemplate: projectionTemplate,
     PLUGIN_VERSION: "0.1.0",
 };

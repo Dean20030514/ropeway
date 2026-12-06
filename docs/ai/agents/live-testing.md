@@ -82,9 +82,15 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 - Every run adds its file to the real profile's `RecentFiles.txt`; the sibling also saw `customactions.dsx` rewritten
   (unchanged in this repository's runs on 2026-12-04). `daz_run.ps1` backs both up (with `StartupScript.dsa`,
   `menus.dsx`, `toolbars.dsx`), compares hashes after the run and restores changed files.
-- A fresh instance lists the same content directories as the user's real setup. `addContentDirectory` persists the
-  mapping (DS4 reference); whether into the instance or the real setup is not verified: until it is, tests never add
-  or remove content directories, and a test that saves assets writes to an explicit temporary path.
+- A fresh instance lists the same content directories as the user's real setup. `addContentDirectory(dir, true)`
+  persists the mapping (DS4 reference); never call it with `true`, and never remove a directory. With `false` (this
+  session only) the clothing tests map their temporary content directory under `work/` so a saved wearable finds its
+  `/data/...` files: after runs 20261205-234454-Cloth and 20261206-003204-ClothFit (8.4 acceptance), no trace of the
+  folder or of the saved items' names was found in `HKCU\Software\DAZ` (all keys, read only), in the real `Studio6`
+  profile files or in the shared content database (`%APPDATA%\DAZ 3D\cms`, case-sensitive search of its files; it is
+  written when an instance closes, a shutdown checkpoint), and nothing new appeared under `DAZ 3D`. Search
+  case-sensitively: the database holds Daz's own "Clothing-G9" product names. Other tests keep writing to explicit
+  temporary paths without mapping anything.
 - **Not every plugin keeps its settings per instance.** DazScriptServer keeps them in
   `HKCU\Software\DAZ 3D\DazScriptServer` and its API token in `%USERPROFILE%\.daz3d\dazscriptserver_token.txt`, both
   shared with the user's real Daz, and saves its settings when Daz closes. On 2026-12-04 a test that called
@@ -399,6 +405,30 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   Resolution, torso camera, sky dome; exports with the HD shape), `tests/blender/bake_live.py -- --run <run>` (sculpt,
   bake, Cycles renders, `job2.json`), `render_compare.dsa` with that `job2.json` (loads the package, renders), and
   `bake_live.py -- --run <run> --run2 <run2> --compose 1`.
+
+## Daz: clothing made in Blender (DS 6.26, plan item 8.4, `tests/daz/probe_clothing.dsa`)
+
+- `new DzTransferUtility()` works in a module loaded with `require()`. Its defaults are not the dialog's: binding,
+  fitting, face groups, region groups and the selection map are off; set every option (the loader's `transfer()`).
+  `doTransfer()` returns true; `getTargetOutputFigure()` gives the new `DzFigure`, named `<prop name>_<vertex count>`
+  and labelled with the prop's **name** (not its label); the prop node is gone from the scene.
+- `setSourceBaseCurrent()` fits to the figure as it is (morphs on); with `setAdjustTargetBase(true)` a morph on while
+  fitting comes back through auto-follow, 0.77 cm off where it was modelled (BaseFeminine_body_bs_Body at 1).
+  Genesis 9's installed body shapes here: `BaseFeminine_body_bs_Body`, `BaseMasculine_body_bs_Body`.
+- The OBJ importer keeps the last preset across runs (here "Bryce", Scale 243.84): set Scale, the axes, the inverts
+  and the `Include*` keys every time. It keeps vertex order, one material group per `usemtl`, one face group per `g`.
+- `DzWearablesAssetFilter` run silent needs "NodeNames" (error 98 without). Not needed: `DzNodeSupportAssetFilter`
+  (RunSilent the string "yes", BaseDataPath, VendorName, ProductName, ItemName; `doSave(settings, path, "")`) writes the
+  `.dsf` files under `<BaseDataPath>/data/<Vendor>/<Product>/<Item>/` and at `path` a wearable `.duf` whose parent and
+  conform target are `name://@selection:`.
+- Daz's rest pose is the bones' own values at 0; what controllers add stays: Genesis 9's eyes stay turned 3 degrees
+  (Y) after every rotation channel is set to 0, and the exporter writes that. The Blender clothing export therefore
+  measures how far the pose moves the figure's mesh instead of comparing bone matrices (no body vertex is weighted to
+  the eyes).
+- Live acceptance (plan item 8.4), in order: `tests/daz/export_g9_rest.dsa` (Instance ClothFig), then
+  `python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py -- --src <run>/pkg-rest --out
+  work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `-Job work\clothing-g9\job.json`,
+  `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

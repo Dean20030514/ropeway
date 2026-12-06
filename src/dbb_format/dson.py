@@ -224,6 +224,189 @@ def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, m
     }
 
 
+# ------------------------------------------------------------------ static props (plan item 8.4)
+
+# Iray Uber channels a prop's materials set: id -> (type, label, min, max). Ids and labels as in material files Daz
+# Studio saves; "diffuse" (Base Color) is a top-level material key, the rest go into `studio_material_channels`.
+UBER_CHANNELS = {
+    "diffuse": ("float_color", "Base Color", 0.0, 1.0),
+    "Metallic Weight": ("float", "Metallicity", 0.0, 1.0),
+    "Glossy Layered Weight": ("float", "Glossy Layered Weight", 0.0, 1.0),
+    "Glossy Reflectivity": ("float", "Glossy Reflectivity", 0.0, 1.0),
+    "Glossy Roughness": ("float", "Glossy Roughness", 0.0, 1.0),
+    "Normal Map": ("float", "Normal Map", 0.0, 2.0),
+    "Cutout Opacity": ("float", "Cutout Opacity", 0.0, 1.0),
+}
+UBER_TYPE = {"type": "studio/material/uber_iray", "version": "1.1.0.0"}
+
+
+def file_url(path):
+    """DSON URL of a file outside the content directories, as Daz writes it: '/C%3A/Users/.../x.duf'."""
+    return "/" + quote(os.path.abspath(path).replace("\\", "/").lstrip("/"))
+
+
+def uber_channels(base_color=(0.8, 0.8, 0.8), base_image=None, metallic=0.0, metallic_image=None, roughness=0.5,
+                  roughness_image=None, specular=0.5, normal_image=None, normal_strength=1.0, alpha=1.0,
+                  alpha_image=None):
+    """Iray Uber channel values {id: {"value", "image"}} of a PBR metallic/roughness material: the inverse of
+    material.py's reading (Principled Specular IOR Level = Glossy Layered Weight x Glossy Reflectivity)."""
+    out = {
+        "diffuse": {"value": [float(c) for c in base_color[:3]], "image": base_image},
+        "Metallic Weight": {"value": float(metallic), "image": metallic_image},
+        "Glossy Layered Weight": {"value": 1.0, "image": None},
+        "Glossy Reflectivity": {"value": float(specular), "image": None},
+        "Glossy Roughness": {"value": float(roughness), "image": roughness_image},
+        "Cutout Opacity": {"value": float(alpha), "image": alpha_image},
+    }
+    if normal_image:
+        out["Normal Map"] = {"value": float(normal_strength), "image": normal_image}
+    return out
+
+
+def split_faces(faces):
+    """Daz polygons have 3 or 4 corners: larger faces become a fan of triangles from their first corner. Returns
+    (polygons, source face of each polygon)."""
+    polys, source = [], []
+    for i, f in enumerate(faces):
+        if len(f) < 3:
+            raise DsonError(f"face {i} has {len(f)} corners")
+        if len(f) <= 4:
+            polys.append(list(f))
+            source.append(i)
+        else:
+            for k in range(1, len(f) - 1):
+                polys.append([f[0], f[k], f[k + 1]])
+                source.append(i)
+    return polys, source
+
+
+def _uv_set(uv_id, label, vertex_count, coords, face_uvs, polys, source, faces):
+    """A DSON uv_set: one UV per vertex (the first corner's), then the other corners' UVs as overrides."""
+    corner_uv = {}  # (face, corner vertex) -> uv index into coords
+    for fi, (f, fu) in enumerate(zip(faces, face_uvs)):
+        if len(fu) != len(f):
+            raise DsonError(f"face {fi}: {len(f)} corners but {len(fu)} UVs")
+        for v, u in zip(f, fu):
+            corner_uv[(fi, v)] = u
+    default = [None] * vertex_count
+    for fi, f in enumerate(faces):
+        for v in f:
+            if default[v] is None:
+                default[v] = corner_uv[(fi, v)]
+    values = [list(map(float, coords[u])) if u is not None else [0.0, 0.0] for u in default]
+    extra = {}  # coords index -> uv index in values
+    overrides = []
+    for pi, (p, fi) in enumerate(zip(polys, source)):
+        for v in p:
+            u = corner_uv[(fi, v)]
+            if u == default[v] or coords[u] == coords[default[v]]:
+                continue
+            if u not in extra:
+                extra[u] = len(values)
+                values.append(list(map(float, coords[u])))
+            overrides.append([pi, v, extra[u]])
+    return {"id": uv_id, "name": uv_id, "label": label, "vertex_count": vertex_count,
+            "uvs": {"count": len(values), "values": values}, "polygon_vertex_indices": overrides}
+
+
+def _channel(cid, entry, instance):
+    type_, label, lo, hi = UBER_CHANNELS[cid]
+    ch = {"id": cid, "type": type_, "label": label, "value": entry["value"], "current_value": entry["value"]}
+    if not instance:
+        ch.update({"min": lo, "max": hi, "clamped": True, "mappable": True})
+    if entry.get("image"):
+        ch["image_file"] = file_url(entry["image"])
+    return ch
+
+
+def _material(mat_id, channels, instance):
+    m = {"id": mat_id}
+    if "diffuse" in channels:
+        m["diffuse"] = {"channel": _channel("diffuse", channels["diffuse"], instance)}
+    rest = [{"channel": _channel(cid, e, instance)} for cid, e in channels.items() if cid != "diffuse"]
+    m["extra"] = [dict(UBER_TYPE), {"type": "studio_material_channels", "channels": rest}]
+    return m
+
+
+def prop_duf(asset_id, name, label, mesh, materials, author=DEFAULT_AUTHOR, modified=None):
+    """A DSON scene file (dict) holding one static prop with its geometry, UVs and Iray Uber materials embedded, as
+    Daz Studio itself saves scenes (format/SPEC.md "DSON assets written by Blender to Daz").
+
+    `mesh`: `vertices` (Daz cm, in the order Daz must keep), `faces` (vertex index lists), `face_groups` and
+    `face_group_indices`, `face_materials` (index into `materials`), optional `uv` ({"name", "coords",
+    "face_indices"}, per face and corner an index into coords). `materials`: [(name, channels)] with channels from
+    `uber_channels()`. Returns (dict, source face of each Daz polygon)."""
+    _check_name(name, "prop name")
+    verts = mesh["vertices"]
+    faces = mesh["faces"]
+    n = len(verts)
+    for i, f in enumerate(faces):
+        if any(not (0 <= v < n) for v in f) or len(set(f)) != len(f):
+            raise DsonError(f"face {i} has a vertex index out of range or twice")
+    if not all(math.isfinite(c) for v in verts for c in v):
+        raise DsonError("a vertex coordinate is not a finite number")
+    groups = list(mesh["face_groups"])
+    mats = [m for m, _ in materials]
+    if len(set(mats)) != len(mats) or len(set(groups)) != len(groups):
+        raise DsonError("material and face group names must be unique")
+    gi, mi = mesh["face_group_indices"], mesh["face_materials"]
+    if len(gi) != len(faces) or len(mi) != len(faces):
+        raise DsonError("face_group_indices and face_materials need one entry per face")
+    if any(not (0 <= g < len(groups)) for g in gi) or any(not (0 <= m < len(mats)) for m in mi):
+        raise DsonError("a face group or material index is out of range")
+    polys, source = split_faces(faces)
+    geom_id = name + "-geometry"
+    geometry = {
+        "id": geom_id, "name": geom_id, "type": "polygon_mesh",
+        "vertices": {"count": n, "values": [[float(c) for c in v] for v in verts]},
+        "polygon_groups": {"count": len(groups), "values": groups},
+        "polygon_material_groups": {"count": len(mats), "values": mats},
+        "polylist": {"count": len(polys), "values": [[gi[s], mi[s]] + p for p, s in zip(polys, source)]},
+    }
+    uv = mesh.get("uv")
+    uv_lib = []
+    if uv:
+        uv_id = re.sub(r"[^A-Za-z0-9_ .-]+", "_", uv["name"]) or "UVs"
+        uv_lib.append(_uv_set(uv_id, uv["name"], n, uv["coords"], uv["face_indices"], polys, source, faces))
+        geometry["default_uv_set"] = "#" + quote(uv_id)
+    lo = [min(v[k] for v in verts) for k in range(3)] if verts else [0.0] * 3
+    hi = [max(v[k] for v in verts) for k in range(3)] if verts else [0.0] * 3
+    center = [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]
+    node = {
+        "id": name, "name": name, "type": "node", "label": label, "rotation_order": "XYZ", "inherits_scale": True,
+        "center_point": [{"id": a, "type": "float", "value": c} for a, c in zip("xyz", center)],
+        "end_point": [{"id": a, "type": "float", "value": c} for a, c in zip("xyz", (center[0], hi[1], center[2]))],
+        "presentation": {"type": "Prop", "label": "", "description": ""},
+    }
+    geom_inst = geom_id + "-1"
+    scene_node = {"id": name + "-1", "url": "#" + quote(name), "name": name, "label": label,
+                  "geometries": [{"id": geom_inst, "url": "#" + quote(geom_id), "name": geom_id,
+                                  "type": "polygon_mesh"}]}
+    instances = []
+    for mat_name, channels in materials:
+        inst = _material(mat_name + "-1", channels, True)
+        inst["url"] = "#" + quote(mat_name)
+        inst["geometry"] = "#" + geom_inst
+        inst["groups"] = [mat_name]
+        if uv_lib:
+            inst["uv_set"] = "#" + quote(uv_lib[0]["id"])
+        instances.append(inst)
+    scene = {"nodes": [scene_node], "materials": instances}
+    if uv_lib:
+        scene["uvs"] = [{"id": uv_lib[0]["id"] + "-1", "url": "#" + quote(uv_lib[0]["id"]), "parent": "#" + geom_inst}]
+    data = {
+        "file_version": DSF_FILE_VERSION,
+        "asset_info": _asset_info(asset_id, "scene_subset", author, modified),
+        "geometry_library": [geometry],
+        "node_library": [node],
+        "material_library": [_material(m, ch, False) for m, ch in materials],
+        "scene": scene,
+    }
+    if uv_lib:
+        data["uv_set_library"] = uv_lib
+    return data, source
+
+
 def write_dson(path, data, compress=False):
     """Write a DSON dict as UTF-8 JSON (gzip-compressed when `compress`, as Daz Studio does by default)."""
     text = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))

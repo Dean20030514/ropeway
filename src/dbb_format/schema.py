@@ -10,12 +10,14 @@ import re
 from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.7"
+FORMAT_VERSION = "0.8"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
 TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+# AssetEntry.projection of clothing: the figure itself or a kind of projection template (format/SPEC.md "Clothing")
+PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 ABSOLUTE_PATH_PATTERN = re.compile(r"^([A-Za-z]:/|/)")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
@@ -196,7 +198,7 @@ RECORDS = {
         "control": F("string"),
     },
     "AssetEntry": {
-        "type": F("string", values=("morph", "pose", "displacement")),
+        "type": F("string", values=("morph", "pose", "displacement", "clothing")),
         "path": F("string"),
         "content_dir": F("string"),
         "name": F("string"),
@@ -207,6 +209,8 @@ RECORDS = {
         "displacement_min": F("number", "no"),
         "displacement_max": F("number", "no"),
         "detail_level": F("integer", "no"),
+        "projection": F("string", "no", PROJECTIONS),
+        "saved_path": F("string|null", "no"),
     },
     "MailboxPresence": {
         "format": F("string", values=(MAILBOX_FORMAT,)),
@@ -661,9 +665,42 @@ DISPLACEMENT_FIELDS = ("material", "displacement_min", "displacement_max", "deta
 MAX_DETAIL_LEVEL = 12  # the most Daz's "SubD Displacement Level" takes (DS 6.26, Iray Uber)
 
 
+CLOTHING_FIELDS = ("projection", "saved_path")
+NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def _inside(path, folder):
+    p, f = path.replace("\\", "/").lower(), folder.replace("\\", "/").rstrip("/").lower()
+    return p.startswith(f + "/") and "/../" not in p[len(f):] + "/"
+
+
+def _clothing_rules(asset, path, errors):
+    """Rule 21: clothing has a projection and a saved path (inside content_dir) and names its figure; other assets
+    have neither field."""
+    have = [k for k in CLOTHING_FIELDS if k in asset]
+    if asset["type"] != "clothing":
+        if have:
+            errors.append(f"{path}: {have[0]} is only for clothing assets")
+        return
+    missing = [k for k in CLOTHING_FIELDS if k not in asset]
+    if missing:
+        errors.append(f"{path}: a clothing asset needs {', '.join(missing)}")
+        return
+    if asset["target_geometry_url"] is None or asset["value"] is not None:
+        errors.append(f"{path}: a clothing asset has a target_geometry_url and value null")
+    if not NAME_PATTERN.match(asset["name"]):
+        errors.append(f"{path}.name: a clothing name uses letters, digits and '_' only")
+    if not asset["path"].lower().endswith(".duf"):
+        errors.append(f"{path}.path: clothing is a .duf file")
+    saved = asset["saved_path"]
+    if saved is not None and (not saved.lower().endswith(".duf") or not _inside(saved, asset["content_dir"])):
+        errors.append(f"{path}.saved_path: expected a .duf file inside content_dir")
+
+
 def _asset_rules(asset, path, errors):
-    """Rule 20: a displacement map names its figure and material and has its range and level; other assets have none
-    of those fields."""
+    """Rules 20 and 21: a displacement map names its figure and material and has its range and level; other assets
+    have none of those fields. Clothing: see _clothing_rules."""
+    _clothing_rules(asset, path, errors)
     have = [k for k in DISPLACEMENT_FIELDS if k in asset]
     if asset["type"] != "displacement":
         if have:
@@ -684,7 +721,7 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3 and 20 that need only the manifest."""
+    """Table checks plus rules 1-3, 20 and 21 that need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:

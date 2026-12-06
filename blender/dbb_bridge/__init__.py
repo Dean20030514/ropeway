@@ -3,6 +3,7 @@
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
 script "Load from Blender".
+File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported figure (clothing.py).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py).
 """
@@ -13,7 +14,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import bake, exporter, hdshape, importer, link, rigify_rig
+from . import bake, clothing, exporter, hdshape, importer, link, rigify_rig
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -61,8 +62,9 @@ TRANSLATIONS = {
             "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
         ("Operator", "Send to Daz"): "发送到 Daz",
         ("*", "Send to Daz"): "发送到 Daz",
-        ("*", "Export the active shape key and the pose to Daz Studio and ask it to load them"):
-            "把当前形态键和姿势导出到 Daz Studio 并让它载入",
+        ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing) to Daz Studio and ask "
+              "it to load them"):
+            "把当前形态键和姿势（Blender 里做的网格则作为服装）导出到 Daz Studio 并让它载入",
         ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
         ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
             "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
@@ -72,6 +74,38 @@ TRANSLATIONS = {
         ("*", "Listening"): "正在接收",
         ("*", "Not listening"): "未在接收",
         ("*", "Import Daz Package..."): "导入 Daz 交换包...",
+        ("*", "Daz Clothing"): "Daz 服装",
+        ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
+        ("*", "Export Clothing to Daz"): "导出服装到 Daz",
+        ("*", "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"):
+            "把网格作为服装发到 Daz Studio，由 Daz 的 Transfer Utility 穿到人物身上",
+        # own words, not Blender's ("Projection" is the camera's): add-on translations apply everywhere
+        ("*", "Daz Figure"): "Daz 人物",
+        ("*", "The Daz figure the clothing is for (an imported figure at its rest pose)"):
+            "服装要穿到的 Daz 人物（导入的人物，处在静止姿势）",
+        ("*", "Weight Projection"): "权重来源",
+        ("*", "Where Daz takes the clothing's bone weights from"): "Daz 从哪里给服装取骨骼权重",
+        ("*", "Weights from the nearest part of the figure: clothing that hugs the body"):
+            "取人物身上最近处的权重：适合贴身衣物",
+        ("*", "Tight Bodysuit"): "紧身连体衣",
+        ("*", "Daz's tight bodysuit template"): "Daz 的紧身连体衣模板",
+        ("*", "Loose Bodysuit"): "宽松连体衣",
+        ("*", "Daz's loose bodysuit template: shirts and jackets that stand off the body"):
+            "Daz 的宽松连体衣模板：离身体有距离的衬衫、外套",
+        ("*", "Tight Dress"): "紧身连衣裙",
+        ("*", "Daz's tight dress template: weights bridge the legs"): "Daz 的紧身连衣裙模板：两腿之间的权重连起来",
+        ("*", "Loose Dress or Skirt"): "宽松连衣裙或裙子",
+        ("*", "Daz's loose dress template: skirts and dresses hang between the legs"):
+            "Daz 的宽松连衣裙模板：裙子和连衣裙在两腿之间自然垂下",
+        ("*", "Footwear"): "鞋",
+        ("*", "Daz's footwear template"): "Daz 的鞋模板",
+        ("*", "Long Gloves"): "长手套",
+        ("*", "Daz's long gloves template"): "Daz 的长手套模板",
+        ("*", "Save as Daz Asset"): "存成 Daz 资产",
+        ("*", "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)"):
+            "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
+        ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
+            "Daz 内容目录；勾选“存成 Daz 资产”时穿好的服装存到这里",
     },
 }
 
@@ -249,25 +283,104 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         prefs = _prefs(context)
         if prefs:
             prefs.content_dir = content_dir
-        names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
-        manifest = os.path.join(result["package"], "manifest.json")
-        for w in result.get("warnings", []):
-            self.report({"WARNING"}, w)
-        if not self.send:
-            self.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
-            return {"FINISHED"}
+        _report_sent(self, prefs, result, self.send)
+        return {"FINISHED"}
+
+
+def _report_sent(op, prefs, result, send):
+    """Report what was written and, with `send`, ask Daz to load it."""
+    names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
+    manifest = os.path.join(result["package"], "manifest.json")
+    for w in result.get("warnings", []):
+        op.report({"WARNING"}, w)
+    if not send:
+        op.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
+        return
+    try:
+        state, text = link.send_to_daz(link.root_from(prefs), manifest)
+    except OSError as e:
+        op.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
+                               f"{manifest}")
+        return
+    op.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
+
+
+def _is_own_mesh(obj):
+    return obj is not None and obj.type == "MESH" and not obj.get("dbb_id")
+
+
+class DBB_OT_export_clothing(bpy.types.Operator):
+    """Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"""
+
+    bl_idname = "export_scene.dbb_clothing_to_daz"
+    bl_label = "Export Clothing to Daz"
+    bl_options = {"REGISTER"}
+
+    content_dir: StringProperty(
+        name="Daz Content Directory", subtype="DIR_PATH",
+        description="Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it")
+    package_dir: StringProperty(
+        name="Package Folder", subtype="DIR_PATH",
+        description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
+    figure: StringProperty(
+        name="Daz Figure", description="The Daz figure the clothing is for (an imported figure at its rest pose)")
+    projection: EnumProperty(name="Weight Projection", default="figure", items=list(clothing.PROJECTIONS),
+                             description="Where Daz takes the clothing's bone weights from")
+    save_asset: BoolProperty(
+        name="Save as Daz Asset", default=True,
+        description="Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)")
+    send: BoolProperty(
+        name="Send to Daz Studio", default=True,
+        description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
+
+    @classmethod
+    def poll(cls, context):
+        return _is_own_mesh(context.active_object)
+
+    def invoke(self, context, event):
+        obj = context.active_object
+        if not self.figure:
+            fig = clothing.default_figure(context, obj)
+            self.figure = fig.name if fig is not None else ""
+        prefs = _prefs(context)
+        fig = bpy.data.objects.get(self.figure)
+        defaults = None
+        if fig is not None and clothing.is_figure(fig):
+            defaults = export_defaults(context, fig, prefs)
+        if not self.content_dir:
+            self.content_dir = defaults["content_dir"] if defaults else (prefs.content_dir if prefs else "")
+        if not self.package_dir and defaults:
+            self.package_dir = defaults["package_dir"]
+        return context.window_manager.invoke_props_dialog(self, width=520)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop_search(self, "figure", context.scene, "objects")
+        layout.prop(self, "projection")
+        layout.prop(self, "content_dir")
+        layout.prop(self, "package_dir")
+        layout.prop(self, "save_asset")
+        layout.prop(self, "send")
+
+    def execute(self, context):
+        content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
+        package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
         try:
-            state, text = link.send_to_daz(link.root_from(prefs), manifest)
-        except OSError as e:
-            self.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, "
-                                     f"then pick {manifest}")
-            return {"FINISHED"}
-        self.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
+            result = clothing.export_clothing(
+                context, context.active_object, bpy.data.objects.get(self.figure), content_dir, package_dir,
+                projection=self.projection, save_asset=self.save_asset)
+        except Exception as e:  # every refusal is a message, not a traceback
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        prefs = _prefs(context)
+        if prefs:
+            prefs.content_dir = content_dir
+        _report_sent(self, prefs, result, self.send)
         return {"FINISHED"}
 
 
 class DBB_OT_send_to_daz(bpy.types.Operator):
-    """Export the active shape key and the pose to Daz Studio and ask it to load them"""
+    """Export the active shape key and the pose (a mesh made in Blender: as clothing) to Daz Studio and ask it to load them"""
 
     bl_idname = "export_scene.dbb_send_to_daz"
     bl_label = "Send to Daz"
@@ -279,6 +392,9 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
 
     def execute(self, context):
         prefs = _prefs(context)
+        if _is_own_mesh(context.active_object):  # made in Blender: clothing, the dialog picks figure and weights
+            bpy.ops.export_scene.dbb_clothing_to_daz("INVOKE_DEFAULT")
+            return {"FINISHED"}
         try:
             d = export_defaults(context, context.active_object, prefs)
         except exporter.ExportError_ as e:
@@ -349,10 +465,11 @@ def menu_func_import(self, context):
 
 def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
+    self.layout.operator(DBB_OT_export_clothing.bl_idname, text="Daz Clothing")
 
 
-CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_send_to_daz, DBB_OT_add_rigify,
-           DBB_PT_link)
+CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
+           DBB_OT_add_rigify, DBB_PT_link)
 
 
 def _start_listening():

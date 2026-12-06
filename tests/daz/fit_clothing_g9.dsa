@@ -1,0 +1,321 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 8.4 acceptance, step 3 of 4: for each Blender version's output of tests/blender/make_clothing_g9.py
+// (job.json: root, tags) loads Genesis 9 (read only), maps that output's temporary content directory for this session
+// only (addContentDirectory(dir, false)), and
+//   - loads each clothing package with daz/Scripts/DazBlenderBridge/dbb_import.js (fit with the Transfer Utility and
+//     save as an asset into that content directory);
+//   - as the baseline, imports the same mesh from its OBJ and runs Daz's Transfer Utility on it with the same settings
+//     (dbb_import.js transfer(), the same projection template), named <Name>Obj;
+//   - at rest, in three poses (the generator of tests/daz/export_graft.dsa) and with the body shape
+//     BaseMasculine_body_bs_Body at 1, exports a package with daz/Scripts/DazBlenderBridge/dbb_export.js and records
+//     the cached base-resolution vertices of Genesis 9 and of every garment (truth.json);
+//   - in a new scene loads each saved asset onto Genesis 9 and compares it with the fitted item at rest, in pose 1 and
+//     with the body shape.
+// tests/blender/check_clothing_g9.py compares all that with what Blender had. Writes <run folder>/<tag>/ (work/).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\fit_clothing_g9.dsa -Instance ClothFit
+//          -Job work\clothing-g9\job.json -TimeoutSec 2400
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const BODY_MORPH = "BaseMasculine_body_bs_Body";
+    const out = { ok: false, tags: {}, errors: {}, timings: {} };
+
+    function readJson(path) {
+        const f = new DzFile(path);
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJson(dir + "/job.json");
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    let dbbIn = null;
+    let tag = "";
+
+    function step(name, fn) {
+        const key = tag ? tag + ":" + name : name;
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[key] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[key] = Date.now() - t;
+        }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0 && job.tags.every(function (t) {
+            const r = out.tags[t];
+            return r && r.loaded && r.loaded.every(function (l) { return l.ok; });
+        });
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function selectOnly(node) {
+        Scene.selectAllNodes(false);
+        if (node) { node.select(true); Scene.setPrimarySelection(node); }
+    }
+    function sceneKeys() {
+        const known = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+        return known;
+    }
+    function newNodes(known) {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && !n.inherits("DzBone")) { r.push(n); }
+        }
+        return r;
+    }
+    function loadG9() {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+        zeroPose(fig);
+        return fig;
+    }
+    function zeroPose(fig) {
+        // Genesis 9 loads with its eyes turned: rest means every channel at 0
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        const hip = fig.findBone("hip");
+        hip.getXPosControl().setValue(0); hip.getYPosControl().setValue(0); hip.getZPosControl().setValue(0);
+        processEvents();
+    }
+    // the poses of tests/daz/export_graft.dsa, kept so the new scene gets the same values
+    const POSES = [{ name: "pose1", amp: 10 }, { name: "pose2", amp: 30 }, { name: "pose3", amp: 45, translate: true }];
+    function poseValues(count) {
+        let seed = 12345;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        return POSES.map(function (p) {
+            const v = [];
+            for (let i = 0; i < count; i++) { v.push([p.amp * rnd(), p.amp * rnd(), p.amp * rnd()]); }
+            return v;
+        });
+    }
+    function applyPose(fig, index, values) {
+        fig.getAllBones().forEach(function (b, i) {
+            b.getXRotControl().setValue(values[index][i][0]);
+            b.getYRotControl().setValue(values[index][i][1]);
+            b.getZRotControl().setValue(values[index][i][2]);
+        });
+        if (POSES[index].translate) {
+            const hip = fig.findBone("hip");
+            hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+        }
+        processEvents();
+    }
+    function bodyMorph(fig) {
+        const m = fig.getObject().findModifier(BODY_MORPH);
+        if (!m) { throw new Error(BODY_MORPH + " is not installed on Genesis 9"); }
+        return m.getValueControl();
+    }
+    function cached(node) {
+        // base resolution while reading, then back: the next export reads the subdivision level from it
+        processEvents();
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        const level = lod ? lod.getValue() : 0;
+        if (level !== 0) { lod.setValue(0); }
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        if (n !== shape.getGeometry().getNumVertices()) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices"); }
+        const flat = new Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = g.getVertex(i); flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z; }
+        if (level !== 0) { lod.setValue(level); o.forceCacheUpdate(node, false); }
+        return flat;
+    }
+    function maxDiff(a, b) {
+        if (!a || !b || a.length !== b.length) { return null; }
+        let m = 0;
+        for (let i = 0; i < a.length; i++) { m = Math.max(m, Math.abs(a[i] - b[i])); }
+        return m;
+    }
+    function describe(node) {
+        const obj = node.getObject();
+        const shape = obj.getCurrentShape();
+        const mesh = shape.getGeometry();
+        const r = { name: String(node.getName()), label: String(node.getLabel()), cls: node.className(),
+            vertices: mesh.getNumVertices(), facets: mesh.getNumFacets(), materials: [], modifiers: [],
+            parent: node.getNodeParent() ? String(node.getNodeParent().getName()) : null };
+        for (let i = 0; i < shape.getNumMaterials(); i++) { r.materials.push(String(shape.getMaterial(i).getName())); }
+        for (let i = 0; i < obj.getNumModifiers(); i++) { r.modifiers.push(String(obj.getModifier(i).getName())); }
+        if (node.getFollowTarget) { const t = node.getFollowTarget(); r.follows = t ? String(t.getName()) : null; }
+        if (node.inherits("DzFigure")) {
+            r.bones = node.getAllBones().length;
+            const sb = node.getSkinBinding();
+            if (sb) {
+                let used = 0;
+                for (let i = 0; i < sb.getNumBoneBindings(); i++) {
+                    const w = sb.getBoneBinding(i).getWeights();
+                    let any = false;
+                    for (let k = 0; k < w.getNumWeights() && !any; k++) { any = w.getFloatWeight(k) > 0; }
+                    if (any) { used++; }
+                }
+                r.skin = { bindings: sb.getNumBoneBindings(), used: used };
+            }
+        }
+        return r;
+    }
+    function importObj(path) {
+        // Daz keeps the importer's last preset (a Bryce scale, seen in the probe): every option explicit
+        const imp = App.getImportMgr().findImporterByClassName("DzObjImporter");
+        const s = new DzFileIOSettings();
+        imp.getDefaultOptions(s);
+        s.setFloatValue("Scale", 1.0);
+        s.setStringValue("LatAxis", "X");
+        s.setStringValue("VertAxis", "Y");
+        s.setStringValue("DepthAxis", "Z");
+        s.setBoolValue("InvertLat", false);
+        s.setBoolValue("InvertVert", false);
+        s.setBoolValue("InvertDepth", false);
+        s.setBoolValue("IncludeVT", true);
+        s.setBoolValue("IncludeF", true);
+        s.setBoolValue("IncludeL", true);
+        s.setBoolValue("IncludeG", true);
+        s.setBoolValue("IncludeO", false);
+        s.setBoolValue("IncludeUsemtl", true);
+        s.setBoolValue("IncludeMtllib", false);
+        s.setBoolValue("AutoAdapt", false);
+        s.setIntValue("RunSilent", 1);
+        const known = sceneKeys();
+        selectOnly(null);
+        const err = imp.readFile(path, s);
+        processEvents();
+        const code = err && err.valueOf ? err.valueOf() : err;
+        const added = newNodes(known).filter(function (n) { return n.getObject(); });
+        if (code || added.length !== 1) { throw new Error("OBJ import of " + path + ": error " + code + ", " + added.length + " nodes"); }
+        return added[0];
+    }
+
+    dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });
+    if (!dbbIn) { finish(); return; }
+
+    job.tags.forEach(function (t) {
+        tag = t;
+        const exp = readJson(job.root + "/" + t + "/expected.json");
+        const R = dir + "/" + t;
+        new DzDir(dir).mkpath(R);
+        const res = { loaded: [], baseline: {}, describe: {}, exports: {}, reload: {}, morph: null, content: {} };
+        out.tags[t] = res;
+        const truth = { states: {}, garments: exp.garments.map(function (g) { return g.name; }) };
+        const fig = step("load", loadG9);
+        if (!fig) { return; }
+        const values = poseValues(fig.getAllBones().length);
+
+        step("contentDir", function () {
+            const cm = App.getContentMgr();
+            cm.addContentDirectory(exp.content_dir, false); // this session only
+            res.content = { dir: exp.content_dir, mapped: !!cm.contentDirectoryIsMapped(exp.content_dir) };
+        });
+        // 1. the plugin's way: the packages Blender wrote
+        exp.garments.forEach(function (g) {
+            step("package_" + g.name, function () {
+                const r = dbbIn.loadPackage({ manifest: g.manifest, morphs: false, pose: false });
+                res.loaded.push({ name: g.name, ok: r.ok, clothing: r.clothing, warnings: r.warnings, timings: r.timings });
+            });
+        });
+        // 2. Daz's own Transfer Utility on the same mesh, from the OBJ
+        exp.garments.forEach(function (g) {
+            step("baseline_" + g.name, function () {
+                const node = importObj(g.obj);
+                const template = g.projection === "figure" ? null : dbbIn.projectionTemplate(fig, g.projection);
+                const known = sceneKeys();
+                let item = dbbIn.transfer(fig, node, template);
+                if (!item) {
+                    item = newNodes(known).filter(function (n) { return n.inherits("DzFigure"); })[0] || null;
+                }
+                if (!item) { throw new Error("the Transfer Utility did not fit the OBJ of " + g.name); }
+                item.setName(g.name + "Obj");
+                res.baseline[g.name] = { template: template, node: String(item.getName()) };
+            });
+        });
+        const nodes = [];
+        step("describe", function () {
+            exp.garments.forEach(function (g) {
+                [g.name, g.name + "Obj"].forEach(function (n) {
+                    const node = Scene.findNode(n);
+                    if (!node) { throw new Error(n + " is not in the scene"); }
+                    nodes.push(node);
+                    res.describe[n] = describe(node);
+                });
+            });
+        });
+
+        function record(state, morphs) {
+            step("export_" + state, function () {
+                const r = dbb.exportPackage({ folder: R + "/pkg-" + state, nodes: [fig], morphs: morphs || [], activeMorphs: false });
+                res.exports[state] = { ok: r.ok, objects: r.objects.map(function (o) { return o.id; }), warnings: r.warnings };
+            });
+            step("truth_" + state, function () {
+                const s = { Genesis9: cached(fig) };
+                nodes.forEach(function (n) { s[String(n.getName())] = cached(n); });
+                truth.states[state] = s;
+            });
+        }
+        record("rest");
+        POSES.forEach(function (p, i) {
+            step("pose_" + p.name, function () { applyPose(fig, i, values); });
+            record(p.name);
+        });
+        step("zeroPose", function () { zeroPose(fig); });
+        const morph = step("morph", function () {
+            const c = bodyMorph(fig);
+            c.setValue(1);
+            processEvents();
+            return c;
+        });
+        if (morph) {
+            record("morph", [BODY_MORPH]);
+            res.morph = { name: BODY_MORPH, own: {} };
+            nodes.forEach(function (n) { res.morph.own[String(n.getName())] = !!n.getObject().findModifier(BODY_MORPH); });
+            morph.setValue(0);
+            processEvents();
+        }
+        step("writeTruth", function () { dbb.writeText(R + "/truth.json", dbb.asciiJson(truth, false)); });
+
+        // 3. the saved assets in a new scene
+        step("reload", function () {
+            const g9 = loadG9();
+            exp.garments.forEach(function (g) {
+                const r = { saved: g.saved_path };
+                res.reload[g.name] = r;
+                if (!g.saved_path || !new DzFileInfo(g.saved_path).exists()) { r.error = "not saved"; return; }
+                const known = sceneKeys();
+                selectOnly(g9);
+                App.getContentMgr().openFile(g.saved_path, true);
+                processEvents();
+                const item = newNodes(known).filter(function (n) {
+                    return n.inherits("DzFigure") && (String(n.getLabel()) === g.label || String(n.getName()) === g.name);
+                })[0];
+                if (!item) { r.error = "not loaded"; return; }
+                r.describe = describe(item);
+                const want = truth.states;
+                r.rest = maxDiff(cached(item), want.rest && want.rest[g.name]);
+                applyPose(g9, 0, values);
+                r.pose1 = maxDiff(cached(item), want.pose1 && want.pose1[g.name]);
+                zeroPose(g9);
+                const c = bodyMorph(g9);
+                c.setValue(1);
+                processEvents();
+                r.morph = maxDiff(cached(item), want.morph && want.morph[g.name]);
+                c.setValue(0);
+                processEvents();
+            });
+        });
+    });
+    tag = "";
+    finish();
+})();

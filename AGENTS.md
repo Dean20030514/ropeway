@@ -54,7 +54,7 @@ starting work; the index at the end lists what else to read and when.
   `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders})` and its result (`ok`, `folder`, `objects[]` with
   `id`, `type`, `label`, `vertices`, `morphs`, `hd`; `warnings`, `timings.total`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
   `sliderGroups(nodes)` (`[{key, count}]`); `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
-  result, `readManifest`. Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
+  result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
   apply_daz_pose, subdivision)` and its result keys (`objects[]` with `object`, `vertices`, `faces`, `morphs`;
   `warnings`, `timings`, `scene`, `materials`), `exporter.export_to_daz`, `clothing.export_clothing`,
   `dbb_format.schema.FORMAT_VERSION`. Renaming one, changing its parameters or its result's structure, or bumping the

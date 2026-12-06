@@ -135,7 +135,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.5", "0.7", "1.6", "0", "0.6.0", "x.y", None, 1):
+        for bad in ("0.1", "0.6", "0.8", "1.7", "0", "0.7.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -307,7 +307,7 @@ class RuleTest(unittest.TestCase):
         self._fresh()
         shirt = copy.deepcopy(self.fig)
         shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
-                     driven_channels=[])
+                     driven_channels=[], hd=None)
         shirt["morphs"] = [dict(copy.deepcopy(self.fig["morphs"][1]), control=None)]
         self.root["objects"]["Shirt"] = shirt
         self.root["manifest"]["objects"].append(

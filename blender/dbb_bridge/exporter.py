@@ -15,6 +15,7 @@ import re
 import bpy
 from mathutils import Vector
 
+from . import hdshape
 from .dbb_format import axes, dson, package, pose, schema
 
 PLUGIN_VERSION = "0.1.0"
@@ -74,7 +75,8 @@ def check_mesh(obj):
     if not obj.get("dbb_geometry_url"):
         raise dson.MorphMismatch(f"{label} was not imported from Daz with a geometry asset; morphs need one")
     for m in obj.modifiers:
-        if m.type == "MULTIRES" and m.total_levels > 0:
+        # the import's own (Daz's HD shape) keeps the base mesh as it was: shape keys on it still become morphs
+        if m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER:
             raise dson.MorphMismatch(
                 f"{label} has a Multiresolution modifier: its sculpted detail is not in the shape keys and "
                 "HD morphs are not supported yet. Sculpt on a shape key at the base level instead")
@@ -350,4 +352,7 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     for path, data in files:
         dson.write_dson(path, data)
     package.write_package(package_dir, manifest, {})
-    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"]}
+    mesh, _ = figure_parts(obj)
+    warnings = [f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (only shape keys)"
+                for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
+    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings}

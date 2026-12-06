@@ -11,7 +11,7 @@ from collections import defaultdict
 import bpy
 from mathutils import Matrix
 
-from . import hair, shading
+from . import hair, hdshape, shading
 from .dbb_format import axes, dson, formula, package, pose, shells
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
@@ -27,6 +27,7 @@ WELD_DISTANCE_M = 1e-6  # paired vertices are moved exactly onto the target's fi
 SHELL_MODIFIER = "Daz Shell"
 SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (format/SPEC.md "Shells")
 MIN_TRANSPARENT_BOUNCES = 32  # plan item 8.2: Cycles' transparent bounce limit when cutout surfaces are imported
+HD_TOLERANCE_CM = 0.001  # plan item 8.3: Blender's top Multires level against Daz's HD points
 
 
 class ImportError_(Exception):
@@ -874,11 +875,24 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
 
     # geografts are drawn as part of their target, which subdivides the welded mesh
     grafts = set(setup_grafts(objects, made, report))
+    # HD shapes go on a Multires modifier in place of the Subdivision Surface one, put on at the end (at rest)
+    strand_surfaces = {r["strands"]["surface"] for r in ordered if r.get("strands") is not None}
+    hd_objects = []
+    t = time.monotonic()
     for rec in ordered:
+        obj = made[rec["id"]]
+        if subdivision and rec.get("hd") is not None and rec["id"] not in grafts:
+            why = hdshape.can_carry(obj) or ("strands are bound to it" if rec["id"] in strand_surfaces else None)
+            if why is None:
+                hdshape.add_modifier(context, obj, rec, rec["mesh"]["subd_viewport_level"])
+                hd_objects.append(rec)
+                continue
+            report.warn(f"{rec['label']}: HD shape not used ({why}); subdivided without its detail")
         if subdivision and rec["mesh"]["subd_viewport_level"] > 0 and rec["id"] not in grafts:
-            sub = made[rec["id"]].modifiers.new("Subdivision", "SUBSURF")
+            sub = obj.modifiers.new("Subdivision", "SUBSURF")
             sub.levels = rec["mesh"]["subd_viewport_level"]
             sub.render_levels = max(rec["mesh"]["subd_render_level"], sub.levels)
+    report.timings["hd_subdivide"] = round(time.monotonic() - t, 3)
     # shells draw their target as it ends up (welded, subdivided)
     setup_shells(objects, made, report)
     # strands are bound to their surface now, while it is at rest (no pose applied yet, no pose-driven shape keys)
@@ -941,6 +955,16 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         rig = rigs[_figure_root(rec, objects)["id"]]
         report.objects[rec["id"]]["drivers"] = add_correctives(rig, made[rec["id"]], rec, report)
     report.timings["drivers"] = round(time.monotonic() - t, 3)
+
+    t = time.monotonic()
+    for rec in hd_objects:
+        root = _figure_root(rec, objects) if rec["type"] == "figure" else None
+        rig = rigs[root["id"]] if root else None
+        result = hdshape.reshape(context, made[rec["id"]], rec, folder, rig)
+        report.objects[rec["id"]]["hd"] = result
+        if not result["max_error_cm"] <= HD_TOLERANCE_CM:
+            report.warn(f"{rec['label']}: HD shape off by up to {result['max_error_cm']:.6f} cm")
+    report.timings["hd"] = round(time.monotonic() - t, 3)
 
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)

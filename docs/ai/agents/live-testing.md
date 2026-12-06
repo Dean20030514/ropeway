@@ -149,8 +149,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 - `setBusyCursor()` is a slot of the running script's `DzScriptContext`, like progress and undo: a busy cursor a
   script set is gone once the script returns (sibling, same date). The plugin's `uiBusy()` sees it only while that
   script runs.
-- Cached geometry: `getCachedGeom()` is subdivided unless the shape's LOD ("Resolution Level") is 0 (Base); after
-  changing it call `object.forceCacheUpdate(node, false)`. At base resolution it has the base vertex count and order.
+- Cached geometry: at base resolution (the shape's LOD, "Resolution Level", at 0) `getCachedGeom()` has the base
+  vertex count and order after `object.forceCacheUpdate(node, false)`. At "High Resolution" it is subdivided only once
+  the event loop has run after the level changed: `forceCacheUpdate(node, false)` then `processEvents()` (alone, with
+  `isRender` true, or `finalize()`, it keeps the base resolution; plan item 8.3, see "Daz: HD shapes").
 - Properties: `getValue()` includes what ERC controllers add, `getRawValue()` is the property's own value and
   `setValue()` sets that. Genesis 9 loads with `l_eye`/`r_eye` Y rotation at -3/+3 from ERC: `setValue(0)` does not
   remove it, and eyelid correctives driven by it stay on (about 0.17 mm on 624 vertices). Pose-driven test: follow
@@ -356,6 +358,31 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   Pixie Cycles 1.13–1.18, EEVEE 0.87–1.00; the Mohawk Cycles 1.69, EEVEE 1.53–2.20, close to Iray's colours (Blender
   5.2.3 and 5.3.0 the same). `render_compare.py` keeps the old shading as a negative control. Blender 5.2 and 5.3
   start with EEVEE's ray tracing off and its method at "SCREEN".
+
+## Daz: HD shapes (DS 6.26, plan item 8.3, `tests/daz/probe_hd*.dsa`, `tests/daz/export_hd.dsa`)
+
+- Genesis 9 loads with two HD morphs on: `body_bs_Navel_HD3` and `head_bs_MouthRealism_HD3` (value 1,
+  `getDeltas().getHDUrl()` set, `getMaxFacetVertexLevel()` 3); Genesis 9 Mouth carries the mouth one too. Its shape
+  loads at "High Resolution" (LOD 1) with View SubD Level 1 and Render SubD Level 3, whose own value is 2 (ERC adds
+  1): restoring it from `getValue()` raised it to 4. Save and restore `getRawValue()`; the exporter leaves the render
+  level alone (the viewport cache does not need it).
+- Moving the HD morphs' effect: at level 3, with both on against both off, 20153 of 1610192 vertices move more than
+  0.0001 cm, up to 1.09 cm (`tests/daz/export_hd.dsa`, run 20261205-222029-Hd). Exporting with `hd: true` adds about
+  5–7 s per package for Genesis 9 and Genesis 9 Mouth (both level 3); Genesis 9's file is 19.3 MB.
+- Subdivided levels 1/2/3 have 100676/402600/1610192 vertices; Daz's order is OpenSubdiv's uniform refinement
+  (`src/dbb_format/subd.py`), checked facet by facet at levels 1–3 by `tests/daz/check_hd_order.py` (the other three
+  edge-orientation rules fail at level 3). Reading level 3: about 1.8 s for the cache, 3.5 s for the vertices with
+  `getVertex()` (facets another 16 s; not needed). `getCachedGeom()` is in world space (the exporter takes it back with
+  the inverse of the record's `world_matrix`).
+- Comparing HD morphs on and off at level 3 needs the level to change in between (lod 0 then 1 with
+  `processEvents()`); setting the same level again keeps the old cache.
+- Blender: `bpy.ops.object.multires_reshape(modifier=...)` (from a script with `context.temp_override(object=...,
+  active_object=..., selected_editable_objects=[target, source])`) reads only the source's vertex positions, in
+  Blender's subdivision order at the modifier's level (`subd.blender_order()`: base vertices, then each edge's points
+  from its first vertex in Blender's edge order, then each quad's inner grid row by row), and keeps them relative to
+  the base as deformed at that moment (shape keys, armature): reshape with the pose at rest. Checked on the synthetic
+  cube in 5.2.3 and 5.3.0 (`tests/blender/test_hd_synth.py`): Blender's subdivided faces equal Daz's renumbered,
+  0.0000008 cm at rest; reshaping in the pose leaves 6.8 cm.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

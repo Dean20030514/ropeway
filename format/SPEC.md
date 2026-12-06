@@ -1,4 +1,4 @@
-# Exchange package format 0.6
+# Exchange package format 0.7
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
@@ -17,6 +17,7 @@ A package is a folder:
   objects/<id>.json      one Object record per entry in manifest.objects
   textures/...           optional: images the writer created, referenced by MaterialValue.image
   strands/<id>.bin       optional: the strands of an Object with `strands` (binary, see "Strands")
+  hd/<id>.bin            optional: the subdivided shape of an Object with `hd` (binary, see "HD shapes")
 ```
 
 - `textures/` holds images that exist only while the writer runs, such as the composites Daz Studio makes of layered
@@ -48,6 +49,7 @@ A package is a folder:
 - Changes in 0.5: geometry shells (`Object.shell`, the Shell record, rule 17; see "Shells").
 - Changes in 0.6: hair strands (`Object.strands`, the Strands record, the `strands/` folder, rule 18; see
   "Strands").
+- Changes in 0.7: HD shapes (`Object.hd`, the HD record, the `hd/` folder, rule 19; see "HD shapes").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -175,6 +177,38 @@ the figure it is fitted to (its target node).
   without the unit (the Mohawk: 0.2 and 0.1), read as millimetres too. A dForce simulation result is not written: the
   strands are read at rest.
 
+## HD shapes
+
+At "High Resolution" (the shape's "Resolution Level") Daz Studio shows a mesh subdivided by OpenSubdiv's Catmark
+scheme to its "View SubD Level", with the detail of HD morphs (morphs whose deltas name a `.dhdm` file) on top. An
+Object's `hd` carries that subdivided shape, so detail that exists only above the base resolution reaches Blender.
+Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_hd.dsa`, `tests/daz/probe_hd2.dsa`): the cached mesh is
+subdivided only once the event loop has run after the level changed (`forceCacheUpdate()` alone, also with `isRender`,
+and `finalize()` keep the base resolution); levels 1, 2 and 3 have 100676, 402600 and 1610192 vertices, and reading
+the vertices of level 3 takes about 3.5 s (its facets another 16 s; they are not written, the order below gives them).
+Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealism_HD3`, up to level 3).
+
+- `hd/<id>.bin`, little-endian, no header: `vertex_count` × 3 float32 coordinates in Daz's order of the subdivided
+  mesh. Its size is `12 × vertex_count` bytes. `src/dbb_format/hd.py` reads and writes it.
+- The points are the subdivided mesh Daz Studio shows with the bone channels at rest (as for `Mesh.vertices`) and
+  every morph at its value, the exported ones included, in object space: the rest shape with every `shape` Morph at
+  its `value`, subdivided, plus the HD detail.
+- Daz's order is OpenSubdiv's uniform refinement order (`src/dbb_format/subd.py`; every facet Daz lists for Genesis 9
+  at levels 1 to 3 is checked by `tests/daz/check_hd_order.py`). Each level lists the parent level's vertices with
+  their indices, then one vertex per parent face, then one per parent edge. The children of a face are consecutive,
+  child k at the face's corner k, and each keeps the face's orientation. The base mesh's edges are numbered as the
+  faces and their corners first visit them and run the way they were first visited; a refined level's edges are each
+  parent face's four interior edges (from the face's point to the point of its edge k), then each parent edge's two
+  halves (the one at the edge's first vertex first), each running from the parent's face or edge point.
+- `subd.grid()` gives, for every base face, the index at each point of its (2^level + 1) × (2^level + 1) grid
+  (x from corner 0 towards corner 1, y towards corner 3). Importers match their own subdivision of `Mesh.vertices`
+  to Daz's through those grid points; `subd.blender_order()` gives Blender's (its Subdivision Surface and Multires
+  order, which `multires_reshape` reads).
+- An exporter writes `hd` at the deepest level of an HD morph that is on and leaves it out when none is on; the Daz
+  exporter does so only when asked (`hd: true`, the "Export HD detail" box), the files being large (Genesis 9 at
+  level 3: 19.3 MB).
+- Only meshes whose faces are all quads have an `hd` (Daz figures are).
+
 ## Controls
 
 A figure's `controls` are the Daz properties (ERC formulas) that make correctives and some bone channels follow the
@@ -275,7 +309,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.6`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.7`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -314,6 +348,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
 | `strands` | Strands\|null | no | | For hair written as strands, its strand file (see "Strands"); absent or null for other objects. |
+| `hd` | HD\|null | no | | The subdivided shape at High Resolution (see "HD shapes"); absent or null when not exported. |
 | `source` | Source | yes | | Where the object came from, for the way back. |
 | `world_matrix` | mat4 | yes | | The node's world transform in Daz at the current pose, mapping `Mesh.vertices` to world space (see "Space and units"). |
 | `mesh` | Mesh | yes | | Geometry at the base resolution. |
@@ -357,6 +392,14 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `strand_count` | integer | yes | | Number of strands, at least 1. |
 | `point_count` | integer | yes | | Number of points of all strands, at least 2 per strand. |
 | `surface` | string\|null | yes | | `id` of the object the strands move with (Daz's follow target of the hair), or null. |
+
+### HD
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `file` | string | yes | | `hd/<id>.bin`, the binary shape file (see "HD shapes"). |
+| `level` | integer | yes | | Subdivision level, 1 to 4 (Daz's View SubD Level while it was read). |
+| `vertex_count` | integer | yes | | Number of points: the vertex count of the mesh after `level` Catmull-Clark steps. |
 
 ### Mesh
 
@@ -575,6 +618,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `strands.file` is `strands/<id>.bin`; `point_count` is at least 2 × `strand_count`; `strands.surface` is null or
     names another object in the package that has faces. The reader checks the file: its size, that the point counts
     add up to `point_count` and are at least 2, the material indices are in range, and the coordinates are finite.
+19. HD: an object with `hd` has vertices and is not a shell or strands, and its faces are all quads; `hd.file` is
+    `hd/<id>.bin`; `level` is 1 to 4; `vertex_count` is the mesh's vertex count after `level` Catmull-Clark steps
+    (`subd.counts`). The reader checks the file's size (`12 × vertex_count`) and that the coordinates are finite.
 
 ## DSON assets written by "Blender to Daz"
 

@@ -4,7 +4,7 @@
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
-// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, send, mailbox } to
+// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, send, mailbox } to
 // DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. DzScript.result() gives null in Daz Studio 6.26: callers that need the
 // report call dbb_export.js exportPackage() and dbb_link.js themselves.
 (function () {
@@ -59,6 +59,11 @@
         morphEdit.text = settings.getStringValue("morphs", "");
         dlg.addWidget(morphEdit);
 
+        const hdBox = new DzCheckBox(dlg);
+        hdBox.text = "Export HD detail (the subdivided shape of HD morphs that are on; large files)";
+        hdBox.checked = settings.getBoolValue("hd", false);
+        dlg.addWidget(hdBox);
+
         const sendBox = new DzCheckBox(dlg);
         sendBox.text = "Import in Blender right away when Blender is listening";
         sendBox.checked = settings.getBoolValue("send", true);
@@ -72,7 +77,9 @@
         settings.setBoolValue("activeMorphs", activeBox.checked);
         settings.setStringValue("morphs", morphEdit.text);
         settings.setBoolValue("send", sendBox.checked);
-        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, send: sendBox.checked };
+        settings.setBoolValue("hd", hdBox.checked);
+        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, hd: hdBox.checked,
+            send: sendBox.checked };
     }
 
     // one-click send: Blender imports it when it listens; never fails the export
@@ -110,7 +117,8 @@
             return;
         }
         const lines = r.objects.map(function (o) {
-            return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys)";
+            return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys"
+                + (o.hd ? ", HD level " + o.hd : "") + ")";
         });
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
             + "\n\n" + linkText(r.link)
@@ -137,7 +145,7 @@
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
-            activeMorphs: !!opts.activeMorphs });
+            activeMorphs: !!opts.activeMorphs, hd: !!opts.hd });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

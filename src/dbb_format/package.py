@@ -4,7 +4,7 @@ import datetime
 import json
 import os
 
-from . import schema, strands
+from . import hd, schema, strands
 
 
 class PackageError(Exception):
@@ -145,6 +145,16 @@ def read_package(folder, strict=False):
             errors.append(f"objects/{oid}.strands.file: {rec['file']} is missing")
         elif os.path.getsize(path) != want:
             errors.append(f"objects/{oid}.strands.file: {os.path.getsize(path)} bytes, expected {want}")
+    for oid, obj in objects.items():  # rule 19: the HD file is there with the size its record says
+        rec = obj.get("hd")
+        if rec is None:
+            continue
+        path = os.path.join(folder, *rec["file"].split("/"))
+        want = hd.file_size(rec["vertex_count"])
+        if not os.path.isfile(path):
+            errors.append(f"objects/{oid}.hd.file: {rec['file']} is missing")
+        elif os.path.getsize(path) != want:
+            errors.append(f"objects/{oid}.hd.file: {os.path.getsize(path)} bytes, expected {want}")
     if errors:
         raise PackageError(f"{folder}: invalid package", errors)
     return Package(manifest, objects)

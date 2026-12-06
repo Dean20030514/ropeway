@@ -7,10 +7,10 @@ are the numbered list in SPEC.md "Rules across fields".
 import math
 import re
 
-from . import formula
+from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.6"
+FORMAT_VERSION = "0.7"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -68,6 +68,7 @@ RECORDS = {
         "graft": F("Graft|null", "figure"),
         "shell": F("Shell|null", "no"),
         "strands": F("Strands|null", "no"),
+        "hd": F("HD|null", "no"),
         "source": F("Source"),
         "world_matrix": F("mat4"),
         "mesh": F("Mesh"),
@@ -99,6 +100,11 @@ RECORDS = {
         "strand_count": F("integer"),
         "point_count": F("integer"),
         "surface": F("string|null"),
+    },
+    "HD": {
+        "file": F("string"),
+        "level": F("integer"),
+        "vertex_count": F("integer"),
     },
     "Mesh": {
         "vertex_count": F("integer"),
@@ -480,6 +486,31 @@ def _object_rules(obj, path, errors):
     strands = obj.get("strands")
     if strands is not None:
         _strands_rules(obj, strands, path, errors)
+    hd = obj.get("hd")
+    if hd is not None:
+        _hd_rules(obj, hd, path, errors)
+
+
+def _hd_rules(obj, hd, path, errors):
+    """Rule 19, the part that needs only the object itself (the file is checked by its reader)."""
+    hpath = f"{path}.hd"
+    mesh = obj["mesh"]
+    if mesh["vertex_count"] == 0 or obj.get("shell") is not None or obj.get("strands") is not None:
+        errors.append(f"{hpath}: an HD shape belongs to an object with vertices that is not a shell or strands")
+        return
+    if hd["file"] != f"hd/{obj['id']}.bin":
+        errors.append(f"{hpath}.file: must be 'hd/{obj['id']}.bin'")
+    if not 1 <= hd["level"] <= subd.MAX_LEVEL:
+        errors.append(f"{hpath}.level: {hd['level']} is outside 1..{subd.MAX_LEVEL}")
+        return
+    try:
+        _, _, ne = subd.base_edges(mesh["faces"])
+    except subd.SubdError as e:
+        errors.append(f"{hpath}: {e}")
+        return
+    want = subd.counts(mesh["vertex_count"], len(mesh["faces"]), ne, hd["level"])[0]
+    if hd["vertex_count"] != want:
+        errors.append(f"{hpath}.vertex_count: {hd['vertex_count']}, but level {hd['level']} of this mesh has {want}")
 
 
 def _strands_rules(obj, strands, path, errors):

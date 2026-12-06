@@ -4,7 +4,9 @@
 and the paint shell it uses every record of the format.
 """
 
-from . import package, pose, strands
+import math
+
+from . import hd, package, pose, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -351,10 +353,62 @@ def write_cube_hair(folder, objects):
     return strands.write(folder, objects["CubeHair"]["strands"], *cube_hair_strands())
 
 
-def cube_figure_package(graft=False, shell=False, hair=False):
+HD_LEVEL = 2
+HD_BUMP_CM = 0.3
+
+
+def cube_rest_with_morphs(fig=None):
+    """The cube figure's rest vertices with every shape morph at its value (Stretch 0.5: the top at y 22.5)."""
+    fig = fig or cube_figure()
+    rest = [list(v) for v in fig["mesh"]["vertices"]]
+    for mo in fig["morphs"]:
+        if mo["kind"] == "shape":
+            for i, dx, dy, dz in mo["deltas"]:
+                rest[i][0] += dx * mo["value"]
+                rest[i][1] += dy * mo["value"]
+                rest[i][2] += dz * mo["value"]
+    return rest
+
+
+def cube_hd_points(level=HD_LEVEL):
+    """Flat points (Daz order, subd.grid) of the cube figure's HD shape: every grid point on its base face (bilinear,
+    with the shape morphs at their values), and inside the top face a bump of up to HD_BUMP_CM along +Y, the "HD
+    detail". Not a Catmull-Clark surface: importers must carry any shape, so the points are easy to check."""
+    fig = cube_figure()
+    m = fig["mesh"]
+    rest = cube_rest_with_morphs(fig)
+    s, table, count = subd.grid(m["faces"], m["vertex_count"], level)
+    w = s + 1
+    pts = [0.0] * (3 * count)
+    for fi, f in enumerate(m["faces"]):
+        p = [rest[k] for k in f]
+        top = all(abs(c[1] - 22.5) < 1e-9 for c in p)
+        for y in range(w):
+            for x in range(w):
+                u, v = x / s, y / s
+                pos = [(1 - u) * (1 - v) * p[0][c] + u * (1 - v) * p[1][c] + u * v * p[2][c] + (1 - u) * v * p[3][c]
+                       for c in range(3)]
+                if top and 0 < x < s and 0 < y < s:
+                    pos[1] += HD_BUMP_CM * math.sin(math.pi * u) * math.sin(math.pi * v)
+                i = table[(fi * w + y) * w + x]
+                pts[3 * i:3 * i + 3] = pos
+    return pts
+
+
+def write_cube_hd(folder, objects):
+    """Writes the HD file of `objects["CubeFigure"]` into a package folder."""
+    return hd.write(folder, objects["CubeFigure"]["hd"], cube_hd_points(objects["CubeFigure"]["hd"]["level"]))
+
+
+def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
-    the paint shell, the hair: write its strand file with write_cube_hair())."""
-    objects = [cube_figure(), box_prop()] + ([cube_cap_graft()] if graft else []) + ([cube_shell()] if shell else [])
+    the paint shell, the hair: write its strand file with write_cube_hair(); an HD shape of the figure at hd_level:
+    write its file with write_cube_hd())."""
+    fig = cube_figure()
+    if hd_level:
+        fig["hd"] = {"file": hd.file_name(fig["id"]), "level": hd_level,
+                     "vertex_count": hd.vertex_count(fig["mesh"], hd_level)}
+    objects = [fig, box_prop()] + ([cube_cap_graft()] if graft else []) + ([cube_shell()] if shell else [])
     objects += [cube_hair()] if hair else []
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED

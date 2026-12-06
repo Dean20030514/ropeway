@@ -26,7 +26,8 @@ TRANSLATIONS = {
         ("*", "Apply Daz Pose"): "套用 Daz 姿势",
         ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
         ("*", "Subdivision"): "细分",
-        ("*", "Add a Subdivision Surface modifier where Daz showed SubD"): "Daz 里开着细分的物体加细分修改器",
+        ("*", "Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
+              "where the package has one"): "Daz 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
         ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
         ("Operator", "Export to Daz"): "导出到 Daz",
         ("*", "Export to Daz"): "导出到 Daz",
@@ -137,7 +138,9 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     apply_daz_pose: BoolProperty(
         name="Apply Daz Pose", description="Pose the armature as it was in Daz Studio", default=True)
     subdivision: BoolProperty(
-        name="Subdivision", description="Add a Subdivision Surface modifier where Daz showed SubD", default=True)
+        name="Subdivision", default=True,
+        description="Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
+                    "where the package has one")
 
     def execute(self, context):
         path = self.filepath
@@ -225,6 +228,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
             prefs.content_dir = content_dir
         names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
         manifest = os.path.join(result["package"], "manifest.json")
+        for w in result.get("warnings", []):
+            self.report({"WARNING"}, w)
         if not self.send:
             self.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
             return {"FINISHED"}

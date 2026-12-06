@@ -1,15 +1,15 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.6) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.7) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
-//                       activeMorphs: false })
-// returns { ok, folder, objects: [{ id, type, label, vertices, morphs }], warnings: [...], timings: {...} }.
+//                       activeMorphs: false, hd: false })
+// returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd }], warnings: [...], timings: {...} }.
 // Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored.
 "use strict";
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.6";
+const FORMAT_VERSION = "0.7";
 
 // ---------------------------------------------------------------- files
 
@@ -1320,6 +1320,136 @@ function exportStrands(node, root, folder, id, mats, surface, warnings) {
     return { file: STRAND_DIR + "/" + id + ".bin", strand_count: n, point_count: total, surface: surface || null };
 }
 
+const HD_DIR = "hd";
+const HD_MAX_LEVEL = 4; // SPEC.md "HD shapes": levels 1 to 4
+
+function hdLevel(obj) {
+    // the deepest level that an HD morph which is on (value not 0) has detail at; 0 when none is on
+    let level = 0;
+    for (let i = 0; i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        const d = m.inherits("DzMorph") ? m.getDeltas() : null;
+        if (!d || !d.getHDUrl || !String(d.getHDUrl() || "") || m.getValueControl().getValue() === 0) {
+            continue;
+        }
+        level = Math.max(level, d.getMaxFacetVertexLevel ? d.getMaxFacetVertexLevel() : 0);
+    }
+    return Math.min(level, HD_MAX_LEVEL);
+}
+
+function subdVertexCount(faces, nv, level) {
+    // vertices of a quad mesh after `level` Catmull-Clark steps (src/dbb_format/subd.py counts())
+    const seen = {};
+    let ne = 0;
+    faces.forEach(function (f) {
+        for (let k = 0; k < 4; k++) {
+            const a = f[k], b = f[(k + 1) & 3];
+            const key = a < b ? a * nv + b : b * nv + a;
+            if (!seen[key]) {
+                seen[key] = true;
+                ne++;
+            }
+        }
+    });
+    let v = nv, n = faces.length, e = ne;
+    for (let l = 0; l < level; l++) {
+        const v2 = v + n + e;
+        e = 4 * n + 2 * e;
+        n = 4 * n;
+        v = v2;
+    }
+    return v;
+}
+
+function inverseAffine(m) {
+    // inverse of a 4x4 row-major affine matrix (column vectors)
+    const a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2];
+    const g = m[2][0], h = m[2][1], k = m[2][2];
+    const A = e * k - f * h, B = f * g - d * k, C = d * h - e * g;
+    const det = a * A + b * B + c * C;
+    const r = [
+        [A / det, (c * h - b * k) / det, (b * f - c * e) / det],
+        [B / det, (a * k - c * g) / det, (c * d - a * f) / det],
+        [C / det, (b * g - a * h) / det, (a * e - b * d) / det],
+    ];
+    return r.map(function (row) {
+        return [row[0], row[1], row[2], -(row[0] * m[0][3] + row[1] * m[1][3] + row[2] * m[2][3])];
+    });
+}
+
+function isIdentity(m) {
+    for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 4; j++) {
+            if (Math.abs(m[i][j] - (i === j ? 1 : 0)) > 1e-12) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+function exportHD(node, root, folder, id, mesh, worldMatrix, warnings) {
+    // The subdivided shape Daz shows at High Resolution (SPEC.md "HD shapes"): the root figure in its rest pose, morphs
+    // at their values, at the deepest level of an HD morph that is on. Daz subdivides its cached mesh only from the
+    // event loop after the level changed (measured in 6.26, tests/daz/probe_hd2.dsa). The cached mesh is in world
+    // space; worldMatrix (the record's world_matrix) takes it back to the space of Mesh.vertices. Returns the HD record,
+    // or null when no HD morph is on. The shape's resolution and SubD levels and the pose are put back afterwards.
+    const geo = geometryOf(node);
+    const level = geo ? hdLevel(geo.obj) : 0;
+    if (!level) {
+        return null;
+    }
+    if (mesh.faces.some(function (f) { return f.length !== 4; })) {
+        warnings.push(node.getLabel() + ": HD shape not exported (only meshes made of quads have one)");
+        return null;
+    }
+    const want = subdVertexCount(mesh.faces, mesh.vertex_count, level);
+    const obj = geo.obj;
+    const lod = geo.shape.getLODControl();
+    const view = geo.shape.getSubDLevelControl();
+    // own values: something adds to Genesis 9's SubD levels through ERC (restoring getValue() raised its render
+    // level from 3 to 4, measured in 6.26)
+    const was = [rawValue(lod), rawValue(view)];
+    const pose = [];
+    let n = 0;
+    try {
+        setRestPose(root, pose);
+        lod.setValue(1); // "High Resolution"
+        view.setValue(level);
+        obj.forceCacheUpdate(node, false);
+        settle();
+        const c = obj.getCachedGeom();
+        n = c ? c.getNumVertices() : 0;
+        if (n !== want) {
+            warnings.push(node.getLabel() + ": HD shape not exported (Daz gave " + n + " vertices at level " + level
+                + ", expected " + want + ")");
+            return null;
+        }
+        const back = isIdentity(worldMatrix) ? null : inverseAffine(worldMatrix);
+        const pts = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const p = c.getVertex(i);
+            if (back) {
+                pts[i * 3] = back[0][0] * p.x + back[0][1] * p.y + back[0][2] * p.z + back[0][3];
+                pts[i * 3 + 1] = back[1][0] * p.x + back[1][1] * p.y + back[1][2] * p.z + back[1][3];
+                pts[i * 3 + 2] = back[2][0] * p.x + back[2][1] * p.y + back[2][2] * p.z + back[2][3];
+            } else {
+                pts[i * 3] = p.x; pts[i * 3 + 1] = p.y; pts[i * 3 + 2] = p.z;
+            }
+        }
+        if (!new DzDir(folder + "/" + HD_DIR).exists() && !new DzDir(folder).mkpath(folder + "/" + HD_DIR)) {
+            throw new Error("cannot create folder " + folder + "/" + HD_DIR);
+        }
+        writeBinary(folder + "/" + HD_DIR + "/" + id + ".bin", [pts.buffer]);
+    } finally {
+        lod.setValue(was[0]);
+        view.setValue(was[1]);
+        restorePose(pose);
+        obj.forceCacheUpdate(node, false);
+    }
+    return { file: HD_DIR + "/" + id + ".bin", level: level, vertex_count: n };
+}
+
 function emptyMesh() {
     return {
         vertex_count: 0, vertices: [], faces: [], face_groups: [], face_group_indices: [], face_materials: [],
@@ -1463,6 +1593,11 @@ function exportPackage(opts) {
                     e.conform ? idOf[nodeKey(e.conform)] : null, warnings);
                 timings.strands += Date.now() - ts;
             }
+            if (opts.hd && !e.strands && !node.inherits("DzGeometryShellNode")) {
+                const th = Date.now();
+                record.hd = exportHD(node, fam[0].entry.node, folder, e.id, record.mesh, record.world_matrix, warnings);
+                timings.hd = (timings.hd || 0) + Date.now() - th;
+            }
             warnUnsupportedModifiers(node, warnings);
             if (node.inherits("DzGeometryShellNode")) {
                 record.shell = exportShell(node, record.materials, idOf, warnings);
@@ -1487,7 +1622,8 @@ function exportPackage(opts) {
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
-            written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length });
+            written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length,
+                hd: record.hd ? record.hd.level : 0 });
         });
     });
     timings.write = Date.now() - t;

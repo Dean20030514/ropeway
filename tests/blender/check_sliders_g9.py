@@ -520,4 +520,5 @@ def main():
         raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
 
 
-main()
+if __name__ == "__main__":  # tests/blender/roundtrip_sliders_g9.py imports Figure
+    main()

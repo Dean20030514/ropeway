@@ -41,6 +41,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 9.1, Daz export | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800`, job `{"mode": "export"}` | 0 `pkg-sliders`, `pkg-plain` and `truth-export.json` written (about 50 s of script time) |
 | Plan item 9.1, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>` | 0 combinations recorded; writes `sliders-combos-<5.2\|5.3>.json` and the vertex files into the export run |
 | Plan item 9.1, Daz check | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800`, job `{"mode": "check", "combos": [<both combination files>]}`, then `python -I tests/daz/check_sliders_g9.py work/daz-runs/<check run>` | 0 every combination within 0.001 cm (vertices, bones) and 0.001 (values), negative controls fail |
+| Plan item 9.2, slider export on generated data | `python -I tools/blender_run.py --version all tests/blender/test_slider_export_synth.py` | 0 ok (no Daz content) |
+| Plan item 9.2, Blender side | `python -I tools/blender_run.py --version all tests/blender/roundtrip_sliders_g9.py -- --run work/daz-runs/<9.1 export run>` | 0 combinations exported; writes `roundtrip-combos-<5.2\|5.3>.json` and one package per combination into the export run |
+| Plan item 9.2, Daz check | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800`, job `{"mode": "roundtrip", "combos": [<both roundtrip combination files>]}`, then `python -I tests/daz/check_sliders_g9.py work/daz-runs/<roundtrip run>` | 0 every combination loaded with the loader within 0.001 cm, slider own values within 1e-6, negative controls fail |
 | Scale and `inherits_scale` vs `pose.py` | `daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale`, then `python -I tests/daz/check_scale.py work/daz-runs/<run>` | 0 the model matches Daz, full inheritance does not |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
@@ -319,6 +322,28 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 - Run 20261206-042628-Sliders (check, same export, stretch off): 25 native and 25 Rigify combinations pass in 5.2.5
   and 5.3.0 (worst 0.00033 and 0.00041 cm); 3 negative controls fail as expected. The largest scale left on a Rigify
   combination's Daz bone is 7.3e-5 away from 1 (fingers).
+
+## Slider values back to Daz (DS 6.26, Blender 5.2.5 and 5.3.0, plan item 9.2)
+
+- Genesis 9 Mouth's own `facs_ctrl_TongueTwist` has no formula and no follow link, yet Daz turns the tongue by Genesis
+  9's slider of that name (tongue02-05 Z = 7/14/28/54 times it) and ignores the Mouth's own value
+  (`tests/daz/probe_tongue.dsa`, run 20261206-054852-Probe). The exporter treats a fitted figure's property like that
+  (same name as a figure slider, no controllers, no follow link) as the slider (`dbb_export.js` `standIn`); before,
+  the tongue twist was missing in Blender and 9.1's Daz check hid it (it sets non-offset channels to the shown value).
+- Daz's own `openFile` of a pose preset writes each channel's value into its raw (own) value; on a channel formulas
+  also drive (lower eyelids, pectorals, metatarsals) Daz then shows about twice the value or stops at a limit. At a
+  limit shown minus raw is not what the formulas add: stepping the raw value with the limits on converges to raw =
+  preset (`tests/daz/probe_pose_load.dsa`, run 20261206-060143-Probe; no value is read stale). The loader keeps the
+  raw value from before the preset when that shows the preset's value, else sets it with the channel's limits off
+  for that one write (`dbb_import.js` `setShown`).
+- `dbb_import.js` `channelOf(fig, url)` returns the property: `load_g9.dsa` and `link_g9.dsa` call it.
+- Run 20261206-055115-Sliders (9.1 export, Blender side) / 20261206-060317-Sliders (round trip): per file 24 native
+  combinations, one native combination with the largest joint-centre move (Manic EF 06, brow centres 1.30 cm) and 24
+  Rigify ones, loaded one after another without a reset; worst 0.00029 cm (native) and 0.0005 cm (Rigify), 398 slider
+  own values within 3e-8, morphs and driven channels within 4.1e-5, no warnings. Negative controls: channels measured
+  about the rest centres 0.47 cm; a preset without the slider values 1.16 cm. Export per combination 0.02-0.12 s,
+  loading 160-210 ms (the first 1.6 s). 9.1 re-checked with the tongue fix: run 20261206-055322-Sliders, worst
+  0.00039 cm.
 
 ## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
 

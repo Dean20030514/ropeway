@@ -9,11 +9,17 @@
 //                  each combination's slider own values and bone channels (offset channels: the user's own value;
 //                  driven channels: left to their formulas, limits kept; the others: the whole channel, limits and
 //                  locks off, as Blender has neither) and records what Daz shows in ds-<combination file>/<label>.json.
+//   mode "roundtrip" (plan item 9.2): for each combination file written by tests/blender/roundtrip_sliders_g9.py,
+//                  limits off as in "check", loads each combination's package with Load from Blender's loader
+//                  (dbb_import.js loadPackage, pose only, one after the other) and records what Daz shows in
+//                  ds-<combination file>/<label>.json, with the sliders' own values.
 // A record: { label, vertices: { figure: [x, y, z, ...] } (cached base-resolution geometry, cm),
 //   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
-//   that a rest point p lands at M (p - o)), values: { control id: value } }, for tests/daz/check_sliders_g9.py.
+//   that a rest point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
+//   tests/daz/check_sliders_g9.py.
 // Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json>
-//      -TimeoutSec 1800, job.json {"mode": "export"} or {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
+//      -TimeoutSec 1800, job.json {"mode": "export"}, {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
+//      or {"mode": "roundtrip", "combos": ["<run>/roundtrip-combos-5.2.json"]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
@@ -112,7 +118,7 @@
         return "[" + parts.join(",") + "]";
     }
 
-    function record(label, ids) {
+    function record(label, ids, ownIds) {
         processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
         const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
         const bonesTxt = Object.keys(bones).map(function (key) {
@@ -122,13 +128,18 @@
             const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
             return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
         });
-        const values = {};
+        const values = {}, own = {};
         (ids || []).forEach(function (id) {
             const p = propOf(id);
             values[id] = p ? p.getValue() : null;
         });
+        (ownIds || []).forEach(function (id) {
+            const p = propOf(id);
+            own[id] = p ? p.getRawValue() : null;
+        });
         return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
-            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + "}";
+            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + ",\"own\":"
+            + dbb.asciiJson(own, false) + "}";
     }
 
     if (job.mode === "export") {
@@ -224,6 +235,37 @@
         out.info.unclampedChannels = unclamped;
         out.info.unlockedChannels = unlocked;
     });
+
+    if (job.mode === "roundtrip") {
+        // plan item 9.2: Load from Blender's loader sets each combination's package on the figure, one after the
+        // other as a user would (no reset in between)
+        const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+        (job.combos || []).forEach(function (path) {
+            const base = String(new DzFileInfo(path).fileName()).replace(/\.json$/, "");
+            const folder = dir + "/ds-" + base;
+            step("roundtrip_" + base, function () {
+                const data = readJson(path);
+                if (!new DzDir(dir).mkpath(folder)) { throw new Error("cannot make " + folder); }
+                const loads = [];
+                data.combos.forEach(function (c) {
+                    if (c.daz !== c.label) { return; }
+                    Scene.selectAllNodes(false);
+                    fig.select(true);
+                    Scene.setPrimarySelection(fig);
+                    const r = dbbIn.loadPackage({ manifest: c.manifest, morphs: false, pose: true, maps: false,
+                        clothing: false });
+                    loads.push({ label: c.label, ok: r.ok, poses: r.poses, warningCount: r.warnings.length,
+                        warnings: r.warnings.slice(0, 8), ms: r.timings.total });
+                    dbb.writeText(folder + "/" + c.label + ".json",
+                        record(c.label, Object.keys(c.values), Object.keys(c.sliders)));
+                });
+                out.info[base] = { records: loads.length, loads: loads };
+            });
+        });
+        out.ok = Object.keys(out.errors).length === 0;
+        finish();
+        return;
+    }
     function setOwn(prop, v) {
         if (prop.isLocked && prop.isLocked()) { prop.lock(false); }
         prop.setValue(v);

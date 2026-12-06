@@ -4,7 +4,7 @@
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
-//           poses: [{ name, figure, channels, changed, unlocked }],
+//           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
 //           warnings: [...], timings: {...} }.
@@ -16,8 +16,10 @@
 // - merging the same morph file again keeps Daz's cached deltas, so a morph that is already on the figure gets its
 //   deltas replaced in place (DzMorphDeltas);
 // - a pose preset sets raw channel values: what ERC adds (Genesis 9's eye convergence) comes on top, and locked
-//   channels do not change. The preset's values are what Blender showed, so every channel is then set so that Daz
-//   shows that value (locked channels are unlocked for it and locked again).
+//   channels do not change. The preset's channel values are what Blender showed, so every channel is then set so that
+//   Daz shows that value (locked channels are unlocked for it and locked again), its raw value from before the preset
+//   kept when that shows it (channels the pose drives). Its modifier values (the sliders, format/SPEC.md "Sliders")
+//   are own values, as in Daz's own expression presets, and are set first.
 "use strict";
 
 const dbb = require("./dbb_export.js");
@@ -215,58 +217,108 @@ function loadMorph(fig, asset, packageDir, warnings) {
 
 // ---------------------------------------------------------------- poses
 
-const URL_PATTERN = /^name:\/\/@selection(?:\/([^:#?]+))?(?:#([^:?]+))?:\?([a-z]+)\/([a-z]+)\/value$/;
+// name://@selection[/<bone>]:?<channel>/<axis>/value (a node's channel) or name://@selection#<modifier>:?value/value
+const URL_PATTERN = /^name:\/\/@selection(?:\/([^:#?]+))?(?:#([^:?]+))?:\?([a-z]+)(?:\/([a-z]+))?\/value$/;
 
 function channelOf(fig, url) {
+    // the property a preset URL sets, or null
+    const t = presetTarget(fig, url);
+    return t ? t.prop : null;
+}
+
+function presetTarget(fig, url) {
+    // { prop, own } a preset URL sets, or null: own for a modifier's value (a slider or morph: the preset holds its
+    // own value, as Daz's own presets do), not own for a bone's or the figure's channel (the preset holds what Daz
+    // shows, see applyPose)
     const p = URL_PATTERN.exec(url);
     if (!p) {
         return null;
     }
     if (p[2]) {
-        const mod = fig.getObject().findModifier(decodeURIComponent(p[2]));
-        return mod ? mod.getValueControl() : null;
+        if (p[3] !== "value" || p[4]) {
+            return null;
+        }
+        // Genesis 9's pose controls: a modifier of that name, or else a property of the figure node
+        const name = decodeURIComponent(p[2]);
+        const mod = fig.getObject() ? fig.getObject().findModifier(name) : null;
+        const prop = mod && mod.getValueControl ? mod.getValueControl() : fig.findProperty(name);
+        return prop ? { prop: prop, own: true } : null;
     }
     const node = p[1] ? fig.findBone(decodeURIComponent(p[1])) : fig;
-    const getter = CHANNELS[p[3]] && CHANNELS[p[3]][p[4]];
-    return node && getter && node[getter] ? node[getter]() : null;
+    const getter = p[4] && CHANNELS[p[3]] && CHANNELS[p[3]][p[4]];
+    return node && getter && node[getter] ? { prop: node[getter](), own: false } : null;
 }
 
 function applyPose(fig, asset, warnings) {
-    selectOnly(fig);
-    App.getContentMgr().openFile(asset.path, true);
-    settle();
     const duf = readJson(asset.path);
     const targets = [];
     const missing = [];
     (duf.scene && duf.scene.animations || []).forEach(function (a) {
-        const prop = channelOf(fig, a.url);
-        if (prop) {
-            targets.push({ url: a.url, prop: prop, value: a.keys[0][1] });
+        const c = presetTarget(fig, a.url);
+        if (c) {
+            // before: the raw value before the preset was loaded
+            targets.push({ url: a.url, prop: c.prop, own: c.own, value: a.keys[0][1], before: c.prop.getRawValue() });
         } else {
             missing.push(a.url);
         }
     });
-    // Set what Daz shows (getValue) to the preset's value: what ERC adds on top is subtracted from the raw value.
-    // Several passes, because a channel can drive others.
+    selectOnly(fig);
+    App.getContentMgr().openFile(asset.path, true);
+    settle();
     const changed = {}, unlocked = {};
+    function setRaw(t, raw) {
+        const locked = t.prop.isLocked();
+        if (locked) {
+            t.prop.lock(false);
+            unlocked[t.url] = true;
+        }
+        t.prop.setValue(raw);
+        if (locked) {
+            t.prop.lock(true);
+        }
+        changed[t.url] = true;
+    }
+    function setShown(t) {
+        // the raw value at which Daz shows the preset's value. Daz clamps raw value plus ERC to the channel's limits,
+        // so at a limit what Daz shows minus the raw value is not what ERC adds: the limits are off for the moment
+        // (tests/daz/probe_pose_load.dsa: a lower eyelid left at its limit by an earlier pose kept twice the value)
+        const clamped = t.prop.isClamped();
+        if (clamped) {
+            t.prop.setIsClamped(false);
+        }
+        try {
+            setRaw(t, t.prop.getRawValue() + t.value - t.prop.getValue());
+        } finally {
+            if (clamped) {
+                t.prop.setIsClamped(true);
+            }
+        }
+    }
+    // Sliders first: the preset holds their own values (format/SPEC.md "Sliders").
+    targets.forEach(function (t) {
+        if (t.own && Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE) {
+            setRaw(t, t.value);
+        }
+    });
+    // Then set what Daz shows (getValue) of every channel to the preset's value: what ERC adds on top (the sliders'
+    // parts included) is subtracted from the raw value. Several passes, because a channel can drive others.
+    // A channel the pose drives (Genesis 9's pectorals, eyelids) shows the preset's value with its raw value from
+    // before once the channels it reads are set; Daz's own loading put the preset's value into the raw value, so that
+    // raw value comes back when it shows the preset's value.
     for (let pass = 0; pass < 4; pass++) {
         let off = 0;
         targets.forEach(function (t) {
-            const diff = t.value - t.prop.getValue();
-            if (Math.abs(diff) <= TOLERANCE) {
+            if (t.own || Math.abs(t.value - t.prop.getValue()) <= TOLERANCE) {
                 return;
             }
             off++;
-            const locked = t.prop.isLocked();
-            if (locked) {
-                t.prop.lock(false);
-                unlocked[t.url] = true;
+            if (Math.abs(t.prop.getRawValue() - t.before) > TOLERANCE) {
+                setRaw(t, t.before);
+                if (Math.abs(t.value - t.prop.getValue()) <= TOLERANCE) {
+                    return;
+                }
             }
-            t.prop.setValue(t.prop.getRawValue() + diff);
-            if (locked) {
-                t.prop.lock(true);
-            }
-            changed[t.url] = true;
+            setShown(t);
         });
         if (off === 0) {
             break;
@@ -274,7 +326,7 @@ function applyPose(fig, asset, warnings) {
     }
     settle();
     targets.forEach(function (t) {
-        const v = t.prop.getValue();
+        const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
         if (Math.abs(v - t.value) > TOLERANCE) {
             const limited = t.prop.isClamped() && (t.value < t.prop.getMin() || t.value > t.prop.getMax());
             warnings.push(asset.name + ": " + t.url.replace("name://@selection", "") + " is " + v.toFixed(4)
@@ -287,6 +339,7 @@ function applyPose(fig, asset, warnings) {
     }
     return {
         name: asset.name, figure: String(fig.getLabel()), channels: targets.length,
+        sliders: targets.filter(function (t) { return t.own; }).length,
         changed: Object.keys(changed).length, unlocked: Object.keys(unlocked).length,
     };
 }

@@ -1,0 +1,112 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe for plan item 9.2: what moves Genesis 9 Mouth's tongue bones when Genesis 9's tongue sliders are dialled.
+// Lists the tongue bones' rotation channels with their ERC links, the links that read Genesis 9's and the Mouth's
+// facs_ctrl_TongueTwist, and tongue03's Z rotation for both properties set apart and together (2026-12-06: the Mouth's
+// own property has no formula and no follow link, its value is ignored, and Genesis 9's twists the tongue by 7, 14,
+// 28 and 54 times its value). Loads content read only; writes result.json into its run folder.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_tongue.dsa -Instance Probe -TimeoutSec 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const out = { ok: false, errors: {}, info: {} };
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    try {
+        App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        let mouth = null;
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && String(n.getName()) === "Genesis9Mouth") { mouth = n; }
+        }
+        const G = [["getXRotControl", "x"], ["getYRotControl", "y"], ["getZRotControl", "z"]];
+        function describe(p) {
+            const d = { name: String(p.getName()), value: p.getValue(), raw: p.getRawValue(),
+                clamped: p.isClamped ? p.isClamped() : null, min: p.getMin(), max: p.getMax(),
+                controllers: [], follow: null, linked: p.isLinked ? p.isLinked() : null };
+            const n = p.getNumControllers ? p.getNumControllers() : 0;
+            for (let i = 0; i < n; i++) {
+                const c = p.getController(i);
+                const src = c && c.getProperty ? c.getProperty() : null;
+                const owner = src && src.getOwner ? src.getOwner() : null;
+                d.controllers.push({ cls: c ? String(c.className()) : null, type: c ? c.type : null,
+                    scalar: c ? c.scalar : null, addend: c ? c.addend : null, active: c ? c.active : null,
+                    source: src ? String(src.getName()) : null, owner: owner ? String(owner.getName()) : null,
+                    ownerClass: owner ? String(owner.className()) : null });
+            }
+            const fp = p.getFollowProperty ? p.getFollowProperty() : null;
+            if (fp) {
+                const o = fp.getOwner ? fp.getOwner() : null;
+                d.follow = { name: String(fp.getName()), owner: o ? String(o.getName()) : null, value: fp.getValue() };
+            }
+            return d;
+        }
+        function snap() {
+            const s = {};
+            mouth.getAllBones().forEach(function (b) {
+                const name = String(b.getName());
+                if (name.indexOf("tongue") !== 0) { return; }
+                const o = b.getOrigin();
+                s[name] = { rot: G.map(function (g) { return b[g[0]]().getValue(); }),
+                    origin: [o.x, o.y, o.z] };
+            });
+            return s;
+        }
+        out.info.channels = {};
+        mouth.getAllBones().forEach(function (b) {
+            const name = String(b.getName());
+            if (name.indexOf("tongue") !== 0) { return; }
+            out.info.channels[name] = G.map(function (g) { return describe(b[g[0]]()); });
+        });
+        out.info.rest = snap();
+        const tw = fig.findProperty("facs_ctrl_TongueTwist");
+        out.info.twistSlider = tw ? describe(tw) : "missing";
+        const mouthTw = mouth.findProperty("facs_ctrl_TongueTwist");
+        out.info.mouthTwist = mouthTw ? describe(mouthTw) : "missing";
+        function slaves(p) {
+            const outS = [];
+            const n = p && p.getNumSlaveControllers ? p.getNumSlaveControllers() : -1;
+            for (let i = 0; i < n; i++) {
+                const c = p.getSlaveController(i);
+                const owner = c && c.getOwner ? c.getOwner() : null;
+                const node = owner && owner.getOwner ? owner.getOwner() : null;
+                outS.push({ cls: c ? String(c.className()) : null, prop: owner ? String(owner.getName()) : null,
+                    node: node ? String(node.getName()) : null, scalar: c ? c.scalar : null });
+            }
+            return { count: n, slaves: outS };
+        }
+        out.info.slavesFigure = slaves(tw);
+        out.info.slavesMouth = slaves(mouthTw);
+        const t3 = mouth.findBone("tongue03").getZRotControl();
+        out.info.grid = [];
+        [[0, 0], [-0.95, 0], [0, 0.5], [-0.95, 0.5]].forEach(function (v) {
+            if (tw) { tw.setValue(v[0]); }
+            if (mouthTw) { mouthTw.setValue(v[1]); }
+            processEvents();
+            out.info.grid.push({ figure: v[0], mouth: v[1], mouthShown: mouthTw ? mouthTw.getValue() : null,
+                tongue03z: t3.getValue() });
+        });
+        if (mouthTw) { mouthTw.setValue(0); }
+        if (tw) {
+            tw.setValue(-0.95);
+            processEvents();
+            out.info.twisted = snap();
+            out.info.channelsTwisted = {};
+            mouth.getAllBones().forEach(function (b) {
+                const name = String(b.getName());
+                if (name.indexOf("tongue") !== 0) { return; }
+                out.info.channelsTwisted[name] = G.map(function (g) { return describe(b[g[0]]()); });
+            });
+            out.info.mouthTwistAfter = mouthTw ? describe(mouthTw) : "missing";
+            tw.setValue(0);
+        }
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    finish();
+})();

@@ -200,8 +200,8 @@ def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, m
     """A DSON pose preset (dict).
 
     `bones`: list of BonePose-like dicts (`bone` plus any of `rotation`, `translation`, `scale`, `general_scale`),
-    applied to the selected figure's bones. `figure`: the same channels for the figure node. `morphs`: morph name
-    to value.
+    applied to the selected figure's bones. `figure`: the same channels for the figure node. `morphs`: modifier name
+    to value (any Daz modifier name: Genesis 9's own expression presets set "Manic EF 01" as `#Manic%20EF%2001`).
     """
     animations = []
     if figure:
@@ -212,8 +212,10 @@ def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, m
             raise DsonError(f"bad bone name {bone!r}")
         animations.extend(_channel_entries(f"name://@selection/{bone}:", pose))
     for name, value in (morphs or {}).items():
-        _check_name(name, "morph name")
-        animations.append({"url": f"name://@selection#{name}:?value/value", "keys": [[0, value]]})
+        if not isinstance(name, str) or not name.strip() or any(c in name for c in ":/?#") or \
+                any(ord(c) < 32 for c in name):
+            raise DsonError(f"bad modifier name {name!r}")
+        animations.append({"url": f"name://@selection#{quote(name)}:?value/value", "keys": [[0, value]]})
     for a in animations:
         if not math.isfinite(a["keys"][0][1]):
             raise DsonError(f"{a['url']}: value is not a finite number")

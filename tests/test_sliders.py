@@ -36,6 +36,17 @@ class SlidersTest(unittest.TestCase):
         self.assertEqual(off[("tip", "translation")], [0.0, values["tip:YTranslate"], 0.0])
         self.assertAlmostEqual(values["upper:ZRotate"], 20.0 * 0.7)
 
+    def test_helper_and_modifier_names(self):
+        self.assertEqual(sliders.helper_name("upper", "pivot+"), "upper.dbb_pivot+")
+        self.assertLessEqual(len(sliders.helper_name("b" * 70, "offset").encode("utf-8")), sliders.NAME_BYTES)
+        # ids as Genesis 9's sliders have them (format/SPEC.md Control.id): a property of the figure node, a morph's
+        # value; Daz's own expression presets set both kinds by modifier name
+        self.assertEqual(sliders.modifier_name("Genesis9:Manic EF 10", "Genesis9"), "Manic EF 10")
+        self.assertEqual(sliders.modifier_name("Genesis9:facs_ctrl_vW", "Genesis9"), "facs_ctrl_vW")
+        self.assertEqual(sliders.modifier_name("facs_bs_MouthWidenRight:Value", "Genesis9"), "facs_bs_MouthWidenRight")
+        for cid in ("l_eye:YRotate", "Value", ":Value", "Genesis9:", "Other:facs_ctrl_vW", "a:b:Value", "a/b:Value"):
+            self.assertIsNone(sliders.modifier_name(cid, "Genesis9"), cid)
+
 
 if __name__ == "__main__":
     unittest.main()

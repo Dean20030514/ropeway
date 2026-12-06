@@ -361,10 +361,19 @@ as in Daz). Everything a slider drives is exported live:
   sum by `multiply` inputs; importers add the control's value to the user's own part without either. A clamped
   channel is exact while the sum stays within its limits.
 - Fitted figures have offset channels and driven pivots only on bones their `conform_target` does not have (Genesis 9
-  Mouth's tongue); their other bones follow the target's. The sliders their controls read are among their controls
+  Mouth's tongue); their other bones follow the target's. A fitted figure's property with neither a formula nor a
+  follow link, named like a slider of the figure it is fitted to, reads as that slider: Daz evaluates the fitted
+  figure's formulas with the slider and ignores the property's own value (Genesis 9 Mouth's `facs_ctrl_TongueTwist`,
+  which twists the tongue by 7 to 54 times Genesis 9's; `tests/daz/probe_tongue.dsa`). The sliders their controls read are among their controls
   under the same ids, and importers give each slider id one property per armature.
 - Shape controls (`/Actor/...`: a character's shape and proportions) are never sliders: they stay in the rest shape
   and the skeleton (plan item 9).
+- Back to Daz (plan item 9.2): the pose preset "Blender to Daz" writes sets every slider's own value by modifier name,
+  `name://@selection#<modifier>:?value/value` as in Daz's own expression presets: `<figure node>:<property>` is set
+  through `<property>`, `<modifier>:Value` through `<modifier>` (`sliders.modifier_name`); a slider whose id is
+  neither is not written (a warning). Its bone channels are what Blender shows, sliders' parts included, measured
+  about the joint centres where the sliders moved them, so that Daz, once the sliders are set, shows the same pose
+  (see "DSON assets written by Blender to Daz").
 
 ## Mailbox
 
@@ -793,8 +802,9 @@ Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<aut
 
 - `file_version` `0.6.0.0`; `asset_info` with `type` `preset_pose`.
 - `scene.animations`: one entry per channel, `url` `name://@selection/<bone>:?<channel>/<axis>/value` (bones),
-  `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<morph>:?value/value` (morph values),
-  `keys` `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.
+  `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<modifier>:?value/value`
+  (modifier values; the name URL-encoded, `Manic EF 01` as `Manic%20EF%2001`, and without `:/?#`), `keys`
+  `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.
 
 Static prop (`.duf`) of a clothing asset, written into the package (see "Clothing"), shaped like the scene files Daz
 Studio saves with a prop's geometry inside (`dson.prop_duf`):
@@ -842,6 +852,14 @@ What the Blender exporter writes:
   posed and Daz's correctives read the same values as Blender's; bones without Euler channels get the triple with the
   middle angle within [-90, 90]. The figure node's own channels are not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
   that this is what Daz shows (see the Daz script `Load from Blender`).
+- Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"), which the Daz loader sets
+  as it is, before the channels; a channel that shows the preset's value with the raw value it had before the preset
+  keeps that raw value (channels the pose drives: Daz's own loading puts the shown value into the raw value), any
+  other gets the preset's value minus what ERC adds, read with the channel's limits off for the moment (at a limit,
+  what Daz shows minus the raw value is not what ERC adds). A joint centre the sliders moved (the bone's "pivot+" helper) is the centre the
+  bone's channels are measured about, and the Euler triple is picked near the bone's own Euler channels plus what its
+  "offset" helper adds. Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a
+  tongue posed by hand in Blender does not come back.
 - Clothing: the mesh as the viewport shows it (modifiers and shape keys evaluated), in the figure's rest space (see
   "Clothing"); faces with more than 4 corners become fans of triangles from their first corner; one face group named
   after the object; the active UV map (none without one); a material per material slot (an empty slot becomes

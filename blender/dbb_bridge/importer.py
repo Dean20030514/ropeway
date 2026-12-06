@@ -748,10 +748,7 @@ SLIDER_HELPERS = "DBB Slider Helpers"  # bone collection (hidden) of the helper 
 SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the slider parts
 
 
-def helper_name(bone, role):
-    """The helper bone that carries `bone`'s slider parts: role "offset" (added to its channels), "pivot+" and
-    "pivot-" (its centre moved by the sliders, and back)."""
-    return sliders.property_name(f"{bone}.dbb_{role}")
+helper_name = sliders.helper_name  # the helper bone that carries a bone's slider parts
 
 
 def slider_rig(obj):

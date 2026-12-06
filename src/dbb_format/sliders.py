@@ -22,6 +22,24 @@ def hidden_name(cid):
     return property_name("_dbb:" + cid)
 
 
+def helper_name(bone, role):
+    """The hidden helper bone importers give `bone` for its slider parts: role "offset" (added to its channels),
+    "pivot+" and "pivot-" (its centre moved by the sliders, and back)."""
+    return property_name(f"{bone}.dbb_{role}")
+
+
+def modifier_name(control_id, figure_name):
+    """The Daz modifier a pose preset sets a slider's own value through (`name://@selection#<modifier>:?value/value`,
+    as Daz's own expression presets do): `<figure>:<property>` (a property of the figure node) -> the property,
+    `<modifier>:Value` (a morph's value) -> the modifier; None for other owners (a bone's property) and for names a
+    preset URL cannot hold."""
+    owner, sep, prop = control_id.rpartition(":")
+    if not sep or not owner or not prop:
+        return None
+    name = prop if owner == figure_name else owner if prop == "Value" else None
+    return name if name and not any(c in name for c in ":/?#") else None
+
+
 def group_key(path):
     """The group a slider is listed under (its Daz property path, `Control.group`): /Pose Controls/Head/<group> for the
     face, /Pose Controls/<group> for the body, the whole path elsewhere. "Send to Blender" offers the same groups."""

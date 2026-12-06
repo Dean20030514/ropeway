@@ -19,7 +19,7 @@ PRESENTATION = {"type", "label", "description", "icon_large", "colors"}
 CHANNEL_REQUIRED = {"id", "type", "name", "label", "value", "min", "max", "clamped", "display_as_percent", "step_size"}
 BONE_URL = re.compile(r"^name://@selection/[^:/?#]+:\?(rotation|translation|scale)/(x|y|z|general)/value$")
 FIGURE_URL = re.compile(r"^name://@selection:\?(rotation|translation|scale)/(x|y|z|general)/value$")
-MORPH_URL = re.compile(r"^name://@selection#[A-Za-z0-9_]+:\?value/value$")
+MORPH_URL = re.compile(r"^name://@selection#[A-Za-z0-9_.~%-]+:\?value/value$")
 
 
 class UrlTest(unittest.TestCase):
@@ -131,13 +131,13 @@ class PoseTest(unittest.TestCase):
     def test_urls_and_keys(self):
         fig = synth.cube_figure()
         d = dson.pose_duf("/People/P/Bend.duf", fig["pose"], figure={"rotation": [0, 90, 0]},
-                          morphs={"Stretch": 0.25}, modified="2026-12-04T00:00:00Z")
+                          morphs={"Stretch": 0.25, "Manic EF 01": 1.0}, modified="2026-12-04T00:00:00Z")
         self.assertEqual(d["file_version"], "0.6.0.0")
         self.assertEqual(set(d["asset_info"]), ASSET_INFO)
         self.assertEqual(d["asset_info"]["type"], "preset_pose")
         anims = d["scene"]["animations"]
         # per bone: 3 rotation + 3 translation + 3 scale + general scale
-        self.assertEqual(len(anims), 3 + len(fig["pose"]) * 10 + 1)
+        self.assertEqual(len(anims), 3 + len(fig["pose"]) * 10 + 2)
         for a in anims:
             self.assertTrue(BONE_URL.match(a["url"]) or FIGURE_URL.match(a["url"]) or MORPH_URL.match(a["url"]),
                             a["url"])
@@ -147,6 +147,8 @@ class PoseTest(unittest.TestCase):
         self.assertEqual(urls["name://@selection/upper:?rotation/x/value"], 30.0)
         self.assertEqual(urls["name://@selection:?rotation/y/value"], 90)
         self.assertEqual(urls["name://@selection#Stretch:?value/value"], 0.25)
+        # encoded as in Genesis 9's own expression presets (People/Genesis 9/Expressions, read 2026-12-06)
+        self.assertEqual(urls["name://@selection#Manic%20EF%2001:?value/value"], 1.0)
         self.assertEqual(urls["name://@selection/lower:?scale/general/value"], 1.0)
 
     def test_bad_input(self):
@@ -154,8 +156,9 @@ class PoseTest(unittest.TestCase):
             dson.pose_duf("/p.duf", [{"bone": "a:b", "rotation": [0, 0, 0]}])
         with self.assertRaises(dson.DsonError):
             dson.pose_duf("/p.duf", [{"bone": "a", "rotation": [0, float("inf"), 0]}])
-        with self.assertRaises(dson.DsonError):
-            dson.pose_duf("/p.duf", [], morphs={"bad name": 1.0})
+        for name in ("", " ", "a:b", "a/b", "a?b", "a#b", "a\nb"):
+            with self.assertRaises(dson.DsonError, msg=repr(name)):
+                dson.pose_duf("/p.duf", [], morphs={name: 1.0})
 
 
 def _prop_mesh():

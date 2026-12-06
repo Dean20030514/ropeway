@@ -1,7 +1,8 @@
 """Write "Blender to Daz" assets (format/SPEC.md "DSON assets written by Blender to Daz"):
 
 - a shape key of a mesh imported from Daz becomes a DSON morph (.dsf) for the Daz figure's geometry;
-- the armature's pose becomes a pose preset (.duf) of Daz rotation, translation and scale channels;
+- the armature's pose becomes a pose preset (.duf) of Daz rotation, translation and scale channels, with the own
+  values of the Daz sliders (plan item 9.2);
 - a blender_to_daz package lists what was written, for the Daz script that loads it into the scene.
 
 Everything is checked before anything is written: a mesh whose vertices are no longer Daz's (count or order) is
@@ -17,7 +18,7 @@ import bpy
 from mathutils import Vector
 
 from . import bake, hdshape
-from .dbb_format import axes, dson, package, pose, schema
+from .dbb_format import axes, dson, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.1.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
@@ -237,11 +238,46 @@ def daz_channel_map(bone):
     return out
 
 
+def moved_centres(context, arm):
+    """Bone name -> joint centre (Daz cm, the figure's rest space) of the bones whose centre the sliders moved
+    (format/SPEC.md "Sliders"): `Bone.center` plus the move of the bone's "pivot+" helper bone, which carries the bone
+    there (importer.add_slider_helpers)."""
+    ev = arm.evaluated_get(context.evaluated_depsgraph_get())
+    out = {}
+    for bone in arm.data.bones:
+        name = sliders.helper_name(bone.name, "pivot+")
+        helper = ev.pose.bones.get(name)
+        if helper is None or "dbb_center" not in bone:
+            continue
+        move = axes.point_to_daz(helper.matrix.translation - arm.data.bones[name].head_local)
+        out[bone.name] = [float(c) + d for c, d in zip(bone["dbb_center"], move)]
+    return out
+
+
+def slider_values(arm):
+    """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
+    name, as Daz's own expression presets do (format/SPEC.md "Sliders")."""
+    figure = str(arm.get("dbb_name") or "")
+    out, skipped = {}, []
+    for s in arm.get("dbb_sliders", []):
+        name = sliders.modifier_name(str(s["id"]), figure)
+        if name is None:
+            skipped.append(str(s["id"]))
+        else:
+            out[name] = float(arm[s["prop"]])
+    warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
+                f"Daz, e.g. {skipped[0]}"] if skipped else []
+    return out, warnings
+
+
 def pose_channels(context, arm):
-    """Bone name -> Daz channels of the armature's current pose (constraints and drivers included). Of the two
-    channel triples of a rotation it takes the one Blender's drivers read (rotation mode Auto: the one nearest the
-    bone's own Euler channels), so correctives in Daz see the values they had in Blender."""
+    """Bone name -> Daz channels of the armature's current pose (constraints and drivers included): what Daz shows,
+    the sliders' parts included, measured about the joint centres where the sliders moved them. Of the two channel
+    triples of a rotation it takes the one Blender's drivers read (rotation mode Auto: the one nearest the bone's own
+    Euler channels plus what the sliders add), so correctives in Daz see the values they had in Blender."""
     context.view_layer.update()
+    centres = moved_centres(context, arm)
+    ev = arm.evaluated_get(context.evaluated_depsgraph_get())
     skeleton, world, near = [], {}, {}
     names = set()
     for bone in _ordered_bones(arm):
@@ -249,7 +285,7 @@ def pose_channels(context, arm):
         skeleton.append({
             "name": bone.name,
             "parent": parent if parent in names else None,
-            "center": list(bone["dbb_center"]),
+            "center": centres.get(bone.name) or list(bone["dbb_center"]),
             "orientation": list(bone["dbb_orientation"]),
             "rotation_order": str(bone["dbb_rotation_order"]),
             # Daz moves a bone that does not inherit scale with its parent's scale without scaling it, so the
@@ -263,7 +299,11 @@ def pose_channels(context, arm):
         world[bone.name] = axes.matrix_to_daz(_to_lists(moved))
         if pb.rotation_mode in EULER_MODES:
             cmap = daz_channel_map(bone)
-            near[bone.name] = [cmap[a][1] * math.degrees(pb.rotation_euler[cmap[a][0]]) for a in "xyz"]
+            euler = list(pb.rotation_euler)
+            offset = ev.pose.bones.get(sliders.helper_name(bone.name, "offset"))
+            if offset is not None:  # Copy Rotation (Add, the bone's Euler order) adds the sliders' angles
+                euler = [a + b for a, b in zip(euler, offset.rotation_euler)]
+            near[bone.name] = [cmap[a][1] * math.degrees(euler[cmap[a][0]]) for a in "xyz"]
     if not skeleton:
         raise ExportError_(f"{arm.name} has no bones imported from Daz")
     try:
@@ -381,9 +421,13 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         if arm is None:
             raise ExportError_(f"{mesh.name} has no armature to take a pose from")
         bones = pose_channels(context, arm)
+        values, warnings = slider_values(arm)
+        if report is not None:
+            report["sliders"] = len(values)
+            report["pose_warnings"] = warnings
         name = safe_name(pose_name or f"{label} pose")
         path = os.path.join(content_dir, "People", safe_folder(label), "Poses", author, name + ".duf")
-        data = dson.pose_duf(dson.content_asset_id(content_dir, path), bones, author=author)
+        data = dson.pose_duf(dson.content_asset_id(content_dir, path), bones, morphs=values, author=author)
         files.append((path, data))
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None})
@@ -412,6 +456,7 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     warnings = [] if options.get("bake_detail") else [
         f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (turn on \"Bake sculpted "
         "detail\")" for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
+    warnings += report.get("pose_warnings", [])
     if "bake" in report:
         warnings += report["bake"]["warnings"]
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings, **report}

@@ -545,8 +545,27 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     ctx = ctx || {};
     const fitted = !!ctx.fitted;
     const sliders = ctx.sliders || {};
+    // a fitted figure's property named like a slider of the figure it is fitted to, with neither a formula nor a
+    // follow link, reads as that slider: Daz evaluates the fitted figure's formulas with the slider and ignores the
+    // property's own value (Genesis 9 Mouth's facs_ctrl_TongueTwist; tests/daz/probe_tongue.dsa)
+    const standIn = {};
+    const sliderIds = {};
+    Object.keys(sliders).forEach(function (id) {
+        sliderIds[id] = true;
+        const s = sliders[id].prop;
+        const owner = s.getOwner ? s.getOwner() : null;
+        if (!fitted || !owner || !owner.inherits || !owner.inherits("DzFigure")) {
+            return;
+        }
+        const p = figure.findProperty(String(s.getName()));
+        if (p && controlIdOf(p) !== id && !(p.getNumControllers && p.getNumControllers())
+            && !(p.getFollowProperty && p.getFollowProperty())) {
+            standIn[controlIdOf(p)] = id;
+            sliderIds[controlIdOf(p)] = true;
+        }
+    });
     const isPoseDriven = makePoseDrivenTest();
-    const isSliderDriven = makeSliderDrivenTest(sliders);
+    const isSliderDriven = makeSliderDrivenTest(sliderIds);
     const controls = {};
     const label = String(figure.getLabel());
     const idOf = controlIdOf;
@@ -564,6 +583,9 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     function visit(prop) {
         // a following property's value is the followed one's (same morph name, so the same control id)
         prop = resolveProperty(prop);
+        if (standIn[controlIdOf(prop)]) {
+            prop = sliders[standIn[controlIdOf(prop)]].prop;
+        }
         const ch = boneChannel(prop);
         if (ch && ch.channel === "rotation") {
             return { bone: ch.bone, channel: "rotation", axis: ch.axis };

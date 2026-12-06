@@ -11,8 +11,13 @@ export run, truth-export.json and the packages. For every combination of every c
   - negative controls (expect "fail") off by more than 10 times the tolerance.
 "plain" and "export" (the regression at the export values) are compared with truth-export.json.
 
-Run: python -I tests/daz/check_sliders_g9.py work/daz-runs/<check run>   (exit 0 = all pass)
-Writes sliders-check.json into the check run.
+Plan item 9.2: a run in mode "roundtrip" lists the combination files of tests/blender/roundtrip_sliders_g9.py
+("kind" "roundtrip"); each combination was loaded in Daz from its own package by Load from Blender's loader. Besides
+the comparisons above, every slider's own value in Daz equals Blender's within 1e-6 and every load reports neither a
+failure nor a warning.
+
+Run: python -I tests/daz/check_sliders_g9.py work/daz-runs/<check or roundtrip run>   (exit 0 = all pass)
+Writes sliders-check.json into the run.
 """
 
 import array
@@ -26,6 +31,7 @@ from dbb_format import package  # noqa: E402
 
 TOL = 1e-3
 NEGATIVE = 10 * TOL
+TOL_OWN = 1e-6  # a slider's own value (Daz keeps single precision)
 
 
 def load(path):
@@ -41,8 +47,9 @@ def carried(rec, p):
 
 
 def compare(entry, daz, export_run, data, skeletons):
-    """{vertex_cm: {object: err}, bone_cm, value, value_where, missing}."""
-    out = {"vertex_cm": {}, "bone_cm": 0.0, "bone_where": None, "value": 0.0, "value_where": None, "missing": []}
+    """{vertex_cm: {object: err}, bone_cm, value, value_where, own, own_where, missing}."""
+    out = {"vertex_cm": {}, "bone_cm": 0.0, "bone_where": None, "value": 0.0, "value_where": None, "own": 0.0,
+           "own_where": None, "missing": []}
     verts = array.array("f")
     with open(os.path.join(export_run, entry["vertex_file"]), "rb") as f:
         verts.frombytes(f.read())
@@ -76,6 +83,14 @@ def compare(entry, daz, export_run, data, skeletons):
             err = abs(v - dv) / scale
             if err > out["value"]:
                 out["value"], out["value_where"] = err, [cid, v, dv]
+    if data.get("kind") == "roundtrip":
+        for cid, v in entry["sliders"].items():
+            dv = daz.get("own", {}).get(cid)
+            if dv is None:
+                out["missing"].append(f"own value {cid}")
+                continue
+            if abs(v - dv) > out["own"]:
+                out["own"], out["own_where"] = abs(v - dv), [cid, v, dv]
     return out
 
 
@@ -91,14 +106,24 @@ def main():
         base = os.path.basename(path)[:-len(".json")]
         data = load(path)
         export_run = data["run"]
-        truth = load(os.path.join(export_run, "truth-export.json"))
+        roundtrip = data.get("kind") == "roundtrip"
+        truth = None if roundtrip else load(os.path.join(export_run, "truth-export.json"))
         skeletons = {}
-        for name in ("pkg-sliders", "pkg-plain"):
+        for name in sorted({e["package"] for e in data["combos"]}):
             pkg = package.read_package(os.path.join(export_run, name))
             skeletons[name] = {f"{o['id']}/{b['name']}": b for o in pkg.object_list() if o["type"] == "figure"
                                for b in o["skeleton"]}
         info = result["info"].get(base, {})
         problems = [f"Daz could not find {k}: {info[k][:5]}" for k in ("missingSliders", "missingBones") if info.get(k)]
+        if roundtrip:  # every load: no failure, no warning, the figure's pose with as many sliders as were exported
+            loads = {x["label"]: x for x in info.get("loads", [])}
+            for entry in data["combos"]:
+                x = loads.get(entry["label"])
+                got = [p.get("sliders") for p in (x or {}).get("poses", [])]
+                if x is None:
+                    problems.append(f"{entry['label']}: not loaded")
+                elif not x["ok"] or x["warningCount"] or got != [entry["export"]["sliders"]]:
+                    problems.append(f"{entry['label']}: ok={x['ok']} sliders={got} warnings={x['warnings'][:3]}")
         rows, worst = [], {"native": [0.0, None], "rigify": [0.0, None], "regression": [0.0, None]}
         for entry in data["combos"]:
             daz_path = os.path.join(run, "ds-" + base, entry["daz"] + ".json")
@@ -113,18 +138,20 @@ def main():
             vert = max(c["vertex_cm"].values()) if c["vertex_cm"] else float("inf")
             geo = max(vert, c["bone_cm"])
             if entry["expect"] == "pass":
-                passed = not c["missing"] and geo <= TOL and c["value"] <= TOL
+                passed = not c["missing"] and geo <= TOL and c["value"] <= TOL and c["own"] <= TOL_OWN
                 if geo > worst[entry["mode"]][0]:
                     worst[entry["mode"]] = [geo, entry["label"]]
             else:
                 passed = not c["missing"] and geo > NEGATIVE
             rows.append({"label": entry["label"], "expect": entry["expect"], "passed": passed,
                          "vertex_cm": c["vertex_cm"], "bone_cm": c["bone_cm"], "bone_where": c["bone_where"],
-                         "value": c["value"], "value_where": c["value_where"], "missing": c["missing"][:10],
+                         "value": c["value"], "value_where": c["value_where"], "own": c["own"],
+                         "own_where": c["own_where"], "missing": c["missing"][:10],
                          "posed_bones": len(entry.get("posed") or {}),
                          "sliders_set": sum(1 for v in entry["sliders"].values() if v)})
             print(f"{base} {entry['label']:32s} {'ok ' if passed else 'BAD'} expect={entry['expect']:4s} "
                   f"vertex={vert:.6f} bone={c['bone_cm']:.6f} value={c['value']:.6f}"
+                  + (f" own={c['own']:.2e}" if roundtrip else "")
                   + (f" missing={c['missing'][:3]}" if c["missing"] else ""))
         failed = [r["label"] for r in rows if not r["passed"]]
         native = [r for r in rows if r["label"].startswith("native") and r["expect"] == "pass"]
@@ -133,10 +160,11 @@ def main():
             "all_pass": not failed and not problems,
             "native_20_half_posed": len(native) >= 20 and sum(1 for r in native if r["posed_bones"]) >= 10,
             "rigify_20_half_posed": len(rigify) >= 20 and sum(1 for r in rigify if r["posed_bones"]) >= 10,
-            "negatives_fail": (sum(1 for r in rows if r["expect"] == "fail") == 3
+            "negatives_fail": (sum(1 for r in rows if r["expect"] == "fail") == (2 if roundtrip else 3)
                                and all(r["passed"] for r in rows if r["expect"] == "fail")),
-            "regression": all(r["passed"] for r in rows if r["label"] in ("plain", "export")),
         }
+        if not roundtrip:
+            checks["regression"] = all(r["passed"] for r in rows if r["label"] in ("plain", "export"))
         report[base] = {"checks": checks, "failed": failed, "problems": problems, "worst_cm": worst, "rows": rows}
         print(f"{base}: {checks} worst={worst}" + (f" failed={failed}" if failed else "")
               + (f" problems={problems}" if problems else ""))

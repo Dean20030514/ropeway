@@ -1,0 +1,167 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe for plan item 9.2: why Load from Blender's pose loader leaves some pose-driven channels of Genesis 9 (lower
+// eyelids, metatarsals) at about twice the preset's value. Sets the scene up as tests/daz/sliders_g9.dsa mode
+// "roundtrip" does (Genesis 9 loaded read only, limits off but on channels only formulas drive, every channel
+// unlocked), loads the combinations of one combination file before job.upto with the loader (dbb_import.js), then
+// replays the loader's steps for job.upto as they were before the fix (stepping the raw value with the limits on)
+// while recording, for the channels in job.watch, the raw value and what Daz shows at each step, read at once and
+// again after the event loop. 2026-12-06, run 20261206-060143-Probe: no value is read stale; a lower eyelid left at
+// its limit (-10) by an earlier pose shows -10 with that raw value, shown minus raw is then not what ERC adds, and
+// every pass sets the raw value to the preset's (-0.1998, shown -0.3996). Writes result.json into its run folder.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_pose_load.dsa -Instance Probe -Job <job.json>
+//      job.json {"combos": "<run>/roundtrip-combos-5.2.json", "upto": "native-04",
+//                "watch": ["name://@selection/l_eyelidlower:?rotation/x/value"]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+    const TOL = 1e-4;
+    const out = { ok: false, errors: {}, info: {}, steps: [] };
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    try {
+        App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf",
+            false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        const family = [fig];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                family.push(n);
+            }
+        }
+        const data = readJson(job.combos);
+        // limits as in sliders_g9.dsa: off but on channels only formulas drive; every channel unlocked
+        const drivenOnly = {};
+        data.driven.forEach(function (d) { drivenOnly[d[0] + "/" + d[1] + "/" + d[2] + "/" + d[3]] = true; });
+        const GETTERS = [["getXRotControl", "rotation", "x"], ["getYRotControl", "rotation", "y"],
+            ["getZRotControl", "rotation", "z"], ["getXPosControl", "translation", "x"],
+            ["getYPosControl", "translation", "y"], ["getZPosControl", "translation", "z"],
+            ["getXScaleControl", "scale", "x"], ["getYScaleControl", "scale", "y"], ["getZScaleControl", "scale", "z"],
+            ["getScaleControl", "scale", "general"]];
+        family.forEach(function (f) {
+            f.getAllBones().forEach(function (b) {
+                GETTERS.forEach(function (g) {
+                    const p = b[g[0]]();
+                    const key = f.getName() + "/" + b.getName() + "/" + g[1] + "/" + g[2];
+                    if (!drivenOnly[key] && p.isClamped && p.isClamped()) { p.setIsClamped(false); }
+                    if (p.isLocked && p.isLocked()) { p.lock(false); }
+                });
+            });
+        });
+        let target = null;
+        data.combos.forEach(function (c) {
+            if (target || c.daz !== c.label) { return; }
+            if (c.label === job.upto) { target = c; return; }
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            const r = dbbIn.loadPackage({ manifest: c.manifest, morphs: false, pose: true, maps: false,
+                clothing: false });
+            out.steps.push({ load: c.label, ok: r.ok, warnings: r.warnings.slice(0, 4) });
+        });
+        if (!target) { throw new Error("no combination " + job.upto); }
+
+        // ---- the loader's applyPose for job.upto, step by step
+        const manifest = readJson(target.manifest);
+        const asset = manifest.assets.filter(function (a) { return a.type === "pose"; })[0];
+        const duf = readJson(asset.path);
+        const targets = [];
+        duf.scene.animations.forEach(function (a) {
+            const prop = dbbIn.channelOf(fig, a.url);
+            if (prop) { // a modifier's value (#) is an own value, a channel what Daz shows (dbb_import.js applyPose)
+                targets.push({ url: a.url, prop: prop, own: a.url.indexOf("#") >= 0, value: a.keys[0][1],
+                    before: prop.getRawValue() });
+            }
+        });
+        const watched = targets.filter(function (t) { return job.watch.indexOf(t.url) >= 0; });
+        out.info.watched = watched.map(function (t) {
+            const p = t.prop;
+            const ctl = [];
+            for (let i = 0; i < p.getNumControllers(); i++) {
+                const c = p.getController(i);
+                const src = c.getProperty ? c.getProperty() : null;
+                const owner = src && src.getOwner ? src.getOwner() : null;
+                ctl.push({ type: c.type, scalar: c.scalar, addend: c.addend, source: src ? String(src.getName()) : null,
+                    owner: owner ? String(owner.getName()) : null, keys: c.getNumKeyValues ? c.getNumKeyValues() : null });
+            }
+            return { url: t.url, preset: t.value, before: t.before, clamped: p.isClamped(), min: p.getMin(),
+                max: p.getMax(), controllers: ctl };
+        });
+        function snap(tag) {
+            out.steps.push({ tag: tag, values: watched.map(function (t) {
+                return [Number(t.prop.getRawValue().toFixed(5)), Number(t.prop.getValue().toFixed(5))];
+            }) });
+        }
+        snap("before open (raw, shown)");
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(asset.path, true);
+        snap("after openFile, at once");
+        processEvents();
+        snap("after openFile, after events");
+        targets.forEach(function (t) {
+            if (t.own && Math.abs(t.prop.getRawValue() - t.value) > TOL) { t.prop.setValue(t.value); }
+        });
+        snap("after sliders, at once");
+        processEvents();
+        snap("after sliders, after events");
+        for (let pass = 0; pass < 4; pass++) {
+            let off = 0;
+            const log = [];
+            targets.forEach(function (t) {
+                const w = watched.indexOf(t) >= 0;
+                const shown = t.prop.getValue();
+                if (t.own || Math.abs(t.value - shown) <= TOL) {
+                    if (w) { log.push({ url: t.url, shown: shown, action: "none" }); }
+                    return;
+                }
+                off++;
+                const rec = { url: t.url, shown: shown, raw: t.prop.getRawValue() };
+                if (Math.abs(t.prop.getRawValue() - t.before) > TOL) {
+                    t.prop.setValue(t.before);
+                    rec.afterBefore = t.prop.getValue();
+                    if (Math.abs(t.value - t.prop.getValue()) <= TOL) {
+                        rec.action = "kept before";
+                        if (w) { log.push(rec); }
+                        return;
+                    }
+                }
+                const raw = t.prop.getRawValue() + t.value - t.prop.getValue();
+                t.prop.setValue(raw);
+                rec.action = "set raw " + raw.toFixed(5);
+                rec.afterSet = t.prop.getValue();
+                if (w) { log.push(rec); }
+            });
+            out.steps.push({ pass: pass, off: off, watched: log });
+            snap("after pass " + pass + ", at once");
+            if (off === 0) { break; }
+        }
+        processEvents();
+        snap("after the passes, after events");
+        // the same check on its own: raw set to `before`, read at once and after the event loop
+        watched.forEach(function (t, i) {
+            t.prop.setValue(t.before);
+            const now = t.prop.getValue();
+            processEvents();
+            out.steps.push({ tag: "set before on " + i, atOnce: now, afterEvents: t.prop.getValue(),
+                raw: t.prop.getRawValue() });
+        });
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    finish();
+})();

@@ -45,7 +45,8 @@ TRANSLATIONS = {
         ("*", "Morph Group"): "形变分组",
         ("*", "Daz property group of the morph slider"): "形变滑块在 Daz 里的属性分组",
         ("*", "Pose"): "姿势",
-        ("*", "Write the armature's pose as a Daz pose preset"): "把骨架的姿势写成 Daz 姿势预设",
+        ("*", "Write the armature's pose and the Daz sliders' values as a Daz pose preset"):
+            "把骨架的姿势和 Daz 滑块的值写成 Daz 姿势预设",
         ("*", "Pose Name"): "姿势名称",
         ("*", "Bake Sculpted Detail"): "烘焙雕刻细节",
         ("*", "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials"):
@@ -225,7 +226,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     shape_key: StringProperty(name="Shape Key", description="Shape key to write as a Daz morph (empty: none)")
     group: StringProperty(name="Morph Group", description="Daz property group of the morph slider",
                           default=exporter.DEFAULT_GROUP)
-    export_pose: BoolProperty(name="Pose", description="Write the armature's pose as a Daz pose preset",
+    export_pose: BoolProperty(name="Pose",
+                              description="Write the armature's pose and the Daz sliders' values as a Daz pose preset",
                               default=True)
     pose_name: StringProperty(name="Pose Name")
     bake_detail: BoolProperty(

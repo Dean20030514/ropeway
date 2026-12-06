@@ -1,0 +1,158 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 4a acceptance, Daz side (tests/daz/accept_item4a.py runs it through tools/daz_run.ps1): writes done.json
+// at once, then keeps running and answers tests/daz/check_item4a.py with what Daz Studio itself reads, without the
+// tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
+//   {"op": "state", "props": [{"id": <element id>, "property": <name>}]}  nodes, undo caption, viewport camera,
+//        render settings, the load-dialog settings, and the named property values
+//   {"op": "undo"}  UndoStack.undo(), with the undo caption before and after
+// It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
+// stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
+// Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, served: 0, errors: [] };
+    const SETTINGS = ["DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"];
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(ascii(JSON.stringify(value, null, 1)));
+        f.close();
+    }
+    function readJson(name) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.ReadOnly)) { return null; }
+        const text = f.read();
+        f.close();
+        return JSON.parse(text);
+    }
+    function exists(name) {
+        return new DzFileInfo(dir + "/" + name).exists();
+    }
+    function pathOf(n) {
+        const names = [];
+        for (let p = n; p; p = p.getNodeParent()) { names.unshift(p.getName()); }
+        return names.join("/");
+    }
+    function vec(v) {
+        return [v.x, v.y, v.z];
+    }
+    function propertyOf(node, name) {
+        let list = node.getPropertyList().slice();
+        const object = node.getObject();
+        if (object) {
+            for (let i = 0; i < object.getNumModifiers(); i++) {
+                list = list.concat(object.getModifier(i).getPropertyList());
+            }
+        }
+        const hits = list.filter(function (p) { return p.getName() === name; });
+        return hits.length ? hits[0] : null;
+    }
+    function valueOf(p) {
+        if (p.inherits("DzBoolProperty")) { return p.getBoolValue(); }
+        if (p.inherits("DzColorProperty")) {
+            const c = p.getColorValue();
+            return [c.red, c.green, c.blue];
+        }
+        return p.getValue();
+    }
+    function renderSetting(name) {
+        const holders = App.getRenderMgr().getRenderElementObjects() || [];
+        for (let i = 0; i < holders.length; i++) {
+            const list = holders[i].getPropertyList();
+            for (let j = 0; j < list.length; j++) {
+                if (list[j].getName() === name) { return list[j]; }
+            }
+        }
+        return null;
+    }
+
+    function state(cmd) {
+        const nodes = Scene.getNodeList();
+        const view = MainWindow.getViewportMgr().getActiveViewport();
+        const camera = view && view.get3DViewport() ? view.get3DViewport().getCamera() : null;
+        const options = App.getRenderMgr().getRenderOptions();
+        const size = options.imageSize;
+        const settings = new DzAppSettings();
+        const maxTime = renderSetting("Max Time");
+        const values = (cmd.props || []).map(function (want) {
+            const node = Scene.findNodeByElementID(want.id);
+            const p = node ? propertyOf(node, want.property) : null;
+            return { id: want.id, property: want.property, value: p ? valueOf(p) : null, found: !!p };
+        });
+        const ids = {};
+        (cmd.nodes || []).forEach(function (id) {
+            const n = Scene.findNodeByElementID(id);
+            ids[id] = n ? { path: pathOf(n), cls: n.className(), position: vec(n.getWSPos()) } : null;
+        });
+        return {
+            node_count: nodes.length,
+            roots: nodes.filter(function (n) { return !n.getNodeParent(); }).map(function (n) {
+                return { id: n.elementID, path: pathOf(n), cls: n.className() };
+            }),
+            selection: Scene.getSelectedNodeList().map(pathOf),
+            undo_caption: String(UndoStack.getUndoCaption()),
+            viewport_camera: camera ? { name: camera.getName(), id: camera.elementID, view: camera.isViewCamera() } : null,
+            max_time: maxTime ? maxTime.getValue() : null,
+            options: { renderImgToId: options.renderImgToId, renderImgFilename: options.renderImgFilename,
+                       renderViewport: options.renderViewport, isAspectConstrained: options.isAspectConstrained,
+                       imageSize: size ? [size.width, size.height] : null },
+            renderer: App.getRenderMgr().getActiveRenderer() ? App.getRenderMgr().getActiveRenderer().className() : null,
+            rendering: App.getRenderMgr().isRendering(),
+            settings: SETTINGS.map(function (k) { return settings.getStringValue(k, "<none>"); }),
+            props: values,
+            nodes: ids,
+        };
+    }
+
+    function undo() {
+        const before = String(UndoStack.getUndoCaption());
+        UndoStack.undo();
+        return { before: before, after: String(UndoStack.getUndoCaption()) };
+    }
+
+    const job = readJson("job.json") || {};
+    writeJson("done.json", {});
+    const deadline = Date.now() + (job.serveSeconds || 900) * 1000;
+    let n = 1;
+    while (Date.now() < deadline && !exists("stop.json")) {
+        processEvents();
+        sleep(20);
+        if (!exists("cmd-" + n + ".json")) { continue; }
+        let cmd = null;
+        try {
+            cmd = readJson("cmd-" + n + ".json");
+        } catch (e) {
+            cmd = null;
+        }
+        if (!cmd) { continue; }  // just renamed into place and still held open by someone (seen once): next round
+        let ack;
+        try {
+            ack = { ok: true, value: cmd.op === "state" ? state(cmd) : cmd.op === "undo" ? undo() : null };
+            if (ack.value === null) { throw new Error("unknown op " + cmd.op); }
+        } catch (e) {
+            ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };
+            out.errors.push(ack.error);
+        }
+        writeJson("ack-" + n + ".json", ack);
+        out.served = n;
+        n++;
+    }
+    out.stopped = exists("stop.json") ? "stop.json" : "serveSeconds";
+    try {
+        out.needs_save_before_clear = Scene.needsSave();
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        out.needs_save_after_clear = Scene.needsSave();
+        out.nodes_after_clear = Scene.getNumNodes();
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length && out.stopped === "stop.json";
+    writeJson("result.json", out);
+})();

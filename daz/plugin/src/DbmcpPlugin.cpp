@@ -44,9 +44,12 @@ const char kRawTool[] = "run_daz_script";
 
 const QStringList &toolNames()
 {
-    static const QStringList names{QStringLiteral("capture_viewport"), QStringLiteral("get_app_info"),
+    // The tools dbmcp_tools.dsa answers; search_content runs in the MCP server itself (SPEC.md S15)
+    static const QStringList names{QStringLiteral("capture_viewport"), QStringLiteral("create_node"),
+                                   QStringLiteral("frame_camera"),     QStringLiteral("get_app_info"),
                                    QStringLiteral("get_node_details"), QStringLiteral("get_scene_summary"),
-                                   QString::fromLatin1(kRawTool)};
+                                   QStringLiteral("load_content"),     QStringLiteral("render_image"),
+                                   QString::fromLatin1(kRawTool),      QStringLiteral("set_properties")};
     return names;
 }
 

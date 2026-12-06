@@ -2,9 +2,12 @@
 
 import base64
 import contextlib
+import gzip
 import io
 import json
 import os
+import shutil
+import tempfile
 import threading
 import time
 import unittest
@@ -198,10 +201,12 @@ class ServerTest(unittest.TestCase):
         # rule S9
         tools = self.h.call("tools/list")["result"]["tools"]
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
+        changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image"}
         for t in catalog.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
-            raw = t["name"] == "run_daz_script"  # the only tool that changes the scene: clients ask first
-            self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["destructiveHint"]), (not raw, raw))
+            raw = t["name"] == "run_daz_script"  # the only destructive tool: clients ask first
+            self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["destructiveHint"]),
+                             (not raw and t["name"] not in changing, raw), t["name"])
             self.assertFalse(t["annotations"]["openWorldHint"])
         for t in tools:
             self.assertFalse(any(k.startswith("_") for k in t), t["name"])
@@ -306,6 +311,40 @@ class ServerTest(unittest.TestCase):
         self.assertIn("Turn it on in Daz Studio.", text_of(r))
         r = self.h.tool("run_daz_script", {"code": ""}, rid=2)
         self.assertIn("at least 1 characters", text_of(r))
+
+    def test_search_content(self):
+        # rules S15 and S10: the server searches the content directories Daz Studio reports, on a worker thread
+        lib = tempfile.mkdtemp(prefix="dbmcp-lib-")
+        self.addCleanup(shutil.rmtree, lib, True)
+        files = {"People/Genesis 9/Genesis 9.duf": "figure", "People/Genesis 9/Poses/Sit Pose.duf": "preset_pose",
+                 "People/Genesis 9/Poses/Stand.duf": "preset_pose", "data/DAZ 3D/Genesis 9/sit.duf": "figure"}
+        for rel, kind in files.items():
+            path = os.path.join(lib, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump({"asset_info": {"id": rel, "type": kind}}, f)
+        missing = os.path.join(lib, "gone")
+
+        def info(call):
+            return [mailbox.text(json.dumps({"app": "DAZ Studio", "content_directories": [lib, missing]}))]
+        self.h.app(tools={"get_app_info": info})
+        found = json.loads(text_of(self.h.tool("search_content", {"query": "Genesis 9 sit"}, rid=1)))
+        self.assertEqual(found["directories"], [lib])  # one that does not exist is left out
+        self.assertEqual([(r["path"], r["kind"], r["type"]) for r in found["results"]],
+                         [("/People/Genesis 9/Poses/Sit Pose.duf", "pose", "preset_pose")])
+        found = json.loads(text_of(self.h.tool("search_content", {"query": "genesis", "kind": "character"}, rid=2)))
+        self.assertEqual([r["path"] for r in found["results"]], ["/People/Genesis 9/Genesis 9.duf"])
+        r = self.h.tool("search_content", {"query": "zebra"}, rid=3)
+        self.assertFalse(r["result"]["isError"])
+        self.assertIn("没有找到", json.loads(text_of(r))["note"])
+        self.assertIn("'kind' must be one of", text_of(self.h.tool("search_content", {"query": "x", "kind": "y"}, rid=4)))
+        old = Harness(self)  # a plugin from before search_content reports no directories
+        old.app()
+        r = old.tool("search_content", {"query": "x"}, rid=1)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("没有报告内容目录", text_of(r))
+        none = Harness(self)
+        self.assertIn("没有找到正在监听", text_of(none.tool("search_content", {"query": "x"}, rid=1)))
 
     def test_unclaimed(self):
         # rule S13 (with M9)

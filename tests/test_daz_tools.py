@@ -4,10 +4,12 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+from typing import Any
 
 import _support
 from dbmcp import catalog
@@ -15,7 +17,10 @@ from dbmcp import catalog
 SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.dsa")
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
-DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script"]
+DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
+             "load_content", "set_properties", "create_node", "frame_camera", "render_image"]
+CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image"}  # S9, D6 to D10
+SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
 
 
 def bone(name, *children, **kw):
@@ -51,7 +56,8 @@ def scene():
 
 @unittest.skipUnless(NODE, "node not found")
 class DazScriptTest(unittest.TestCase):
-    def run_tool(self, tool, arguments=None, raw=True, viewport=None, nodes=None):
+    def run_tool(self, tool, arguments=None, raw=True, viewport=None, nodes=None, **extra):
+        """`extra`: more of the case (content, settings, documents, render; see tests/daz_stub.js)."""
         tmp = tempfile.mkdtemp(prefix="dbmcp-dsa-")
         self.addCleanup(shutil.rmtree, tmp, True)
         results = os.path.join(tmp, "results")
@@ -59,7 +65,7 @@ class DazScriptTest(unittest.TestCase):
         case = {"job": {"tool": tool, "argumentsJson": json.dumps(arguments or {}), "resultsDir": results,
                         "outFile": os.path.join(tmp, "out.json"), "appVersion": "6.26.2026.30901",
                         "pluginVersion": "0.1.0", "pid": 4242, "mailbox": "C:/m", "rawScripts": raw},
-                "scene": scene() if nodes is None else {"nodes": nodes}, "viewport": viewport or {}}
+                "scene": scene() if nodes is None else {"nodes": nodes}, "viewport": viewport or {}, **extra}
         path = os.path.join(tmp, "case.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(case, f)
@@ -95,9 +101,11 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_app_info(self):
-        info = self.text("get_app_info", raw=False)
+        # rule S15: the content directories search_content searches come from Daz Studio, slashes forward
+        info = self.text("get_app_info", raw=False, content={"dirs": ["C:\\Lib", "D:/Other Lib"], "loads": {}})
         self.assertEqual((info["app"], info["pid"], info["scene"], info["raw_script"]),
                          ("DAZ Studio", 4242, "C:/scenes/test.duf", False))
+        self.assertEqual(info["content_directories"], ["C:/Lib", "D:/Other Lib"])
 
     def test_scene_summary(self):
         # rule D3: tree order, bones counted not listed, lights before cameras, editor nodes left out
@@ -142,6 +150,21 @@ class DazScriptTest(unittest.TestCase):
         self.assertIn("hip", self.error("get_node_details", {"node": "hip"})["message"])  # two figures' hips
         for missing in ("Nope", "#999", "Group/Nope", "Manip"):
             self.assertEqual(self.error("get_node_details", {"node": missing})["code"], "invalid_arguments", missing)
+        # clothing fitted to a figure is parented to it in Daz Studio and has bones of the same names (seen live):
+        # "figure/bone" is the figure's own bone, the clothing's is named through the clothing
+        fitted = [{"name": "G9", "id": 1, "cls": "DzFigure", "children": [
+            bone("hip", bone("l_upperarm", id=3), id=2),
+            {"name": "Shirt", "id": 4, "cls": "DzFigure", "children": [
+                bone("hip", bone("l_upperarm", id=6), id=5),
+                {"name": "Patch", "id": 9, "cls": "DzFigure", "children": [bone("l_upperarm", id=10)]}]},
+            {"name": "Lashes", "id": 7, "cls": "DzFigure", "children": [bone("head", id=8)]}]}]
+
+        def found(spec):
+            return self.text("get_node_details", {"node": spec, "properties": "none"}, nodes=fitted)["id"]
+        self.assertEqual((found("G9/l_upperarm"), found("Shirt/l_upperarm"), found("G9/Shirt/l_upperarm")), (3, 6, 6))
+        self.assertEqual((found("G9/hip/l_upperarm"), found("G9/Shirt/hip/l_upperarm"), found("Patch/l_upperarm")), (3, 6, 10))
+        self.assertEqual(found("G9/head"), 8)  # only the child figure has one: no preference needed
+        self.assertIn("3 nodes match", self.error("get_node_details", {"node": "l_upperarm"}, nodes=fitted)["message"])
 
     def test_node_details(self):
         # rule D3
@@ -236,17 +259,322 @@ class DazScriptTest(unittest.TestCase):
     def test_unknown_tool(self):
         self.assertEqual(self.error("no_such_tool")["code"], "failed")
 
+    def folder(self):
+        tmp = tempfile.mkdtemp(prefix="dbmcp-dsa-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        return tmp.replace("\\", "/")
+
+    def library(self):
+        """Two content directories with a few files (empty: the stand-in loads what the case says), and a file
+        outside both."""
+        root = self.folder()
+        for rel in ("lib/People/Genesis 9/Genesis 9.duf", "lib/People/Genesis 9/Clothing/Jacket.duf",
+                    "lib/People/Genesis 9/Poses/Sit.duf", "lib/People/Genesis 9/Broken.duf", "lib/People/Genesis 9/Ty.duf",
+                    "lib/People/Genesis 9/x.dsf", "other/Props/Chair.duf", "outside.duf"):
+            os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+            open(os.path.join(root, rel), "w").close()
+        return root, [root + "/lib", root + "/other"]
+
+    def test_load_content(self):
+        # rules D6 and D7: one undo step; the target alone selected; the "new figure or preset?" question answered in
+        # advance and the user's own settings put back, also when the load fails
+        root, dirs = self.library()
+        g9 = dirs[0] + "/People/Genesis 9/Genesis 9.duf"
+        sit = dirs[0] + "/People/Genesis 9/Poses/Sit.duf"
+        loads = {g9: {"ok": True, "nodes": [{"name": "Genesis9", "label": "Genesis 9 (2)", "cls": "DzFigure",
+                                             "object": {}, "children": [bone("hip", bone("pelvis"))]}]},
+                 dirs[0] + "/People/Genesis 9/Clothing/Jacket.duf": {
+                     "ok": True, "parent": "selection",
+                     "nodes": [{"name": "Jacket", "cls": "DzFigure", "object": {}, "children": [bone("hip")]}]},
+                 sit: {"ok": True, "apply": {"XTranslate": 5}},
+                 dirs[0] + "/People/Genesis 9/Ty.duf": {  # a character swapping an add-on, as seen live
+                     "ok": True, "parent": "selection", "nodes": [{"name": "Brows", "cls": "DzFigure"}], "remove": ["Hat"]},
+                 dirs[1] + "/Props/Chair.duf": {"ok": True, "nodes": [{"name": "Chair", "object": {}}]},
+                 dirs[0] + "/People/Genesis 9/Broken.duf": {"ok": False, "nodes": [{"name": "Half", "object": {}}]}}
+        content = {"dirs": dirs, "loads": loads}
+
+        got = self.ok("load_content", {"path": "/People/Genesis 9/Genesis 9.duf"}, content=content)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["file"], [a["label"] for a in r["added"]], r["added_total"], r["target"]),
+                         ("/People/Genesis 9/Genesis 9.duf", ["Genesis 9 (2)"], 3, None))
+        self.assertNotIn("note", r)
+        self.assertNotIn("removed_total", r)
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP load_content"])
+        load = got["loads"][0]
+        self.assertEqual((load["file"], load["merge"], load["hold"]), (g9, True, True))
+        self.assertEqual((load["selection"], load["selected"]), (None, []))  # Genesis9 was selected: not any more
+        self.assertEqual(load["settings"], {SHOW: "false", PRESET: "false"})
+        self.assertEqual(got["settings"], {})  # absent before, absent after
+        self.assertGreater(got["events"], 0)
+
+        got = self.ok("load_content", {"path": "People/Genesis 9/Clothing/Jacket.duf", "target": "Genesis 9"},
+                      content=content, settings={SHOW: "true", PRESET: "false"})
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(([a["path"] for a in r["added"]], r["added_total"], r["target"]),
+                         (["Genesis9/Jacket"], 2, "Genesis9"))
+        load = got["loads"][0]
+        self.assertEqual((load["selection"], load["selected"]), ("Genesis9", ["Genesis9"]))
+        self.assertEqual(load["settings"], {SHOW: "false", PRESET: "true"})
+        self.assertEqual(got["settings"], {SHOW: "true", PRESET: "false"})  # the user's own answers are back
+
+        got = self.ok("load_content", {"path": sit.replace("/", "\\"), "target": "#10"}, content=content)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["file"], r["added"], r["added_total"]), ("/People/Genesis 9/Poses/Sit.duf", [], 0))
+        self.assertIn("applied to target", r["note"])
+        self.assertEqual([n for n in got["state"] if n["id"] == 10][0]["props"]["XTranslate"], 5)
+        r = self.text("load_content", {"path": "/People/Genesis 9/Ty.duf", "target": "Genesis9"}, content=content)
+        self.assertEqual(([a["path"] for a in r["added"]], r["added_total"], r["removed_total"]),
+                         (["Genesis9/Brows"], 1, 1))  # the hat went
+        r = self.text("load_content", {"path": "/Props/Chair.duf"}, content=content)  # the second directory
+        self.assertEqual([a["path"] for a in r["added"]], ["Chair"])
+
+        for path, words in [("/People/Genesis 9/x.dsf", ".duf files only"),
+                            ("/People/../People/Genesis 9/Genesis 9.duf", "'..'"),
+                            (root + "/outside.duf", "not inside a content directory"),
+                            ("/People/Nope.duf", "no file"), (dirs[0] + "/People/Nope.duf", "no file")]:
+            got = self.run_tool("load_content", {"path": path}, content=content, settings={SHOW: "true"})
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", path)
+            self.assertIn(words, got["out"]["error"]["message"], path)
+            self.assertEqual((got["loads"], got["undo"], got["settings"]), ([], [], {SHOW: "true"}), path)
+        got = self.run_tool("load_content", {"path": "/Props/Chair.duf", "target": "Nope"}, content=content)
+        self.assertEqual((got["out"]["error"]["code"], got["loads"]), ("invalid_arguments", []))
+        # Daz Studio reports a failed load: the undo step is cancelled (taking back what it added), settings go back
+        got = self.run_tool("load_content", {"path": "/People/Genesis 9/Broken.duf"}, content=content,
+                            settings={PRESET: "true"})
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertEqual((got["undo"], got["settings"]), (["hold", "cancel"], {PRESET: "true"}))
+
+    def test_set_properties(self):
+        # rules D6 and D8: names, then names ignoring case, then labels; every change checked before any is made;
+        # limits reported; one undo step, cancelled when a change fails part-way
+        props = [{"name": "Mode", "cls": "DzEnumProperty", "value": 0,
+                  "items": ["Dome and Scene", "Dome Only", "Sun-Sky Only", "Scene Only"]},
+                 {"name": "On", "cls": "DzBoolProperty", "value": 0},
+                 {"name": "Tint", "cls": "DzColorProperty", "value": 0, "color": [255, 255, 255]},
+                 {"name": "Count", "cls": "DzIntProperty", "value": 3, "min": 1, "max": 9, "clamped": True},
+                 {"name": "Bend", "label": "弯曲", "value": 0, "min": -135, "max": 20, "clamped": True},
+                 {"name": "Free", "value": 0, "min": 0, "max": 1},
+                 {"name": "Dial", "alias": True, "value": 0},
+                 {"name": "Note", "cls": "DzStringProperty", "value": "x"},
+                 {"name": "Fixed", "value": 1, "locked": True},
+                 {"name": "Point At", "cls": "DzNumericNodeProperty", "value": 0},
+                 {"name": "Twin"}, {"name": "Twin"}, {"name": "Flaky", "broken": True}]
+        modifier = {"name": "m", "props": [{"name": "body_bs_Smile", "label": "Smile", "value": 0, "erc": 0.25},
+                                           {"name": "Dial", "value": 0}]}
+        nodes = [{"name": "N", "id": 1, "props": props, "object": {"modifiers": [modifier]}}]
+        changes = [{"node": "N", "property": "Mode", "value": 3},
+                   {"node": "N", "property": "on", "value": True},  # a name, ignoring case
+                   {"node": "N", "property": "Tint", "value": [10, 20, 30]},
+                   {"node": "N", "property": "Count", "value": 12},
+                   {"node": "N", "property": "弯曲", "value": -20},  # a label
+                   {"node": "N", "property": "Free", "value": 3},  # not clamped: kept as given
+                   {"node": "N", "property": "body_bs_Smile", "value": 0.5},  # a morph on the figure's object
+                   {"node": "N", "property": "Dial", "value": 0.4},  # the alias gives way
+                   {"node": "#1", "property": "Count", "value": 5}]
+        got = self.ok("set_properties", {"changes": changes}, nodes=nodes)
+        rows = json.loads(got["out"]["content"][0]["text"])["changed"]
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_properties"])
+        self.assertEqual([(r["property"], r["before"], r["after"]) for r in rows],
+                         [("Mode", 0, 3), ("On", False, True), ("Tint", [255, 255, 255], [10, 20, 30]),
+                          ("Count", 3, 9), ("Bend", 0, -20), ("Free", 0, 3), ("body_bs_Smile", 0.25, 0.75),
+                          ("Dial", 0, 0.4), ("Count", 9, 5)])
+        self.assertEqual((rows[0]["item"], rows[4]["label"], rows[6]["raw"]), ("Scene Only", "弯曲", 0.5))
+        self.assertEqual((rows[3]["requested"], rows[3]["clamped"], rows[3]["min"], rows[3]["max"]), (12, True, 1, 9))
+        self.assertNotIn("clamped", rows[5])
+        state = got["state"][0]["props"]
+        self.assertEqual((state["Mode"], state["On"], state["Tint"], state["Count"], state["Bend"],
+                          state["body_bs_Smile"], state["Dial"]), (3, 1, [10, 20, 30], 5, -20, 0.5, 0.4))
+        # a float beyond its limits: Daz Studio would keep the raw value it is given (measured), so the limit is set
+        got = self.ok("set_properties", {"changes": [{"node": "N", "property": "Bend", "value": -200}]}, nodes=nodes)
+        row = json.loads(got["out"]["content"][0]["text"])["changed"][0]
+        self.assertEqual((row["after"], row["requested"], row["clamped"], row["min"], row["max"]),
+                         (-135, -200, True, -135, 20))
+        self.assertNotIn("raw", row)
+        self.assertEqual(got["state"][0]["props"]["Bend"], -135)
+
+        bad = [({"node": "N", "property": "Mode", "value": 4}, "item index: 0 Dome and Scene, 1 Dome Only"),
+               ({"node": "N", "property": "Mode", "value": 1.5}, "item index"),
+               ({"node": "N", "property": "On", "value": 1}, "true or false"),
+               ({"node": "N", "property": "Tint", "value": [1, 2]}, "[r, g, b]"),
+               ({"node": "N", "property": "Tint", "value": [1, 2, 256]}, "[r, g, b]"),
+               ({"node": "N", "property": "Count", "value": 2.5}, "whole number"),
+               ({"node": "N", "property": "Bend", "value": True}, "must be a number"),
+               ({"node": "N", "property": "Note", "value": 1}, "DzStringProperty"),
+               ({"node": "N", "property": "Point At", "value": 1}, "DzNumericNodeProperty"),
+               ({"node": "N", "property": "Fixed", "value": 0}, "locked"),
+               ({"node": "N", "property": "Twin", "value": 0}, "2 properties"),
+               ({"node": "N", "property": "mod", "value": 0}, "names that contain it: Mode"),
+               ({"node": "N", "property": "zzz", "value": 0}, "get_node_details"),
+               ({"node": "Nope", "property": "Mode", "value": 0}, "no node")]
+        for change, words in bad:
+            got = self.run_tool("set_properties", {"changes": [{"node": "N", "property": "Free", "value": 1}, change]},
+                                nodes=nodes)
+            message = got["out"]["error"]["message"]
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", change)
+            self.assertTrue(message.startswith("changes[1]: "), message)
+            self.assertIn(words, message)
+            self.assertEqual((got["undo"], got["state"][0]["props"]["Free"]), ([], 0), change)  # nothing changed
+        got = self.run_tool("set_properties", {"changes": [{"node": "N", "property": "Free", "value": 1},
+                                                           {"node": "N", "property": "Flaky", "value": 1}]}, nodes=nodes)
+        self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", ["hold", "cancel"]))
+
+    def test_create_node(self):
+        # rules D6 and D9: named after its kind, unique; photometric spot and point lights; placed at the viewport's
+        # camera unless told otherwise; nothing made when an argument is wrong
+        got = self.ok("create_node", {"kind": "spot_light", "label": "Key", "position": [10, 150, 200]},
+                      nodes=[{"name": "Spotlight", "id": 5, "cls": "DzSpotLight"}])
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP create_node"])
+        self.assertEqual((r["created"]["path"], r["created"]["label"], r["created"]["kind"], r["created"]["type"],
+                          r["photometric"], r["position"]), ("Spotlight 2", "Key", "light", "DzSpotLight", True,
+                                                             [10, 150, 200]))
+        made = {n["path"]: n for n in got["state"]}["Spotlight 2"]
+        self.assertEqual(made["props"]["Photometric Mode"], 1)
+        r = self.text("create_node", {"kind": "camera"}, nodes=[])
+        self.assertEqual((r["created"]["path"], r["created"]["label"], r["created"]["type"]),
+                         ("Camera", "Camera", "DzBasicCamera"))
+        self.assertEqual((r["position"], r["rotation"]), ([0, 150, 400], [-10, 0, 0]))  # the viewport's view
+        self.assertNotIn("photometric", r)
+        got = self.ok("create_node", {"kind": "point_light", "aim_at": "Hat", "rotation": [0, 45, 0]})
+        r = json.loads(got["out"]["content"][0]["text"])
+        made = {n["path"]: n for n in got["state"]}["Point Light"]
+        self.assertEqual((made["aim"], r["aimed_at"], r["photometric"]), ([0.5, 0.5, 0.5], "Genesis9/hip/head/Hat", True))
+        self.assertEqual((r["position"], r["rotation"]), ([0, 150, 400], [0, 45, 0]))
+        self.assertNotIn("photometric", self.text("create_node", {"kind": "distant_light"}))
+        r = self.text("create_node", {"kind": "null", "label": "Pivot"}, nodes=[])  # an empty node, at the origin
+        self.assertEqual((r["created"]["path"], r["created"]["label"], r["created"]["type"], r["position"],
+                          r["rotation"]), ("Null", "Pivot", "DzNode", [0, 0, 0], [0, 0, 0]))
+        for args, words in [({"kind": "lamp"}, "kind must be one of"), ({"kind": "camera", "position": [1, 2]}, "[x, y, z]"),
+                            ({"kind": "camera", "rotation": [1, "a", 3]}, "rotation[1]"),
+                            ({"kind": "camera", "aim_at": "Nope"}, "no node"),
+                            ({"kind": "null", "aim_at": "Hat"}, "a null cannot aim")]:
+            got = self.run_tool("create_node", args)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual(got["undo"], [], args)
+            self.assertNotIn("Camera 2", [n["path"] for n in got["state"]])
+
+    def test_frame_camera(self):
+        # rules D6 and D9: aimed at the centre of the combined box, framed for the render's aspect ratio; view
+        # cameras refused; lights aimed only; the viewport looks through a camera, not a light
+        nodes = [{"name": "Fig", "id": 1, "box": [[-50, 0, -10], [50, 170, 10]], "object": {}, "selected": True},
+                 {"name": "Ball", "id": 2, "box": [[100, 0, 0], [120, 20, 20]], "object": {}},
+                 {"name": "Cam", "id": 3, "cls": "DzBasicCamera", "pos": [0, 100, 500]},
+                 {"name": "Spot", "id": 4, "cls": "DzSpotLight", "pos": [200, 300, 200]},
+                 {"name": "Empty", "id": 5, "pos": [200, 8, 9]}]
+        fixed = {"options": {"renderViewport": False}, "size": [1600, 900]}
+        got = self.ok("frame_camera", {"camera": "Cam", "nodes": ["Fig", "Ball"]}, nodes=nodes, render=fixed,
+                      viewport={"width": 800, "height": 600})
+        r = json.loads(got["out"]["content"][0]["text"])
+        cam = {n["path"]: n for n in got["state"]}["Cam"]
+        self.assertEqual(cam["aim"], [35, 85, 5])
+        self.assertEqual((cam["frame"]["min"], cam["frame"]["max"]), ([-50, 0, -10], [120, 170, 20]))
+        self.assertAlmostEqual(cam["frame"]["aspect"], 16 / 9)
+        self.assertEqual((got["undo"], got["viewportCamera"]), (["hold", "DazBlenderMCP frame_camera"], "Cam"))
+        self.assertEqual((r["size"], r["nodes"], r["viewport_camera"], r["mode"]), ([170, 170, 30], ["Fig", "Ball"],
+                                                                                    "Cam", "frame"))
+        follows = {"options": {"renderViewport": True}}  # the render takes the viewport's size
+        got = self.ok("frame_camera", {"camera": "Cam", "nodes": ["Fig"], "set_viewport": False}, nodes=nodes,
+                      render=follows, viewport={"width": 800, "height": 400})
+        self.assertEqual({n["path"]: n for n in got["state"]}["Cam"]["frame"]["aspect"], 2)
+        self.assertEqual(got["viewportCamera"], "PerspectiveView")
+        got = self.ok("frame_camera", {"camera": "Cam"}, nodes=nodes)  # the selection
+        self.assertEqual({n["path"]: n for n in got["state"]}["Cam"]["aim"], [0, 85, 0])
+        got = self.ok("frame_camera", {"camera": "Cam", "nodes": ["Fig", "Empty"]}, nodes=nodes)  # a point widens it
+        self.assertEqual({n["path"]: n for n in got["state"]}["Cam"]["aim"], [75, 85, 0])
+        got = self.ok("frame_camera", {"camera": "Spot", "nodes": ["Ball"], "mode": "aim"}, nodes=nodes)
+        spot = {n["path"]: n for n in got["state"]}["Spot"]
+        self.assertEqual((spot["aim"], "frame" in spot), ([110, 10, 10], False))
+        self.assertEqual((got["viewportCamera"], got["undo"]), ("PerspectiveView", ["hold", "DazBlenderMCP frame_camera"]))
+        for args, words in [({"nodes": ["Fig"]}, "viewport's own view"),
+                            ({"camera": "Spot", "nodes": ["Ball"]}, "use mode aim"),
+                            ({"camera": "Fig", "nodes": ["Ball"]}, "not a camera"),
+                            ({"camera": "Cam", "nodes": ["Empty", "Spot"]}, "no size to frame"),
+                            ({"camera": "Cam", "nodes": ["Nope"]}, "no node")]:
+            got = self.run_tool("frame_camera", args, nodes=nodes)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual(got["undo"], [], args)
+        unselected = [dict(n, selected=False) for n in nodes]
+        self.assertIn("nothing to point at", self.error("frame_camera", {"camera": "Cam"}, nodes=unselected)["message"])
+
+    def test_render_image(self):
+        # rule D10: a copy of the render options writes straight to a new file; Max Time and the viewport's camera
+        # are set for the render only and put back, also after a failed render; the hold is dropped, not undoable
+        tmp = self.folder()
+        for d in ("out", "lib"):
+            os.mkdir(os.path.join(tmp, d))
+        nodes = [{"name": "Cam", "id": 3, "cls": "DzBasicCamera"}, {"name": "Spot", "id": 4, "cls": "DzSpotLight"}]
+        base: dict[str, Any] = {"nodes": nodes, "viewport": {"width": 800, "height": 600},
+                                "documents": tmp + "/docs",
+                "content": {"dirs": [tmp + "/lib"], "loads": {}},
+                "render": {"size": [1920, 1080], "options": {"renderViewport": False}}}
+        file = tmp + "/out/r.png"
+        got = self.ok("render_image", {"file": file, "camera": "Cam", "width": 640, "height": 360, "max_seconds": 12,
+                                       "preview_size": 320}, **base)
+        image, info = got["out"]["content"]
+        self.assertEqual(image, {"type": "image", "file": "render.jpg", "mime_type": "image/jpeg"})
+        info = json.loads(info["text"])
+        self.assertEqual((info["file"], info["width"], info["height"], info["max_seconds"], info["camera_name"],
+                          info["renderer"]), (file, 640, 360, 12, "Cam", "NVIDIA Iray"))
+        self.assertEqual(got["renders"], [{"to": 2, "file": file, "current": True, "viewport": False, "size": [640, 360],
+                                           "maxTime": 12, "camera": "Cam", "live": False}])
+        self.assertEqual((got["maxTime"], got["viewportCamera"], got["optionsChanged"]), (7200, "PerspectiveView", False))
+        self.assertEqual(got["undo"], ["hold", "drop"])
+        self.assertEqual([(s["format"], s["quality"], s["width"], s["height"]) for s in got["saved"]],
+                         [("JPG", 85, 320, 180)])
+        self.assertTrue(got["saved"][0]["path"].replace("\\", "/").endswith("/results/render.jpg"))
+
+        got = self.ok("render_image", {}, **base)  # defaults: Daz Studio's documents folder, the viewport's camera
+        info = json.loads(got["out"]["content"][1]["text"])
+        self.assertRegex(info["file"], r"/docs/DazBlenderMCP/renders/render-\d{8}-\d{6}\.png$")
+        self.assertEqual((info["width"], info["max_seconds"], info["camera_name"]), (1920, 20, "PerspectiveView"))
+        self.assertEqual(got["saved"][0]["width"], 1024)
+        self.assertTrue(os.path.exists(info["file"]))
+        got = self.ok("render_image", {"file": tmp + "/out/w.jpg", "width": 400},
+                      **dict(base, render={"options": {"renderViewport": True}}))  # the viewport's aspect ratio
+        self.assertEqual(got["renders"][0]["size"], [400, 300])
+
+        open(tmp + "/out/old.png", "w").close()
+        for args, words in [({"file": tmp + "/out/old.png"}, "never overwrites"),
+                            ({"file": tmp + "/out/missing/x.png"}, "does not exist"),
+                            ({"file": tmp + "/lib/x.png"}, "content directory"),
+                            ({"file": "x.png"}, "absolute path"), ({"file": tmp + "/out/../x.png"}, "'..'"),
+                            ({"file": tmp + "/out/x.bmp"}, ".png or .jpg"),
+                            ({"camera": "Spot"}, "is a light"), ({"camera": "Nope"}, "no node")]:
+            got = self.run_tool("render_image", args, **base)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertEqual((got["renders"], got["undo"]), ([], []), args)
+        e = self.run_tool("render_image", {}, **dict(base, render={"noMaxTime": True}))["out"]["error"]
+        self.assertEqual(e["code"], "failed")
+        self.assertIn("NVIDIA Iray", e["message"])
+        self.assertEqual(self.error("render_image", {}, **dict(base, render={"rendering": True}))["code"], "busy")
+        got = self.run_tool("render_image", {"file": tmp + "/out/f.png", "camera": "Cam"},
+                            **dict(base, render={"fail": True}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertEqual((got["renders"][0]["maxTime"], got["renders"][0]["camera"]), (20, "Cam"))
+        self.assertEqual((got["maxTime"], got["viewportCamera"], got["undo"]), (7200, "PerspectiveView", ["hold", "drop"]))
+
 
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
-        # rules D4 and D5 (with S9): the Daz tools, their limits, and which one changes the scene
+        # rules D4, D5 and S9: the Daz tools, their limits, and which ones change the scene
         tools = {t["name"]: t for t in catalog.tools("daz")}
         self.assertEqual(list(tools)[3:], DAZ_TOOLS)
         self.assertNotIn("run_daz_script", [t["name"] for t in catalog.tools("blender")])
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]
-            self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"]), (not raw, raw, not raw))
+            idempotent = not raw and name not in {"load_content", "create_node", "render_image"}
+            self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
+                             (not raw and name not in CHANGING, raw, idempotent, False), name)
+        self.assertEqual(tools["search_content"]["_runs"], "local")
+        self.assertEqual(tools["render_image"]["inputSchema"]["properties"]["max_seconds"]["maximum"],
+                         catalog.MAX_RENDER_SECONDS)
+        self.assertLess(catalog.MAX_RENDER_SECONDS + 10, tools["render_image"]["_timeout_s"])  # room for Iray to start
+        # every tool description is sent to the model in each session: keep them short
+        self.assertLess(sum(len(t["description"]) for t in tools.values()), 9000)
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         self.assertIn("Allow AI Scripts", tools["run_daz_script"]["description"])
@@ -258,6 +586,51 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(len(check(schema, {"node": "x", "properties": "some"})), 1)
         self.assertEqual(check(tools["capture_viewport"]["inputSchema"], {"max_size": 2000}),
                          ["argument 'max_size' must be at most 1568"])
+
+    def test_nested_arguments(self):
+        # rule S10: lists and the objects in them are checked too, each problem named by where it is
+        tools = {t["name"]: t for t in catalog.tools("daz")}
+        check = catalog.check_arguments
+        changes = tools["set_properties"]["inputSchema"]
+        self.assertEqual(check(changes, {"changes": [{"node": "N", "property": "X", "value": v}
+                                                     for v in (1, 0.5, True, [1, 2, 3])]}), [])
+        self.assertEqual(check(changes, {"changes": []}), ["argument 'changes' must have at least 1 items"])
+        self.assertEqual(check(changes, {"changes": [{"node": "N", "property": "X", "value": "1", "extra": 1},
+                                                     {"node": ""}, 7]}),
+                         ["argument 'changes[0].value' must be a number or boolean or array",
+                          "unknown argument 'changes[0].extra'", "missing argument 'changes[1].property'",
+                          "missing argument 'changes[1].value'",
+                          "argument 'changes[1].node' must have at least 1 characters",
+                          "argument 'changes[2]' must be a object"])
+        many = check(changes, {"changes": [{"node": 1}] * 50})
+        self.assertEqual(len(many), catalog.MAX_ERRORS)
+        self.assertEqual(check(changes, {"changes": [{"node": "N", "property": "X", "value": 1}] * 101}),
+                         ["argument 'changes' must have at most 100 items"])
+        create = tools["create_node"]["inputSchema"]
+        self.assertEqual(check(create, {"kind": "camera", "position": [1, "a", 3], "rotation": [1, 2]}),
+                         ["argument 'position[1]' must be a number", "argument 'rotation' must have at least 3 items"])
+        self.assertEqual(check(create, {"kind": "camera", "position": [1, True, 3]}),
+                         ["argument 'position[1]' must be a number"])  # a boolean is not a number
+        frame = tools["frame_camera"]["inputSchema"]
+        self.assertEqual(check(frame, {"nodes": ["a", ""]}), ["argument 'nodes[1]' must have at least 1 characters"])
+        search = tools["search_content"]["inputSchema"]
+        self.assertEqual(check(search, {"query": "g9", "kind": "pose", "max_results": 5}), [])
+        self.assertEqual(len(check(search, {"query": "g9", "kind": "poses"})), 1)
+
+    def test_plugin_tool_names(self):
+        # rule M15: the plugin's presence lists exactly the tools the server sends to Daz Studio
+        with open(os.path.join(_support.ROOT, "daz", "plugin", "src", "DbmcpPlugin.cpp"), encoding="utf-8") as f:
+            source = f.read()
+        found = re.search(r"const QStringList &toolNames\(\)\s*\{(.*?)\n\}", source, re.S)
+        raw_name = re.search(r'kRawTool\[\] = "(\w+)"', source)
+        assert found and raw_name, "toolNames() or kRawTool not found in DbmcpPlugin.cpp"
+        body = found.group(1)
+        names = re.findall(r'QStringLiteral\("(\w+)"\)', body)
+        raw = raw_name.group(1)
+        self.assertIn("kRawTool", body)
+        app = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")
+        self.assertEqual(sorted(names + [raw]), app)
+        self.assertNotIn("search_content", names)
 
 
 if __name__ == "__main__":

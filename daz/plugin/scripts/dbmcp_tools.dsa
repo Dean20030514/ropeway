@@ -128,6 +128,19 @@
         return at === names.length;
     }
 
+    // No figure but the named ones lies between `node` and the first of the named ancestors `parts`.
+    function ownedBy(node, parts) {
+        for (var n = node.getNodeParent(); n; n = n.getNodeParent()) {
+            if (n.getName() === parts[0]) {
+                return true;
+            }
+            if (n.inherits("DzSkeleton") && parts.indexOf(n.getName()) < 0) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     // "#<element id>", a full path, "<ancestor>/.../<name>", a name or a label; ambiguity is an error.
     function findNode(spec) {
         spec = String(spec === undefined ? "" : spec).trim();
@@ -148,6 +161,11 @@
             var parts = spec.split("/");
             var last = parts.pop();
             hits = nodes.filter(function (n) { return n.getName() === last && ancestorsInclude(n, parts); });
+            // "Genesis9/l_upperarm" means the figure's own bone, not the same-named bone of clothing fitted to it
+            var own = hits.filter(function (n) { return ownedBy(n, parts); });
+            if (own.length) {
+                hits = own;
+            }
         }
         if (!hits.length) {
             hits = nodes.filter(function (n) { return n.getName() === spec; });
@@ -291,9 +309,11 @@
     var tools = {};
 
     tools.get_app_info = function () {
+        // content_directories: what search_content searches (the server walks them itself, rule S15)
         return [text({app: "DAZ Studio", app_version: job.appVersion, plugin_version: job.pluginVersion,
                       pid: job.pid, scene: Scene.getFilename() || null, needs_save: Scene.needsSave(),
-                      raw_script: !!job.rawScripts, mailbox: job.mailbox})];
+                      raw_script: !!job.rawScripts, mailbox: job.mailbox,
+                      content_directories: contentDirectories()})];
     };
 
     tools.get_scene_summary = function (args) {
@@ -425,6 +445,627 @@
                     camera: camera ? {name: camera.getName(), label: clip(camera.getLabel())} : null,
                     draw_style: clip(view.getUserDrawStyle())};
         return [{type: "image", file: file, mime_type: format === "png" ? "image/png" : "image/jpeg"}, text(info)];
+    };
+
+    // ------------------------------------------------------------------ changing the scene (plan item 4a)
+
+    // One undo step named after the tool (rule D6); if `body` throws, cancel() takes back what it did so far.
+    function withUndo(tool, body) {
+        UndoStack.beginHold();
+        var value;
+        try {
+            value = body();
+        } catch (e) {
+            UndoStack.cancel();
+            throw e;
+        }
+        UndoStack.accept("DazBlenderMCP " + tool);
+        return value;
+    }
+
+    function pump(times) {
+        // lets Daz Studio finish what a load queued (fitting, and questions it asks once the file is read)
+        for (var i = 0; i < times; i++) {
+            processEvents();
+        }
+    }
+
+    function finite(value, what) {
+        if (typeof value !== "number" || !isFinite(value)) {
+            fail("invalid_arguments", what + " must be a number");
+        }
+        return value;
+    }
+
+    function triple(value, what) {
+        if (!Array.isArray(value) || value.length !== 3) {
+            fail("invalid_arguments", what + " must be [x, y, z]");
+        }
+        return value.map(function (x, i) { return finite(x, what + "[" + i + "]"); });
+    }
+
+    function slashes(path) {
+        return String(path).replace(/\\/g, "/");
+    }
+
+    function isAbsolute(path) {
+        return /^[A-Za-z]:\//.test(path) || /^\/\//.test(path);
+    }
+
+    function hasDotDot(path) {
+        return /(^|\/)\.\.(\/|$)/.test(path);
+    }
+
+    function activeView() {
+        var manager = MainWindow.getViewportMgr();
+        var viewport = manager ? manager.getActiveViewport() : null;
+        return viewport ? viewport.get3DViewport() : null;
+    }
+
+    function rotation(node) {
+        return [node.getXRotControl().getValue(), node.getYRotControl().getValue(),
+                node.getZRotControl().getValue()].map(round);
+    }
+
+    function contentDirectories() {
+        var manager = App.getContentMgr();
+        var out = [];
+        for (var i = 0; i < manager.getNumContentDirectories(); i++) {
+            out.push(slashes(manager.getContentDirectoryPath(i)));
+        }
+        return out;
+    }
+
+    function insideAny(path, directories) {
+        var p = slashes(path).toLowerCase();
+        return directories.some(function (d) {
+            var root = slashes(d).replace(/\/+$/, "").toLowerCase();
+            return root.length > 0 && p.slice(0, root.length + 1) === root + "/";
+        });
+    }
+
+    // The box around `nodes` and its centre; nodes without a size (cameras, lights, empty nodes) add their position.
+    function targetOf(nodes) {
+        var box = null;
+        var points = [];
+        nodes.forEach(function (n) {
+            var b = n.getWSBoundingBox();
+            var sized = b && b.isValid() && (b.max.x > b.min.x || b.max.y > b.min.y || b.max.z > b.min.z);
+            if (!sized) {
+                points.push(n.getWSPos());
+            } else if (box) {
+                box.include(b);
+            } else {
+                box = b;
+            }
+        });
+        if (box) {
+            points.forEach(function (p) { box.include(p); });
+        }
+        return {box: box, centre: box ? box.getCenter() : points[0]};
+    }
+
+    // ---- load_content (rule D7)
+
+    var SHOW_LOAD_DIALOG = "DSONCharacterShowLoadDlg";  // Daz Studio's "load as new figure or as preset?" question
+    var LOAD_AS_PRESET = "DSONCharacterLoadAsPreset";
+
+    function restoreSetting(settings, key, value) {
+        if (value === "") {
+            settings.removeValue(key);
+        } else {
+            settings.setStringValue(key, value);
+        }
+    }
+
+    function contentFile(spec) {
+        var manager = App.getContentMgr();
+        var path = slashes(String(spec).trim());
+        if (!/\.duf$/i.test(path)) {
+            fail("invalid_arguments", "load_content loads .duf files only: " + JSON.stringify(clip(path, 500)));
+        }
+        if (hasDotDot(path)) {
+            fail("invalid_arguments", "the path must not contain '..'");
+        }
+        var file;
+        if (isAbsolute(path)) {
+            if (!insideAny(path, contentDirectories())) {
+                fail("invalid_arguments", JSON.stringify(clip(path, 500)) + " is not inside a content directory " +
+                     "Daz Studio has mapped; search_content gives paths that load");
+            }
+            file = path;
+        } else {
+            file = slashes(manager.findFile(path.charAt(0) === "/" ? path : "/" + path));
+        }
+        if (!file || !new DzFileInfo(file).exists()) {
+            fail("invalid_arguments", "no file " + JSON.stringify(clip(path, 500)) + " in the content directories; " +
+                 "search_content finds paths");
+        }
+        return file;
+    }
+
+    tools.load_content = function (args) {
+        var file = contentFile(args.path);
+        var target = args.target !== undefined ? findNode(args.target) : null;
+        var manager = App.getContentMgr();
+        var before = record({});
+        Scene.getNodeList().forEach(function (n) { before[n.elementID] = true; });
+        // Daz Studio fits and applies what it loads to the primary selection: make that the target, or nothing
+        Scene.selectAllNodes(false);
+        if (target) {
+            target.select(true);
+            Scene.setPrimarySelection(target);
+        }
+        // Answer the "new figure or preset?" question in advance; the user's own answers are put back (rule D7)
+        var settings = new DzAppSettings();
+        var saved = [settings.getStringValue(SHOW_LOAD_DIALOG, ""), settings.getStringValue(LOAD_AS_PRESET, "")];
+        settings.setStringValue(SHOW_LOAD_DIALOG, "false");
+        settings.setStringValue(LOAD_AS_PRESET, target ? "true" : "false");
+        try {
+            withUndo("load_content", function () {
+                var ok = manager.openNativeFile(file, true);
+                pump(10);
+                if (!ok) {
+                    fail("failed", "Daz Studio could not load " + JSON.stringify(clip(file, 500)));
+                }
+            });
+        } finally {
+            restoreSetting(settings, SHOW_LOAD_DIALOG, saved[0]);
+            restoreSetting(settings, LOAD_AS_PRESET, saved[1]);
+        }
+        var now = record({});
+        Scene.getNodeList().forEach(function (n) { now[n.elementID] = true; });
+        // a character preset may swap add-ons it replaces (Ty for Genesis 9 swaps the eyebrows, seen live)
+        var removed = Object.keys(before).filter(function (id) { return !now[id]; }).length;
+        var added = Scene.getNodeList().filter(function (n) { return !before[n.elementID]; });
+        var roots = added.filter(function (n) {
+            var parent = n.getNodeParent();
+            return !parent || before[parent.elementID];
+        });
+        var relative = manager.getRelativePaths(file, false);
+        var out = record({file: relative && relative.length ? relative[0] : file,
+                          added: roots.slice(0, 50).map(function (n) { return nodeRow(n, kindOf(n)); }),
+                          added_total: added.length, target: target ? pathOf(target) : null});
+        if (removed) {
+            out.removed_total = removed;
+        }
+        if (!roots.length && !removed) {
+            out.note = target ? "nothing was added: if the file is a preset, it was applied to target"
+                              : "nothing was added: poses, expressions, shapes and materials apply to a target node";
+        }
+        return [text(out)];
+    };
+
+    // ---- set_properties (rule D8)
+
+    function nodeProperties(node) {
+        var found = node.getPropertyList().slice();
+        var object = node.getObject();
+        if (object) {
+            for (var i = 0; i < object.getNumModifiers(); i++) {
+                found = found.concat(object.getModifier(i).getPropertyList());
+            }
+        }
+        return found;
+    }
+
+    // By name (exact, then ignoring case), then by label; aliases give way to the property they stand for.
+    function findProperty(node, spec) {
+        var all = nodeProperties(node);
+        var lower = spec.toLowerCase();
+        var tests = [function (p) { return p.getName() === spec; },
+                     function (p) { return p.getName().toLowerCase() === lower; },
+                     function (p) { return String(p.getLabel()) === spec; }];
+        for (var t = 0; t < tests.length; t++) {
+            var hits = all.filter(tests[t]);
+            if (hits.length > 1) {
+                var real = hits.filter(function (p) { return !p.isAlias(); });
+                hits = real.length ? real : hits;
+            }
+            if (hits.length === 1) {
+                return hits[0];
+            }
+            if (hits.length > 1) {
+                fail("invalid_arguments", hits.length + " properties of " + pathOf(node) + " match " +
+                     JSON.stringify(clip(spec)));
+            }
+        }
+        var near = all.filter(function (p) {
+            return p.getName().toLowerCase().indexOf(lower) >= 0 || String(p.getLabel()).toLowerCase().indexOf(lower) >= 0;
+        }).slice(0, 10).map(function (p) { return p.getName(); });
+        fail("invalid_arguments", "no property " + JSON.stringify(clip(spec)) + " on " + pathOf(node) +
+             (near.length ? "; names that contain it: " + near.join(", ")
+                          : "; get_node_details with properties 'all' lists them"));
+    }
+
+    function planChange(change, index) {
+        var where = "changes[" + index + "]";
+        try {
+            var node = findNode(change.node);
+            var prop = findProperty(node, String(change.property));
+            var value = change.value;
+            var kind;
+            if (prop.isLocked()) {
+                fail("invalid_arguments", prop.getName() + " is locked");
+            }
+            if (prop.inherits("DzEnumProperty")) {
+                kind = "enum";
+                var n = prop.getNumItems();
+                if (typeof value !== "number" || value % 1 !== 0 || value < 0 || value >= n) {
+                    var items = [];
+                    for (var i = 0; i < n && i < 30; i++) {
+                        items.push(i + " " + clip(prop.getItem(i), 40));
+                    }
+                    fail("invalid_arguments", prop.getName() + " takes an item index: " + items.join(", "));
+                }
+            } else if (prop.inherits("DzBoolProperty")) {
+                kind = "bool";
+                if (typeof value !== "boolean") {
+                    fail("invalid_arguments", prop.getName() + " takes true or false");
+                }
+            } else if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property
+                kind = "color";
+                if (!Array.isArray(value) || value.length !== 3 || !value.every(function (c) {
+                    return typeof c === "number" && c % 1 === 0 && c >= 0 && c <= 255;
+                })) {
+                    fail("invalid_arguments", prop.getName() + " takes a colour [r, g, b], each 0 to 255");
+                }
+            } else if (prop.inherits("DzFloatProperty") || prop.inherits("DzIntProperty")) {
+                kind = prop.inherits("DzFloatProperty") ? "float" : "int";
+                finite(value, prop.getName());
+                if (kind === "int" && value % 1 !== 0) {
+                    fail("invalid_arguments", prop.getName() + " takes a whole number");
+                }
+            } else {
+                fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ", which set_properties " +
+                     "cannot set");
+            }
+            return {node: node, prop: prop, kind: kind, value: value};
+        } catch (e) {
+            if (e instanceof ToolError) {
+                fail(e.code, where + ": " + e.message);
+            }
+            throw e;
+        }
+    }
+
+    function valueOf(plan) {
+        var p = plan.prop;
+        if (plan.kind === "color") {
+            var c = p.getColorValue();
+            return [c.red, c.green, c.blue];
+        }
+        if (plan.kind === "bool") {
+            return p.getBoolValue();
+        }
+        return plan.kind === "float" ? round(p.getValue()) : p.getValue();
+    }
+
+    function applyChange(plan) {
+        var p = plan.prop;
+        var row = record({node: pathOf(plan.node), property: p.getName(), label: clip(p.getLabel()),
+                          before: valueOf(plan)});
+        var numeric = plan.kind === "float" || plan.kind === "int";
+        var value = plan.value;
+        if (numeric && p.isClamped()) {
+            // Daz Studio keeps a raw value beyond the limits and only shows it clamped (measured 2026-12-06): the
+            // hidden value would come back when the limits are turned off, so the nearest limit is set instead
+            value = Math.min(p.getMax(), Math.max(p.getMin(), value));
+        }
+        if (plan.kind === "color") {
+            p.setColorValue(new Color(plan.value[0], plan.value[1], plan.value[2]));
+        } else if (plan.kind === "bool") {
+            p.setBoolValue(plan.value);
+        } else {
+            p.setValue(value);  // the raw value: what other properties add (ERC) comes on top
+        }
+        row.after = valueOf(plan);
+        if (plan.kind === "enum") {
+            row.item = clip(p.getStringValue());
+        }
+        if (numeric) {
+            var raw = plan.kind === "float" ? p.getRawValue() : p.getValue();
+            if (value !== plan.value) {
+                row.requested = plan.value;  // the property's limits applied
+                row.clamped = true;
+                row.min = round(p.getMin());
+                row.max = round(p.getMax());
+            } else if (Math.abs(raw - p.getValue()) > 1e-4) {
+                row.raw = round(raw);
+            }
+        }
+        return row;
+    }
+
+    tools.set_properties = function (args) {
+        if (!Array.isArray(args.changes) || !args.changes.length) {
+            fail("invalid_arguments", "changes must be a list of {node, property, value}");
+        }
+        var plans = args.changes.map(planChange);  // every change is checked before anything changes
+        var rows = withUndo("set_properties", function () { return plans.map(applyChange); });
+        return [text({changed: rows})];
+    };
+
+    // ---- create_node and frame_camera (rule D9)
+
+    // aims: a camera or light (DzCamera has aimAt, DzNode does not), placed where the viewport looks from
+    var CREATE = {
+        camera: {make: function () { return new DzBasicCamera(); }, name: "Camera", aims: true},
+        spot_light: {make: function () { return new DzSpotLight(); }, name: "Spotlight", aims: true, photometric: true},
+        point_light: {make: function () { return new DzPointLight(); }, name: "Point Light", aims: true,
+                      photometric: true},
+        distant_light: {make: function () { return new DzDistantLight(); }, name: "Distant Light", aims: true},
+        "null": {make: function () { return new DzNode(); }, name: "Null", aims: false}
+    };
+
+    function uniqueName(base) {
+        var taken = record({});
+        Scene.getNodeList().forEach(function (n) { taken[n.getName()] = true; });
+        if (!taken[base]) {
+            return base;
+        }
+        for (var i = 2; ; i++) {
+            if (!taken[base + " " + i]) {
+                return base + " " + i;
+            }
+        }
+    }
+
+    tools.create_node = function (args) {
+        var spec = CREATE[args.kind];
+        if (!spec) {
+            fail("invalid_arguments", "kind must be one of " + Object.keys(CREATE).join(", "));
+        }
+        var position = args.position !== undefined ? triple(args.position, "position") : null;
+        var angles = args.rotation !== undefined ? triple(args.rotation, "rotation") : null;
+        if (args.aim_at !== undefined && !spec.aims) {
+            fail("invalid_arguments", "aim_at turns cameras and lights; a null cannot aim (use rotation)");
+        }
+        var aimAt = args.aim_at !== undefined ? findNode(args.aim_at) : null;
+        var label = args.label !== undefined ? clip(String(args.label).trim(), 100) : "";
+        var view = activeView();
+        var from = view ? view.getCamera() : null;
+        var photometric = null;
+        var node = withUndo("create_node", function () {
+            var made = spec.make();
+            var name = uniqueName(spec.name);  // a node made by script has no name; paths need one
+            made.setName(name);
+            made.setLabel(label || name);
+            Scene.addNode(made);
+            if (spec.photometric) {
+                var mode = made.findProperty("Photometric Mode");
+                if (mode) {
+                    mode.setBoolValue(true);
+                    photometric = mode.getBoolValue();
+                }
+            }
+            if (position) {
+                made.getXPosControl().setValue(position[0]);
+                made.getYPosControl().setValue(position[1]);
+                made.getZPosControl().setValue(position[2]);
+            } else if (from && spec.aims) {  // a null stays at the origin, as from Daz Studio's Create menu
+                made.setWSPos(from.getWSPos());  // where the active viewport looks from, as Daz Studio's Create menu
+                if (!angles && !aimAt) {
+                    made.setWSRot(from.getWSRot());
+                }
+            }
+            if (angles) {
+                made.getXRotControl().setValue(angles[0]);
+                made.getYRotControl().setValue(angles[1]);
+                made.getZRotControl().setValue(angles[2]);
+            }
+            if (aimAt) {
+                made.aimAt(targetOf([aimAt]).centre);
+            }
+            return made;
+        });
+        var out = record({created: nodeRow(node, kindOf(node)), position: vec(node.getWSPos()),
+                          rotation: rotation(node)});
+        if (photometric !== null) {
+            out.photometric = photometric;
+        }
+        if (aimAt) {
+            out.aimed_at = pathOf(aimAt);
+        }
+        return [text(out)];
+    };
+
+    // The aspect ratio (width / height) a render has with the user's settings.
+    function renderSize(options, view) {
+        if (options.renderViewport && view && view.width > 0 && view.height > 0) {
+            return [view.width, view.height];
+        }
+        var size = options.imageSize;
+        return size && size.width > 0 && size.height > 0 ? [size.width, size.height] : [1920, 1080];
+    }
+
+    function cameraOf(spec, view, what) {
+        var camera = spec !== undefined ? findNode(spec) : (view ? view.getCamera() : null);
+        if (!camera) {
+            fail("invalid_arguments", "there is no active viewport: name the " + what);
+        }
+        if (!camera.inherits("DzCamera")) {
+            fail("invalid_arguments", pathOf(camera) + " is not a camera");
+        }
+        return camera;
+    }
+
+    tools.frame_camera = function (args) {
+        var view = activeView();
+        var camera = cameraOf(args.camera, view, "camera");
+        var light = camera.inherits("DzLight");
+        var mode = args.mode || "frame";
+        if (camera.isViewCamera()) {
+            fail("invalid_arguments", JSON.stringify(clip(camera.getLabel())) + " is a viewport's own view, which " +
+                 "Daz Studio cannot undo: name a scene camera (create_node kind camera adds one)");
+        }
+        if (light && mode === "frame") {
+            fail("invalid_arguments", pathOf(camera) + " is a light: use mode aim");
+        }
+        var nodes = args.nodes !== undefined ? args.nodes.map(function (s) { return findNode(s); })
+                                             : Scene.getSelectedNodeList().filter(function (n) {
+                                                 return n.elementID !== camera.elementID;
+                                             });
+        if (!nodes.length) {
+            fail("invalid_arguments", "nothing to point at: name nodes, or select them in Daz Studio");
+        }
+        var target = targetOf(nodes);
+        if (mode === "frame" && !target.box) {
+            fail("invalid_arguments", "the nodes have no size to frame (cameras, lights, empty nodes): use mode aim");
+        }
+        var size = renderSize(App.getRenderMgr().getRenderOptions(), view);
+        var aspect = size[0] / size[1];
+        withUndo("frame_camera", function () {
+            camera.aimAt(target.centre);  // frame() keeps the direction it is given and moves the camera
+            if (mode === "frame") {
+                camera.frame(target.box, aspect);
+            }
+        });
+        var setViewport = args.set_viewport !== undefined ? args.set_viewport : !light;
+        if (setViewport && view) {
+            view.setCamera(camera);  // the viewport's camera is not part of the scene's undo
+        }
+        var out = record({camera: pathOf(camera), id: camera.elementID, mode: mode, nodes: nodes.map(pathOf),
+                          centre: vec(target.centre), aspect: round(aspect), position: vec(camera.getWSPos()),
+                          rotation: rotation(camera)});
+        if (target.box) {
+            out.size = [target.box.max.x - target.box.min.x, target.box.max.y - target.box.min.y,
+                        target.box.max.z - target.box.min.z].map(round);
+        }
+        var through = view ? view.getCamera() : null;
+        out.viewport_camera = through ? clip(through.getLabel()) : null;
+        return [text(out)];
+    };
+
+    // ---- render_image (rule D10)
+
+    function renderSetting(name) {
+        var holders = App.getRenderMgr().getRenderElementObjects() || [];
+        for (var i = 0; i < holders.length; i++) {
+            var list = holders[i].getPropertyList();
+            for (var j = 0; j < list.length; j++) {
+                if (list[j].getName() === name) {
+                    return list[j];
+                }
+            }
+        }
+        return null;
+    }
+
+    function stamp() {
+        var d = new Date();
+        function two(n) { return (n < 10 ? "0" : "") + n; }
+        return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + "-" + two(d.getHours()) +
+               two(d.getMinutes()) + two(d.getSeconds());
+    }
+
+    function renderFile(spec) {
+        var file;
+        if (spec === undefined) {
+            var folder = slashes(App.getDocumentsPath()) + "/DazBlenderMCP/renders";
+            if (!new DzDir(folder).exists() && !new DzDir(folder).mkpath(folder)) {
+                fail("failed", "cannot make the folder " + folder);
+            }
+            var base = folder + "/render-" + stamp();
+            file = base + ".png";
+            for (var i = 2; new DzFileInfo(file).exists(); i++) {
+                file = base + "-" + i + ".png";
+            }
+        } else {
+            file = slashes(String(spec).trim());
+            if (!isAbsolute(file) || hasDotDot(file)) {
+                fail("invalid_arguments", "file must be an absolute path without '..'");
+            }
+            if (!/\.(png|jpe?g)$/i.test(file)) {
+                fail("invalid_arguments", "file must end in .png or .jpg");
+            }
+            var info = new DzFileInfo(file);
+            if (info.exists()) {
+                fail("invalid_arguments", JSON.stringify(clip(file, 500)) + " exists; render_image never " +
+                     "overwrites a file: choose a new name");
+            }
+            if (!new DzDir(info.path()).exists()) {
+                fail("invalid_arguments", "the folder " + JSON.stringify(clip(info.path(), 500)) + " does not exist");
+            }
+        }
+        if (insideAny(file, contentDirectories())) {
+            fail("invalid_arguments", "renders never go into a content directory: " + JSON.stringify(clip(file, 500)));
+        }
+        return file;
+    }
+
+    tools.render_image = function (args) {
+        var manager = App.getRenderMgr();
+        var renderer = manager.getActiveRenderer();
+        if (!renderer) {
+            fail("failed", "Daz Studio has no active renderer");
+        }
+        if (manager.isRendering()) {
+            fail("busy", "Daz Studio is rendering already");
+        }
+        var maxTime = renderSetting("Max Time");
+        if (!maxTime) {
+            fail("failed", "the active renderer (" + clip(renderer.getName()) + ") has no Max Time setting, so the " +
+                 "render could not be kept short: render_image needs NVIDIA Iray");
+        }
+        var view = activeView();
+        if (!view) {
+            fail("failed", "there is no active 3D viewport: Daz Studio renders through its camera");
+        }
+        var camera = cameraOf(args.camera, view, "camera");
+        if (camera.inherits("DzLight")) {
+            fail("invalid_arguments", pathOf(camera) + " is a light, not a camera");
+        }
+        var file = renderFile(args.file);
+        var seconds = args.max_seconds || 20;
+        var live = manager.getRenderOptions();
+        var options = new DzRenderOptions();  // a copy: the user's render settings stay as they are
+        options.copyFrom(live);
+        options.renderImgToId = DzRenderOptions.DirectToFile;
+        options.renderImgFilename = file;
+        options.isCurrentFrameRender = true;
+        if (args.width !== undefined || args.height !== undefined) {
+            var size = renderSize(live, view);
+            var w = args.width !== undefined ? args.width : Math.max(64, Math.round(args.height * size[0] / size[1]));
+            var h = args.height !== undefined ? args.height : Math.max(64, Math.round(args.width * size[1] / size[0]));
+            options.renderViewport = false;
+            options.isAspectConstrained = false;
+            options.imageSize = new Size(w, h);
+        }
+        var previous = view.getCamera();
+        var oldTime = maxTime.getValue();
+        var started = Date.now();
+        var ok = false;
+        UndoStack.beginHold();  // dropped: the time limit and the viewport camera are put back, not undone
+        try {
+            maxTime.setValue(seconds);
+            view.setCamera(camera);
+            ok = manager.doRender(options);
+        } finally {
+            maxTime.setValue(oldTime);
+            view.setCamera(previous);
+            UndoStack.drop();
+        }
+        var elapsed = (Date.now() - started) / 1000;
+        var image = new Image();
+        if (!ok || !new DzFileInfo(file).exists() || !image.load(file)) {
+            fail("failed", "the render did not produce " + JSON.stringify(clip(file, 500)) +
+                 (ok ? "" : " (Daz Studio reported a failure)"));
+        }
+        var preview = image;
+        var longest = Math.max(image.width, image.height);
+        var limit = args.preview_size || 1024;
+        if (longest > limit) {
+            var k = limit / longest;
+            preview = image.smoothScale(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
+        }
+        if (!preview.save(job.resultsDir + "/render.jpg", "JPG", 85)) {
+            fail("failed", "cannot save the preview");
+        }
+        return [{type: "image", file: "render.jpg", mime_type: "image/jpeg"},
+                text({file: file, width: image.width, height: image.height, seconds: Math.round(elapsed * 10) / 10,
+                      max_seconds: seconds, camera: clip(camera.getLabel()), camera_name: camera.getName(),
+                      renderer: clip(renderer.getName())})];
     };
 
     tools.run_daz_script = function (args) {

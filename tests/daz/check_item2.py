@@ -18,13 +18,13 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from dbmcp import mailbox  # noqa: E402
+from dbmcp import catalog, mailbox  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from mcp_client import Client, data_of, jpeg_size, png_size, text_of  # noqa: E402
 
 SENDER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"}
-DAZ_TOOLS = ["capture_viewport", "get_app_info", "get_node_details", "get_scene_summary", "run_daz_script"]
+DAZ_TOOLS = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
 
 
 def expected_kind(row):

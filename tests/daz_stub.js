@@ -1,13 +1,23 @@
 // Runs daz/plugin/scripts/dbmcp_tools.dsa under Node with stand-ins for the Daz Studio objects it uses, so the tools'
 // logic is tested without Daz Studio (tests/test_daz_tools.py). The stand-ins follow the DAZ Script reference of the
-// DS 6.26 SDK (class names, inheritance, method names); what they cannot show is checked live (tests/daz/).
+// DS 6.26 SDK (class names, inheritance, method names) and what was measured live (tests/daz/); what they cannot show
+// is checked live.
 //
 // usage: node tests/daz_stub.js <script.dsa> <case.json>
-//   case: {job: {...}, scene: {nodes: [<node>], file, needsSave}, viewport: {width, height, color, isNull, camera}}
-//   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, box, asset, follow, props, object}
-// Prints {"out": <what the script wrote to job.outFile>, "undo": [<captions>], "saved": [<files>], "printed": [...]}.
+//   case: {job: {...}, scene: {nodes: [<node>], file, needsSave}, viewport: {width, height, color, isNull, camera},
+//          content: {dirs: [...], loads: {<absolute path>: <load>}}, settings: {key: value}, documents,
+//          render: {renderer, maxTime, options: {...}, fail}}
+//   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object}
+//   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
+//            broken (setValue throws)}
+//   <load>: {ok, nodes: [<node>], parent: "selection" (fitted to the primary selection), apply: {prop: value},
+//            remove: [names of nodes the load removes]}
+// Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
+//         "state": <the scene afterwards>, "settings": {...}, "loads": [...], "renders": [...], "events": n,
+//         "viewportCamera": name, "maxTime": n}.
 "use strict";
 const fs = require("fs");
+const path = require("path");
 const vm = require("vm");
 
 const [scriptPath, casePath] = process.argv.slice(2);
@@ -17,14 +27,16 @@ const ANCESTORS = {
     DzNode: [], DzBone: ["DzNode"], DzSkeleton: ["DzNode"], DzFigure: ["DzSkeleton", "DzNode"],
     DzLegacyFigure: ["DzSkeleton", "DzNode"], DzGroupNode: ["DzNode"], DzCamera: ["DzNode"],
     DzBasicCamera: ["DzCamera", "DzNode"], DzLight: ["DzCamera", "DzNode"],
+    // measured in DS 6.26: spot and point lights are distant lights, and every light is a camera
     DzDistantLight: ["DzLight", "DzCamera", "DzNode"], DzSpotLight: ["DzDistantLight", "DzLight", "DzCamera", "DzNode"],
+    DzPointLight: ["DzDistantLight", "DzLight", "DzCamera", "DzNode"],
     DzProperty: [], DzNumericProperty: ["DzProperty"], DzFloatProperty: ["DzNumericProperty", "DzProperty"],
     DzIntProperty: ["DzNumericProperty", "DzProperty"],
     DzEnumProperty: ["DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzBoolProperty: ["DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzColorProperty: ["DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzFloatColorProperty: ["DzColorProperty", "DzIntProperty", "DzNumericProperty", "DzProperty"],
-    DzStringProperty: ["DzProperty"],
+    DzStringProperty: ["DzProperty"], DzNumericNodeProperty: ["DzNumericProperty", "DzProperty"],
 };
 
 function inheritsFrom(cls, name) {
@@ -38,38 +50,110 @@ function vec(a) {
     return {x: a[0], y: a[1], z: a[2]};
 }
 
-function control(value) {
-    return {getValue: () => value};
+// DzBox3: a value; include() grows it, getCenter() is its middle. A node without a size has an invalid box.
+function makeBox(min, max, valid) {
+    const box = {
+        min: vec(min), max: vec(max),
+        isValid: () => valid,
+        getCenter: () => vec([(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2]),
+        include: (other) => {
+            const lo = other.min || other;
+            const hi = other.max || other;
+            if (!valid) {
+                box.min = {x: lo.x, y: lo.y, z: lo.z};
+                box.max = {x: hi.x, y: hi.y, z: hi.z};
+                valid = true;
+                return;
+            }
+            for (const k of ["x", "y", "z"]) {
+                box.min[k] = Math.min(box.min[k], lo[k]);
+                box.max[k] = Math.max(box.max[k], hi[k]);
+            }
+        },
+    };
+    return box;
 }
 
+// A property with state: setValue() sets the raw value as given, getValue() adds `erc` and applies the limits of a
+// clamped property (measured 2026-12-06: setValue(-200) on G9 l_forearm YRotate, -135 to 20, gave getValue() -135 and
+// getRawValue() -200).
 function makeProp(p) {
     const cls = p.cls || "DzFloatProperty";
-    const value = p.value === undefined ? 0 : p.value;
-    return {
+    const state = {raw: p.raw === undefined ? (p.value === undefined ? 0 : p.value) : p.raw,
+                   color: p.color ? p.color.slice() : null};
+    const extra = () => (p.erc === undefined ? (p.value === undefined || p.raw === undefined ? 0 : p.value - p.raw) : p.erc);
+    const min = () => p.min || 0;
+    const max = () => (p.max === undefined ? 1 : p.max);
+    const prop = {
+        _spec: p, _state: state,
         className: () => cls, inherits: (c) => inheritsFrom(cls, c),
         getName: () => p.name, getLabel: () => (p.label === undefined ? p.name : p.label), getPath: () => p.path || "",
-        getValue: () => value, getRawValue: () => (p.raw === undefined ? value : p.raw),
-        getDefaultValue: () => p.def || 0, getMin: () => p.min || 0, getMax: () => (p.max === undefined ? 1 : p.max),
-        getStringValue: () => (p.items || [])[value], getBoolValue: () => !!value,
-        getColorValue: () => ({red: p.color[0], green: p.color[1], blue: p.color[2]}),
+        getValue: () => (typeof state.raw !== "number" ? state.raw
+                         : p.clamped ? Math.min(max(), Math.max(min(), state.raw + extra())) : state.raw + extra()),
+        getRawValue: () => state.raw,
+        getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
+        getStringValue: () => (p.items || [])[state.raw], getBoolValue: () => !!state.raw,
+        getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
+        getColorValue: () => ({red: state.color[0], green: state.color[1], blue: state.color[2]}),
         isMappable: () => p.map !== undefined,
         getMapValue: () => (p.map ? {getFilename: () => p.map} : null),
         isHidden: () => !!p.hidden, isLocked: () => !!p.locked, isAlias: () => !!p.alias,
+        setValue: (v) => {
+            if (p.broken) {
+                throw new Error("stub: this property fails when set");
+            }
+            if (typeof v !== "number") {
+                throw new Error("stub: setValue(" + JSON.stringify(v) + ") on " + p.name);
+            }
+            state.raw = v;
+        },
+        setBoolValue: (b) => {
+            if (typeof b !== "boolean") {
+                throw new Error("stub: setBoolValue(" + JSON.stringify(b) + ")");
+            }
+            state.raw = b ? 1 : 0;
+        },
+        setColorValue: (c) => {
+            if (!c || c._color !== true) {
+                throw new Error("stub: setColorValue takes a Color");
+            }
+            state.color = [c.red, c.green, c.blue];
+        },
     };
+    return prop;
+}
+
+function propValue(prop) {
+    if (prop.inherits("DzColorProperty")) {
+        return prop._state.color;
+    }
+    return prop._state.raw;
+}
+
+// A transform channel: a property named like Daz Studio's own
+function channel(name, value) {
+    return makeProp({name: name, value: value, min: -100000, max: 100000});
 }
 
 const all = [];
+let nextId = 1000;
+let primary = null;
 
 function makeNode(s, parent) {
     const cls = s.cls || "DzNode";
     const children = [];
+    const pos = (s.pos || [0, 0, 0]).slice();
+    const rot = (s.rot || [0, 0, 0]).slice();
+    const tx = ["XTranslate", "YTranslate", "ZTranslate"].map((n, i) => channel(n, pos[i]));
+    const rx = ["XRotate", "YRotate", "ZRotate"].map((n, i) => channel(n, rot[i]));
     const props = (s.props || []).map(makeProp);
     let object = null;
     if (s.object) {
         const o = s.object;
-        const modifiers = (o.modifiers || []).map((m) => ({
-            getName: () => m.name, getPropertyList: () => (m.props || []).map(makeProp),
-        }));
+        const modifiers = (o.modifiers || []).map((m) => {
+            const mprops = (m.props || []).map(makeProp);
+            return {getName: () => m.name, getPropertyList: () => mprops.slice()};
+        });
         object = {
             getNumShapes: () => 1, getNumModifiers: () => modifiers.length, getModifier: (i) => modifiers[i],
             getCurrentShape: () => ({
@@ -78,30 +162,52 @@ function makeNode(s, parent) {
             }),
         };
     }
+    const state = {name: s.name === undefined ? "" : s.name, label: s.label, selected: !!s.selected,
+                   parent: parent, aim: null, frame: null};
+    const where = () => [tx[0]._state.raw, tx[1]._state.raw, tx[2]._state.raw];
     const node = {
-        _spec: s, elementID: s.id,
+        _spec: s, _state: state, _props: props, _children: children, elementID: s.id === undefined ? nextId++ : s.id,
         className: () => cls, inherits: (c) => inheritsFrom(cls, c),
-        getName: () => s.name, getLabel: () => (s.label === undefined ? s.name : s.label),
-        getNodeParent: () => parent,
+        getName: () => state.name, getLabel: () => (state.label === undefined ? state.name : state.label),
+        setName: (n) => { state.name = n; }, setLabel: (l) => { state.label = l; },
+        getNodeParent: () => state.parent,
         getNodeChildren: (recurse) => (recurse ? descendants(node) : children.slice()),
         isEditorNode: () => !!s.editor, isVisible: () => !s.hidden, isVisibleInRender: () => !s.hidden,
-        isSelected: () => !!s.selected, getObject: () => object,
+        isSelected: () => state.selected, select: (on) => { state.selected = !!on; },
+        getObject: () => object,
         getAllBones: () => descendants(node).filter((n) => n.inherits("DzBone")),
         getFollowTarget: () => (s.follow ? all.find((n) => n.getName() === s.follow) : null),
-        getWSPos: () => vec(s.pos || [0, 0, 0]),
-        getWSBoundingBox: () => ({min: vec((s.box || [[0, 0, 0]])[0]), max: vec((s.box || [0, [1, 1, 1]])[1])}),
-        getXPosControl: () => control((s.pos || [0])[0]), getYPosControl: () => control((s.pos || [0, 0])[1]),
-        getZPosControl: () => control((s.pos || [0, 0, 0])[2]),
-        getXRotControl: () => control(0), getYRotControl: () => control(0), getZRotControl: () => control(0),
-        getScaleControl: () => control(1), getXScaleControl: () => control(1), getYScaleControl: () => control(1),
-        getZScaleControl: () => control(1),
+        getWSPos: () => vec(where()),
+        setWSPos: (v) => { tx[0]._state.raw = v.x; tx[1]._state.raw = v.y; tx[2]._state.raw = v.z; },
+        getWSRot: () => ({_rot: [rx[0]._state.raw, rx[1]._state.raw, rx[2]._state.raw]}),
+        setWSRot: (q) => { [0, 1, 2].forEach((i) => { rx[i]._state.raw = q._rot[i]; }); },
+        getWSBoundingBox: () => (s.box ? makeBox(s.box[0], s.box[1], true)
+                                       : object ? makeBox([0, 0, 0], [1, 1, 1], true) : makeBox(where(), where(), false)),
+        getXPosControl: () => tx[0], getYPosControl: () => tx[1], getZPosControl: () => tx[2],
+        getXRotControl: () => rx[0], getYRotControl: () => rx[1], getZRotControl: () => rx[2],
+        getScaleControl: () => channel("Scale", 1), getXScaleControl: () => channel("XScale", 1),
+        getYScaleControl: () => channel("YScale", 1), getZScaleControl: () => channel("ZScale", 1),
         getPropertyList: () => props.slice(),
+        findProperty: (n) => props.find((p) => p.getName() === n) || null,
     };
-    all.push(node);
+    if (inheritsFrom(cls, "DzCamera")) {
+        node.isViewCamera = () => !!s.view;
+        node.aimAt = (v) => { state.aim = [v.x, v.y, v.z]; };
+        node.frame = (box, aspect) => {
+            const c = box.getCenter();
+            state.frame = {min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z], aspect};
+            node.setWSPos(vec([c.x, c.y, c.z + 100]));
+        };
+    }
     for (const c of s.children || []) {
         children.push(makeNode(c, node));
     }
     return node;
+}
+
+function addTree(node) {
+    all.push(node);
+    node._children.forEach(addTree);
 }
 
 function descendants(node) {
@@ -112,7 +218,8 @@ function descendants(node) {
     return out;
 }
 
-((spec.scene || {}).nodes || []).forEach((n) => makeNode(n, null));
+((spec.scene || {}).nodes || []).forEach((n) => addTree(makeNode(n, null)));
+primary = all.find((n) => n.isSelected()) || null;
 // getNodeList() gives the roots in scene order but not necessarily children after their parents: list the roots
 // first and the other nodes reversed, so the script must build the tree from parent and child links
 const nodeList = all.filter((n) => !n.getNodeParent()).concat(all.filter((n) => n.getNodeParent()).reverse());
@@ -120,7 +227,22 @@ const nodeList = all.filter((n) => !n.getNodeParent()).concat(all.filter((n) => 
 const undo = [];
 const saved = [];
 const printed = [];
+const loads = [];
+const renders = [];
+let events = 0;
 const view = spec.viewport || {};
+const settings = Object.assign({}, spec.settings || {});
+const content = spec.content || {dirs: [], loads: {}};
+const render = spec.render || {};
+
+function slash(p) {
+    return String(p).replace(/\\/g, "/");
+}
+
+// the viewport looks through a scene camera named in the case, else through its own view camera
+const viewCamera = makeNode({name: "PerspectiveView", label: "Perspective View", cls: "DzBasicCamera", view: true,
+                             pos: [0, 150, 400], rot: [-10, 0, 0]}, null);
+let viewportCamera = view.camera ? all.find((n) => n.getName() === view.camera) : viewCamera;
 
 function makeImage(width, height, color, isNull) {
     return {
@@ -132,17 +254,43 @@ function makeImage(width, height, color, isNull) {
             return {red: color[0], green: color[1], blue: color[2]};
         },
         smoothScale: (w, h) => makeImage(w, h, color, false),
-        save: (path, format, quality) => {
-            fs.writeFileSync(path, "stub image");
-            saved.push({path: path, format: format, quality: quality === undefined ? null : quality, width, height});
+        save: (file, format, quality) => {
+            fs.writeFileSync(file, "stub image");
+            saved.push({path: file, format: format, quality: quality === undefined ? null : quality, width, height});
             return true;
         },
     };
 }
 
+class Image {
+    load(file) {
+        // a "render" the stub wrote: {"width": w, "height": h}
+        try {
+            const size = JSON.parse(fs.readFileSync(file, "utf8"));
+            Object.assign(this, makeImage(size.width, size.height, [128, 128, 128], false));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+}
+
+class Color {
+    constructor(r, g, b) {
+        Object.assign(this, {red: r, green: g, blue: b, _color: true});
+    }
+}
+
+class Size {
+    constructor(w, h) {
+        this.width = w;
+        this.height = h;
+    }
+}
+
 class DzFile {
-    constructor(path) {
-        this.path = path;
+    constructor(file) {
+        this.path = file;
     }
     open() {
         fs.writeFileSync(this.path, "");
@@ -160,28 +308,171 @@ class DzFile {
 }
 DzFile.WriteOnly = 2;
 
+class DzFileInfo {
+    constructor(file) {
+        this.file = slash(file);
+    }
+    exists() {
+        return fs.existsSync(this.file);
+    }
+    path() {
+        return slash(path.dirname(this.file));
+    }
+}
+
+class DzDir {
+    constructor(dir) {
+        this.dir = slash(dir);
+    }
+    exists() {
+        return fs.existsSync(this.dir) && fs.statSync(this.dir).isDirectory();
+    }
+    mkpath(dir) {
+        fs.mkdirSync(dir, {recursive: true});
+        return true;
+    }
+}
+
+class DzAppSettings {
+    getStringValue(key, def) {
+        return key in settings ? settings[key] : def;
+    }
+    setStringValue(key, value) {
+        if (typeof value !== "string") {
+            throw new Error("stub: setStringValue takes a string");
+        }
+        settings[key] = value;
+    }
+    removeValue(key) {
+        delete settings[key];
+    }
+}
+
+function created(cls) {
+    // photometric lights: measured property names (DS 6.26)
+    const props = cls === "DzSpotLight" || cls === "DzPointLight"
+        ? [{name: "Photometric Mode", cls: "DzBoolProperty", value: 0}, {name: "Flux", value: 1500, max: 1e9}]
+        : cls === "DzDistantLight" ? [{name: "Intensity", value: 1}]
+        : cls === "DzNode" ? [] : [{name: "Focal Length", value: 65, max: 1e4}];
+    return makeNode({cls: cls, props: props}, null);  // a node made by script has no name (measured)
+}
+
+const options = Object.assign({renderImgToId: 1, renderImgFilename: "C:/Render Library/.png", renderViewport: true,
+                               isAspectConstrained: true, isCurrentFrameRender: true},
+                              render.options || {});
+options.imageSize = new Size(...(render.size || [1920, 1080]));
+const optionsBefore = JSON.stringify(options);
+
+class DzRenderOptions {
+    copyFrom(o) {
+        for (const k of Object.keys(o)) {
+            this[k] = k === "imageSize" ? new Size(o.imageSize.width, o.imageSize.height) : o[k];
+        }
+    }
+}
+DzRenderOptions.DirectToFile = 2;
+
+const maxTime = makeProp({name: "Max Time", label: "Max Time (secs)", cls: "DzIntProperty",
+                          value: render.maxTime === undefined ? 7200 : render.maxTime, max: 1e9});
+const holder = {getPropertyList: () => (render.noMaxTime ? [] : [maxTime])};
+
 const sandbox = {
     getArguments: () => [spec.job],
     print: (...a) => printed.push(a.join(" ")),
-    DzFile: DzFile,
-    UndoStack: {beginHold: () => undo.push("hold"), accept: (caption) => undo.push(caption), cancel: () => undo.push("cancel")},
-    App: {getAssetMgr: () => ({getAssetUriForNode: (n) => n._spec.asset || ""})},
+    processEvents: () => { events++; },
+    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, Image, Color, Size,
+    DzNode: function () { return created("DzNode"); },
+    DzBasicCamera: function () { return created("DzBasicCamera"); },
+    DzSpotLight: function () { return created("DzSpotLight"); },
+    DzPointLight: function () { return created("DzPointLight"); },
+    DzDistantLight: function () { return created("DzDistantLight"); },
+    UndoStack: {beginHold: () => undo.push("hold"), accept: (caption) => undo.push(caption),
+                cancel: () => undo.push("cancel"), drop: () => undo.push("drop")},
+    App: {
+        getAssetMgr: () => ({getAssetUriForNode: (n) => n._spec.asset || ""}),
+        getDocumentsPath: () => spec.documents || "C:/Users/u/Documents/DAZ 3D/Studio6",
+        getContentMgr: () => ({
+            getNumContentDirectories: () => content.dirs.length,
+            getContentDirectoryPath: (i) => content.dirs[i],
+            findFile: (rel) => {
+                for (const d of content.dirs) {
+                    if (fs.existsSync(d + rel)) {
+                        return slash(path.resolve(d + rel));  // Daz Studio resolves "..", as measured
+                    }
+                }
+                return "";
+            },
+            getRelativePaths: (abs, useImport) => content.dirs.filter((d) => slash(abs).startsWith(slash(d) + "/"))
+                .map((d) => slash(abs).slice(slash(d).length)),
+            openNativeFile: (file, merge) => {
+                const load = (content.loads || {})[file] || {ok: false};
+                loads.push({file: file, merge: merge, selection: primary ? primary.getName() : null,
+                            selected: all.filter((n) => n.isSelected()).map((n) => n.getName()),
+                            settings: Object.assign({}, settings), hold: undo[undo.length - 1] === "hold"});
+                for (const s of load.nodes || []) {
+                    const parent = load.parent === "selection" ? primary : null;
+                    const node = makeNode(s, parent);
+                    if (parent) {
+                        parent._children.push(node);
+                    }
+                    addTree(node);
+                    nodeList.push(...[node].concat(descendants(node)));
+                }
+                for (const [name, value] of Object.entries(load.apply || {})) {
+                    primary._props.find((p) => p.getName() === name).setValue(value);
+                }
+                // a character preset may swap add-ons (seen live: Ty for Genesis 9 replaces the eyebrows)
+                for (const name of load.remove || []) {
+                    const gone = nodeList.find((n) => n.getName() === name);
+                    const drop = new Set([gone].concat(descendants(gone)));
+                    const parent = gone.getNodeParent();
+                    if (parent) {
+                        parent._children.splice(parent._children.indexOf(gone), 1);
+                    }
+                    nodeList.splice(0, nodeList.length, ...nodeList.filter((n) => !drop.has(n)));
+                }
+                return !!load.ok;
+            },
+        }),
+        getRenderMgr: () => ({
+            getActiveRenderer: () => (render.renderer === null ? null
+                : {getName: () => render.renderer || "NVIDIA Iray", className: () => "DzIrayRenderer"}),
+            isRendering: () => !!render.rendering,
+            getRenderElementObjects: () => [{getPropertyList: () => []}, holder],
+            getRenderOptions: () => options,
+            doRender: (o) => {
+                const size = o.renderViewport ? [view.width || 0, view.height || 0] : [o.imageSize.width, o.imageSize.height];
+                renders.push({to: o.renderImgToId, file: o.renderImgFilename, current: o.isCurrentFrameRender,
+                              viewport: o.renderViewport, size: size, maxTime: maxTime.getValue(),
+                              camera: viewportCamera.getName(), live: o === options});
+                if (render.fail) {
+                    return false;
+                }
+                fs.writeFileSync(o.renderImgFilename, JSON.stringify({width: size[0], height: size[1]}));
+                return true;
+            },
+        }),
+    },
     Scene: {
         getNodeList: () => nodeList.slice(),
         findNodeByElementID: (id) => all.find((n) => n.elementID === id) || null,
         getSelectedNodeList: () => all.filter((n) => n.isSelected()),
-        getPrimarySelection: () => all.find((n) => n.isSelected()) || null,
+        getPrimarySelection: () => primary,
+        setPrimarySelection: (n) => { primary = n; },
+        selectAllNodes: (on) => { all.forEach((n) => n.select(on)); primary = on ? primary : null; },
+        addNode: (n) => { addTree(n); nodeList.push(n); },
         getFilename: () => (spec.scene || {}).file || "",
         needsSave: () => !!(spec.scene || {}).needsSave,
         getFrame: () => 0,
     },
     MainWindow: {
         getViewportMgr: () => ({
-            getActiveViewport: () => ({
+            getActiveViewport: () => (view.none ? null : {
                 get3DViewport: () => ({
+                    width: view.width || 0, height: view.height || 0,
                     captureImage: () => makeImage(view.width || 0, view.height || 0, view.color || [0, 0, 0], view.isNull),
-                    getCamera: () => ({getName: () => view.camera || "Perspective View",
-                                       getLabel: () => view.camera || "Perspective View"}),
+                    getCamera: () => viewportCamera,
+                    setCamera: (c) => { viewportCamera = c; },
                     getUserDrawStyle: () => "Texture Shaded",
                 }),
             }),
@@ -208,4 +499,40 @@ for (const byte of written) {
         throw new Error("stub: the result file is not printable ASCII");
     }
 }
-process.stdout.write(JSON.stringify({out: JSON.parse(written.toString("latin1")), undo, saved, printed}));
+
+function pathOf(n) {
+    const names = [];
+    for (let x = n; x; x = x.getNodeParent()) {
+        names.unshift(x.getName());
+    }
+    return names.join("/");
+}
+
+const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
+    const props = {};
+    for (const p of n._props) {
+        props[p.getName()] = propValue(p);
+    }
+    const object = n.getObject();
+    for (let i = 0; object && i < object.getNumModifiers(); i++) {
+        for (const p of object.getModifier(i).getPropertyList()) {
+            props[p.getName()] = propValue(p);
+        }
+    }
+    const row = {id: n.elementID, path: pathOf(n), label: n.getLabel(), cls: n.className(), selected: n.isSelected(),
+                 pos: [0, 1, 2].map((i) => [n.getXPosControl(), n.getYPosControl(), n.getZPosControl()][i]._state.raw),
+                 rot: [0, 1, 2].map((i) => [n.getXRotControl(), n.getYRotControl(), n.getZRotControl()][i]._state.raw),
+                 props: props};
+    if (n._state.aim) {
+        row.aim = n._state.aim;
+    }
+    if (n._state.frame) {
+        row.frame = n._state.frame;
+    }
+    return row;
+});
+process.stdout.write(JSON.stringify({
+    out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
+    viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
+    optionsChanged: JSON.stringify(options) !== optionsBefore,
+}));

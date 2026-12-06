@@ -10,6 +10,16 @@
 
 第 3 项（Blender 扩展 `dazblender_mcp`，Blender 5.2 起）已完成，在 Blender 5.2 和 5.3 的临时配置里实测验收通过。工具有场景摘要、物体详情、视口截图和执行 Python（默认关，要你在 3D 视图侧栏 MCP 页里自己打开，只管本次会话）；无头使用时可以 `blender -b --command dbmcp`。
 
+第 4 项的 DAZ 部分（4a，第一批常用工具）已完成，在独立 DAZ 实例里实测验收通过。新增 6 个工具：
+- `search_content`：在内容库里按文件夹名和文件名搜素材，在 MCP 服务器里跑，不占 DAZ。
+- `load_content`：合并载入素材，或把姿势、表情、角色预设套到指定节点。
+- `set_properties`：一次改多个属性，按内部名找，超出限位的值夹到限位。
+- `create_node`：加相机、灯光或空节点，聚光灯和点光源开好光度模式。
+- `frame_camera`：让相机对准、框住指定节点。
+- `render_image`：用 Iray 渲染到新文件，限时 40 秒内，用户的渲染设置不变。
+
+会改场景的工具每次调用都可以一步撤销。还没有保存、删除或替换场景的工具。
+
 安装和在客户端里登记的说明属于第 6 项，还没写。
 
 - 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）

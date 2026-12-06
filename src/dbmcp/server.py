@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 
-from . import __version__, catalog, mailbox
+from . import __version__, catalog, content, mailbox
 
 MODERN = ("2026-07-28",)
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -73,6 +73,7 @@ class Server:
         self._threads = []
         self._last_sweep = 0.0
         self.sender = {"app": "DazBlenderMCP", "app_version": __version__, "plugin_version": __version__}
+        self.content_index = content.Index()  # search_content's file list, kept for content.INDEX_TTL_S
 
     # ------------------------------------------------------------ output
 
@@ -238,7 +239,7 @@ class Server:
         cancel = threading.Event()
         with self._state_lock:
             self._inflight[_key(request_id)] = cancel
-        worker = threading.Thread(target=self._run_app_tool, args=(request_id, definition, arguments, modern, cancel),
+        worker = threading.Thread(target=self._run_tool, args=(request_id, definition, arguments, modern, cancel),
                                   name=f"dbmcp-call-{request_id}", daemon=True)
         with self._state_lock:
             self._threads = [t for t in self._threads if t.is_alive()] + [worker]
@@ -279,9 +280,13 @@ class Server:
             raise ToolFailure(f"有 {len(live)} 个 {self.app_name} 实例在监听（pid {pids}），请先用 use_instance 选定一个。")
         return live[0]
 
-    def _run_app_tool(self, request_id, definition, arguments, modern, cancel):
+    def _run_tool(self, request_id, definition, arguments, modern, cancel):
+        """On a worker thread: an app tool through the mailbox, or a "local" tool answered by `_tool_<name>`."""
         try:
-            result = self._call_app(definition, arguments, cancel)
+            if definition["_runs"] == "local":
+                result = getattr(self, "_tool_" + definition["name"])(arguments, cancel)
+            else:
+                result = self._call_app(definition, arguments, cancel)
         except ToolFailure as e:
             result = _failure(str(e))
         except Exception as e:
@@ -328,6 +333,28 @@ class Server:
             return {"content": self._content(request["id"], reply["content"]), "isError": False}
         finally:
             mailbox.remove_results(self.root, request["id"])
+
+    # ------------------------------------------------------------ local tools (rule S15)
+
+    def _tool_search_content(self, arguments, cancel):
+        """Search the content directories Daz Studio reports (get_app_info) for .duf files, in this process."""
+        info = self._call_app(self.tools["get_app_info"], {}, cancel)
+        if info["isError"]:
+            return info
+        try:
+            directories = json.loads(info["content"][0]["text"])["content_directories"]
+            directories = [d for d in directories if isinstance(d, str)]
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ToolFailure(f"{self.app_name} 的插件没有报告内容目录，请更新 DazBlenderMCP 插件。") from None
+        directories = [d for d in directories if os.path.isdir(d)]
+        if not directories:
+            raise ToolFailure(f"{self.app_name} 没有映射任何存在的内容目录（Content Directory Manager）。")
+        found = self.content_index.search(directories, arguments["query"], arguments.get("kind"),
+                                          arguments.get("max_results", 25))
+        found["directories"] = directories
+        if not found["results"]:
+            found["note"] = "没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"
+        return {"content": [mailbox.text(json.dumps(found, ensure_ascii=False))], "isError": False}
 
     def _content(self, request_id, blocks):
         out = []

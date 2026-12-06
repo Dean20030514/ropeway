@@ -113,12 +113,16 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   sent to the server are ignored. A failure inside one request answers -32603 and the server keeps serving.
 - **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
-  `additionalProperties` false and annotations. Tools that run raw scripts (`run_daz_script`, D5;
-  `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients ask the user before
-  each call; all other tools are read-only.
-- **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema give an `isError`
-  result that names every problem. Tools of the server itself (`list_instances`, `use_instance`) answer at once; app
-  tools run on a worker thread through the mailbox, so the server keeps reading requests and cancellations.
+  `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
+  (`run_daz_script`, D5; `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients
+  ask the user before each call. Tools that change the scene without deleting anything (`load_content`,
+  `set_properties`, `create_node`, `frame_camera`, `render_image`; D6 to D10) are not read-only and not destructive;
+  of them only `set_properties` and `frame_camera` are idempotent. All other tools are read-only.
+- **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
+  limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
+  (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
+  thread through the mailbox, and so does `search_content` (S15), so the server keeps reading requests and
+  cancellations.
 - **S11 Instances.** App tools go to the program chosen with `use_instance`; without a choice, to the only fresh
   presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13), or
   a program whose presence does not list the tool each give an `isError` result saying what to do.
@@ -129,6 +133,17 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
 - **S14 Language.** Tool names, descriptions and `instructions` are English. Messages in results, which users read,
   are Simplified Chinese.
+- **S15 Content search.** `search_content` runs in the server, not in Daz Studio, whose main thread a walk through a
+  library would hold. It asks Daz Studio's `get_app_info` for `content_directories` (S11 applies to that call), walks
+  those that exist for `.duf` files, leaving out top-level `data` and `Runtime` folders and folders starting with `.`,
+  and keeps that list for 10 minutes per set of directories. A file matches when its path relative to its directory
+  holds every word of `query`, ignoring case; matches are ordered by how many of the words are in the file name, then
+  by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
+  `kind` (the table in `src/dbmcp/content.py`; `other` for the rest, none when the file names no type); a call opens at
+  most 400 files. The result gives `directories`, `files_indexed`, `matched`, `opened`, `more` and `results` (`path`
+  relative to its directory, as `load_content` takes it, `type`, `kind`, `figure`, `directory` index), and a note in
+  Chinese when nothing matched. `figure` is the folder under a top-level `People` folder, which Daz content names
+  after the figure a file is made for (`/People/Genesis 9/...` gives `Genesis 9`), else none. The server only reads the content directories.
 
 ## DAZ Studio side
 
@@ -136,7 +151,8 @@ The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is 
 Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
 plugin runs that script once per request with the request as its argument and reads the result from a file the script
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
-(`tests/daz/accept_item2.py`); D3 to D5 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+(`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`); D3 to D10 also by
+`tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -157,7 +173,10 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   children), leaves out editor nodes, counts bones without listing them, and tells a light from a camera before a
   camera from a node (a light is a camera in Daz Studio). `get_node_details` resolves `node` in this order:
   `#<element id>`, the exact path of names (`getName()` from the root, joined by `/`), `<ancestor>/.../<name>`, a name,
-  a label; more than one match gives `invalid_arguments` listing up to 10 of them as path and id. Results give names
+  a label; more than one match gives `invalid_arguments` listing up to 10 of them as path and id. Of several
+  `<ancestor>/.../<name>` matches, those with no figure but the named ones between them and the first named ancestor
+  win: `Genesis9/l_upperarm` and `Genesis9/hip/l_upperarm` are the figure's own bone, not the same-named bone of
+  clothing fitted (parented) to it, which `G9BaseShirt/l_upperarm` names. Results give names
   next to labels: labels may be translated (AGENTS.md), names are what tools take back. Text from the scene is cut at
   200 characters (asset and map paths at 500). "Changed" properties are those whose own value (without what other
   properties add) differs from the default.
@@ -176,6 +195,56 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   Studio objects become `{class, name, label, id}` (every object has `className()` in DAZ Script 6.25 and later: a
   plain one answers `Object`). An exception gives `failed` with its message, line and what was printed before it.
   The client's own per-call approval still applies (S9).
+- **D6 Undo.** `load_content`, `set_properties`, `create_node` and `frame_camera` change the scene inside one undo
+  step named `DazBlenderMCP <tool>` (Daz Studio may show its own name for a load). When such a tool fails part-way it
+  cancels the step, which takes back what it had done, so a failed call leaves the scene as it was. Measured in DS
+  6.26 (2026-12-05): one undo takes back a loaded figure with its bones, fitted clothing, added cameras and lights, a
+  framing and a property change; `cancel()` takes back a change. What lies outside the scene's undo (the selection,
+  the viewport's camera, render settings) is named in the tool's own rule.
+- **D7 Loading.** `load_content` loads one `.duf` file, merged into the scene, with `openNativeFile` (no other file
+  types: imports may run companion scripts). A relative path is resolved by Daz Studio's `findFile` over its mapped
+  directories; an absolute path must lie inside a mapped content directory; a path with `..` is refused. It first
+  selects `target` alone, or nothing (Daz Studio fits and applies what it loads to the primary selection; the
+  selection is not undone). It answers Daz Studio's question whether a character file loads as a new figure or as a
+  preset in advance, by setting the application settings `DSONCharacterShowLoadDlg` to `false` and
+  `DSONCharacterLoadAsPreset` to `true` with a target and `false` without; the user's values, or their absence, are
+  put back afterwards, also when loading fails. Other questions Daz Studio asks while loading (Auto-Fit for clothing
+  made for another figure, missing files) wait for the user, and the call may end by the server's timeout (S13). The
+  result gives the file's relative path, the root nodes it added (at most 50, as D3 rows), the count of all nodes it
+  added (bones included), `removed_total` when the load removed nodes (a character preset swaps the add-ons it
+  replaces: Ty for Genesis 9 swaps the eyebrows, seen 2026-12-06), the target, and a note when it added and removed
+  nothing.
+- **D8 Properties.** `set_properties` finds each `node` as in D3 and each `property` among the node's own properties
+  and those of its object's modifiers (morphs): by name, then by name ignoring case, then by label; an alias gives way
+  to the property it stands for; a property not found gives up to 10 names that contain the text. Every change is
+  checked before anything changes, so one bad change (named `changes[<i>]`) changes nothing: an enum takes an item
+  index, a bool `true` or `false`, a colour `[r, g, b]` of whole numbers 0 to 255, a float a number, an int a whole
+  number; locked properties and other types are refused. A number is set as the property's own value (what other
+  properties add comes on top: reported as `raw` beside `after` when they differ); a value beyond the limits of a
+  property that has its limits on is set to the nearest limit (Daz Studio would keep the raw value beyond them and
+  only show it clamped, measured 2026-12-06) and reported with `requested`, `clamped`, `min` and `max`. Each change reports `before` and `after`.
+- **D9 Cameras and lights.** `create_node` adds a camera, spot light, point light, distant light or null (an empty
+  `DzNode`), names it after its kind, unique in the scene (`Camera`, `Camera 2`; a node made by script has no name,
+  and paths need one), labels it `label` or its name, and turns Photometric Mode on for spot and point lights. Without
+  `position` a camera or light starts at the active viewport camera's world position, with its rotation unless
+  `rotation` or `aim_at` is given; a null starts at the origin and refuses `aim_at` (`aimAt()` is a `DzCamera` call). `frame_camera`
+  aims the camera at the centre of the nodes' combined world bounding box (nodes without a size add their position)
+  and with mode `frame` then moves it with Daz Studio's `frame()` for the render's aspect ratio (the viewport's when
+  the render settings follow the viewport). A viewport's own view camera (Perspective View) is refused, as Daz Studio
+  cannot undo it; a light takes mode `aim` only. With `set_viewport` (default: true for a camera, false for a light)
+  the active viewport then looks through it, outside the undo step.
+- **D10 Rendering.** `render_image` renders with NVIDIA Iray (it needs Iray's `Max Time` setting, else `failed`) to a
+  new file, through the active viewport looking through `camera` (default: the viewport's camera; a light is
+  refused). It renders with a copy of the user's render options (`copyFrom`) that writes straight to the file, so the
+  user's render settings stay as they are; `width` and `height` set the copy's size (one alone keeps the current
+  aspect ratio). For the render only, Iray's `Max Time` becomes `max_seconds` (5 to 40, default 20) and the viewport
+  looks through `camera`, inside an undo hold that is dropped; both are put back also when the render fails. `file`
+  must be an absolute `.png` or `.jpg` path without `..` in an existing folder and outside the content directories; an
+  existing file is refused (Daz Studio would ask whether to overwrite it). Without `file` the image goes to
+  `DazBlenderMCP/renders/render-<yyyymmdd-hhmmss>.png` in Daz Studio's documents folder. The result is a JPEG preview
+  (quality 85, longer side at most `preview_size`, default 1024) in `results/<id>/`, then the file's path, size,
+  seconds, the time limit, the camera and the renderer. The first Iray render of a scene adds Daz Studio's own
+  `Tonemapper Options` and `Environment Options` nodes, as a render started by hand does (seen 2026-12-06).
 
 ## Blender side
 

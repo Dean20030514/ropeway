@@ -2,11 +2,13 @@
 
 Builds a metarig from Rigify's own human metarig fitted to the Daz bones (face, breast and pelvis bones removed, a
 fifth torso bone added: Genesis 9 has a pelvis and four spine bones), lets Rigify generate the rig, and adds helper
-bones (DBB-<Daz bone>) to that rig: each carries the rest frame of its Daz bone and is parented to the Rigify ORG bone
-of the same body part. Every Daz bone with a counterpart copies its helper's world transform; the others (twist bones,
-metatarsals, toes, pectorals, face, eyes) follow their Daz parents and the importer's drivers. The Daz bones keep
-deforming the meshes and the correctives keep reading them, so the correctives behave as in Daz for whatever pose
-the Rigify controls make.
+bones to that rig: DBB-<Daz bone> carries the rest frame of its Daz bone and is parented to the Rigify ORG bone of
+the same body part; DBL-<Daz bone> carries the same frame in the Daz hierarchy and copies it. Every Daz bone with a
+counterpart takes the pose Rigify gives it relative to its Daz parent (`attach`); the others (twist bones,
+metatarsals, pectorals, face, eyes) follow their Daz parents and the importer's drivers. The Daz bones keep deforming
+the meshes and the correctives keep reading them, so the correctives behave as in Daz for whatever pose the Rigify
+controls make; the sliders' parts are added after the Rigify pose (importer.add_slider_helpers) and carry the
+children as in Daz.
 """
 
 import importlib
@@ -16,6 +18,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 HELPER_PREFIX = "DBB-"
+LOCAL_PREFIX = "DBL-"
 HELPER_COLLECTION = "DBB Helpers"
 CONSTRAINT = "DBB Rigify"
 SIDES = (("l_", ".L"), ("r_", ".R"))
@@ -205,28 +208,49 @@ def generate(context, meta):
 
 
 def attach(context, daz_rig, rig):
-    """Helper bones in `rig` with the Daz bone frames, and Copy Transforms on the Daz bones that have one."""
+    """Helper bones in `rig` and Copy Transforms on the Daz bones that have a counterpart.
+
+    DBB-<bone> carries the Daz bone's rest frame and moves with the Rigify ORG bone of the same body part. DBL-<bone>
+    carries the same frame in the Daz hierarchy (child of DBL-<Daz parent>) and copies DBB-<bone>, so its local
+    transform is the pose Rigify gives the bone relative to its Daz parent. The Daz bone copies that local transform
+    (one without a followed Daz parent, the hip, copies DBB-<bone> in world space): what the importer's slider
+    constraints add to a parent then carries its children as in Daz (Waist Bend bends the spine and the arms and the
+    head go with it). Without sliders the Daz bones end up where the DBB- helpers are, as with a world-space copy.
+    """
     _, follow = plan()
     bones = daz_rig.data.bones
+    parents = {name: (bones[name].parent.name if bones[name].parent and bones[name].parent.name in follow else None)
+               for name in follow}
     to_rig = rig.matrix_world.inverted() @ daz_rig.matrix_world
     _activate(context, rig, "EDIT")
     try:
         ebs = rig.data.edit_bones
         coll = rig.data.collections.get(HELPER_COLLECTION) or rig.data.collections.new(HELPER_COLLECTION)
         coll.is_visible = False
-        for name, target in follow.items():
-            if target not in ebs:
-                raise RigifyError(f"the generated rig has no bone {target}")
-            b = bones[name]
-            eb = ebs.new(HELPER_PREFIX + name)
+
+        def helper(prefix, b):
+            eb = ebs.new(prefix + b.name)
             eb.head = to_rig @ b.head_local
             eb.tail = to_rig @ b.tail_local
             length = eb.length
             eb.matrix = to_rig @ b.matrix_local
             eb.length = length
-            eb.parent = ebs[target]
             eb.use_deform = False
             coll.assign(eb)
+            return eb
+
+        for name, target in follow.items():
+            if target not in ebs:
+                raise RigifyError(f"the generated rig has no bone {target}")
+            helper(HELPER_PREFIX, bones[name]).parent = ebs[target]
+            # local helpers inherit as the Daz bones do, so that their local transforms mean the same
+            eb = helper(LOCAL_PREFIX, bones[name])
+            eb.use_inherit_rotation = bones[name].use_inherit_rotation
+            eb.inherit_scale = bones[name].inherit_scale
+            eb.use_local_location = bones[name].use_local_location
+        for name, parent in parents.items():
+            if parent:
+                ebs[LOCAL_PREFIX + name].parent = ebs[LOCAL_PREFIX + parent]
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
     # the wrist's twist turns the forearm, as Rigify's own deform bones do (Daz then spreads it on the twist bones)
@@ -238,10 +262,20 @@ def attach(context, daz_rig, rig):
         con.euler_order = "YXZ"
         con.owner_space = con.target_space = "LOCAL"
     for name in follow:
+        con = rig.pose.bones[LOCAL_PREFIX + name].constraints.new("COPY_TRANSFORMS")
+        con.name = CONSTRAINT
+        con.target, con.subtarget = rig, HELPER_PREFIX + name
+    for name in follow:
         pb = daz_rig.pose.bones[name]
         con = pb.constraints.new("COPY_TRANSFORMS")
         con.name = CONSTRAINT
-        con.target, con.subtarget = rig, HELPER_PREFIX + name
+        if parents[name]:
+            con.target, con.subtarget = rig, LOCAL_PREFIX + name
+            con.owner_space = con.target_space = "LOCAL"
+        else:
+            con.target, con.subtarget = rig, HELPER_PREFIX + name
+        # first: the importer's slider constraints then add what the sliders add to the pose Rigify makes
+        pb.constraints.move(len(pb.constraints) - 1, 0)
     daz_rig["dbb_rigify"] = rig.name
     rig["dbb_figure"] = daz_rig.name
     return len(follow)

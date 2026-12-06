@@ -100,11 +100,13 @@ def source_key(source):
     return ("bone", source["bone"], source["channel"], source["axis"])
 
 
-def evaluate(controls, read_source):
+def evaluate(controls, read_source, own=None):
     """Values of every control. `controls` maps id to Control records; `read_source(source)` gives the value of a
-    source that is not a control (a bone channel). Raises FormulaError on cycles and unknown controls."""
+    source that is not a control (a bone channel); `own` maps control ids to own values that replace their `value`
+    (sliders set to other values). Raises FormulaError on cycles and unknown controls."""
     values = {}
     active = set()
+    own = own or {}
 
     def value_of(cid):
         if cid in values:
@@ -121,7 +123,7 @@ def evaluate(controls, read_source):
             x = value_of(src["control"]) if "control" in src else read_source(src)
             contributions.append(input_value(inp, x))
         active.discard(cid)
-        values[cid] = combine(c, contributions)
+        values[cid] = combine(dict(c, value=own[cid]) if cid in own else c, contributions)
         return values[cid]
 
     for cid in controls:
@@ -156,12 +158,16 @@ def order(controls):
 
 # ------------------------------------------------------------------ folding
 
-def fold(controls, roots):
-    """Fold what does not depend on the pose. Returns {id: node} for the roots and every control they read, where a
-    node is a float (a constant: the control reads no bone, or a constant factor of 0 cancels what it reads) or a dict
-    {"value", "factor", "clamped", "min", "max", "inputs"}: own value plus constant additive inputs, product of the
-    constant multiplicative inputs, and the inputs that still depend on the pose (sources: bones or non-constant
-    controls). Its value is clamp((value + live additive inputs) * factor * live multiplicative inputs)."""
+def fold(controls, roots, sliders=()):
+    """Fold what depends neither on the pose nor on a slider. Returns {id: node} for the roots and every control they
+    read, where a node is a float (a constant: the control reads no bone and no slider, or a constant factor of 0
+    cancels what it reads) or a dict {"value", "own", "factor", "clamped", "min", "max", "inputs"}: own value (0 for a
+    slider) plus constant additive inputs, whether the slider's own value is added as a variable (`own`, see
+    format/SPEC.md "Sliders"), product of the constant multiplicative inputs, and the inputs that are still live
+    (sources: bones or non-constant controls). Its value is
+    clamp((own variable + value + live additive inputs) * factor * live multiplicative inputs).
+    `sliders`: ids of the slider controls."""
+    sliders = frozenset(sliders)
     memo, active = {}, set()
 
     def node(cid):
@@ -173,7 +179,8 @@ def fold(controls, roots):
             raise FormulaError(f"cycle through control {cid!r}")
         active.add(cid)
         c = controls[cid]
-        base, factor, live = float(c["value"]), 1.0, []
+        own = cid in sliders
+        base, factor, live = 0.0 if own else float(c["value"]), 1.0, []
         for inp in c["inputs"]:
             src = inp["source"]
             if "control" in src:
@@ -187,14 +194,14 @@ def fold(controls, roots):
                     continue
             live.append(inp)
         active.discard(cid)
-        if not live or factor == 0.0:
-            v = base * factor if not live else 0.0
+        if factor == 0.0 or not (live or own):
+            v = 0.0 if factor == 0.0 else base * factor
             if c["clamped"]:
                 v = min(max(v, float(c["min"])), float(c["max"]))
             memo[cid] = float(v)
         else:
-            memo[cid] = {"value": base, "factor": factor, "clamped": bool(c["clamped"]), "min": float(c["min"]),
-                         "max": float(c["max"]), "inputs": live}
+            memo[cid] = {"value": base, "own": own, "factor": factor, "clamped": bool(c["clamped"]),
+                         "min": float(c["min"]), "max": float(c["max"]), "inputs": live}
         return memo[cid]
 
     for cid in roots:
@@ -309,20 +316,27 @@ def atom(s):
     return s
 
 
-def folded_expression(folded, cid, var_of, digits=DIGITS):
-    """The value of `cid` (a node of `fold`) as one simple expression, the controls it reads inlined. `var_of(source)`
-    gives (variable name, scale) for a bone source, with the source's Daz value = scale * variable. A spline must
-    read a bone or a constant (its variable appears in every piece); FormulaError otherwise."""
+def folded_expression(folded, cid, var_of, digits=DIGITS, cut=frozenset()):
+    """The value of `cid` (a node of `fold`) as one simple expression, the controls it reads inlined except those in
+    `cut`. `var_of(source)` gives (variable name, scale) with the source's Daz value = scale * variable, for a bone
+    source, `{"slider": id}` (a slider's own value) and `{"control": id}` (a control in `cut`, computed elsewhere).
+    A spline must read a bone, a constant or a cut control (its variable appears in every piece); FormulaError
+    otherwise."""
     n = folded[cid]
     if isinstance(n, float):
         return num(n, digits)
     adds, mults = [], []
+    if n.get("own"):
+        var, scale = var_of({"slider": cid})
+        adds.append(var if scale == 1.0 else f"{num(scale, digits)}*{var}")
     for inp in n["inputs"]:
         src = inp["source"]
-        if "control" in src:
+        if "control" in src and src["control"] in cut:
+            var, scale = var_of({"control": src["control"]})
+        elif "control" in src:
             if inp["op"] == "spline":
                 raise FormulaError(f"{cid}: a spline of control {src['control']!r} cannot be inlined")
-            var, scale = atom(folded_expression(folded, src["control"], var_of, digits)), 1.0
+            var, scale = atom(folded_expression(folded, src["control"], var_of, digits, cut)), 1.0
         else:
             var, scale = var_of(src)
         e = input_expression(inp, var, scale, digits)
@@ -345,6 +359,133 @@ def driver_expression(folded, cid, var_of, limit=EXPRESSION_LIMIT):
         if len(expr) <= limit:
             return expr
     raise FormulaError(f"{cid}: expression of {len(expr)} characters is longer than {limit}")
+
+
+def sum_node(folded, terms, constant=0.0):
+    """A node like those of `fold` for `constant + sum of scalar * control` over `terms` [(scalar, control id)]: what
+    an importer drives from several controls (a Blender channel made of Daz channels, units converted). Constant
+    controls are added to the constant; a float when nothing is live."""
+    inputs = []
+    for scalar, cid in terms:
+        n = folded[cid]
+        if isinstance(n, float):
+            constant += scalar * n
+        elif scalar != 0.0:
+            inputs.append({"op": "add", "source": {"control": cid}, "scalar": float(scalar), "addend": 0.0})
+    if not inputs:
+        return float(constant)
+    return {"value": float(constant), "own": False, "factor": 1.0, "clamped": False, "min": 0.0, "max": 0.0,
+            "inputs": inputs}
+
+
+def variable_name(i):
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    return letters[i] if i < len(letters) else f"v{i}"
+
+
+def _named(folded, cid, keyof, digits, cut):
+    """(expression, {variable: key}) for `cid`, its variables named a, b, ... in the order they appear."""
+    names = {}
+
+    def var_of(src):
+        if "control" in src:
+            key, scale = ("control", src["control"]), 1.0
+        else:
+            key, scale = keyof(src)
+        if key not in names:
+            names[key] = variable_name(len(names))
+        return names[key], scale
+
+    expr = folded_expression(folded, cid, var_of, digits, cut)
+    return expr, {v: k for k, v in names.items()}
+
+
+def _split(folded, cid, parts=2):
+    """Share the added inputs of node `cid` out to `parts` new nodes "<cid>#1", "<cid>#2", ... (partial sums) and
+    make `cid` read those instead; its own value, constant, factor, multiply inputs and clamp stay. Returns the new
+    ids, [] when there is nothing to share out. Changes `folded` (plan_drivers passes its own copy)."""
+    n = folded[cid]
+    adds = [inp for inp in n["inputs"] if inp["op"] != "multiply"]
+    if len(adds) < 2:
+        return []
+    base = cid if isinstance(cid, str) else "/".join(str(x) for x in cid)
+    size = -(-len(adds) // parts)
+    ids, inputs = [], [inp for inp in n["inputs"] if inp["op"] == "multiply"]
+    for k in range(0, len(adds), size):
+        pid = f"{base}#{k // size + 1}"
+        folded[pid] = {"value": 0.0, "own": False, "factor": 1.0, "clamped": False, "min": 0.0, "max": 0.0,
+                       "inputs": adds[k:k + size]}
+        ids.append(pid)
+        inputs.append({"op": "add", "source": {"control": pid}, "scalar": 1.0, "addend": 0.0})
+    folded[cid] = dict(n, inputs=inputs)
+    return ids
+
+
+def plan_drivers(folded, targets, keyof, limit=EXPRESSION_LIMIT):
+    """Simple expressions for Blender drivers of `targets` (ids of nodes in `folded`, controls or `sum_node`s added to
+    it), each at most `limit` characters. The controls a target reads are inlined, with 10, 8 or 7 significant
+    digits; when even 7 are too long, or a spline reads a control, that control is "cut": computed by a driver of its
+    own and read as a variable (the longest one first, until the expression fits). A node that is still too long
+    with every control it reads cut (Genesis 9's lip centres read some 25 sliders) gets its added inputs shared out to
+    partial sums "<id>#1", "<id>#2", ..., cut controls like the others (`_split`, again as long as needed).
+
+    `keyof(source)` gives (key, scale) for a bone source or `{"slider": id}`: the variable stands for the hashable
+    `key`, and the source's Daz value = scale * variable. Returns (drivers, cut): `drivers` maps every target and
+    every cut control to (expression, {variable: key}), the key of a cut control being ("control", id); `cut` lists
+    the cut controls, each after the cut controls it reads. Raises FormulaError when an expression cannot be made
+    short enough (a single input longer than `limit`, such as a spline with many keys)."""
+    folded = dict(folded)  # partial sums are added to this copy only
+    order, seen, done, cut = [], set(), {}, set()
+
+    def kids_of(cid):
+        out = []
+        for inp in folded[cid]["inputs"]:
+            sub = inp["source"].get("control")
+            if sub is not None and not isinstance(folded[sub], float) and sub not in out:
+                out.append(sub)
+        return out
+
+    def solve(cid):
+        if cid in seen:
+            return
+        seen.add(cid)
+        if isinstance(folded[cid], float):
+            return
+        for sub in kids_of(cid):
+            solve(sub)
+        for inp in folded[cid]["inputs"]:
+            sub = inp["source"].get("control")
+            if inp["op"] == "spline" and sub is not None and not isinstance(folded[sub], float):
+                cut.add(sub)
+        while True:
+            for digits in (DIGITS, 8, 7):
+                expr, names = _named(folded, cid, keyof, digits, cut)
+                if len(expr) <= limit:
+                    break
+            else:
+                # cutting a control that inlines as one variable gains nothing
+                rest = [k for k in kids_of(cid) if k not in cut and len(done[k][0]) > 3]
+                if rest:
+                    cut.add(max(rest, key=lambda k: len(done[k][0])))
+                    continue
+                parts = _split(folded, cid)
+                if not parts:
+                    raise FormulaError(f"{cid}: expression of {len(expr)} characters is longer than {limit}")
+                for p in parts:
+                    solve(p)
+                    cut.add(p)
+                continue
+            break
+        done[cid] = (expr, names)
+        order.append(cid)
+
+    for t in targets:
+        solve(t)
+    drivers = {t: (num(folded[t]), {}) if isinstance(folded[t], float) else done[t] for t in targets}
+    order_ = [c for c in order if c in cut]
+    for c in order_:
+        drivers[c] = done[c]
+    return drivers, order_
 
 
 def control_expression(control, var_of):

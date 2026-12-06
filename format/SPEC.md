@@ -1,4 +1,4 @@
-# Exchange package format 0.8
+# Exchange package format 0.9
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
@@ -54,6 +54,9 @@ A package is a folder:
   map assets (AssetEntry `type` `displacement` and its four fields, rule 20; see "Displacement maps").
 - Changes in 0.8: clothing made in Blender (AssetEntry `type` `clothing`, `projection` and `saved_path`, rule 21, the
   package's `clothing/` folder; see "Clothing").
+- Changes in 0.9: sliders (see "Sliders"): `Control.slider` and `Control.group`, Morph `kind` `expression`,
+  `Object.offset_channels` and `Object.driven_pivots` (the DrivenPivot record), rules 13 and 14; the rest shape and the
+  skeleton are measured with the sliders' own values at 0.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -81,25 +84,30 @@ A package is a folder:
   `-center`. A bone's matrix follows from its channels as
   `W = W_parent * T(center + translation) * (O R O^-1) * (O S O^-1) * T(-center)`, with `S` the scale channels times
   the general scale, the translation in the parent's frame, and the figure's `Object.world_matrix` as `W_parent` of
-  the root bones. `src/dbb_format/pose.py` implements this; measured on Genesis 9 in Daz Studio 6.26 (138 bones,
-  3 poses) within 2.1e-5 cm. `inherits_scale` is not modelled in 0.2.
+  the root bones. `center` is the joint centre as it is: `Bone.center`, moved where sliders move it (`driven_pivots`,
+  see "Sliders"). A bone whose `Bone.inherits_scale` is false (every Genesis 9 bone but `hip`) puts its centre where
+  this formula does, but its linear part is `Q * (O R O^-1) * (O S O^-1)` with `Q` the rotation of `W_parent`'s linear
+  part (polar decomposition): a scaled parent moves it without scaling it. `src/dbb_format/pose.py` implements this;
+  measured on Genesis 9 in Daz Studio 6.26 (138 bones, 3 poses) within 2.1e-5 cm, and with scaled bones (2026-12-06,
+  2 poses, per-axis and general scale on the hip, spine, arm and leg) within 2.7e-5 cm (full inheritance: 17.7 cm
+  off). Before 0.9 `inherits_scale` was not modelled; packages hold the same records either way.
 
 ## Shapes and morphs
 
 - `Mesh.vertices` is the rest shape at the base resolution, in the geometry's original vertex order: what Daz Studio
   shows (before skinning) with the figure's bone channels at rest (rotations and translations 0, scales 1; what other
-  properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence) and the morphs listed in
-  `Object.morphs` at 0. Every other morph is applied at its value in that rest pose, pose-driven correctives (JCMs)
-  that are not exported included. A fitted object's rest shape is measured with its figure in the rest pose. The rest
-  shape does not depend on the current pose.
+  properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence), the sliders' own values at 0 (see
+  "Sliders") and the morphs listed in `Object.morphs` at 0. Every other morph is applied at its value in that rest
+  pose, pose-driven correctives (JCMs) that are not exported included. A fitted object's rest shape is measured with
+  its figure in the rest pose. The rest shape does not depend on the current pose.
 - Each `shape` Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes
-  from 0 to 1, including every morph that control drives through formulas (exported correctives excluded). A
-  `corrective` Morph's `deltas` are the morph's own offsets, applied at the value of its control (see "Controls").
-  A fitted object carries a Morph of the same name when the morph of the figure it is fitted to moves it (projected
-  morphs); importers drive it from that figure's (`conform_target`, rule 13): a geograft on clothing follows the
-  clothing, which follows the body.
-- Setting every `shape` Morph's shape key to its `value` and every `corrective` one to its control's value in the
-  rest pose reproduces the rest shape Daz Studio shows.
+  from 0 to 1, including every morph that control drives through formulas (exported correctives and expression
+  morphs excluded). A `corrective` or `expression` Morph's `deltas` are the morph's own offsets, applied at the value
+  of its control (see "Controls" and "Sliders"). A fitted object carries a Morph of the same name when the morph of
+  the figure it is fitted to moves it (projected morphs); importers drive it from that figure's (`conform_target`,
+  rule 13): a geograft on clothing follows the clothing, which follows the body.
+- Setting every `shape` Morph's shape key to its `value` and every `corrective` and `expression` one to its control's
+  value in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before skinning.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 
@@ -194,9 +202,10 @@ Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealis
 
 - `hd/<id>.bin`, little-endian, no header: `vertex_count` × 3 float32 coordinates in Daz's order of the subdivided
   mesh. Its size is `12 × vertex_count` bytes. `src/dbb_format/hd.py` reads and writes it.
-- The points are the subdivided mesh Daz Studio shows with the bone channels at rest (as for `Mesh.vertices`) and
-  every morph at its value, the exported ones included, in object space: the rest shape with every `shape` Morph at
-  its `value`, subdivided, plus the HD detail.
+- The points are the subdivided mesh Daz Studio shows with the bone channels at rest and the sliders' own values at
+  0 (as for `Mesh.vertices`) and every other morph at its value, the exported ones included, in object space: the
+  rest shape with every `shape` Morph at its `value` and every `corrective` and `expression` one at its control's
+  value there, subdivided, plus the HD detail.
 - Daz's order is OpenSubdiv's uniform refinement order (`src/dbb_format/subd.py`; every facet Daz lists for Genesis 9
   at levels 1 to 3 is checked by `tests/daz/check_hd_order.py`). Each level lists the parent level's vertices with
   their indices, then one vertex per parent face, then one per parent edge. The children of a face are consecutive,
@@ -296,22 +305,66 @@ is
 - A source is another control or a bone's rotation channel. A bone source's value is the Daz channel in degrees as
   Daz evaluates it (`BonePose.rotation`: what the user posed plus what formulas add); importers read it from the
   posed bone (`importer.channel_map` gives the Blender Euler axis and sign).
-- The exporter writes the controls the correctives and driven channels read, down to the bones. A control that does
-  not depend on the pose (an expression slider, a character dial) is written as a constant: no inputs, `value` its
-  current Daz value, not clamped. Correctives that are 0 in every pose that way (e.g. Genesis 9's Flex morphs while
-  Flexion Automatic Strength is 0) are not exported.
+- The exporter writes the controls the correctives and driven channels read, down to the bones, and those of the
+  sliders (see "Sliders"). A control that depends neither on the pose nor on a slider (a character dial, a face
+  control not exported as a slider) is written as a constant: no inputs, `value` its current Daz value, not clamped,
+  `slider` false. Correctives that are 0 in every pose that way (e.g. Genesis 9's Flex morphs while Flexion Automatic
+  Strength is 0) are not exported.
 - `Morph.control` names the control whose value the corrective's shape key takes. `driven_channels` name bone
   channels whose value comes from a control (Genesis 9's twist bones follow the limb's twist); the control's value
   is the channel value in degrees (rotation) or centimetres (translation), the user's own part included as `value`.
 - A fitted figure has `controls` of its own when Daz drives some of its morphs by formulas of their own: G9 Base
   Shorts' `body_cbs_thigh_z24n_l`, `body_cbs_thigh_z90n_lr` and others, which Genesis 9 does not have (measured in
   Daz Studio 6.26, `tests/daz/probe_graft4.dsa`). Their bone sources name the fitted figure's bones, which follow the
-  figure's bones of the same name; its `driven_channels` are empty. A property that follows another (Daz's follow
+  figure's bones of the same name, or bones only the figure has (a control read through a follow link: Genesis 9
+  Mouth's tongue centres read Genesis 9's `body_cbs_toes_x60n_r`, which reads `r_toes`; importers find them on the
+  root's armature); its `driven_channels` are empty. A property that follows another (Daz's follow
   link, which projected morphs use) has the followed property's formula, under the same id (the morph names match).
-  Its other correctives have no control and follow the `conform_target`'s morph of the same name.
+  One with ERC links of its own as well keeps its own id and gets one more `add` input: the followed control, scalar
+  1, addend minus its default (Daz adds the followed property's change from its default; Genesis 9 Mouth's
+  `facs_bs_TongueOut` follows Genesis 9's, measured 2026-12-06). A following morph whose `conform_target` has no
+  Morph of that name (Genesis 9's `facs_bs_TongueNarrow` moves none of Genesis 9's vertices, so only the Mouth has
+  one) takes the followed control as its own. Its other correctives have no control and follow the `conform_target`'s morph of the same name.
 - Daz Studio 6.26 sometimes reads twice the formula's value for some of Genesis 9's Flex morphs that have an alias
   property on a bone, which ones depending on what a script did before; the formula above is what is exported
   (`docs/ai/agents/live-testing.md`).
+
+## Sliders
+
+Sliders are the Daz controls the user keeps setting after the import (plan item 9): the visible face and body pose
+controls (`/Pose Controls/...`) of the groups the exporter was asked for. A Control with `slider` true is one.
+Importers give it a property the user sets, starting at `value`, with the control's `min` and `max` (hard limits when
+`clamped`), and take that property as the control's own value in its formula (inputs from other sliders come on top,
+as in Daz). Everything a slider drives is exported live:
+
+- Morphs whose control depends on a slider are `expression` Morphs: own deltas and a `control`, like correctives (a
+  morph whose control depends on the pose and on a slider is an `expression` one). A fitted object's projected morph
+  follows its `conform_target`'s morph of the same name instead (rule 13).
+- Bone channels whose property depends on a slider but not on the pose are `offset_channels`: the channel is the
+  user's own value plus the control's value, as Daz adds what ERC gives to what the user dialled. The control is the
+  channel property's formula with own value 0 (`value` 0, not clamped). A channel that depends on the pose stays a
+  driven channel: its control's value is the whole channel, sliders included.
+- Joint centres whose property depends on a slider are `driven_pivots`: the control's value is the centre's
+  coordinate on `axis` (cm, the object's rest space like `Bone.center`; Daz `getOriginX/Y/ZControl()`), and
+  `Bone.center` holds that coordinate with the sliders at 0. A centre moved by Δ gives
+  `W_parent * T(center + Δ + translation) * L * S * T(-center - Δ)`, which is the transform about `Bone.center` with
+  `T(Δ) * (T(translation) L S) * T(-Δ)` as its local part (see "Space and units"). The control may read bones as
+  well: Genesis 9 Mouth's tongue centres read the head's and the right toes' joint correctives (`body_cbs_head_x25p`,
+  `body_cbs_toes_x60n_r`) besides expression morphs such as `facs_bs_JawOpen`; those links appear once Daz has made
+  the projected morphs, so exporters read fitted figures' formulas after that. Joint
+  centres that depend on the pose but on no slider are not written. Bone ends (`getEndX/Y/ZControl()`) are not
+  written: they move no vertex.
+- Measured with every slider's own value at 0: `Mesh.vertices`, the `shape` Morphs' deltas, `Bone.center` and
+  `Bone.end`. `BonePose`, `Object.world_matrix` and the sliders' `value` are what Daz shows: an importer gives each
+  offset channel the BonePose value minus its control's value as the user's own part.
+- Not modelled: Daz clamps a channel's sum to its limits (Genesis 9 limits every rotation) and multiplies the whole
+  sum by `multiply` inputs; importers add the control's value to the user's own part without either. A clamped
+  channel is exact while the sum stays within its limits.
+- Fitted figures have offset channels and driven pivots only on bones their `conform_target` does not have (Genesis 9
+  Mouth's tongue); their other bones follow the target's. The sliders their controls read are among their controls
+  under the same ids, and importers give each slider id one property per armature.
+- Shape controls (`/Actor/...`: a character's shape and proportions) are never sliders: they stay in the rest shape
+  and the skeleton (plan item 9).
 
 ## Mailbox
 
@@ -379,7 +432,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.8`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.9`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -427,8 +480,10 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `skin` | Skin | figure | | Skin binding. |
 | `pose` | array<BonePose> | figure | | Current pose: one entry per bone in `skeleton`. |
 | `morphs` | array<Morph> | yes | | Morphs exported as shape keys. |
-| `controls` | array<Control> | figure | | Formulas the correctives and driven channels read (see "Controls"). |
-| `driven_channels` | array<DrivenChannel> | figure | | Bone channels a control drives. |
+| `controls` | array<Control> | figure | | Formulas the correctives, expression morphs and driven bones read, and the sliders (see "Controls" and "Sliders"). |
+| `driven_channels` | array<DrivenChannel> | figure | | Bone channels whose value is a control's. |
+| `offset_channels` | array<DrivenChannel> | figure | | Bone channels to which a control adds (see "Sliders"). |
+| `driven_pivots` | array<DrivenPivot> | figure | | Joint centres a control moves (see "Sliders"). |
 
 ### Source
 
@@ -547,13 +602,13 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `name` | string | yes | | Daz modifier name, unique in the object. |
 | `label` | string | yes | | Daz property label. |
 | `group` | string | yes | | Daz property group path, e.g. `/Morphs/Custom`. |
-| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz: `shape` a user dial, `corrective` the pose. `expression` is not written yet. |
+| `kind` | string | yes | `shape`, `corrective`, `expression` | What drives it in Daz: `shape` a user dial, `corrective` the pose, `expression` a slider (see "Sliders"). |
 | `value` | number | yes | | Current value of the control in Daz (its own value, without what ERC adds). |
 | `min` | number | yes | | Slider minimum. |
 | `max` | number | yes | | Slider maximum. |
 | `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |
 | `deltas` | array<delta> | yes | | Sparse offsets from `Mesh.vertices`; each vertex at most once. |
-| `control` | string\|null | yes | | For a `corrective`: id of the control whose value it takes; null for a fitted object's corrective that follows the morph of the same name on its `conform_target`. Null for a `shape`. |
+| `control` | string\|null | yes | | For a `corrective` or `expression`: id of the control whose value it takes; null for a fitted object's morph that follows the morph of the same name on its `conform_target`. Null for a `shape`. |
 
 ### Control
 
@@ -561,10 +616,12 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 |---|---|---|---|---|
 | `id` | string | yes | | Unique among the object's controls: `<owner>:<property>`, the owner a Daz modifier, bone or node name (`body_cbs_thigh_z90p_l:Value`, `Genesis9:body_ctrl_basejointcorrectives`). |
 | `label` | string | yes | | Daz property label. |
+| `group` | string | yes | | Daz property group path, e.g. `/Pose Controls/Head/Mouth`; importers list sliders by it. |
 | `value` | number | yes | | The property's own value (without what ERC adds); for a constant, its whole value. |
 | `min` | number | yes | | Minimum. |
 | `max` | number | yes | | Maximum. |
 | `clamped` | boolean | yes | | Whether the value is clamped to `min`..`max`. |
+| `slider` | boolean | yes | | True for a slider (see "Sliders"): its own value is a property the user sets, starting at `value`. |
 | `inputs` | array<Input> | yes | | ERC inputs; empty for a constant. |
 
 ### Input
@@ -594,7 +651,15 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `bone` | string | yes | | Bone name. |
 | `channel` | string | yes | `rotation`, `translation` | The Daz channel. |
 | `axis` | string | yes | `x`, `y`, `z` | The Daz axis. |
-| `control` | string | yes | | Id of the control whose value the channel takes. |
+| `control` | string | yes | | Id of the control whose value the channel takes (`driven_channels`) or adds to the user's own value (`offset_channels`). |
+
+### DrivenPivot
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `bone` | string | yes | | Bone name. |
+| `axis` | string | yes | `x`, `y`, `z` | The coordinate of the joint centre (the object's rest space, as `Bone.center`). |
+| `control` | string | yes | | Id of the control whose value is that coordinate, in cm. |
 
 ### AssetEntry
 
@@ -675,12 +740,16 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     or `..` parts; paths use `/` only. Whether the file exists is the reader's concern (Daz may reference a missing
     texture).
 12. Controls: unique ids; `min` ≤ `max`; an input's source is either `control` alone, naming a control of the object,
-    or `bone`, `channel` and `axis`, naming a bone of the skeleton; no control reads itself through others; `add` and
+    or `bone`, `channel` and `axis`, naming a bone of the skeleton (an object with a `conform_target`: of its skeleton
+    or of the figures it is fitted to, through `conform_target`); no control reads itself through others; `add` and
     `multiply` inputs have `scalar` and `addend` and no `keys` or `interpolation`; `spline` inputs have `keys` (at
     least one, x increasing) and `interpolation` and no `scalar` or `addend`.
-13. Morph `control`: a `shape` Morph has none; a `corrective` Morph names a control of the object, or has none when
-    the object has a `conform_target` whose figure has a Morph of the same name.
-14. Driven channels: the bone is in the skeleton, `control` names a control, and no channel appears twice.
+13. Morph `control`: a `shape` Morph has none; a `corrective` or `expression` Morph names a control of the object, or
+    has none when the object has a `conform_target` whose figure has a Morph of the same name. An `expression`
+    Morph's control reads a slider (is one, or reads one through others), a `corrective` Morph's control does not.
+14. Driven channels, offset channels and driven pivots: the bone is in the skeleton and `control` names a control; no
+    channel appears twice in `driven_channels` and `offset_channels` together, and no bone and axis twice in
+    `driven_pivots`; the controls of offset channels read no bone (directly or through others).
 15. Mailbox messages: `format_version` is compatible with the mailbox version `0.2`; `id` matches the id pattern;
     `created`, `started` and `updated` are UTC times with `Z`; a request's `manifest` is an absolute path with `/`
     ending in `/manifest.json`; `pid` is positive.

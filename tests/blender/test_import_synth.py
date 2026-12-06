@@ -137,7 +137,7 @@ def main():
         return sign * math.degrees(ev.pose.bones[bone].rotation_euler[idx])
 
     info["drivers"] = report["objects"]["CubeFigure"].get("drivers")
-    checks["drivers_made"] = info["drivers"] == {"correctives": 1, "constants": 0, "channels": 1}
+    checks["drivers_made"] = {k: v for k, v in info["drivers"].items() if v} == {"correctives": 1, "channels": 1}
     expressions = {fc.data_path: fc.driver.expression for fc in mesh_obj.data.shape_keys.animation_data.drivers}
     expressions.update({f"{fc.data_path}[{fc.array_index}]": fc.driver.expression
                         for fc in arm.animation_data.drivers})

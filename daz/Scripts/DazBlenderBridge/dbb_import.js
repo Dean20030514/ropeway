@@ -23,7 +23,7 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.8";
+const FORMAT_VERSION = "0.9";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },

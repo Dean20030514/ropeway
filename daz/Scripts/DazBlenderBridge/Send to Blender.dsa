@@ -4,9 +4,10 @@
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
-// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, send, mailbox } to
-// DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. DzScript.result() gives null in Daz Studio 6.26: callers that need the
-// report call dbb_export.js exportPackage() and dbb_link.js themselves.
+// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...], send,
+// mailbox } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
+// control groups to keep adjustable (dbb_export.js sliderGroups() keys; none when left out). DzScript.result() gives
+// null in Daz Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
@@ -59,6 +60,29 @@
         morphEdit.text = settings.getStringValue("morphs", "");
         dlg.addWidget(morphEdit);
 
+        // pose control groups kept adjustable in Blender; the unticked ones are remembered, so a group seen for the
+        // first time starts ticked
+        const groups = dbb.sliderGroups(null);
+        const off = {};
+        String(settings.getStringValue("slidersOff", "")).split("\n").forEach(function (k) {
+            if (k) { off[k] = true; }
+        });
+        const groupBoxes = [];
+        if (groups.length) {
+            const box = new DzGroupBox(dlg);
+            box.title = "Pose controls to keep adjustable in Blender (the others are baked at their current value)";
+            const grid = new DzGridLayout(box);
+            const columns = 3;
+            groups.forEach(function (g, i) {
+                const cb = new DzCheckBox(box);
+                cb.text = g.key.replace(/^\/Pose Controls\//, "") + " (" + g.count + ")";
+                cb.checked = !off[g.key];
+                grid.addWidget(cb, Math.floor(i / columns), i % columns);
+                groupBoxes.push({ key: g.key, box: cb });
+            });
+            dlg.addWidget(box);
+        }
+
         const hdBox = new DzCheckBox(dlg);
         hdBox.text = "Export HD detail (the subdivided shape of HD morphs that are on; large files)";
         hdBox.checked = settings.getBoolValue("hd", false);
@@ -78,7 +102,10 @@
         settings.setStringValue("morphs", morphEdit.text);
         settings.setBoolValue("send", sendBox.checked);
         settings.setBoolValue("hd", hdBox.checked);
+        groupBoxes.forEach(function (g) { off[g.key] = !g.box.checked; });
+        settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, hd: hdBox.checked,
+            sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
             send: sendBox.checked };
     }
 
@@ -145,7 +172,7 @@
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
-            activeMorphs: !!opts.activeMorphs, hd: !!opts.hd });
+            activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [] });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

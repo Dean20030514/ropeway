@@ -1,0 +1,283 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 9.1 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear, read only.
+//   mode "export": every bone rotation's own value at 0 and a few pose controls dialled (EXPORT_VALUES: an expression
+//                  preset, a viseme, the tongue, the jaw, a hand and the waist); exports pkg-sliders (every pose
+//                  control group kept adjustable) and pkg-plain (none: every control baked, as before plan item 9)
+//                  with dbb_export.js, records what Daz shows in truth-export.json, and builds the slider group widgets
+//                  of the Send to Blender dialog without showing them.
+//   mode "check":  for each combination file written by tests/blender/check_sliders_g9.py (job field "combos"), sets
+//                  each combination's slider own values and bone channels (offset channels: the user's own value;
+//                  driven channels: left to their formulas, limits kept; the others: the whole channel, limits and
+//                  locks off, as Blender has neither) and records what Daz shows in ds-<combination file>/<label>.json.
+// A record: { label, vertices: { figure: [x, y, z, ...] } (cached base-resolution geometry, cm),
+//   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
+//   that a rest point p lands at M (p - o)), values: { control id: value } }, for tests/daz/check_sliders_g9.py.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json>
+//      -TimeoutSec 1800, job.json {"mode": "export"} or {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const out = { ok: false, mode: job.mode, errors: {}, timings: {}, info: {} };
+    const EXPORT_VALUES = {
+        "Genesis9:Manic EF 10": 0.5,
+        "Genesis9:facs_ctrl_vW": 0.4,
+        "Genesis9:facs_ctrl_TongueUp": 0.6,
+        "Genesis9:facs_ctrl_JawLeft-Right": -0.3,
+        "Genesis9:body_ctrl_rThumbFist": 0.7,
+        "Genesis9:body_ctrl_WaistBend": 0.3,
+    };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = (out.timings[name] || 0) + Date.now() - t; }
+    }
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+    });
+    processEvents();
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const figName = String(fig.getName());
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    out.info.family = family.map(function (n) { return String(n.getName()); });
+    // "figure/bone": the root's bones and the followers' own ones (Genesis 9 Mouth's tongue); byName: bare names
+    const bones = {}, byName = {};
+    fig.getAllBones().forEach(function (b) {
+        bones[figName + "/" + b.getName()] = b;
+        byName[String(b.getName())] = b;
+    });
+    family.slice(1).forEach(function (f) {
+        f.getAllBones().forEach(function (b) {
+            const name = String(b.getName());
+            if (!byName[name]) {
+                bones[String(f.getName()) + "/" + name] = b;
+                byName[name] = b;
+            }
+        });
+    });
+    out.info.bones = Object.keys(bones).length;
+    const obj = fig.getObject();
+
+    function propOf(id) {
+        const k = id.lastIndexOf(":");
+        const owner = id.slice(0, k), name = id.slice(k + 1);
+        let o = byName[owner] || null;
+        if (!o && owner === figName) { o = fig; }
+        if (!o) {
+            const m = obj.findModifier(owner);
+            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
+            o = m;
+        }
+        return o && o.findProperty ? o.findProperty(name) : null;
+    }
+
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+
+    function record(label, ids) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
+        const bonesTxt = Object.keys(bones).map(function (key) {
+            const b = bones[key];
+            const m = b.getWSTransform();
+            const o = b.getOrigin();
+            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
+            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
+        });
+        const values = {};
+        (ids || []).forEach(function (id) {
+            const p = propOf(id);
+            values[id] = p ? p.getValue() : null;
+        });
+        return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
+            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + "}";
+    }
+
+    if (job.mode === "export") {
+        step("zeroPose", function () {
+            out.info.nonZeroAtLoad = [];
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                    const c = b[g]();
+                    if (c.getValue() !== 0) {
+                        out.info.nonZeroAtLoad.push([String(b.getName()), g, c.getValue()]);
+                        c.setValue(0);
+                    }
+                });
+            });
+        });
+        step("dial", function () {
+            out.info.dialled = {};
+            Object.keys(EXPORT_VALUES).forEach(function (id) {
+                const p = propOf(id);
+                if (!p) { out.info.dialled[id] = "missing"; return; }
+                p.setValue(EXPORT_VALUES[id]);
+                out.info.dialled[id] = p.getValue();
+            });
+        });
+        const groups = step("groups", function () { return dbb.sliderGroups([fig]); }) || [];
+        out.info.groups = groups;
+        function summary(r) {
+            return r ? { ok: r.ok, timings: r.timings, warnings: r.warnings.slice(0, 60), warningCount: r.warnings.length,
+                objects: r.objects } : null;
+        }
+        out.exports = {
+            sliders: summary(step("export_sliders", function () {
+                return dbb.exportPackage({ folder: dir + "/pkg-sliders", nodes: [fig], morphs: [], activeMorphs: false,
+                    sliders: groups.map(function (g) { return g.key; }) });
+            })),
+            plain: summary(step("export_plain", function () {
+                return dbb.exportPackage({ folder: dir + "/pkg-plain", nodes: [fig], morphs: [], activeMorphs: false,
+                    sliders: [] });
+            })),
+        };
+        step("truth", function () { dbb.writeText(dir + "/truth-export.json", record("export", [])); });
+        // the widgets ask() in Send to Blender.dsa builds for the groups (the dialog itself needs a click)
+        step("dialog", function () {
+            const dlg = new DzBasicDialog();
+            const box = new DzGroupBox(dlg);
+            box.title = "Pose controls to keep adjustable in Blender";
+            const grid = new DzGridLayout(box);
+            groups.forEach(function (g, i) {
+                const cb = new DzCheckBox(box);
+                cb.text = g.key.replace(/^\/Pose Controls\//, "") + " (" + g.count + ")";
+                cb.checked = true;
+                grid.addWidget(cb, Math.floor(i / 3), i % 3);
+            });
+            dlg.addWidget(box);
+            function count(name) {
+                const m = grid[name];
+                return typeof m === "function" ? m.call(grid) : (m === undefined ? "n/a" : m);
+            }
+            out.info.dialog = { checkBoxes: groups.length, rows: count("rowCount"), columns: count("columnCount") };
+        });
+        out.ok = Object.keys(out.errors).length === 0 && !!out.exports.sliders && out.exports.sliders.ok
+            && !!out.exports.plain && out.exports.plain.ok;
+        finish();
+        return;
+    }
+
+    // ---- mode "check"
+    const GETTERS = {
+        rotation: ["getXRotControl", "getYRotControl", "getZRotControl"],
+        translation: ["getXPosControl", "getYPosControl", "getZPosControl"],
+        scale: ["getXScaleControl", "getYScaleControl", "getZScaleControl"],
+    };
+    const KINDS = ["rotation", "translation", "scale"];
+    // Genesis 9 limits every rotation and locks many channels (live-testing.md); Blender has neither on the bones the
+    // user poses. Channels only formulas drive keep their limits: the exported control is clamped the same way
+    // (Genesis 9's l_eyelidlower XRotate stops at -10 when expression presets add up past it).
+    const drivenOnly = {};
+    (job.combos || []).forEach(function (path) {
+        readJson(path).driven.forEach(function (d) { drivenOnly[d.join("/")] = true; });
+    });
+    step("unlimit", function () {
+        let unclamped = 0, unlocked = 0;
+        Object.keys(bones).forEach(function (key) {
+            KINDS.forEach(function (kind) {
+                GETTERS[kind].concat(kind === "scale" ? ["getScaleControl"] : []).forEach(function (g, i) {
+                    const p = bones[key][g]();
+                    const kept = i < 3 && drivenOnly[key + "/" + kind + "/" + "xyz"[i]];
+                    if (!kept && p.isClamped && p.isClamped()) { p.setIsClamped(false); unclamped++; }
+                    if (p.isLocked && p.isLocked()) { p.lock(false); unlocked++; }
+                });
+            });
+        });
+        out.info.unclampedChannels = unclamped;
+        out.info.unlockedChannels = unlocked;
+    });
+    function setOwn(prop, v) {
+        if (prop.isLocked && prop.isLocked()) { prop.lock(false); }
+        prop.setValue(v);
+    }
+    const adjusted = {};
+    function setTotal(prop, key, v) {
+        // formulas of controls that are neither sliders nor the pose add to some channels (Genesis 9's eyes): set the
+        // own value so that the channel shows v
+        prop.setValue(v);
+        const got = prop.getValue();
+        if (Math.abs(got - v) > 1e-6) {
+            prop.setValue(prop.getRawValue() + v - got);
+            adjusted[key] = true;
+        }
+    }
+    (job.combos || []).forEach(function (path) {
+        const base = String(new DzFileInfo(path).fileName()).replace(/\.json$/, "");
+        const folder = dir + "/ds-" + base;
+        step("check_" + base, function () {
+            const data = readJson(path);
+            if (!new DzDir(dir).mkpath(folder)) { throw new Error("cannot make " + folder); }
+            const offsets = {}, driven = {};
+            data.offsets.forEach(function (o) { offsets[o.join("/")] = true; });
+            data.driven.forEach(function (d) { driven[d.join("/")] = true; });
+            const props = {}, missingSliders = {}, missingBones = {};
+            let records = 0;
+            data.combos.forEach(function (c) {
+                if (c.daz !== c.label) { return; } // a variant of another combination: compared with that one's record
+                Object.keys(c.sliders).forEach(function (id) {
+                    if (!(id in props)) { props[id] = propOf(id); }
+                    if (props[id]) { setOwn(props[id], c.sliders[id]); } else { missingSliders[id] = true; }
+                });
+                Object.keys(c.channels).forEach(function (key) {
+                    const b = bones[key];
+                    if (!b) { missingBones[key] = true; return; }
+                    const ch = c.channels[key];
+                    KINDS.forEach(function (kind) {
+                        for (let i = 0; i < 3; i++) {
+                            const k = key + "/" + kind + "/" + "xyz"[i];
+                            if (driven[k]) { continue; }
+                            const p = b[GETTERS[kind][i]]();
+                            if (offsets[k]) { setOwn(p, ch[kind][i]); } else { setTotal(p, k, ch[kind][i]); }
+                        }
+                    });
+                    setTotal(b.getScaleControl(), key + "/general_scale", ch.general_scale);
+                });
+                dbb.writeText(folder + "/" + c.label + ".json", record(c.label, Object.keys(c.values)));
+                records++;
+            });
+            out.info[base] = { records: records, missingSliders: Object.keys(missingSliders),
+                missingBones: Object.keys(missingBones) };
+        });
+    });
+    out.info.ownValueAdjusted = Object.keys(adjusted);
+    out.ok = Object.keys(out.errors).length === 0;
+    finish();
+})();

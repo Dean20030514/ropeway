@@ -127,5 +127,96 @@ class PoseTest(unittest.TestCase):
         self.assertTrue(math.isclose(axes.transform_point(m, (0, 10, 0))[1], 10.0))
 
 
+class InheritsScaleTest(unittest.TestCase):
+    """Bones with inherits_scale false (every Genesis 9 bone but the hip; format/SPEC.md "Space and units")."""
+
+    def chain(self, inherits):
+        a = bone("a", None, (0, 0, 0), (0, 10, 0))
+        b = dict(bone("b", "a", (0, 10, 0), (0, 20, 0)), inherits_scale=inherits)
+        return [a, b]
+
+    def test_scaled_parent_moves_the_child_without_scaling_it(self):
+        pa = bone_pose("a", rot=(0, 0, 90))
+        pa["general_scale"] = 2.0
+        m = pose.world_matrices(self.chain(False), [pa, bone_pose("b")])["b"]
+        self.assertTrue(close([axes.transform_point(m, (0, 10, 0))], [(-20.0, 0.0, 0.0)], 1e-9))  # centre: scaled
+        self.assertTrue(close([axes.transform_point(m, (0, 20, 0))], [(-30.0, 0.0, 0.0)], 1e-9))  # length: not
+        # negative control: an inheriting child is scaled too
+        full = pose.world_matrices(self.chain(True), [pa, bone_pose("b")])["b"]
+        self.assertTrue(close([axes.transform_point(full, (0, 20, 0))], [(-40.0, 0.0, 0.0)], 1e-9))
+
+    def test_child_keeps_its_own_scale_and_translation(self):
+        pa = dict(bone_pose("a", rot=(10, -20, 30)), scale=[1.5, 0.8, 1.2])
+        pb = dict(bone_pose("b", rot=(0, 0, 40), trans=(1.0, 0.5, 0.0)), scale=[0.9, 1.1, 1.0])
+        sk = self.chain(False)
+        world = pose.world_matrices(sk, [pa, pb])
+        # the centre goes where the parent takes centre + translation; the linear part is rotation only times own
+        want_c = axes.transform_point(world["a"], (1.0, 10.5, 0.0))
+        self.assertTrue(close([axes.transform_point(world["b"], (0, 10, 0))], [want_c], 1e-9))
+        rot = axes.quat_to_matrix(rotation.local_rotation((10, -20, 30), "XYZ", (1.0, 0.0, 0.0, 0.0)))
+        own = pose.mat_mul(axes.quat_to_matrix(rotation.local_rotation((0, 0, 40), "XYZ", (1.0, 0.0, 0.0, 0.0))),
+                           [[0.9, 0, 0, 0], [0, 1.1, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]])
+        want = pose.mat_mul(rot, own)
+        self.assertTrue(close([r[:3] for r in world["b"][:3]], [r[:3] for r in want[:3]], 1e-9))
+
+    def test_channels_from_world_round_trip(self):
+        q = rotation.axis_angle_quat("Z", 30.0)
+        sk = [bone("hip", None, (0, 100, 0), (0, 90, 0), order="YZX"),
+              dict(bone("thigh", "hip", (10, 95, 0), (10, 50, 0), orientation=q, order="XZY"), inherits_scale=False),
+              dict(bone("shin", "thigh", (10, 50, 0), (10, 10, 0), orientation=rotation.axis_angle_quat("X", -12.0),
+                        order="ZYX"), inherits_scale=False),
+              dict(bone("foot", "shin", (10, 10, 0), (10, 5, 8)), inherits_scale=False)]
+        ps = [dict(bone_pose("hip", rot=(5.0, -12.0, 7.0), trans=(3.0, -4.0, 2.0)), scale=[1.1, 0.95, 1.05]),
+              dict(bone_pose("thigh", rot=(-40.0, 15.0, 22.0), trans=(0.5, 0.0, -1.0)), scale=[1.2, 1.0, 0.9]),
+              dict(bone_pose("shin", rot=(60.0, -5.0, 3.0)), general_scale=1.08),
+              bone_pose("foot", rot=(10.0, 0.0, -5.0))]
+        world = pose.world_matrices(sk, ps)
+        got = pose.channels_from_world(sk, world)
+        for p in ps:
+            g = got[p["bone"]]
+            for field in ("rotation", "translation"):
+                for x, y in zip(g[field], p[field]):
+                    self.assertAlmostEqual(x, y, delta=1e-9, msg=f"{p['bone']} {field}")
+            for x, y in zip(g["scale"], p["scale"]):
+                self.assertAlmostEqual(x, y * p["general_scale"], delta=1e-9, msg=f"{p['bone']} scale")
+        # a bone left out stays at rest under its scaled parent
+        rest = pose.channels_from_world(sk, {n: world[n] for n in ("hip", "thigh", "shin")})
+        self.assertEqual(rest["foot"]["rotation"], [0.0, 0.0, 0.0])
+        self.assertEqual(rest["foot"]["scale"], [1.0, 1.0, 1.0])
+
+
+class PivotTest(unittest.TestCase):
+    """Joint centres that sliders move (format/SPEC.md "Sliders")."""
+
+    def test_moved_centre_is_conjugated_local_part(self):
+        # W_parent * T(c + d + t) L S T(-c - d) == W_parent * T(c) [T(d) (T(t) L S) T(-d)] T(-c)
+        q = rotation.axis_angle_quat("X", 25.0)
+        b = bone("a", None, (1.0, 12.0, -2.0), (1.0, 20.0, -2.0), orientation=q, order="ZXY")
+        p = dict(bone_pose("a", rot=(15.0, -40.0, 70.0), trans=(0.3, -1.2, 2.0)), scale=[1.1, 0.9, 1.0])
+        d = [0.4, -0.25, 0.7]
+        moved = pose.local_matrix(b, p, [b["center"][i] + d[i] for i in range(3)])
+        c = b["center"]
+        inner = pose.mat_mul(pose.translation([-v for v in c]),
+                             pose.mat_mul(pose.local_matrix(b, p), pose.translation(c)))  # T(t) L S about the origin
+        want = mat_mul_all(pose.translation(c), pose.translation(d), inner, pose.translation([-v for v in d]),
+                           pose.translation([-v for v in c]))
+        self.assertTrue(close(moved, want, 1e-12))
+        self.assertFalse(close(moved, pose.local_matrix(b, p), 1e-3))  # negative control: the move matters
+
+    def test_synthetic_sliders_figure(self):
+        fig = synth.cube_figure(sliders=True)
+        values = synth.cube_slider_values()
+        centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"], values)
+        self.assertEqual(centers, {"upper": [values["upper:XOrigin"], values["upper:YOrigin"], 0.0]})
+        self.assertAlmostEqual(centers["upper"][1], 10.0 + 2.0 * (0.5 + 0.8 * 0.25))
+        self.assertLess(max(pose.deviation(fig["skeleton"], fig["pose"], centers=centers).values()), 1e-9)
+        # without the moved centre the channels do not give Daz's matrices
+        self.assertGreater(max(pose.deviation(fig["skeleton"], fig["pose"]).values()), 0.1)
+        # with the sliders' own values at 0 the centres are the skeleton's
+        zero = synth.cube_slider_values({"CubeFigure:Smile": 0.0, "CubeFigure:Happy": 0.0})
+        for b, c in pose.current_centers(fig["skeleton"], fig["driven_pivots"], zero).items():
+            self.assertEqual(c, next(x["center"] for x in fig["skeleton"] if x["name"] == b))
+
+
 if __name__ == "__main__":
     unittest.main()

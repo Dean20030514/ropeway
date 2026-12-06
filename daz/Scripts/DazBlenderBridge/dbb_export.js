@@ -9,7 +9,7 @@
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.8";
+const FORMAT_VERSION = "0.9";
 
 // ---------------------------------------------------------------- files
 
@@ -320,7 +320,6 @@ function morphsOf(obj) {
 function makePoseDrivenTest() {
     // A property is pose-driven when an ERC link (or a follow link) leads, directly or through other properties,
     // to a transform channel of a node: such morphs are joint correctives (exported with their formulas).
-    const memo = {};
     const transformNames = {};
 
     function isTransform(node, prop) {
@@ -343,6 +342,26 @@ function makePoseDrivenTest() {
         }
         return !!transformNames[key][prop.getName()];
     }
+
+    return makeDrivenTest(function (p) {
+        const o = p.getOwner ? p.getOwner() : null;
+        return !!(o && o.inherits && o.inherits("DzNode") && isTransform(o, p));
+    });
+}
+
+function makeSliderDrivenTest(sliderIds) {
+    // A property is slider-driven when it is one of the sliders (format/SPEC.md "Sliders"; sliderIds: control id ->
+    // true) or an ERC, link or follow link leads to one, directly or through other properties.
+    const driven = makeDrivenTest(function (p) { return !!sliderIds[controlIdOf(resolveProperty(p))]; });
+    return function (prop) {
+        return !!sliderIds[controlIdOf(resolveProperty(prop))] || driven(prop);
+    };
+}
+
+function makeDrivenTest(isSource) {
+    // test(prop): whether one of the properties prop takes its value from (ERC links, a link, a follow link), or one
+    // of theirs, and so on, is a source (isSource(p)).
+    const memo = {};
 
     function test(prop, depth) {
         if (!prop || depth > 16) {
@@ -372,14 +391,8 @@ function makePoseDrivenTest() {
         }
         for (let i = 0; i < drivers.length && !result; i++) {
             const p = drivers[i];
-            if (!p) {
-                continue;
-            }
-            const o = p.getOwner ? p.getOwner() : null;
-            if (o && o.inherits && o.inherits("DzNode") && isTransform(o, p)) {
-                result = true;
-            } else {
-                result = test(p, depth + 1);
+            if (p) {
+                result = isSource(p) || test(p, depth + 1);
             }
         }
         memo[key] = result;
@@ -387,6 +400,94 @@ function makePoseDrivenTest() {
     }
 
     return function (prop) { return test(prop, 0); };
+}
+
+function controlIdOf(prop) {
+    // format/SPEC.md Control.id: <owner>:<property>
+    const o = prop.getOwner ? prop.getOwner() : null;
+    return (o ? String(o.getName()) : "?") + ":" + String(prop.getName());
+}
+
+function resolveProperty(prop) {
+    // the property whose value prop shows: an alias's target, and through follow links the followed property (a
+    // fitted figure's projected morph follows the figure's morph of the same name)
+    if (prop.isAlias && prop.isAlias() && prop.getAliasTarget) {
+        prop = prop.getAliasTarget();
+    }
+    for (let k = 0; k < 8 && followed(prop); k++) {
+        prop = followed(prop);
+    }
+    return prop;
+}
+
+// ---------------------------------------------------------------- sliders (format/SPEC.md "Sliders")
+
+function sliderGroupOf(path) {
+    // the group a control is offered under in Send to Blender: /Pose Controls/Head/<group> for the face,
+    // /Pose Controls/<group> for the body; null outside /Pose Controls (shapes under /Actor are never sliders)
+    const parts = String(path).split("/");
+    if (parts[1] !== "Pose Controls" || parts.length < 3) {
+        return null;
+    }
+    return parts.slice(0, parts[2] === "Head" && parts.length > 3 ? 4 : 3).join("/");
+}
+
+function sliderCandidates(figure) {
+    // the visible numeric properties of a figure node and of its morphs under /Pose Controls:
+    // [{ prop (resolved), id, label, group (its path), key (sliderGroupOf) }]
+    const out = [];
+    const seen = {};
+    function add(p) {
+        if (!p || !p.getPath || (p.isHidden && p.isHidden()) || !p.inherits || !p.inherits("DzNumericProperty")) {
+            return;
+        }
+        const path = String(p.getPath());
+        const key = sliderGroupOf(path);
+        if (!key) {
+            return;
+        }
+        const r = resolveProperty(p);
+        const id = controlIdOf(r);
+        if (seen[id]) {
+            return;
+        }
+        seen[id] = true;
+        out.push({ prop: r, id: id, label: String(p.getLabel()), group: path, key: key });
+    }
+    for (let i = 0; i < figure.getNumProperties(); i++) {
+        add(figure.getProperty(i));
+    }
+    const geo = geometryOf(figure);
+    if (geo) {
+        morphsOf(geo.obj).forEach(function (m) { add(m.getValueControl()); });
+    }
+    return out;
+}
+
+function sliderGroups(nodes) {
+    // the slider groups of the figures that would be exported (not fitted to another one): [{ key, count }], sorted
+    const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
+    const counts = {};
+    entries.forEach(function (e) {
+        if (e.type === "figure" && !e.conform && !isStrands(e.node)) {
+            sliderCandidates(e.node).forEach(function (c) { counts[c.key] = (counts[c.key] || 0) + 1; });
+        }
+    });
+    return Object.keys(counts).sort().map(function (k) { return { key: k, count: counts[k] }; });
+}
+
+function setRaw(prop, value, saved) {
+    // sets a property's own value, unlocked for the moment; saved gets what restorePose() needs
+    const raw = rawValue(prop);
+    if (raw === value) {
+        return;
+    }
+    const locked = prop.isLocked ? prop.isLocked() : false;
+    if (locked) {
+        prop.lock(false);
+    }
+    saved.push([prop, raw, locked]);
+    prop.setValue(value);
 }
 
 // ---------------------------------------------------------------- controls (format/SPEC.md "Controls")
@@ -425,34 +526,44 @@ function followed(prop) {
     return prop.getFollowProperty() || null;
 }
 
-function exportControls(figure, morphs, nv, warnings, fitted) {
-    // The pose-driven correctives of a figure and the bone channels its formulas drive, with every control they
-    // read: { controls: [Control], driven: [DrivenChannel], correctives: { morph name: control id } }. Controls that
-    // do not depend on the pose become constants at their current value; correctives that are then 0 in every pose
-    // are left out. fitted: a figure fitted to another (clothing, a geograft): only its own correctives (G9 Base
-    // Shorts' body_cbs_thigh_z24n_l, which Genesis 9 does not have); morphs that follow the target's are not its own,
-    // and its bones follow the target's, so no driven channels.
+const PIVOT_GETTERS = [["getOriginXControl", "x"], ["getOriginYControl", "y"], ["getOriginZControl", "z"]];
+
+function exportControls(figure, morphs, nv, warnings, ctx) {
+    // The figure's morphs that the pose or the sliders drive (correctives and expression morphs), the bone channels
+    // and joint centres its formulas drive, with every control they read, and the sliders (format/SPEC.md "Controls",
+    // "Sliders"): { controls: [Control], driven: [DrivenChannel], offsets: [DrivenChannel], pivots: [DrivenPivot],
+    // correctives: { morph name: control id }, kinds: { morph name: "corrective" or "expression" } }. Controls that
+    // depend neither on the pose nor on a slider become constants at their current value; morphs that are then
+    // constant are left out.
+    // ctx.sliders: control id -> { prop, label, group } of the sliders (the root figure's; fitted figures read them).
+    // ctx.fitted: a figure fitted to another (clothing, a geograft, Genesis 9 Mouth): only its own morphs (G9 Base
+    // Shorts' body_cbs_thigh_z24n_l, which Genesis 9 does not have); its morphs that follow the target's of the same
+    // name are not its own, unless the target has no such shape key (ctx.targetMorphs: name -> true, the target's
+    // exported correctives and expression morphs; without it every following morph is left out). Its bones that the
+    // target also has (ctx.targetBones: name -> true) follow the target's: no channels or centres (Genesis 9 Mouth's
+    // tongue bones are its own).
+    ctx = ctx || {};
+    const fitted = !!ctx.fitted;
+    const sliders = ctx.sliders || {};
     const isPoseDriven = makePoseDrivenTest();
+    const isSliderDriven = makeSliderDrivenTest(sliders);
     const controls = {};
     const label = String(figure.getLabel());
+    const idOf = controlIdOf;
 
-    function idOf(prop) {
-        const o = prop.getOwner();
-        return String(o.getName()) + ":" + String(prop.getName());
+    function record(prop, id, value, clamped, inputs) {
+        const lo = prop.getMin ? prop.getMin() : 0, hi = prop.getMax ? prop.getMax() : 0;
+        const s = sliders[id];
+        return { id: id, label: s ? s.label : String(prop.getLabel()),
+            group: s ? s.group : String(prop.getPath ? prop.getPath() : ""), value: value, min: Math.min(lo, hi),
+            max: Math.max(lo, hi), clamped: clamped, slider: !!s, inputs: inputs };
     }
     function constant(prop, id) {
-        const lo = prop.getMin ? prop.getMin() : 0, hi = prop.getMax ? prop.getMax() : 0;
-        return { id: id, label: String(prop.getLabel()), value: prop.getValue(), min: Math.min(lo, hi),
-            max: Math.max(lo, hi), clamped: false, inputs: [] };
+        return record(prop, id, prop.getValue(), false, []);
     }
     function visit(prop) {
-        if (prop.isAlias && prop.isAlias() && prop.getAliasTarget) {
-            prop = prop.getAliasTarget();
-        }
         // a following property's value is the followed one's (same morph name, so the same control id)
-        for (let k = 0; k < 8 && followed(prop); k++) {
-            prop = followed(prop);
-        }
+        prop = resolveProperty(prop);
         const ch = boneChannel(prop);
         if (ch && ch.channel === "rotation") {
             return { bone: ch.bone, channel: "rotation", axis: ch.axis };
@@ -462,7 +573,7 @@ function exportControls(figure, morphs, nv, warnings, fitted) {
             if (ch) {
                 warnings.push(label + ": " + id + " (a bone " + ch.channel + ") drives a formula; its current value is used");
                 controls[id] = constant(prop, id);
-            } else if (!isPoseDriven(prop)) {
+            } else if (!isPoseDriven(prop) && !isSliderDriven(prop)) {
                 controls[id] = constant(prop, id);
             } else {
                 controls[id] = null; // cycle guard
@@ -507,22 +618,31 @@ function exportControls(figure, morphs, nv, warnings, fitted) {
             }
             inputs.push(inp);
         }
+        // a property with ERC links of its own that also follows another (Genesis 9 Mouth's facs_bs_TongueOut
+        // follows Genesis 9's): Daz adds the followed property's change from its default (getFollowValue); without
+        // links of its own visit() reads the followed property instead
+        const fp = prop.getFollowProperty ? prop.getFollowProperty() : null;
+        if (fp) {
+            inputs.push({ op: "add", source: visit(fp), scalar: 1,
+                addend: -Number(fp.getDefaultValue ? fp.getDefaultValue() : 0) });
+        }
         if (prop.isLinked && prop.isLinked()) {
             warnings.push(label + ": " + id + " is linked to another property; the link is not exported");
         }
-        const lo = prop.getMin(), hi = prop.getMax();
-        return { id: id, label: String(prop.getLabel()), value: rawValue(prop), min: Math.min(lo, hi),
-            max: Math.max(lo, hi), clamped: !!(prop.isClamped && prop.isClamped()), inputs: inputs };
+        return record(prop, id, rawValue(prop), !!(prop.isClamped && prop.isClamped()), inputs);
     }
     const constants = {};
     function constOf(id) {
-        // the control's value when it is the same in every pose, else null (format/SPEC.md "Controls"; a spline
-        // is taken to depend on the pose)
+        // the control's value when it is the same in every pose and for every slider value, else null
+        // (format/SPEC.md "Controls"; a spline is taken to be live)
         if (id in constants) {
             return constants[id];
         }
         constants[id] = null;
         const c = controls[id];
+        if (c.slider) {
+            return null;
+        }
         let base = c.value, factor = 1, live = false;
         c.inputs.forEach(function (inp) {
             const k = inp.source.control !== undefined ? constOf(inp.source.control) : null;
@@ -540,39 +660,113 @@ function exportControls(figure, morphs, nv, warnings, fitted) {
         constants[id] = v;
         return v;
     }
+    const flags = {};
+    function flagsOf(id) {
+        // { slider, bone }: whether the exported control is a slider or reads one, and whether it reads a bone,
+        // directly or through other controls (format/SPEC.md rules 13 and 14 check the same)
+        if (flags[id]) {
+            return flags[id];
+        }
+        flags[id] = { slider: false, bone: false }; // cycle guard
+        const c = controls[id];
+        const f = { slider: !!(c && c.slider), bone: false };
+        (c ? c.inputs : []).forEach(function (inp) {
+            if (inp.source.control !== undefined) {
+                const s = flagsOf(inp.source.control);
+                f.slider = f.slider || s.slider;
+                f.bone = f.bone || s.bone;
+            } else {
+                f.bone = true;
+            }
+        });
+        flags[id] = f;
+        return f;
+    }
 
     const roots = [];
     const correctives = {};
+    const kinds = {};
     const deltaCache = {};
     morphs.forEach(function (m) {
         const ctl = m.getValueControl();
-        if (!isPoseDriven(ctl) || (fitted && followed(ctl))) {
+        const name = String(m.getName());
+        // a following morph is the target's unless the target has no shape key to follow (Genesis 9 Mouth's
+        // facs_bs_TongueNarrow: Genesis 9's morph moves none of its vertices); then it reads the followed control
+        if ((!isPoseDriven(ctl) && !isSliderDriven(ctl))
+            || (fitted && followed(ctl) && (!ctx.targetMorphs || ctx.targetMorphs[name]))) {
             return;
         }
         const id = visit(ctl).control;
         if (constOf(id) !== null || !readDeltas(m, nv, deltaCache).length) {
             return;
         }
-        correctives[String(m.getName())] = id;
+        correctives[name] = id;
+        kinds[name] = flagsOf(id).slider ? "expression" : "corrective";
         roots.push(id);
     });
     const driven = [];
-    (fitted ? [] : sortedBones(figure)).forEach(function (b) {
+    const offsets = [];
+    const pivots = [];
+    const targetBones = ctx.targetBones || {};
+    sortedBones(figure).forEach(function (b) {
+        const bone = String(b.getName());
+        if (fitted && targetBones[bone]) {
+            return;
+        }
         CHANNEL_GETTERS.forEach(function (g) {
             const c = b[g[0]]();
-            if (!c || g[1] === "scale" || !c.getNumControllers() || !isPoseDriven(c)) {
+            if (!c || !c.getNumControllers()) {
+                return;
+            }
+            const pose = isPoseDriven(c);
+            if (!pose && !isSliderDriven(c)) {
+                return;
+            }
+            if (g[1] === "scale") {
+                if (!pose) {
+                    warnings.push(label + ": " + bone + " scale " + g[2] + " follows a slider; its current value is used");
+                }
                 return;
             }
             const id = idOf(c);
             controls[id] = null;
             controls[id] = formulaOf(c, id);
+            const isDriven = pose || flagsOf(id).bone;
+            if (fitted && isDriven) {
+                return; // a fitted figure's own bones get the sliders' parts only
+            }
+            if (!isDriven) {
+                // the slider's part, added to the user's own value (format/SPEC.md "Sliders")
+                controls[id].value = 0;
+                controls[id].clamped = false;
+            }
             if (constOf(id) !== null) {
                 return;
             }
-            driven.push({ bone: String(b.getName()), channel: g[1], axis: g[2], control: id });
+            (isDriven ? driven : offsets).push({ bone: bone, channel: g[1], axis: g[2], control: id });
+            roots.push(id);
+        });
+        PIVOT_GETTERS.forEach(function (g) {
+            const p = b[g[0]] ? b[g[0]]() : null;
+            if (!p || !p.getNumControllers || !p.getNumControllers() || !isSliderDriven(p)) {
+                return;
+            }
+            // the control may read bones as well (Genesis 9 Mouth's tongue centres read body_cbs_head_x25p)
+            const id = idOf(p);
+            controls[id] = null;
+            controls[id] = formulaOf(p, id);
+            if (constOf(id) !== null) {
+                return;
+            }
+            pivots.push({ bone: bone, axis: g[1], control: id });
             roots.push(id);
         });
     });
+    if (!fitted) {
+        Object.keys(sliders).forEach(function (id) {
+            roots.push(visit(sliders[id].prop).control);
+        });
+    }
     // only what the roots read
     const keep = {};
     const out = [];
@@ -589,7 +783,7 @@ function exportControls(figure, morphs, nv, warnings, fitted) {
         out.push(controls[id]);
     }
     roots.forEach(reach);
-    return { controls: out, driven: driven, correctives: correctives };
+    return { controls: out, driven: driven, offsets: offsets, pivots: pivots, correctives: correctives, kinds: kinds };
 }
 
 function readDeltas(morph, nv, cache) {
@@ -680,12 +874,42 @@ function settle() {
     }
 }
 
+function primeValue(prop, saved, seen, depth) {
+    // Gives prop a non-zero value for priming: its own value 1 and, while a multiply link keeps it at 0, that link's
+    // source too (recursively). saved gets [property, own value] pairs, to be put back in reverse order.
+    const o = prop.getOwner ? prop.getOwner() : null;
+    const key = (o && o.elementID !== undefined ? String(o.elementID) : "") + ":" + String(prop.getName());
+    if (seen[key] || depth > 4) {
+        return;
+    }
+    seen[key] = true;
+    const raw = rawValue(prop);
+    if (raw !== 1) {
+        saved.push([prop, raw]);
+        prop.setValue(1);
+    }
+    if (prop.getValue() !== 0) {
+        return;
+    }
+    const n = prop.getNumControllers ? prop.getNumControllers() : 0;
+    for (let i = 0; i < n; i++) {
+        const c = prop.getController(i);
+        const src = c && c.inherits && c.inherits("DzERCLink") && c.active !== false && ERC_OPS[c.type] === "multiply"
+            && c.getProperty ? c.getProperty() : null;
+        if (src && src.getValue() === 0) {
+            primeValue(src, saved, seen, depth + 1);
+        }
+    }
+}
+
 function primeAutoFollow(entries, opts, extra, ownOf) {
     // Lets Daz create the fitted figures' auto-follow morphs for every morph to export (as it does when a user dials
     // one) before the morph lists are read; values are put back. Followers then carry every projected morph.
     // extra: more morph names to prime on root figures (the correctives); ownOf: node key -> { name: true }, a fitted
     // figure's own correctives, primed on it so that a geograft on it gets them (the Toon Base Shorts graft on G9 Base
-    // Shorts). A combined corrective that a factor keeps at 0 in the rest pose is not created this way.
+    // Shorts). Daz projects a morph only once its value is non-zero (measured 2026-12-06: Genesis 9's combined
+    // corrective facs_cbs_EBR_NSR reaches the eyelashes only while facs_bs_NoseSneerRight, its factor, is non-zero
+    // too), so primeValue() sets the factors as well.
     const wanted = {};
     (opts.morphs || []).concat(extra || []).forEach(function (n) { wanted[String(n)] = true; });
     settle();
@@ -699,11 +923,13 @@ function primeAutoFollow(entries, opts, extra, ownOf) {
             if (own ? !own[String(m.getName())] : (!wanted[String(m.getName())] && !wanted[String(ctl.getLabel())])) {
                 return;
             }
-            const raw = rawValue(ctl);
-            if (raw !== 1) {
-                ctl.setValue(1);
+            const saved = [];
+            primeValue(ctl, saved, {}, 0);
+            if (saved.length) {
                 settle();
-                ctl.setValue(raw);
+                for (let i = saved.length - 1; i >= 0; i--) {
+                    saved[i][0].setValue(saved[i][1]);
+                }
             }
         });
     });
@@ -719,19 +945,24 @@ function restorePose(saved) {
     }
 }
 
-function processFamilyMorphs(family, opts, warnings) {
+function processFamilyMorphs(family, opts, warnings, sliders) {
     // family: [{ entry, geo, morphs, rest(Float64Array), records: [], corr }], the root figure first, then its
-    // followers; corr: what exportControls() found for that figure, or null. Everything is measured with the root
-    // figure in its rest pose, so the rest shape is what Daz shows with every bone channel at 0 (correctives that are
-    // not exported at their rest values included) whatever the current pose. Morph values are switched to measure
-    // what each exported morph does (including morphs it drives through formulas); the pose and the values are
-    // restored afterwards. Sets f.rest (rest shape) and f.records (Morph records).
+    // followers; corr: what exportControls() found for that figure, or null; sliders: the root's (control id ->
+    // { prop, ... }). Everything is measured with the root figure in its rest pose and the sliders at 0, so the rest
+    // shape is what Daz shows with every bone channel and slider at 0 (correctives that are not exported at their rest
+    // values included) whatever the current pose and expression. Morph values are switched to measure what each
+    // exported shape morph does (including morphs it drives through formulas); the pose and the values are restored
+    // afterwards. Sets f.rest (rest shape) and f.records (Morph records).
+    sliders = sliders || {};
     const isPoseDriven = makePoseDrivenTest();
-    // the root's correctives; on followers also every follower's own (a geograft follows its target's)
-    const rootSet = {}, anySet = {};
+    const isSliderDriven = makeSliderDrivenTest(sliders);
+    // the root's correctives and expression morphs; on followers also every follower's own (a geograft follows its
+    // target's), with their kinds (the root's first)
+    const rootSet = {}, anySet = {}, kindOf = {};
     family.forEach(function (f, fi) {
         Object.keys(f.corr ? f.corr.correctives : {}).forEach(function (n) {
             anySet[n] = true;
+            kindOf[n] = kindOf[n] || f.corr.kinds[n];
             if (fi === 0) { rootSet[n] = true; }
         });
     });
@@ -751,10 +982,10 @@ function processFamilyMorphs(family, opts, warnings) {
             if (!wanted || seenNames[name]) {
                 return;
             }
-            if (isPoseDriven(ctl)) {
+            if (isPoseDriven(ctl) || isSliderDriven(ctl)) {
                 if ((wantedNames[name] || wantedNames[String(ctl.getLabel())]) && !exportedIn(fi, m)) {
-                    warnings.push(f.entry.node.getLabel() + ": morph " + name + " is driven by the pose but 0 in "
-                        + "every pose here (or has no deltas); not exported");
+                    warnings.push(f.entry.node.getLabel() + ": morph " + name + " is driven by the pose or a slider "
+                        + "but does not change with them here (or has no deltas); not exported");
                 }
                 return;
             }
@@ -776,6 +1007,7 @@ function processFamilyMorphs(family, opts, warnings) {
     const pose = [];
     try {
         setRestPose(family[0].entry.node, pose);
+        Object.keys(sliders).forEach(function (id) { setRaw(sliders[id].prop, 0, pose); });
         toggles.forEach(function (t) { t.ctl.setValue(0); });
         const v0 = readValues(family);
 
@@ -855,8 +1087,8 @@ function processFamilyMorphs(family, opts, warnings) {
             });
         });
 
-        // correctives: their own deltas, driven by the object's own control; a fitted object's corrective without one
-        // follows the morph of the same name on the figure it is fitted to
+        // correctives and expression morphs: their own deltas, driven by the object's own control; a fitted object's
+        // morph without one follows the morph of the same name on the figure it is fitted to
         family.forEach(function (f, fi) {
             const nv = f.rest.length / 3;
             f.morphs.forEach(function (m) {
@@ -873,7 +1105,7 @@ function processFamilyMorphs(family, opts, warnings) {
                     name: name,
                     label: String(ctl.getLabel()),
                     group: String(ctl.getPath ? ctl.getPath() : "") || "/Morphs",
-                    kind: "corrective",
+                    kind: kindOf[name] || "corrective",
                     value: rawValue(ctl),
                     min: Math.min(ctl.getMin(), ctl.getMax()),
                     max: Math.max(ctl.getMin(), ctl.getMax()),
@@ -1052,18 +1284,28 @@ function sortedBones(figure) {
     return out;
 }
 
-function exportFigureData(node, nv, warnings) {
+function exportFigureData(node, nv, warnings, sliders) {
+    // sliders: the root figure's (control id -> { prop, ... }); centres and end points are read with them at 0, the
+    // pose as Daz shows it (format/SPEC.md "Sliders")
     const bones = sortedBones(node);
     const skeleton = [];
     const pose = [];
+    const atZero = {};
+    const saved = [];
+    try {
+        Object.keys(sliders || {}).forEach(function (id) { setRaw(sliders[id].prop, 0, saved); });
+        bones.forEach(function (b) { atZero[b.getName()] = [vec3(b.getOrigin()), vec3(b.getEndPoint())]; });
+    } finally {
+        restorePose(saved);
+    }
     bones.forEach(function (b) {
         const p = b.getNodeParent();
         skeleton.push({
             name: String(b.getName()),
             label: String(b.getLabel()),
             parent: p && p.inherits("DzBone") ? String(p.getName()) : null,
-            center: vec3(b.getOrigin()),
-            end: vec3(b.getEndPoint()),
+            center: atZero[b.getName()][0],
+            end: atZero[b.getName()][1],
             orientation: quatHamilton(b.getOrientation()),
             rotation_order: String(b.getRotationOrder()),
             inherits_scale: !!b.inheritsScale(),
@@ -1392,9 +1634,10 @@ function isIdentity(m) {
     return true;
 }
 
-function exportHD(node, root, folder, id, mesh, worldMatrix, warnings) {
-    // The subdivided shape Daz shows at High Resolution (SPEC.md "HD shapes"): the root figure in its rest pose, morphs
-    // at their values, at the deepest level of an HD morph that is on. Daz subdivides its cached mesh only from the
+function exportHD(node, root, folder, id, mesh, worldMatrix, warnings, sliders) {
+    // The subdivided shape Daz shows at High Resolution (SPEC.md "HD shapes"): the root figure in its rest pose, the
+    // sliders (the root's: control id -> { prop, ... }) at 0 like the rest shape, morphs at their values, at the
+    // deepest level of an HD morph that is on. Daz subdivides its cached mesh only from the
     // event loop after the level changed (measured in 6.26, tests/daz/probe_hd2.dsa). The cached mesh is in world
     // space; worldMatrix (the record's world_matrix) takes it back to the space of Mesh.vertices. Returns the HD record,
     // or null when no HD morph is on. The shape's resolution and SubD levels and the pose are put back afterwards.
@@ -1418,6 +1661,7 @@ function exportHD(node, root, folder, id, mesh, worldMatrix, warnings) {
     let n = 0;
     try {
         setRestPose(root, pose);
+        Object.keys(sliders || {}).forEach(function (sid) { setRaw(sliders[sid].prop, 0, pose); });
         lod.setValue(1); // "High Resolution"
         view.setValue(level);
         obj.forceCacheUpdate(node, false);
@@ -1503,18 +1747,68 @@ function exportPackage(opts) {
         }
     });
 
-    // pose-driven correctives and driven channels of every root figure, and fitted figures' own correctives
-    // (opts.correctives false: none)
+    // the root figure an entry is fitted to, through clothing (its own key when it is not fitted to anything)
+    function rootKeyOf(e) {
+        let rootKey = nodeKey(e.node);
+        let c = e.conform;
+        while (c) {
+            rootKey = nodeKey(c);
+            const ce = entries.filter(function (x) { return nodeKey(x.node) === rootKey; })[0];
+            c = ce ? ce.conform : null;
+        }
+        return rootKey;
+    }
+
+    // sliders: every root figure's visible pose controls in the groups opts.sliders names (format/SPEC.md "Sliders";
+    // none without opts.sliders)
+    const sliderKeys = {};
+    (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
+    const slidersOf = {};
+    entries.forEach(function (e) {
+        if (e.type !== "figure" || e.conform || opts.correctives === false) {
+            return;
+        }
+        const chosen = {};
+        sliderCandidates(e.node).forEach(function (c) {
+            if (sliderKeys[c.key]) {
+                chosen[c.id] = { prop: c.prop, label: c.label, group: c.group };
+            }
+        });
+        slidersOf[nodeKey(e.node)] = chosen;
+    });
+
+    // pose-driven correctives, expression morphs, driven channels, slider offsets and joint centres of every root
+    // figure, and fitted figures' own (opts.correctives false: none)
     let t = Date.now();
     const corrOf = {};
     const correctiveNames = [];
     const ownOf = {};
-    entries.forEach(function (e) {
-        if (e.type !== "figure" || opts.correctives === false) {
-            return;
-        }
+    function controlsOf(e, warn, targetMorphs) {
         const geo = geometryOf(e.node);
-        const corr = exportControls(e.node, morphsOf(geo.obj), geo.mesh.getNumVertices(), warnings, !!e.conform);
+        const targetBones = {};
+        if (e.conform && e.conform.inherits("DzFigure")) {
+            e.conform.getAllBones().forEach(function (b) { targetBones[String(b.getName())] = true; });
+        }
+        return exportControls(e.node, morphsOf(geo.obj), geo.mesh.getNumVertices(), warn,
+            { fitted: !!e.conform, sliders: slidersOf[rootKeyOf(e)] || {}, targetBones: targetBones,
+                targetMorphs: targetMorphs });
+    }
+    function keyNames(node) {
+        // the morph names that become shape keys of an exported figure: its correctives and expression morphs, and
+        // for a fitted one also those of the figures it follows
+        const out = {};
+        for (let k = 0, n = node; n && k < 8; k++) {
+            const corr = corrOf[nodeKey(n)];
+            Object.keys(corr ? corr.correctives : {}).forEach(function (name) { out[name] = true; });
+            const ne = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(n); })[0];
+            n = ne ? ne.conform : null;
+        }
+        return out;
+    }
+    const figures = entries.filter(function (e) { return e.type === "figure" && opts.correctives !== false; });
+    figures.forEach(function (e) {
+        // fitted figures are read again below; this pass only finds their own correctives to prime
+        const corr = controlsOf(e, e.conform ? [] : warnings);
         corrOf[nodeKey(e.node)] = corr;
         if (!e.conform) {
             Array.prototype.push.apply(correctiveNames, Object.keys(corr.correctives));
@@ -1527,6 +1821,15 @@ function exportPackage(opts) {
     t = Date.now();
     primeAutoFollow(entries, opts, correctiveNames, ownOf);
     timings.prime = Date.now() - t;
+    // the projected morphs Daz has just created bring formulas of their own onto fitted figures' bones (Genesis 9
+    // Mouth's tongue centres read facs_bs_MouthLowerDownLeft, facs_bs_JawOpen and more only from now on)
+    t = Date.now();
+    figures.forEach(function (e) {
+        if (e.conform) {
+            corrOf[nodeKey(e.node)] = controlsOf(e, warnings, keyNames(e.conform));
+        }
+    });
+    timings.controls += Date.now() - t;
 
     // families: each root (no conform target in the list) with the objects fitted to it
     const families = [];
@@ -1541,13 +1844,7 @@ function exportPackage(opts) {
         }
         const item = { entry: e, geo: geo, morphs: e.strands ? [] : morphsOf(geo.obj), rest: rest, records: [],
             corr: corrOf[nodeKey(e.node)] || null };
-        let rootKey = nodeKey(e.node);
-        let c = e.conform;
-        while (c) {
-            rootKey = nodeKey(c);
-            const ce = entries.filter(function (x) { return nodeKey(x.node) === rootKey; })[0];
-            c = ce ? ce.conform : null;
-        }
+        const rootKey = rootKeyOf(e);
         if (!familyOf[rootKey]) {
             familyOf[rootKey] = [];
             families.push(familyOf[rootKey]);
@@ -1562,7 +1859,7 @@ function exportPackage(opts) {
 
     t = Date.now();
     families.forEach(function (fam) {
-        processFamilyMorphs(fam, opts, warnings);
+        processFamilyMorphs(fam, opts, warnings, slidersOf[rootKeyOf(fam[0].entry)] || {});
     });
     timings.morphs = Date.now() - t;
 
@@ -1599,7 +1896,8 @@ function exportPackage(opts) {
             }
             if (opts.hd && !e.strands && !node.inherits("DzGeometryShellNode")) {
                 const th = Date.now();
-                record.hd = exportHD(node, fam[0].entry.node, folder, e.id, record.mesh, record.world_matrix, warnings);
+                record.hd = exportHD(node, fam[0].entry.node, folder, e.id, record.mesh, record.world_matrix, warnings,
+                    slidersOf[rootKeyOf(e)] || {});
                 timings.hd = (timings.hd || 0) + Date.now() - th;
             }
             warnUnsupportedModifiers(node, warnings);
@@ -1609,7 +1907,7 @@ function exportPackage(opts) {
                 record.source.vertex_count = 0;
             }
             if (e.type === "figure") {
-                const fd = exportFigureData(node, nv, warnings);
+                const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {});
                 const corr = corrOf[nodeKey(node)];
                 record.graft = null;
                 const graft = exportGraft(node);
@@ -1623,6 +1921,8 @@ function exportPackage(opts) {
                 record.pose = fd.pose;
                 record.controls = corr ? corr.controls : [];
                 record.driven_channels = corr ? corr.driven : [];
+                record.offset_channels = corr ? corr.offsets : [];
+                record.driven_pivots = corr ? corr.pivots : [];
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
@@ -1658,6 +1958,7 @@ module.exports = {
     PLUGIN_VERSION: PLUGIN_VERSION,
     FORMAT_VERSION: FORMAT_VERSION,
     exportPackage: exportPackage,
+    sliderGroups: sliderGroups,
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,

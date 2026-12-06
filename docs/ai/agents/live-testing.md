@@ -37,6 +37,11 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 8.1, back to Daz (Blender) | `python -I tools/blender_run.py --version all tests/blender/export_graft_to_daz.py -- --src work/daz-runs/<Graft run>/pkg-rest --out work/to-daz-graft` | 0 written: `work/to-daz-graft/<52\|53>/expected.json` |
 | Plan item 8.1, back to Daz (Daz) | `daz_run.ps1 -Script tests\daz\load_graft.dsa -Instance LoadGraft -Job work\to-daz-graft\job.json -TimeoutSec 900`, then `python -I tests/daz/check_load_graft.py work/daz-runs/<run>` | 0 every check passed, negative controls included |
 | Geograft probes (plan item 8.1) | `daz_run.ps1 -Script tests\daz\probe_graft<n>.dsa -Instance Graft` (n = empty, 2, 3, 4) | 0 probe ran (findings below) |
+| Sliders on generated data | `python -I tools/blender_run.py --version all tests/blender/test_sliders_synth.py`; the constraint stack alone: `tests/blender/probe_slider_rig.py` | 0 ok (no Daz content) |
+| Plan item 9.1, Daz export | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800`, job `{"mode": "export"}` | 0 `pkg-sliders`, `pkg-plain` and `truth-export.json` written (about 50 s of script time) |
+| Plan item 9.1, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>` | 0 combinations recorded; writes `sliders-combos-<5.2\|5.3>.json` and the vertex files into the export run |
+| Plan item 9.1, Daz check | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800`, job `{"mode": "check", "combos": [<both combination files>]}`, then `python -I tests/daz/check_sliders_g9.py work/daz-runs/<check run>` | 0 every combination within 0.001 cm (vertices, bones) and 0.001 (values), negative controls fail |
+| Scale and `inherits_scale` vs `pose.py` | `daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale`, then `python -I tests/daz/check_scale.py work/daz-runs/<run>` | 0 the model matches Daz, full inheritance does not |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -272,6 +277,41 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   have at most 6 direct inputs, depth at most 4, at most 33 visible controls upstream; all their links are DeltaAdd
   except two Keyed ones.
 
+## Sliders in Daz and Blender (DS 6.26, Blender 5.2.5 and 5.3.0, plan item 9.1)
+
+- Blender 5.2 and 5.3 give a new driver's F-curve two Bezier keys on the identity line, which turn values within about
+  1e-4 of 0 into 0 (3e-5 came out 0.0; a moved joint centre is often that small). The importer clears them
+  (`importer.new_driver`); `test_sliders_synth.py` checks for keyless curves and an exact 3e-5.
+- Follow links (`getFollowProperty()`): a property with ERC links of its own that also follows another gets the
+  followed property's change from its default added (`getFollowValue()`; Genesis 9 Mouth's `facs_bs_TongueOut`,
+  tongue centres off by up to 1.88 cm without it).
+- Projected morphs, and the ERC links from them to fitted figures' bone centres, appear only after the target morph has
+  been non-zero (event loop): the exporter primes first and reads fitted figures' formulas after that (tongue centres
+  off by 0.004 cm otherwise). Daz projects a morph only once its value is non-zero, so a combined corrective
+  (`facs_cbs_EBR_NSR` = blink x factor nose sneer) needs its factor set too (`primeValue`; probe 2026-12-06: own value
+  1 alone made nothing, both inputs or own value plus factor made the eyelashes' and tear's copies). Ones with no
+  deltas there are not made at all (`facs_cbs_MP_*`, `JO_*` on the eyelashes): eyelashes and tear now carry 16 of
+  Genesis 9's 25, before 8 (vertex errors 0.1-0.26 cm in 3 combinations).
+- The Daz check keeps the limits of channels only formulas drive: Blender clamps the exported control the same way
+  (`l_eyelidlower` XRotate stops at -10 when presets add up past it; 0.31 degrees off when unlimited).
+- `inherits_scale` is false on 137 of Genesis 9's 138 bones (all but `hip`). Daz then moves a bone with its parent's
+  scale without scaling it: centre where `W_parent * T(center + translation)` puts it, linear part the rotation of
+  `W_parent`'s (polar decomposition) times the bone's own (`tests/daz/probe_scale.dsa`, run 20261206-034238-Scale:
+  2.7e-5 cm; full inheritance 17.7 cm off). `pose.py` follows this since 0.9; Blender bones stay `FULL`, and the
+  channels written for Daz carry the scale Blender's inheritance gives each bone.
+- Rigify's IK stretch (default on) scales Daz bones when an IK target is out of reach. With the rule above the bones
+  then match Daz within 0.0002 cm, but the vertices that blend bones of different scale do not (run
+  20261206-033610-Sliders: 20 of 25 Rigify combinations, up to 0.51 cm, 2038 of 25182 body vertices; every scaled
+  combination fails, every unscaled one passes, in 5.2.5 and 5.3.0). Single-bone vertices and those blending bones of
+  equal scale are exact, so it is how dual-quaternion skinning blends scale. Blender's rule (scale matrices about each
+  bone's head blended linearly, then the blended rigid dual quaternion) reproduces Blender exactly; it, linear blend
+  skinning, scale about the origin, scale after the rigid part, per-bone full transforms as dual quaternions and three
+  other variants all miss Daz (best median 0.0015 cm). Open.
+- Run 20261206-033347-Sliders (export) / 20261206-033610-Sliders (check): 398 sliders, 123 helper bones; import 2.7 s
+  with sliders, 1.0 s without; package 80.8 MB (46.5 MB without), .blend 16.6 MB (7.0 MB); slider animation 244 fps
+  (5.2.5) and 196 fps (5.3.0), bone animation without sliders 1088 and 930 fps. Native combinations worst 0.00033 cm,
+  regression (sliders at the export values) 0.00015 cm.
+
 ## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
 
 - Graft API on the graft figure: `isGraftFollowing()`, `getNumWeldPoints()`, `getFollowerWeldIndex(i)` (own vertex),
@@ -292,7 +332,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   the instance (`General` 0, `Blended` 2, `DualQuat` 1); both shorts objects are General with dual quaternions.
 - Priming projected morphs by setting a corrective's raw value to 1 does not create the ones a multiplicative factor
   keeps at 0 in the rest pose (`body_cbs_thigh_x115n_z90p_l` and `_z90n_r`): the rest package's shorts have 21
-  morphs, the pose3 package's 23.
+  morphs, the pose3 package's 23. Since plan item 9.1 the exporter sets the factors too (see "Sliders").
 - Test side: reading cached geometry at base resolution (`LOD` 0) must put the level back before the next export, or
   that export records subdivision level 0.
 - Loading a morph of the same name onto a target and its graft (`load_graft.dsa`): Daz gives the graft's morph a

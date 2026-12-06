@@ -279,5 +279,177 @@ class FoldTest(unittest.TestCase):
             F.driver_expression(F.fold(adds(40), ["c"]), "c", bone_var)
 
 
+def add(cid, scalar=1.0, addend=0.0):
+    return {"op": "add", "source": {"control": cid}, "scalar": scalar, "addend": addend}
+
+
+def slider_graph():
+    """Sliders (format/SPEC.md "Sliders"): a preset driving face controls, a face control read by a spline, a morph
+    that also depends on the pose, a long sum of sliders, and a control that is constant (not exported as a slider)."""
+    g = {
+        "preset": control(0.0, lo=0.0, hi=1.0),
+        "smile": control(0.0, [add("preset", 0.8)], -1.0, 1.0),
+        "wide": control(0.0, [add("preset", -0.5, 0.1)], -1.0, 1.0, clamped=False),
+        "dial": control(0.3),  # not a slider: folded into a constant
+        "grin": control(0.0, [add("smile"), add("dial", 2.0)], 0.0, 1.0),
+        "squint": control(0.0, [{"op": "spline", "source": {"control": "smile"}, "keys": [[0, 0], [0.5, 0.2], [1, 1]],
+                                 "interpolation": "tcb"}]),
+        "jcm": control(0.0, [{"op": "spline", "source": bone("forearm", "y"), "keys": [[-135, 1], [-75, 0], [0.5, 0]],
+                              "interpolation": "tcb"},
+                             {"op": "multiply", "source": {"control": "wide"}, "scalar": 1.0, "addend": 0.5}], 0, 2),
+        "jaw": control(0.0, [add("smile", 12.5), add("wide", -7.25)], -180, 180, clamped=False),
+        "pivot": control(10.0, [add("smile", 0.35), add("preset", -0.125)], -1000, 1000, clamped=False),
+    }
+    for k in range(9):  # long: a sum of every slider many times
+        g[f"s{k}"] = control(0.0, [add("preset", 0.1 + k / 7), add("smile", 1 / 3 + k), add("wide", -k / 11)],
+                             -50, 50, clamped=False)
+    g["long"] = control(0.0, [add(f"s{k}", 1 / (k + 3)) for k in range(9)], -50, 50, clamped=False)
+    return g
+
+
+SLIDERS = ("preset", "smile", "wide")
+TARGETS = ("grin", "squint", "jcm", "jaw", "pivot", "long", "smile")
+
+
+def slider_key(src):
+    if "slider" in src:
+        return ("slider", src["slider"]), 1.0
+    return ("bone", src["bone"], src["axis"]), SCALES[(src["bone"], src["axis"])]
+
+
+def run_drivers(drivers, cut, targets, sliders, pose):
+    """Values of the targets as Blender would compute them: cut controls first, each driver from its variables."""
+    computed = {}
+
+    def env(names):
+        out = {}
+        for var, key in names.items():
+            if key[0] == "slider":
+                out[var] = sliders[key[1]]
+            elif key[0] == "control":
+                out[var] = computed[key[1]]
+            else:
+                out[var] = pose[(key[1], key[2])] / SCALES[(key[1], key[2])]
+        return out
+
+    for cid in cut:
+        expr, names = drivers[cid]
+        computed[cid] = run_expression(expr, env(names))
+    return {t: run_expression(drivers[t][0], env(drivers[t][1])) for t in targets}
+
+
+class SliderTest(unittest.TestCase):
+    def test_fold_keeps_sliders_live(self):
+        folded = F.fold(slider_graph(), TARGETS, SLIDERS)
+        self.assertEqual(folded["dial"], 0.3)
+        self.assertTrue(folded["preset"]["own"])  # a slider without inputs is still a variable
+        self.assertEqual(folded["preset"]["value"], 0.0)
+        self.assertFalse(folded["grin"]["own"])
+        self.assertAlmostEqual(folded["grin"]["value"], 0.6)  # the constant dial folded in
+        # without sliders everything here but the pose-driven corrective is a constant
+        plain = F.fold(slider_graph(), TARGETS)
+        self.assertIsInstance(plain["grin"], float)
+        self.assertIsInstance(plain["jcm"], dict)
+
+    def test_evaluate_own_values(self):
+        g = slider_graph()
+        v = F.evaluate(g, lambda s: 0.0, {"preset": 0.5, "smile": 0.25})
+        self.assertAlmostEqual(v["smile"], 0.25 + 0.4)
+        self.assertAlmostEqual(v["grin"], 1.0)  # 0.65 + 0.6 clamped
+        self.assertEqual(g["smile"]["value"], 0.0)  # the records are not changed
+
+    def test_planned_drivers_match_evaluate(self):
+        g = slider_graph()
+        folded = F.fold(g, TARGETS, SLIDERS)
+        drivers, cut = F.plan_drivers(folded, TARGETS, slider_key)
+        self.assertIn("smile", cut)  # read by a spline
+        self.assertTrue(cut)
+        for cid, (expr, _) in drivers.items():
+            self.assertLessEqual(len(expr), F.EXPRESSION_LIMIT, cid)
+        for c in cut:  # each after the cut controls it reads
+            reads = [k[1] for k in drivers[c][1].values() if k[0] == "control"]
+            self.assertTrue(all(cut.index(r) < cut.index(c) for r in reads), c)
+        rng = random.Random(9)
+        for _ in range(300):
+            own = {"preset": rng.uniform(0, 1), "smile": rng.uniform(-1, 1), "wide": rng.uniform(-1.5, 1.5)}
+            pose = {k: rng.uniform(-150, 130) for k in SCALES}
+            want = F.evaluate(g, lambda s: pose[(s["bone"], s["axis"])], own)
+            got = run_drivers(drivers, cut, TARGETS, own, pose)
+            for t in TARGETS:
+                # long ones fall back to 8 or 7 significant digits before anything is cut (as in FoldTest)
+                self.assertAlmostEqual(got[t], want[t], delta=1e-5 * max(1.0, abs(want[t])), msg=t)
+
+    def test_negative_control_wrong_slider_value_fails(self):
+        g = slider_graph()
+        drivers, cut = F.plan_drivers(F.fold(g, TARGETS, SLIDERS), TARGETS, slider_key)
+        pose = {k: 0.0 for k in SCALES}
+        want = F.evaluate(g, lambda s: 0.0, {"preset": 0.5, "smile": 0.2, "wide": 0.0})
+        got = run_drivers(drivers, cut, TARGETS, {"preset": 0.5, "smile": 0.0, "wide": 0.0}, pose)
+        self.assertGreater(abs(got["jaw"] - want["jaw"]), 1.0)
+
+    def test_nothing_cut_when_it_fits(self):
+        folded = F.fold(EvaluateTest().graph(), FoldTest.ROOTS)
+        drivers, cut = F.plan_drivers(folded, FoldTest.ROOTS, slider_key)
+        self.assertEqual(cut, [])
+        for cid in FoldTest.ROOTS:  # the same expressions as before sliders, variables named in order of appearance
+            names = {}
+
+            def var_of(src):
+                key, scale = slider_key(src)
+                return names.setdefault(key, F.variable_name(len(names))), scale
+
+            self.assertEqual(drivers[cid][0], F.driver_expression(folded, cid, var_of))
+
+    def test_many_sliders_shared_out_to_partial_sums(self):
+        # a control reading 60 sliders (Genesis 9's lip centres read some 25): too long even with every control cut
+        names = [f"x{k}" for k in range(60)]
+        g = {n: control(0.0, lo=-1, hi=1) for n in names}
+        g["y"] = control(0.25, [add(n, 1 / 7 + k) for k, n in enumerate(names)], -500, 500)
+        g["z"] = control(0.0, [add("y", 0.5), {"op": "multiply", "source": {"control": "x0"}, "scalar": 2.0,
+                                               "addend": 1.0}], -500, 500, clamped=False)
+        folded = F.fold(g, ["y", "z"], names)
+        drivers, cut = F.plan_drivers(folded, ["y", "z"], slider_key)
+        self.assertTrue(any(c.startswith("y#") for c in cut), cut)
+        self.assertNotIn("y#1", folded)  # the caller's nodes are left as they were
+        for cid, (expr, _) in drivers.items():
+            self.assertLessEqual(len(expr), F.EXPRESSION_LIMIT, cid)
+        for c in cut:  # each after the cut controls it reads
+            reads = [k[1] for k in drivers[c][1].values() if k[0] == "control"]
+            self.assertTrue(all(cut.index(r) < cut.index(c) for r in reads), c)
+        rng = random.Random(12)
+        for _ in range(200):
+            own = {n: rng.uniform(-1, 1) for n in names}
+            want = F.evaluate(g, lambda s: 0.0, own)
+            got = run_drivers(drivers, cut, ["y", "z"], own, {})
+            for t in ("y", "z"):  # clamp of y kept on y itself, after the partial sums
+                self.assertAlmostEqual(got[t], want[t], delta=1e-5 * max(1.0, abs(want[t])), msg=t)
+        # negative control: the same sliders with one partial sum left out are off
+        part = next(c for c in cut if c.startswith("y#"))
+        broken = dict(drivers, **{part: ("0.0", {})})
+        own = {n: 0.01 for n in names}  # within y's range: about 18
+        self.assertGreater(abs(run_drivers(broken, cut, ["y"], own, {})["y"] - F.evaluate(g, lambda s: 0.0, own)["y"]),
+                           1.0)
+
+    def test_single_input_too_long_fails(self):
+        keys = [[k * 3.0 - 60.0, (k % 7) / 7.0 + k / 1000.0] for k in range(41)]
+        g = {"y": control(0.0, [{"op": "spline", "source": bone("forearm", "y"), "keys": keys,
+                                 "interpolation": "tcb"}], 0, 2)}
+        with self.assertRaises(F.FormulaError):
+            F.plan_drivers(F.fold(g, ["y"]), ["y"], slider_key)
+
+    def test_sum_node(self):
+        g = slider_graph()
+        folded = F.fold(g, TARGETS, SLIDERS)
+        folded["#loc"] = F.sum_node(folded, [(0.01, "jaw"), (-0.02, "pivot"), (5.0, "dial")], constant=0.1)
+        folded["#const"] = F.sum_node(folded, [(2.0, "dial")], constant=1.0)
+        self.assertEqual(folded["#const"], 1.6)
+        drivers, cut = F.plan_drivers(folded, ["#loc", "#const"], slider_key)
+        own = {"preset": 0.3, "smile": -0.4, "wide": 0.7}
+        want = F.evaluate(g, lambda s: 0.0, own)
+        got = run_drivers(drivers, cut, ["#loc", "#const"], own, {k: 0.0 for k in SCALES})
+        self.assertAlmostEqual(got["#loc"], 0.1 + 0.01 * want["jaw"] - 0.02 * want["pivot"] + 1.5, places=9)
+        self.assertEqual(got["#const"], 1.6)
+
+
 if __name__ == "__main__":
     unittest.main()

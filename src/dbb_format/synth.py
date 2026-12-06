@@ -6,7 +6,7 @@ and the paint shell it uses every record of the format.
 
 import math
 
-from . import hd, package, pose, strands, subd
+from . import formula, hd, package, pose, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -33,30 +33,82 @@ def _uv_set(name, faces):
 
 BEND_KEYS = [[0.0, 0.0], [45.0, 0.6], [90.0, 1.0]]
 TIP_SCALAR = -0.5
+TESTS = "/Pose Controls/Tests"
 
 
-def cube_controls():
+def _ctl(cid, label, value, lo, hi, clamped, inputs=(), group=TESTS, slider=False):
+    return {"id": cid, "label": label, "group": group, "value": value, "min": lo, "max": hi, "clamped": clamped,
+            "slider": slider, "inputs": list(inputs)}
+
+
+def _add(cid, scalar, addend=0.0):
+    return {"op": "add", "source": {"control": cid}, "scalar": scalar, "addend": addend}
+
+
+# sliders of the cube figure (format/SPEC.md "Sliders"): their own values as exported
+SMILE, HAPPY = 0.5, 0.25
+SMILE_FROM_HAPPY = 0.8  # Smile = clamp(own + 0.8 * Happy, -1, 1), a preset driving a face control
+SQUINT_KEYS = [[0.0, 0.0], [0.5, 0.2], [1.0, 1.0]]
+UPPER_Z_PER_SMILE = 20.0  # upper's Z rotation offset, degrees per Smile
+TIP_Y_PER_HAPPY = 1.5  # tip's Y translation offset, cm per Happy
+UPPER_CENTER_PER_SMILE = 2.0  # upper's centre: y = 10 + 2 * Smile, x = 1 * Happy (cm)
+
+
+def cube_controls(sliders=False):
     """Controls of the cube figure: corrective BendFix = Bend * Master, Bend a tcb spline of upper's X rotation,
-    Master a constant; tip's X rotation = -0.5 * upper's X rotation (like a twist bone)."""
+    Master a constant; tip's X rotation = -0.5 * upper's X rotation (like a twist bone).
+
+    With `sliders` also the sliders Smile and Happy (Smile reads Happy): expression morphs Grin (= Smile) and Squint
+    (a spline of Smile), an offset on upper's Z rotation (20 * Smile) and on tip's Y translation (1.5 * Happy), and
+    upper's centre moved by both (format/SPEC.md "Sliders")."""
     upper_x = {"bone": "upper", "channel": "rotation", "axis": "x"}
-    return [
-        {"id": "CubeFigure:Master", "label": "Correctives", "value": 1.0, "min": 0.0, "max": 1.0, "clamped": False,
-         "inputs": []},
-        {"id": "CubeFigure:Bend", "label": "Bend", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
-         "inputs": [{"op": "spline", "source": upper_x, "keys": [list(k) for k in BEND_KEYS], "interpolation": "tcb"}]},
-        {"id": "BendFix:Value", "label": "Bend Fix", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
-         "inputs": [
-             {"op": "add", "source": {"control": "CubeFigure:Bend"}, "scalar": 1.0, "addend": 0.0},
-             {"op": "multiply", "source": {"control": "CubeFigure:Master"}, "scalar": 1.0, "addend": 0.0},
-         ]},
-        {"id": "tip:XRotate", "label": "Tip Twist", "value": 0.0, "min": -180.0, "max": 180.0, "clamped": True,
-         "inputs": [{"op": "add", "source": upper_x, "scalar": TIP_SCALAR, "addend": 0.0}]},
+    out = [
+        _ctl("CubeFigure:Master", "Correctives", 1.0, 0.0, 1.0, False),
+        _ctl("CubeFigure:Bend", "Bend", 0.0, 0.0, 1.0, True,
+             [{"op": "spline", "source": upper_x, "keys": [list(k) for k in BEND_KEYS], "interpolation": "tcb"}]),
+        _ctl("BendFix:Value", "Bend Fix", 0.0, 0.0, 1.0, True, [
+            _add("CubeFigure:Bend", 1.0),
+            {"op": "multiply", "source": {"control": "CubeFigure:Master"}, "scalar": 1.0, "addend": 0.0},
+        ]),
+        _ctl("tip:XRotate", "Tip Twist", 0.0, -180.0, 180.0, True,
+             [{"op": "add", "source": upper_x, "scalar": TIP_SCALAR, "addend": 0.0}], "/General/Transforms/Rotation"),
     ]
+    if sliders:
+        face = TESTS + "/Face"
+        out += [
+            _ctl("CubeFigure:Happy", "Happy", HAPPY, 0.0, 1.0, True, group=TESTS + "/Expressions", slider=True),
+            _ctl("CubeFigure:Smile", "Smile", SMILE, -1.0, 1.0, True, [_add("CubeFigure:Happy", SMILE_FROM_HAPPY)],
+                 face, slider=True),
+            _ctl("Grin:Value", "Grin", 0.0, 0.0, 1.0, True, [_add("CubeFigure:Smile", 1.0)], face),
+            _ctl("Squint:Value", "Squint", 0.0, 0.0, 1.0, True,
+                 [{"op": "spline", "source": {"control": "CubeFigure:Smile"}, "keys": [list(k) for k in SQUINT_KEYS],
+                   "interpolation": "tcb"}], face),
+            _ctl("upper:ZRotate", "Upper Bend", 0.0, -180.0, 180.0, False,
+                 [_add("CubeFigure:Smile", UPPER_Z_PER_SMILE)], "/General/Transforms/Rotation"),
+            _ctl("tip:YTranslate", "Tip Y", 0.0, -100.0, 100.0, False, [_add("CubeFigure:Happy", TIP_Y_PER_HAPPY)],
+                 "/General/Transforms/Translation"),
+            _ctl("upper:YOrigin", "Center Point Y", 10.0, -1000.0, 1000.0, False,
+                 [_add("CubeFigure:Smile", UPPER_CENTER_PER_SMILE)], "/Joint Editor/Center Point"),
+            _ctl("upper:XOrigin", "Center Point X", 0.0, -1000.0, 1000.0, False, [_add("CubeFigure:Happy", 1.0)],
+                 "/Joint Editor/Center Point"),
+        ]
+    return out
 
 
-def cube_figure():
+UPPER_X = 30.0  # the cube figure's pose: upper bent about X
+
+
+def cube_slider_values(own=None, upper_x=UPPER_X):
+    """Control id -> value of the cube figure's controls (with sliders) for upper's X rotation `upper_x` and the
+    sliders' own values `own` (id -> value; the exported values when None)."""
+    controls = {c["id"]: c for c in cube_controls(sliders=True)}
+    return formula.evaluate(controls, lambda _source: upper_x, own)  # upper's X rotation is the only bone source
+
+
+def cube_figure(sliders=False):
     """A box 'figure' 20 cm tall with bones `lower` and `upper` and a bone `tip` at the top that a control turns;
-    `upper` is bent 30 degrees about X."""
+    `upper` is bent 30 degrees about X. With `sliders`, the sliders of `cube_controls` at their exported values:
+    expression morphs Grin and Squint, offsets on upper and tip, upper's centre moved."""
     vertices, faces = _box(10.0, 20.0)
     # split at the middle so the two bones have their own vertices
     vertices = vertices[:4] + [[x, 10.0, z] for x, _, z in vertices[:4]] + vertices[4:]
@@ -90,12 +142,45 @@ def cube_figure():
             "rotation_order": "XYZ", "inherits_scale": True,
         },
     ]
-    rotations = {"lower": [0.0, 0.0, 0.0], "upper": [30.0, 0.0, 0.0], "tip": [TIP_SCALAR * 30.0, 0.0, 0.0]}
-    channels = [{"bone": b["name"], "rotation": rotations[b["name"]], "translation": [0.0, 0.0, 0.0],
+    rotations = {"lower": [0.0, 0.0, 0.0], "upper": [UPPER_X, 0.0, 0.0], "tip": [TIP_SCALAR * UPPER_X, 0.0, 0.0]}
+    translations = {b["name"]: [0.0, 0.0, 0.0] for b in skeleton}
+    offsets = [{"bone": "upper", "channel": "rotation", "axis": "z", "control": "upper:ZRotate"},
+               {"bone": "tip", "channel": "translation", "axis": "y", "control": "tip:YTranslate"}]
+    pivots = [{"bone": "upper", "axis": "y", "control": "upper:YOrigin"},
+              {"bone": "upper", "axis": "x", "control": "upper:XOrigin"}]
+    centers = {}
+    if sliders:
+        # what Daz shows: the user's own parts (0 here) plus the sliders' parts
+        values = cube_slider_values()
+        rotations["upper"][2] = values["upper:ZRotate"]
+        translations["tip"][1] = values["tip:YTranslate"]
+        centers = pose.current_centers(skeleton, pivots, values)
+    channels = [{"bone": b["name"], "rotation": rotations[b["name"]], "translation": translations[b["name"]],
                  "scale": [1.0, 1.0, 1.0], "general_scale": 1.0} for b in skeleton]
-    world = pose.world_matrices(skeleton, channels)
+    world = pose.world_matrices(skeleton, channels, centers=centers)
     for c in channels:
         c["world_matrix"] = [list(r) for r in world[c["bone"]]]
+    morphs = [
+        {
+            "name": "Stretch", "label": "Stretch", "group": "/Morphs/Tests", "kind": "shape",
+            "value": 0.5, "min": 0.0, "max": 1.0, "source_url": None,
+            "deltas": [[v, 0.0, 5.0, 0.0] for v in upper], "control": None,
+        },
+        {
+            "name": "BendFix", "label": "Bend Fix", "group": TESTS, "kind": "corrective",
+            "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
+            "deltas": [[v, 0.0, 0.0, 1.0] for v in middle], "control": "BendFix:Value",
+        },
+    ]
+    if sliders:
+        morphs += [
+            {"name": "Grin", "label": "Grin", "group": TESTS + "/Face", "kind": "expression", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[8, -1.0, 0.0, 0.0], [9, 1.0, 0.0, 0.0]],
+             "control": "Grin:Value"},
+            {"name": "Squint", "label": "Squint", "group": TESTS + "/Face", "kind": "expression", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[10, 0.0, -2.0, 0.0], [11, 0.0, -2.0, 0.0]],
+             "control": "Squint:Value"},
+        ]
     return {
         "id": "CubeFigure",
         "type": "figure",
@@ -145,20 +230,11 @@ def cube_figure():
         "skeleton": skeleton,
         "skin": {"method": "linear", "weights": weights},
         "pose": channels,
-        "morphs": [
-            {
-                "name": "Stretch", "label": "Stretch", "group": "/Morphs/Tests", "kind": "shape",
-                "value": 0.5, "min": 0.0, "max": 1.0, "source_url": None,
-                "deltas": [[v, 0.0, 5.0, 0.0] for v in upper], "control": None,
-            },
-            {
-                "name": "BendFix", "label": "Bend Fix", "group": "/Pose Controls/Tests", "kind": "corrective",
-                "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
-                "deltas": [[v, 0.0, 0.0, 1.0] for v in middle], "control": "BendFix:Value",
-            },
-        ],
-        "controls": cube_controls(),
+        "morphs": morphs,
+        "controls": cube_controls(sliders),
         "driven_channels": [{"bone": "tip", "channel": "rotation", "axis": "x", "control": "tip:XRotate"}],
+        "offset_channels": offsets if sliders else [],
+        "driven_pivots": pivots if sliders else [],
     }
 
 
@@ -194,11 +270,11 @@ GRAFT_GAP_CM = 0.01  # the graft's own corners sit this far above the cube's top
 CAP_FIX_KEYS = [[0.0, 0.0], [90.0, 1.0]]  # CapFix: linear in upper's X rotation
 
 
-def cube_cap_graft():
+def cube_cap_graft(sliders=False):
     """A pyramid cap grafted onto the cube's top: its 4 corners pair with the cube's top vertices (8-11), the cube's
     top face (1) is hidden, and its apex is its own. Weighted to `upper`; follows the cube's Stretch and BendFix, and
     has a corrective of its own, CapFix, driven by its `upper` bone (like G9 Base Shorts' own correctives)."""
-    fig = cube_figure()
+    fig = cube_figure(sliders)
     top = [fig["mesh"]["vertices"][v] for v in (8, 9, 10, 11)]
     vertices = [[x, y + GRAFT_GAP_CM, z] for x, y, z in top] + [[0.0, 24.0, 0.0]]
     faces = [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]
@@ -254,11 +330,13 @@ def cube_cap_graft():
             },
         ],
         "controls": [
-            {"id": "CapFix:Value", "label": "Cap Fix", "value": 0.0, "min": 0.0, "max": 1.0, "clamped": True,
-             "inputs": [{"op": "spline", "source": {"bone": "upper", "channel": "rotation", "axis": "x"},
-                         "keys": [list(k) for k in CAP_FIX_KEYS], "interpolation": "linear"}]},
+            _ctl("CapFix:Value", "Cap Fix", 0.0, 0.0, 1.0, True,
+                 [{"op": "spline", "source": {"bone": "upper", "channel": "rotation", "axis": "x"},
+                   "keys": [list(k) for k in CAP_FIX_KEYS], "interpolation": "linear"}]),
         ],
         "driven_channels": [],
+        "offset_channels": [],
+        "driven_pivots": [],
     }
 
 
@@ -400,15 +478,15 @@ def write_cube_hd(folder, objects):
     return hd.write(folder, objects["CubeFigure"]["hd"], cube_hd_points(objects["CubeFigure"]["hd"]["level"]))
 
 
-def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0):
+def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
     the paint shell, the hair: write its strand file with write_cube_hair(); an HD shape of the figure at hd_level:
-    write its file with write_cube_hd())."""
-    fig = cube_figure()
+    write its file with write_cube_hd(); the sliders of `cube_controls`)."""
+    fig = cube_figure(sliders)
     if hd_level:
         fig["hd"] = {"file": hd.file_name(fig["id"]), "level": hd_level,
                      "vertex_count": hd.vertex_count(fig["mesh"], hd_level)}
-    objects = [fig, box_prop()] + ([cube_cap_graft()] if graft else []) + ([cube_shell()] if shell else [])
+    objects = [fig, box_prop()] + ([cube_cap_graft(sliders)] if graft else []) + ([cube_shell()] if shell else [])
     objects += [cube_hair()] if hair else []
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED

@@ -138,7 +138,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.7", "0.9", "1.8", "0", "0.8.0", "x.y", None, 1):
+        for bad in ("0.1", "0.8", "0.10", "1.9", "0", "0.9.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -298,26 +298,37 @@ class RuleTest(unittest.TestCase):
 
     def test_13_morph_control(self):
         self._fresh()
-        stretch, fix = self.fig["morphs"]
+        stretch, fix, grin = self.fig["morphs"][:3]
         stretch["control"] = "BendFix:Value"
-        self.assertReported("only a corrective has a control")
+        self.assertReported("a shape morph has no control")
         stretch["control"] = None
         fix["control"] = "Nope"
         self.assertReported("is not a control of the object")
         fix["control"] = None
         self.assertReported("needs a control unless")
-        # a fitted figure's corrective follows the figure's morph of the same name
-        self._fresh()
-        shirt = copy.deepcopy(self.fig)
-        shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
-                     driven_channels=[], hd=None)
-        shirt["morphs"] = [dict(copy.deepcopy(self.fig["morphs"][1]), control=None)]
-        self.root["objects"]["Shirt"] = shirt
-        self.root["manifest"]["objects"].append(
-            {"id": "Shirt", "type": "figure", "file": "objects/Shirt.json", "label": "Shirt"})
+        # an expression morph's control reads a slider, a corrective's does not
+        fix["control"] = "Grin:Value"
+        self.assertReported("an expression morph's control reads a slider")
+        fix["control"] = "BendFix:Value"
+        grin["control"] = "BendFix:Value"
+        self.assertReported("an expression morph's control reads a slider")
+        grin["control"] = "CubeFigure:Smile"  # a slider itself
         self.assertEqual(_support.validate_root(self.root), [])
-        shirt["morphs"][0]["name"] = "Other"
-        self.assertReported("has no morph 'Other' to follow")
+        # a fitted figure's corrective or expression morph follows the figure's morph of the same name
+        for name in ("BendFix", "Grin"):
+            with self.subTest(morph=name):
+                self._fresh()
+                shirt = copy.deepcopy(self.fig)
+                shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
+                             driven_channels=[], offset_channels=[], driven_pivots=[], hd=None)
+                morph = next(m for m in self.fig["morphs"] if m["name"] == name)
+                shirt["morphs"] = [dict(copy.deepcopy(morph), control=None)]
+                self.root["objects"]["Shirt"] = shirt
+                self.root["manifest"]["objects"].append(
+                    {"id": "Shirt", "type": "figure", "file": "objects/Shirt.json", "label": "Shirt"})
+                self.assertEqual(_support.validate_root(self.root), [])
+                shirt["morphs"][0]["name"] = "Other"
+                self.assertReported("has no morph 'Other' to follow")
 
     def test_14_driven_channels(self):
         self._fresh()
@@ -330,6 +341,52 @@ class RuleTest(unittest.TestCase):
         channels[0]["bone"] = "tip"
         channels[0]["control"] = "Nope"
         self.assertReported("is not a control")
+
+    def test_14_offset_channels_and_pivots(self):
+        cases = [
+            (lambda f: f["offset_channels"].append(dict(f["driven_channels"][0])), "appears twice in driven_channels"),
+            (lambda f: f["offset_channels"].append(dict(f["offset_channels"][0])), "appears twice"),
+            (lambda f: f["offset_channels"][0].__setitem__("bone", "nope"), "is not a bone"),
+            (lambda f: f["offset_channels"][0].__setitem__("control", "Nope"), "is not a control"),
+            (lambda f: f["offset_channels"][0].__setitem__("control", "tip:XRotate"), "reads no bone"),
+            # through others: the slider Happy, which Smile and so upper's offset read, made to read a bone
+            (lambda f: next(c for c in f["controls"] if c["id"] == "CubeFigure:Happy")["inputs"].append(
+                {"op": "add", "source": {"bone": "lower", "channel": "rotation", "axis": "y"}, "scalar": 1.0,
+                 "addend": 0.0}), "reads no bone"),
+            (lambda f: f["driven_pivots"].append(dict(f["driven_pivots"][0])), "appears twice"),
+            (lambda f: f["driven_pivots"][0].__setitem__("bone", "nope"), "is not a bone"),
+            (lambda f: f["driven_pivots"][0].__setitem__("control", "Nope"), "is not a control"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self._fresh()
+                mutate(self.fig)
+                self.assertReported(text)
+        self._fresh()
+        self.assertEqual(_support.validate_root(self.root), [])
+        # a driven pivot's control may read bones (Genesis 9 Mouth's tongue centres read body_cbs_head_x25p)
+        self.fig["driven_pivots"][0]["control"] = "CubeFigure:Bend"
+        self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_12_fitted_bone_sources(self):
+        # a fitted figure's controls may read the bones of the figure it is fitted to, not others
+        self._fresh()
+        shirt = copy.deepcopy(self.fig)
+        shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", driven_channels=[],
+                     offset_channels=[], driven_pivots=[], hd=None, morphs=[])
+        shirt["skeleton"] = [b for b in shirt["skeleton"] if b["name"] != "tip"]
+        shirt["pose"] = [p for p in shirt["pose"] if p["bone"] != "tip"]
+        shirt["skin"]["weights"].pop("tip", None)
+        shirt["controls"] = [{"id": "Shirt:Fix", "label": "Fix", "group": "", "value": 0.0, "min": 0.0, "max": 1.0,
+                              "clamped": True, "slider": False,
+                              "inputs": [{"op": "add", "source": {"bone": "tip", "channel": "rotation", "axis": "x"},
+                                          "scalar": 1.0, "addend": 0.0}]}]
+        self.root["objects"]["Shirt"] = shirt
+        self.root["manifest"]["objects"].append(
+            {"id": "Shirt", "type": "figure", "file": "objects/Shirt.json", "label": "Shirt"})
+        self.assertEqual(_support.validate_root(self.root), [])
+        shirt["controls"][0]["inputs"][0]["source"]["bone"] = "elbow"
+        self.assertReported("'elbow' is not a bone of the object or of the figures it is fitted to")
 
     def test_16_grafts(self):
         cap = self.root["objects"]["CubeCap"]

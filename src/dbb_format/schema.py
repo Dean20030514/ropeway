@@ -10,7 +10,7 @@ import re
 from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.8"
+FORMAT_VERSION = "0.9"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -81,6 +81,8 @@ RECORDS = {
         "morphs": F("array<Morph>"),
         "controls": F("array<Control>", "figure"),
         "driven_channels": F("array<DrivenChannel>", "figure"),
+        "offset_channels": F("array<DrivenChannel>", "figure"),
+        "driven_pivots": F("array<DrivenPivot>", "figure"),
     },
     "Source": {
         "asset_url": F("string|null"),
@@ -171,10 +173,12 @@ RECORDS = {
     "Control": {
         "id": F("string"),
         "label": F("string"),
+        "group": F("string"),
         "value": F("number"),
         "min": F("number"),
         "max": F("number"),
         "clamped": F("boolean"),
+        "slider": F("boolean"),
         "inputs": F("array<Input>"),
     },
     "Input": {
@@ -194,6 +198,11 @@ RECORDS = {
     "DrivenChannel": {
         "bone": F("string"),
         "channel": F("string", values=("rotation", "translation")),
+        "axis": F("string", values=("x", "y", "z")),
+        "control": F("string"),
+    },
+    "DrivenPivot": {
+        "bone": F("string"),
         "axis": F("string", values=("x", "y", "z")),
         "control": F("string"),
     },
@@ -455,7 +464,9 @@ def _object_rules(obj, path, errors):
             missing = sorted(bones - set(posed))
             extra = sorted(set(posed) - bones)
             errors.append(f"{path}.pose: needs exactly one entry per bone (missing {missing}, unknown {extra})")
-        _control_rules(obj, bones, path, errors)
+        deps = _control_rules(obj, bones, path, errors)
+    else:
+        deps = {}
 
     for i, mat in enumerate(obj["materials"]):
         for label, prop in mat["properties"].items():
@@ -471,12 +482,15 @@ def _object_rules(obj, path, errors):
             errors.append(f"{mpath}: duplicate morph name {morph['name']!r}")
         seen.add(morph["name"])
         ctl = morph["control"]
-        if morph["kind"] != "corrective" and ctl is not None:
-            errors.append(f"{mpath}.control: only a corrective has a control")
-        elif morph["kind"] == "corrective" and ctl is None and obj["conform_target"] is None:
-            errors.append(f"{mpath}.control: a corrective needs a control unless its object is fitted to a figure")
+        if morph["kind"] == "shape" and ctl is not None:
+            errors.append(f"{mpath}.control: a shape morph has no control")
+        elif morph["kind"] != "shape" and ctl is None and obj["conform_target"] is None:
+            errors.append(f"{mpath}.control: a {morph['kind']} morph needs a control unless its object is fitted to a "
+                          f"figure")
         elif ctl is not None and ctl not in controls:
             errors.append(f"{mpath}.control: {ctl!r} is not a control of the object")
+        elif ctl is not None and deps is not None and (morph["kind"] == "expression") != deps[ctl][0]:
+            errors.append(f"{mpath}.control: an expression morph's control reads a slider, a corrective's does not")
         if morph["min"] > morph["max"]:
             errors.append(f"{mpath}: min is greater than max")
         indices = [d[0] for d in morph["deltas"]]
@@ -604,7 +618,8 @@ def _graft_target_rules(obj, target, path, errors):
 
 
 def _control_rules(obj, bones, path, errors):
-    """Rules 12 and 14 for a figure."""
+    """Rules 12 and 14 for a figure. Returns {control id: (reads a slider, reads a bone)}, counting the control
+    itself and what it reads through others, or None when the controls are not valid."""
     before = len(errors)
     controls = {}
     for i, c in enumerate(obj["controls"]):
@@ -626,7 +641,7 @@ def _control_rules(obj, bones, path, errors):
                     errors.append(f"{ipath}.source: {src['control']!r} is not a control of the object")
             elif keys != {"bone", "channel", "axis"}:
                 errors.append(f"{ipath}.source: needs either control, or bone, channel and axis")
-            elif src["bone"] not in bones:
+            elif src["bone"] not in bones and obj["conform_target"] is None:  # fitted: validate_package_data
                 errors.append(f"{ipath}.source: {src['bone']!r} is not a bone")
             own, other = (("keys", "interpolation"), ("scalar", "addend"))[::1 if inp["op"] == "spline" else -1]
             if not all(k in inp for k in own) or any(k in inp for k in other):
@@ -635,22 +650,49 @@ def _control_rules(obj, bones, path, errors):
                 keys = inp["keys"]
                 if not keys or any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
                     errors.append(f"{ipath}.keys: needs at least one key, x increasing")
+    deps = None
     if len(errors) == before:
         try:
-            formula.order(controls)
+            ordered = formula.order(controls)
         except formula.FormulaError as e:
             errors.append(f"{path}.controls: {e}")
+        else:
+            deps = {}
+            for cid in ordered:
+                slider, bone = bool(controls[cid]["slider"]), False
+                for inp in controls[cid]["inputs"]:
+                    if "control" in inp["source"]:
+                        s, b = deps[inp["source"]["control"]]
+                        slider, bone = slider or s, bone or b
+                    else:
+                        bone = True
+                deps[cid] = (slider, bone)
     seen = set()
-    for i, d in enumerate(obj["driven_channels"]):
-        dpath = f"{path}.driven_channels[{i}]"
-        key = (d["bone"], d["channel"], d["axis"])
-        if key in seen:
-            errors.append(f"{dpath}: {d['bone']} {d['channel']} {d['axis']} appears twice")
-        seen.add(key)
-        if d["bone"] not in bones:
-            errors.append(f"{dpath}.bone: {d['bone']!r} is not a bone")
-        if d["control"] not in controls:
-            errors.append(f"{dpath}.control: {d['control']!r} is not a control")
+    for key_ in ("driven_channels", "offset_channels"):
+        for i, d in enumerate(obj[key_]):
+            dpath = f"{path}.{key_}[{i}]"
+            key = (d["bone"], d["channel"], d["axis"])
+            if key in seen:
+                errors.append(f"{dpath}: {d['bone']} {d['channel']} {d['axis']} appears twice in driven_channels and "
+                              f"offset_channels")
+            seen.add(key)
+            if d["bone"] not in bones:
+                errors.append(f"{dpath}.bone: {d['bone']!r} is not a bone")
+            if d["control"] not in controls:
+                errors.append(f"{dpath}.control: {d['control']!r} is not a control")
+            elif key_ == "offset_channels" and deps is not None and deps[d["control"]][1]:
+                errors.append(f"{dpath}.control: an offset channel's control reads no bone")
+    seen = set()
+    for i, p in enumerate(obj["driven_pivots"]):
+        ppath = f"{path}.driven_pivots[{i}]"
+        if (p["bone"], p["axis"]) in seen:
+            errors.append(f"{ppath}: {p['bone']} {p['axis']} appears twice")
+        seen.add((p["bone"], p["axis"]))
+        if p["bone"] not in bones:
+            errors.append(f"{ppath}.bone: {p['bone']!r} is not a bone")
+        if p["control"] not in controls:
+            errors.append(f"{ppath}.control: {p['control']!r} is not a control")
+    return deps
 
 
 def validate_object(obj, strict=True, path="object"):
@@ -790,10 +832,28 @@ def validate_package_data(manifest, objects, strict=True):
             continue
         names = {m.get("name") for m in target["morphs"] if isinstance(m, dict)}
         for j, morph in enumerate(obj.get("morphs") or []):
-            if isinstance(morph, dict) and morph.get("kind") == "corrective" and morph.get("control") is None \
+            if isinstance(morph, dict) and morph.get("kind") in ("corrective", "expression") \
+                    and morph.get("control") is None \
                     and morph.get("name") not in names:
                 errors.append(f"objects/{entry['id']}.morphs[{j}].control: none, and {obj['conform_target']!r} has no "
                               f"morph {morph.get('name')!r} to follow")
+    for oid in sorted(valid):  # rule 12, a fitted object's bone sources: its bones or its targets'
+        obj = objects[oid]
+        if obj["type"] != "figure" or obj["conform_target"] is None:
+            continue
+        bones, seen, ref = set(), {oid}, oid
+        while ref in objects and isinstance(objects[ref], dict):
+            bones.update(b.get("name") for b in objects[ref].get("skeleton") or [] if isinstance(b, dict))
+            ref = objects[ref].get("conform_target")
+            if ref in seen:
+                break
+            seen.add(ref)
+        for i, c in enumerate(obj["controls"]):
+            for j, inp in enumerate(c["inputs"]):
+                name = inp["source"].get("bone")
+                if name is not None and name not in bones:
+                    errors.append(f"objects/{oid}.controls[{i}].inputs[{j}].source: {name!r} is not a bone of the "
+                                  f"object or of the figures it is fitted to")
     for oid in sorted(valid):  # rule 16, the target side
         obj = objects[oid]
         target = obj.get("conform_target")

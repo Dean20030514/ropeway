@@ -100,12 +100,12 @@ class PackageTest(unittest.TestCase):
         path = os.path.join(self.dir, "manifest.json")
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        data["format_version"] = "0.9"
+        data["format_version"] = "0.8"
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f)
         with self.assertRaises(PackageError) as cm:
             package.read_package(self.dir)
-        self.assertIn("'0.9' cannot be read", str(cm.exception))
+        self.assertIn("'0.8' cannot be read", str(cm.exception))
 
     def test_not_a_package(self):
         os.makedirs(self.dir)

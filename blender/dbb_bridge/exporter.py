@@ -252,6 +252,9 @@ def pose_channels(context, arm):
             "center": list(bone["dbb_center"]),
             "orientation": list(bone["dbb_orientation"]),
             "rotation_order": str(bone["dbb_rotation_order"]),
+            # Daz moves a bone that does not inherit scale with its parent's scale without scaling it, so the
+            # channels carry the scale Blender's full inheritance gives it (bones imported before 0.9: inherited)
+            "inherits_scale": bool(bone.get("dbb_inherits_scale", True)),
         })
         names.add(bone.name)
         pb = arm.pose.bones[bone.name]

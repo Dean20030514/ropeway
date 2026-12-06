@@ -5,7 +5,7 @@ File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a D
 script "Load from Blender".
 File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported figure (clothing.py).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
-3D View sidebar > Daz: one-click send both ways through the mailbox (link.py).
+3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
 """
 
 import os
@@ -106,6 +106,15 @@ TRANSLATIONS = {
             "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
         ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
             "Daz 内容目录；勾选“存成 Daz 资产”时穿好的服装存到这里",
+        ("*", "Daz Sliders"): "Daz 滑块",
+        ("*", "Search Sliders"): "搜索滑块",
+        ("*", "Show the sliders whose name contains this text"): "只显示名字里含这段文字的滑块",
+        ("*", "Only Sliders Not at 0"): "只看不为 0 的滑块",
+        ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
+        ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
+        ("*", "Reset Daz Sliders"): "Daz 滑块归零",
+        ("*", "Set every Daz slider of the figure to 0"): "把人物的所有 Daz 滑块设为 0",
+        ("*", "No slider matches"): "没有符合的滑块",
     },
 }
 
@@ -433,6 +442,73 @@ class DBB_PT_link(bpy.types.Panel):
             layout.label(text=link.last_message())
 
 
+class DBB_OT_reset_sliders(bpy.types.Operator):
+    """Set every Daz slider of the figure to 0"""
+
+    bl_idname = "object.dbb_reset_sliders"
+    bl_label = "Reset Daz Sliders"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return importer.slider_rig(context.active_object) is not None
+
+    def execute(self, context):
+        rig = importer.slider_rig(context.active_object)
+        for s in rig["dbb_sliders"]:
+            rig[s["prop"]] = 0.0
+        rig.update_tag()
+        return {"FINISHED"}
+
+
+class DBB_PT_sliders(bpy.types.Panel):
+    """The figure's Daz sliders by group (format/SPEC.md "Sliders"): the armature's custom properties."""
+
+    bl_label = "Daz Sliders"
+    bl_idname = "VIEW3D_PT_dbb_sliders"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Daz"
+
+    @classmethod
+    def poll(cls, context):
+        return importer.slider_rig(context.active_object) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        rig = importer.slider_rig(context.active_object)
+        wm = context.window_manager
+        row = layout.row(align=True)
+        row.prop(wm, "dbb_slider_search", text="", icon="VIEWZOOM")
+        row.prop(wm, "dbb_slider_nonzero", text="", icon="FILTER")
+        row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
+        text = wm.dbb_slider_search.strip().lower()
+        groups = {}
+        for s in rig["dbb_sliders"]:
+            if text and text not in s["label"].lower() and text not in s["id"].lower():
+                continue
+            if wm.dbb_slider_nonzero and abs(rig.get(s["prop"], 0.0)) < 1e-9:
+                continue
+            groups.setdefault(s["key"], []).append(s)
+        if not groups:
+            layout.label(text="No slider matches")
+            return
+        for key, items in groups.items():
+            title = f"{key.replace('/Pose Controls/', '', 1)} ({len(items)})"
+            if text or wm.dbb_slider_nonzero:  # a search shows what it found without opening groups
+                body = layout.box()
+                body.label(text=title)
+            else:
+                header, body = layout.panel("dbb_sliders" + "".join(c if c.isalnum() else "_" for c in key),
+                                            default_closed=True)
+                header.label(text=title)
+                if body is None:
+                    continue
+            col = body.column(align=True)
+            for s in items:
+                col.prop(rig, importer.prop_path(s["prop"]), text=s["label"], slider=True)
+
+
 class DBB_OT_add_rigify(bpy.types.Operator):
     """Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"""
 
@@ -469,7 +545,7 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_PT_link)
+           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_PT_link, DBB_PT_sliders)
 
 
 def _start_listening():
@@ -482,6 +558,11 @@ def _start_listening():
 def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    bpy.types.WindowManager.dbb_slider_search = StringProperty(
+        name="Search Sliders", description="Show the sliders whose name contains this text",
+        options={"TEXTEDIT_UPDATE"})
+    bpy.types.WindowManager.dbb_slider_nonzero = BoolProperty(
+        name="Only Sliders Not at 0", description="Show only the sliders that are not at 0")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
@@ -498,5 +579,7 @@ def unregister():
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)
+    del bpy.types.WindowManager.dbb_slider_nonzero
+    del bpy.types.WindowManager.dbb_slider_search
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

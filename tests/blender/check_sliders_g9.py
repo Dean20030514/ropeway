@@ -1,0 +1,480 @@
+"""Plan item 9.1 acceptance, Blender side: slider combinations for tests/daz/sliders_g9.dsa (mode "check").
+
+Imports pkg-plain and pkg-sliders of a tests/daz/sliders_g9.dsa export run. Regression: at the export values the
+sliders import evaluates to what the plain one (every control baked, as before plan item 9) evaluates to. Then it makes
+the combinations Daz is asked to reproduce:
+  - native: random slider values (an expression preset, a viseme, the tongue, a body control and others; negative
+    values; one combination with every slider set), half of them with bones the sliders drive posed by hand through
+    keyframes (rotations, and translations where the sliders move the channel);
+  - Rigify, after "Add Rigify Control Rig": random control poses and IK/FK switches with body sliders in every
+    combination, half of them with face bones posed by hand; one combination at rest without sliders.
+For each it writes the sliders' own values, the user's own part of every Daz bone's channels (read with the slider
+constraints muted: what Daz is given), and what Blender evaluates: the vertices of every object (float32 files), the
+posed rest centre and end of every Daz bone, the values of the root's corrective and expression morphs and of its
+driven rotation channels. Negative controls, compared with the record of the combination they vary: the largest
+joint-centre move without the centre constraints, and body sliders with the Rigify copy in world space (the design
+before plan item 9, where a parent's slider part does not carry its children).
+Also records import times, package and .blend sizes and the playback frame rate of slider and bone animation.
+
+Run: python -I tools/blender_run.py tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
+Writes sliders-combos-<Blender version>.json and sliders-<Blender version>/<label>.f32 into the run folder; then
+tests/daz/sliders_g9.dsa (mode "check") and tests/daz/check_sliders_g9.py compare with Daz.
+"""
+
+import array
+import json
+import math
+import os
+import random
+import sys
+import time
+
+import addon_utils
+import bpy
+from mathutils import Euler, Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+from _checks import evaluated_vertices, posed_bone_points  # noqa: E402
+from dbb_format import axes, package, pose  # noqa: E402
+
+TOL_CM = 1e-3
+NATIVE, RIGIFY = 24, 24
+SEED = 20261206
+SKIP_PREFIXES = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "VIS_")
+HEAD = "/Pose Controls/Head"
+SLIDER = "DBB Slider"  # importer.SLIDER_CONSTRAINT: the slider constraints' names start with it
+FPS_FRAMES = 60
+
+
+def folder_size(path):
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
+
+
+def blend_size(path):
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+    size = os.path.getsize(path)
+    os.remove(path)
+    return size
+
+
+def topo(arm, names):
+    """`names` (Daz bones of the armature) ordered parents first by their Daz parents."""
+    out, done = [], set()
+    while len(out) < len(names):
+        before = len(out)
+        for n in names:
+            parent = arm.data.bones[n].get("dbb_parent") or None
+            if n not in done and (parent is None or parent not in names or parent in done):
+                out.append(n)
+                done.add(n)
+        if len(out) == before:
+            raise RuntimeError("cycle in dbb_parent")
+    return out
+
+
+class Figure:
+    """An imported package: the armature, the family's mesh objects (root first) and the Daz bone records."""
+
+    def __init__(self, run, name):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.importer = _ext.install()
+        self.exporter = sys.modules[_ext.MODULE + ".exporter"]
+        self.name = name
+        self.folder = os.path.join(run, name)
+        t = time.monotonic()
+        self.report = self.importer.import_package(self.folder, bpy.context)
+        self.seconds = time.monotonic() - t
+        pkg = package.read_package(self.folder)
+        recs = [r for r in pkg.object_list() if r["type"] == "figure"]
+        self.root = next(r for r in recs if not r["conform_target"])
+        self.recs = [self.root] + sorted((r for r in recs if r is not self.root), key=lambda r: r["id"])
+        self.arm = bpy.data.objects[self.report["armatures"][self.root["id"]]]
+        self.objects = [(r["id"], bpy.data.objects[self.report["objects"][r["id"]]["object"]])
+                        for r in self.recs if r["id"] in self.report["objects"]]
+        for _, o in self.objects:  # base resolution, as Daz's cached geometry is read
+            for m in o.modifiers:
+                if m.type == "SUBSURF":
+                    m.show_viewport = False
+        self.mesh = self.objects[0][1]
+        self.bones = {}  # Blender bone name -> ("figure/bone", Daz bone record)
+        for r in self.recs:
+            for b in r["skeleton"]:
+                if b["name"] not in self.bones and b["name"] in self.arm.data.bones:
+                    self.bones[b["name"]] = (f"{r['id']}/{b['name']}", b)
+        self.order = topo(self.arm, set(self.bones))
+        self.morphs = {m["name"]: m["control"] for m in self.root["morphs"]
+                       if m["kind"] in ("corrective", "expression") and m["control"]}
+
+        def keyed(field):
+            """[figure, bone, channel, axis, control] of each record's channels on bones of its own."""
+            return [[r["id"], d["bone"], d["channel"], d["axis"], d["control"]] for r in self.recs
+                    for d in r.get(field, [])
+                    if d["bone"] in self.bones and self.bones[d["bone"]][0] == f"{r['id']}/{d['bone']}"]
+
+        offsets, driven = keyed("offset_channels"), keyed("driven_channels")
+        self.offsets, self.driven = [d[:4] for d in offsets], [d[:4] for d in driven]
+        self.driven_keys = {"/".join(d) for d in self.driven}
+        self.offset_keys = {"/".join(d) for d in self.offsets}
+        self.driven_rotations = [(f"{d[0]}/{d[1]}", d[3], d[4]) for d in driven if d[2] == "rotation"]
+        self.slider_bones = sorted({d[1] for d in self.offsets} | {p["bone"] for r in self.recs
+                                                                 for p in r.get("driven_pivots", [])
+                                                                 if p["bone"] in self.bones})
+        self.sliders = list(self.arm.get("dbb_sliders", []))
+        self.ranges = {}
+        for r in self.recs:
+            for c in r.get("controls", []):
+                if c["slider"]:
+                    lo, hi = float(c["min"]), float(c["max"])
+                    lo, hi = (max(lo, -1.0), min(hi, 1.0)) if hi > lo else (-1.0, 1.0)
+                    self.ranges[c["id"]] = (lo, hi)
+        self.initial = {pb.name: (pb.rotation_euler.copy(), pb.location.copy(), pb.rotation_quaternion.copy(),
+                                  pb.scale.copy()) for pb in self.arm.pose.bones}
+
+    # ---- state
+    def set_sliders(self, values):
+        for s in self.sliders:
+            self.arm[s["prop"]] = float(values.get(s["id"], 0.0))
+        self.arm.update_tag()
+
+    def reset_pose(self):
+        if self.arm.animation_data:
+            self.arm.animation_data.action = None
+        for pb in self.arm.pose.bones:
+            e, loc, q, s = self.initial[pb.name]
+            pb.rotation_euler, pb.location, pb.rotation_quaternion, pb.scale = e, loc, q, s
+        bpy.context.scene.frame_set(1)
+
+    def muted(self, prefix):
+        cons = [c for pb in self.arm.pose.bones for c in pb.constraints if c.name.startswith(prefix) and not c.mute]
+        for c in cons:
+            c.mute = True
+        return cons
+
+    # ---- measurements
+    def channels(self):
+        """Daz channels of every Daz bone as Blender evaluates it now: "figure/bone" -> {rotation, translation}."""
+        bpy.context.view_layer.update()
+        skeleton, world, near = [], {}, {}
+        for name in self.order:
+            bone = self.arm.data.bones[name]
+            parent = bone.get("dbb_parent") or None
+            skeleton.append({"name": name, "parent": parent if parent in world else None,
+                             "center": list(bone["dbb_center"]), "orientation": list(bone["dbb_orientation"]),
+                             "rotation_order": str(bone["dbb_rotation_order"]),
+                             "inherits_scale": bool(bone["dbb_inherits_scale"])})
+            pb = self.arm.pose.bones[name]
+            world[name] = axes.matrix_to_daz([list(r) for r in pb.matrix @ bone.matrix_local.inverted()])
+            if pb.rotation_mode in self.exporter.EULER_MODES:
+                cmap = self.exporter.daz_channel_map(bone)
+                near[name] = [cmap[a][1] * math.degrees(pb.rotation_euler[cmap[a][0]]) for a in "xyz"]
+        ch = pose.channels_from_world(skeleton, world, near=near)
+        return {self.bones[n][0]: {k: (list(ch[n][k]) if k != "general_scale" else ch[n][k])
+                                   for k in ("rotation", "translation", "scale", "general_scale")} for n in ch}
+
+    def user_channels(self):
+        """What Daz is given: the channels with the slider constraints muted (offset channels: the user's own part)."""
+        cons = self.muted(SLIDER)
+        try:
+            return self.channels()
+        finally:
+            for c in cons:
+                c.mute = False
+            bpy.context.view_layer.update()
+
+    def values(self):
+        bpy.context.view_layer.update()
+        key = self.mesh.data.shape_keys.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        out = {cid: float(key.key_blocks[name].value) for name, cid in self.morphs.items() if name in key.key_blocks}
+        if self.driven_rotations:
+            ch = self.channels()
+            for k, axis, cid in self.driven_rotations:
+                out[cid] = ch[k]["rotation"]["xyz".index(axis)]
+        return out
+
+    def snapshot(self, out_dir, label, mode, daz=None, expect="pass", posed=None):
+        bpy.context.view_layer.update()
+        verts = array.array("f")
+        for _, o in self.objects:
+            for p in evaluated_vertices(o):
+                verts.extend(p)
+        with open(os.path.join(out_dir, label + ".f32"), "wb") as f:
+            verts.tofile(f)
+        points = {}
+        for name, (key, b) in self.bones.items():
+            head, _, end = posed_bone_points(self.arm, name, b["end"])
+            points[key] = list(head) + list(end)
+        entry = {"label": label, "mode": mode, "daz": daz or label, "expect": expect, "package": self.name,
+                 "sliders": {s["id"]: float(self.arm[s["prop"]]) for s in self.sliders},
+                 "posed": posed or {}, "channels": self.user_channels(), "values": self.values(), "bones": points,
+                 "vertex_file": os.path.join(os.path.basename(out_dir), label + ".f32")}
+        return entry, verts
+
+    def fps(self):
+        scene = bpy.context.scene
+        scene.frame_start, scene.frame_end = 1, FPS_FRAMES
+        t = time.perf_counter()
+        for f in range(1, FPS_FRAMES + 1):
+            scene.frame_set(f)
+        return round(FPS_FRAMES / (time.perf_counter() - t), 2)
+
+    # ---- posing
+    def pose_by_hand(self, rng, names, frame=11):
+        """Random own values on the given Daz bones, keyed at frame 1 (as imported) and `frame`; the scene is left at
+        `frame`. Returns what was set (Daz degrees and cm)."""
+        posed = {}
+        for name in names:
+            key, b = self.bones[name]
+            pb = self.arm.pose.bones[name]
+            cmap = self.importer.channel_map(b)
+            rot = {}
+            for a in "xyz":
+                if f"{key}/rotation/{a}" in self.driven_keys:
+                    continue
+                idx, sign = cmap[a]
+                pb.keyframe_insert("rotation_euler", index=idx, frame=1)
+                v = rng.uniform(-25.0, 25.0)
+                pb.rotation_euler[idx] = sign * math.radians(v)
+                pb.keyframe_insert("rotation_euler", index=idx, frame=frame)
+                rot[a] = v
+            tr = [0.0, 0.0, 0.0]
+            axes_moved = [k for k, a in enumerate("xyz") if f"{key}/translation/{a}" in self.offset_keys]
+            if axes_moved:
+                pb.keyframe_insert("location", frame=1)
+                for k in axes_moved:
+                    tr[k] = rng.uniform(-0.3, 0.3)
+                tmap = self.importer.translation_map(b)
+                pb.location = [sum(tmap[i][k] * tr[k] for k in range(3)) for i in range(3)]
+                pb.keyframe_insert("location", frame=frame)
+            posed[key] = {"rotation": rot, "translation": tr}
+        bpy.context.scene.frame_set(1)
+        bpy.context.scene.frame_set(frame)
+        return posed
+
+    def pick(self, rng, n, body):
+        """Random own values for n sliders: an expression preset, a viseme, the tongue, `body` body controls, others;
+        the first one that can go below 0 does."""
+        chosen = []
+
+        def take(cands):
+            have = {c["id"] for c in chosen}
+            cands = [s for s in cands if s["id"] not in have and s["id"] in self.ranges]
+            if cands:
+                chosen.append(rng.choice(cands))
+
+        take([s for s in self.sliders if s["key"].endswith("/Expressions")])
+        take([s for s in self.sliders if s["key"].endswith("/Visemes")])
+        take([s for s in self.sliders if "tongue" in s["label"].lower()])
+        for _ in range(body):
+            take([s for s in self.sliders if not s["key"].startswith(HEAD)])
+        while len(chosen) < n:
+            take(self.sliders)
+        values, negative = {}, False
+        for s in chosen:
+            lo, hi = self.ranges[s["id"]]
+            if not negative and lo < 0.0:
+                values[s["id"]] = rng.uniform(lo, min(hi, 0.0))
+                negative = True
+            else:
+                values[s["id"]] = rng.uniform(lo, hi)
+        return values
+
+    def find_slider(self, *needles):
+        for needle in needles:
+            for s in self.sliders:
+                if s["id"] == needle or needle in s["id"]:
+                    return s
+        return None
+
+
+def main():
+    args = _ext.script_args()
+    run = os.path.abspath(args["run"])
+    version = f"{bpy.app.version[0]}.{bpy.app.version[1]}"
+    out_dir = os.path.join(run, f"sliders-{version}")
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(run, "result.json"), encoding="utf-8") as f:
+        daz = json.load(f)
+    checks, info, entries = {}, {"blender": bpy.app.version_string}, []
+    rng = random.Random(SEED)
+
+    # ---- regression: the plain package (every control baked) and the sliders package at the export values
+    plain = Figure(run, "pkg-plain")
+    info["import_plain"] = {"seconds": round(plain.seconds, 2), "timings": plain.report["timings"]}
+    e, plain_verts = plain.snapshot(out_dir, "plain", "regression", daz="truth")
+    entries.append(e)
+    info["package_bytes"] = {"pkg-plain": folder_size(plain.folder),
+                             "pkg-sliders": folder_size(os.path.join(run, "pkg-sliders"))}
+    info["blend_bytes"] = {"pkg-plain": blend_size(os.path.join(run, f"plain-{version}.blend"))}
+    hip = plain.arm.pose.bones["hip"]
+    for f, angle in ((1, 0.0), (30, 0.5), (60, -0.3)):
+        hip.rotation_euler = (angle, angle, 0.0)
+        hip.keyframe_insert("rotation_euler", frame=f)
+    info["fps"] = {"pkg-plain bone animation": plain.fps()}
+
+    fig = Figure(run, "pkg-sliders")
+    rep = fig.report
+    info["import_sliders"] = {"seconds": round(fig.seconds, 2), "timings": rep["timings"],
+                              "drivers": rep["objects"][fig.root["id"]].get("drivers"), "sliders": rep["sliders"],
+                              "warnings": rep["warnings"][:40], "warning_count": len(rep["warnings"])}
+    e, slider_verts = fig.snapshot(out_dir, "export", "regression", daz="truth")
+    entries.append(e)
+    info["blend_bytes"]["pkg-sliders"] = blend_size(os.path.join(run, f"sliders-{version}.blend"))
+    worst = max(abs(a - b) for a, b in zip(plain_verts, slider_verts)) if len(plain_verts) == len(slider_verts) else 1e9
+    info["regression_plain_vs_sliders_cm"] = worst
+    checks["regression_same_as_plain"] = worst < TOL_CM
+
+    groups = {g["key"]: g["count"] for g in daz["info"]["groups"]}
+    keys = {}
+    for s in fig.sliders:
+        keys[s["key"]] = keys.get(s["key"], 0) + 1
+    info["slider_count"] = len(fig.sliders)
+    info["slider_groups"] = keys
+    checks["slider_groups_as_in_daz"] = keys == groups
+    exported = {s["id"]: s["value"] for s in fig.sliders}
+    checks["sliders_at_export_values"] = all(abs(float(fig.arm[s["prop"]]) - s["value"]) < 1e-9 for s in fig.sliders)
+    dialled = daz["info"]["dialled"]
+    info["dialled"] = {k: [v, exported.get(k)] for k, v in dialled.items()}
+    checks["dialled_controls_exported"] = all(isinstance(v, (int, float)) and k in exported
+                                              and abs(exported[k] - v) < 1e-6 for k, v in dialled.items())
+    drivers = info["import_sliders"]["drivers"] or {}
+    checks["drivers_made"] = all(drivers.get(k, 0) > 0 for k in ("expressions", "offsets", "pivots"))
+    bad = [w for w in rep["warnings"] if any(s in w.lower() for s in ("not driven", "longer than", "formula"))]
+    info["driver_warnings"] = bad[:20]
+    checks["everything_driven"] = not bad
+
+    names = [s["id"] for s in fig.sliders]
+    for f in (1, 21, 41, FPS_FRAMES):
+        for cid in rng.sample(names, 12):
+            prop = next(s["prop"] for s in fig.sliders if s["id"] == cid)
+            fig.arm[prop] = rng.uniform(*fig.ranges[cid])
+            fig.arm.keyframe_insert(fig.importer.prop_path(prop), frame=f)
+    info["fps"]["pkg-sliders slider animation"] = fig.fps()
+    fig.reset_pose()
+
+    # ---- native combinations
+    native_posed = 0
+    for k in range(NATIVE):
+        fig.reset_pose()
+        if k == 0:
+            values = {s["id"]: rng.uniform(*fig.ranges[s["id"]]) * 0.3 for s in fig.sliders if s["id"] in fig.ranges}
+        else:
+            values = fig.pick(rng, rng.randint(8, 16), body=2)
+        fig.set_sliders(values)
+        posed = None
+        if k % 2 == 1:
+            posed = fig.pose_by_hand(rng, rng.sample(fig.slider_bones, min(8, len(fig.slider_bones))))
+            native_posed += 1
+        label = f"native-{k:02d}" + ("-posed" if posed else "")
+        e, _ = fig.snapshot(out_dir, label, "native", posed=posed)
+        entries.append(e)
+    # negative control: the largest joint-centre move without the centre constraints
+    fig.reset_pose()
+    s = fig.find_slider("Genesis9:Manic EF 09", "/Expressions")
+    pivot_slider = s or next(x for x in fig.sliders if x["key"].endswith("/Expressions"))
+    fig.set_sliders({pivot_slider["id"]: fig.ranges[pivot_slider["id"]][1]})
+    e, _ = fig.snapshot(out_dir, "native-pivot", "native")
+    entries.append(e)
+    cons = fig.muted(f"{SLIDER} Centre")
+    info["centre_constraints_muted"] = len(cons)
+    e, _ = fig.snapshot(out_dir, "native-pivot-no-centres", "native", daz="native-pivot", expect="fail")
+    entries.append(e)
+    for c in cons:
+        c.mute = False
+    info["native"] = {"combinations": NATIVE, "posed_by_hand": native_posed, "pivot_slider": pivot_slider["id"]}
+
+    # ---- Rigify
+    fig.reset_pose()
+    fig.set_sliders({})
+    addon_utils.enable("rigify", default_set=True)  # Rigify registers only as a listed add-on (temporary profile)
+    rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
+    result = rigify_rig.add_rigify(bpy.context, fig.arm)
+    info["rigify"] = result
+    rig = bpy.data.objects[result["rig"]]
+    _, follow = rigify_rig.plan()
+    controls = [pb for pb in rig.pose.bones if not pb.name.startswith(SKIP_PREFIXES)]
+    switches = [pb for pb in rig.pose.bones if "IK_FK" in pb]
+    rest = {pb.name: pb.matrix_basis.copy() for pb in controls}
+    face = [n for n in fig.slider_bones if n not in follow]
+    info["rigify_face_bones"] = len(face)
+
+    def rigify_rest():
+        for pb in controls:
+            pb.matrix_basis = rest[pb.name]
+
+    rigify_rest()
+    e, _ = fig.snapshot(out_dir, "rigify-rest", "rigify")
+    entries.append(e)
+    followed = [e["channels"][fig.bones[n][0]] for n in follow if n in fig.bones]
+    dev = max(max(abs(v) for v in c["rotation"] + c["translation"]) for c in followed)
+    info["rigify_rest_channel_max"] = dev
+    checks["rigify_rest_is_daz_rest"] = dev < 1e-3
+    rigify_posed = 0
+    for k in range(1, RIGIFY):
+        fig.reset_pose()
+        amp = (10, 20, 30)[k % 3]
+        for pb in controls:
+            rot = Euler([math.radians(rng.uniform(-amp, amp)) for _ in range(3)]).to_quaternion()
+            loc = Vector([rng.uniform(-0.05, 0.05) for _ in range(3)]) if "_ik" in pb.name else Vector()
+            pb.matrix_basis = rest[pb.name] @ Matrix.LocRotScale(loc, rot, None)
+        for pb in switches:
+            pb["IK_FK"] = float(rng.random() < 0.5)
+        if k == 1:
+            values = {s["id"]: rng.uniform(*fig.ranges[s["id"]]) * 0.3 for s in fig.sliders if s["id"] in fig.ranges}
+        else:
+            values = fig.pick(rng, rng.randint(8, 16), body=3)
+        fig.set_sliders(values)
+        posed = None
+        if k % 2 == 0 and face:
+            posed = fig.pose_by_hand(rng, rng.sample(face, min(8, len(face))))
+            rigify_posed += 1
+        label = f"rigify-{k:02d}-amp{amp}" + ("-posed" if posed else "")
+        e, _ = fig.snapshot(out_dir, label, "rigify", posed=posed)
+        entries.append(e)
+    # negative control: body sliders with the Daz bones copying the Rigify helpers in world space
+    fig.reset_pose()
+    rigify_rest()
+    body = {}
+    for needle in ("body_ctrl_WaistBend", "Fist", "body_ctrl_NeckHeadSide"):
+        s = fig.find_slider(needle)
+        if s:
+            body[s["id"]] = fig.ranges[s["id"]][1]
+    fig.set_sliders(body)
+    e, _ = fig.snapshot(out_dir, "rigify-body", "rigify")
+    entries.append(e)
+    switched = []
+    for pb in fig.arm.pose.bones:
+        c = pb.constraints.get(rigify_rig.CONSTRAINT)
+        if c is not None and c.subtarget.startswith(rigify_rig.LOCAL_PREFIX):
+            switched.append((c, c.subtarget))
+            c.subtarget = rigify_rig.HELPER_PREFIX + pb.name
+            c.owner_space = c.target_space = "WORLD"
+    e, _ = fig.snapshot(out_dir, "rigify-body-world-copy", "rigify", daz="rigify-body", expect="fail")
+    entries.append(e)
+    for c, sub in switched:
+        c.subtarget = sub
+        c.owner_space = c.target_space = "LOCAL"
+    info["rigify_combinations"] = {"combinations": RIGIFY, "posed_by_hand": rigify_posed, "body_sliders": body,
+                                   "world_copy_switched": len(switched)}
+
+    native = [x for x in entries if x["mode"] == "native" and x["expect"] == "pass"]
+    rigify = [x for x in entries if x["mode"] == "rigify" and x["expect"] == "pass"]
+    checks["native_20_combinations_half_posed"] = len(native) >= 20 and native_posed >= 10
+    checks["rigify_20_combinations_half_posed"] = len(rigify) >= 20 and rigify_posed >= 10
+    checks["negative_controls_made"] = info["centre_constraints_muted"] > 0 and len(switched) > 0 and len(body) >= 2
+
+    path = os.path.join(run, f"sliders-combos-{version}.json")
+    with open(path, "w", encoding="ascii") as f:
+        json.dump({"run": run, "blender": bpy.app.version_string,
+                   "objects": [[oid, len(o.data.vertices)] for oid, o in fig.objects],
+                   "offsets": fig.offsets, "driven": fig.driven,
+                   "driven_controls": sorted({cid for _, _, cid in fig.driven_rotations}),
+                   "combos": entries, "info": info, "checks": checks}, f)
+    info["written"] = path
+    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
+    _ext.write_result(args["result"], result)
+    if not result["ok"]:
+        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+
+
+main()

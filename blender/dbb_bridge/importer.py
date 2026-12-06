@@ -1,4 +1,4 @@
-"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md, format 0.5).
+"""Build Blender objects from a daz_to_blender exchange package (format/SPEC.md).
 
 Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axes. Composition math runs in Python
 floats (double precision); only finished matrices go to mathutils (single precision).
@@ -12,7 +12,7 @@ import bpy
 from mathutils import Matrix
 
 from . import hair, hdshape, shading
-from .dbb_format import axes, dson, formula, package, pose, shells
+from .dbb_format import axes, dson, formula, package, pose, shells, sliders
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -154,6 +154,7 @@ class Report:
         self.follower_offsets = {}
         self.materials = []
         self.scene = {}  # scene settings the import changed: name -> [before, after]
+        self.sliders = {}  # root figure id -> {"sliders", "helper_bones"}
 
     def warn(self, text):
         self.warnings.append(text)
@@ -168,6 +169,7 @@ class Report:
             "pose_deviation_cm": self.pose_deviation_cm,
             "follower_offsets": self.follower_offsets,
             "scene": self.scene,
+            "sliders": self.sliders,
         }
 
 
@@ -330,6 +332,7 @@ def store_bone_data(arm_obj, b, follower=None):
     bone["dbb_center"] = [float(v) for v in b["center"]]
     bone["dbb_orientation"] = [float(v) for v in b["orientation"]]
     bone["dbb_rotation_order"] = b["rotation_order"]
+    bone["dbb_inherits_scale"] = bool(b["inherits_scale"])
     bone["dbb_parent"] = b["parent"] or ""
     if follower:
         bone["dbb_follower"] = follower  # a bone of a fitted figure (e.g. the tongue of Genesis 9 Mouth)
@@ -406,6 +409,24 @@ def _figure_root(rec, objects):
     return rec
 
 
+def _fitted_chain(rec, objects):
+    """`rec` and the figures it is fitted to, nearest first (format/SPEC.md rule 12: a fitted figure's controls may
+    read their bones, which share the root's armature)."""
+    chain, seen = [rec], {rec["id"]}
+    while chain[-1]["conform_target"] in objects and chain[-1]["conform_target"] not in seen:
+        chain.append(objects[chain[-1]["conform_target"]])
+        seen.add(chain[-1]["id"])
+    return chain
+
+
+def _by_bone(chain, key):
+    """Bone name -> entry of each record's `key` ("skeleton" or "pose"), the nearest record's first."""
+    out = {}
+    for r in reversed(chain):
+        out.update({x["name" if key == "skeleton" else "bone"]: x for x in r[key]})
+    return out
+
+
 def _follower_rest(follower, root, report):
     """Follower rest shape with Daz's follow offsets: a follower bone takes the target bone's transform about the
     follower's own centre, so where the two centres differ Daz moves the weighted vertices by the difference."""
@@ -439,8 +460,7 @@ def _drive_from(target_obj, obj, rec):
     for kb in obj.data.shape_keys.key_blocks[1:]:
         if kb.name not in src.key_blocks or kb.name in own:
             continue
-        fc = kb.driver_add("value")
-        drv = fc.driver
+        drv = new_driver(kb, "value").driver
         drv.type = "AVERAGE"
         var = drv.variables.new()
         var.name = "value"
@@ -678,26 +698,42 @@ def setup_shells(objects, made, report):
 DEG = 180.0 / math.pi
 
 
-def _var_name(i):
-    letters = "abcdefghijklmnopqrstuvwxyz"
-    return letters[i] if i < len(letters) else f"v{i}"
+def prop_path(name):
+    return f'["{bpy.utils.escape_identifier(name)}"]'
 
 
-def _scripted_driver(fcurve, expr, rig, bone_vars):
-    """Make `fcurve`'s driver the simple expression `expr` over bone rotation variables
-    (`bone_vars`: name -> (bone, Blender Euler index)). Returns a problem string or None."""
+def new_driver(owner, path, index=None):
+    """owner.driver_add(path[, index]) with no keyframes on its F-curve, so that the property gets the driver's value
+    as it is: Blender 5.2 and 5.3 give a new driver two Bezier keys on the identity line, which turn values within
+    about 1e-4 of 0 into 0 (measured: 3e-5 gives 0.0; a moved joint centre is often that small)."""
+    fc = owner.driver_add(path) if index is None else owner.driver_add(path, index)
+    fc.keyframe_points.clear()
+    return fc
+
+
+def _scripted_driver(fcurve, expr, rig, variables):
+    """Make `fcurve`'s driver the simple expression `expr` over `variables` (name -> key of
+    `formula.plan_drivers`: ("bone", bone, Blender Euler index), ("slider", control id) or ("control", control id), the
+    last two custom properties of `rig`). Returns a problem string or None."""
     drv = fcurve.driver
     drv.type = "SCRIPTED"
-    for name, (bone, idx) in bone_vars.items():
+    for name, key in variables.items():
         var = drv.variables.new()
         var.name = name
-        var.type = "TRANSFORMS"
         t = var.targets[0]
-        t.id = rig
-        t.bone_target = bone
-        t.transform_type = "ROT_" + "XYZ"[idx]
-        t.transform_space = "LOCAL_SPACE"  # constraints included (Rigify), parents not
-        t.rotation_mode = "AUTO"  # the bone's own Euler order: the Daz channels
+        if key[0] == "bone":
+            var.type = "TRANSFORMS"
+            t.id = rig
+            t.bone_target = key[1]
+            t.transform_type = "ROT_" + "XYZ"[key[2]]
+            t.transform_space = "LOCAL_SPACE"  # constraints included (Rigify), parents not
+            t.rotation_mode = "AUTO"  # the bone's own Euler order: the Daz channels
+        else:
+            var.type = "SINGLE_PROP"
+            t.id_type = "OBJECT"
+            t.id = rig
+            t.data_path = prop_path(sliders.property_name(key[1]) if key[0] == "slider" else
+                                   sliders.hidden_name(key[1]))
     drv.expression = expr
     if drv.expression != expr:
         return f"expression cut to {len(drv.expression)} characters"
@@ -706,109 +742,280 @@ def _scripted_driver(fcurve, expr, rig, bone_vars):
     return None
 
 
-def add_correctives(rig, mesh_obj, rec, report):
-    """Drivers for the figure's pose-driven correctives (shape keys) and driven bone channels
-    (format/SPEC.md "Controls"). Returns {"correctives", "constants", "channels"} counts."""
-    counts = {"correctives": 0, "constants": 0, "channels": 0}
-    controls = {c["id"]: c for c in rec.get("controls", [])}
-    morphs = [m for m in rec["morphs"] if m["kind"] == "corrective" and m["control"]]
-    driven = rec.get("driven_channels", [])
-    if not morphs and not driven:
-        return counts
-    bones = {b["name"]: b for b in rec["skeleton"]}
-    maps = {}
-    try:
-        folded = formula.fold(controls, [m["control"] for m in morphs] + [d["control"] for d in driven])
-    except formula.FormulaError as e:
-        report.warn(f"{rec['label']}: correctives not driven: {e}")
-        return counts
+# ------------------------------------------------------------------ sliders (format/SPEC.md "Sliders")
 
-    def expression(cid, limit=formula.EXPRESSION_LIMIT, names=None):
-        """(expression, variables) for control `cid`; `names` ((bone, index) -> letter) is shared to build one
-        expression from several parts."""
-        names = {} if names is None else names
+SLIDER_HELPERS = "DBB Slider Helpers"  # bone collection (hidden) of the helper bones below
+SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the slider parts
 
-        def var_of(src):
-            bone = src["bone"]
-            if bone not in maps:
-                maps[bone] = channel_map(bones[bone])
-            idx, sign = maps[bone][src["axis"]]
-            key = (bone, idx)
-            if key not in names:
-                names[key] = _var_name(len(names))
-            return names[key], sign * DEG
 
-        expr = formula.driver_expression(folded, cid, var_of, limit)
-        return expr, {name: key for key, name in names.items()}
+def helper_name(bone, role):
+    """The helper bone that carries `bone`'s slider parts: role "offset" (added to its channels), "pivot+" and
+    "pivot-" (its centre moved by the sliders, and back)."""
+    return sliders.property_name(f"{bone}.dbb_{role}")
 
-    keys = mesh_obj.data.shape_keys
-    for m in morphs:
-        kb = keys.key_blocks.get(m["name"]) if keys else None
-        if kb is None:
-            continue
-        node = folded[m["control"]]
-        if isinstance(node, float):
-            kb.value = node
-            counts["constants"] += 1
-            continue
-        try:
-            expr, bone_vars = expression(m["control"])
-        except formula.FormulaError as e:
-            report.warn(f"{rec['label']}: corrective {m['name']} not driven: {e}")
-            continue
-        problem = _scripted_driver(kb.driver_add("value"), expr, rig, bone_vars)
-        if problem:
-            report.warn(f"{rec['label']}: corrective {m['name']}: {problem}")
-        counts["correctives"] += 1
 
+def slider_rig(obj):
+    """The armature whose sliders `obj` shows: itself, the armature its meshes are parented to, or the Daz armature a
+    Rigify rig poses; None when there is none."""
+    for o in (obj, getattr(obj, "parent", None)):
+        if o is not None and o.type == "ARMATURE" and o.get("dbb_sliders"):
+            return o
+    if obj is not None and obj.get("dbb_figure"):
+        o = bpy.data.objects.get(obj["dbb_figure"])
+        if o is not None and o.get("dbb_sliders"):
+            return o
+    return None
+
+
+def add_sliders(rig, recs):
+    """The sliders of a figure and its followers as custom properties of the armature object, at 0 until
+    `set_slider_values` (so that the HD shape is fitted to the rest shape), listed in rig["dbb_sliders"] for the
+    sidebar. Followers read the figure's sliders: one property per control id. Returns how many."""
+    meta, seen = [], set()
+    for rec in recs:
+        for c in rec.get("controls", []):
+            if not c["slider"] or c["id"] in seen:
+                continue
+            seen.add(c["id"])
+            name = sliders.property_name(c["id"])
+            rig[name] = 0.0
+            lo, hi = float(c["min"]), float(c["max"])
+            ui = rig.id_properties_ui(name)
+            ui.update(default=0.0, description=f"{c['label']} ({c['group']})")
+            if hi > lo:
+                ui.update(soft_min=lo, soft_max=hi)
+                if c["clamped"]:
+                    ui.update(min=lo, max=hi)
+            meta.append({"prop": name, "id": c["id"], "label": c["label"], "group": c["group"],
+                         "key": sliders.group_key(c["group"]), "value": float(c["value"])})
+    if meta:
+        rig["dbb_sliders"] = meta
+    return len(meta)
+
+
+def set_slider_values(rig):
+    """Every slider at the value it had in Daz."""
+    for s in rig.get("dbb_sliders", []):
+        rig[s["prop"]] = s["value"]
+    rig.update_tag()
+
+
+def add_slider_helpers(context, rig, recs):
+    """Helper bones and constraints for the slider parts of bone channels and joint centres (format/SPEC.md "Sliders",
+    rule 14). The user keeps posing the original bones: a bone with offset channels copies its helper's Euler angles
+    (Copy Rotation, Add, the bone's Euler order) and location (Copy Location, offset), local to local, which drivers
+    set to what the sliders add; a bone whose centre the sliders move is wrapped in its helpers' moves to the new
+    centre and back (Copy Transforms, Before then After Original). Measured in tests/blender/probe_slider_rig.py.
+    Rigify's constraint goes before these (rigify_rig.attach). Returns how many bones got helpers."""
+    rot, loc, piv = set(), set(), set()
+    for rec in recs:
+        for d in rec.get("offset_channels", []):
+            (rot if d["channel"] == "rotation" else loc).add(d["bone"])
+        for p in rec.get("driven_pivots", []):
+            piv.add(p["bone"])
+    names = [n for n in rig.data.bones.keys() if n in rot | loc | piv]
+    if not names:
+        return 0
+
+    def roles(name):
+        return (["offset"] if name in rot or name in loc else []) + (["pivot+", "pivot-"] if name in piv else [])
+
+    def add(ebs):
+        coll = rig.data.collections.get(SLIDER_HELPERS) or rig.data.collections.new(SLIDER_HELPERS)
+        coll.is_visible = False
+        for name in names:
+            src = ebs[name]
+            for role in roles(name):
+                eb = ebs.new(helper_name(name, role))
+                eb.head = src.head.copy()
+                eb.tail = src.head + (src.tail - src.head) * 0.25
+                eb.roll = src.roll
+                eb.use_deform = False
+                coll.assign(eb)
+
+    _edit_bones(context, rig, add)
+
+    def constrain(pb, kind, role, label, **settings):
+        c = pb.constraints.new(kind)
+        c.name = f"{SLIDER_CONSTRAINT} {label}"
+        c.target, c.subtarget = rig, helper_name(pb.name, role)
+        c.owner_space = c.target_space = "LOCAL"
+        for k, v in settings.items():
+            setattr(c, k, v)
+
+    for name in names:
+        pb = rig.pose.bones[name]
+        for role in roles(name):
+            rig.pose.bones[helper_name(name, role)].rotation_mode = pb.rotation_mode
+        if name in rot:
+            constrain(pb, "COPY_ROTATION", "offset", "Rotation", mix_mode="ADD", euler_order=pb.rotation_mode)
+        if name in loc:
+            constrain(pb, "COPY_LOCATION", "offset", "Location", use_offset=True)
+        if name in piv:
+            constrain(pb, "COPY_TRANSFORMS", "pivot+", "Centre", mix_mode="BEFORE_FULL")
+            constrain(pb, "COPY_TRANSFORMS", "pivot-", "Centre Back", mix_mode="AFTER_FULL")
+    return len(names)
+
+
+def control_values(rec, chain=None):
+    """Every control's value in the package's pose (bone sources read from its rotation channels; a fitted figure's
+    also from the figures it is fitted to, `chain` as `_fitted_chain` gives it)."""
+    rot = {b: p["rotation"] for b, p in _by_bone(chain or [rec], "pose").items()}
+    return formula.evaluate({c["id"]: c for c in rec.get("controls", [])},
+                            lambda s: rot[s["bone"]]["xyz".index(s["axis"])] if s["channel"] == "rotation" else 0.0)
+
+
+def apply_user_channels(rig, rec, values):
+    """After apply_pose: the bones with slider parts keep only the user's part on their own channels (the package's
+    channels minus what the sliders add); the helpers add the rest. `values`: control values (`control_values`)."""
+    offsets = sliders.channel_offsets(rec.get("offset_channels", []), values)
+    names = {b for b, _ in offsets} | {p["bone"] for p in rec.get("driven_pivots", [])}
+    skeleton = {b["name"]: b for b in rec["skeleton"]}
     posed = {p["bone"]: p for p in rec["pose"]}
-    by_bone = defaultdict(dict)
-    for d in driven:
-        by_bone[(d["bone"], d["channel"])][d["axis"]] = d["control"]
-    for (bone, channel), axes_ in by_bone.items():
-        pb = rig.pose.bones.get(bone)
-        if pb is None or bone not in bones:
+    for name in names:
+        pb = rig.pose.bones.get(name)
+        if pb is None or name not in skeleton or name not in posed:
             continue
+        zero = [0.0, 0.0, 0.0]
+        rot = [a - b for a, b in zip(posed[name]["rotation"], offsets.get((name, "rotation"), zero))]
+        tr = [a - b for a, b in zip(posed[name]["translation"], offsets.get((name, "translation"), zero))]
+        euler = [0.0, 0.0, 0.0]
+        for k, (idx, sign) in enumerate(channel_map(skeleton[name])[a] for a in "xyz"):
+            euler[idx] = sign * rot[k] / DEG
+        tmap = translation_map(skeleton[name])
+        pb.rotation_euler = euler
+        pb.location = [sum(tmap[i][k] * tr[k] for k in range(3)) for i in range(3)]
+
+
+def add_correctives(rig, mesh_obj, rec, report, chain=None):
+    """Drivers for what the figure's controls drive (format/SPEC.md "Controls", "Sliders"): the shape keys of its
+    correctives and expression morphs, its driven bone channels, and on the helper bones (`add_slider_helpers`) the
+    slider parts of its channels and its moved joint centres. A control too long to inline (or read by a spline) gets
+    a hidden property of the armature with a driver of its own (formula.plan_drivers). A fitted figure's bone sources
+    may name bones of the figures it is fitted to (`chain`, as `_fitted_chain` gives it). Returns counts."""
+    counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots",
+                            "intermediates"), 0)
+    controls = {c["id"]: c for c in rec.get("controls", [])}
+    keyed = [m for m in rec["morphs"] if m["kind"] in ("corrective", "expression") and m["control"]]
+    driven = rec.get("driven_channels", [])
+    offsets = rec.get("offset_channels", [])
+    pivots = rec.get("driven_pivots", [])
+    if not (keyed or driven or offsets or pivots):
+        return counts
+    bones = _by_bone(chain or [rec], "skeleton")
+    try:
+        folded = formula.fold(controls, [m["control"] for m in keyed] + [d["control"] for d in driven + offsets + pivots],
+                              sliders.slider_ids(rec.get("controls", [])))
+    except formula.FormulaError as e:
+        report.warn(f"{rec['label']}: controls not driven: {e}")
+        return counts
+    maps = {}
+
+    def keyof(src):
+        if "slider" in src:
+            return ("slider", src["slider"]), 1.0
+        bone = src["bone"]
+        if bone not in maps:
+            maps[bone] = channel_map(bones[bone])
+        idx, sign = maps[bone][src["axis"]]
+        return ("bone", bone, idx), sign * DEG
+
+    # jobs: (node of `folded`, (what to drive, data path, index or None), label, count); channels are sum nodes in
+    # Blender units
+    jobs = []
+    keys = mesh_obj.data.shape_keys
+    for m in keyed:
+        kb = keys.key_blocks.get(m["name"]) if keys else None
+        if kb is not None:
+            jobs.append((m["control"], (kb, "value", None), f"{m['kind']} {m['name']}", m["kind"] + "s"))
+    posed = {p["bone"]: p for p in rec["pose"]}
+    by = defaultdict(dict)  # (kind, bone, channel) -> Daz axis -> control id
+    for kind, items in (("driven", driven), ("offset", offsets)):
+        for d in items:
+            by[(kind, d["bone"], d["channel"])][d["axis"]] = d["control"]
+    for p in pivots:
+        by[("pivot", p["bone"], "centre")][p["axis"]] = p["control"]
+    for (kind, bone, channel), axes_ in by.items():
+        owner = rig.pose.bones.get(bone if kind == "driven" else helper_name(bone, "offset" if kind == "offset"
+                                                                             else "pivot+"))
+        if owner is None or bone not in bones:
+            continue
+        label, count = f"{bone} {kind} {channel}", {"driven": "channels", "offset": "offsets"}.get(kind, "pivots")
         if channel == "rotation":
             cmap = channel_map(bones[bone])
             for axis, cid in axes_.items():
                 idx, sign = cmap[axis]
-                factor = formula.num(sign / DEG, formula.DIGITS)
-                try:
-                    expr, bone_vars = expression(cid, formula.EXPRESSION_LIMIT - len(factor) - 1)
-                except formula.FormulaError as e:
-                    report.warn(f"{rec['label']}: {bone} {channel} {axis} not driven: {e}")
-                    continue
-                problem = _scripted_driver(pb.driver_add("rotation_euler", idx), f"{formula.atom(expr)}*{factor}",
-                                           rig, bone_vars)
-                if problem:
-                    report.warn(f"{rec['label']}: {bone} {channel} {axis}: {problem}")
-                counts["channels"] += 1
+                nid = (kind, bone, "rotation", idx)
+                folded[nid] = formula.sum_node(folded, [(sign / DEG, cid)])
+                jobs.append((nid, (owner, "rotation_euler", idx), f"{label} {axis}", count))
             continue
-        # translation: each Blender location component mixes the Daz axes; undriven axes keep their current value
+        # a Blender location component mixes the Daz axes: driven translations keep their other axes' current
+        # values, a centre moved by d = (control - centre) on its axes moves there (pivot+) and back (pivot-)
         tmap = translation_map(bones[bone])
-        current = dict(zip("xyz", posed[bone]["translation"]))
         for i in range(3):
-            used = [(axis, tmap[i][k]) for k, axis in enumerate("xyz") if abs(tmap[i][k]) >= 1e-12]
-            parts = [a for a, _ in used if a in axes_]
-            if not parts:
+            terms = [(tmap[i][k], axes_[a]) for k, a in enumerate("xyz") if a in axes_ and abs(tmap[i][k]) >= 1e-12]
+            if not terms:
                 continue
-            names, terms = {}, []
+            constant = 0.0
+            if kind == "driven":
+                constant = sum(tmap[i][k] * posed[bone]["translation"][k] for k, a in enumerate("xyz")
+                               if a not in axes_)
+            elif kind == "pivot":
+                constant = -sum(tmap[i][k] * bones[bone]["center"][k] for k, a in enumerate("xyz") if a in axes_)
+            nid = (kind, bone, "location", i)
+            folded[nid] = formula.sum_node(folded, terms, constant)
+            jobs.append((nid, (owner, "location", i), f"{label} (Blender {'XYZ'[i]})", count))
+            if kind == "pivot":
+                back = rig.pose.bones.get(helper_name(bone, "pivot-"))
+                if back is not None:
+                    nid = ("pivot-", bone, "location", i)
+                    folded[nid] = formula.sum_node(folded, [(-s, c) for s, c in terms], -constant)
+                    jobs.append((nid, (back, "location", i), f"{label} back (Blender {'XYZ'[i]})", None))
+
+    try:
+        drivers, cut = formula.plan_drivers(folded, [j[0] for j in jobs], keyof)
+    except formula.FormulaError:
+        drivers, cut = {}, []  # plan one at a time and leave out what cannot be driven
+        for j in jobs:
             try:
-                for axis, coef in used:
-                    if axis in axes_:
-                        expr, _ = expression(axes_[axis], formula.EXPRESSION_LIMIT // len(parts) - 20, names)
-                        terms.append(f"{formula.num(coef, formula.DIGITS)}*{formula.atom(expr)}")
-                    elif current[axis]:
-                        terms.append(formula.num(coef * current[axis], formula.DIGITS))
+                d, c = formula.plan_drivers(folded, [j[0]], keyof)
             except formula.FormulaError as e:
-                report.warn(f"{rec['label']}: {bone} translation (Blender {'XYZ'[i]}) not driven: {e}")
+                report.warn(f"{rec['label']}: {j[2]} not driven: {e}")
                 continue
-            problem = _scripted_driver(pb.driver_add("location", i), "+".join(terms), rig,
-                                       {name: key for key, name in names.items()})
-            if problem:
-                report.warn(f"{rec['label']}: {bone} translation (Blender {'XYZ'[i]}): {problem}")
-            counts["channels"] += 1
+            drivers.update(d)
+            cut.extend(x for x in c if x not in cut)
+
+    made = {fc.data_path for fc in rig.animation_data.drivers} if rig.animation_data else set()
+    for cid in cut:
+        path = prop_path(sliders.hidden_name(cid))
+        if path in made:  # another object of the figure reads the same control
+            continue
+        rig[sliders.hidden_name(cid)] = 0.0
+        expr, variables = drivers[cid]
+        problem = _scripted_driver(new_driver(rig, path), expr, rig, variables)
+        if problem:
+            report.warn(f"{rec['label']}: control {cid}: {problem}")
+        made.add(path)
+        counts["intermediates"] += 1
+    for nid, (owner, path, index), label, count in jobs:
+        if nid not in drivers:
+            continue
+        node = folded[nid]
+        if isinstance(node, float):
+            if index is None:
+                owner.value = node
+                counts["constants"] += 1
+            else:
+                getattr(owner, path)[index] = node
+            continue
+        expr, variables = drivers[nid]
+        problem = _scripted_driver(new_driver(owner, path, index), expr, rig, variables)
+        if problem:
+            report.warn(f"{rec['label']}: {label}: {problem}")
+        if path == "value":  # a key's value stays within its slider range, a driven one's too
+            owner.slider_min, owner.slider_max = -SHAPE_KEY_LIMIT, SHAPE_KEY_LIMIT
+        if count:
+            counts[count] += 1
     return counts
 
 
@@ -840,6 +1047,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         root = _figure_root(rec, objects)
         for name in merge_bones(context, rigs[root["id"]], rec):
             extra_bones[root["id"]][name] = rec
+    family = {r["id"]: [r] + [f for f in followers if _figure_root(f, objects) is r] for r in roots}
+    for rec in roots:  # sliders at 0 until the end (HD shapes are fitted to the rest shape)
+        report.sliders[rec["id"]] = {"sliders": add_sliders(rigs[rec["id"]], family[rec["id"]]),
+                                     "helper_bones": add_slider_helpers(context, rigs[rec["id"]], family[rec["id"]])}
     report.timings["armatures"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
@@ -938,10 +1149,19 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         _drive_from(made[rec["conform_target"]], made[rec["id"]], rec)
 
     t = time.monotonic()
+    values = {}  # figure id -> control values in the package's pose (sliders at their values)
+    for rec in roots + followers:
+        try:
+            values[rec["id"]] = control_values(rec, _fitted_chain(rec, objects))
+        except formula.FormulaError as e:
+            report.warn(f"{rec['label']}: controls not evaluated: {e}")
+            values[rec["id"]] = None
     for rec in roots:
         rig = rigs[rec["id"]]
         world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
-        dev = pose.deviation(rec["skeleton"], rec["pose"], rec["world_matrix"])
+        centers = pose.current_centers(rec["skeleton"], rec.get("driven_pivots", []), values[rec["id"]]) \
+            if rec.get("driven_pivots") and values[rec["id"]] is not None else None
+        dev = pose.deviation(rec["skeleton"], rec["pose"], rec["world_matrix"], centers)
         report.pose_deviation_cm[rec["id"]] = max(dev.values()) if dev else 0.0
         order = [b["name"] for b in rec["skeleton"]]
         for name, frec in extra_bones[rec["id"]].items():
@@ -949,13 +1169,17 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             order.append(name)
         if apply_daz_pose:
             apply_pose(rig, rec, world, order)
+            for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
+                if values[frec["id"]] is not None:
+                    apply_user_channels(rig, frec, values[frec["id"]])
     report.timings["pose"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
     for rec in roots + followers:
         # a fitted figure's own correctives read its bones, which are the figure's bones of the same name
         rig = rigs[_figure_root(rec, objects)["id"]]
-        report.objects[rec["id"]]["drivers"] = add_correctives(rig, made[rec["id"]], rec, report)
+        report.objects[rec["id"]]["drivers"] = add_correctives(rig, made[rec["id"]], rec, report,
+                                                               _fitted_chain(rec, objects))
     report.timings["drivers"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
@@ -968,6 +1192,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
             report.warn(f"{rec['label']}: HD shape off by up to {result['max_error_cm']:.6f} cm")
     report.timings["hd"] = round(time.monotonic() - t, 3)
 
+    for rig in rigs.values():
+        set_slider_values(rig)
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()

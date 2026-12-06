@@ -1,12 +1,14 @@
 """Small generated packages for tests: no Daz content involved.
 
 `cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft
-and the paint shell it uses every record of the format.
+and the paint shell it uses every record of the format. `llf_csv()` and `facecap_txt()` write face capture
+recordings (plan item 9.3b).
 """
 
 import math
+import re
 
-from . import formula, hd, package, pose, strands, subd
+from . import arkit, facecap, formula, hd, package, pose, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -539,3 +541,79 @@ def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False
         },
     ]
     return package.new_manifest("blender_to_daz", "Blender", "5.3.0", PLUGIN_VERSION, assets=assets, created=CREATED)
+
+
+# ---- face capture recordings (plan item 9.3b, dbb_format.facecap)
+LLF_COLUMNS = (  # Live Link Face's blend shape columns, in its order
+    "EyeBlinkLeft", "EyeLookDownLeft", "EyeLookInLeft", "EyeLookOutLeft", "EyeLookUpLeft", "EyeSquintLeft",
+    "EyeWideLeft", "EyeBlinkRight", "EyeLookDownRight", "EyeLookInRight", "EyeLookOutRight", "EyeLookUpRight",
+    "EyeSquintRight", "EyeWideRight", "JawForward", "JawRight", "JawLeft", "JawOpen", "MouthClose", "MouthFunnel",
+    "MouthPucker", "MouthRight", "MouthLeft", "MouthSmileLeft", "MouthSmileRight", "MouthFrownLeft",
+    "MouthFrownRight", "MouthDimpleLeft", "MouthDimpleRight", "MouthStretchLeft", "MouthStretchRight",
+    "MouthRollLower", "MouthRollUpper", "MouthShrugLower", "MouthShrugUpper", "MouthPressLeft", "MouthPressRight",
+    "MouthLowerDownLeft", "MouthLowerDownRight", "MouthUpperUpLeft", "MouthUpperUpRight", "BrowDownLeft",
+    "BrowDownRight", "BrowInnerUp", "BrowOuterUpLeft", "BrowOuterUpRight", "CheekPuff", "CheekSquintLeft",
+    "CheekSquintRight", "NoseSneerLeft", "NoseSneerRight", "TongueOut")
+CAPTURE_EXTRA = "DeviceTemperature"  # a column no reader knows
+
+
+def capture_curves(count, seed=0):
+    """Smooth values in 0..1 for every ARKit name over `count` frames ({name: [values]}, 6 decimals as the apps write
+    them) and head angles in degrees ([(a, b, c)], within 30, 20 and 15 degrees)."""
+    values = {}
+    for i, n in enumerate(arkit.NAMES):
+        period, phase = 23 + 7 * ((5 * i + seed) % 11), 0.37 * i + seed
+        values[n] = [round(0.5 + 0.5 * math.sin(2 * math.pi * k / period + phase), 6) for k in range(count)]
+    head = [(round(30 * math.sin(2 * math.pi * k / 97 + seed), 4), round(20 * math.sin(2 * math.pi * k / 61 + 1), 4),
+             round(15 * math.sin(2 * math.pi * k / 43 + 2), 4)) for k in range(count)]
+    return values, head
+
+
+def llf_csv(values, head, rate=60, start=(23, 59, 59, 57), extra=CAPTURE_EXTRA):
+    """A Live Link Face CSV of `values` ({ARKit name: [values]}; missing names written 0) and `head` ([(yaw, pitch,
+    roll)] in degrees, written in radians), one row per frame at `rate` from timecode `start` (h, m, s, frame; the
+    default crosses midnight), odd rows a quarter frame late; eye columns not 0; an `extra` column. Returns (text,
+    seconds of each row from the first)."""
+    count = len(head)
+    header = list(facecap.LLF_FIXED) + list(LLF_COLUMNS) + list(facecap.LLF_HEAD) + list(facecap.LLF_EYES) + (
+        [extra] if extra else [])
+    lines, secs = [",".join(header)], []
+    h, m, s, f = start
+    first = ((h * 60 + m) * 60 + s) * rate + f
+    for k in range(count):
+        frac = 0.25 if k % 2 else 0.0
+        t = (first + k) % (86400 * rate)
+        tc = f"{t // (3600 * rate):02d}:{t // (60 * rate) % 60:02d}:{t // rate % 60:02d}:{t % rate:02d}.{round(frac * 1000):03d}"
+        secs.append((k + frac) / rate)
+        row = [tc, str(len(LLF_COLUMNS))]
+        row += [f"{values.get(facecap.arkit_name(c), [0.0] * count)[k]:.6f}" for c in LLF_COLUMNS]
+        row += [f"{math.radians(a):.7f}" for a in head[k]]
+        row += [f"{0.1 * math.sin(k / 7 + j):.6f}" for j in range(6)]
+        row += ["36.5"] if extra else []
+        lines.append(",".join(row))
+    return "\n".join(lines) + "\n", secs
+
+
+def facecap_name(name):
+    """How Face Cap writes an ARKit name: sides as _L/_R (jawLeft, mouthLeft and their Right as they are)."""
+    m = re.fullmatch(r"(.*)(Left|Right)", name)
+    if not m or name in ("jawLeft", "jawRight", "mouthLeft", "mouthRight"):
+        return name
+    return f"{m.group(1)}_{m.group(2)[0]}"
+
+
+def facecap_txt(values, head, rate=60, extra=CAPTURE_EXTRA):
+    """A Face Cap TXT of `values` ({ARKit name: [values]}) and `head` ([(x, y, z)] Euler degrees), timestamps in whole
+    milliseconds at `rate`; eye values not 0; an `extra` blend shape. Returns (text, seconds of each row)."""
+    names = list(values)
+    shapes = [facecap_name(n) for n in names] + ([extra] if extra else [])
+    lines, secs = ["info,version,1.0", "bs," + ",".join(shapes)], []
+    start = 5000017
+    for k in range(len(head)):
+        ms = start + round(k * 1000 / rate)
+        secs.append((ms - start) / 1000.0)
+        row = ["k", str(ms), "0.012", "-0.034", "0.405"] + [f"{a:.4f}" for a in head[k]]
+        row += [f"{3 * math.sin(k / 5 + j):.4f}" for j in range(4)]
+        row += [f"{values[n][k]:.6f}" for n in names] + (["0.5"] if extra else [])
+        lines.append(",".join(row))
+    return "\n".join(lines) + "\n", secs

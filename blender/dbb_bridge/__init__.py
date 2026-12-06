@@ -6,15 +6,16 @@ script "Load from Blender".
 File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported figure (clothing.py).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
+File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
 """
 
 import os
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import bake, clothing, exporter, hdshape, importer, link, rigify_rig
+from . import bake, capture, clothing, exporter, hdshape, importer, link, rigify_rig
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -116,6 +117,25 @@ TRANSLATIONS = {
         ("*", "Reset Daz Sliders"): "Daz 滑块归零",
         ("*", "Set every Daz slider and ARKit name of the figure to 0"): "把人物的所有 Daz 滑块和 ARKit 名字设为 0",
         ("*", "No slider matches"): "没有符合的滑块",
+        ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
+        ("Operator", "Import Face Capture"): "导入面捕录制",
+        ("*", "Import Face Capture"): "导入面捕录制",
+        ("*", "Import Face Capture..."): "导入面捕录制...",
+        ("*", "Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording"):
+            "用 Live Link Face 的 CSV 或 Face Cap 的 TXT 录制给人物的 ARKit 名字打关键帧",
+        ("*", "Start Frame"): "起始帧",
+        ("*", "Scene frame of the recording's first row"): "录制第一行对应的场景帧",
+        ("*", "Swap Left and Right"): "左右对调",
+        ("*", "Mirror the recording: Left names drive the Right ones, the head turns and tips the other way"):
+            "把录制左右镜像：Left 名字驱动 Right 名字，头部转向和侧倾反过来",
+        ("*", "Neutral Row"): "中性帧校准",
+        ("*", "Measure the face (and head) from one row of the file: the actor's neutral face"):
+            "以文件里的某一行（演员的中性表情）为零点量脸部（和头部）",
+        ("*", "Row"): "行",
+        ("*", "Row of the file (1: the first) with the actor's neutral face"): "文件里演员中性表情所在的行（1 为第一行）",
+        ("*", "Head Rotation"): "头部旋转",
+        ("*", "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)"):
+            "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
     },
 }
 
@@ -463,6 +483,62 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
+    """Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording"""
+
+    bl_idname = "import_anim.dbb_face_capture"
+    bl_label = "Import Face Capture"
+    bl_options = {"REGISTER", "UNDO"}
+
+    filter_glob: StringProperty(default="*.csv;*.txt", options={"HIDDEN"})
+    start_frame: IntProperty(name="Start Frame", description="Scene frame of the recording's first row", default=1)
+    swap_sides: BoolProperty(
+        name="Swap Left and Right",
+        description="Mirror the recording: Left names drive the Right ones, the head turns and tips the other way")
+    calibrate: BoolProperty(name="Neutral Row",
+                            description="Measure the face (and head) from one row of the file: the actor's neutral face")
+    neutral_row: IntProperty(name="Row", description="Row of the file (1: the first) with the actor's neutral face",
+                             default=1, min=1)
+    head_rotation: BoolProperty(
+        name="Head Rotation",
+        description="Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)")
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        return rig is not None and bool(importer.arkit_layer(rig)["names"])
+
+    def invoke(self, context, event):
+        self.start_frame = context.scene.frame_current
+        return ImportHelper.invoke(self, context, event)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "start_frame")
+        layout.prop(self, "swap_sides")
+        row = layout.row()
+        row.prop(self, "calibrate")
+        sub = row.row()
+        sub.enabled = self.calibrate
+        sub.prop(self, "neutral_row")
+        layout.prop(self, "head_rotation")
+
+    def execute(self, context):
+        rig = importer.slider_rig(context.active_object)
+        try:
+            r = capture.import_capture(context, rig, self.filepath, self.start_frame, self.swap_sides,
+                                       self.neutral_row if self.calibrate else 0, self.head_rotation)
+        except (OSError, ValueError) as e:
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        for w in r["warnings"]:
+            self.report({"WARNING"}, w)
+        head = f"; head on {', '.join(r['head_bones'])}" if r["head_bones"] else ""
+        self.report({"INFO"}, f"{r['file']}: {r['names']} ARKit names keyed from {r['rows']} rows, frames "
+                              f"{r['first_frame']:g} to {r['last_frame']:g}{head}")
+        return {"FINISHED"}
+
+
 ARKIT_GROUP = "ARKit"
 
 
@@ -493,6 +569,8 @@ class DBB_PT_sliders(bpy.types.Panel):
         row.prop(wm, "dbb_slider_search", text="", icon="VIEWZOOM")
         row.prop(wm, "dbb_slider_nonzero", text="", icon="FILTER")
         row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
+        if importer.arkit_layer(rig)["names"]:
+            layout.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
         text = wm.dbb_slider_search.strip().lower()
         groups = {}
         for s in slider_items(rig):
@@ -549,6 +627,7 @@ def menu_func_object(self, context):
 
 def menu_func_import(self, context):
     self.layout.operator(DBB_OT_import_package.bl_idname, text="Daz Exchange Package (manifest.json)")
+    self.layout.operator(DBB_OT_import_face_capture.bl_idname, text="Face Capture for Daz Figure (.csv, .txt)")
 
 
 def menu_func_export(self, context):
@@ -557,7 +636,7 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_PT_link, DBB_PT_sliders)
+           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_PT_link, DBB_PT_sliders)
 
 
 def _start_listening():

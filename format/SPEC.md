@@ -392,6 +392,24 @@ a figure some of whose names reach no slider (their groups were not exported) ge
 "Blender to Daz" writes that sum as the slider's own value (see "Sliders"), so Daz shows the same face with no ARKit
 names of its own.
 
+Face capture recordings (plan item 9.3b; read by `src/dbb_format/facecap.py`, keyed by the Blender extension's
+`capture.import_capture`) are not part of a package. Two kinds, told apart by the first line:
+
+- Live Link Face (Epic Games) CSV: header `Timecode,BlendShapeCount,<the 52 names, UpperCamel>,HeadYaw,HeadPitch,
+  HeadRoll,LeftEyeYaw,...,RightEyeRoll`; timecode `HH:MM:SS:FF.fff`, FF read at the smallest of 24, 25, 30, 48, 50, 60,
+  72, 90, 100, 120 above the file's largest FF (a take of at least one second shows its rate), past midnight carried
+  over; head angles in radians.
+- Face Cap (Bannaflak) TXT: `info,` lines, one `bs,<names>` line, rows `k,<ms>,<head position xyz>,<head rotation xyz
+  degrees>,<left eye xy>,<right eye xy>,<weights>`.
+
+Columns match the names case-insensitively, `_L`/`_R` standing for Left/Right; other columns are reported and left
+out, eye rotation columns are not used (the eyes follow the eyeLook names). Row times become scene frames, the first
+row at the start frame, keys linear. Head angles as Daz-axes rotations (+X the figure's left, +Y up, +Z forward):
+Live Link Face `Ry(-yaw) Rx(-pitch) Rz(roll)` (yaw to the figure's right, pitch chin up, roll top to the right), Face
+Cap `Rx(x) Ry(y) Rz(z)` (x chin down, y to the figure's left, z top to the right); read as Diffeomorphic's importers
+read them, not yet checked against a real recording. On request the rotation, relative to the chest, is shared out
+over Genesis 9's neck1, neck2 and head (0.4, 0.4, 0.2) as turns about its own axis, each seen in the bone's rest frame.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and

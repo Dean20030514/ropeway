@@ -92,7 +92,8 @@ def check_package(rec, meas, expected, checks, info):
     warnings = mod.get("warnings", [])
     info[f"{tag}_warnings"] = warnings
     checks[f"{tag}_warnings"] = all("is not a Daz content directory" in w for w in warnings) and len(warnings) == 1
-    loader = os.path.join(os.path.dirname(rec["manifest"]), "loaders", em["name"] + ".duf")
+    # one loader per figure since plan item 8.1 (dbb_import.js loadMorph: <morph>-<figure node name>.duf)
+    loader = os.path.join(os.path.dirname(rec["manifest"]), "loaders", em["name"] + "-Genesis9.duf")
     checks[f"{tag}_loader_in_package"] = os.path.isfile(loader)
 
 

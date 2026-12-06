@@ -25,8 +25,9 @@ def source(name):
         return f.read()
 
 
-CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image"}
-ADDING = {"create_object", "render_image"}  # each call adds something: not idempotent
+CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image",
+            "import_daz_package"}
+ADDING = {"create_object", "render_image", "import_daz_package"}  # each call adds something: not idempotent
 
 
 def constants(name, text=None):
@@ -55,6 +56,20 @@ def handler_names(tools_source):
     return []
 
 
+def import_calls(text):
+    """In bridge.py: the operator classes, and the order of the calls to the importer and to push_undo in
+    import_daz_package (method names, by line), read without importing bpy."""
+    tree = ast.parse(text)
+    operators = [n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
+                 and any(ast.unparse(b).endswith("Operator") for b in n.bases)]
+    calls = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "import_daz_package":
+            calls = [(c.lineno, c.func.attr) for c in ast.walk(node) if isinstance(c, ast.Call)
+                     and isinstance(c.func, ast.Attribute) and c.func.attr in ("import_package", "push_undo")]
+    return operators, [name for _, name in sorted(calls)]
+
+
 class BlenderExtensionTest(unittest.TestCase):
     def test_catalog_matches_the_extension(self):
         # rule S11: the server sends a tool only when the presence lists it; rules B5 and B6 with S9: the raw-Python
@@ -64,7 +79,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 14)
+        self.assertEqual(len(tools), 15)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
@@ -108,6 +123,25 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B12: the checks check_scene runs
         self.assertEqual(check["CHECKS"], catalog.CHECKS)
         self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(catalog.CHECKS))
+
+    def test_import_undo(self):
+        # rule B13: the importer is called directly and one undo step is pushed after it; no operator wraps it (one
+        # crashed Blender 5.3, measured 2026-12-06: bridge.py's docstring). tests/blender/accept_item5a.py checks
+        # that one undo takes the import back
+        bridge = constants("bridge.py")
+        self.assertEqual((bridge["UNDO_NAME"], bridge["BRIDGE_ID"]), ("DazBlenderMCP import_daz_package", "dbb_bridge"))
+        text = source("bridge.py")
+        self.assertEqual(import_calls(text), ([], ["import_package", "push_undo"]))
+        # negative controls: a push before the import, a missing push and a wrapping operator show up
+        pushed_first = text.replace("    snapshot = Snapshot(context)\n",
+                                    "    snapshot = Snapshot(context)\n    tools.push_undo(UNDO_NAME)\n")
+        self.assertEqual(import_calls(pushed_first)[1], ["push_undo", "import_package", "push_undo"])
+        self.assertEqual(import_calls(text.replace("    tools.push_undo(UNDO_NAME)\n", ""))[1], ["import_package"])
+        wrapped = text + "\n\nclass DBMCP_OT_x(bpy.types.Operator):\n    pass\n"
+        self.assertEqual(import_calls(wrapped)[0], ["DBMCP_OT_x"])
+        schema = next(t for t in catalog.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
+        self.assertEqual(catalog.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
+        self.assertNotEqual(catalog.check_arguments(schema, {}), [])
 
     def test_schemas(self):
         # rules B8 and B10: what the server refuses before the request reaches Blender (S10)

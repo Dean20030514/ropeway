@@ -18,8 +18,9 @@ SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.ds
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
 DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
-             "load_content", "set_properties", "create_node", "frame_camera", "render_image"]
-CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image"}  # S9, D6 to D10
+             "load_content", "set_properties", "create_node", "frame_camera", "render_image", "export_to_blender"]
+CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
+            "export_to_blender"}  # S9, D6 to D11
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
 
 
@@ -556,6 +557,95 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((got["renders"][0]["maxTime"], got["renders"][0]["camera"]), (20, "Cam"))
         self.assertEqual((got["maxTime"], got["viewportCamera"], got["undo"]), (7200, "PerspectiveView", ["hold", "drop"]))
 
+    def test_export_to_blender(self):
+        # rule D11: DazBlenderBridge's own exporter writes the package, found through DBB_SCRIPTS or else in a content
+        # directory; the folder is new or empty and outside the content directories; slider groups are matched by key;
+        # the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history
+        tmp = self.folder()
+        lib, scripts, out = tmp + "/lib", tmp + "/scripts", tmp + "/out"
+        for d in (lib + "/Scripts/DazBlenderBridge", scripts, out, tmp + "/nolib", tmp + "/noscripts"):
+            os.makedirs(d)
+        for d in (lib + "/Scripts/DazBlenderBridge", scripts):
+            open(d + "/dbb_export.js", "w").close()
+        objects = [{"id": "genesis9", "type": "figure", "label": "Genesis 9", "vertices": 25182, "morphs": 2, "hd": 0,
+                    "bytes": 2 * 1048576},
+                   {"id": "shirt", "type": "figure", "label": "Shirt", "vertices": 4000, "morphs": 0, "hd": 1}]
+        groups = [{"key": "/Pose Controls/Head/Expressions", "count": 40}, {"key": "/Pose Controls/Hands", "count": 10}]
+        bridge = {"groups": groups, "result": {"ok": True, "objects": objects, "warnings": ["w" * 400]}}
+        base: dict[str, Any] = {"documents": tmp + "/docs", "content": {"dirs": [lib], "loads": {}}, "bridge": bridge}
+
+        got = self.ok("export_to_blender", {"nodes": ["Genesis 9"], "folder": out + "/pkg/", "morphs": ["Smile"],
+                                            "sliders": ["head/EXPRESSIONS"]}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["manifest"], r["folder"], r["format_version"], r["bridge_version"]),
+                         (out + "/pkg/manifest.json", out + "/pkg", "0.9", "0.1.0"))
+        self.assertEqual([(o["id"], o["type"], o["vertices"], o["shape_keys"], o["hd_level"]) for o in r["objects"]],
+                         [("genesis9", "figure", 25182, 2, 0), ("shirt", "figure", 4000, 0, 1)])
+        self.assertEqual((r["objects_total"], r["sliders"], r["warnings_total"], r["warnings"]),
+                         (2, ["/Pose Controls/Head/Expressions"], 1, ["w" * 300 + "...[cut]"]))
+        self.assertEqual(r["size_mb"], 2.0)  # what the exporter wrote, its object files included
+        self.assertIn("import_daz_package", r["next"])
+        calls = got["bridge"]
+        self.assertEqual([c["call"] for c in calls], ["require", "sliderGroups", "exportPackage"])
+        self.assertEqual(calls[0]["file"], lib + "/Scripts/DazBlenderBridge/dbb_export.js")
+        self.assertEqual(got["finds"], [{"path": "/Scripts/DazBlenderBridge/dbb_export.js", "dirTypes": 9}])
+        export = calls[2]
+        self.assertEqual((export["folder"], export["nodes"], export["morphs"], export["activeMorphs"], export["hd"],
+                          export["sliders"], export["busyCursor"]),
+                         (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
+        self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
+
+        # defaults: the selected nodes, a new folder in Daz Studio's documents folder; DBB_SCRIPTS comes first
+        env = {"DBB_SCRIPTS": scripts.replace("/", "\\") + "\\"}
+        got = self.ok("export_to_blender", {"active_morphs": True, "hd": True, "sliders": ["all"]}, env=env, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertRegex(r["folder"], r"/docs/DazBlenderMCP/exports/Genesis 9-\d{8}-\d{6}$")
+        self.assertTrue(os.path.isfile(r["manifest"]))
+        self.assertEqual((got["bridge"][0]["file"], got["finds"]), (scripts + "/dbb_export.js", []))
+        export = got["bridge"][2]
+        self.assertEqual((export["nodes"], export["morphs"], export["activeMorphs"], export["hd"], export["sliders"]),
+                         (["Genesis9"], [], True, True, ["/Pose Controls/Head/Expressions", "/Pose Controls/Hands"]))
+        os.mkdir(out + "/empty")
+        self.assertEqual(self.text("export_to_blender", {"folder": out + "/empty"}, **base)["folder"], out + "/empty")
+
+        # refused before anything is written: no export, no busy cursor, no folder made
+        exports = os.listdir(tmp + "/docs/DazBlenderMCP/exports")
+        open(out + "/file.txt", "w").close()
+        os.mkdir(out + "/full")
+        open(out + "/full/x", "w").close()
+        for args, words in [({"folder": out + "/full"}, "is not empty"), ({"folder": out + "/file.txt"}, "is a file"),
+                            ({"folder": out + "/missing/pkg"}, "does not exist"), ({"folder": "pkg"}, "absolute path"),
+                            ({"folder": out + "/../pkg"}, "'..'"), ({"folder": lib + "/pkg"}, "content directory"),
+                            ({"nodes": ["Nope"]}, "no node"), ({"sliders": ["Face"]}, "Head/Expressions, Hands")]:
+            got = self.run_tool("export_to_blender", args, **base)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], args)
+            self.assertEqual((got["cursor"], got["undo"]), ([], []), args)
+        self.assertEqual(os.listdir(tmp + "/docs/DazBlenderMCP/exports"), exports)
+        e = self.error("export_to_blender", {}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
+        self.assertEqual(e["code"], "invalid_arguments")
+        self.assertIn("nothing to export", e["message"])
+
+        # DazBlenderBridge missing: from the content directories, and from a DBB_SCRIPTS without it
+        for extra in ({"content": {"dirs": [tmp + "/nolib"], "loads": {}}}, {"env": {"DBB_SCRIPTS": tmp + "/noscripts"}}):
+            got = self.run_tool("export_to_blender", {"folder": out + "/none"}, **dict(base, **extra))
+            self.assertEqual(got["out"]["error"]["code"], "failed", extra)
+            self.assertIn("DazBlenderBridge is not installed", got["out"]["error"]["message"])
+            self.assertEqual((got["bridge"], got["cursor"]), ([], []))
+        self.assertFalse(os.path.exists(out + "/none"))
+
+        # the exporter fails: the busy cursor is cleared and the message names the folder
+        got = self.run_tool("export_to_blender", {"folder": out + "/bad"}, **dict(base, bridge={"throws": "no mesh"}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("no mesh", got["out"]["error"]["message"])
+        self.assertIn(out + "/bad", got["out"]["error"]["message"])
+        self.assertEqual(got["cursor"], ["set", "clear"])
+        e = self.error("export_to_blender", {"folder": out + "/nothing"},
+                       **dict(base, bridge={"result": {"ok": False, "objects": [], "warnings": ["no figure"]}}))
+        self.assertEqual(e["code"], "failed")
+        self.assertIn("nothing was exported: no figure", e["message"])
+
 
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
@@ -566,7 +656,7 @@ class CatalogTest(unittest.TestCase):
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]
-            idempotent = not raw and name not in {"load_content", "create_node", "render_image"}
+            idempotent = not raw and name not in {"load_content", "create_node", "render_image", "export_to_blender"}
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
                              (not raw and name not in CHANGING, raw, idempotent, False), name)
         self.assertEqual(tools["search_content"]["_runs"], "local")

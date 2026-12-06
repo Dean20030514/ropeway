@@ -318,6 +318,9 @@ class DzFileInfo {
     path() {
         return slash(path.dirname(this.file));
     }
+    size() {
+        return fs.existsSync(this.file) ? fs.statSync(this.file).size : 0;
+    }
 }
 
 class DzDir {
@@ -331,7 +334,59 @@ class DzDir {
         fs.mkdirSync(dir, {recursive: true});
         return true;
     }
+    // QDir::entryList(nameFilters, filters): names only; "." and ".." only without NoDotAndDotDot (Qt's flags)
+    entryList(filters, flags) {
+        if (!Array.isArray(filters) || typeof flags !== "number") {
+            throw new Error("stub: entryList(nameFilters, filters)");
+        }
+        const match = (n) => filters.some((f) => new RegExp("^" + f.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i").test(n));
+        const out = (flags & DzDir.Dirs) && !(flags & DzDir.NoDotAndDotDot) ? [".", ".."] : [];
+        for (const n of fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []) {
+            const isDir = fs.statSync(path.join(this.dir, n)).isDirectory();
+            if (match(n) && ((isDir && flags & DzDir.Dirs) || (!isDir && flags & DzDir.Files))) {
+                out.push(n);
+            }
+        }
+        return out;
+    }
 }
+Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
+
+// DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], result:
+// {ok, objects, warnings}, throws: "message"}. exportPackage writes a manifest and one object file per object.
+const bridgeSpec = spec.bridge || {};
+const bridgeCalls = [];
+const finds = [];
+const cursor = [];
+let busyCursor = false;
+const bridgeModule = {
+    FORMAT_VERSION: "0.9", PLUGIN_VERSION: "0.1.0",
+    sliderGroups: (nodes) => {
+        bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
+        return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
+    },
+    exportPackage: (opts) => {
+        bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
+                          morphs: opts.morphs, activeMorphs: opts.activeMorphs, hd: opts.hd, sliders: opts.sliders,
+                          busyCursor: busyCursor});
+        if (bridgeSpec.throws) {
+            throw new Error(bridgeSpec.throws);
+        }
+        const r = bridgeSpec.result || {ok: true, objects: [], warnings: []};
+        if (r.ok) {
+            fs.mkdirSync(path.join(opts.folder, "objects"), {recursive: true});
+            fs.writeFileSync(path.join(opts.folder, "manifest.json"), "x".repeat(1000));
+            for (const o of r.objects) {
+                fs.writeFileSync(path.join(opts.folder, "objects", o.id + ".json"), "x".repeat(o.bytes || 0));
+            }
+        }
+        return {ok: r.ok, folder: opts.folder, objects: r.objects.map((o) => {
+            const {bytes, ...row} = o;
+            return row;
+        }), warnings: r.warnings || [], timings: {total: 1}};
+    },
+};
 
 class DzAppSettings {
     getStringValue(key, def) {
@@ -380,6 +435,20 @@ const sandbox = {
     getArguments: () => [spec.job],
     print: (...a) => printed.push(a.join(" ")),
     processEvents: () => { events++; },
+    setBusyCursor: () => { cursor.push("set"); busyCursor = true; },
+    clearBusyCursor: () => { cursor.push("clear"); busyCursor = false; },
+    // DAZ Script's CommonJS require(): only DazBlenderBridge's exporter, and only from a file that exists
+    require: (file) => {
+        if (!/\/dbb_export\.js$/.test(file) || !fs.existsSync(file)) {
+            throw new Error("stub: require " + file);
+        }
+        bridgeCalls.push({call: "require", file: file});
+        return bridgeModule;
+    },
+    // a static slot in Daz Studio: "NAME=value" strings
+    DzProcess: function () {
+        return {systemEnvironment: () => Object.entries(spec.env || {}).map(([k, v]) => k + "=" + v)};
+    },
     DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, Image, Color, Size,
     DzNode: function () { return created("DzNode"); },
     DzBasicCamera: function () { return created("DzBasicCamera"); },
@@ -394,7 +463,8 @@ const sandbox = {
         getContentMgr: () => ({
             getNumContentDirectories: () => content.dirs.length,
             getContentDirectoryPath: (i) => content.dirs[i],
-            findFile: (rel) => {
+            findFile: (rel, dirTypes) => {
+                finds.push({path: rel, dirTypes: dirTypes === undefined ? null : dirTypes});
                 for (const d of content.dirs) {
                     if (fs.existsSync(d + rel)) {
                         return slash(path.resolve(d + rel));  // Daz Studio resolves "..", as measured
@@ -534,5 +604,5 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
 process.stdout.write(JSON.stringify({
     out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
-    optionsChanged: JSON.stringify(options) !== optionsBefore,
+    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor,
 }));

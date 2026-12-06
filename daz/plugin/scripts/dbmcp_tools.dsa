@@ -1068,6 +1068,165 @@
                       renderer: clip(renderer.getName())})];
     };
 
+    // ------------------------------------------------------------------ DazBlenderBridge (plan item 5a)
+
+    // ---- export_to_blender (rule D11)
+
+    var BRIDGE_EXPORT = "Scripts/DazBlenderBridge/dbb_export.js";
+    var NATIVE_AND_BUILT_IN_DIRS = 0x09;  // DzContentMgr.NativeAndBuiltInDirs (SDK): no cloud folders
+
+    function environment(name) {
+        // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; DazBlenderBridge reads it the same way)
+        try {
+            var p = new DzProcess();
+            var list = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
+            list = list ? Array.prototype.slice.call(list) : [];
+            for (var i = 0; i < list.length; i++) {
+                var s = String(list[i]);
+                if (s.toUpperCase().indexOf(name + "=") === 0) {
+                    return s.slice(name.length + 1);
+                }
+            }
+        } catch (e) {
+            // no environment: as if the variable were not set
+        }
+        return "";
+    }
+
+    // DazBlenderBridge's exporter, found as its own plugin finds its scripts: in $DBB_SCRIPTS when that is set (its
+    // and our live tests), else in a mapped content directory
+    function bridgeExporter() {
+        var env = environment("DBB_SCRIPTS");
+        var file = env ? slashes(env).replace(/\/+$/, "") + "/dbb_export.js"
+                       : slashes(App.getContentMgr().findFile("/" + BRIDGE_EXPORT, NATIVE_AND_BUILT_IN_DIRS) || "");
+        if (!file || !new DzFileInfo(file).exists()) {
+            fail("failed", "DazBlenderBridge is not installed in Daz Studio: no " + BRIDGE_EXPORT + " in the mapped " +
+                 "content directories" + (env ? " or in DBB_SCRIPTS (" + clip(env, 300) + ")" : "") +
+                 ". The user can install DazBlenderBridge's Daz scripts and try again.");
+        }
+        return require(file);
+    }
+
+    function entriesOf(folder) {
+        return new DzDir(folder).entryList(["*"], DzDir.Files | DzDir.Dirs | DzDir.NoDotAndDotDot);
+    }
+
+    function folderBytes(folder, depth) {
+        var dir = new DzDir(folder);
+        var total = 0;
+        dir.entryList(["*"], DzDir.Files).forEach(function (n) { total += new DzFileInfo(folder + "/" + n).size(); });
+        if (depth > 0) {
+            dir.entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).forEach(function (n) {
+                total += folderBytes(folder + "/" + n, depth - 1);
+            });
+        }
+        return total;
+    }
+
+    function exportFolder(spec, node) {
+        var folder;
+        if (spec === undefined) {
+            var parent = slashes(App.getDocumentsPath()) + "/DazBlenderMCP/exports";
+            var name = String(node.getLabel()).replace(/[\\\/:*?"<>|]+/g, "_").trim().slice(0, 60) || "Scene";
+            var base = parent + "/" + name + "-" + stamp();
+            folder = base;
+            for (var i = 2; new DzFileInfo(folder).exists(); i++) {
+                folder = base + "-" + i;
+            }
+        } else {
+            folder = slashes(String(spec).trim()).replace(/\/+$/, "");
+            if (!isAbsolute(folder) || hasDotDot(folder)) {
+                fail("invalid_arguments", "folder must be an absolute path without '..'");
+            }
+            var info = new DzFileInfo(folder);
+            if (info.exists()) {
+                if (!new DzDir(folder).exists()) {
+                    fail("invalid_arguments", JSON.stringify(clip(folder, 500)) + " is a file, not a folder");
+                }
+                if (entriesOf(folder).length) {
+                    fail("invalid_arguments", JSON.stringify(clip(folder, 500)) + " is not empty; export_to_blender " +
+                         "never overwrites: choose a new folder");
+                }
+            } else if (!new DzDir(info.path()).exists()) {
+                fail("invalid_arguments", "the folder " + JSON.stringify(clip(info.path(), 500)) + " does not exist");
+            }
+        }
+        if (insideAny(folder + "/manifest.json", contentDirectories())) {
+            fail("invalid_arguments", "packages never go into a content directory: " + JSON.stringify(clip(folder, 500)));
+        }
+        return folder;
+    }
+
+    // `sliders` as the exporter's group keys: "all", a key ("/Pose Controls/Head/Expressions") or one without its
+    // "/Pose Controls/" (as DazBlenderBridge's dialog shows it), any case
+    function sliderKeys(wanted, groups) {
+        function bare(k) {
+            return String(k).replace(/^\/?Pose Controls\//i, "").toLowerCase();
+        }
+        var keys = groups.map(function (g) { return String(g.key); });
+        var out = [];
+        wanted.forEach(function (w) {
+            var found = String(w).trim().toLowerCase() === "all" ? keys
+                : keys.filter(function (k) { return bare(k) === bare(String(w).trim()); });
+            if (!found.length) {
+                fail("invalid_arguments", "no slider group " + JSON.stringify(clip(w)) + "; the figures have " +
+                     (keys.length ? clip(keys.map(function (k) { return k.replace(/^\/Pose Controls\//, ""); })
+                                        .join(", "), 2000) : "none"));
+            }
+            found.forEach(function (k) {
+                if (out.indexOf(k) < 0) {
+                    out.push(k);
+                }
+            });
+        });
+        return out;
+    }
+
+    tools.export_to_blender = function (args) {
+        var nodes = args.nodes !== undefined ? args.nodes.map(findNode) : Scene.getSelectedNodeList();
+        if (!nodes.length) {
+            fail("invalid_arguments", "nothing to export: give nodes, or select a figure or prop in Daz Studio");
+        }
+        var folder = exportFolder(args.folder, nodes[0]);
+        var bridge = bridgeExporter();
+        var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge.sliderGroups(nodes)) : [];
+        var parent = folder.replace(/\/[^\/]*$/, "");  // made only now that everything has been checked
+        if (!new DzDir(parent).exists() && !new DzDir(parent).mkpath(parent)) {
+            fail("failed", "cannot make the folder " + clip(parent, 500));
+        }
+        var started = Date.now();
+        var r;
+        // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the exporter lets
+        // events through (it claims nothing while the cursor shows)
+        setBusyCursor();
+        try {
+            r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
+                                      activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders});
+        } catch (e) {
+            fail("failed", "DazBlenderBridge's export failed: " + clip(e && e.message ? e.message : e, 1000) +
+                 " (files it wrote may be left in " + clip(folder, 500) + ")");
+        } finally {
+            clearBusyCursor();
+        }
+        var warnings = (r.warnings || []).map(String);
+        if (!r.ok) {
+            fail("failed", "nothing was exported: " + clip(warnings.join("; "), 1000));
+        }
+        var objects = r.objects || [];
+        return [text(record({
+            manifest: folder + "/manifest.json", folder: folder,
+            format_version: String(bridge.FORMAT_VERSION), bridge_version: String(bridge.PLUGIN_VERSION),
+            objects: objects.slice(0, 50).map(function (o) {
+                return {id: clip(o.id), type: o.type, label: clip(o.label), vertices: o.vertices,
+                        shape_keys: o.morphs, hd_level: o.hd || 0};
+            }),
+            objects_total: objects.length, sliders: sliders,
+            warnings: warnings.slice(0, 20).map(function (w) { return clip(w, 300); }), warnings_total: warnings.length,
+            size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100,
+            seconds: Math.round((Date.now() - started) / 100) / 10,
+            next: "Blender: import_daz_package with this manifest"}))];
+    };
+
     tools.run_daz_script = function (args) {
         if (!job.rawScripts) {
             fail("disabled", "Running DAZ Script is off. The user can turn it on in Daz Studio: " +

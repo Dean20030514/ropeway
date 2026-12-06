@@ -20,6 +20,13 @@ succeeded for 940 to 1250 files, a rename and a delete both succeeded for 23 to 
 claimed that way and moved to the marker in 0.2 (its commit `2b8f8dc`). A change to a shared rule is made in both
 specifications by hand (human decision, 2026-12-05); DazBlenderBridge names such changes in its commit messages.
 
+Plan item 5a calls DazBlenderBridge's own code instead of writing exchange packages itself: Daz Studio's
+`export_to_blender` (D11) loads its `dbb_export.js` with `require()` and calls `exportPackage` and `sliderGroups`;
+Blender's `import_daz_package` (B13) calls the enabled `dbb_bridge` extension's `importer.import_package` and reads
+`FORMAT`, `FORMAT_VERSION` and `is_compatible` from its `dbb_format.schema`. Those calls and the package format
+(DazBlenderBridge's `format/SPEC.md`) are what the two repositories share here; DazBlenderBridge's session was asked
+on 2026-12-06 to treat them as a public interface and to name changes to them in its commit messages.
+
 ## Mailbox
 
 ```
@@ -115,11 +122,12 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients
-  ask the user before each call. Tools that change the scene without deleting anything (Daz: `load_content`,
-  `set_properties`, `create_node`, `frame_camera`, `render_image`, D6 to D10; Blender: `create_object`,
-  `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`, B6 to B11) are not read-only and
-  not destructive; of them those that add something each time (`load_content`, `create_node`, `create_object`,
-  `render_image`) are not idempotent. All other tools are read-only.
+  ask the user before each call. Tools that change the scene or write files without deleting anything (Daz:
+  `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`, D6 to D11;
+  Blender: `create_object`, `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`,
+  `import_daz_package`, B6 to B11 and B13) are not read-only and not destructive; of them those that add something each
+  time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `create_object`, `import_daz_package`)
+  are not idempotent. All other tools are read-only.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
   limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
@@ -153,8 +161,8 @@ The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is 
 Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
 plugin runs that script once per request with the request as its argument and reads the result from a file the script
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
-(`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`); D3 to D10 also by
-`tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+(`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
+(`tests/daz/accept_item5a.py`); D3 to D11 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -247,14 +255,34 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   (quality 85, longer side at most `preview_size`, default 1024) in `results/<id>/`, then the file's path, size,
   seconds, the time limit, the camera and the renderer. The first Iray render of a scene adds Daz Studio's own
   `Tonemapper Options` and `Environment Options` nodes, as a render started by hand does (seen 2026-12-06).
+- **D11 Sending to Blender.** `export_to_blender` writes a DazBlenderBridge exchange package with DazBlenderBridge's own
+  exporter: `dbb_export.js` in the folder `DBB_SCRIPTS` names when it is set (as DazBlenderBridge's plugin finds it),
+  else `Scripts/DazBlenderBridge/dbb_export.js` in the native and built-in content directories; without it the call is
+  `failed`, saying DazBlenderBridge is not installed. `nodes` (default: the selected nodes; none is `invalid_arguments`)
+  go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; `morphs`, `active_morphs` and `hd` are
+  passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
+  Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups. `folder`
+  must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
+  directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
+  package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
+  label, at most 60 characters; `-2` and on when taken). The export runs under a busy cursor, during which
+  DazBlenderBridge's plugin starts nothing of its own while the exporter lets events through. The scene is left as it
+  was and nothing goes into the undo history (the exporter puts back what it changes), with one exception that comes
+  from Daz Studio: while the exporter poses the figure, its auto-follow adds the figure's corrective morphs, at value 0,
+  to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as DazBlenderBridge's own export
+  adds, measured 2026-12-06). The result gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the
+  package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
+  level) and their total, the slider group keys, up to 20 warnings (300 characters each) and their total, the package's
+  size in MB and seconds. An exception in the exporter is `failed` naming the folder, which may hold what it wrote.
 
 ## Blender side
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B12 are checked live (`tests/blender/accept_item3.py`
-B1 to B5, `accept_item4b.py` B2 and B6 to B12); B2's heartbeat also by `tests/test_mailbox.py`, B5 by
-`tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
+enabled. Its tools are Python on Blender's main thread. B1 to B13 are checked live (`tests/blender/accept_item3.py`
+B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13); B2's heartbeat also by `tests/test_mailbox.py`,
+B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
+`tests/test_blender_ext.py`.
 
 - **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
   Assistants" is on (the default); `DBMCP_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never
@@ -373,6 +401,24 @@ B1 to B5, `accept_item4b.py` B2 and B6 to B12); B2's heartbeat also by `tests/te
   `non_manifold`, each base mesh once, before modifiers, with its open edges (one face), wire edges (none) and edges
   of three or more faces, leaving out (and listing) meshes over 200,000 vertices or past 2,000,000 in all. Paths are
   cut at 500 characters (B3).
+- **B13 Importing from Daz Studio.** `import_daz_package` imports a DazBlenderBridge exchange package with the
+  importer of the enabled DazBlenderBridge extension (`dbb_bridge`), as its File > Import > Daz Exchange Package does,
+  into a new collection; without the extension the call is `failed`, saying so. `manifest` is an absolute path without
+  `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as `invalid_arguments` a
+  path that does not exist, another file, a folder without `manifest.json`, a manifest that cannot be read or is not
+  an exchange package, a `blender_to_daz` package, and a format version the enabled DazBlenderBridge cannot read; and
+  as `failed` any mode but Object Mode. `apply_daz_pose` and `subdivision` (both default true) are the importer's
+  options. The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
+  sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
+  operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
+  call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing), the
+  selection and the active object are put back, the call is `failed` with the importer's message, and no undo step is
+  added. The result gives
+  the folder, format version and the manifest's generator, the new collections, up to 50 new objects (name, type,
+  package id, parent; meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
+  bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the scene
+  settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
+  and the undo step's name (none in background mode, which has no undo history).
 
 ## Records
 

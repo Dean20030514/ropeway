@@ -27,6 +27,10 @@
 - `render_image`：用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，限时 40 秒内，场景的渲染设置不变。
 - `check_scene`：只读检查没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、`.001` 重名、非流形网格。
 
+第 5 项的 DAZ→Blender 部分（5a）已完成，在独立 DAZ 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收通过。两边各新增 1 个工具，调用 DazBlenderBridge（需要你装好它的 DAZ 脚本和 Blender 扩展）：
+- DAZ `export_to_blender`：把选中的人物连同衣服、头发导出成交换包，返回 `manifest.json` 的路径；只写进新的或空的文件夹，不写进内容库。
+- Blender `import_daz_package`：按这个路径导入，一步撤销。
+
 会改场景的工具每次调用都可以一步撤销。还没有保存、删除或替换场景的工具；HDRI 和导出留到下一批。
 
 安装和在客户端里登记的说明属于第 6 项，还没写。

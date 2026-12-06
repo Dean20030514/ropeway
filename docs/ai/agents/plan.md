@@ -167,6 +167,45 @@
 ### 5. 与 DazBlenderBridge 联动
 
 - 经工具调用 DazBlenderBridge 的导出和导入，让 AI 一句话把 DAZ 角色送到 Blender，或把 Blender 里的形变、姿势带回 DAZ。范围在第 4 项之后、并看第 7 项进度再确认。
+- 2026-12-06 定范围（调研见 `docs/调研-2026-12.md` 第十五节；用户在对话里选择“四个分步工具”“拆开，先做 DAZ→Blender”“发文字给 Bridge 会话”）：拆成 5a（DAZ→Blender）和 5b（Blender→DAZ），本轮做 5a。
+  - 做法：一边的服务器导出交换包、回 `manifest.json` 的路径，AI 把路径交给另一边的服务器导入；不经 Bridge 自己的一键发送信箱。原因：Bridge 实测 G9 加一件衣服导出 11–15 秒、导入约 1 秒，每步都在一次调用的时限内；失败能落到具体哪一步；能用 `use_instance` 指定实例。代价：客户端要同时登记 DAZ 和 Blender 两个服务器，每个方向调用两次。
+  - 没选的两条：经 Bridge 信箱一步到位（回执只有成败和提示，不能选实例，等回执时 Blender 卡住）；另加预检和“开始 / 查进度 / 取消”长任务（目前耗时都在时限内，需要时再加）。
+  - 前提：Bridge 的 DAZ 脚本和 Blender 扩展由用户装好（Bridge 第 11 项）。本项不替用户装，找不到时工具报清楚；实测时由测试从 `..\DazBlenderBridge` 临时提供，不装进用户的内容库和 Blender 配置。本项调用 Bridge 现有的函数（DAZ 端 `dbb_export.js` 的 `exportPackage` 和 `FORMAT_VERSION`，Blender 端扩展里的 `importer.import_package`），已以文字请 Bridge 会话把它们当公开接口维护（用户选择，2026-12-06）。
+
+#### 5a. DAZ→Blender
+
+- 工具（2 个；之后 DAZ 服务器 14 个，Blender 服务器 15 个）：
+  - DAZ `export_to_blender`：把指定节点（默认选中的）连同穿在上面的衣物、头发导出成交换包，返回 `manifest.json` 的路径、交换格式版本、各对象的顶点数和形态键数、警告、包的大小和耗时。可选：要导出成形态键的形变、所有非零形变、HD、保留可调的滑块分组（不认识的分组名报出可选的）。写进一个新的或空的文件夹（默认 DAZ 文档文件夹下 `DazBlenderMCP/exports/<标签>-<时间>`），不覆盖已有的包，不写进内容目录。导出期间设忙碌光标，Bridge 自己的插件不会在中途认领请求。
+  - Blender `import_daz_package`：按清单路径（或它所在的文件夹）导入交换包，同 File > Import > Daz Exchange Package，一步撤销；可选是否套用 DAZ 姿势、是否加细分。返回新建的物体（名字、类型、顶点数、形态键数）、导入改了的场景设置、警告和耗时。需要物体模式。
+  - 两边找不到 Bridge 时报清楚（DAZ 端：内容目录里没有 `Scripts/DazBlenderBridge/dbb_export.js`；Blender 端：没有启用 DazBlenderBridge 扩展），结果里给出各自的交换格式版本；Blender 端版本对不上时在动场景前拒绝。
+- 验收（DS 6.26 独立实例；Blender 5.2.5 和 5.3.0，临时配置和临时 `TEMP`）：
+  - 经 MCP 把 G9 加一件 Starter Essentials 衣服从 DAZ 导出、再在 Blender 导入：每个对象的顶点数、形态键数与 DAZ 里读到的一致；包通过 Bridge 的 `tools/validate.py --strict`；同样的选项下，对象、顶点数和形态键名单与场景脚本直接调用 Bridge 导出的包相同。
+  - 导出前后 DAZ 场景的节点、形变值、骨骼姿势和撤销列表不变（不一致的如实记录，由用户决定）；导入在 Blender 里撤销一步回到原状。
+  - 拒绝：已有内容的文件夹、相对路径、`..`、内容目录里的路径、没选中也没指定节点；Blender 端拒绝不存在的清单、方向不对的包、版本对不上的包、编辑模式。被拒时什么都不写、不改。
+  - 找不到 Bridge 时两端都报清楚（负向对照：拿掉 Bridge 的脚本或扩展）。导出期间 presence 照常更新、标为忙。
+  - 自测覆盖参数检查和拒绝路径，并有负向对照；用户的 DAZ、Blender 配置和内容库不变；实例文件夹和注册表键清理干净。
+- 进展（2026-12-06）：已完成，验收全部通过；有一处与验收条目不一致，见下面“场景”一条，待用户决定。新编译的 `dsp_DazBlenderMCP.dll` 经用户在对话里同意装进 DAZ 插件文件夹。
+  - DAZ 侧：`python -I tests/daz/accept_item5a.py` 38 项全过（记录 `work/daz-runs/item5a-20261206-062252.json`；独立实例 McItem5a 和 McItem5aNone，用完删掉）。
+    - 经 MCP 载入 G9 和 G9 Base Shirt，导出 3 个形状形变：14 秒，53 MB，7 个对象；包通过 Bridge 的 `validate.py --strict`，与场景脚本直接调用 Bridge `exportPackage` 写的包相同（对象、贴合、顶点、面、形变名）。
+    - 形态键比要的多：Bridge 按设计自动带上姿势驱动的修正形变（这次 214 个，类型 `corrective`）；要的 3 个形状形变都在。
+    - 场景：12435 个值（节点和骨骼的位置、旋转，全部数值属性和形变值）一个没变，选中、节点数和撤销列表不变。不一致的一处：导出时 Bridge 临时摆姿势，DAZ 的自动跟随在穿戴物上新建了 54 个修正形变（值为 0，不改形状）。对照运行里 Bridge 自己导出同一场景，新建的是同样 54 个，所以来自 Bridge 和 DAZ，不是本工具多做的（SPEC.md D11 已写明）。
+    - 拒绝已有内容的文件夹、文件、上级不存在、相对路径、`..`、不存在的节点、不认识的滑块分组，都不写任何东西；没选中也没指定节点时说明怎么做；空文件夹照用；不给文件夹时写到 DAZ 文档文件夹下的 `DazBlenderMCP/exports/<标签>-<时间>`（测试后删掉）。
+    - 没有 Bridge 脚本时说明 Bridge 没装、不写东西（负向对照是主运行）。导出期间 presence 照常更新并标为忙。
+  - Blender 侧：`python -I tests/blender/accept_item5a.py` 31 项全过（记录 `work/blender-runs/item5a-20261206-062526`），导入的是 DAZ 侧经 MCP 导出的包；Blender 5.2.5 和 5.3.0 各一个带窗口的实例，Bridge 扩展只装进临时配置。
+    - 每个包对象一个网格，顶点数和形态键数与包一致，人物有骨架，都进一个新集合；结果给出格式版本、大小、改了的场景设置（Cycles 透明反弹 8→32）和撤销项名字。导入 1.5–1.9 秒。
+    - 撤销一步回到原状，场景设置也回去；建出的物体与直接调用 Bridge 导入器（默认选项）的相同。
+    - 拒绝相对路径、`..`、不存在的路径、别的文件、没有清单的文件夹、读不了的清单、别的格式、方向反了和版本不对的包，什么都不改，不留撤销项；导入器中途失败（测试注入的失败）时删掉已建的数据块，还原场景设置和选中，不留撤销项；编辑模式下拒绝；停用 Bridge 扩展时说明。
+    - 用户的 Blender 配置和系统临时目录的 `quit.blend` 不变。
+  - 实测发现并修好的问题：
+    - 起初用带撤销标志的内部 operator 包住 Bridge 导入器。Blender 5.3 实测：从计时器运行这种 operator，在停用再启用 Bridge 扩展之后，或者之前推过撤销步并移动过物体之后，Blender 会崩溃（python313.dll 访问冲突）；停用再启用之后，Bridge 自己的 File > Import operator 也一样崩。改为直接调用导入器、之后推一步撤销：从 Python 调用的操作本来就不留撤销项，各种情况都不崩，撤销一步回到原状（SPEC.md B13）。崩溃情况已以文字告诉 Bridge 会话，它核对后同意问题在 Blender 这边。
+    - 结果里新建的集合和骨架有重复（同一数据块出现在 `bpy.data` 的多个集合里），改为按指针去重。
+    - 验收脚本的判据错了两处，已改正：Blender 只在工具跑过 5 秒时由心跳标“忙”（原来按 1 秒判断）；相对路径 `pkg` 不到 4 个字符，在服务器的参数检查就被拒了，没走到 DAZ 端的检查（改用 `exports/pkg`）。
+  - 没实测的：DAZ 端拒绝内容目录里的路径只有本地桩测试（实测怕万一写进用户的内容库）；`hd`、`active_morphs`、`sliders` 的导出和 Blender 端 `apply_daz_pose`、`subdivision` 设为 false 只在本地测试里过了参数。
+  - Bridge 会话已把本项调用的函数写进它的 AGENTS.md，当公开接口维护（它的用户同意；Bridge 本地提交 a196aa5、daf8760、65459c9）。
+
+#### 5b. Blender→DAZ
+
+- 5a 之后做，范围到时确认。候选：Blender `export_to_daz`（形态键写成形变、姿势写成预设，Blender 做的衣服）、DAZ `load_from_blender`。开工前要先定形变和姿势写进哪个内容目录：默认不写用户的内容库，必须显式指定。
 
 ### 6. 安装、登记和发布
 

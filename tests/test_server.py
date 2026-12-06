@@ -201,7 +201,8 @@ class ServerTest(unittest.TestCase):
         # rule S9
         tools = self.h.call("tools/list")["result"]["tools"]
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
-        changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image"}
+        changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
+                    "export_to_blender"}
         for t in catalog.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
             raw = t["name"] == "run_daz_script"  # the only destructive tool: clients ask first

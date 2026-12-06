@@ -1,0 +1,174 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 5a acceptance, Daz side (tests/daz/accept_item5a.py runs it through tools/daz_run.ps1): writes done.json
+// at once, then keeps running and answers tests/daz/check_item5a.py with what Daz Studio itself reads, without the
+// tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
+//   {"op": "state"}  node count, roots, selection, undo caption
+//   {"op": "fingerprint"}  every node's and bone's world position and rotation and every numeric property value of
+//        nodes and their objects' modifiers (morphs), by node path: what an export must leave as it was
+//   {"op": "pick_morphs", "id": <element id>, "count": n}  n of the figure's shape morphs (/Actor/, visible, with
+//        deltas), as DazBlenderBridge's tests pick them
+//   {"op": "select", "ids": [...]}  exactly these nodes selected
+//   {"op": "bridge_export", "folder": ..., "ids": [...], "morphs": [...]}  DazBlenderBridge's exportPackage called
+//        directly (job.bridgeScripts), for comparing with what export_to_blender wrote
+// It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
+// stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
+// Keep this file ASCII. Adapted from item4a_scene.dsa.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, served: 0, errors: [] };
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(ascii(JSON.stringify(value)));
+        f.close();
+    }
+    function readJson(name) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.ReadOnly)) { return null; }
+        const text = f.read();
+        f.close();
+        return JSON.parse(text);
+    }
+    function exists(name) {
+        return new DzFileInfo(dir + "/" + name).exists();
+    }
+    function pathOf(n) {
+        const names = [];
+        for (let p = n; p; p = p.getNodeParent()) { names.unshift(p.getName()); }
+        return names.join("/");
+    }
+    function r6(x) {
+        return Math.round(x * 1e6) / 1e6;
+    }
+
+    function state() {
+        const nodes = Scene.getNodeList();
+        return {
+            node_count: nodes.length,
+            roots: nodes.filter(function (n) { return !n.getNodeParent(); }).map(function (n) {
+                return { id: n.elementID, path: pathOf(n), cls: n.className(), label: String(n.getLabel()) };
+            }),
+            selection: Scene.getSelectedNodeList().map(pathOf),
+            undo_caption: String(UndoStack.getUndoCaption()),
+            needs_save: Scene.needsSave(),
+        };
+    }
+
+    function fingerprint() {
+        const values = Object.create(null);
+        function props(key, list) {
+            list.forEach(function (p) {
+                if (p.inherits("DzNumericProperty")) {
+                    values[key + "/" + p.getName()] = r6(p.getValue());
+                }
+            });
+        }
+        function add(n) {
+            const key = pathOf(n);
+            const p = n.getWSPos();
+            const q = n.getWSRot();
+            values[key + "#pos"] = [r6(p.x), r6(p.y), r6(p.z)];
+            values[key + "#rot"] = [r6(q.x), r6(q.y), r6(q.z), r6(q.w)];
+            props(key, n.getPropertyList());
+            const object = n.getObject();
+            if (object) {
+                for (let i = 0; i < object.getNumModifiers(); i++) {
+                    const m = object.getModifier(i);
+                    props(key + "~" + m.getName(), m.getPropertyList());
+                }
+            }
+        }
+        Scene.getNodeList().forEach(function (n) {
+            add(n);
+            if (n.inherits("DzSkeleton")) { n.getAllBones().forEach(add); }
+        });
+        return { count: Object.keys(values).length, values: values };
+    }
+
+    function pickMorphs(cmd) {
+        const fig = Scene.findNodeByElementID(cmd.id);
+        const obj = fig.getObject();
+        const cands = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph")) { continue; }
+            const ctl = m.getValueControl();
+            if (String(ctl.getPath()).indexOf("/Actor/") !== 0 || ctl.isHidden() || ctl.getNumControllers() > 0 ||
+                ctl.getMax() < 1) { continue; }
+            cands.push(m);
+        }
+        cands.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+        const picked = [];
+        const stride = Math.max(1, Math.floor(cands.length / 12));
+        for (let i = 0; i < cands.length && picked.length < cmd.count; i += stride) {
+            const d = cands[i].getDeltas();
+            if (d.usesDeferredLoading()) { d.loadDeltas(); }
+            if (d.getNumDeltas() > 200) { picked.push(cands[i].getName()); }
+        }
+        return { candidates: cands.length, names: picked };
+    }
+
+    function select(cmd) {
+        Scene.selectAllNodes(false);
+        (cmd.ids || []).forEach(function (id) { Scene.findNodeByElementID(id).select(true); });
+        return Scene.getSelectedNodeList().map(pathOf);
+    }
+
+    function bridgeExport(cmd, job) {
+        const dbb = require(job.bridgeScripts + "/dbb_export.js");
+        const t0 = Date.now();
+        const r = dbb.exportPackage({ folder: cmd.folder, nodes: cmd.ids.map(function (id) {
+            return Scene.findNodeByElementID(id);
+        }), morphs: cmd.morphs || [], activeMorphs: false });
+        return { ok: r.ok, objects: r.objects, warnings: r.warnings, seconds: (Date.now() - t0) / 1000 };
+    }
+
+    const job = readJson("job.json") || {};
+    writeJson("done.json", {});
+    const deadline = Date.now() + (job.serveSeconds || 900) * 1000;
+    let n = 1;
+    while (Date.now() < deadline && !exists("stop.json")) {
+        processEvents();
+        sleep(20);
+        if (!exists("cmd-" + n + ".json")) { continue; }
+        let cmd = null;
+        try {
+            cmd = readJson("cmd-" + n + ".json");
+        } catch (e) {
+            cmd = null;
+        }
+        if (!cmd) { continue; }  // just renamed into place and still held open by someone (seen once): next round
+        let ack;
+        try {
+            const value = cmd.op === "state" ? state() : cmd.op === "fingerprint" ? fingerprint()
+                : cmd.op === "pick_morphs" ? pickMorphs(cmd) : cmd.op === "select" ? select(cmd)
+                : cmd.op === "bridge_export" ? bridgeExport(cmd, job) : null;
+            if (value === null) { throw new Error("unknown op " + cmd.op); }
+            ack = { ok: true, value: value };
+        } catch (e) {
+            ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };
+            out.errors.push(ack.error);
+        }
+        writeJson("ack-" + n + ".json", ack);
+        out.served = n;
+        n++;
+    }
+    out.stopped = exists("stop.json") ? "stop.json" : "serveSeconds";
+    try {
+        out.needs_save_before_clear = Scene.needsSave();
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        out.needs_save_after_clear = Scene.needsSave();
+        out.nodes_after_clear = Scene.getNumNodes();
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length && out.stopped === "stop.json";
+    writeJson("result.json", out);
+})();

@@ -13,3 +13,4 @@ license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
 files = "Read exchange packages, write morphs and poses for Daz Studio"
+network = "Receive iFacialMocap face capture from a phone"

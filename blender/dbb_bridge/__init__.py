@@ -7,6 +7,7 @@ File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
+3D View sidebar > Daz > Daz Sliders: iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
 """
 
 import os
@@ -15,7 +16,8 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import bake, capture, clothing, exporter, hdshape, importer, link, rigify_rig
+from . import bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig
+from .dbb_format import ifacialmocap
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -136,6 +138,24 @@ TRANSLATIONS = {
         ("*", "Head Rotation"): "头部旋转",
         ("*", "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)"):
             "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
+        ("*", "iFacialMocap"): "iFacialMocap",
+        ("*", "Phone"): "手机",
+        ("*", "IP address iFacialMocap shows on the phone"): "iFacialMocap 在手机上显示的 IP 地址",
+        ("*", "Port"): "端口",
+        ("*", "UDP port iFacialMocap sends to (the app's default: 49983)"): "iFacialMocap 发送到的 UDP 端口（应用默认 49983）",
+        ("Operator", "Start Receiving"): "开始接收",
+        ("*", "Start Receiving"): "开始接收",
+        ("*", "Drive the figure's ARKit names live from iFacialMocap on a phone"): "用手机上的 iFacialMocap 实时驱动人物的 ARKit 名字",
+        ("Operator", "Stop Receiving"): "停止接收",
+        ("*", "Stop Receiving"): "停止接收",
+        ("*", "Stop receiving from iFacialMocap (a recording under way becomes keys)"): "停止接收 iFacialMocap（正在录制的内容写成关键帧）",
+        ("Operator", "Record"): "录制",
+        ("*", "Record"): "录制",
+        ("*", "Keep every frame received from now on; they become keys at the current frame when recording stops"):
+            "从现在起保留收到的每一帧，停止录制时从当前帧起写成关键帧",
+        ("Operator", "Stop Recording"): "停止录制",
+        ("*", "Stop Recording"): "停止录制",
+        ("*", "Write the frames recorded as keys on the ARKit names"): "把录到的帧写成 ARKit 名字的关键帧",
     },
 }
 
@@ -539,6 +559,123 @@ class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
+class DBB_OT_face_live_start(bpy.types.Operator):
+    """Drive the figure's ARKit names live from iFacialMocap on a phone"""
+
+    bl_idname = "anim.dbb_face_live_start"
+    bl_label = "Start Receiving"
+
+    bind: StringProperty(default="0.0.0.0", options={"HIDDEN", "SKIP_SAVE"})  # tests: 127.0.0.1
+    phone_port: IntProperty(default=ifacialmocap.PORT, options={"HIDDEN", "SKIP_SAVE"})  # tests: the fake phone's
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        return rig is not None and bool(importer.arkit_layer(rig)["names"]) and not live.is_running()
+
+    def execute(self, context):
+        scene = context.scene
+        problem = live.start(importer.slider_rig(context.active_object), scene.dbb_ifm_phone, scene.dbb_ifm_port,
+                             self.phone_port, self.bind)
+        if problem:
+            self.report({"ERROR"}, problem)
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class DBB_OT_face_live_stop(bpy.types.Operator):
+    """Stop receiving from iFacialMocap (a recording under way becomes keys)"""
+
+    bl_idname = "anim.dbb_face_live_stop"
+    bl_label = "Stop Receiving"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return live.is_running()
+
+    def execute(self, context):
+        live.stop()
+        msg = live.message()
+        self.report({msg["level"]}, msg["text"])
+        return {"FINISHED"}
+
+
+class DBB_OT_face_live_record(bpy.types.Operator):
+    """Keep every frame received from now on; they become keys at the current frame when recording stops"""
+
+    bl_idname = "anim.dbb_face_live_record"
+    bl_label = "Record"
+
+    @classmethod
+    def poll(cls, context):
+        s = live.status()
+        return s is not None and s["recording"] is None
+
+    def execute(self, context):
+        problem = live.start_recording(context.scene)
+        if problem:
+            self.report({"ERROR"}, problem)
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class DBB_OT_face_live_stop_recording(bpy.types.Operator):
+    """Write the frames recorded as keys on the ARKit names"""
+
+    bl_idname = "anim.dbb_face_live_stop_recording"
+    bl_label = "Stop Recording"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        s = live.status()
+        return s is not None and s["recording"] is not None
+
+    def execute(self, context):
+        live.stop_recording(context.scene)
+        msg = live.message()
+        self.report({msg["level"]}, msg["text"])
+        return {"FINISHED"}
+
+
+def draw_live(box, context):
+    """The iFacialMocap box of the Daz Sliders panel: the phone, start/stop, record, what is happening."""
+    box.label(text="iFacialMocap", icon="OUTLINER_DATA_CAMERA")
+    s = live.status()
+    if s is None:
+        row = box.row(align=True)
+        row.prop(context.scene, "dbb_ifm_phone", text="Phone")
+        row.prop(context.scene, "dbb_ifm_port", text="Port")
+        box.operator(DBB_OT_face_live_start.bl_idname, icon="PLAY")
+    else:
+        box.label(text=f"{s['phone']}: {s['received']} frames, {s['fps']} fps", icon="RADIOBUT_ON")
+        row = box.row(align=True)
+        if s["recording"] is None:
+            row.operator(DBB_OT_face_live_record.bl_idname, icon="REC")
+        else:
+            row.operator(DBB_OT_face_live_stop_recording.bl_idname, text=f"Stop Recording ({s['recording']})",
+                         icon="SNAP_FACE")
+        row.operator(DBB_OT_face_live_stop.bl_idname, icon="PAUSE")
+    msg = live.message()
+    if msg["text"]:
+        icon = {"ERROR": "ERROR", "WARNING": "ERROR"}.get(msg["level"], "INFO")
+        col = box.column(align=True)
+        for k, line in enumerate(_wrap(msg["text"], 48)):
+            col.label(text=line, icon=icon if k == 0 else "BLANK1")
+
+
+def _wrap(text, width):
+    lines, line = [], ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}" if line else word
+    return lines + ([line] if line else [])
+
+
 ARKIT_GROUP = "ARKit"
 
 
@@ -571,6 +708,7 @@ class DBB_PT_sliders(bpy.types.Panel):
         row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
         if importer.arkit_layer(rig)["names"]:
             layout.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
+            draw_live(layout.box(), context)
         text = wm.dbb_slider_search.strip().lower()
         groups = {}
         for s in slider_items(rig):
@@ -636,7 +774,8 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_PT_link, DBB_PT_sliders)
+           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_face_live_start,
+           DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 
 
 def _start_listening():
@@ -644,6 +783,11 @@ def _start_listening():
     if prefs and prefs.listen_for_daz:
         link.start(link.root_from(prefs))
     return None  # run once
+
+
+@bpy.app.handlers.persistent
+def _stop_live(*_args):
+    live.stop(keep_recording=False)  # a new file: the figure and its scene are gone
 
 
 def register():
@@ -654,6 +798,11 @@ def register():
         options={"TEXTEDIT_UPDATE"})
     bpy.types.WindowManager.dbb_slider_nonzero = BoolProperty(
         name="Only Sliders Not at 0", description="Show only the sliders that are not at 0")
+    bpy.types.Scene.dbb_ifm_phone = StringProperty(name="Phone", description="IP address iFacialMocap shows on the phone")
+    bpy.types.Scene.dbb_ifm_port = IntProperty(
+        name="Port", description="UDP port iFacialMocap sends to (the app's default: 49983)", default=ifacialmocap.PORT,
+        min=1, max=65535)
+    bpy.app.handlers.load_pre.append(_stop_live)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
@@ -666,10 +815,15 @@ def unregister():
     if bpy.app.timers.is_registered(_start_listening):
         bpy.app.timers.unregister(_start_listening)
     link.stop()
+    if _stop_live in bpy.app.handlers.load_pre:
+        bpy.app.handlers.load_pre.remove(_stop_live)
+    live.stop(keep_recording=False)
     bpy.app.translations.unregister(__package__)
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)
+    del bpy.types.Scene.dbb_ifm_port
+    del bpy.types.Scene.dbb_ifm_phone
     del bpy.types.WindowManager.dbb_slider_nonzero
     del bpy.types.WindowManager.dbb_slider_search
     for cls in reversed(CLASSES):

@@ -410,6 +410,15 @@ Cap `Rx(x) Ry(y) Rz(z)` (x chin down, y to the figure's left, z top to the right
 read them, not yet checked against a real recording. On request the rotation, relative to the chest, is shared out
 over Genesis 9's neck1, neck2 and head (0.4, 0.4, 0.2) as turns about its own axis, each seen in the bone's rest frame.
 
+iFacialMocap live (plan item 9.3c; `src/dbb_format/ifacialmocap.py`, the Blender extension's `live.py`), from the app's
+developer page: the computer sends `iFacialMocap_sahuasouryya9218sauhuiayeta91555dy3719|sendDataVersion=v2` by UDP to
+the phone's port 49983, and the phone sends one text frame per datagram to the computer's port 49983, 60 a second:
+`name&value` entries (`name-value` without the version suffix; values 0 to 100, sides `_L`/`_R`) separated by `|`, then
+`=head#rx,ry,rz,px,py,pz`, `rightEye#x,y,z`, `leftEye#x,y,z` (degrees). Names are matched as in recordings, values
+divided by 100 and clamped to 0..1; head and eye entries are not used. Only datagrams from the phone's address are
+read. While nothing comes for 2 s the start message is sent again every second. Recorded frames become keys 1/60 s
+apart by when they were read (frames read together spread back one slot each), so gaps stay gaps.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and

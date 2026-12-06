@@ -2,7 +2,7 @@
 
 `cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft
 and the paint shell it uses every record of the format. `llf_csv()` and `facecap_txt()` write face capture
-recordings (plan item 9.3b).
+recordings (plan item 9.3b), `ifacialmocap_frame()` the live app's frames (plan item 9.3c).
 """
 
 import math
@@ -617,3 +617,21 @@ def facecap_txt(values, head, rate=60, extra=CAPTURE_EXTRA):
         row += [f"{values[n][k]:.6f}" for n in names] + (["0.5"] if extra else [])
         lines.append(",".join(row))
     return "\n".join(lines) + "\n", secs
+
+def ifacialmocap_frame(values, k, head=None, version=2, extra=CAPTURE_EXTRA):
+    """Frame `k` of `values` ({ARKit name: [values 0..1]}) as iFacialMocap sends it (dbb_format.ifacialmocap): names
+    written as Face Cap writes them, whole values 0..100, `name&value` (version 2) or `name-value`; head angles
+    (degrees) and position, both eyes; an `extra` blend shape. Returns (bytes, {ARKit name: value sent / 100})."""
+    sep = "&" if version == 2 else "-"
+    sent, parts = {}, []
+    for n, vals in values.items():
+        v = max(0, min(100, round(vals[k] * 100)))
+        sent[n] = v / 100.0
+        parts.append(f"{facecap_name(n)}{sep}{v}")
+    if extra:
+        parts.append(f"{extra}{sep}50")
+    a, b, c = head[k] if head else (0.0, 0.0, 0.0)
+    parts.append(f"=head#{a:.4f},{b:.4f},{c:.4f},0.012,-0.034,0.405")
+    parts += [f"rightEye#{2 * math.sin(k / 5):.4f},{math.sin(k / 7):.4f},0.0",
+              f"leftEye#{2 * math.sin(k / 5):.4f},{-math.sin(k / 7):.4f},0.0"]
+    return ("|".join(parts) + "|").encode("utf-8"), sent

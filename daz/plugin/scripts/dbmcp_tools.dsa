@@ -1093,18 +1093,23 @@
         return "";
     }
 
-    // DazBlenderBridge's exporter, found as its own plugin finds its scripts: in $DBB_SCRIPTS when that is set (its
-    // and our live tests), else in a mapped content directory
-    function bridgeExporter() {
+    // A DazBlenderBridge script module (dbb_export.js, dbb_import.js), found as its own plugin finds its scripts: in
+    // $DBB_SCRIPTS when that is set (its and our live tests), else in a mapped content directory
+    function bridgeScript(name) {
+        var wanted = "Scripts/DazBlenderBridge/" + name;
         var env = environment("DBB_SCRIPTS");
-        var file = env ? slashes(env).replace(/\/+$/, "") + "/dbb_export.js"
-                       : slashes(App.getContentMgr().findFile("/" + BRIDGE_EXPORT, NATIVE_AND_BUILT_IN_DIRS) || "");
+        var file = env ? slashes(env).replace(/\/+$/, "") + "/" + name
+                       : slashes(App.getContentMgr().findFile("/" + wanted, NATIVE_AND_BUILT_IN_DIRS) || "");
         if (!file || !new DzFileInfo(file).exists()) {
-            fail("failed", "DazBlenderBridge is not installed in Daz Studio: no " + BRIDGE_EXPORT + " in the mapped " +
+            fail("failed", "DazBlenderBridge is not installed in Daz Studio: no " + wanted + " in the mapped " +
                  "content directories" + (env ? " or in DBB_SCRIPTS (" + clip(env, 300) + ")" : "") +
                  ". The user can install DazBlenderBridge's Daz scripts and try again.");
         }
         return require(file);
+    }
+
+    function bridgeExporter() {
+        return bridgeScript("dbb_export.js");
     }
 
     function entriesOf(folder) {
@@ -1225,6 +1230,134 @@
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100,
             seconds: Math.round((Date.now() - started) / 100) / 10,
             next: "Blender: import_daz_package with this manifest"}))];
+    };
+
+    // ---- load_from_blender (rule D12, plan item 5b)
+
+    var LOAD_KINDS = {morph: "morphs", pose: "pose", displacement: "maps", clothing: "clothing"};  // asset type: arg
+    var BRIDGE_AUTHOR = "DazBlenderBridge";  // the Blender exporter's author: the data folder clothing is saved in
+
+    // an absolute manifest.json, or the folder that holds it
+    function manifestFile(spec) {
+        var path = slashes(String(spec).trim()).replace(/\/+$/, "");
+        if (!isAbsolute(path) || hasDotDot(path)) {
+            fail("invalid_arguments", "manifest must be an absolute path without '..'");
+        }
+        if (!new DzFileInfo(path).exists()) {
+            fail("invalid_arguments", JSON.stringify(clip(path, 500)) + " does not exist");
+        }
+        if (new DzDir(path).exists()) {
+            path += "/manifest.json";
+            if (!new DzFileInfo(path).exists()) {
+                fail("invalid_arguments", "there is no manifest.json in " + JSON.stringify(clip(path.slice(0, -14), 500)) +
+                     ": it is not an exchange package");
+            }
+        } else if (path.replace(/^.*\//, "").toLowerCase() !== "manifest.json") {
+            fail("invalid_arguments", JSON.stringify(clip(path, 500)) + " is not a manifest.json: give a package's " +
+                 "manifest.json or its folder");
+        }
+        return path;
+    }
+
+    function sameFolder(a, b) {
+        return slashes(a).replace(/\/+$/, "").toLowerCase() === slashes(b).replace(/\/+$/, "").toLowerCase();
+    }
+
+    tools.load_from_blender = function (args) {
+        var file = manifestFile(args.manifest);
+        var bridge = bridgeScript("dbb_import.js");
+        var manifest;
+        try {
+            manifest = bridge.readManifest(file);  // the format, its version and the direction
+        } catch (e) {
+            fail("invalid_arguments", clip(e && e.message ? e.message : e, 1000) + "; nothing was loaded");
+        }
+        var figure = null;
+        if (args.figure !== undefined) {
+            figure = findNode(args.figure);
+            if (!figure.inherits("DzFigure")) {
+                fail("invalid_arguments", JSON.stringify(clip(figure.getLabel())) + " is not a figure");
+            }
+        }
+        var assets = (manifest.assets || []).filter(function (a) { return args[LOAD_KINDS[a.type]] !== false; });
+        if (!assets.length) {
+            fail("invalid_arguments", "nothing to load: the package has " + ((manifest.assets || []).length ?
+                 "only what morphs, pose, maps and clothing turned off" : "no assets"));
+        }
+        // D12: saved clothing (its .duf and its data folder) is overwritten only with replace
+        var existing = [];
+        assets.forEach(function (a) {
+            if (a.type === "clothing" && a.saved_path) {
+                [slashes(a.saved_path), slashes(a.content_dir).replace(/\/+$/, "") + "/data/" + BRIDGE_AUTHOR +
+                 "/Clothing/" + a.name].forEach(function (p) {
+                    if (new DzFileInfo(p).exists() && existing.indexOf(p) < 0) {
+                        existing.push(p);
+                    }
+                });
+            }
+        });
+        if (existing.length && !args.replace) {
+            fail("invalid_arguments", existing.length + " of the files the clothing is saved to already exist (" +
+                 clip(existing.slice(0, 5).join(", "), 1500) + "); nothing was loaded. Pass replace: true to overwrite " +
+                 "them, or clothing: false to load the rest");
+        }
+        var mapped = contentDirectories();
+        var dirs = [];
+        assets.forEach(function (a) {
+            var d = slashes(a.content_dir || "").replace(/\/+$/, "");
+            if (d && !dirs.some(function (x) { return sameFolder(x.path, d); })) {
+                dirs.push({path: d, mapped: mapped.some(function (m) { return sameFolder(m, d); })});
+            }
+        });
+        var started = Date.now();
+        var r = null;
+        // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the loader lets
+        // events through (it claims nothing while the cursor shows)
+        setBusyCursor();
+        try {
+            withUndo("load_from_blender", function () {
+                r = bridge.loadPackage({manifest: file, figure: figure, morphs: args.morphs !== false,
+                                        pose: args.pose !== false, maps: args.maps !== false,
+                                        clothing: args.clothing !== false});
+                if (!r || !r.ok) {
+                    throw new Error("loadPackage did not load everything");  // withUndo cancels: the scene is put back
+                }
+            });
+        } catch (e) {
+            var saved = r ? (r.clothing || []).filter(function (c) { return c.saved; }) : [];
+            fail("failed", "DazBlenderBridge could not load the package: " +
+                 clip(r ? (r.warnings || []).join("; ") || "nothing was loaded" : e && e.message ? e.message : e, 1500) +
+                 ". The scene was put back" + (saved.length ? "; the saved clothing stays in " +
+                 clip(saved.map(function (c) { return c.saved; }).join(", "), 500) : ""));
+        } finally {
+            clearBusyCursor();
+        }
+        var warnings = (r.warnings || []).map(String);
+        function rows(list, pick) {
+            return (list || []).slice(0, 50).map(pick);
+        }
+        return [text(record({
+            manifest: file, format_version: String(manifest.format_version),
+            morphs: rows(r.morphs, function (m) {
+                return {name: clip(m.name), label: clip(m.label), figure: clip(m.figure), value: m.value,
+                        updated: !!m.updated, mapped: !!m.mapped};
+            }),
+            poses: rows(r.poses, function (p) {
+                return {name: clip(p.name), figure: clip(p.figure), channels: p.channels, sliders: p.sliders,
+                        changed: p.changed, unlocked: p.unlocked};
+            }),
+            maps: rows(r.maps, function (m) {
+                return {name: clip(m.name), figure: clip(m.figure), material: clip(m.material), file: clip(m.file, 500),
+                        min: m.min, max: m.max, subd_level: m.subd_level, replaced: m.replaced ? clip(m.replaced, 500) : null};
+            }),
+            clothing: rows(r.clothing, function (c) {
+                return {name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices,
+                        bones: c.bones, fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
+                        saved: c.saved ? clip(c.saved, 500) : null};
+            }),
+            content_directories: dirs, replaced: existing.slice(0, 20),
+            warnings: warnings.slice(0, 20).map(function (w) { return clip(w, 300); }), warnings_total: warnings.length,
+            seconds: Math.round((Date.now() - started) / 100) / 10, undo: "DazBlenderMCP load_from_blender"}))];
     };
 
     tools.run_daz_script = function (args) {

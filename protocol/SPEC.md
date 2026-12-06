@@ -27,6 +27,12 @@ Blender's `import_daz_package` (B13) calls the enabled `dbb_bridge` extension's 
 (DazBlenderBridge's `format/SPEC.md`) are what the two repositories share here; DazBlenderBridge's session was asked
 on 2026-12-06 to treat them as a public interface and to name changes to them in its commit messages.
 
+Plan item 5b goes the other way with the same code: Blender's `export_to_daz` (B14) calls the extension's
+`exporter.plan_export` or `clothing.plan_clothing`, which return the files without writing them, then
+`exporter.write_export`, and treats `exporter.ExportError_`, `clothing.ClothingError` and `dbb_format.dson.DsonError`
+as refusals; Daz Studio's `load_from_blender` (D12) loads `dbb_import.js` and calls `readManifest` and `loadPackage`.
+DazBlenderBridge lists the three Blender functions in that public interface too (2026-12-06, its commit `f961414`).
+
 ## Mailbox
 
 ```
@@ -121,8 +127,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
 - **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
-  (`run_daz_script`, D5; `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients
-  ask the user before each call. Tools that change the scene or write files without deleting anything (Daz:
+  (`run_daz_script`, D5; `run_blender_python`, B5) and those that may overwrite files in a content directory or replace
+  a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) are marked not read-only, destructive and not
+  idempotent, so clients ask the user before each call. Tools that change the scene or write files without deleting anything (Daz:
   `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`, D6 to D11;
   Blender: `create_object`, `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`,
   `import_daz_package`, B6 to B11 and B13) are not read-only and not destructive; of them those that add something each
@@ -162,7 +169,8 @@ Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.
 plugin runs that script once per request with the request as its argument and reads the result from a file the script
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
-(`tests/daz/accept_item5a.py`); D3 to D11 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+(`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`); D3 to D12 also by
+`tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -274,13 +282,37 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
   level) and their total, the slider group keys, up to 20 warnings (300 characters each) and their total, the package's
   size in MB and seconds. An exception in the exporter is `failed` naming the folder, which may hold what it wrote.
+- **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
+  `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
+  found as in D11; without it the call is `failed`, saying DazBlenderBridge is not installed. `manifest` is an absolute
+  path without `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as
+  `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
+  loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
+  `figure` that is not a figure, a package with nothing left to load once `morphs`, `pose`, `maps` and `clothing`
+  (each default true) are applied, and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/
+  <name>` in the package's content directory) already exists, unless `replace` is true. `figure` is passed on (without
+  it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
+  named `DazBlenderMCP load_from_blender`. When the loader throws or reports that it did not load everything, the step
+  is cancelled, which puts the scene back as far as Daz Studio's undo reaches, and the call is `failed` with the
+  loader's warnings, naming the clothing it saved. Files the loader writes stay: morph `.dsf` files it updates, its
+  loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step afterwards puts every value
+  back, with two exceptions that come from Daz Studio, whose file merges do not go into the undo history (measured
+  2026-12-06 with Genesis 9; human decision the same day: accepted and recorded): a loaded morph stays on the figure at
+  value 0, as do the corrective morphs auto-follow added to fitted items while the pose was on; and clothing's unfitted
+  mesh, which the loader opens and the Transfer Utility replaces with the fitted figure, comes back at the scene root,
+  for the user to delete. The result gives `manifest`, the format
+  version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was updated, whether its
+  content directory is mapped), poses (figure, channels, sliders, changed, unlocked), maps (figure, material, file,
+  min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
+  saved file), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
+  warnings and their total, seconds and the undo step's name.
 
 ## Blender side
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B13 are checked live (`tests/blender/accept_item3.py`
-B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13); B2's heartbeat also by `tests/test_mailbox.py`,
+enabled. Its tools are Python on Blender's main thread. B1 to B14 are checked live (`tests/blender/accept_item3.py`
+B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14); B2's heartbeat also by `tests/test_mailbox.py`,
 B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
 `tests/test_blender_ext.py`.
 
@@ -419,6 +451,34 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the scene
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
   and the undo step's name (none in background mode, which has no undo history).
+- **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the
+  exporter of the enabled DazBlenderBridge extension, as its Send to Daz does; without the extension the call is
+  `failed`, saying so. `content_dir` (required, no default) is an absolute path without `..` of an existing Daz content
+  directory: morph, pose and texture files go into it where Daz Studio looks for them (DazBlenderBridge's
+  `format/SPEC.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
+  not the user's main library unless the user asks. A call is one of two kinds. Without `figure`, `object` (default:
+  the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
+  with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
+  Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
+  required. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
+  the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. An option of the other
+  kind is `invalid_arguments`. `folder`, the package's own folder (manifest, meshes, loaders), follows D11's rules (a
+  new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
+  in the package the figure was imported from (`-2` and on when taken), and `folder` is required when there is none.
+  It must be outside `content_dir`. Before anything is written it refuses as `invalid_arguments` what the exporter
+  refuses (its `ExportError_`, `ClothingError` and `DsonError`, such as shape keys whose vertex count is not the
+  figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
+  `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
+  is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
+  `write_export`). The call changes nothing in the scene and pushes no undo step: DazBlenderBridge's bake puts the pose
+  back through each bone's matrix, which rounds the last digits of the channels (and of the shape keys they drive), so
+  every pose channel of the figure is then set back exactly as it was. An exception while writing is
+  `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
+  `load_from_blender`, D12, takes), the folder, the content directory, the format version, the kind, object and
+  figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved
+  file, a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
+  exporter's slider report, the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
+  their total (with sculpting on a Multires modifier that `shape_keys` does not send), seconds and the next step.
 
 ## Records
 

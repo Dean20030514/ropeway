@@ -18,9 +18,11 @@ SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.ds
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
 DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
-             "load_content", "set_properties", "create_node", "frame_camera", "render_image", "export_to_blender"]
+             "load_content", "set_properties", "create_node", "frame_camera", "render_image", "export_to_blender",
+             "load_from_blender"]
 CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
-            "export_to_blender"}  # S9, D6 to D11
+            "export_to_blender", "load_from_blender"}  # S9, D6 to D12
+DESTRUCTIVE = {"run_daz_script", "load_from_blender"}  # D5; D12 overwrites saved clothing with replace
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
 
 
@@ -646,6 +648,113 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(e["code"], "failed")
         self.assertIn("nothing was exported: no figure", e["message"])
 
+    def test_load_from_blender(self):
+        # rule D12: DazBlenderBridge's own loader loads the package as one undo step under a busy cursor; the manifest
+        # is checked first; saved clothing is overwritten only with replace; a failed load is cancelled
+        tmp = self.folder()
+        lib, content, other, pkg = tmp + "/lib", tmp + "/content", tmp + "/other", tmp + "/pkg"
+        for d in (lib + "/Scripts/DazBlenderBridge", content, other, pkg, tmp + "/nolib", tmp + "/empty"):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_import.js", "w").close()
+        saved = content + "/People/Genesis 9/Clothing/DazBlenderBridge/Cape.duf"
+        assets = [{"type": "morph", "name": "Belly", "content_dir": other, "path": other + "/data/x/Belly.dsf"},
+                  {"type": "pose", "name": "Pose", "content_dir": content + "/", "path": content + "/People/p.duf"},
+                  {"type": "displacement", "name": "Map", "content_dir": content, "path": content + "/m.png"},
+                  {"type": "clothing", "name": "Cape", "content_dir": content, "path": pkg + "/clothing/Cape.duf",
+                   "saved_path": saved}]
+        with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
+            json.dump({"format": "dazblender-exchange", "format_version": "0.9", "direction": "blender_to_daz",
+                       "assets": assets}, f)
+        open(tmp + "/other.json", "w").close()
+        result = {"ok": True, "warnings": ["w" * 400],
+                  "morphs": [{"name": "Belly", "label": "Belly", "group": "/Morphs/DazBlenderBridge",
+                              "figure": "Genesis 9", "value": 0.5, "updated": False, "mapped": False}],
+                  "poses": [{"name": "Pose", "figure": "Genesis 9", "channels": 300, "sliders": 12, "changed": 40,
+                             "unlocked": 1}],
+                  "maps": [{"name": "Map", "figure": "Genesis 9", "material": "Body", "file": content + "/m.png",
+                            "gamma": 1, "strength": 1, "min": -0.5, "max": 0.5, "subd_level": 1, "render_level": 2,
+                            "replaced": None}],
+                  "clothing": [{"name": "Cape", "label": "Cape", "figure": "Genesis 9", "vertices": 900, "bones": 80,
+                                "template": None, "fit_error": 0.123456789, "saved": saved}]}
+        # a mapped directory as Daz Studio may give it: backslashes, a trailing one, another case
+        mapped = content.upper().replace("/", "\\") + "\\"
+        base: dict[str, Any] = {"content": {"dirs": [lib, mapped], "loads": {}}, "bridge": {"load": {"result": result}}}
+
+        got = self.ok("load_from_blender", {"manifest": pkg + "/"}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["manifest"], r["format_version"], r["undo"]),
+                         (pkg + "/manifest.json", "0.9", "DazBlenderMCP load_from_blender"))
+        self.assertEqual(r["morphs"], [{"name": "Belly", "label": "Belly", "figure": "Genesis 9", "value": 0.5,
+                                        "updated": False, "mapped": False}])
+        self.assertEqual((r["poses"][0]["channels"], r["poses"][0]["sliders"], r["maps"][0]["material"],
+                          r["maps"][0]["subd_level"]), (300, 12, "Body", 1))
+        self.assertEqual((r["clothing"][0]["fit_error_cm"], r["clothing"][0]["saved"]), (0.1235, saved))
+        # the content directories the assets use, and whether Daz Studio has them mapped (trailing slash ignored)
+        self.assertEqual(r["content_directories"], [{"path": other, "mapped": False}, {"path": content, "mapped": True}])
+        self.assertEqual((r["warnings"], r["warnings_total"], r["replaced"]), (["w" * 300 + "...[cut]"], 1, []))
+        calls = got["bridge"]
+        self.assertEqual([c["call"] for c in calls], ["require", "readManifest", "loadPackage"])
+        self.assertEqual(got["finds"], [{"path": "/Scripts/DazBlenderBridge/dbb_import.js", "dirTypes": 9}])
+        load = calls[2]
+        self.assertEqual((load["manifest"], load["figure"], load["morphs"], load["pose"], load["maps"],
+                          load["clothing"], load["busyCursor"], load["undo"]),
+                         (pkg + "/manifest.json", None, True, True, True, True, True, ["hold"]))
+        self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], ["hold", "DazBlenderMCP load_from_blender"]))
+
+        # the figure and what to load are passed on; DBB_SCRIPTS comes first
+        env = {"DBB_SCRIPTS": tmp + "/lib/Scripts/DazBlenderBridge"}
+        got = self.ok("load_from_blender", {"manifest": pkg + "/manifest.json", "figure": "Genesis 9", "pose": False,
+                                            "clothing": False}, env=env, **base)
+        load = got["bridge"][2]
+        self.assertEqual((load["figure"], load["morphs"], load["pose"], load["maps"], load["clothing"], got["finds"]),
+                         ("Genesis9", True, False, True, False, []))
+
+        # refused before anything is loaded: no load, no busy cursor, no undo step
+        os.makedirs(os.path.dirname(saved))
+        open(saved, "w").close()
+        bad_read = dict(base, bridge={"load": {"readError": "x has format 0.8; this script reads 0.9"}})
+        for args, words, extra in [
+                ({"manifest": "pkg/manifest.json"}, "absolute path", {}),
+                ({"manifest": pkg + "/../pkg"}, "'..'", {}),
+                ({"manifest": tmp + "/missing"}, "does not exist", {}),
+                ({"manifest": tmp + "/other.json"}, "is not a manifest.json", {}),
+                ({"manifest": tmp + "/empty"}, "no manifest.json", {}),
+                ({"manifest": pkg}, "has format 0.8", bad_read),
+                ({"manifest": pkg, "figure": "Camera 1"}, "is not a figure", {}),
+                ({"manifest": pkg, "figure": "Nope"}, "no node", {}),
+                ({"manifest": pkg, "morphs": False, "pose": False, "maps": False, "clothing": False}, "nothing to load",
+                 {}),
+                ({"manifest": pkg}, "Cape.duf); nothing was loaded. Pass replace: true", {})]:
+            got = self.run_tool("load_from_blender", args, **dict(base, **extra))
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertNotIn("loadPackage", [c["call"] for c in got["bridge"]], args)
+            self.assertEqual((got["cursor"], got["undo"]), ([], []), args)
+        # saved clothing: replace overwrites it (and says so), clothing: false leaves it alone
+        r = self.text("load_from_blender", {"manifest": pkg, "replace": True}, **base)
+        self.assertEqual(r["replaced"], [saved])
+        self.assertEqual(self.text("load_from_blender", {"manifest": pkg, "clothing": False}, **base)["replaced"], [])
+
+        # DazBlenderBridge missing
+        got = self.run_tool("load_from_blender", {"manifest": pkg}, **dict(base, content={"dirs": [tmp + "/nolib"]}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("no Scripts/DazBlenderBridge/dbb_import.js", got["out"]["error"]["message"])
+        self.assertEqual((got["bridge"], got["cursor"], got["undo"]), ([], [], []))
+
+        # the loader fails (an asset, or all of it): the undo hold is cancelled, the cursor cleared, the files Daz
+        # Studio saved named
+        failed = dict(result, ok=False, warnings=["Belly: no figure in the scene matches Genesis 9 (load it first)"])
+        for load, words in [({"result": failed}, "no figure in the scene matches"), ({"throws": "boom"}, "boom")]:
+            got = self.run_tool("load_from_blender", {"manifest": pkg, "replace": True},
+                                **dict(base, bridge={"load": load}))
+            self.assertEqual(got["out"]["error"]["code"], "failed", load)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertIn("The scene was put back", got["out"]["error"]["message"])
+            self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], ["hold", "cancel"]))
+        self.assertIn("the saved clothing stays in " + saved,
+                      self.error("load_from_blender", {"manifest": pkg, "replace": True},
+                                 **dict(base, bridge={"load": {"result": failed}}))["message"])
+
 
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
@@ -656,9 +765,10 @@ class CatalogTest(unittest.TestCase):
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]
-            idempotent = not raw and name not in {"load_content", "create_node", "render_image", "export_to_blender"}
+            idempotent = not raw and name not in {"load_content", "create_node", "render_image", "export_to_blender",
+                                                  "load_from_blender"}
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
-                             (not raw and name not in CHANGING, raw, idempotent, False), name)
+                             (not raw and name not in CHANGING, name in DESTRUCTIVE, idempotent, False), name)
         self.assertEqual(tools["search_content"]["_runs"], "local")
         self.assertEqual(tools["render_image"]["inputSchema"]["properties"]["max_seconds"]["maximum"],
                          catalog.MAX_RENDER_SECONDS)

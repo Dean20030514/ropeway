@@ -65,6 +65,8 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s) | `python -I tests/blender/accept_item4b.py [--only window,background] [--versions 5.2,5.3]` (same isolation; checks undo, the scene through `bpy`, the heartbeat and that the user's profile and `quit.blend` are untouched) |
 | Plan item 5a acceptance, Daz side (heavy, two Daz runs, one with Genesis 9) | `python -I tests/daz/accept_item5a.py [--only main,missing] [--bridge <repo>]` (same install check; the main run gives Daz DazBlenderBridge's scripts through `daz_run.ps1 -BridgeScripts` and leaves the package in `<run>\pkg-mcp`) |
 | Plan item 5a acceptance, Blender side (heavy, same Blenders) | `python -I tests/blender/accept_item5a.py [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]` (after the Daz side: imports the newest `pkg-mcp`; installs DazBlenderBridge's extension into the throwaway profile only) |
+| Plan item 5b acceptance, Blender side (heavy, same Blenders) | `python -I tests/blender/accept_item5b.py [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side) |
+| Plan item 5b acceptance, Daz side (heavy, two Daz runs, one with Genesis 9) | `python -I tests/daz/accept_item5b.py [--only main,missing] [--handoff <file>] [--bridge <repo>]` (after the Blender side; same install check; Daz saves the clothing into the handoff's content directory, never a mapped one) |
 
 - `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`tools/build_blender_ext.py`
   copies them into its `dbmcp/`): code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative imports only,
@@ -161,6 +163,10 @@ session as text when it has one (user decision, 2026-12-05).
 - 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items
   (DazBlenderBridge's exporter poses the figure; its own export adds the same ones). Accepted and recorded (SPEC.md
   D11); do not remove them after the export or ask DazBlenderBridge to.
+- 2026-12-06: undoing a `load_from_blender` step leaves what Daz Studio's file merges keep out of the undo history: the
+  loaded morph on the figure and auto-follow morphs on fitted items, all at 0, and the clothing's unfitted mesh back at
+  the scene root. Accepted and recorded (SPEC.md D12, the tool's description); DazBlenderBridge was told about the
+  clothing mesh as text and decides itself whether its loader changes.
 
 ## Read on demand
 

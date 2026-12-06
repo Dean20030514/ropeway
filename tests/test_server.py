@@ -203,11 +203,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
         changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
                     "export_to_blender"}
+        destructive = {"run_daz_script", "load_from_blender"}  # clients ask first
         for t in catalog.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
-            raw = t["name"] == "run_daz_script"  # the only destructive tool: clients ask first
+            asks = t["name"] in destructive
             self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["destructiveHint"]),
-                             (not raw and t["name"] not in changing, raw), t["name"])
+                             (not asks and t["name"] not in changing, asks), t["name"])
             self.assertFalse(t["annotations"]["openWorldHint"])
         for t in tools:
             self.assertFalse(any(k.startswith("_") for k in t), t["name"])

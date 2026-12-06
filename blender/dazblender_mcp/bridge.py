@@ -1,13 +1,17 @@
-"""import_daz_package (protocol/SPEC.md rule B13, plan item 5a): import a DazBlenderBridge exchange package with the
-DazBlenderBridge extension's own importer, run by listen.py on Blender's main thread.
+"""The DazBlenderBridge tools, run by listen.py on Blender's main thread with the enabled DazBlenderBridge
+extension's own code:
 
-The importer is called directly and one undo step is pushed after it (tools.push_undo). The operators it runs add no
-steps of their own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our
-own with the UNDO flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such
-an operator around this importer, or DazBlenderBridge's own File > Import operator, crashed Blender in some sessions
-(after the Bridge extension had been disabled and enabled again, or after an earlier undo push), while the direct call
-and one push never did. A failed import takes back every data-block it made and the scene settings it changed, and
-adds no undo step.
+- import_daz_package (protocol/SPEC.md rule B13, plan item 5a) imports an exchange package with its importer. The
+  importer is called directly and one undo step is pushed after it (tools.push_undo). The operators it runs add no
+  steps of their own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our
+  own with the UNDO flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such
+  an operator around this importer, or DazBlenderBridge's own File > Import operator, crashed Blender in some
+  sessions (after the Bridge extension had been disabled and enabled again, or after an earlier undo push), while the
+  direct call and one push never did. A failed import takes back every data-block it made and the scene settings it
+  changed, and adds no undo step.
+- export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with its exporter: plan_export or
+  plan_clothing build the files without writing them, the files already in the content directory are refused unless
+  `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
 """
 
 import importlib
@@ -25,6 +29,12 @@ UNDO_NAME = "DazBlenderMCP import_daz_package"
 BRIDGE_ID = "dbb_bridge"  # DazBlenderBridge's extension id (its module is bl_ext.<repository>.dbb_bridge)
 MAX_ROWS = 50
 MAX_WARNINGS = 20
+# export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
+MAP_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's bake.SIZES
+PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
+FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size")
+CLOTHING_OPTIONS = ("projection", "save_clothing")
+AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"))
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
@@ -41,7 +51,8 @@ def bridge_module():
             module = sys.modules.get(key)
             if module is not None and hasattr(module, "importer"):
                 return module
-    raise ToolError("failed", "DazBlenderBridge is not enabled in this Blender: import_daz_package uses its importer. "
+    raise ToolError("failed", "DazBlenderBridge is not enabled in this Blender: import_daz_package and export_to_daz "
+                              "use its importer and exporter. "
                               "The user can install and enable the DazBlenderBridge extension (Edit > Preferences > "
                               "Get Extensions or Add-ons) and try again.")
 
@@ -220,4 +231,216 @@ def import_daz_package(call):
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}
+    return [text(json.dumps(out, ensure_ascii=False))]
+
+
+# ---------------------------------------------------------------- export_to_daz (rule B14)
+
+def absolute(path, what):
+    """An absolute path without '..', normalized."""
+    if not os.path.isabs(path):
+        raise invalid(f"{what} must be an absolute path: {path!r}")
+    if ".." in path.replace("\\", "/").split("/"):
+        raise invalid(f"{what} must not contain '..'")
+    return os.path.normpath(path)
+
+
+def inside(path, folder):
+    try:
+        return os.path.commonpath([os.path.normcase(path), os.path.normcase(folder)]) == os.path.normcase(folder)
+    except ValueError:  # different drives
+        return False
+
+
+def content_folder(path):
+    folder = absolute(path, "content_dir")
+    if not os.path.isdir(folder):
+        raise invalid(f"the content directory {folder!r} does not exist")
+    return folder
+
+
+def package_target(spec, imported_from, name, content_dir):
+    """B14: `folder`, a new folder in an existing one or an empty folder; by default to-daz/<name>-<time> in the
+    package the figure was imported from. Never inside the content directory."""
+    if spec is not None:
+        folder = absolute(spec, "folder")
+        if os.path.lexists(folder):
+            if not os.path.isdir(folder):
+                raise invalid(f"{folder!r} is a file, not a folder")
+            if os.listdir(folder):
+                raise invalid(f"{folder!r} is not empty; export_to_daz never overwrites a package: choose a new folder")
+        elif not os.path.isdir(os.path.dirname(folder)):
+            raise invalid(f"the folder {os.path.dirname(folder)!r} does not exist")
+    else:
+        if not imported_from or not os.path.isdir(imported_from):
+            raise invalid("give folder (a new folder for the package): " + (
+                f"the figure's import package {imported_from!r} is not there to put it in" if imported_from else
+                "the figure has no import package to put it next to (was it imported from Daz Studio?)"))
+        clean = "".join(c if c.isalnum() or c in " ._-" else "_" for c in name).strip(" .")[:60] or "Figure"
+        base = os.path.join(imported_from, "to-daz", f"{clean}-{time.strftime('%Y%m%d-%H%M%S')}")
+        folder, n = base, 2
+        while os.path.lexists(folder):
+            folder, n = f"{base}-{n}", n + 1
+    if inside(folder, content_dir):
+        raise invalid(f"the package folder {folder!r} is inside the content directory: Daz Studio would list it as "
+                      "content; choose a folder outside it")
+    return folder
+
+
+def imported_package(mesh):
+    value = mesh.get("dbb_package") if mesh is not None else None
+    return os.path.normpath(value) if isinstance(value, str) and value else None
+
+
+def shown(path, content_dir):
+    """A path as the result gives it: relative to the content directory when inside it."""
+    if inside(path, content_dir):
+        return os.path.relpath(path, content_dir).replace("\\", "/")
+    return path.replace("\\", "/")
+
+
+POSE_CHANNELS = ("location", "rotation_quaternion", "rotation_euler", "rotation_axis_angle", "scale")
+
+
+def pose_of(arm):
+    """Every pose bone's own channels, exactly as they are."""
+    if arm is None or arm.type != "ARMATURE":
+        return []
+    return [(pb, [tuple(getattr(pb, c)) for c in POSE_CHANNELS]) for pb in arm.pose.bones]
+
+
+def put_back(saved):
+    """B14: DazBlenderBridge's bake puts the pose back through each bone's matrix, which rounds the last digits of
+    the channels it decomposes again (and of the shape keys they drive; measured 2026-12-06, Blender 5.2.5 and 5.3.0):
+    the channels go back exactly as they were."""
+    changed = False
+    for pb, values in saved:
+        for channel, value in zip(POSE_CHANNELS, values):
+            if tuple(getattr(pb, channel)) != value:
+                setattr(pb, channel, value)
+                changed = True
+    if changed:
+        bpy.context.view_layer.update()
+
+
+def export_to_daz(call):
+    a = call.arguments
+    t0 = time.monotonic()
+    context = bpy.context
+    scene = context.scene
+    content_dir = content_folder(a["content_dir"])
+    wear = "figure" in a
+    wrong = [k for k in (FIGURE_OPTIONS if wear else CLOTHING_OPTIONS) if k in a]
+    if wrong:
+        raise invalid(f"{', '.join(wrong)} " + ("do not apply to clothing (figure is given)" if wear else
+                                                 "apply only to clothing: give figure too"))
+    if not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
+        raise invalid("nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a "
+                      "Blender-made mesh as clothing)")
+    if "object" in a:
+        obj = tools.find_object(scene, a["object"])
+    else:
+        obj = context.view_layer.objects.active
+        if obj is None:
+            raise invalid("give object, or make an object active in Blender")
+    figure = tools.find_object(scene, a["figure"]) if wear else None
+    bridge = bridge_module()
+    exporter = importlib.import_module(bridge.__name__ + ".exporter")
+    clothing = importlib.import_module(bridge.__name__ + ".clothing")
+    dson = importlib.import_module(bridge.__name__ + ".dbb_format.dson")
+    edit.need_object_mode()  # the exporter would switch modes itself; the other tools refuse instead
+
+    # what the exporter raises for what it refuses (anything else is a failure of its own)
+    expected: tuple[type[BaseException], ...] = tuple(
+        e for e in (getattr(exporter, "ExportError_", None), getattr(clothing, "ClothingError", None),
+                    getattr(dson, "DsonError", None)) if isinstance(e, type) and issubclass(e, BaseException))
+
+    def parts(o):
+        try:
+            return exporter.figure_parts(o)[0]
+        except expected:
+            return None
+
+    report = {}
+    try:
+        rig = exporter.figure_parts(figure if wear else obj)[1]
+    except expected:
+        rig = None
+    pose = pose_of(rig)
+    try:
+        if wear:
+            folder = package_target(a.get("folder"), imported_package(parts(figure)), obj.name, content_dir)
+            files, manifest, warnings = clothing.plan_clothing(
+                context, obj, figure, content_dir, folder, projection=a.get("projection", "figure"),
+                save_asset=a.get("save_clothing", True))
+        else:
+            mesh = parts(obj)
+            name = (mesh.get("dbb_label") or mesh.name) if mesh is not None else obj.name
+            folder = package_target(a.get("folder"), imported_package(mesh), name, content_dir)
+            options = {"shape_keys": tuple(a.get("shape_keys", ())), "export_pose": bool(a.get("pose", False)),
+                       "bake_detail": bool(a.get("bake_detail", False)), "map_size": a.get("map_size", 2048),
+                       "report": report}
+            if "pose_name" in a:
+                options["pose_name"] = a["pose_name"]
+            files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
+            warnings = []
+            if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
+                warnings += [f"{mesh.name}: what is sculpted on {m.name} above the base level is not sent (give "
+                             "bake_detail: true)" for m in mesh.modifiers if m.type == "MULTIRES"]
+            warnings += report.get("pose_warnings", [])
+            warnings += report.get("bake", {}).get("warnings", [])
+    except expected as e:
+        raise invalid(f"DazBlenderBridge refused: {tools.clip(e, 1000)}; nothing was written") from None
+    except ToolError:
+        raise
+    except Exception as e:
+        raise ToolError("failed", f"DazBlenderBridge could not prepare the export: {type(e).__name__}: "
+                                  f"{tools.clip(e, 1000)}; nothing was written") from None
+    finally:
+        put_back(pose)
+
+    # B14: files already in the content directory are overwritten only with replace (the package's own are new)
+    assets = manifest.get("assets", [])
+    targets = [path for path, _ in files if inside(path, content_dir)]
+    for asset in assets:
+        if asset.get("saved_path"):  # the clothing Daz Studio saves: its .duf and its data folder
+            targets += [os.path.normpath(asset["saved_path"]),
+                        os.path.join(content_dir, "data", AUTHOR, "Clothing", asset["name"])]
+    existing = [p for p in dict.fromkeys(targets) if os.path.lexists(p)]
+    if existing and not a.get("replace"):
+        listed = ", ".join(shown(p, content_dir) for p in existing[:10])
+        raise invalid(f"{len(existing)} of the files to write already exist in the content directory ({listed}); "
+                      "nothing was written. Pass replace: true to overwrite them, or choose another shape key name, "
+                      "pose_name or object name")
+    try:
+        exporter.write_export(files, manifest, folder)
+    except Exception as e:
+        raise ToolError("failed", f"DazBlenderBridge could not write the package: {type(e).__name__}: "
+                                  f"{tools.clip(e, 1000)} (files it wrote may be in {folder} and in "
+                                  f"{content_dir})") from None
+
+    rows = []
+    for asset in assets[:MAX_ROWS]:
+        row = {"type": asset.get("type"), "name": asset.get("name"), "target": asset.get("target_label"),
+               "file": shown(asset.get("path", ""), content_dir)}
+        if asset.get("type") == "morph":
+            row["value"] = asset.get("value")
+        if asset.get("saved_path"):
+            row["saved_path"] = shown(asset["saved_path"], content_dir)
+        if asset.get("type") == "displacement":
+            row["material"] = asset.get("material")
+        rows.append(row)
+    warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
+    out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
+           "content_dir": content_dir.replace("\\", "/"), "format_version": manifest.get("format_version"),
+           "kind": "clothing" if wear else "figure", "object": obj.name, "figure": figure.name if figure is not None else None,
+           "assets": rows, "assets_total": len(assets), "files_written": len(files),
+           "replaced": [shown(p, content_dir) for p in existing[:20]], "replaced_total": len(existing),
+           "sliders": report.get("sliders"), "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings),
+           "seconds": round(time.monotonic() - t0, 2),
+           "next": "Daz Studio: load_from_blender with this manifest (the figure must be in Daz Studio's scene)"}
+    if "bake" in report:
+        bake = report["bake"]
+        out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),
+                       "max_cm": round(float(bake.get("max_cm", 0.0)), 4), "seconds": bake.get("seconds")}
     return [text(json.dumps(out, ensure_ascii=False))]

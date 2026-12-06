@@ -69,6 +69,8 @@ RENAME_KINDS = ("object", "mesh", "curve", "armature", "camera", "light", "mater
                 "node_group", "action", "world")
 CHECKS = ("unused_data", "no_material", "missing_files", "absolute_paths", "unapplied_scale", "duplicate_names",
           "non_manifold")
+BAKE_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's displacement map sizes
+PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 
 
 def _daz_tools():
@@ -215,6 +217,25 @@ def _daz_tools():
               "sliders": {"type": "array", "minItems": 1, "maxItems": 100,
                           "items": {"type": "string", "minLength": 1, "maxLength": 200}}},
              read_only=False, idempotent=False),
+        tool("load_from_blender", "Load a package from Blender",
+             "Load what the Blender server's export_to_daz sent into the open Daz Studio scene as one undo step: "
+             "morphs (an earlier send's are updated) at their Blender values, the pose, displacement maps, and "
+             "clothing fitted with the Transfer Utility and saved as a wearable in the package's content directory. "
+             "The figure must be in the scene (figure picks one when several match). manifest is the absolute path "
+             "of its manifest.json or folder. If anything fails the scene is put back. Saved clothing that exists is "
+             "refused unless replace. Reports whether the content directory is mapped: morphs in an unmapped one "
+             "are lost when the scene is reopened. Undo in Daz leaves loaded morphs on the figure at 0 and brings "
+             "back the clothing's unfitted mesh at the scene root (delete it). Needs DazBlenderBridge's Daz "
+             "scripts. " + NODE_NOTE + " "
+             + DATA_NOTE,
+             {"manifest": {"type": "string", "minLength": 4, "maxLength": 500,
+                           "description": "Absolute path of manifest.json or its folder."},
+              "figure": dict(NODE, description="The figure (default: the selected one)."),
+              "morphs": {"type": "boolean", "default": True}, "pose": {"type": "boolean", "default": True},
+              "maps": {"type": "boolean", "default": True}, "clothing": {"type": "boolean", "default": True},
+              "replace": {"type": "boolean", "default": False,
+                          "description": "Overwrite saved clothing of the same name in the content directory."}},
+             required=("manifest",), read_only=False, destructive=True, idempotent=False),
     ]
 
 
@@ -375,6 +396,34 @@ def _blender_tools():
               "apply_daz_pose": {"type": "boolean", "default": True},
               "subdivision": {"type": "boolean", "default": True}},
              required=("manifest",), read_only=False, idempotent=False),
+        tool("export_to_daz", "Send to Daz Studio",
+             "Send a figure imported with import_daz_package back to Daz Studio, or a Blender-made mesh as clothing, "
+             "as a DazBlenderBridge package; returns the manifest path for the Daz server's load_from_blender. For a "
+             "figure (object: its mesh or armature) send shape_keys (as morphs), pose (with slider values) and/or "
+             "bake_detail (Multires sculpting as displacement maps). For clothing give figure (at rest); object is "
+             "the mesh. Files go into content_dir: use a content directory the Daz server's get_app_info lists, not "
+             "the user's main library unless they ask. Existing files there are refused unless replace. folder is a "
+             "new or empty folder outside content_dir (default: next to the imported package). Needs "
+             "DazBlenderBridge enabled and Object Mode; the .blend is not changed. " + OBJECT_NOTE,
+             {"object": dict(OBJECT, description="Mesh or armature (default: the active object)."),
+              "content_dir": {"type": "string", "minLength": 4, "maxLength": 500,
+                              "description": "Absolute path of a Daz content directory."},
+              "folder": {"type": "string", "minLength": 4, "maxLength": 500,
+                         "description": "Absolute path of a new or empty folder for the package."},
+              "shape_keys": {"type": "array", "minItems": 1, "maxItems": 50,
+                             "items": {"type": "string", "minLength": 1, "maxLength": 63}},
+              "pose": {"type": "boolean", "default": False},
+              "pose_name": {"type": "string", "minLength": 1, "maxLength": 100},
+              "bake_detail": {"type": "boolean", "default": False},
+              "map_size": {"type": "integer", "enum": list(BAKE_SIZES), "default": 2048},
+              "figure": dict(OBJECT, description="The imported figure the clothing is for."),
+              "projection": {"type": "string", "enum": list(PROJECTIONS), "default": "figure",
+                             "description": "Where the clothing's weights come from: the figure or a template."},
+              "save_clothing": {"type": "boolean", "default": True,
+                                "description": "Save it as a wearable in content_dir."},
+              "replace": {"type": "boolean", "default": False,
+                          "description": "Overwrite files of the same names in content_dir."}},
+             required=("content_dir",), read_only=False, destructive=True, idempotent=False),
     ]
 
 

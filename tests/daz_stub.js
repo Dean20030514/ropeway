@@ -388,6 +388,31 @@ const bridgeModule = {
     },
 };
 
+// DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
+// readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
+// returns `result` (default: ok with nothing loaded) and records the undo stack it found.
+const loadSpec = bridgeSpec.load || {};
+const importModule = {
+    FORMAT_VERSION: "0.9",
+    readManifest: (file) => {
+        bridgeCalls.push({call: "readManifest", file: file});
+        if (loadSpec.readError) {
+            throw new Error(loadSpec.readError);
+        }
+        return JSON.parse(fs.readFileSync(file, "utf8"));
+    },
+    loadPackage: (opts) => {
+        bridgeCalls.push({call: "loadPackage", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
+                          morphs: opts.morphs, pose: opts.pose, maps: opts.maps, clothing: opts.clothing,
+                          busyCursor: busyCursor, undo: undo.slice()});
+        if (loadSpec.throws) {
+            throw new Error(loadSpec.throws);
+        }
+        return JSON.parse(JSON.stringify(loadSpec.result ||
+                                         {ok: true, morphs: [], poses: [], maps: [], clothing: [], warnings: []}));
+    },
+};
+
 class DzAppSettings {
     getStringValue(key, def) {
         return key in settings ? settings[key] : def;
@@ -437,13 +462,14 @@ const sandbox = {
     processEvents: () => { events++; },
     setBusyCursor: () => { cursor.push("set"); busyCursor = true; },
     clearBusyCursor: () => { cursor.push("clear"); busyCursor = false; },
-    // DAZ Script's CommonJS require(): only DazBlenderBridge's exporter, and only from a file that exists
+    // DAZ Script's CommonJS require(): only DazBlenderBridge's exporter and loader, and only from a file that exists
     require: (file) => {
-        if (!/\/dbb_export\.js$/.test(file) || !fs.existsSync(file)) {
+        const which = /\/(dbb_export|dbb_import)\.js$/.exec(file);
+        if (!which || !fs.existsSync(file)) {
             throw new Error("stub: require " + file);
         }
         bridgeCalls.push({call: "require", file: file});
-        return bridgeModule;
+        return which[1] === "dbb_export" ? bridgeModule : importModule;
     },
     // a static slot in Daz Studio: "NAME=value" strings
     DzProcess: function () {

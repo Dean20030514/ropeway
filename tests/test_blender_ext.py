@@ -26,8 +26,10 @@ def source(name):
 
 
 CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image",
-            "import_daz_package"}
-ADDING = {"create_object", "render_image", "import_daz_package"}  # each call adds something: not idempotent
+            "import_daz_package", "export_to_daz"}
+ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz"}  # each call adds something
+DESTRUCTIVE = {"run_blender_python", "export_to_daz"}  # B5; B14 overwrites files in content_dir with replace
+BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "DazBlenderBridge")
 
 
 def constants(name, text=None):
@@ -56,6 +58,20 @@ def handler_names(tools_source):
     return []
 
 
+EXPORT_STEPS = ("plan_export", "plan_clothing", "lexists", "write_export", "export_to_daz", "export_clothing")
+
+
+def export_calls(text):
+    """In bridge.py's export_to_daz: the calls that plan, check for existing files and write, in line order (method
+    names), read without importing bpy."""
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.FunctionDef) and node.name == "export_to_daz":
+            calls = [(c.lineno, c.func.attr) for c in ast.walk(node) if isinstance(c, ast.Call)
+                     and isinstance(c.func, ast.Attribute) and c.func.attr in EXPORT_STEPS]
+            return [name for _, name in sorted(calls)]
+    return []
+
+
 def import_calls(text):
     """In bridge.py: the operator classes, and the order of the calls to the importer and to push_undo in
     import_daz_package (method names, by line), read without importing bpy."""
@@ -79,12 +95,13 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 15)
+        self.assertEqual(len(tools), 16)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
-                             (not raw and name not in CHANGING, raw, not raw and name not in ADDING, False), name)
+                             (not raw and name not in CHANGING, name in DESTRUCTIVE, not raw and name not in ADDING,
+                              False), name)
         self.assertTrue(tools["check_scene"]["annotations"]["readOnlyHint"])
         # every tool description is sent to the model in each session: keep them short
         self.assertLess(sum(len(t["description"]) for t in tools.values()), 9000)
@@ -142,6 +159,46 @@ class BlenderExtensionTest(unittest.TestCase):
         schema = next(t for t in catalog.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
         self.assertEqual(catalog.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
         self.assertNotEqual(catalog.check_arguments(schema, {}), [])
+
+    def test_export_checks_before_writing(self):
+        # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked
+        # (os.path.lexists) before write_export, and export_to_daz / export_clothing, which write at once, are not used
+        text = source("bridge.py")
+        self.assertEqual(export_calls(text), ["plan_clothing", "plan_export", "lexists", "write_export"])
+        # negative controls: writing before the check, and the exporter's own writing entry point, show up
+        early = text.replace("    # B14: files already in the content directory",
+                             "    exporter.write_export(files, manifest, folder)\n"
+                             "    # B14: files already in the content directory")
+        self.assertEqual(export_calls(early), ["plan_clothing", "plan_export", "write_export", "lexists", "write_export"])
+        direct = text.replace("exporter.write_export(files, manifest, folder)", "exporter.export_to_daz(context, obj)")
+        self.assertIn("export_to_daz", export_calls(direct))
+        # the lists the extension checks against are the ones the schema offers
+        bridge = constants("bridge.py")
+        props = next(t for t in catalog.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
+        self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (catalog.BAKE_SIZES, catalog.PROJECTIONS))
+        self.assertEqual(props["map_size"]["enum"], list(catalog.BAKE_SIZES))
+        self.assertEqual(props["projection"]["enum"], list(catalog.PROJECTIONS))
+        self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
+        check = catalog.check_arguments
+        schema = {"type": "object", "properties": props, "required": ["content_dir"], "additionalProperties": False}
+        self.assertEqual(check(schema, {"content_dir": "C:/Lib", "shape_keys": ["Belly"], "pose": True,
+                                        "map_size": 1024, "replace": True}), [])
+        for bad in ({"shape_keys": ["Belly"]}, {"content_dir": "C:/Lib", "map_size": 300},
+                    {"content_dir": "C:/Lib", "projection": "cape"}, {"content_dir": "C:/Lib", "shape_keys": []}):
+            self.assertNotEqual(check(schema, bad), [], bad)
+
+    def test_bridge_lists_match(self):
+        # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling
+        # repository when it is there
+        bake = os.path.join(BRIDGE_REPO, "blender", "dbb_bridge", "bake.py")
+        schema = os.path.join(BRIDGE_REPO, "src", "dbb_format", "schema.py")
+        if not (os.path.isfile(bake) and os.path.isfile(schema)):
+            self.skipTest("DazBlenderBridge is not next to this repository")
+        with open(bake, encoding="utf-8") as f:
+            sizes = constants("bake.py", f.read())["SIZES"]
+        with open(schema, encoding="utf-8") as f:
+            projections = constants("schema.py", f.read())["PROJECTIONS"]
+        self.assertEqual((tuple(sizes), tuple(projections)), (catalog.BAKE_SIZES, catalog.PROJECTIONS))
 
     def test_schemas(self):
         # rules B8 and B10: what the server refuses before the request reaches Blender (S10)

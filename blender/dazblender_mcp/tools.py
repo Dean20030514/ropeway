@@ -400,4 +400,5 @@ def handlers():
             "rename_items": in_context(edit.rename_items), "set_material": in_context(edit.set_material),
             "frame_camera": in_context(edit.frame_camera), "render_image": render.render_image,
             "check_scene": in_context(check.check_scene),
-            "import_daz_package": in_context(bridge.import_daz_package)}
+            "import_daz_package": in_context(bridge.import_daz_package),
+            "export_to_daz": in_context(bridge.export_to_daz)}

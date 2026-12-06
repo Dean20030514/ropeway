@@ -49,8 +49,9 @@ const QStringList &toolNames()
                                    QStringLiteral("export_to_blender"),
                                    QStringLiteral("frame_camera"),     QStringLiteral("get_app_info"),
                                    QStringLiteral("get_node_details"), QStringLiteral("get_scene_summary"),
-                                   QStringLiteral("load_content"),     QStringLiteral("render_image"),
-                                   QString::fromLatin1(kRawTool),      QStringLiteral("set_properties")};
+                                   QStringLiteral("load_content"),     QStringLiteral("load_from_blender"),
+                                   QStringLiteral("render_image"),     QString::fromLatin1(kRawTool),
+                                   QStringLiteral("set_properties")};
     return names;
 }
 

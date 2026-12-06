@@ -39,11 +39,22 @@ def add_modifier(context, obj, rec, viewport_level):
     return mod
 
 
+CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_angle", "scale")
+
+
 def _rest_pose(rig):
-    saved = [(pb, pb.matrix_basis.copy()) for pb in rig.pose.bones] if rig else []
+    """Puts rig at rest; returns what _put_back_pose() needs. The channels themselves are kept: a matrix_basis set back
+    is decomposed again, off in the last digits."""
+    saved = [(pb, [tuple(getattr(pb, c)) for c in CHANNELS]) for pb in rig.pose.bones] if rig else []
     for pb, _ in saved:
         pb.matrix_basis.identity()
     return saved
+
+
+def _put_back_pose(saved):
+    for pb, values in saved:
+        for c, v in zip(CHANNELS, values):
+            setattr(pb, c, v)
 
 
 def evaluated_points(context, obj):
@@ -99,8 +110,7 @@ def reshape(context, obj, rec, folder, rig=None):
         mod.levels = levels
         for m, s in zip(obj.modifiers, shown):
             m.show_viewport = s
-        for pb, mb in saved:
-            pb.matrix_basis = mb
+        _put_back_pose(saved)
         context.view_layer.update()
     return {"level": level, "vertices": len(perm), "max_error_cm": err,
             "seconds": round(time.monotonic() - t0, 3), "order_seconds": round(t_order - t0, 3)}

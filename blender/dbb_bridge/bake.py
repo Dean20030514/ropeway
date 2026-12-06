@@ -291,8 +291,7 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
             m.show_viewport = s
         for kb, v in saved_keys:
             kb.value = v
-        for pb, mb in saved_pose:
-            pb.matrix_basis = mb
+        hdshape._put_back_pose(saved_pose)
         context.view_layer.update()
     if reference.shape != points.shape:
         raise BakeError(f"{obj.name}: the reference has {reference.shape[0]} points, the sculpt {points.shape[0]}")

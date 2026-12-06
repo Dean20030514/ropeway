@@ -9,7 +9,8 @@ Checks:
   so it is not baked again; the map holds the bump at the bottom face's centre and nothing on the other Skin faces;
   the asset has the range, level and material, and the manifest validates;
 - the bake measures at rest with the shape keys as imported: a Daz morph turned up and a new shape key on change
-  nothing, and the pose, shape key values and modifiers are put back;
+  nothing, and the pose, shape key values and modifiers are put back; the pose channels exactly (a user's pose with
+  values a matrix does not give back bit for bit), after the export and after hdshape.reshape;
 - without an HD shape (a Multires modifier of the user's own): an unsculpted modifier bakes to nothing (Blender's
   subdivision reference matches Multires), the bump comes out.
 Negative controls: with Blender's subdivision as the reference on the HD import, Daz's bump and shape reach the maps;
@@ -22,11 +23,13 @@ No Daz content involved (dbb_format.synth).
 import importlib
 import math
 import os
+import random
 import sys
 import tempfile
 
 import bpy
 import numpy as np
+from mathutils import Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
@@ -36,6 +39,7 @@ LEVEL = 2
 BUMP_CM = 0.2
 SIZE = 512
 TOL_CM = 0.005  # a pixel centre is up to half a pixel from the vertex at the bump's peak
+CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_angle", "scale")
 
 
 def relayout_uvs(obj):
@@ -80,6 +84,20 @@ def at_rest(arm):
     for pb, _ in saved:
         pb.matrix_basis.identity()
     return saved
+
+
+def channels(arm):
+    return {pb.name: [tuple(getattr(pb, c)) for c in CHANNELS] for pb in arm.pose.bones}
+
+
+def pose_by_hand(arm, rng):
+    """Random values on every channel, each bone keeping its rotation mode, as a user's pose."""
+    for pb in arm.pose.bones:
+        pb.location = [rng.uniform(-0.02, 0.02) for _ in range(3)]
+        pb.rotation_euler = [math.radians(rng.uniform(-35.0, 35.0)) for _ in range(3)]
+        pb.rotation_quaternion = Quaternion([rng.uniform(-1.0, 1.0) for _ in range(4)]).normalized()
+        pb.scale = [rng.uniform(0.9, 1.1) for _ in range(3)]
+    bpy.context.view_layer.update()
 
 
 def put_back(saved):
@@ -161,7 +179,10 @@ def main():
             for x in range(1, s):
                 pts[3 * table[y * w + x] + 1] += BUMP_CM * math.sin(math.pi * x / s) * math.sin(math.pi * y / s)
         hd.write(sculpt, rec["hd"], pts)
+        pose_by_hand(arm, random.Random(20261206))
+        posed = channels(arm)
         info["sculpt_reshape"] = hdshape.reshape(ctx, cube, rec, sculpt, rig=arm)
+        checks["reshape_puts_pose_back_exactly"] = channels(arm) == posed
 
         # state before the export, to see it put back
         keys = cube.data.shape_keys.key_blocks
@@ -174,6 +195,7 @@ def main():
         extra.data.foreach_set("co", co)
         extra.value = 1.0
         pose_before = [pb.matrix_basis.copy() for pb in arm.pose.bones]
+        channels_before = channels(arm)
         shown_before = [m.show_viewport for m in cube.modifiers]
         levels_before = mod.levels
 
@@ -203,6 +225,9 @@ def main():
         checks["state_put_back"] = stretch.value == 1.0 and extra.value == 1.0 and \
             [pb.matrix_basis for pb in arm.pose.bones] == pose_before and \
             [m.show_viewport for m in cube.modifiers] == shown_before and mod.levels == levels_before
+        checks["export_puts_pose_back_exactly"] = channels(arm) == channels_before
+        info["pose_channels_off"] = max((abs(a - b) for n, vs in channels(arm).items()
+                                         for v, w in zip(vs, channels_before[n]) for a, b in zip(v, w)), default=0.0)
         bake_report = result["bake"] if ok else {}
         checks["measured_as_imported"] = ok and bake_report["reference"] == "daz_hd" and \
             bake_report["maps"][0]["max_cm"] < BUMP_CM + TOL_CM

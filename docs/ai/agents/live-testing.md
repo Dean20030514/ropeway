@@ -256,6 +256,22 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   5.3.0, 115 correctives and 30 driven channels each, worst 9.3e-5 (correctives) and 7.2e-5 relative (driven
   channels, 0.0013 degrees at 18.67); Daz load 11.8 s, setting and reading 55 poses 5-7 s.
 
+## Daz: user controls and bone pivots (DS 6.26, plan item 9, `tests/daz/probe_pivot.dsa`)
+
+- Run: `daz_run.ps1 -Script tests\daz\probe_pivot.dsa -Instance Pivot -TimeoutSec 900` (about 80 s of script time),
+  then read `pivot.json` in the run folder. It lists every bone pivot property with controllers and, for each visible
+  control under `/Pose Controls` and `/Actor`, what setting it to its extremes moves.
+- `DzBone.getOriginX/Y/ZControl()` and `getEndX/Y/ZControl()` are scriptable properties; their value is the centre or
+  end coordinate (cm, figure space) and `getOrigin()` follows it. On Genesis 9, 834 of them on 143 bones have ERC
+  links (all DeltaAdd, sources are morph values; 20 on Genesis9Mouth); no formula drives `getOrientX/Y/ZControl()`.
+- Run 20261206-011531-Pivot: face controls move centres in 233 of 389 settings (median of the per-setting maximum
+  0.29 cm; tongue 2.2 cm, lips 1.4 cm, cheeks 1.1 cm), and in 122 cases the same control also rotates that bone; body
+  pose controls only through the breast controls (0.42 cm); shapes up to 23 cm (Proportion Legs Length). Followers'
+  bones (eyelashes, tear, brows, mouth) move with Genesis 9's. Restoring every value brought all bones back.
+- Census from the plan item 6 graph (run 20261205-035645-Erc): the 316 bone channels that follow non-pose controls
+  have at most 6 direct inputs, depth at most 4, at most 33 visible controls upstream; all their links are DeltaAdd
+  except two Keyed ones.
+
 ## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
 
 - Graft API on the graft figure: `isGraftFollowing()`, `getNumWeldPoints()`, `getFollowerWeldIndex(i)` (own vertex),

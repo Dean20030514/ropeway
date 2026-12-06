@@ -120,6 +120,10 @@ Python tools use the standard library only; run them with `python -I` from the r
   displacement maps. Third-party G9 hair (Eirgrid, Mavick, BJ Shaved Hair V3) and the G8 Strand-Based Hair Mohawk may be
   read in live tests on the same read-only terms (plan.md "已答复" 9–10).
 
+- 2026-12-06: plan item 9 makes face and body pose controls adjustable in Blender and adds an ARKit 52 name layer;
+  shape (`/Actor`) controls stay baked at export (plan.md "已答复" 12). The user keeps posing the original bones:
+  slider parts are added by hidden helper bones, never by drivers on the posable channels.
+
 ## Read on demand
 
 | File | Read when |

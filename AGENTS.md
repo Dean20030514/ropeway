@@ -158,6 +158,10 @@ session as text when it has one (user decision, 2026-12-05).
   - Clients: Claude Code, Codex and Cursor first.
   - Order: the Daz side (plan item 2) before the Blender side (item 3).
 
+- 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items
+  (DazBlenderBridge's exporter poses the figure; its own export adds the same ones). Accepted and recorded (SPEC.md
+  D11); do not remove them after the export or ask DazBlenderBridge to.
+
 ## Read on demand
 
 | File | Read when |

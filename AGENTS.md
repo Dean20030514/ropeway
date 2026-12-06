@@ -49,6 +49,16 @@ starting work; the index at the end lists what else to read and when.
 - Every Daz instance loads `dsp_DazBlenderBridge.dll`, the siblings' test instances included. They keep it off the
   user's mailbox with `DBB_MAILBOX` and `DBB_SCRIPTS`, as `tools\daz_run.ps1` does: keep those names and their meaning
   stable, or say so in the report so the siblings follow.
+- DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
+  Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
+  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders})` and its result (`ok`, `folder`, `objects[]` with
+  `id`, `type`, `label`, `vertices`, `morphs`, `hd`; `warnings`, `timings.total`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
+  `sliderGroups(nodes)` (`[{key, count}]`); `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
+  result, `readManifest`. Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
+  apply_daz_pose, subdivision)` and its result keys (`objects[]` with `object`, `vertices`, `faces`, `morphs`;
+  `warnings`, `timings`, `scene`, `materials`), `exporter.export_to_daz`, `clothing.export_clothing`,
+  `dbb_format.schema.FORMAT_VERSION`. Renaming one, changing its parameters or its result's structure, or bumping the
+  exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz_run.ps1`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
 - A change to SPEC.md "Mailbox" or `DbbMailbox.*` affects DazBlenderMCP (copied core, shared format; where the shared

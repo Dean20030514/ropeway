@@ -527,7 +527,8 @@ class DBB_OT_add_rigify(bpy.types.Operator):
         except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}
-        self.report({"INFO"}, f"{result['rig']}: {result['followed']} Daz bones follow it")
+        self.report({"INFO"}, f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off "
+                              f"(stretched limbs deform differently in Daz)")
         return {"FINISHED"}
 
 

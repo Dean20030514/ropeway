@@ -6,14 +6,16 @@ the combinations Daz is asked to reproduce:
   - native: random slider values (an expression preset, a viseme, the tongue, a body control and others; negative
     values; one combination with every slider set), half of them with bones the sliders drive posed by hand through
     keyframes (rotations, and translations where the sliders move the channel);
-  - Rigify, after "Add Rigify Control Rig": random control poses and IK/FK switches with body sliders in every
-    combination, half of them with face bones posed by hand; one combination at rest without sliders.
+  - Rigify, after "Add Rigify Control Rig" (IK Stretch off, as the command leaves it; checked): random control poses
+    and IK/FK switches with body sliders in every combination, half of them with face bones posed by hand; one
+    combination at rest without sliders.
 For each it writes the sliders' own values, the user's own part of every Daz bone's channels (read with the slider
 constraints muted: what Daz is given), and what Blender evaluates: the vertices of every object (float32 files), the
 posed rest centre and end of every Daz bone, the values of the root's corrective and expression morphs and of its
 driven rotation channels. Negative controls, compared with the record of the combination they vary: the largest
 joint-centre move without the centre constraints, and body sliders with the Rigify copy in world space (the design
-before plan item 9, where a parent's slider part does not carry its children).
+before plan item 9, where a parent's slider part does not carry its children); and, with its own Daz record, IK
+Stretch on with the hand and foot targets beyond reach (scaled limbs: Daz's skinning blends scale differently).
 Also records import times, package and .blend sizes and the playback frame rate of slider and bone animation.
 
 Run: python -I tools/blender_run.py tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
@@ -394,6 +396,22 @@ def main():
     _, follow = rigify_rig.plan()
     controls = [pb for pb in rig.pose.bones if not pb.name.startswith(SKIP_PREFIXES)]
     switches = [pb for pb in rig.pose.bones if "IK_FK" in pb]
+    # IK stretch starts off (user decision 2026-12-06): the switch at 0 and no IK bone may stretch
+    bpy.context.view_layer.update()
+    stretchy = {}  # every bone of an IK chain -> its IK stretch as evaluated
+    for pb in rig.pose.bones:
+        for c in pb.constraints:
+            b = pb if c.type == "IK" else None
+            for _ in range(c.chain_count or 1) if b else ():
+                if b is None:
+                    break
+                stretchy[b.name] = b.ik_stretch
+                b = b.parent
+    info["rigify_ik_stretch"] = {"switches": {n: rig.pose.bones[n]["IK_Stretch"] for n in result["ik_stretch_off"]},
+                                 "ik_bones": stretchy}
+    checks["rigify_ik_stretch_off"] = (len(result["ik_stretch_off"]) == 4
+                                       and all(rig.pose.bones[n]["IK_Stretch"] == 0.0 for n in result["ik_stretch_off"])
+                                       and len(stretchy) >= 8 and all(v == 0.0 for v in stretchy.values()))
     rest = {pb.name: pb.matrix_basis.copy() for pb in controls}
     face = [n for n in fig.slider_bones if n not in follow]
     info["rigify_face_bones"] = len(face)
@@ -454,14 +472,39 @@ def main():
     for c, sub in switched:
         c.subtarget = sub
         c.owner_space = c.target_space = "LOCAL"
+    # negative control: IK Stretch on and the hand and foot targets beyond reach, so Rigify scales the limbs (Daz's
+    # dual-quaternion skinning blends scale differently)
+    fig.reset_pose()
+    rigify_rest()
+    fig.set_sliders({})
+    stretch = [rig.pose.bones[n] for n in result["ik_stretch_off"]]
+    for pb in stretch:
+        pb["IK_Stretch"] = 1.0
+        pb["IK_FK"] = 0.0
+    bpy.context.view_layer.update()
+    for target, base in (("hand_ik", "ORG-upper_arm"), ("foot_ik", "ORG-thigh")):
+        for s in (".L", ".R"):
+            pb, head = rig.pose.bones[target + s], rig.pose.bones[base + s].head.copy()
+            m = pb.matrix.copy()
+            m.translation = head + (m.translation - head) * 1.3
+            pb.matrix = m
+            bpy.context.view_layer.update()
+    e, _ = fig.snapshot(out_dir, "rigify-stretch", "rigify", expect="fail")
+    entries.append(e)
+    stretched = max(max(abs(v * c["general_scale"] - 1.0) for v in c["scale"]) for c in e["channels"].values())
+    info["rigify_stretch_scale"] = stretched
+    for pb in stretch:
+        pb["IK_Stretch"] = 0.0
+    rigify_rest()
     info["rigify_combinations"] = {"combinations": RIGIFY, "posed_by_hand": rigify_posed, "body_sliders": body,
-                                   "world_copy_switched": len(switched)}
+                                   "world_copy_switched": len(switched), "stretch_scale": stretched}
 
     native = [x for x in entries if x["mode"] == "native" and x["expect"] == "pass"]
     rigify = [x for x in entries if x["mode"] == "rigify" and x["expect"] == "pass"]
     checks["native_20_combinations_half_posed"] = len(native) >= 20 and native_posed >= 10
     checks["rigify_20_combinations_half_posed"] = len(rigify) >= 20 and rigify_posed >= 10
-    checks["negative_controls_made"] = info["centre_constraints_muted"] > 0 and len(switched) > 0 and len(body) >= 2
+    checks["negative_controls_made"] = (info["centre_constraints_muted"] > 0 and len(switched) > 0 and len(body) >= 2
+                                        and stretched > 0.05)
 
     path = os.path.join(run, f"sliders-combos-{version}.json")
     with open(path, "w", encoding="ascii") as f:

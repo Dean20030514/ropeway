@@ -133,7 +133,8 @@ def main():
             "all_pass": not failed and not problems,
             "native_20_half_posed": len(native) >= 20 and sum(1 for r in native if r["posed_bones"]) >= 10,
             "rigify_20_half_posed": len(rigify) >= 20 and sum(1 for r in rigify if r["posed_bones"]) >= 10,
-            "negatives_fail": sum(1 for r in rows if r["expect"] == "fail" and r["passed"]) == 2,
+            "negatives_fail": (sum(1 for r in rows if r["expect"] == "fail") == 3
+                               and all(r["passed"] for r in rows if r["expect"] == "fail")),
             "regression": all(r["passed"] for r in rows if r["label"] in ("plain", "export")),
         }
         report[base] = {"checks": checks, "failed": failed, "problems": problems, "worst_cm": worst, "rows": rows}

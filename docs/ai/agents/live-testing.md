@@ -306,11 +306,19 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   equal scale are exact, so it is how dual-quaternion skinning blends scale. Blender's rule (scale matrices about each
   bone's head blended linearly, then the blended rigid dual quaternion) reproduces Blender exactly; it, linear blend
   skinning, scale about the origin, scale after the rigid part, per-bone full transforms as dual quaternions and three
-  other variants all miss Daz (best median 0.0015 cm). Open.
+  other variants all miss Daz (best median 0.0015 cm). Not solved: the limbs start with IK stretch off instead (user
+  decision 2026-12-06, plan item 9; `rigify_rig.stretch_off`).
+- IK_Stretch = 0 alone still stretches a limb by up to 3.5%: Rigify gives the MCH IK chain bones `ik_stretch = 0.1`.
+  `stretch_off` drives each IK chain bone's `ik_stretch` by the limb's switch (`0.1 * IK_Stretch`) and sets the
+  switch and its default to 0. The Blender check fails if a switch or an IK bone is not 0; its stretch negative control
+  (IK_Stretch 1, IK targets at 1.3 times the limb's reach: bones scaled by 1.30) is off by 0.024 cm in Daz.
 - Run 20261206-033347-Sliders (export) / 20261206-033610-Sliders (check): 398 sliders, 123 helper bones; import 2.7 s
   with sliders, 1.0 s without; package 80.8 MB (46.5 MB without), .blend 16.6 MB (7.0 MB); slider animation 244 fps
   (5.2.5) and 196 fps (5.3.0), bone animation without sliders 1088 and 930 fps. Native combinations worst 0.00033 cm,
   regression (sliders at the export values) 0.00015 cm.
+- Run 20261206-042628-Sliders (check, same export, stretch off): 25 native and 25 Rigify combinations pass in 5.2.5
+  and 5.3.0 (worst 0.00033 and 0.00041 cm); 3 negative controls fail as expected. The largest scale left on a Rigify
+  combination's Daz bone is 7.3e-5 away from 1 (fingers).
 
 ## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
 

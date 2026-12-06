@@ -8,7 +8,7 @@ counterpart takes the pose Rigify gives it relative to its Daz parent (`attach`)
 metatarsals, pectorals, face, eyes) follow their Daz parents and the importer's drivers. The Daz bones keep deforming
 the meshes and the correctives keep reading them, so the correctives behave as in Daz for whatever pose the Rigify
 controls make; the sliders' parts are added after the Rigify pose (importer.add_slider_helpers) and carry the
-children as in Daz.
+children as in Daz. The limbs start without IK stretch (`stretch_off`).
 """
 
 import importlib
@@ -281,6 +281,53 @@ def attach(context, daz_rig, rig):
     return len(follow)
 
 
+def stretch_off(rig):
+    """Start the limbs without IK stretch (user decision 2026-12-06): Daz deforms a vertex that blends bones of
+    different scale its own way (dual-quaternion skinning; up to 0.51 cm at the shoulders when Rigify stretched the
+    arms), and Daz itself has no IK stretch. Sets each limb's "IK Stretch" to 0 (also its default) and makes the IK
+    bones' own stretch (Rigify's 0.1, which still lengthens a limb by up to 3.5 % toward a target Rigify keeps within
+    1.035 limb lengths) follow that switch, so turning IK Stretch back on gives Rigify's behaviour again.
+    Returns the names of the bones holding the switch."""
+    drivers = {fc.data_path: fc for fc in (rig.animation_data.drivers if rig.animation_data else [])}
+    switches, done = set(), set()
+    for pb in rig.pose.bones:
+        for con in pb.constraints:
+            if con.type != "IK" or con.target is not rig or con.subtarget not in rig.pose.bones:
+                continue
+            # the IK target's distance limit is what Rigify drives with the limb's IK Stretch
+            path = None
+            for tcon in rig.pose.bones[con.subtarget].constraints:
+                fc = drivers.get(f'pose.bones["{con.subtarget}"].constraints["{tcon.name}"].influence')
+                for var in (fc.driver.variables if fc else []):
+                    if var.targets[0].data_path.endswith('["IK_Stretch"]'):
+                        path = var.targets[0].data_path
+            if path is None:
+                continue
+            switches.add(path.split('"')[1])
+            chain, b = [], pb
+            while b is not None and len(chain) < (con.chain_count or 1):
+                chain.append(b)
+                b = b.parent
+            for b in chain:
+                if b.name in done or b.ik_stretch <= 0.0:
+                    continue
+                done.add(b.name)
+                fc = b.driver_add("ik_stretch")
+                fc.keyframe_points.clear()
+                drv = fc.driver
+                drv.type = "SCRIPTED"
+                var = drv.variables.new()
+                var.name, var.type = "s", "SINGLE_PROP"
+                var.targets[0].id = rig
+                var.targets[0].data_path = path
+                drv.expression = f"{b.ik_stretch:.6g} * s"
+    for name in sorted(switches):
+        pb = rig.pose.bones[name]
+        pb["IK_Stretch"] = 0.0
+        pb.id_properties_ui("IK_Stretch").update(default=0.0)
+    return sorted(switches)
+
+
 def add_rigify(context, daz_rig):
     """Metarig, generated rig and constraints for an imported Genesis 9 armature. Returns a summary dict."""
     problems = check(daz_rig)
@@ -289,7 +336,8 @@ def add_rigify(context, daz_rig):
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
     meta = build_metarig(context, daz_rig, collection)
     rig = generate(context, meta)
+    switches = stretch_off(rig)
     count = attach(context, daz_rig, rig)
     meta.hide_set(True)
     _activate(context, rig, "POSE")
-    return {"metarig": meta.name, "rig": rig.name, "followed": count}
+    return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches}

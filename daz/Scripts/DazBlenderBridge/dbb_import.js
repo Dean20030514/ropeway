@@ -1,6 +1,6 @@
 // DAZ Studio version 6 filetype DAZ Script
 // "Blender to Daz" loader: brings the morphs, pose presets, displacement maps and clothing of a blender_to_daz
-// package (format/SPEC.md, format 0.8) into the current scene.
+// package (format/SPEC.md, format 0.9) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],

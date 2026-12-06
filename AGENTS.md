@@ -57,7 +57,11 @@ starting work; the index at the end lists what else to read and when.
   result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
   apply_daz_pose, subdivision)` and its result keys (`objects[]` with `object`, `vertices`, `faces`, `morphs`;
   `warnings`, `timings`, `scene`, `materials`), `exporter.export_to_daz`, `clothing.export_clothing`,
-  `dbb_format.schema.FORMAT`, `FORMAT_VERSION` and `is_compatible(version)`. Renaming one, changing its parameters or its result's structure, or bumping the
+  `dbb_format.schema.FORMAT`, `FORMAT_VERSION` and `is_compatible(version)`. Also `exporter.plan_export` (returns
+  `(files, manifest)`, fills `report` with `sliders`, `pose_warnings`, `bake`), `clothing.plan_clothing` (returns
+  `(files, manifest, warnings)`) and `exporter.write_export(files, manifest, package_dir)`: the `plan_*` functions
+  write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
+  writing; `bake.SIZES` and `schema.PROJECTIONS` too. Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz_run.ps1`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.

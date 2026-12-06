@@ -160,4 +160,5 @@ def main():
         raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
 
 
-main()
+if __name__ == "__main__":  # test_arkit_synth.py imports daz_load
+    main()

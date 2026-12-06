@@ -375,6 +375,23 @@ as in Daz). Everything a slider drives is exported live:
   about the joint centres where the sliders moved them, so that Daz, once the sliders are set, shows the same pose
   (see "DSON assets written by Blender to Daz").
 
+## ARKit names
+
+Plan item 9.3: Apple's 52 face-capture names (ARKit `ARFaceAnchor.BlendShapeLocation`, e.g. `eyeBlinkLeft`, `jawOpen`;
+Left and Right are the face's own sides) as an extra layer on a figure's sliders. Nothing in the package changes:
+importers find the names' sliders among the figure's (and its followers') slider Controls by Daz modifier name
+(`sliders.modifier_name`), using the table `GENESIS9` in `src/dbb_format/arkit.py`. Each name adds `weight * value`
+(weight +1 or -1; two names of a direction pair, e.g. `jawLeft` and `jawRight`, reach one signed control) to the own
+value of its slider:
+
+    own value = clamp(user's value + sum of weight * name, min, max)    (clamp if the slider is clamped)
+
+which is what Daz does with an own value it is given, so the formulas read that sum wherever they read the slider.
+Importers give each name that reaches a slider a property from 0 to 1 and keep the slider's own property for the user;
+a figure some of whose names reach no slider (their groups were not exported) gets the others and a warning.
+"Blender to Daz" writes that sum as the slider's own value (see "Sliders"), so Daz shows the same face with no ARKit
+names of its own.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and

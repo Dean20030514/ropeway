@@ -9,10 +9,13 @@
 //                  each combination's slider own values and bone channels (offset channels: the user's own value;
 //                  driven channels: left to their formulas, limits kept; the others: the whole channel, limits and
 //                  locks off, as Blender has neither) and records what Daz shows in ds-<combination file>/<label>.json.
+//                  Also the files of tests/blender/check_arkit_g9.py (plan item 9.3a), whose sign combinations name
+//                  more ids to record (field "record").
 //   mode "roundtrip" (plan item 9.2): for each combination file written by tests/blender/roundtrip_sliders_g9.py,
 //                  limits off as in "check", loads each combination's package with Load from Blender's loader
 //                  (dbb_import.js loadPackage, pose only, one after the other) and records what Daz shows in
 //                  ds-<combination file>/<label>.json, with the sliders' own values.
+//                  Also the arkit-roundtrip files of tests/blender/check_arkit_g9.py.
 // A record: { label, vertices: { figure: [x, y, z, ...] } (cached base-resolution geometry, cm),
 //   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
 //   that a rest point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
@@ -312,7 +315,10 @@
                     });
                     setTotal(b.getScaleControl(), key + "/general_scale", ch.general_scale);
                 });
-                dbb.writeText(folder + "/" + c.label + ".json", record(c.label, Object.keys(c.values)));
+                // plan item 9.3a: the ids the direction evidence reads (tests/blender/check_arkit_g9.py)
+                const ids = Object.keys(c.values);
+                (c.record || []).forEach(function (id) { ids.push(id); });
+                dbb.writeText(folder + "/" + c.label + ".json", record(c.label, ids));
                 records++;
             });
             out.info[base] = { records: records, missingSliders: Object.keys(missingSliders),

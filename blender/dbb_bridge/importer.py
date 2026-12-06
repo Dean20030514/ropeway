@@ -12,7 +12,7 @@ import bpy
 from mathutils import Matrix
 
 from . import hair, hdshape, shading
-from .dbb_format import axes, dson, formula, package, pose, shells, sliders
+from .dbb_format import arkit, axes, dson, formula, package, pose, shells, sliders
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -711,10 +711,11 @@ def new_driver(owner, path, index=None):
     return fc
 
 
-def _scripted_driver(fcurve, expr, rig, variables):
+def _scripted_driver(fcurve, expr, rig, variables, slots=frozenset()):
     """Make `fcurve`'s driver the simple expression `expr` over `variables` (name -> key of
     `formula.plan_drivers`: ("bone", bone, Blender Euler index), ("slider", control id) or ("control", control id), the
-    last two custom properties of `rig`). Returns a problem string or None."""
+    last two custom properties of `rig`; a slider in `slots` is read with its ARKit names added, `arkit_slots`).
+    Returns a problem string or None."""
     drv = fcurve.driver
     drv.type = "SCRIPTED"
     for name, key in variables.items():
@@ -732,8 +733,11 @@ def _scripted_driver(fcurve, expr, rig, variables):
             var.type = "SINGLE_PROP"
             t.id_type = "OBJECT"
             t.id = rig
-            t.data_path = prop_path(sliders.property_name(key[1]) if key[0] == "slider" else
-                                   sliders.hidden_name(key[1]))
+            if key[0] != "slider":
+                t.data_path = prop_path(sliders.hidden_name(key[1]))
+            else:
+                t.data_path = prop_path(arkit.own_property(key[1]) if key[1] in slots else
+                                        sliders.property_name(key[1]))
     drv.expression = expr
     if drv.expression != expr:
         return f"expression cut to {len(drv.expression)} characters"
@@ -788,6 +792,60 @@ def add_sliders(rig, recs):
     if meta:
         rig["dbb_sliders"] = meta
     return len(meta)
+
+
+def add_arkit(rig, rec, recs, report):
+    """The ARKit names (format/SPEC.md "ARKit names") of the figure `rec` as properties of the armature, 0 to 1, listed
+    in rig["dbb_arkit"]. A slider they reach gets a hidden property, driven to its own value with the names added
+    (clamped as Daz clamps an own value), which every driver reading the slider reads instead (`arkit_slots`); the
+    slider itself stays the user's. `recs`: the figure and its followers (their sliders). Returns how many names."""
+    controls, seen = [], set()
+    for r in recs:
+        for c in r.get("controls", []):
+            if c["slider"] and c["id"] not in seen:
+                seen.add(c["id"])
+                controls.append(c)
+    lay = arkit.layer(controls, rec["name"])
+    if not lay["names"]:
+        return 0
+    if lay["missing"]:
+        shown = ", ".join(lay["missing"][:6]) + (", ..." if len(lay["missing"]) > 6 else "")
+        report.warn(f"{rec['label']}: {len(lay['missing'])} ARKit names have no slider (send their groups from Daz to "
+                    f"use them): {shown}")
+    for name in lay["names"]:
+        rig[name] = 0.0
+        rig.id_properties_ui(name).update(default=0.0, min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
+                                          description=f"ARKit {name}")
+    for t in lay["targets"]:
+        own = arkit.own_property(t["id"])
+        rig[own] = float(rig[sliders.property_name(t["id"])])
+        drv = new_driver(rig, prop_path(own)).driver
+        drv.type = "SCRIPTED"
+        variables = [("u", sliders.property_name(t["id"]))] + [(f"a{i}", n) for i, (n, _w) in enumerate(t["terms"])]
+        for vname, prop in variables:
+            var = drv.variables.new()
+            var.name, var.type = vname, "SINGLE_PROP"
+            var.targets[0].id_type = "OBJECT"
+            var.targets[0].id = rig
+            var.targets[0].data_path = prop_path(prop)
+        expr = "u" + "".join(f"{'+' if w > 0 else '-'}{'' if abs(w) == 1.0 else formula.num(abs(w)) + '*'}a{i}"
+                             for i, (_n, w) in enumerate(t["terms"]))
+        if t["clamped"]:
+            expr = f"clamp({expr},{formula.num(t['min'])},{formula.num(t['max'])})"
+        drv.expression = expr
+    rig["dbb_arkit"] = arkit.to_properties(lay)
+    return len(lay["names"])
+
+
+def arkit_layer(rig):
+    """The ARKit names and targets `add_arkit` gave `rig` (arkit.layer's form; empty when it has none)."""
+    props = rig.get("dbb_arkit")
+    return arkit.from_properties(props.to_dict() if props else None)
+
+
+def arkit_slots(rig):
+    """Slider ids whose own value drivers read from the ARKit property `arkit.own_property` (`add_arkit`)."""
+    return frozenset(t["id"] for t in arkit_layer(rig)["targets"])
 
 
 def set_slider_values(rig):
@@ -983,13 +1041,14 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
             cut.extend(x for x in c if x not in cut)
 
     made = {fc.data_path for fc in rig.animation_data.drivers} if rig.animation_data else set()
+    slots = arkit_slots(rig)
     for cid in cut:
         path = prop_path(sliders.hidden_name(cid))
         if path in made:  # another object of the figure reads the same control
             continue
         rig[sliders.hidden_name(cid)] = 0.0
         expr, variables = drivers[cid]
-        problem = _scripted_driver(new_driver(rig, path), expr, rig, variables)
+        problem = _scripted_driver(new_driver(rig, path), expr, rig, variables, slots)
         if problem:
             report.warn(f"{rec['label']}: control {cid}: {problem}")
         made.add(path)
@@ -1006,7 +1065,7 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
                 getattr(owner, path)[index] = node
             continue
         expr, variables = drivers[nid]
-        problem = _scripted_driver(new_driver(owner, path, index), expr, rig, variables)
+        problem = _scripted_driver(new_driver(owner, path, index), expr, rig, variables, slots)
         if problem:
             report.warn(f"{rec['label']}: {label}: {problem}")
         if path == "value":  # a key's value stays within its slider range, a driven one's too
@@ -1047,7 +1106,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
     family = {r["id"]: [r] + [f for f in followers if _figure_root(f, objects) is r] for r in roots}
     for rec in roots:  # sliders at 0 until the end (HD shapes are fitted to the rest shape)
         report.sliders[rec["id"]] = {"sliders": add_sliders(rigs[rec["id"]], family[rec["id"]]),
-                                     "helper_bones": add_slider_helpers(context, rigs[rec["id"]], family[rec["id"]])}
+                                     "helper_bones": add_slider_helpers(context, rigs[rec["id"]], family[rec["id"]]),
+                                     "arkit": add_arkit(rigs[rec["id"]], rec, family[rec["id"]], report)}
     report.timings["armatures"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()

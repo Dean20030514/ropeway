@@ -114,7 +114,7 @@ TRANSLATIONS = {
         ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
         ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
         ("*", "Reset Daz Sliders"): "Daz 滑块归零",
-        ("*", "Set every Daz slider of the figure to 0"): "把人物的所有 Daz 滑块设为 0",
+        ("*", "Set every Daz slider and ARKit name of the figure to 0"): "把人物的所有 Daz 滑块和 ARKit 名字设为 0",
         ("*", "No slider matches"): "没有符合的滑块",
     },
 }
@@ -445,7 +445,7 @@ class DBB_PT_link(bpy.types.Panel):
 
 
 class DBB_OT_reset_sliders(bpy.types.Operator):
-    """Set every Daz slider of the figure to 0"""
+    """Set every Daz slider and ARKit name of the figure to 0"""
 
     bl_idname = "object.dbb_reset_sliders"
     bl_label = "Reset Daz Sliders"
@@ -457,10 +457,19 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
 
     def execute(self, context):
         rig = importer.slider_rig(context.active_object)
-        for s in rig["dbb_sliders"]:
+        for s in slider_items(rig):
             rig[s["prop"]] = 0.0
         rig.update_tag()
         return {"FINISHED"}
+
+
+ARKIT_GROUP = "ARKit"
+
+
+def slider_items(rig):
+    """What the Daz Sliders panel lists: the ARKit names (format/SPEC.md "ARKit names") first, then the sliders."""
+    names = [{"prop": n, "id": n, "label": n, "key": ARKIT_GROUP} for n in importer.arkit_layer(rig)["names"]]
+    return names + list(rig["dbb_sliders"])
 
 
 class DBB_PT_sliders(bpy.types.Panel):
@@ -486,7 +495,7 @@ class DBB_PT_sliders(bpy.types.Panel):
         row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
         text = wm.dbb_slider_search.strip().lower()
         groups = {}
-        for s in rig["dbb_sliders"]:
+        for s in slider_items(rig):
             if text and text not in s["label"].lower() and text not in s["id"].lower():
                 continue
             if wm.dbb_slider_nonzero and abs(rig.get(s["prop"], 0.0)) < 1e-9:

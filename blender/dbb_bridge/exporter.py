@@ -18,7 +18,7 @@ import bpy
 from mathutils import Vector
 
 from . import bake, hdshape
-from .dbb_format import axes, dson, package, pose, schema, sliders
+from .dbb_format import arkit, axes, dson, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.1.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
@@ -256,15 +256,22 @@ def moved_centres(context, arm):
 
 def slider_values(arm):
     """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
-    name, as Daz's own expression presets do (format/SPEC.md "Sliders")."""
+    name, as Daz's own expression presets do (format/SPEC.md "Sliders"); a slider that ARKit names reach gets the
+    names added (format/SPEC.md "ARKit names")."""
     figure = str(arm.get("dbb_name") or "")
+    props = arm.get("dbb_arkit")
+    lay = arkit.from_properties(props.to_dict() if props else None)
+    targets = {t["id"]: t for t in lay["targets"]}
+    names = {n: float(arm.get(n, 0.0)) for n in lay["names"]}
     out, skipped = {}, []
     for s in arm.get("dbb_sliders", []):
         name = sliders.modifier_name(str(s["id"]), figure)
         if name is None:
             skipped.append(str(s["id"]))
         else:
-            out[name] = float(arm[s["prop"]])
+            value = float(arm[s["prop"]])
+            t = targets.get(str(s["id"]))
+            out[name] = arkit.own_value(value, t, names) if t else value
     warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
                 f"Daz, e.g. {skipped[0]}"] if skipped else []
     return out, warnings

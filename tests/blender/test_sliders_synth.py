@@ -70,7 +70,7 @@ def main():
     info["sliders"] = report["sliders"]
     checks["drivers_made"] = {k: v for k, v in info["drivers"].items() if v} == {
         "correctives": 1, "expressions": 2, "channels": 1, "offsets": 2, "pivots": 2, "intermediates": 1}
-    checks["report_sliders"] = report["sliders"]["CubeFigure"] == {"sliders": 2, "helper_bones": 2}
+    checks["report_sliders"] = report["sliders"]["CubeFigure"] == {"sliders": 2, "helper_bones": 2, "arkit": 0}
     checks["no_warnings"] = not [w for w in report["warnings"] if "cap_base.png" not in w]
     checks["pose_model_matches"] = report["pose_deviation_cm"]["CubeFigure"] < 1e-9
 
@@ -178,4 +178,5 @@ def main():
         raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
 
 
-main()
+if __name__ == "__main__":  # test_arkit_synth.py imports daz_model
+    main()

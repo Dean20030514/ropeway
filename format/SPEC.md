@@ -419,6 +419,15 @@ divided by 100 and clamped to 0..1; head and eye entries are not used. Only data
 read. While nothing comes for 2 s the start message is sent again every second. Recorded frames become keys 1/60 s
 apart by when they were read (frames read together spread back one slot each), so gaps stay gaps.
 
+ARKit shape keys (plan item 9.3d; the Blender extension's `arkit_bake.py`), for programs that drive mesh shape keys by
+these names: copies of the meshes the figure's armature deforms, on a copy of the armature with the Daz bones only (no
+constraints, drivers, slider helper bones or custom properties), in a new collection `<armature> ARKit`. Each copy has
+`Basis` and one key per name (0..1). A key holds the mesh with that name at 1 and the others at 0, measured at Daz's
+rest pose (the user's bone pose cleared, Rigify's constraints muted, the animation set aside): the morphs the name dials
+and what the bones it turns (jaw, eyes, lids) do to the skin. `Basis` is the figure as shaped now (its sliders at their
+values) at that rest pose. The copies keep the Armature modifier only and carry no drivers, so pose correctives and
+combinations that are not linear are not there; the originals end as they were.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and

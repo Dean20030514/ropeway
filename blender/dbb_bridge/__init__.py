@@ -8,6 +8,7 @@ Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genes
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
 3D View sidebar > Daz > Daz Sliders: iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
+Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 """
 
 import os
@@ -16,7 +17,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig
+from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig
 from .dbb_format import ifacialmocap
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
@@ -156,6 +157,12 @@ TRANSLATIONS = {
         ("Operator", "Stop Recording"): "停止录制",
         ("*", "Stop Recording"): "停止录制",
         ("*", "Write the frames recorded as keys on the ARKit names"): "把录到的帧写成 ARKit 名字的关键帧",
+        ("Operator", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
+        ("*", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
+        ("*", "Bake ARKit Shape Keys..."): "烘焙 ARKit 形态键...",
+        ("*", "Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
+              "FBX; the figure stays as it is"):
+            "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
     },
 }
 
@@ -559,6 +566,29 @@ class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
+class DBB_OT_bake_arkit(bpy.types.Operator):
+    """Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and FBX; the figure stays as it is"""  # noqa: E501
+
+    bl_idname = "object.dbb_bake_arkit"
+    bl_label = "Bake ARKit Shape Keys (Daz)"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        return rig is not None and bool(importer.arkit_layer(rig)["names"]) and context.mode == "OBJECT"
+
+    def execute(self, context):
+        try:
+            r = arkit_bake.bake(context, importer.slider_rig(context.active_object))
+        except ValueError as e:
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{r['collection']}: {len(r['objects'])} meshes with {len(r['names'])} ARKit shape keys "
+                              f"on {r['armature']} ({r['seconds']:g} s)")
+        return {"FINISHED"}
+
+
 class DBB_OT_face_live_start(bpy.types.Operator):
     """Drive the figure's ARKit names live from iFacialMocap on a phone"""
 
@@ -707,7 +737,9 @@ class DBB_PT_sliders(bpy.types.Panel):
         row.prop(wm, "dbb_slider_nonzero", text="", icon="FILTER")
         row.operator(DBB_OT_reset_sliders.bl_idname, text="", icon="LOOP_BACK")
         if importer.arkit_layer(rig)["names"]:
-            layout.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
+            row = layout.row(align=True)
+            row.operator(DBB_OT_import_face_capture.bl_idname, text="Import Face Capture...", icon="IMPORT")
+            row.operator(DBB_OT_bake_arkit.bl_idname, text="Bake ARKit Shape Keys...", icon="SHAPEKEY_DATA")
             draw_live(layout.box(), context)
         text = wm.dbb_slider_search.strip().lower()
         groups = {}
@@ -761,6 +793,7 @@ class DBB_OT_add_rigify(bpy.types.Operator):
 
 def menu_func_object(self, context):
     self.layout.operator(DBB_OT_add_rigify.bl_idname)
+    self.layout.operator(DBB_OT_bake_arkit.bl_idname)
 
 
 def menu_func_import(self, context):
@@ -774,7 +807,7 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_face_live_start,
+           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 
 

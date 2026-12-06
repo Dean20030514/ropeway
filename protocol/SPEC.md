@@ -470,9 +470,10 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
   `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
   is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
-  `write_export`). The call changes nothing in the scene and pushes no undo step: DazBlenderBridge's bake puts the pose
-  back through each bone's matrix, which rounds the last digits of the channels (and of the shape keys they drive), so
-  every pose channel of the figure is then set back exactly as it was. An exception while writing is
+  `write_export`). The call changes nothing in the scene and pushes no undo step: DazBlenderBridge's bake before its
+  commit `d3a0111` put the pose back through each bone's matrix, which rounds the last digits of the channels (and of
+  the shape keys they drive), so every pose channel of the figure is then set back exactly as it was, whichever
+  version the user has. An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the kind, object and
   figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved

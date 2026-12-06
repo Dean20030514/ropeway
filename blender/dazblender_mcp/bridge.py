@@ -310,9 +310,10 @@ def pose_of(arm):
 
 
 def put_back(saved):
-    """B14: DazBlenderBridge's bake puts the pose back through each bone's matrix, which rounds the last digits of
-    the channels it decomposes again (and of the shape keys they drive; measured 2026-12-06, Blender 5.2.5 and 5.3.0):
-    the channels go back exactly as they were."""
+    """B14: DazBlenderBridge's bake before its commit d3a0111 put the pose back through each bone's matrix, which
+    rounds the last digits of the channels it decomposes again (and of the shape keys they drive; measured 2026-12-06,
+    Blender 5.2.5 and 5.3.0); from d3a0111 on it keeps the channels themselves. Either way the channels go back exactly
+    as they were, whichever version the user has."""
     changed = False
     for pb, values in saved:
         for channel, value in zip(POSE_CHANNELS, values):

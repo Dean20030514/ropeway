@@ -1,15 +1,18 @@
 """Plan items 5 and 8.2 acceptance: writes the job for tests/daz/render_compare.dsa.
 
-Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|strands|all]
+Run: python -I tests/daz/make_render_job.py work/render-job [--set item5|hair|strands|all|bake]
 Writes <out>/uniform.hdr (a constant 1.0 latitude-longitude map for Iray's dome) and <out>/job.json (the characters,
 read only from the user's library, and the render settings). Nothing here is Daz content. The default set is item5
 (the characters of plan item 5); hair is plan item 8.2's card hair and shell on Genesis 9; strands is its dForce hair on
-Genesis 9 and Strand-Based Hair on Genesis 8 Female.
-A case may list its `shots` (body, face, eyes, back; body is needed: its background calibrates the exposure) and its
-`checks` (eyes, lashes, hair; `hair` is a regular expression for the objects that make up the hair region).
+Genesis 9 and Strand-Based Hair on Genesis 8 Female; bake is plan item 8.3's displacement maps on Genesis 9 (a sky,
+sky.hdr, instead of the uniform dome; see tests/blender/bake_live.py).
+A case may list its `shots` (body, face, eyes, back, torso; body is needed for plan item 5's checks: its background
+calibrates the exposure) and its `checks` (eyes, lashes, hair; `hair` is a regular expression for the objects that make
+up the hair region).
 """
 
 import json
+import math
 import os
 import sys
 
@@ -86,7 +89,24 @@ STRAND_CASES = [
         "hair": "(?i)mohawk",
     },
 ]
-SETS = {"item5": CASES, "hair": HAIR_CASES, "strands": STRAND_CASES, "all": CASES + HAIR_CASES + STRAND_CASES}
+BAKE_CASES = [
+    {
+        # plan item 8.3, Blender to Daz: Genesis 9 at High Resolution with its HD morphs, the belly in close-up, exported
+        # with its HD shape; tests/blender/bake_live.py sculpts and bakes, then writes the second job (this case loading
+        # its blender_to_daz package, nothing exported)
+        "name": "g9-bake",
+        "figure": G9,
+        "presets": [],
+        "eyes": ["l_eye", "r_eye"],
+        "shots": ["torso"],
+        "checks": [],
+        "keepResolution": True,
+        "hd": True,
+    },
+]
+
+SETS = {"item5": CASES, "hair": HAIR_CASES, "strands": STRAND_CASES, "all": CASES + HAIR_CASES + STRAND_CASES,
+        "bake": BAKE_CASES}
 
 
 def write_constant_hdr(path, width=16, height=8):
@@ -96,6 +116,30 @@ def write_constant_hdr(path, width=16, height=8):
         f.write(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n")
         f.write(f"-Y {height} +X {width}\n".encode("ascii"))
         f.write(pixel * (width * height))
+
+
+def _rgbe(v):
+    if v <= 1e-32:
+        return bytes((0, 0, 0, 0))
+    m, e = math.frexp(v)  # v = m * 2^e, 0.5 <= m < 1
+    b = min(255, int(m * 256.0))
+    return bytes((b, b, b, e + 128))
+
+
+def sky_radiance(elevation):
+    """Grey sky of the bake set: dim at and below the horizon, bright towards the zenith, the same all around (no
+    azimuth to line up between Iray's dome and Blender's world), so bumps are lit from above."""
+    return 0.15 + 1.6 * max(0.0, math.sin(elevation)) ** 3
+
+
+def write_sky_hdr(path, width=64, height=32):
+    """Radiance RGBE latitude-longitude map of sky_radiance(), flat scanlines (no line starts with 2, 2)."""
+    with open(path, "wb") as f:
+        f.write(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n")
+        f.write(f"-Y {height} +X {width}\n".encode("ascii"))
+        for row in range(height):
+            elevation = math.pi / 2 - (row + 0.5) / height * math.pi
+            f.write(_rgbe(sky_radiance(elevation)) * width)
 
 
 def main(argv):
@@ -108,8 +152,12 @@ def main(argv):
     cases = SETS[which]
     out = os.path.abspath(argv[0])
     os.makedirs(out, exist_ok=True)
-    hdr = os.path.join(out, "uniform.hdr")
-    write_constant_hdr(hdr)
+    if which == "bake":
+        hdr = os.path.join(out, "sky.hdr")
+        write_sky_hdr(hdr)
+    else:
+        hdr = os.path.join(out, "uniform.hdr")
+        write_constant_hdr(hdr)
     missing = [p for c in cases for p in [c["figure"], *c["presets"]] if not os.path.isfile(p)]
     if missing:
         print("not installed:", *missing, sep="\n  ")

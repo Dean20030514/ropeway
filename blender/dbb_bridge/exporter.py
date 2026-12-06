@@ -11,11 +11,12 @@ refused with the likely cause.
 import math
 import os
 import re
+import time
 
 import bpy
 from mathutils import Vector
 
-from . import hdshape
+from . import bake, hdshape
 from .dbb_format import axes, dson, package, pose, schema
 
 PLUGIN_VERSION = "0.1.0"
@@ -69,17 +70,18 @@ def mesh_faces(me):
     return [loops[s:s + t] for s, t in zip(starts, totals)]
 
 
-def check_mesh(obj):
-    """Raise dson.MorphMismatch when the mesh can no longer hold a morph of the Daz geometry."""
+def check_mesh(obj, bake_detail=False):
+    """Raise dson.MorphMismatch when the mesh can no longer hold a morph of the Daz geometry (or, with bake_detail,
+    take displacement maps for Daz's UVs)."""
     label = obj.name
     if not obj.get("dbb_geometry_url"):
         raise dson.MorphMismatch(f"{label} was not imported from Daz with a geometry asset; morphs need one")
     for m in obj.modifiers:
         # the import's own (Daz's HD shape) keeps the base mesh as it was: shape keys on it still become morphs
-        if m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER:
+        if m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER and not bake_detail:
             raise dson.MorphMismatch(
-                f"{label} has a Multiresolution modifier: its sculpted detail is not in the shape keys and "
-                "HD morphs are not supported yet. Sculpt on a shape key at the base level instead")
+                f"{label} has a Multiresolution modifier: its sculpted detail is not in the shape keys. Turn on "
+                "\"Bake sculpted detail\" to send it as displacement maps, or sculpt on a shape key at the base level")
     if getattr(obj, "use_dynamic_topology_sculpting", False):
         raise dson.MorphMismatch(
             f"{label} uses Dynamic Topology sculpting, which adds and removes vertices. Turn it off and sculpt "
@@ -270,9 +272,35 @@ def pose_channels(context, arm):
 
 # ------------------------------------------------------------------ export
 
+def displacement_maps(context, mesh, arm, content_dir, label, size, author):
+    """(files [(path, PNG bytes)], assets, bake report) of the mesh's sculpted detail (bake.py)."""
+    try:
+        result = bake.bake(context, mesh, arm, size)
+    except bake.BakeError as e:
+        raise ExportError_(str(e)) from None
+    if not result["maps"]:
+        result["warnings"].append(f"{mesh.name}: no sculpted detail to bake (it differs from its reference by at most "
+                                  f"{result['max_cm']:.4f} cm along the normals)")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    folder = os.path.join(content_dir, "Runtime", "Textures", author, safe_folder(label))
+    files, assets = [], []
+    for m in result["maps"]:
+        name = f"{safe_name(label)}_{safe_name(m['material'])}_{stamp}"
+        path = os.path.join(folder, name + ".png")
+        files.append((path, m.pop("png")))
+        assets.append({"type": "displacement", "path": path.replace("\\", "/"),
+                       "content_dir": content_dir.replace("\\", "/"), "name": name,
+                       "target_geometry_url": mesh["dbb_geometry_url"], "target_label": label, "value": None,
+                       "material": m["material"], "displacement_min": -m["limit_cm"],
+                       "displacement_max": m["limit_cm"], "detail_level": result["level"]})
+    return files, assets, result
+
+
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
-                pose_name="", author=dson.DEFAULT_AUTHOR):
-    """Check everything and build what would be written: (list of (path, dson dict), manifest)."""
+                pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
+                report=None):
+    """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
+    `report` (a dict) gets the bake's report."""
     if not content_dir or not os.path.isdir(content_dir):
         raise ExportError_(f"the Daz content directory {content_dir!r} does not exist")
     if not package_dir:
@@ -294,7 +322,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         bpy.ops.object.mode_set(mode="OBJECT")
     files, assets = [], []
     if shape_keys:
-        check_mesh(mesh)
+        check_mesh(mesh, bake_detail)
         welded = welded_group(mesh)  # a geograft and its target get morphs of the same name
         seen, paths = set(), set()
         for key_name in shape_keys:
@@ -307,7 +335,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
             for obj, deltas, kb in welded_morphs(welded, key_name):
                 obj_label = obj.get("dbb_label") or obj.get("dbb_name") or obj.name
                 if obj != mesh:
-                    check_mesh(obj)
+                    check_mesh(obj, bake_detail)
                 if name in daz_morph_names(obj):
                     raise ExportError_(f"{name!r} is already a Daz morph of {obj_label}; rename the shape key")
                 geometry_url = obj["dbb_geometry_url"]
@@ -334,8 +362,17 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         files.append((path, data))
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None})
+    if bake_detail:
+        check_mesh(mesh, True)  # the maps use Daz's UVs: the mesh must still be Daz's
+        more, maps, result = displacement_maps(context, mesh, arm, content_dir, label, map_size, author)
+        files += more
+        assets += maps
+        if report is not None:
+            report["bake"] = result
+        if not assets:
+            raise ExportError_(result["warnings"][-1])
     if not assets:
-        raise ExportError_("nothing to export: pick a shape key or the pose")
+        raise ExportError_("nothing to export: pick a shape key, the pose or the sculpted detail")
     manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, PLUGIN_VERSION,
                                     assets=assets)
     return files, manifest
@@ -343,16 +380,25 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
 
 def export_to_daz(context, obj, content_dir, package_dir, **options):
     """Write the assets and the package. Returns a report dict."""
-    files, manifest = plan_export(context, obj, content_dir, package_dir, **options)
+    report = {}
+    files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
     os.makedirs(package_dir, exist_ok=True)
     # the package is validated before any asset is written
     errors = schema.validate_package_data(manifest, {}, True)
     if errors:
         raise package.PackageError("invalid package", errors)
     for path, data in files:
-        dson.write_dson(path, data)
+        if isinstance(data, bytes):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        else:
+            dson.write_dson(path, data)
     package.write_package(package_dir, manifest, {})
     mesh, _ = figure_parts(obj)
-    warnings = [f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (only shape keys)"
-                for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
-    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings}
+    warnings = [] if options.get("bake_detail") else [
+        f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (turn on \"Bake sculpted "
+        "detail\")" for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
+    if "bake" in report:
+        warnings += report["bake"]["warnings"]
+    return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings, **report}

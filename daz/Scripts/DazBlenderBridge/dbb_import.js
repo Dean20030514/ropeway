@@ -1,10 +1,12 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Blender to Daz" loader: brings the morphs and pose presets of a blender_to_daz package (format/SPEC.md, format
-// 0.4) into the current scene.
+// "Blender to Daz" loader: brings the morphs, pose presets and displacement maps of a blender_to_daz package
+// (format/SPEC.md, format 0.7) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
-//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true })
+//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
-//           poses: [{ name, figure, channels, changed, unlocked }], warnings: [...], timings: {...} }.
+//           poses: [{ name, figure, channels, changed, unlocked }],
+//           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
+//           warnings: [...], timings: {...} }.
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/live-testing.md):
 // - a morph asset merged with openFile() needs its scene instance to name a parent: a small loader .duf (written
@@ -288,19 +290,76 @@ function applyPose(fig, asset, warnings) {
     };
 }
 
+// ---------------------------------------------------------------- displacement maps
+
+const DISPLACEMENT = ["Displacement Strength", "Minimum Displacement", "Maximum Displacement",
+    "SubD Displacement Level"];
+const MAX_SUBD_DISPLACEMENT = 12;
+
+function loadDisplacement(fig, asset, warnings) {
+    // format/SPEC.md "Displacement maps": the map goes on the material's Iray Uber displacement (gamma 1, strength 1),
+    // with its range and enough SubD Displacement Level for the render to reach the level it was baked at
+    const shape = fig.getObject().getCurrentShape();
+    let mat = null;
+    for (let i = 0; i < shape.getNumMaterials() && !mat; i++) {
+        if (String(shape.getMaterial(i).getName()) === asset.material) {
+            mat = shape.getMaterial(i);
+        }
+    }
+    if (!mat) {
+        throw new Error(fig.getLabel() + " has no material " + asset.material);
+    }
+    const props = {};
+    DISPLACEMENT.forEach(function (label) {
+        const p = mat.findProperty(label) || mat.findPropertyByLabel(label);
+        if (!p) {
+            throw new Error(asset.material + " (" + mat.className() + ") has no " + label
+                + " property; displacement maps need an Iray Uber material");
+        }
+        props[label] = p;
+    });
+    if (!new DzFileInfo(asset.path).exists()) {
+        throw new Error("the map " + asset.path + " is missing");
+    }
+    const strength = props["Displacement Strength"];
+    const old = strength.getMapValue();
+    const oldFile = old && old.getFilename ? String(old.getFilename()) : "";
+    if (oldFile && oldFile !== asset.path) {
+        warnings.push(fig.getLabel() + " / " + asset.material + ": displacement map " + oldFile + " replaced");
+    }
+    const tex = App.getImageMgr().getImage(asset.path);
+    if (!tex) {
+        throw new Error("Daz could not load " + asset.path);
+    }
+    tex.setGamma(1.0); // the image manager's gamma 0 (automatic) would read the grey values as sRGB
+    strength.setMap(tex);
+    strength.setValue(1);
+    props["Minimum Displacement"].setValue(asset.displacement_min);
+    props["Maximum Displacement"].setValue(asset.displacement_max);
+    const render = shape.getSubDRenderLevel ? shape.getSubDRenderLevel() : 0;
+    props["SubD Displacement Level"].setValue(Math.max(0, Math.min(MAX_SUBD_DISPLACEMENT, asset.detail_level - render)));
+    return {
+        name: asset.name, figure: String(fig.getLabel()), material: asset.material, file: String(tex.getFilename()),
+        gamma: tex.getGamma(), strength: strength.getValue(), min: props["Minimum Displacement"].getValue(),
+        max: props["Maximum Displacement"].getValue(), subd_level: props["SubD Displacement Level"].getValue(),
+        render_level: render, replaced: oldFile || null,
+    };
+}
+
 // ---------------------------------------------------------------- package
 
 function loadPackage(opts) {
     const t0 = Date.now();
-    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: [], timings: {} };
+    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], warnings: [], timings: {} };
     const manifest = readManifest(opts.manifest);
     const packageDir = folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
     let failed = 0;
     try {
-        ["morph", "pose"].forEach(function (type) {
-            if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)) {
+        ["morph", "pose", "displacement"].forEach(function (type) {
+            if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)
+                || (type === "displacement" && opts.maps === false)) {
                 return;
             }
             const loaded = [];
@@ -311,8 +370,10 @@ function loadPackage(opts) {
                         const r = loadMorph(fig, asset, packageDir, result.warnings);
                         r.value = asset.value;
                         loaded.push(r);
-                    } else {
+                    } else if (type === "pose") {
                         result.poses.push(applyPose(fig, asset, result.warnings));
+                    } else {
+                        result.maps.push(loadDisplacement(fig, asset, result.warnings));
                     }
                 } catch (e) {
                     failed++;
@@ -333,7 +394,7 @@ function loadPackage(opts) {
     } finally {
         restoreSelection(saved);
     }
-    result.ok = failed === 0 && result.morphs.length + result.poses.length > 0;
+    result.ok = failed === 0 && result.morphs.length + result.poses.length + result.maps.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }

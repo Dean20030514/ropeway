@@ -333,7 +333,9 @@ function summary(r) {
     const parts = [];
     r.morphs.forEach(function (m) { parts.push("morph " + m.label + (m.updated ? " (updated)" : "")); });
     r.poses.forEach(function (p) { parts.push("pose " + p.name + " (" + p.channels + " channels)"); });
-    const on = r.morphs.length ? r.morphs[0].figure : r.poses.length ? r.poses[0].figure : "";
+    (r.maps || []).forEach(function (m) { parts.push("displacement map on " + m.material); });
+    const first = r.morphs[0] || r.poses[0] || (r.maps || [])[0];
+    const on = first ? first.figure : "";
     return parts.length ? "Daz Studio loaded " + parts.join(", ") + (on ? " on " + on : "") : "Daz Studio loaded nothing";
 }
 

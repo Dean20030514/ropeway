@@ -10,10 +10,10 @@ Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genes
 import os
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import exporter, importer, link, rigify_rig
+from . import bake, exporter, hdshape, importer, link, rigify_rig
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -46,6 +46,11 @@ TRANSLATIONS = {
         ("*", "Pose"): "姿势",
         ("*", "Write the armature's pose as a Daz pose preset"): "把骨架的姿势写成 Daz 姿势预设",
         ("*", "Pose Name"): "姿势名称",
+        ("*", "Bake Sculpted Detail"): "烘焙雕刻细节",
+        ("*", "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials"):
+            "把多级精度修改器上雕刻的细节烘焙成人物各材质的置换贴图",
+        ("*", "Map Size"): "贴图尺寸",
+        ("*", "Width and height of each displacement map"): "每张置换贴图的宽高",
         ("*", "Content directory and package folder for exports to Daz"): "导出到 Daz 用的内容目录和交换包文件夹",
         ("Operator", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
         ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
@@ -112,8 +117,12 @@ def _prefs(context):
 def export_defaults(context, obj, prefs):
     """Content directory, package folder, shape key and pose name an export starts from."""
     mesh, arm = exporter.figure_parts(obj)
+    # a Multires modifier of the user's own is there to sculpt on; the import's "Daz HD" may hold no sculpt (baking
+    # it costs seconds), so that one waits for the box in the dialog
+    sculpt = any(m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER for m in mesh.modifiers)
     out = {"content_dir": prefs.content_dir if prefs else "", "package_dir": "", "shape_key": "",
-           "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None}
+           "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None,
+           "bake_detail": sculpt}
     if mesh.get("dbb_package"):
         out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
     else:
@@ -176,6 +185,12 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     export_pose: BoolProperty(name="Pose", description="Write the armature's pose as a Daz pose preset",
                               default=True)
     pose_name: StringProperty(name="Pose Name")
+    bake_detail: BoolProperty(
+        name="Bake Sculpted Detail", default=False,
+        description="Bake what is sculpted on the Multires modifier into displacement maps for the figure's "
+                    "materials")
+    map_size: EnumProperty(name="Map Size", default="2048", description="Width and height of each displacement map",
+                           items=[(str(s), f"{s} px", "") for s in bake.SIZES])
     send: BoolProperty(
         name="Send to Daz Studio", default=True,
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
@@ -194,6 +209,7 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
             if not getattr(self, key):
                 setattr(self, key, defaults[key])
         self.export_pose = defaults["export_pose"] and self.export_pose
+        self.bake_detail = defaults["bake_detail"] or self.bake_detail
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -210,6 +226,12 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         sub = layout.row()
         sub.enabled = arm is not None and self.export_pose
         sub.prop(self, "pose_name")
+        if any(m.type == "MULTIRES" for m in mesh.modifiers):
+            row = layout.row()
+            row.prop(self, "bake_detail")
+            sub = row.row()
+            sub.enabled = self.bake_detail
+            sub.prop(self, "map_size", text="")
         layout.prop(self, "send")
 
     def execute(self, context):
@@ -219,7 +241,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
             result = exporter.export_to_daz(
                 context, context.active_object, content_dir, package_dir,
                 shape_keys=[self.shape_key] if self.shape_key else [], group=self.group,
-                export_pose=self.export_pose, pose_name=self.pose_name)
+                export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
+                map_size=int(self.map_size))
         except Exception as e:  # every refusal is a message, not a traceback
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}
@@ -267,7 +290,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return {"FINISHED"}
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
-            export_pose=d["export_pose"], pose_name=d["pose_name"], send=True)
+            export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], send=True)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
 
 

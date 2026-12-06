@@ -384,6 +384,22 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   cube in 5.2.3 and 5.3.0 (`tests/blender/test_hd_synth.py`): Blender's subdivided faces equal Daz's renumbered,
   0.0000008 cm at rest; reshaping in the pose leaves 6.8 cm.
 
+## Daz: displacement maps (DS 6.26, plan item 8.3 Blender to Daz, `tests/daz/probe_disp.dsa`)
+
+- Genesis 9's seven materials (Fingernails, Toenails, Legs, Mouth Cavity, Arms, Head, Body) are all "Iray Uber"
+  (`DzUberIrayMaterial`). Property names equal their labels: "Displacement Strength" (float 0–2, default 0, mappable),
+  "Minimum Displacement" / "Maximum Displacement" (±0.1 default, range ±10000), "SubD Displacement Level" (int 0–12,
+  default 0), "Displacement Adaptive Quality", "Normal Map", "Horizontal Offset" / "Vertical Offset", "UV Set". No
+  displacement map on the base figure.
+- `App.getImageMgr().getImage(path)` loads any image file (a 16-bit greyscale PNG outside the content directories
+  too) as a `DzImageTexture` with gamma 0 (automatic); `setGamma(1.0)` sticks; `prop.setMap(tex)` then
+  `prop.setValue(1)` shows the map with strength 1. Texture methods: `getFilename`, `getGamma`, `setGamma`,
+  `getOriginalImageSize`, `getTempFilename`, `getGLTextureSize`.
+- Live acceptance: `tests/daz/make_render_job.py --set bake`, then `render_compare.dsa` (Genesis 9 at High
+  Resolution, torso camera, sky dome; exports with the HD shape), `tests/blender/bake_live.py -- --run <run>` (sculpt,
+  bake, Cycles renders, `job2.json`), `render_compare.dsa` with that `job2.json` (loads the package, renders), and
+  `bake_live.py -- --run <run> --run2 <run2> --compose 1`.
+
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 
 - A `DzTimer` fires only while its script runs: after the script returns it never fires again. A script that never

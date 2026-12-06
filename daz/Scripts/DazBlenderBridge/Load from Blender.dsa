@@ -63,6 +63,10 @@
             lines.push("Pose " + p.name + " on " + p.figure + ": " + p.channels + " channels"
                 + (p.unlocked ? ", " + p.unlocked + " locked channels set" : ""));
         });
+        (r.maps || []).forEach(function (m) {
+            lines.push("Displacement map on " + m.figure + " / " + m.material + ": " + m.min + " to " + m.max
+                + " cm, SubD Displacement Level " + m.subd_level);
+        });
         let text = (lines.length ? lines.join("\n") : "Nothing was loaded.") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {
             const shown = r.warnings.slice(0, 12);

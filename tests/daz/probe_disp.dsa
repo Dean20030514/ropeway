@@ -1,0 +1,102 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe (plan item 8.3, Blender to Daz): what a displacement map needs on Genesis 9's materials in DS 6.26. Loads
+// Genesis 9 and records, for every material of its shape, the class and the properties about displacement, normal and
+// bump maps, SubD and UV tiling (name, label, class, value, range, map file and gamma); the methods of the image manager
+// and of a texture that load images and set gamma; then puts the job's PNG (job.png, a 16-bit greyscale gradient) on
+// the first material's displacement property and records what Daz shows afterwards. Read only otherwise; the scene is
+// not saved.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_disp.dsa -Instance Disp -Job <job.json>
+//   job: {"png": "C:/.../gradient.png"}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {} };
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const PATTERN = /displac|normal|bump|subd|tiling|offset|uv set|strength|minimum|maximum/i;
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    function writeText(name, text) {
+        const f = new DzFile(dir + "/" + name);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text);
+        f.close();
+    }
+    function tryCall(label, fn) {
+        try { return fn(); } catch (e) { out.errors[label] = String(e); return undefined; }
+    }
+    function methodsOf(o, pattern) {
+        const r = [];
+        for (const k in o) { try { if (typeof o[k] === "function" && pattern.test(k)) { r.push(k); } } catch (e) { /* getter */ } }
+        return r.sort();
+    }
+    function mapInfo(p) {
+        const m = p.getMapValue ? p.getMapValue() : null;
+        if (!m) { return null; }
+        const r = { file: String(m.getFilename ? m.getFilename() : ""), cls: String(m.className()) };
+        if (m.getGamma) { r.gamma = m.getGamma(); }
+        return r;
+    }
+    function props(mat) {
+        const r = [];
+        for (let i = 0; i < mat.getNumProperties(); i++) {
+            const p = mat.getProperty(i);
+            const label = String(p.getLabel()), name = String(p.getName());
+            if (!PATTERN.test(label) && !PATTERN.test(name)) { continue; }
+            const e = { name: name, label: label, cls: String(p.className()) };
+            try { e.value = p.getValue(); } catch (x) { e.value = null; }
+            if (p.getMin && p.getMax) { try { e.min = p.getMin(); e.max = p.getMax(); } catch (x) { /* none */ } }
+            if (p.isMappable) { e.mappable = !!p.isMappable(); }
+            e.map = mapInfo(p);
+            if (p.inherits("DzEnumProperty")) {
+                e.items = [];
+                for (let k = 0; k < p.getNumItems(); k++) { e.items.push(String(p.getItem(k))); }
+            }
+            r.push(e);
+        }
+        return r;
+    }
+
+    try {
+        const job = readJob();
+        App.getContentMgr().openFile(lib + "Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        const shape = fig.getObject().getCurrentShape();
+        out.info.materials = [];
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            out.info.materials.push({ name: String(m.getName()), label: String(m.getLabel()), cls: String(m.className()),
+                materialName: tryCall("getMaterialName", function () { return String(m.getMaterialName()); }),
+                props: props(m) });
+        }
+        const mgr = App.getImageMgr();
+        out.info.imageMgrMethods = methodsOf(mgr, /image|load|gamma|texture|find|get/i);
+        const first = shape.getMaterial(0);
+        const disp = first.findProperty("Displacement Strength") || first.findPropertyByLabel("Displacement Strength");
+        out.info.dispFound = !!disp;
+        if (disp && job.png) {
+            const tex = tryCall("getImage", function () { return mgr.getImage(job.png); });
+            out.info.textureMethods = tex ? methodsOf(tex, /gamma|file|load|size|width|height|format|depth/i) : null;
+            if (tex) {
+                out.info.textureBefore = { gamma: tex.getGamma ? tex.getGamma() : null,
+                    file: String(tex.getFilename ? tex.getFilename() : "") };
+                tryCall("setGamma", function () { tex.setGamma(1.0); });
+                disp.setMap(tex);
+                disp.setValue(1);
+                processEvents();
+                out.info.after = props(first).filter(function (p) { return /displac/i.test(p.label); });
+                out.info.textureAfter = { gamma: tex.getGamma ? tex.getGamma() : null };
+            }
+        }
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    out.ok = !out.errors.main;
+    writeText("result.json", JSON.stringify(out, null, 1));
+    writeText("done.json", "{}");
+})();

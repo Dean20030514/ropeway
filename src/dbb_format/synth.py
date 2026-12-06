@@ -416,9 +416,21 @@ def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0):
     return manifest, {o["id"]: o for o in objects}
 
 
-def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent"):
-    """A blender_to_daz manifest listing one morph and one pose preset."""
-    assets = [
+def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):
+    """An AssetEntry of a displacement map of the cube figure (format/SPEC.md "Displacement maps")."""
+    name = f"Cube_Figure_{material}_20261205-120000"
+    return {"type": "displacement", "path": f"{content_dir}/Runtime/Textures/DazBlenderBridge/Cube Figure/{name}.png",
+            "content_dir": content_dir, "name": name,
+            "target_geometry_url": "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure-1",
+            "target_label": "Cube Figure", "value": None, "material": material, "displacement_min": -0.25,
+            "displacement_max": 0.25, "detail_level": HD_LEVEL}
+
+
+def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False):
+    """A blender_to_daz manifest listing one morph and one pose preset (with `displacement`, a displacement map
+    first)."""
+    assets = [displacement_asset(content_dir)] if displacement else []
+    assets += [
         {
             "type": "morph",
             "path": f"{content_dir}/data/DazBlenderBridge/Tests/Morphs/DazBlenderBridge/Bulge.dsf",

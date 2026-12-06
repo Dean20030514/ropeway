@@ -24,7 +24,7 @@ def _mailbox_samples():
 def _roots():
     """(label, root, validate, key, record) for both package directions and the mailbox messages."""
     d2b = _support.sample_d2b()
-    b2d = {"manifest": synth.blender_to_daz_manifest()}
+    b2d = {"manifest": synth.blender_to_daz_manifest(displacement=True)}  # the map first: its fields get checked
     out = [
         ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
         ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
@@ -420,6 +420,31 @@ class RuleTest(unittest.TestCase):
         self.root = _support.sample_d2b()
         self.root["objects"]["CubeHair"]["strands"]["surface"] = None  # free strands are fine
         self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_20_assets(self):
+        cases = [
+            (lambda a, m: a.pop("material"), "a displacement asset needs material"),
+            (lambda a, m: [a.pop(k) for k in ("displacement_min", "detail_level")],
+             "needs displacement_min, detail_level"),
+            (lambda a, m: a.__setitem__("target_geometry_url", None), "has a target_geometry_url and value null"),
+            (lambda a, m: a.__setitem__("value", 1.0), "has a target_geometry_url and value null"),
+            (lambda a, m: a.__setitem__("path", a["path"][:-4] + ".jpg"), "a displacement map is a .png file"),
+            (lambda a, m: a.__setitem__("displacement_max", -0.25), "displacement_min must be less than"),
+            (lambda a, m: a.__setitem__("detail_level", 0), "detail_level: expected 1 to 12"),
+            (lambda a, m: a.__setitem__("detail_level", 13), "detail_level: expected 1 to 12"),
+            (lambda a, m: m["assets"][1].__setitem__("material", "Skin"), "material is only for displacement assets"),
+            (lambda a, m: m["assets"][2].__setitem__("detail_level", 2),
+             "detail_level is only for displacement assets"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                m = synth.blender_to_daz_manifest(displacement=True)
+                mutate(m["assets"][0], m)
+                errors = schema.validate_manifest(m)
+                self.assertTrue(any(text in e for e in errors), f"{text!r} not in {errors}")
+        m = synth.blender_to_daz_manifest(displacement=True)
+        m["assets"] = m["assets"][:1]  # a package of maps alone is fine
+        self.assertEqual(schema.validate_manifest(m), [])
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

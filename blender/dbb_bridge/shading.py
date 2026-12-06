@@ -424,6 +424,7 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False)
     mat = bpy.data.materials.new(rec["name"])
     if mat.node_tree is None:
         mat.use_nodes = True
+    mat["dbb_material"] = rec["name"]  # Daz's name; "Blender to Daz" puts displacement maps on it
     mat["dbb_shader"] = rec["shader"]
     mat["dbb_owner"] = owner_label
     mat["dbb_kind"] = M.describe(r) + ("/strands" if strands else "")

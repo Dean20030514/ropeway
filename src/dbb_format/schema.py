@@ -196,13 +196,17 @@ RECORDS = {
         "control": F("string"),
     },
     "AssetEntry": {
-        "type": F("string", values=("morph", "pose")),
+        "type": F("string", values=("morph", "pose", "displacement")),
         "path": F("string"),
         "content_dir": F("string"),
         "name": F("string"),
         "target_geometry_url": F("string|null"),
         "target_label": F("string"),
         "value": F("number|null"),
+        "material": F("string", "no"),
+        "displacement_min": F("number", "no"),
+        "displacement_max": F("number", "no"),
+        "detail_level": F("integer", "no"),
     },
     "MailboxPresence": {
         "format": F("string", values=(MAILBOX_FORMAT,)),
@@ -653,8 +657,34 @@ def validate_object(obj, strict=True, path="object"):
     return errors
 
 
+DISPLACEMENT_FIELDS = ("material", "displacement_min", "displacement_max", "detail_level")
+MAX_DETAIL_LEVEL = 12  # the most Daz's "SubD Displacement Level" takes (DS 6.26, Iray Uber)
+
+
+def _asset_rules(asset, path, errors):
+    """Rule 20: a displacement map names its figure and material and has its range and level; other assets have none
+    of those fields."""
+    have = [k for k in DISPLACEMENT_FIELDS if k in asset]
+    if asset["type"] != "displacement":
+        if have:
+            errors.append(f"{path}: {have[0]} is only for displacement assets")
+        return
+    missing = [k for k in DISPLACEMENT_FIELDS if k not in asset]
+    if missing:
+        errors.append(f"{path}: a displacement asset needs {', '.join(missing)}")
+        return
+    if asset["target_geometry_url"] is None or asset["value"] is not None:
+        errors.append(f"{path}: a displacement asset has a target_geometry_url and value null")
+    if not asset["path"].lower().endswith(".png"):
+        errors.append(f"{path}.path: a displacement map is a .png file")
+    if not asset["displacement_min"] < asset["displacement_max"]:
+        errors.append(f"{path}: displacement_min must be less than displacement_max")
+    if not 1 <= asset["detail_level"] <= MAX_DETAIL_LEVEL:
+        errors.append(f"{path}.detail_level: expected 1 to {MAX_DETAIL_LEVEL}")
+
+
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3 that need only the manifest."""
+    """Table checks plus rules 1-3 and 20 that need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:
@@ -670,6 +700,8 @@ def validate_manifest(manifest, strict=True):
             errors.append("assets: must be empty for daz_to_blender")
     elif not manifest["assets"]:
         errors.append("assets: blender_to_daz needs at least one asset")
+    for i, asset in enumerate(manifest["assets"]):
+        _asset_rules(asset, f"assets[{i}]", errors)
     ids = set()
     for i, entry in enumerate(manifest["objects"]):
         oid = entry["id"]

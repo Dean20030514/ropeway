@@ -264,8 +264,10 @@ def add_shape_keys(obj, rec, rest=None):
             lo, hi = min(lo, 0.0), max(hi, 1.0)
         kb.slider_min, kb.slider_max = lo, hi
         kb.value = float(mo["value"])  # since Blender 5.0 a new key starts at 1.0
+        # value: what the morph was imported at, the shape a displacement bake measures from (bake.py)
         meta.append({"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
-                     "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or ""})
+                     "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or "",
+                     "value": float(mo["value"])})
     obj["dbb_morphs"] = meta
 
 

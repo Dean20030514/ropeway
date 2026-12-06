@@ -1,8 +1,8 @@
 # Exchange package format 0.7
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
-writes DSON assets (`.dsf` morphs, `.duf` pose presets) into a content directory and a package that lists them, which
-Daz Studio reads.
+writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory and a
+package that lists them, which Daz Studio reads.
 
 The reference implementation is `src/dbb_format/` (Python standard library only). The record tables below are parsed
 by `tests/test_spec_sync.py` and must match `src/dbb_format/schema.py`: change both together.
@@ -49,7 +49,8 @@ A package is a folder:
 - Changes in 0.5: geometry shells (`Object.shell`, the Shell record, rule 17; see "Shells").
 - Changes in 0.6: hair strands (`Object.strands`, the Strands record, the `strands/` folder, rule 18; see
   "Strands").
-- Changes in 0.7: HD shapes (`Object.hd`, the HD record, the `hd/` folder, rule 19; see "HD shapes").
+- Changes in 0.7: HD shapes (`Object.hd`, the HD record, the `hd/` folder, rule 19; see "HD shapes"); displacement
+  map assets (AssetEntry `type` `displacement` and its four fields, rule 20; see "Displacement maps").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -208,6 +209,32 @@ Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealis
   exporter does so only when asked (`hd: true`, the "Export HD detail" box), the files being large (Genesis 9 at
   level 3: 19.3 MB).
 - Only meshes whose faces are all quads have an `hd` (Daz figures are).
+
+## Displacement maps
+
+"Blender to Daz" does not write HD morphs (`.dhdm`; plan item 8.3). Detail sculpted above the base resolution (on a
+Multires modifier) reaches Daz as displacement maps on the figure's materials, next to morphs for shape keys at the
+base resolution. An AssetEntry of `type` `displacement` lists each map.
+
+- A map is a square 16-bit greyscale PNG (`src/dbb_format/png.py`: one IDAT, filter type 0, no interlacing), rows top
+  to bottom, the top row at v = 1. Grey value g means `displacement_min + g / 65535 × (displacement_max −
+  displacement_min)` cm along the surface normal. Writers keep the range symmetric, so mid grey is about no
+  displacement, and areas outside the material's UV islands are mid grey.
+- UVs are those of the mesh's active UV set (`Mesh.active_uv_set`), each material's taken modulo its UV tile (the
+  integer part of the median UV of its faces; Genesis 9's materials each sit in their own tile and Daz reads textures
+  repeated).
+- The displacement is the sculpted top level minus a reference, along the reference's vertex normals. The reference is
+  Daz's own subdivided shape (`hd`) when the object carries the package's HD shape, otherwise Blender's subdivision of
+  the base mesh to the same level. Both sides are taken with the bones at rest, the imported shape keys at the values
+  they were imported with, and other shape keys at 0 (they become morphs).
+- Written to `<content dir>/Runtime/Textures/<author>/<figure folder>/<name>.png`. The name holds the time of writing,
+  so Daz does not show an image it loaded earlier from the same path.
+- The Daz loader puts the map on the material's Iray Uber properties: "Displacement Strength" gets the image with
+  gamma 1 (read linear) and the value 1, "Minimum Displacement" and "Maximum Displacement" the range, and "SubD
+  Displacement Level" `max(0, detail_level − the shape's render SubD level)`, so the render reaches the level the map
+  was baked at. Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_disp.dsa`): every material is "Iray Uber"
+  with those properties (strength 0 to 2, default 0; minimum and maximum default ±0.1; SubD Displacement Level 0 to 12,
+  default 0), and an image the image manager loads has gamma 0 (automatic) until it is set.
 
 ## Controls
 
@@ -530,13 +557,17 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `type` | string | yes | `morph`, `pose` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset. |
+| `type` | string | yes | `morph`, `pose`, `displacement` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"). |
 | `path` | string | yes | | Absolute path of the written file. |
 | `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into. |
-| `name` | string | yes | | Morph name or pose preset name. |
-| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`); null for poses. |
+| `name` | string | yes | | Morph name, pose preset name, or the map's file name without `.png`. |
+| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's figure); null for poses. |
 | `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages. |
-| `value` | number\|null | yes | | Morph value to set after loading; null for poses. |
+| `value` | number\|null | yes | | Morph value to set after loading; null for poses and maps. |
+| `material` | string | no | | Displacement maps only: name of the figure's material that gets the map (`Material.name`). |
+| `displacement_min` | number | no | | Displacement maps only: displacement (cm, along the normal) of grey value 0. |
+| `displacement_max` | number | no | | Displacement maps only: displacement (cm) of grey value 65535. |
+| `detail_level` | integer | no | | Displacement maps only: subdivision level the map was baked at (Catmull-Clark steps from the base mesh). |
 
 ### MailboxPresence
 
@@ -621,6 +652,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 19. HD: an object with `hd` has vertices and is not a shell or strands, and its faces are all quads; `hd.file` is
     `hd/<id>.bin`; `level` is 1 to 4; `vertex_count` is the mesh's vertex count after `level` Catmull-Clark steps
     (`subd.counts`). The reader checks the file's size (`12 × vertex_count`) and that the coordinates are finite.
+20. Assets: a `displacement` asset has `material`, `displacement_min`, `displacement_max` and `detail_level`, a
+    `target_geometry_url` and `value` null; its `path` ends in `.png`; `displacement_min` < `displacement_max`;
+    `detail_level` is 1 to 12. Other assets have none of these four fields.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -660,7 +694,9 @@ What the Blender exporter writes:
 - Before writing a morph the exporter checks that the mesh still has Daz's vertices: the vertex count equals
   `Source.vertex_count`, and the topology fingerprint (SHA-1 of the little-endian int32 sequence vertex count, face
   count, then per face its corner count and vertex indices; `dson.topology_fingerprint`) equals the one the
-  importer stored. Multiresolution detail and Dynamic Topology sculpting are refused with their own messages.
+  importer stored. Dynamic Topology sculpting is refused with its own message, and so is a Multires modifier (other
+  than the import's "Daz HD") unless its detail is baked into displacement maps ("Bake Sculpted Detail"; see
+  "Displacement maps").
 - Poses: every bone of the figure (not the extra bones of fitted figures, e.g. the Genesis 9 Mouth's tongue) gets
   all ten channels, computed from the posed bone transforms relative to the figure node (`pose.channels_from_world`,
   the inverse of the model in "Space and units"): the translation is where the joint centre moved, the scale is

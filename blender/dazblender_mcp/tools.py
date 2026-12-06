@@ -299,6 +299,33 @@ def _looks_black(buffer):
     return True
 
 
+def write_preview(source, target, max_size, fmt="jpeg", refuse_black=False):
+    """Scale the picture at `source` so its longer side is at most `max_size` and save it at `target` as JPEG
+    quality 85 or PNG, with imbuf (no data-block is made). Returns (original size, new size)."""
+    picture = imbuf.load(source)
+    try:
+        if picture.buffer_type != "BYTE":
+            picture.convert_buffer_type("BYTE")
+        captured = list(picture.size)
+        if refuse_black:
+            with picture.with_buffer() as buffer:
+                black = _looks_black(buffer)
+            if black:
+                raise ToolError("failed", f"the viewport image is all black ({captured[0]}x{captured[1]}): "
+                                          "Blender's window may be minimized; try again with it shown")
+        longest = max(captured)
+        if longest > max_size:
+            k = max_size / longest
+            picture.resize((max(1, round(captured[0] * k)), max(1, round(captured[1] * k))), method="BILINEAR")
+        picture.file_type = "PNG" if fmt == "png" else "JPEG"
+        if fmt != "png":
+            picture.quality = 85
+        imbuf.write(picture, filepath=target)
+        return captured, list(picture.size)
+    finally:
+        picture.free()
+
+
 def capture_viewport(call):
     max_size = call.arguments.get("max_size", 1024)
     fmt = call.arguments.get("format", "jpeg")
@@ -319,28 +346,10 @@ def capture_viewport(call):
     if not written:
         raise ToolError("failed", "the screenshot wrote no file")
     raw = os.path.join(folder, written[0])
-    picture = imbuf.load(raw)
+    name = "viewport.png" if fmt == "png" else "viewport.jpg"
     try:
-        if picture.buffer_type != "BYTE":
-            picture.convert_buffer_type("BYTE")
-        captured = list(picture.size)
-        with picture.with_buffer() as buffer:
-            black = _looks_black(buffer)
-        if black:
-            raise ToolError("failed", f"the viewport image is all black ({captured[0]}x{captured[1]}): Blender's "
-                                      "window may be minimized; try again with it shown")
-        longest = max(captured)
-        if longest > max_size:
-            k = max_size / longest
-            picture.resize((max(1, round(captured[0] * k)), max(1, round(captured[1] * k))), method="BILINEAR")
-        name = "viewport.png" if fmt == "png" else "viewport.jpg"
-        picture.file_type = "PNG" if fmt == "png" else "JPEG"
-        if fmt != "png":
-            picture.quality = 85
-        imbuf.write(picture, filepath=os.path.join(folder, name))
-        size = list(picture.size)
+        captured, size = write_preview(raw, os.path.join(folder, name), max_size, fmt, refuse_black=True)
     finally:
-        picture.free()
         with contextlib.suppress(OSError):
             os.remove(raw)
     space = area.spaces.active
@@ -361,7 +370,7 @@ def run_blender_python(call):
         try:
             value, printed = pyrun.run(call.arguments["code"], namespace, describe)
         finally:
-            _push_undo()
+            push_undo(UNDO_NAME)
     except pyrun.CodeError as e:
         raise ToolError("failed", e.text()) from None
     out = '{"value":' + value
@@ -370,19 +379,24 @@ def run_blender_python(call):
     return [text(out + "}")]
 
 
-def _push_undo():
-    """B5: what the code did becomes one undo step, kept when it failed. Needs a window (none in background mode);
-    the code may have changed the context, so a failure here is only reported."""
+def push_undo(message):
+    """B5, B6: what a tool did becomes one undo step. Needs a window (none in background mode, which has no undo
+    history); the code may have changed the context, so a failure here is only reported."""
     if bpy.app.background or not len(bpy.context.window_manager.windows):
         return
     try:
         with bpy.context.temp_override(**override()):
-            bpy.ops.ed.undo_push(message=UNDO_NAME)
+            bpy.ops.ed.undo_push(message=message)
     except Exception as e:
         _listen().note(f"could not push the undo step: {type(e).__name__}: {e}")
 
 
 def handlers():
+    from . import check, edit, render  # they import this module
     return {"get_app_info": get_app_info, "get_scene_summary": in_context(get_scene_summary),
             "get_object_details": in_context(get_object_details), "capture_viewport": capture_viewport,
-            "run_blender_python": in_context(run_blender_python)}
+            "run_blender_python": in_context(run_blender_python),
+            "create_object": in_context(edit.create_object), "set_properties": in_context(edit.set_properties),
+            "rename_items": in_context(edit.rename_items), "set_material": in_context(edit.set_material),
+            "frame_camera": in_context(edit.frame_camera), "render_image": render.render_image,
+            "check_scene": in_context(check.check_scene)}

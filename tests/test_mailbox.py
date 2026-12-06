@@ -403,6 +403,36 @@ class MailboxTest(unittest.TestCase):
         self.assertTrue(mailbox.listeners(self.root, "daz")[0]["busy"])
         take(self, self.root, request["id"])
 
+    def test_long_tool_keeps_the_presence_fresh(self):
+        # rule B2: while a tool holds the main thread, a thread rewrites the presence, marked busy; the reply
+        # follows a presence that says idle again
+        def run(heartbeat_s):
+            root = _support.mailbox_root(self)
+            seen = []
+
+            def slow(call):
+                for _ in range(12):
+                    time.sleep(0.05)
+                    seen.append(mailbox.read_message(mailbox.presence_path(root, "daz", 4242), "Presence"))
+                return [mailbox.text("done")]
+
+            listener = _support.listener(root, tools={"slow": slow}, heartbeat_s=heartbeat_s)
+            listener.start()
+            first = mailbox.read_message(mailbox.presence_path(root, "daz", 4242), "Presence")["updated"]
+            request = send(root, tool="slow")
+            self.assertEqual(listener.tick(), 1)
+            self.assertEqual(take(self, root, request["id"])["content"], [mailbox.text("done")])
+            after = mailbox.read_message(mailbox.presence_path(root, "daz", 4242), "Presence")
+            return {p["updated"] for p in seen if p["busy"]} - {first}, after["busy"]
+
+        beats, busy_after = run(0.1)
+        self.assertTrue(beats)
+        self.assertFalse(busy_after)
+        # negative control: without the heartbeat the presence stays as it was while the tool runs
+        beats, busy_after = run(None)
+        self.assertEqual(beats, set())
+        self.assertFalse(busy_after)
+
     def test_sweep(self):
         # rule M14
         old = time.time() - mailbox.SWEEP_AGE_S - 10

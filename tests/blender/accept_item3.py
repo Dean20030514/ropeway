@@ -21,13 +21,14 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from dbmcp import catalog  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_pixels, png_size, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item3_scene.py")
 BLENDER_ROOT = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")
 PROFILE = os.path.join(os.environ.get("APPDATA", ""), "Blender Foundation", "Blender")
-TOOLS = ["list_instances", "use_instance", "get_app_info", "get_scene_summary", "get_object_details",
-         "capture_viewport", "run_blender_python"]
+TOOLS = [t["name"] for t in catalog.tools("blender")]  # item 4b added tools (accept_item4b.py checks them)
 RENDER = ("s = C.scene\ns.render.engine = 'CYCLES'\ns.cycles.device = 'CPU'\ns.cycles.samples = 4096\n"
           "s.cycles.time_limit = 3.0\ns.render.resolution_percentage = 50\n"
           "bpy.ops.render.render('INVOKE_DEFAULT')\n'started'")
@@ -347,7 +348,7 @@ class Run:
         client = Client(root, self.log(os.path.join(self.dir, "server-window.txt")), app="blender", name="accept_item3")
         try:
             names = [t["name"] for t in client.call("tools/list")["result"]["tools"]]
-            self.check("tools/list gives the Blender tools; only run_blender_python changes the file (rule S9)",
+            self.check("tools/list gives the Blender tools in the catalog's order (rule S9)",
                        names == TOOLS, names)
             r, _ = client.tool("list_instances")
             rows = data_of(r)

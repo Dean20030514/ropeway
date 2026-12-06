@@ -1,9 +1,10 @@
 """The Blender extension without Blender: what it is built from, its manifest, and that its tools match the server's
-catalog (rules B1 and B5, with S9 and S11). What needs Blender itself is checked live (tests/blender/)."""
+catalog (rules B1, B5 to B12, with S9 and S11). What needs Blender itself is checked live (tests/blender/)."""
 
 import ast
 import os
 import py_compile
+import re
 import shutil
 import sys
 import tempfile
@@ -24,6 +25,27 @@ def source(name):
         return f.read()
 
 
+CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image"}
+ADDING = {"create_object", "render_image"}  # each call adds something: not idempotent
+
+
+def constants(name, text=None):
+    """The module-level constants of an extension module, evaluated without importing bpy: they are built from
+    literals, earlier constants, tuple() and re.compile()."""
+    found = {}
+    for node in ast.parse(text if text is not None else source(name)).body:
+        if not (isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets)):
+            continue
+        try:
+            value = eval(compile(ast.Expression(node.value), name, "eval"),  # our own source, not input
+                         {"__builtins__": {"tuple": tuple, "len": len}, "re": re}, found)
+        except (NameError, AttributeError):
+            continue  # built from bpy or other modules
+        for t in node.targets:
+            found[t.id] = value
+    return found
+
+
 def handler_names(tools_source):
     """The tool names tools.handlers() returns (the presence lists them, M15), read without importing bpy."""
     for node in ast.walk(ast.parse(tools_source)):
@@ -35,17 +57,22 @@ def handler_names(tools_source):
 
 class BlenderExtensionTest(unittest.TestCase):
     def test_catalog_matches_the_extension(self):
-        # rule S11: the server sends a tool only when the presence lists it; rule B5 with S9: only the raw-Python
-        # tool is marked as changing the file
+        # rule S11: the server sends a tool only when the presence lists it; rules B5 and B6 with S9: the raw-Python
+        # tool is destructive, the tools that change the file are not read-only, and check_scene is read-only
         tools = {t["name"]: t for t in catalog.tools("blender")}
         app_tools = sorted(n for n, t in tools.items() if t["_runs"] == "app")
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
+        self.assertEqual(len(tools), 14)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
-            self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"]), (not raw, raw, not raw))
+            self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
+                             (not raw and name not in CHANGING, raw, not raw and name not in ADDING, False), name)
+        self.assertTrue(tools["check_scene"]["annotations"]["readOnlyHint"])
+        # every tool description is sent to the model in each session: keep them short
+        self.assertLess(sum(len(t["description"]) for t in tools.values()), 9000)
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         # the description sends the user to the switch the extension really has (rule B5)
@@ -57,6 +84,55 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(catalog.check_arguments(schema, {"object": "Cube", "max_items": 5}), [])
         self.assertEqual(catalog.check_arguments(schema, {"object": "x" * 256}),
                          ["argument 'object' must have at most 255 characters"])
+
+    def test_extension_limits_match_the_catalog(self):
+        # the lists the extension checks against are the ones the schemas offer the model
+        props = {t["name"]: t["inputSchema"]["properties"] for t in catalog.tools("blender")}
+        edit, render, check = constants("edit.py"), constants("render.py"), constants("check.py")
+        # rule B7: the kinds create_object makes
+        self.assertEqual(edit["KINDS"], catalog.BLENDER_KINDS)
+        self.assertEqual(props["create_object"]["kind"]["enum"], list(catalog.BLENDER_KINDS))
+        # negative control: a kind the extension lacks shows up
+        self.assertNotEqual(constants("edit.py", source("edit.py").replace('"monkey": "Suzanne"', '"x": "X"'))
+                            ["KINDS"], catalog.BLENDER_KINDS)
+        # rule B9: the kinds of data rename_items renames
+        self.assertEqual(tuple(edit["RENAME_KINDS"]), catalog.RENAME_KINDS)
+        # rule B10: the Principled BSDF inputs set_material sets are its arguments
+        self.assertLessEqual(set(edit["SOCKETS"]), set(props["set_material"]))
+        # rule B11: the time limit and the engines
+        self.assertEqual(render["MAX_SECONDS"], catalog.MAX_RENDER_SECONDS)
+        self.assertEqual(sorted(render["ENGINES"]), sorted(props["render_image"]["engine"]["enum"]))
+        self.assertEqual(sorted(render["FORMATS"]), [".jpeg", ".jpg", ".png"])
+        timeout = next(t for t in catalog.tools("blender") if t["name"] == "render_image")["_timeout_s"]
+        self.assertLess(catalog.MAX_RENDER_SECONDS + 10, timeout)  # room to save the file and the preview
+        # rule B12: the checks check_scene runs
+        self.assertEqual(check["CHECKS"], catalog.CHECKS)
+        self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(catalog.CHECKS))
+
+    def test_schemas(self):
+        # rules B8 and B10: what the server refuses before the request reaches Blender (S10)
+        schemas = {t["name"]: t["inputSchema"] for t in catalog.tools("blender")}
+        check = catalog.check_arguments
+        material = schemas["set_material"]
+        for good in ({"material": "Red", "base_color": [1, 0, 0]}, {"material": "Red", "base_color": [1, 0, 0, 0.5]},
+                     {"material": "Red", "base_color": "#ff8800", "objects": ["Cube"], "slot": 0}):
+            self.assertEqual(check(material, good), [], good)
+        for bad in ({"material": "Red", "base_color": "#zz0000"}, {"material": "Red", "base_color": [1, 0]},
+                    {"material": "Red", "base_color": [2, 0, 0]}, {"material": "Red", "roughness": 1.5},
+                    {"base_color": [1, 0, 0]}):
+            self.assertNotEqual(check(material, bad), [], bad)
+        create = schemas["create_object"]
+        self.assertEqual(check(create, {"kind": "cube", "size": 0.5, "location": [0, 0, 1]}), [])
+        self.assertNotEqual(check(create, {"kind": "cube", "size": 0}), [])  # exclusiveMinimum
+        self.assertNotEqual(check(create, {"kind": "torus"}), [])
+        changes = schemas["set_properties"]
+        self.assertEqual(check(changes, {"changes": [{"object": "Cube", "path": "location[2]", "value": 1.5},
+                                                     {"path": "render.engine", "value": "CYCLES"},
+                                                     {"object": "Cube", "path": "parent", "value": None}]}), [])
+        self.assertNotEqual(check(changes, {"changes": [{"object": "Cube", "path": "location"}]}), [])
+        self.assertNotEqual(check(changes, {"changes": []}), [])
+        self.assertNotEqual(check(schemas["check_scene"], {"checks": ["everything"]}), [])
+        self.assertNotEqual(check(schemas["render_image"], {"max_seconds": catalog.MAX_RENDER_SECONDS + 1}), [])
 
     def test_assembly(self):
         # rule B1: the extension carries copies of the bpy-free modules it imports, imported relatively

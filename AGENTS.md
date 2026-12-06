@@ -62,6 +62,7 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Plan item 4a acceptance (heavy, one Daz run with Genesis 9 and Iray) | `python -I tests/daz/accept_item4a.py [--repo-scripts]` (same install check; Daz's prompts are on, its own welcome wizard is left unanswered and the instance killed after 90 s; reads the user's content library, renders into the run folder) |
 | Assemble the Blender extension | `python -I tools/build_blender_ext.py [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
 | Plan item 3 acceptance (heavy: Blenders with windows on the user's screen) | `python -I tests/blender/accept_item3.py [--only window,background] [--versions 5.2,5.3]` (starts its own Blenders with throwaway profiles and temp folders; background mode uses the newest listed version; record in `work\blender-runs\`) |
+| Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s) | `python -I tests/blender/accept_item4b.py [--only window,background] [--versions 5.2,5.3]` (same isolation; checks undo, the scene through `bpy`, the heartbeat and that the user's profile and `quit.blend` are untouched) |
 
 - `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`tools/build_blender_ext.py`
   copies them into its `dbmcp/`): code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative imports only,

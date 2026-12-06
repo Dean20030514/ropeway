@@ -20,6 +20,7 @@ import json
 import os
 import secrets
 import shutil
+import threading
 import time
 
 from . import records
@@ -434,9 +435,12 @@ class Listener:
     `tools` maps a tool name to a handler `f(call) -> list of Content blocks`; a handler raises ToolError for an
     expected failure. `busy()` returns True while the program cannot run tools (a modal dialog, a render): requests
     then stay unclaimed. Call `start()`, then `tick()` from the program's main loop, and `stop()` at the end.
+    While a handler runs, a thread of ours rewrites the presence, marked busy, whenever `heartbeat_s` passed since the
+    last write (B2): a tool that holds the main thread longer than a presence lives (a render) does not look like a
+    program that ended. The thread only writes the presence file; it never calls into the host program.
     """
 
-    def __init__(self, root, app, program, tools, pid=None, busy=None, max_per_tick=1):
+    def __init__(self, root, app, program, tools, pid=None, busy=None, max_per_tick=1, heartbeat_s=REFRESH_S):
         _check_app(app)
         self.root = root
         self.app = app
@@ -445,9 +449,11 @@ class Listener:
         self.pid = os.getpid() if pid is None else int(pid)
         self.busy = busy
         self.max_per_tick = max_per_tick
+        self.heartbeat_s = heartbeat_s
         self.started = None
         self._written = 0.0
         self._busy = False
+        self._lock = threading.Lock()  # the presence is written by the main loop and by the heartbeat thread
 
     def presence(self, now):
         return {
@@ -456,8 +462,33 @@ class Listener:
         }
 
     def _write_presence(self, now):
-        write_message(presence_path(self.root, self.app, self.pid), "Presence", self.presence(now))
-        self._written = now
+        with self._lock:
+            write_message(presence_path(self.root, self.app, self.pid), "Presence", self.presence(now))
+            self._written = now
+
+    def _heartbeat(self):
+        """Start the heartbeat for one handler run (B2); returns the function that stops it."""
+        if not self.heartbeat_s:
+            return lambda: None
+        done = threading.Event()
+
+        def beat():
+            while not done.wait(min(1.0, self.heartbeat_s)):
+                now = time.time()
+                if now - self._written >= self.heartbeat_s:
+                    self._busy = True  # a tool runs: no other request can start (M13)
+                    try:
+                        self._write_presence(now)
+                    except (OSError, MailboxError):
+                        pass  # try again at the next beat
+
+        thread = threading.Thread(target=beat, name="dbmcp-heartbeat", daemon=True)
+        thread.start()
+
+        def stop():
+            done.set()
+            thread.join(5.0)
+        return stop
 
     def start(self, now=None):
         now = time.time() if now is None else now
@@ -556,8 +587,12 @@ class Listener:
             if handler is None:
                 self._reply(rid, t0, error=("unknown_tool", f"unknown tool {request['tool']!r:.80}"))
                 return
+            stop_heartbeat = self._heartbeat()
             try:
-                content = handler(Call(self.root, request))
+                try:
+                    content = handler(Call(self.root, request))
+                finally:
+                    stop_heartbeat()
             except ToolError as e:
                 self._reply(rid, t0, error=(e.code, e.message))
             except Exception as e:  # a tool's own failure goes back to the caller, not up into the host program

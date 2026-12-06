@@ -7,6 +7,7 @@ app tool's reply. App tools wait at most 55 s by default: Codex gives a tool cal
 """
 
 import copy
+import re
 
 from . import content
 
@@ -54,6 +55,20 @@ NODE_NOTE = ("Nodes are named by '#<id>', their path of names from get_scene_sum
              "a shorter 'ancestor/name' path, a unique name or a unique label.")
 NODE = {"type": "string", "minLength": 1, "maxLength": 500, "description": "A node (see above)."}
 XYZ = {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}}
+OBJECT_NOTE = ("Objects are named by their exact name from get_scene_summary (a unique case-insensitive match also "
+               "works).")
+OBJECT = {"type": "string", "minLength": 1, "maxLength": 255, "description": "An object's name."}
+UNIT = {"type": "number", "minimum": 0, "maximum": 1}
+RGB = {"type": "array", "minItems": 3, "maxItems": 3, "items": UNIT}
+COLOR = {"type": ["array", "string"], "minItems": 3, "maxItems": 4, "items": UNIT, "pattern": "^#[0-9a-fA-F]{6}$",
+         "description": "[r, g, b(, a)] linear, or '#rrggbb' sRGB."}
+# The Blender extension keeps its own copies of these (tests/test_blender_ext.py compares them)
+BLENDER_KINDS = ("cube", "uv_sphere", "ico_sphere", "cylinder", "cone", "plane", "monkey", "empty", "camera",
+                 "point_light", "sun_light", "spot_light", "area_light")
+RENAME_KINDS = ("object", "mesh", "curve", "armature", "camera", "light", "material", "collection", "image",
+                "node_group", "action", "world")
+CHECKS = ("unused_data", "no_material", "missing_files", "absolute_paths", "unapplied_scale", "duplicate_names",
+          "non_manifold")
 
 
 def _daz_tools():
@@ -221,6 +236,112 @@ def _blender_tools():
              "seconds): Blender cannot answer anything else while it runs. " + DATA_NOTE,
              {"code": {"type": "string", "minLength": 1, "maxLength": 100000, "description": "Python code."}},
              required=("code",), read_only=False, destructive=True, idempotent=False),
+        tool("create_object", "Add a Blender object",
+             "Add an object to the scene as one undo step, as Blender's Add menu does: a mesh (cube, uv_sphere, "
+             "ico_sphere, cylinder, cone, plane, monkey), an empty, a camera, or a light (point_light, sun_light, "
+             "spot_light, area_light). It becomes the selected, active object, in collection (default: the active "
+             "one) at location (default: the 3D cursor), parented to parent if given. size is a mesh's size as in the Add "
+             "menu (default 2: a cube's edge, a sphere's diameter) or an empty's; energy is a light's power in W (a sun's strength in W/m2). aim_at turns a camera, light "
+             "or empty toward an object's centre. Lengths are in scene units (meters). Returns the name it got "
+             "(Blender adds .001 when the name is taken), its size and world bounding box. Needs Object Mode. "
+             + OBJECT_NOTE,
+             {"kind": {"type": "string", "enum": list(BLENDER_KINDS)},
+              "name": {"type": "string", "minLength": 1, "maxLength": 63, "description": "Its name."},
+              "location": dict(XYZ, description="Position [x, y, z]."),
+              "rotation_degrees": dict(XYZ, description="Rotation [x, y, z] in degrees (XYZ Euler)."),
+              "size": {"type": "number", "exclusiveMinimum": 0, "maximum": 10000},
+              "collection": {"type": "string", "minLength": 1, "maxLength": 255,
+                             "description": "An existing collection of this scene."},
+              "parent": dict(OBJECT, description="Parent object."),
+              "aim_at": dict(OBJECT, description="Object to point at."),
+              "energy": {"type": "number", "minimum": 0, "maximum": 1000000},
+              "color": dict(RGB, description="Light colour [r, g, b], 0 to 1."),
+              "lens": {"type": "number", "minimum": 1, "maximum": 5000, "description": "Camera focal length, mm."}},
+             required=("kind",), read_only=False, idempotent=False),
+        tool("set_properties", "Set Blender properties",
+             "Set properties as one undo step. Each change names an object (or none, for the scene) and a Python "
+             "data path relative to it, as Blender's 'Copy Data Path' gives it: location, rotation_euler (radians), "
+             "scale, hide_render, data.energy, data.lens, modifiers[\"Subdivision\"].levels; for the scene "
+             "render.resolution_x, frame_current, cycles.samples. Booleans, numbers, enums (identifier strings) and "
+             "arrays (whole, or one item as location[2]) can be set; also parent (an object's name or null; the "
+             "world transform stays) and hide (the eye icon). Strings, data-block pointers and read-only properties "
+             "are refused (rename with rename_items). All changes are checked first: if one is invalid nothing "
+             "changes. Returns each value before and after, with the unit; Blender's limits apply and are reported. "
+             "Needs Object Mode. " + OBJECT_NOTE,
+             {"changes": {"type": "array", "minItems": 1, "maxItems": 100, "description": "The changes, in order.",
+                          "items": {"type": "object", "additionalProperties": False, "required": ["path", "value"],
+                                    "properties": {
+                                        "object": dict(OBJECT, description="The object; omit for the scene."),
+                                        "path": {"type": "string", "minLength": 1, "maxLength": 300},
+                                        "value": {"type": ["number", "boolean", "string", "array", "null"]}}}}},
+             required=("changes",), read_only=False),
+        tool("rename_items", "Rename Blender data",
+             "Rename objects, their data (meshes, cameras, lights...), materials or collections as one undo step, "
+             "from the old and new names given. A new name already in use, a linked (library) item or a name given "
+             "twice is refused: if one rename is invalid nothing changes. dry_run checks and reports without "
+             "renaming. Scripts and drivers that name the old names are not updated. " + DATA_NOTE,
+             {"renames": {"type": "array", "minItems": 1, "maxItems": 500,
+                          "items": {"type": "object", "additionalProperties": False, "required": ["from", "to"],
+                                    "properties": {
+                                        "kind": {"type": "string", "enum": list(RENAME_KINDS), "default": "object"},
+                                        "from": {"type": "string", "minLength": 1, "maxLength": 255},
+                                        "to": {"type": "string", "minLength": 1, "maxLength": 255}}}},
+              "dry_run": {"type": "boolean", "default": False}},
+             required=("renames",), read_only=False),
+        tool("set_material", "Set a Blender material",
+             "Create or update a material (Principled BSDF) and assign it to objects, as one undo step. material is "
+             "reused when it exists, else created. Colours are [r, g, b] (or [r, g, b, a]) from 0 to 1 in Blender's "
+             "linear colour, or '#rrggbb' as on screen (sRGB). An object with one material slot gets it replaced, "
+             "one without slots gets a slot added, one with several needs slot. A mesh shared by other objects "
+             "changes for them too: the result says so. A material with its own node setup (no Principled BSDF "
+             "on its output) is assigned but not changed. Needs Object Mode. " + OBJECT_NOTE,
+             {"material": {"type": "string", "minLength": 1, "maxLength": 63, "description": "Material name."},
+              "objects": {"type": "array", "minItems": 1, "maxItems": 100, "items": OBJECT},
+              "slot": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Material slot index."},
+              "base_color": COLOR, "metallic": UNIT, "roughness": UNIT, "alpha": UNIT, "emission_color": COLOR,
+              "emission_strength": {"type": "number", "minimum": 0, "maximum": 1000000}},
+             required=("material",), read_only=False),
+        tool("frame_camera", "Frame a Blender camera",
+             "Point a camera at objects as one undo step: mode frame (default for a camera) turns it toward their "
+             "centre and moves it so they fill its view at the render's aspect ratio; aim only turns it. A light "
+             "or empty can be aimed too. camera defaults to the scene camera, objects to the selected ones. "
+             "set_scene_camera (default true for a camera) makes it the camera render_image uses; the largest 3D "
+             "viewport then looks through it. Needs Object Mode. " + OBJECT_NOTE,
+             {"camera": dict(OBJECT, description="The camera (or light, empty)."),
+              "objects": {"type": "array", "minItems": 1, "maxItems": 100, "items": OBJECT},
+              "mode": {"type": "string", "enum": ["frame", "aim"]},
+              "margin": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.05,
+                         "description": "Extra room around them, as a share of their size."},
+              "set_scene_camera": {"type": "boolean"}},
+             read_only=False),
+        tool("render_image", "Render a Blender image",
+             "Render the scene into a new image file and return a preview and the file's path. engine is eevee, "
+             "cycles or workbench (default: the scene's). Cycles stops after max_seconds (default 20, at most "
+             f"{MAX_RENDER_SECONDS}: a tool call has about 60 s), so the image is a draft; give EEVEE few samples. "
+             "camera defaults to the scene camera; without width and height the scene's resolution is used. file is "
+             "a new absolute .png or .jpg path (default: renders/render-<time>.png next to the saved .blend file): "
+             "an existing file is never overwritten. The scene's render settings and camera stay as they were.",
+             {"file": {"type": "string", "minLength": 5, "maxLength": 500,
+                       "description": "Absolute path of the new .png or .jpg."},
+              "engine": {"type": "string", "enum": ["eevee", "cycles", "workbench"]},
+              "camera": dict(OBJECT, description="The camera."),
+              "width": {"type": "integer", "minimum": 16, "maximum": 4096, "description": "Pixels."},
+              "height": {"type": "integer", "minimum": 16, "maximum": 4096, "description": "Pixels."},
+              "samples": {"type": "integer", "minimum": 1, "maximum": 4096},
+              "max_seconds": {"type": "integer", "minimum": 5, "maximum": MAX_RENDER_SECONDS, "default": 20},
+              "preview_size": {"type": "integer", "minimum": 256, "maximum": 1568, "default": 1024,
+                               "description": "Longest side of the returned preview (default 1024)."}},
+             read_only=False, idempotent=False),
+        tool("check_scene", "Check a Blender file",
+             "Look for common problems without changing anything: unused_data (data-blocks with no users and no "
+             "fake user, which Purge Unused Data would remove), no_material (objects without a material), "
+             "missing_files and absolute_paths (images, libraries, fonts, sounds, movie clips, volumes), "
+             "unapplied_scale (object scale not 1), duplicate_names (names ending in .001 and the like), non_manifold "
+             "(open, wire or shared-by-3 edges in base meshes, up to a size limit). Default: every check. " + DATA_NOTE,
+             {"checks": {"type": "array", "minItems": 1, "maxItems": len(CHECKS),
+                         "items": {"type": "string", "enum": list(CHECKS)}},
+              "max_items": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20,
+                            "description": "Most items listed per check (default 20)."}}),
     ]
 
 
@@ -240,13 +361,14 @@ TYPE_TESTS = {
     "boolean": lambda v: isinstance(v, bool),
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
+    "null": lambda v: v is None,
 }
 
 
 def check_arguments(schema, arguments):
     """Problems with `arguments` against the subset of JSON Schema our tools use (types, a list of types, enum,
-    minimum/maximum, minLength/maxLength, minItems/maxItems, items, nested objects); empty when valid. Nested values
-    are named like 'changes[0].node'."""
+    minimum/exclusiveMinimum/maximum, minLength/maxLength/pattern, minItems/maxItems, items, nested objects); empty
+    when valid. Nested values are named like 'changes[0].node'."""
     if not isinstance(arguments, dict):
         return ["arguments must be an object"]
     errors = []
@@ -279,6 +401,8 @@ def _check_value(spec, value, where, errors):
     if TYPE_TESTS["number"](value):
         if "minimum" in spec and value < spec["minimum"]:
             errors.append(f"argument {where!r} must be at least {spec['minimum']}")
+        if "exclusiveMinimum" in spec and value <= spec["exclusiveMinimum"]:
+            errors.append(f"argument {where!r} must be more than {spec['exclusiveMinimum']}")
         if "maximum" in spec and value > spec["maximum"]:
             errors.append(f"argument {where!r} must be at most {spec['maximum']}")
     if isinstance(value, str):
@@ -286,6 +410,8 @@ def _check_value(spec, value, where, errors):
             errors.append(f"argument {where!r} must have at least {spec['minLength']} characters")
         if "maxLength" in spec and len(value) > spec["maxLength"]:
             errors.append(f"argument {where!r} must have at most {spec['maxLength']} characters")
+        elif "pattern" in spec and not re.search(spec["pattern"], value):
+            errors.append(f"argument {where!r} must match {spec['pattern']}")
     if isinstance(value, list):
         if "minItems" in spec and len(value) < spec["minItems"]:
             errors.append(f"argument {where!r} must have at least {spec['minItems']} items")

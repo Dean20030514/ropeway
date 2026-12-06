@@ -115,9 +115,11 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5) are marked not read-only, destructive and not idempotent, so clients
-  ask the user before each call. Tools that change the scene without deleting anything (`load_content`,
-  `set_properties`, `create_node`, `frame_camera`, `render_image`; D6 to D10) are not read-only and not destructive;
-  of them only `set_properties` and `frame_camera` are idempotent. All other tools are read-only.
+  ask the user before each call. Tools that change the scene without deleting anything (Daz: `load_content`,
+  `set_properties`, `create_node`, `frame_camera`, `render_image`, D6 to D10; Blender: `create_object`,
+  `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`, B6 to B11) are not read-only and
+  not destructive; of them those that add something each time (`load_content`, `create_node`, `create_object`,
+  `render_image`) are not idempotent. All other tools are read-only.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
   limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
@@ -250,8 +252,9 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1, B2 and B4 are checked live (`tests/blender/`); B3 and B5
-live too, and B5 also by `tests/test_pyrun.py`.
+enabled. Its tools are Python on Blender's main thread. B1 to B12 are checked live (`tests/blender/accept_item3.py`
+B1 to B5, `accept_item4b.py` B2 and B6 to B12); B2's heartbeat also by `tests/test_mailbox.py`, B5 by
+`tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
 - **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
   Assistants" is on (the default); `DBMCP_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never
@@ -263,10 +266,14 @@ live too, and B5 also by `tests/test_pyrun.py`.
   window) so that context members and operators work as in the UI. Blender is busy (M13) while a render or bake job
   runs or a modal operator (a transform, a file browser) runs in any window. The operators that only watch a render or
   bake job do not count: they end at the next input event after their job, so a finished render with no mouse moving
-  would otherwise look busy for good (measured 2026-12-05). There is no thread of its own (Blender's
-  API is for its main thread only): while a tool runs nothing refreshes the presence, so a call longer than 20 s
-  looks like a Blender that ended (M6), and `run_blender_python` asks for short calls. An error in the timer becomes a
-  status line, never an exception that would unregister the timer.
+  would otherwise look busy for good (measured 2026-12-05). While a tool runs longer than 5 s, a thread of the
+  listener rewrites the presence every 5 s, marked busy (M6, as D2), so a render does not look like a Blender that
+  ended; it only writes files and never calls Blender's API, which is for the main thread only. It gets to run because
+  Blender lets other threads run while an operator such as a render runs (a 5.3 s Cycles render left at most 0.26 s
+  between beats, measured 2026-12-06 in background Blender 5.3.0; `tests/blender/accept_item4b.py` checks it with a
+  window); one long call that keeps Python's lock would still stop it, and
+  `run_blender_python` asks for short calls. An error in the timer becomes a status line, never an exception that
+  would unregister the timer.
 - **B3 Reading the scene.** `get_scene_summary` lists the current scene's objects in tree order (roots in scene
   order, then each one's children). `get_object_details` finds `object` by exact name, then by a unique
   case-insensitive match; none or several give `invalid_arguments` listing up to 10 candidates. Names are given whole
@@ -287,6 +294,85 @@ live too, and B5 also by `tests/test_pyrun.py`.
   text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
   `DazBlenderMCP script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
+- **B6 Changing the file.** `create_object`, `set_properties`, `rename_items`, `set_material` and `frame_camera`
+  check all their arguments before they change anything, need Object Mode (else `failed`: Edit and Sculpt Mode keep
+  the edited data apart), refuse data linked from another file (`invalid_arguments`), find objects as B3 does, and end
+  with one undo step named `DazBlenderMCP <tool>` (`ed.undo_push`: operators run from Python push none; background
+  mode has no undo history). When a change fails part-way the tool takes back what it had done, so a failed call
+  leaves the file as it was and pushes no step. What lies outside the undo step is named in the tool's own rule.
+- **B7 Adding objects.** `create_object` makes the data with the data API (no operator) as the Add menu would: a mesh
+  at `size` (default 2, the Add menu's size: a cube's edge, a sphere's diameter) with the UV map `UVMap` (cube; UV
+  sphere 32 x 16; ico sphere of 2 subdivisions; cylinder and cone of 32 sides; plane; monkey), an empty (plain axes,
+  display size `size`/2), a camera (`lens`, default 50 mm) or a light with the Add menu's power (10 W; a sun 1 W/m2)
+  unless `energy` is given. Without `name` it gets the Add menu's name (`Cube`, `Sphere`, `Point`...); when the name is
+  taken Blender adds a suffix and the result says so. It goes into `collection` (default: the active one), at
+  `location` (default: the 3D cursor) with `rotation_degrees` (XYZ Euler); with `parent` it keeps that world position.
+  `aim_at` turns a camera, light or empty so its -Z axis looks at the centre of the object's world bounding box, Y up
+  (refused for meshes and with `rotation_degrees`). The new object becomes the only selected and the active object,
+  unless its collection is excluded from the view layer (said in a note). The result gives its name, type, data,
+  collections, parent, world location and rotation in degrees, dimensions, world bounding box and its light or camera
+  settings.
+- **B8 Properties.** `set_properties` resolves each `path` relative to `object` (the scene without one) with
+  `path_resolve`: what comes before the last `.` outside brackets and quotes names a struct, the rest a property of
+  it, with an optional `[i]`. Booleans, integers, floats and enums (an identifier; sets of flags are refused) and
+  arrays of them can be set; strings (`name`: use `rename_items`), pointers, collections, matrices, custom properties
+  and read-only or deprecated properties are refused. An array takes a list of its length, or one item through
+  `[i]`. Blender itself checks an enum's identifier when it is set (items may depend on the context: `render.engine`
+  lists only `BLENDER_EEVEE` without one, measured 2026-12-06); its error lists the valid identifiers. Objects have two more paths: `parent` (an object's name or null; the object keeps its world
+  transform; itself or one of its children is refused) and `hide` (`hide_set`, the eye icon). All changes are checked
+  first, then applied in order; one that Blender refuses takes back those before it. Each change reports `before`,
+  `after`, the property's `unit`, `after_degrees` for rotations, `requested`, `clamped`, `min` and `max` when Blender's
+  limits changed the value, and `shared` when the data it changed (a mesh, a light) has other users, who change too.
+- **B9 Renaming.** `rename_items` finds `from` by exact name among the file's own data-blocks of `kind` (default
+  `object`). A name not found (with up to 10 similar names), a linked block, a name given twice as `from` or as `to`,
+  a name too long for Blender, or one another block of that kind already has is refused before anything is renamed;
+  swaps and chains through a name in use are not supported. `dry_run` reports `would_rename` or `unchanged` for each
+  and changes nothing. Otherwise each block is renamed with `ID.rename(mode='NEVER')`; a name Blender changed anyway
+  takes back the whole call. Only the names change: scripts, drivers and paths that name the old names stay as they
+  are.
+- **B10 Materials and framing.** `set_material` reuses the file's own material named `material` or creates one (in
+  Blender 5 it comes with a Principled BSDF and an output) and sets inputs of the Principled BSDF on the active
+  output's Surface: `base_color` and `emission_color` (linear `[r, g, b]`, or `#rrggbb` as sRGB, converted), `metallic`,
+  `roughness`, `alpha` (also as a fourth item of `base_color`) and `emission_strength` (set to 1, with a note, when an
+  emission colour comes with a strength of 0). The material's viewport display colour, metallic and roughness follow.
+  When there is something to set, a material with a setup of its own (no Principled BSDF there) or an input fed by
+  another node is refused. Each of `objects` gets the material in a new slot when it has none, in its one slot, or in
+  `slot`, which several slots need. The result gives each input before and after, each object's slot, previous
+  material and `action` (`added`, `replaced`, `already_assigned`), the material's users and the objects sharing data
+  with them. The same call again adds no node and no slot. `frame_camera` turns `camera` (default: the scene camera;
+  a light or empty with mode `aim` only) so its -Z axis looks at the centre of the world bounding box of `objects`
+  (default: the selected ones), and with mode `frame` (default for a camera) moves it with `camera_fit_coords` so that
+  box, grown by `margin`, fills its view at the render's aspect ratio (an orthographic camera gets its scale).
+  `set_scene_camera` (default: true for a camera) makes it the scene camera, and then the largest 3D viewport looks
+  through it, outside the undo step.
+- **B11 Rendering.** `render_image` renders the scene with `render.render()` in a context that holds the window alone
+  (a 3D viewport in the context would render through its own local camera) and saves `Render Result` with
+  `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
+  scene camera (`camera`, default: the scene's; no camera at all is `invalid_arguments`), `width` and `height` (one
+  alone keeps the aspect ratio) at 100 %, `samples` (Cycles samples, EEVEE render samples; Workbench has none, said in a
+  note), Cycles' time limit to `max_seconds` (5 to 40, default 20) and the file format by the extension (PNG RGBA 8 bit,
+  JPEG RGB quality 90; the scene's format, colour mode, depth and quality are saved first, as Blender changes the
+  colour mode by itself when the format changes); it turns the compositor off when it has enabled File Output nodes, which would write files of
+  their own, and the sequencer off when it has strips, each with a note. Everything is put back afterwards, failed or
+  not; nothing goes into the undo history. `file` must be an absolute `.png`, `.jpg` or `.jpeg` path without `..` in an
+  existing folder; an existing file is refused (Blender would overwrite it without asking). Without `file` the image
+  goes to `renders/render-<yyyymmdd-hhmmss>.png` next to the saved `.blend` (an unsaved file needs `file`). EEVEE and
+  Workbench have no time limit: the server's timeout applies (S13). The result is a JPEG preview (quality 85, longer
+  side at most `preview_size`) in `results/<id>/`, then the file's path, size, seconds, engine, samples, camera, the
+  time limit for Cycles and notes. The heartbeat of B2 keeps the presence fresh while it renders.
+- **B12 Checking the file.** `check_scene` changes nothing. Each check in `checks` (default: all) gives a `count`, up
+  to `max_items` items and `more`: `unused_data`, the file's own data-blocks of the kinds in
+  `blender/dazblender_mcp/check.py` with no users and no fake user, which Purge would remove (Blender's `Render Result`
+  and `Viewer Node` images left out); `no_material`, objects that draw surfaces (meshes with faces, curves with a bevel
+  or extrusion, surfaces, text) with no material slot or only empty ones, and those with some empty slots listed with
+  them; `missing_files`, images, libraries, fonts, sounds, movie clips, volumes and cache files that read a file not
+  packed into the `.blend` that does not exist (a tiled image by its first tile); `absolute_paths`, the same blocks
+  whose path does not start with `//` (with a note when the `.blend` is not saved yet); `unapplied_scale`, objects with
+  geometry whose scale differs from 1 by more than 0.0001 on an axis (negative scale marked); `duplicate_names`, the
+  file's own objects, materials, meshes and collections whose names end in `.` and three or more digits;
+  `non_manifold`, each base mesh once, before modifiers, with its open edges (one face), wire edges (none) and edges
+  of three or more faces, leaving out (and listing) meshes over 200,000 vertices or past 2,000,000 in all. Paths are
+  cut at 500 characters (B3).
 
 ## Records
 

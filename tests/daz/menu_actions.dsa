@@ -82,7 +82,8 @@
     step("before", function () { return trigger("before mapping"); });
 
     step("mapped", function () {
-        const ok = App.getContentMgr().addContentDirectory(job.content, false); // this session only, never saved
+        // this session only, never saved; returns false in DS 6.26 even when it maps the folder (findFile tells)
+        const ok = App.getContentMgr().addContentDirectory(job.content, false);
         settle(500);
         const r = trigger("after mapping");
         r.added = !!ok;

@@ -65,8 +65,9 @@ def check(result, lines, content, mailbox):
     out["both items in File > Send To"] = (all(n in in_menu for n in ACTIONS), send_to)
     before, mapped = cases.get("before", {}), cases.get("mapped", {})
     out["precondition: the real content directories hold no Ferry scripts"] = (before.get("found") == "", before)
+    # addContentDirectory() returned false although it mapped the folder (DS 6.26, 2026-12-07): judge by findFile
     out["the job's content directory was mapped"] = (
-        bool(mapped.get("added")) and slash(mapped.get("found", "")) == folder + "/Load from Blender.dsa", mapped)
+        slash(mapped.get("found", "")) == folder + "/Load from Blender.dsa", mapped)
     for name, (text, script) in ACTIONS.items():
         title = text.replace("...", "")
         missing = f"{title}: Scripts/DazBlenderBridge/{script} was not found in Daz Studio's content directories."

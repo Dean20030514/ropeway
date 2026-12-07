@@ -17,7 +17,8 @@ valid presence (job "plugin"), or none at all (otherwise); with nobody listening
 only a stale presence nothing is written ("not_listening"); a presence that never claims gets its request withdrawn;
 nothing pending loads nothing; DAZ Script's claim marker is exclusive (a second claim and a withdrawal of a claimed
 request fail, a withdrawn request cannot be claimed, nothing is left behind); a request older than a day and a file with another name stay untouched; no content
-directory of Daz is under work/; nothing was written into the user's libraries.
+directory of Daz is under work/ (except job "content", the release's content folder that installed mode maps for the
+session); nothing was written into the user's libraries.
 Exit code 0 = all passed.
 """
 
@@ -209,7 +210,10 @@ def main(run):
         and after.get("replies") == replies
 
     dirs = ri.get("contentDirs", [])
-    checks["work_not_a_content_dir"] = bool(dirs) and not any(norm(d).startswith(WORK) for d in dirs)
+    # installed mode (tests/link_g9.py --installed) maps the release's content folder for this session on purpose
+    mapped = norm(job["content"]) if job.get("content") else None
+    checks["work_not_a_content_dir"] = bool(dirs) and not any(
+        norm(d).startswith(WORK) and norm(d) != mapped for d in dirs)
     written = [os.path.join(lib, f) for lib in LIBRARIES for f in OUR_FOLDERS if os.path.exists(os.path.join(lib, f))]
     checks["libraries_untouched"] = not written
     if written:

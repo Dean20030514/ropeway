@@ -731,6 +731,9 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
 - A job with `"scripts": "content"` makes `daz_run.ps1` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
+- `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
+  although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
+  mapping by `findFile()`, not by the return value.
 - The elevated copy into `plugins` from Claude Code (`Start-Process ... -Verb RunAs`) was refused by the auto mode
   permission check on 2026-12-07, before any UAC prompt; the standing approval stands, but then the user runs the copy
   themselves.
@@ -747,6 +750,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Daz with the installed scripts: `tests/link_g9.py --installed <content dir> --profiles <run>\blender` maps the
   content directory for the session (no `DBB_SCRIPTS`), so the plugin listens with the installed
   `Load from Blender.dsa`; the Daz instance still loads the DLL from Program Files, so that one must be the release's.
+  That mapped folder is under `work/`, so `check_link_g9.py`'s "no content directory under work/" check exempts the
+  job's `content` folder only (any other folder under `work/` still fails it).
 
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 

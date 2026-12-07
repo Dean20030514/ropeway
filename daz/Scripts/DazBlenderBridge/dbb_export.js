@@ -11,7 +11,7 @@
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
 
-const PLUGIN_VERSION = "0.1.0";
+const PLUGIN_VERSION = "0.2.0";
 const FORMAT = "dazblender-exchange";
 const FORMAT_VERSION = "0.10";
 

@@ -31,7 +31,7 @@ sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from check_load_g9 import LIBRARIES, OUR_FOLDERS, TOL_DEG, TOL_DELTA_CM, TOL_HEAD_CM, rotation_error_deg  # noqa: E402
 from dbb_format.schema import validate_mailbox_message  # noqa: E402
 
-PLUGIN_VERSION = "0.1.0"  # daz/plugin/CMakeLists.txt project(VERSION)
+PLUGIN_VERSION = "0.2.0"  # daz/plugin/CMakeLists.txt project(VERSION)
 WORK =os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "work")))
 
 

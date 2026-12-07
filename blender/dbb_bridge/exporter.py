@@ -20,7 +20,7 @@ from mathutils import Vector
 from . import bake, hdshape
 from .dbb_format import arkit, axes, dson, package, pose, schema, sliders
 
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.2.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
 
 

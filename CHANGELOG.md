@@ -2,9 +2,9 @@
 
 版本号同时适用于 DAZ 端脚本、DAZ 端插件和 Blender 扩展：两边请用同一个发布包安装。交换包格式有自己的版本号（`format/SPEC.md`“Versions”）。
 
-## 0.1.0（未发布）
+## 0.2.0（未发布）
 
-第一个版本。
+第一个公开版本（0.1.0 只在本机试装过，没有发布）。
 
 - DAZ → Blender：Genesis 9 等人物连同贴合物体的网格、骨骼、姿势、材质；形变变成形态键；随姿势变化的修正形变由驱动拨动；表情和身体姿势控制做成能拨的滑块，Genesis 9 加 ARKit 52 个名字；Geograft 和隐藏面、外壳头发、dForce 生成头发、Strand-Based Hair、HD 形变；时间轴动画和 dForce 模拟结果。
 - Blender → DAZ：形变和姿势预设；Blender 里做的衣服；HD 细节烘成法线或置换贴图；动画。

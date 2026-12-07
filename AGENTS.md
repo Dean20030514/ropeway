@@ -51,7 +51,7 @@ starting work; the index at the end lists what else to read and when.
   stable, or say so in the report so the siblings follow.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
   Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
-  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation})` and its result (`ok`, `folder`,
+  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, contentDirs})` and its result (`ok`, `folder`,
   `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`; `warnings`, `timings.total`, `animation`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
   `sliderGroups(nodes)` (`[{key, count}]`); `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
   result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,

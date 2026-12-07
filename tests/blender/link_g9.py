@@ -5,6 +5,10 @@ Started by tests/link_g9.py, not on its own:
     python -I tools/blender_run.py --version all tests/blender/link_g9.py -- --mailbox <run>/mailbox --out <run>
 Writes <out>/<tag>/ (tag = 52 or 53): content/ (a temporary Daz content directory, never mapped in Daz) and
 expected.json for tests/daz/check_link_g9.py. Gives up early when <out>/stop exists (the Daz run ended).
+Plan item 12.2: the content directory preference stays empty; the package Daz sends lists a missing folder and
+content/ (tests/daz/link_g9.dsa), and Send to Daz saves into content/, the first that exists. Before the button the test
+refuses a package that lists any folder outside work/ (it would be Daz's real libraries), and tests/blender/_ext.py
+refuses any write outside work/ and the temp folder.
 """
 
 import importlib
@@ -59,7 +63,7 @@ def main():
     mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
     os.environ[mb.ENV] = root  # link.mailbox_root(): no mailbox preference since plan item 12.3
-    prefs.content_dir = content
+    prefs.content_dir = ""  # plan item 12.2: the package's content directories decide
 
     def result():
         link.stop()
@@ -83,6 +87,18 @@ def main():
     if not checks["figure_imported"]:
         return result()
     info["imported_from"] = mesh.get("dbb_package")
+    # plan item 12.2: what Daz listed, all under work/ (else stop before anything is written), and where it will save
+    listed = json.loads(mesh.get("dbb_content_dirs") or "null")
+    info["content_dirs"] = listed
+    addon = sys.modules[_ext.MODULE]
+    target, source = addon.content_target(prefs, mesh)
+    info["content_target"] = [target, source]
+    checks["content_dirs_only_under_work"] = bool(listed) and all(
+        os.path.normcase(os.path.abspath(d)).startswith(os.path.normcase(WORK) + os.sep) for d in listed)
+    checks["saves_into_first_existing"] = source == "package" \
+        and os.path.normcase(os.path.abspath(target)) == os.path.normcase(content)
+    if not (checks["content_dirs_only_under_work"] and checks["saves_into_first_existing"]):
+        return result()
 
     # 2. the user's edits: a sculpted shape key (active) and a changed pose
     key_name = f"DBB Belly {tag}"
@@ -129,6 +145,9 @@ def main():
         manifest = json.load(f)
     morph_asset = next(a for a in manifest["assets"] if a["type"] == "morph")
     pose_asset = next(a for a in manifest["assets"] if a["type"] == "pose")
+    in_content = os.path.normcase(os.path.abspath(content)) + os.sep
+    checks["assets_saved_into_package_content_dir"] = all(
+        os.path.normcase(os.path.abspath(a["path"])).startswith(in_content) for a in (morph_asset, pose_asset))
     checks["package_next_to_import"] = os.path.normcase(os.path.dirname(os.path.dirname(manifest_path))) \
         == os.path.normcase(os.path.abspath(info["imported_from"]))
     lib = dson.read_dson(morph_asset["path"])["modifier_library"][0]
@@ -141,7 +160,7 @@ def main():
     exporter = importlib.import_module(_ext.MODULE + ".exporter")
     expected = {
         "tag": tag, "blender": bpy.app.version_string, "request_id": request["id"],
-        "manifest": manifest_path, "content": content.replace("\\", "/"),
+        "manifest": manifest_path, "content": content.replace("\\", "/"), "content_from": source,
         "morph": {"name": morph_asset["name"], "label": key_name, "group": exporter.DEFAULT_GROUP,
                   "value": round(kb.value, 6), "vertex_count": int(mesh["dbb_vertex_count"]),
                   "deltas": {str(i): list(d) for i, d in sorted(expected_deltas.items())}},

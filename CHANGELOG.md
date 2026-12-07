@@ -14,5 +14,6 @@
 - DAZ 插件在 `File > Send To` 下加“Send to Blender...”和“Load from Blender...”。
 - DAZ 端一键发送：`File > Send To > Send to Blender`（不带省略号）沿用上次的设置直接发送，一切顺利时不弹结果框，结果写在状态栏和日志里；DAZ→Blender 由 3 次点击、2 个对话框变成 1 次点击。
 - 发布包：`install.cmd` 一键安装（DAZ 脚本、DAZ 插件、每个 Blender 5.2+ 的扩展），`uninstall.cmd` 只删自己装的，`install.cmd status` 查看状态。
+- 回传不用先设内容目录：DAZ 导出时把内容目录写进交换包，Blender 回传时偏好设置没填就用排第一的、存在的那个（与 `install.cmd` 装脚本的位置相同），不弹框，侧栏和结果提示写明存到哪里。
 - Blender 端少了几步：加 Rigify 控制骨架时 Rigify 没启用就自动启用；“发送到 Daz”写完文件就返回，不再等 DAZ 回复卡住界面，回复到了显示在侧栏；偏好设置去掉“信箱文件夹”（要换位置用两边都认的环境变量 `DBB_MAILBOX`）。
 - 交换包格式 0.10。

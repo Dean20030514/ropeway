@@ -32,6 +32,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 7 with the plugin | `python -I tests/link_g9.py --plugin` (the installed DLL must be `build\daz-plugin`'s) | 0 as above, plus the plugin's log lines and its presence removed on close; 2 also when the plugin is not installed |
 | Plan item 12.1, one-click Send to Blender | `python -I tests/link_g9.py --quick [--plugin]` (needs the DLL with `DbbQuickSendToBlenderAction` installed) | 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice |
 | Plan item 12.1, negative control | `python -I tests/quick_send_dialog.py` (two isolated Daz runs) | 0 the report box is logged when nobody listens, the options dialog closes Daz when no settings are saved |
+| Plan items 12.2 and 12.3 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_content_dirs_synth.py` (and `test_link_synth.py`) | 0 ok (no Daz content, no Daz) |
 | Plan item 12.3, Rigify enabled by the button | `python -I tools/blender_run.py --version all tests/blender/rigify_auto_g9.py -- --pkg work/daz-runs/<Jcm run>/pkg-rest` | 0 ok, with its negative control |
 | Resident-loop probe (plan item 7) | `daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident` | 0 probe ran (findings below); `probe_timer.dsa` writes `done.json` from a timer only, so it times out by design (that was the finding) |
 | Geografts on generated data | `python -I tools/blender_run.py --version all tests/blender/test_graft_synth.py` | 0 ok (no Daz content) |
@@ -756,6 +757,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   proven by `tests/link_g9.py --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
   `tests/quick_send_dialog.py`. Passing `{quick: true}` from C++ (`DzScript::execute(QVariantList)`) is not covered:
   if Daz hands the script no argument, the item falls back to the options dialog.
+- Content directories in packages (plan item 12.2): an isolated instance lists the user's real content directories,
+  so every live test that exports passes `contentDirs` of its own (folders under `work/`), and
+  `tests/blender/link_g9.py` stops before Send to Daz if a package lists anything outside `work/`.
+  `tests/blender/_ext.py` refuses any export write outside `work/` and the temp folder in every Blender test.
 
 ### The release installed and removed (plan item 11, `tests/accept_release.py`)
 

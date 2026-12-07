@@ -2095,6 +2095,25 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
     return { timeline: tl, byKey: byKey, caches: cacheByKey };
 }
 
+// Daz Studio's content directories in its Content Directory Manager's order, absolute with "/" (format/SPEC.md
+// Manifest.content_dirs, plan item 12.2): "Blender to Daz" saves into the first that exists when the user set none.
+// `given` (exportPackage's opts.contentDirs) replaces them: tests list folders of their own, never the user's.
+function contentDirs(given) {
+    const out = [];
+    function add(d) {
+        let p = String(d || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        if (/^[A-Za-z]:$/.test(p)) { p += "/"; }
+        if (p && (/^[A-Za-z]:\//.test(p) || p.charAt(0) === "/") && out.indexOf(p) < 0) { out.push(p); }
+    }
+    if (given) {
+        given.forEach(add);
+    } else {
+        const cm = App.getContentMgr();
+        for (let i = 0; i < cm.getNumContentDirectories(); i++) { add(cm.getContentDirectoryPath(i)); }
+    }
+    return out;
+}
+
 function exportPackage(opts) {
     // changes to keyed properties are undone on the way out (finishKeys)
     const journal = { keys: {} };
@@ -2371,6 +2390,7 @@ function exportPackageNow(opts) {
             return { id: r.id, type: r.type, file: "objects/" + r.id + ".json", label: r.label };
         }),
         assets: [],
+        content_dirs: contentDirs(opts.contentDirs),
     };
     if (anim) {
         manifest.timeline = anim.timeline;
@@ -2387,6 +2407,7 @@ module.exports = {
     FORMAT_VERSION: FORMAT_VERSION,
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
+    contentDirs: contentDirs,
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,

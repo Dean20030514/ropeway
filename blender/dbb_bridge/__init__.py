@@ -12,6 +12,7 @@ File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TX
 Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 """
 
+import json
 import os
 
 import bpy
@@ -95,6 +96,7 @@ TRANSLATIONS = {
         ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
             "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
         ("*", "Waiting for Daz Studio to load it"): "等 Daz Studio 载入",
+        ("*", "No Daz content directory yet: Send to Daz asks"): "还没有 Daz 内容目录：发送到 Daz 时会问",
         ("*", "Listening"): "正在接收",
         ("*", "Not listening"): "未在接收",
         ("*", "Versions differ: install both sides from one Ferry release"):
@@ -217,13 +219,32 @@ def _prefs(context):
     return addon.preferences if addon else None
 
 
+def package_content_dir(mesh):
+    """The first existing content directory Daz Studio listed in the package `mesh` came from (plan item 12.2: the
+    one install.cmd put the scripts into), else "" (a package written before, or none of them exists)."""
+    try:
+        dirs = json.loads(mesh.get("dbb_content_dirs") or "[]")
+    except ValueError:
+        return ""
+    return next((d for d in dirs if isinstance(d, str) and os.path.isdir(d)), "")
+
+
+def content_target(prefs, mesh):
+    """(content directory an export saves into, "preferences" / "package" / "")."""
+    if prefs and prefs.content_dir:
+        return prefs.content_dir, "preferences"
+    found = package_content_dir(mesh) if mesh is not None else ""
+    return found, "package" if found else ""
+
+
 def export_defaults(context, obj, prefs):
     """Content directory, package folder, shape key and pose name an export starts from."""
     mesh, arm = exporter.figure_parts(obj)
     # a Multires modifier of the user's own is there to sculpt on; the import's "Daz HD" may hold no sculpt (baking
     # it costs seconds), so that one waits for the box in the dialog
     sculpt = any(m.type == "MULTIRES" and m.total_levels > 0 and m.name != hdshape.MODIFIER for m in mesh.modifiers)
-    out = {"content_dir": prefs.content_dir if prefs else "", "package_dir": "", "shape_key": "",
+    content_dir, content_from = content_target(prefs, mesh)
+    out = {"content_dir": content_dir, "content_from": content_from, "package_dir": "", "shape_key": "",
            "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None,
            "bake_detail": sculpt}
     if mesh.get("dbb_package"):
@@ -384,13 +405,14 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         prefs = _prefs(context)
         if prefs:
             prefs.content_dir = content_dir
-        _report_sent(self, result, self.send)
+        _report_sent(self, result, self.send, content_dir)
         return {"FINISHED"}
 
 
-def _report_sent(op, result, send):
-    """Report what was written and, with `send`, ask Daz to load it (without waiting: the sidebar shows the answer)."""
-    names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
+def _report_sent(op, result, send, content_dir):
+    """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
+    answer)."""
+    names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"]) + f" into {content_dir}"
     manifest = os.path.join(result["package"], "manifest.json")
     for w in result.get("warnings", []):
         op.report({"WARNING"}, w)
@@ -478,7 +500,7 @@ class DBB_OT_export_clothing(bpy.types.Operator):
         prefs = _prefs(context)
         if prefs:
             prefs.content_dir = content_dir
-        _report_sent(self, result, self.send)
+        _report_sent(self, result, self.send, content_dir)
         return {"FINISHED"}
 
 
@@ -504,7 +526,8 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
         if not d["content_dir"] or not os.path.isdir(bpy.path.abspath(d["content_dir"])):
-            # first time: the dialog asks for the content directory once, then it is remembered
+            # no preference and a package without Daz's content directories (or none exists): the dialog asks once,
+            # then it is remembered
             bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
             return {"FINISHED"}
         r = bpy.ops.export_scene.dbb_to_daz(
@@ -512,6 +535,19 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
             send=True)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
+
+
+def _send_target(context, prefs):
+    """The content directory Send to Daz would save the active figure into, "" when it would ask, None when the active
+    object is no figure imported from Daz."""
+    obj = context.active_object
+    if obj is None or not obj.get("dbb_id") and not (obj.parent and obj.parent.get("dbb_id")):
+        return None
+    try:
+        mesh, _arm = exporter.figure_parts(obj)
+    except Exception:  # not a figure part: the panel just leaves the line out
+        return None
+    return content_target(prefs, mesh)[0]
 
 
 class DBB_PT_link(bpy.types.Panel):
@@ -536,6 +572,10 @@ class DBB_PT_link(bpy.types.Panel):
                 col.label(text="Versions differ: install both sides from one Ferry release", icon="ERROR")
                 col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}")
         layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
+        target = _send_target(context, prefs)
+        if target is not None:  # where Send to Daz saves (plan item 12.2)
+            layout.label(text=f"Saves into {target}" if target else "No Daz content directory yet: Send to Daz asks",
+                         icon="FILE_FOLDER")
         sent = link.sent_status()
         if sent:  # the last send to Daz: waiting (static text, translated), then Daz's answer
             layout.label(text=sent[0], icon=sent[1])

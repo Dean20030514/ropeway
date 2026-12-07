@@ -5,13 +5,15 @@
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, send, mailbox } to DzScript.execute(); nothing is shown then, and nothing is sent unless send
-// is true. sliders: the pose control groups to keep adjustable (dbb_export.js sliderGroups() keys; none when left out);
-// animation: export the play range frame by frame; simulation (with animation): the shape of every simulated object at
-// every frame (dForce results). DzScript.result() gives null in Daz Studio 6.26: callers that need
+// animation, simulation, send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent
+// unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js sliderGroups() keys; none
+// when left out); animation: export the play range frame by frame; simulation (with animation): the shape of every
+// simulated object at every frame (dForce results); contentDirs (tests): the folders the package lists instead of Daz's
+// content directories. DzScript.result() gives null in Daz Studio 6.26: callers that need
 // the report call dbb_export.js exportPackage() and dbb_link.js themselves.
-// { quick: true, mailbox } is the plugin's one-click "Send to Blender" item (plan item 12.1): the settings the dialog
-// saved last time, no dialog (the dialog only when none were saved yet), and it sends as the dialog would.
+// { quick: true, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1): the
+// settings the dialog saved last time, no dialog (the dialog only when none were saved yet), and it sends as the dialog
+// would.
 // The report dialog is left out when the export and Blender's import went through without a warning
 // (dbb_link.js quietSend()); the outcome then goes to the status line and the log.
 (function () {
@@ -222,12 +224,15 @@
     if (quick && arg.mailbox) {
         opts.mailbox = arg.mailbox;
     }
+    if (quick && arg.contentDirs) {
+        opts.contentDirs = arg.contentDirs; // tests: their own folders instead of Daz's content directories
+    }
     let result;
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
-            animation: !!opts.animation, simulation: !!opts.simulation });
+            animation: !!opts.animation, simulation: !!opts.simulation, contentDirs: opts.contentDirs || null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

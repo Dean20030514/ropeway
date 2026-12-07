@@ -52,6 +52,7 @@ RECORDS = {
         "objects": F("array<ObjectEntry>"),
         "assets": F("array<AssetEntry>"),
         "timeline": F("Timeline|null", "no"),
+        "content_dirs": F("array<string>", "no"),
     },
     "Timeline": {
         "fps": F("number"),
@@ -857,7 +858,7 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3, 20, 21 and the timeline's part of 22, which need only the manifest."""
+    """Table checks plus rules 1-3, 20, 21, 24 and the timeline's part of 22, which need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:
@@ -881,6 +882,15 @@ def validate_manifest(manifest, strict=True):
             errors.append("timeline.frame_count: must be at least 1")
         if manifest["direction"] == "blender_to_daz" and timeline["start_frame"] < 0:
             errors.append("timeline.start_frame: Daz Studio's timeline starts at frame 0")
+    dirs = manifest.get("content_dirs")
+    if dirs is not None:  # rule 24
+        if manifest["direction"] != "daz_to_blender":
+            errors.append("content_dirs: only a daz_to_blender package lists Daz Studio's content directories")
+        for i, d in enumerate(dirs):
+            if not ABSOLUTE_PATH_PATTERN.match(d) or "\\" in d:
+                errors.append(f"content_dirs[{i}]: expected an absolute path using '/', got {d!r}")
+            elif d in dirs[:i]:
+                errors.append(f"content_dirs[{i}]: {d!r} is listed twice")
     for i, asset in enumerate(manifest["assets"]):
         _asset_rules(asset, f"assets[{i}]", errors)
     ids = set()

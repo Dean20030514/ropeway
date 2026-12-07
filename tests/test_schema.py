@@ -598,6 +598,29 @@ class RuleTest(unittest.TestCase):
         self.root["manifest"]["timeline"]["start_frame"] = -1
         self.assertEqual(_support.validate_root(self.root), [])
 
+    def test_24_content_dirs(self):
+        # plan item 12.2: Daz Studio's content directories, for "Blender to Daz" to save into without asking
+        cases = [
+            (["Daz Library"], "absolute path"),
+            (["C:\\Daz Library"], "absolute path"),
+            (["C:/Daz Library", "C:/Daz Library"], "listed twice"),
+        ]
+        for dirs, text in cases:
+            with self.subTest(dirs=dirs):
+                self.root = _support.sample_d2b()
+                self.root["manifest"]["content_dirs"] = dirs
+                self.assertReported(text)
+        for dirs in ([], "absent"):  # none mapped, and packages written before the field
+            self.root = _support.sample_d2b()
+            if dirs == "absent":
+                self.root["manifest"].pop("content_dirs")
+            else:
+                self.root["manifest"]["content_dirs"] = dirs
+            self.assertEqual(_support.validate_root(self.root), [])
+        m = synth.blender_to_daz_manifest()
+        m["content_dirs"] = ["C:/Daz Library"]
+        self.assertTrue(any("only a daz_to_blender package" in e for e in schema.validate_manifest(m)))
+
     def test_node(self):
         self.assertEqual(self.fig["node"]["rotation_order"], synth.NODE_ROTATION_ORDER)
         cases = [

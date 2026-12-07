@@ -4,6 +4,7 @@ Coordinates arrive in Daz space (cm, Y up) and are converted with dbb_format.axe
 floats (double precision); only finished matrices go to mathutils (single precision).
 """
 
+import json
 import math
 import time
 from collections import defaultdict
@@ -156,6 +157,7 @@ class Report:
         self.scene = {}  # scene settings the import changed: name -> [before, after]
         self.sliders = {}  # root figure id -> {"sliders", "helper_bones"}
         self.animation = None  # what animation.import_animation keyed (None: the package has none, or not asked)
+        self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
 
     def warn(self, text):
         self.warnings.append(text)
@@ -233,6 +235,8 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     obj["dbb_vertex_count"] = src["vertex_count"]
     obj["dbb_face_groups"] = list(m["face_groups"])
     obj["dbb_package"] = report.folder
+    if report.content_dirs is not None:  # Daz Studio's content directories (plan item 12.2), a JSON list
+        obj["dbb_content_dirs"] = json.dumps(report.content_dirs)
     # for "Blender to Daz": the topology a morph must keep, and counts that explain a changed mesh
     obj["dbb_topology"] = dson.topology_fingerprint(m["vertex_count"], faces)
     obj["dbb_edge_count"] = len(me.edges)
@@ -1093,6 +1097,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     pkg = package.read_package(folder)
     if pkg.manifest["direction"] != "daz_to_blender":
         raise ImportError_(f"{folder}: not a daz_to_blender package")
+    if pkg.manifest.get("content_dirs") is not None:
+        report.content_dirs = list(pkg.manifest["content_dirs"])
     objects = pkg.objects
     ordered = pkg.object_list()
     animated = animation and pkg.manifest.get("timeline") is not None and any(

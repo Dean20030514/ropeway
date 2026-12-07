@@ -589,6 +589,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `objects` | array<ObjectEntry> | yes | | Scene objects. At least one for `daz_to_blender`. |
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
 | `timeline` | Timeline\|null | no | | The frames of the animation the package carries (see "Animation"); absent or null without one. |
+| `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
 
 ### Timeline
 
@@ -976,6 +977,8 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     vertices and is not a shell or strands; `cache.file` is `cache/<id>.pc2`; `vertex_count` is the mesh's
     `vertex_count` and `frame_count` the timeline's. The reader checks the file's header (`POINTCACHE2`, version 1,
     the record's counts) and size (`32 + 12 × vertex_count × frame_count`).
+24. Content directories: only a `daz_to_blender` package has `content_dirs`; each is an absolute path (`C:/...` or
+    `/...`) using `/` only, and none appears twice.
 
 ## DSON assets written by "Blender to Daz"
 

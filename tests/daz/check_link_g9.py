@@ -5,6 +5,8 @@ Per Blender version (5.2, 5.3):
   - Send to Blender reached a listening Blender, which imported the figure and replied (first round through the
     module: state "replied"; second round through the menu script; with job "quick" both rounds through the menu
     script's one-click way, plan item 12.1); nothing is left in Blender's inbox and no reply to Daz is left over;
+  - the package lists the two content directories of the run the test gave (plan item 12.2), and Blender, with its
+    content directory preference empty, saved the morph and pose into the first that exists;
   - Blender's Send to Daz left one request for Daz; Load from Blender (menu script, no dialog) claimed it, loaded it
     and replied ok; with job "plugin" the DazBlenderBridge plugin did that and the test script ran no Load from Blender;
   - what Daz shows, as in plan item 4: the morph moves every vertex as the shape key did within 0.001 cm, slider label,
@@ -68,6 +70,14 @@ def check_round(k, rounds, measured, run_out, plugin, checks, info, quick=False)
     else:
         info[p + "menu_send"] = {"execute": rec.get("menuSend"), "ms": rec.get("sendMs")}
         checks[p + "menu_send"] = rec.get("menuSend") == "true"
+    # plan item 12.2: the package lists the run's folders (a missing one, then Blender's), and Blender, its preference
+    # empty, saved into the first that exists
+    dirs = rec.get("contentDirs") or []
+    info[p + "content_dirs"] = {"listed": rec.get("listedDirs"), "blender_saved_into": expected.get("content")}
+    checks[p + "content_dirs_listed"] = len(dirs) == 2 and rec.get("listedDirs") == dirs \
+        and all(norm(d).startswith(WORK) for d in dirs)
+    checks[p + "saved_into_first_existing"] = len(dirs) == 2 and norm(expected.get("content")) == norm(dirs[1]) \
+        and expected.get("content_from") == "package"
     checks[p + "blender_inbox_empty"] = rec.get("toBlenderLeft") == []
     earlier = {r["request"]["id"] + ".json" for r in rounds[:k] if r.get("request")}
     checks[p + "blender_reply_taken"] = set(rec.get("repliesLeft", ["?"])) <= earlier
@@ -230,6 +240,10 @@ def main(run):
     mapped = norm(job["content"]) if job.get("content") else None
     checks["work_not_a_content_dir"] = bool(dirs) and not any(
         norm(d).startswith(WORK) and norm(d) != mapped for d in dirs)
+    # plan item 12.2: without a test's own folders a package lists Daz's content directories, in Daz's order
+    listed = ri.get("packageContentDirs")
+    checks["package_lists_daz_content_dirs"] = bool(dirs) and listed == [
+        d.replace("\\", "/").rstrip("/") for d in dirs]
     written = [os.path.join(lib, f) for lib in LIBRARIES for f in OUR_FOLDERS if os.path.exists(os.path.join(lib, f))]
     checks["libraries_untouched"] = not written
     if written:

@@ -18,6 +18,7 @@ def sample_d2b():
     manifest, objects = synth.cube_figure_package(graft=True, shell=True, hair=True, hd_level=1, sliders=True,
                                                   animated=True)
     synth.add_cube_cache(manifest, objects)
+    manifest["content_dirs"] = ["C:/Daz Library", "/mnt/More Daz"]  # plan item 12.2 (rule 24); never opened
     return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
 
 

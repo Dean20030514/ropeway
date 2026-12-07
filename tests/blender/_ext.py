@@ -8,11 +8,38 @@ import importlib
 import json
 import os
 import sys
+import tempfile
 
 import addon_utils
 import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# the only places a test's "Blender to Daz" export may write: never a Daz library of the user's, even when a package
+# lists Daz Studio's real content directories (plan item 12.2: exports then save into the first that exists)
+WRITE_ROOTS = (os.path.join(ROOT, "work"), tempfile.gettempdir())
+
+
+def may_write(path):
+    p = os.path.normcase(os.path.abspath(path))
+    return any(p == os.path.normcase(os.path.abspath(r)) or p.startswith(os.path.normcase(os.path.abspath(r)) + os.sep)
+               for r in WRITE_ROOTS)
+
+
+def _guard_writes(exporter):
+    """Wrap exporter.write_export, which every export to Daz (morphs, poses, maps, clothing) goes through, so it
+    refuses any path outside WRITE_ROOTS before writing anything."""
+    real = exporter.write_export
+    if getattr(real, "dbb_guarded", False):
+        return
+
+    def guarded(files, manifest, package_dir):
+        outside = [p for p in [package_dir] + [path for path, _data in files] if not may_write(p)]
+        if outside:
+            raise RuntimeError(f"test refuses to write outside work/ and the temp folder: {outside[:3]}")
+        return real(files, manifest, package_dir)
+
+    guarded.dbb_guarded = True
+    exporter.write_export = guarded
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
@@ -50,6 +77,7 @@ def install():
     loaded = os.path.normcase(os.path.abspath(sys.modules[MODULE].__file__ or ""))
     if not loaded.startswith(os.path.normcase(os.path.abspath(repo))):
         raise RuntimeError(f"{MODULE} came from {loaded}, not from {repo}")
+    _guard_writes(importlib.import_module(MODULE + ".exporter"))
     return importlib.import_module(MODULE + ".importer")
 
 

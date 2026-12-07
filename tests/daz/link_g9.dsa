@@ -207,8 +207,13 @@
         used[blender.pid] = true;
         rec.blender = { pid: blender.pid, version: blender.program.app_version };
 
-        // 2. Send to Blender
+        // 2. Send to Blender. The package lists two content directories of this run (plan item 12.2), never Daz's
+        // own: a missing one, then the folder this round's Blender made; Blender saves into the first that exists
+        // (its preference left empty, tests/blender/link_g9.py)
         const folder = dir + "/pkg-" + k;
+        const contentDirs = [dir + "/no-such-content",
+            job.out + "/" + rec.blender.version.split(".").slice(0, 2).join("") + "/content"];
+        rec.contentDirs = contentDirs;
         step("send" + k, function () {
             const t = Date.now();
             if (job.quick) {
@@ -224,22 +229,26 @@
                 st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
                 const s = new DzScript();
                 if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
-                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox }]));
+                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: contentDirs }]));
                 rec.folder = dir + "/quick-" + k + "/" + String(fig.getLabel());
                 rec.exported = new DzFile(rec.folder + "/manifest.json").exists();
             } else if (k === 0) {
-                const r = dbb.exportPackage({ folder: folder, nodes: [fig], morphs: [], activeMorphs: false });
+                const r = dbb.exportPackage({ folder: folder, nodes: [fig], morphs: [], activeMorphs: false,
+                    contentDirs: contentDirs });
                 rec.exported = r.ok;
                 rec.send = r.ok ? link.sendPackage(job.mailbox, "blender", folder + "/manifest.json", {}) : null;
             } else {
                 const s = new DzScript();
                 if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
-                rec.menuSend = String(s.execute([{ folder: folder, morphs: [], send: true, mailbox: job.mailbox }]));
+                rec.menuSend = String(s.execute([{ folder: folder, morphs: [], send: true, mailbox: job.mailbox,
+                    contentDirs: contentDirs }]));
                 rec.exported = new DzFile(folder + "/manifest.json").exists();
             }
             rec.sendMs = Date.now() - t;
             rec.toBlenderLeft = files(job.mailbox + "/to-blender");
             rec.repliesLeft = files(job.mailbox + "/replies");
+            const m = JSON.parse(dbb.readText((rec.folder || folder) + "/manifest.json"));
+            rec.listedDirs = m.content_dirs === undefined ? null : m.content_dirs;
         });
 
         // 3. what Blender sent back: waiting in Daz's inbox, or (job.plugin) already loaded by the plugin while
@@ -400,6 +409,8 @@
         const dirs = [];
         for (let i = 0; i < cm.getNumContentDirectories(); i++) { dirs.push(String(cm.getContentDirectoryPath(i))); }
         out.info.contentDirs = dirs;
+        // plan item 12.2: what a package lists when no test gives its own folders (read only, nothing exported)
+        out.info.packageContentDirs = dbb.contentDirs();
     });
     out.info.mailboxAfter = {
         toDaz: files(job.mailbox + "/to-daz"), toBlender: files(job.mailbox + "/to-blender"),

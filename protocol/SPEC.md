@@ -130,10 +130,12 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5), those that may overwrite files in a content directory or replace
   a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) and those that overwrite or delete after a preview
-  (Blender: `export_file`, `save_file`, `delete_objects`, B16 to B18, S16) are marked not read-only, destructive and not
-  idempotent, so clients ask the user before each call; the last three also carry
-  `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code ask in its auto modes too. Tools that change the scene or write files without deleting anything (Daz:
-  `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`, D6 to D11;
+  (Daz: `export_file`, `save_scene`, `delete_nodes`, D14 to D16; Blender: `export_file`, `save_file`,
+  `delete_objects`, B16 to B18; S16) are marked not read-only, destructive and not idempotent, so clients ask the user
+  before each call; the last six also carry `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code
+  ask in its auto modes too. Tools that change the scene or write files without deleting anything (Daz:
+  `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`,
+  `set_environment`, D6 to D11 and D13;
   Blender: `create_object`, `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`,
   `import_daz_package`, `set_world`, B6 to B11, B13 and B15) are not read-only and not destructive; of them those that
   add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `create_object`,
@@ -165,11 +167,12 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   relative to its directory, as `load_content` takes it, `type`, `kind`, `figure`, `directory` index), and a note in
   Chinese when nothing matched. `figure` is the folder under a top-level `People` folder, which Daz content names
   after the figure a file is made for (`/People/Genesis 9/...` gives `Genesis 9`), else none. The server only reads the content directories.
-- **S16 Confirmation.** A tool marked for confirmation (B16 to B18) has a `confirm` argument and runs in two steps
-  when it would overwrite a file or delete something. A call without `confirm` goes to the app, which checks all the
-  arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text block, a JSON
-  object with `needs_confirmation` true, a `fingerprint` (a hash of what the call depends on: the target files' sizes
-  and times, the objects to delete with their `session_uid`) and what it would delete or overwrite. The server keeps
+- **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18) has a `confirm` argument and runs in
+  two steps when it would overwrite a file or delete something. A call without `confirm` goes to the app, which checks
+  all the arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text
+  block, a JSON object with `needs_confirmation` true, a `fingerprint` (a hash of what the call depends on: the target
+  files' sizes and times, the objects or nodes to delete with their `session_uid` or element id) and what it would
+  delete or overwrite. The server keeps
   the fingerprint under a random one-time token bound to the tool, the arguments (without `confirm`, compared as
   sorted JSON) and the instance's pid, valid for 5 minutes, and answers (not as an error) `executed` false, the preview
   without the two keys, `confirm` (the token), `expires_in_s` and in `next` what to do: show the user, then call again
@@ -189,8 +192,9 @@ Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.
 plugin runs that script once per request with the request as its argument and reads the result from a file the script
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
-(`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`); D3 to D12 also by
-`tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+(`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`), D13 to D16 with S16
+(`tests/daz/accept_item9b.py`); D3 to D16 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's
+objects.
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -345,6 +349,60 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
   saved file), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
   warnings and their total, seconds and the undo step's name.
+- **D13 Environment.** `set_environment` sets Iray's environment on the scene's `DzEnvironmentNode` (Daz Studio's
+  "Environment Options"; the first, said in a note, when there are several) inside one undo step named
+  `DazBlenderMCP set_environment` (D6). A scene without one (Daz Studio adds it at the first Iray render, D10) gets one
+  made with `new DzEnvironmentNode()` and `Scene.addNode` inside the step, so undo removes it again (measured
+  2026-12-07 in DS 6.26); a Daz Studio whose scripts lack the class is `failed`. `mode` sets Environment Mode by item
+  index (`dome_and_scene`, `dome_only`, `sun_sky_only`, `scene_only`), `hdri` the Environment Map with `setMap` (a
+  float property with a map: `setValue` with a path breaks it, measured) from an absolute path without `..` of an
+  existing image file (`.hdr`, `.exr`, `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`), or `''` to remove the map,
+  `intensity` Environment Intensity (0 or more), `rotation_degrees` Dome Rotation (0 to 360) and `draw_dome` Draw
+  Dome. Every argument is checked before anything changes: none at all, and an image file that does not exist (Daz
+  Studio would show a message), are `invalid_arguments`. A map Daz Studio does not take cancels the step (`failed`).
+  The result gives the node, its id, whether it was made, the settings before (null for a new node) and after (mode
+  with its label, map, intensity, rotation, dome drawn), the undo step's name and notes (several environment nodes; an
+  active renderer other than Iray, whose settings these are not).
+- **D14 Exporting.** `export_file` writes `nodes` (found as D3 does; default: the selected nodes, a selected bone
+  standing for its figure; none, or a named bone, is `invalid_arguments`) to `file`, an absolute path without `..` in
+  an existing folder outside the content directories, whose extension picks Daz Studio's exporter: `.fbx`
+  (`DzFbxExporter`) or `.obj` (`DzObjExporter`), found with `findExporterByClassName` (none: `failed`). The exporter
+  starts from its `getDefaultOptions`, runs with `RunSilent` 1 (no options dialog) and exports the selection, which
+  the tool sets to the nodes and puts back afterwards, failed or not; the scene, its unsaved state and the undo history
+  stay as they were (measured 2026-12-07). OBJ takes exactly the selected nodes and what is parented to them
+  (`SelectedOnly`, `SelectedRootsOnly`, `IncludeParented`; `PrimaryRootOnly` off); FBX's `IncludeSelectedOnly` takes a
+  selected figure with its fitted items (measured: selecting the figure or its shirt wrote both), props included
+  (`IncludeProps`). Texture folders and helper scripts are off (`CollectMaps`, `ConvertMaps`, `CollectTextures`,
+  `GenerateMayaHelperScript`), so the exporter writes the file and an OBJ's `.mtl` (unless `WriteMtllib` is false).
+  `options` are checked against the exporter's own options and their types (booleans, whole numbers, numbers, and of
+  the text options only the axes `LatAxis`, `VertAxis` and `DepthAxis`, as `X`, `Y` or `Z`); unknown ones, those the
+  tool sets and other text options are `invalid_arguments` listing the usable ones. A file it would write that exists
+  is `invalid_arguments` unless `replace` is true, and then the call needs confirmation (S16; Daz Studio's exporters
+  overwrite without asking, measured; the fingerprint holds the files' sizes and times, the options and the nodes' ids
+  and paths). The result gives the file, format, exporter, nodes (up to 50) and their number, the files in the folder
+  that are new or changed afterwards with sizes, those that existed before, the options the tool set or was given,
+  seconds and a note naming hidden nodes (OBJ leaves them out unless `IgnoreInvisible` is false; FBX exports them
+  unless `IncludeVisibleOnly` is true). An error from the exporter, or no file afterwards, is `failed`.
+- **D15 Saving.** `save_scene` saves the scene with `Scene.saveScene(file)` to `file`, an absolute `.duf` path without
+  `..` in an existing folder, or, without `file`, where it is (a scene never saved is `invalid_arguments`). It is Save
+  As without a dialog: the scene's file becomes `file`, it counts as saved, and Daz Studio adds it to its recent files
+  (measured 2026-12-07). Daz Studio writes a thumbnail `<file>.png` and a tooltip picture `<name>.tip.png` next to the
+  scene and overwrites all three without asking (measured), so when any of them exists, the open file included, the
+  call needs confirmation (S16; the preview gives those files' sizes and times, whether `file` is the open file and
+  whether the scene has unsaved changes; the fingerprint holds the files' sizes and times and the open file); else it
+  saves at once. A content directory is not refused: saving scenes there is what Daz Studio users do. The result
+  gives the file, the files there afterwards with sizes and times, those overwritten, the open file, whether there are
+  unsaved changes, and seconds. An error from `saveScene` is `failed`. Saving is not an undo step.
+- **D16 Deleting.** `delete_nodes` deletes `nodes` (found as D3 does; a bone is `invalid_arguments`) with everything
+  parented to them: bones, parented props, fitted clothing; a named node inside another named one goes with it. Every
+  call needs confirmation (S16): the preview lists the nodes that go (id, path, label, kind; up to 50) with their
+  number and the number of bones, the nodes that stay but are fitted to them or point at them through a node property
+  (Point At, the environment's sun), whether the viewport's camera goes, and a note that one undo brings them back.
+  The fingerprint holds the scene's file, those dependents, and the ids and names of every node that goes. Confirmed,
+  it removes each top node with `Scene.removeNode` inside one undo step named `DazBlenderMCP delete_nodes` (measured
+  2026-12-07 in DS 6.26: one undo restores a figure with its bones and fitted clothing, the fitting included); a node
+  Daz Studio does not remove cancels the step, and a node still there afterwards is `failed`. The result is the
+  preview with `deleted` in place of `will_delete` and the undo step's name.
 
 ## Blender side
 

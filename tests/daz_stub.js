@@ -37,6 +37,7 @@ const ANCESTORS = {
     DzColorProperty: ["DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzFloatColorProperty: ["DzColorProperty", "DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzStringProperty: ["DzProperty"], DzNumericNodeProperty: ["DzNumericProperty", "DzProperty"],
+    DzNodeProperty: ["DzProperty"], DzEnvironmentNode: ["DzNode"],
 };
 
 function inheritsFrom(cls, name) {
@@ -80,7 +81,7 @@ function makeBox(min, max, valid) {
 function makeProp(p) {
     const cls = p.cls || "DzFloatProperty";
     const state = {raw: p.raw === undefined ? (p.value === undefined ? 0 : p.value) : p.raw,
-                   color: p.color ? p.color.slice() : null};
+                   color: p.color ? p.color.slice() : null, map: p.map || null};
     const extra = () => (p.erc === undefined ? (p.value === undefined || p.raw === undefined ? 0 : p.value - p.raw) : p.erc);
     const min = () => p.min || 0;
     const max = () => (p.max === undefined ? 1 : p.max);
@@ -88,7 +89,7 @@ function makeProp(p) {
         _spec: p, _state: state,
         className: () => cls, inherits: (c) => inheritsFrom(cls, c),
         getName: () => p.name, getLabel: () => (p.label === undefined ? p.name : p.label), getPath: () => p.path || "",
-        getValue: () => (typeof state.raw !== "number" ? state.raw
+        getValue: () => (cls === "DzNodeProperty" ? prop.getNode() : typeof state.raw !== "number" ? state.raw
                          : p.clamped ? Math.min(max(), Math.max(min(), state.raw + extra())) : state.raw + extra()),
         getRawValue: () => state.raw,
         getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
@@ -96,7 +97,16 @@ function makeProp(p) {
         getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
         getColorValue: () => ({red: state.color[0], green: state.color[1], blue: state.color[2]}),
         isMappable: () => p.map !== undefined,
-        getMapValue: () => (p.map ? {getFilename: () => p.map} : null),
+        getMapValue: () => (state.map ? {getFilename: () => state.map} : null),
+        // measured: setMap(null) and setMap("") remove the map; `refuses` stands for an image Daz Studio cannot read
+        setMap: (file) => {
+            if (file !== null && typeof file !== "string") {
+                throw new Error("stub: setMap takes a path or null");
+            }
+            state.map = file && !p.refuses ? file : null;
+        },
+        // a node property's node (`target`: its name), as DzNodeProperty.getValue() and DzNumericNodeProperty.getNode()
+        getNode: () => (p.target ? all.find((n) => n.getName() === p.target) || null : null),
         isHidden: () => !!p.hidden, isLocked: () => !!p.locked, isAlias: () => !!p.alias,
         setValue: (v) => {
             if (p.broken) {
@@ -146,7 +156,7 @@ function makeNode(s, parent) {
     const rot = (s.rot || [0, 0, 0]).slice();
     const tx = ["XTranslate", "YTranslate", "ZTranslate"].map((n, i) => channel(n, pos[i]));
     const rx = ["XRotate", "YRotate", "ZRotate"].map((n, i) => channel(n, rot[i]));
-    const props = (s.props || []).map(makeProp);
+    const props = (s.props || (cls === "DzEnvironmentNode" ? environmentProps(s) : [])).map(makeProp);
     let object = null;
     if (s.object) {
         const o = s.object;
@@ -163,7 +173,7 @@ function makeNode(s, parent) {
         };
     }
     const state = {name: s.name === undefined ? "" : s.name, label: s.label, selected: !!s.selected,
-                   parent: parent, aim: null, frame: null};
+                   parent: parent, aim: null, frame: null, hidden: !!s.hidden};
     const where = () => [tx[0]._state.raw, tx[1]._state.raw, tx[2]._state.raw];
     const node = {
         _spec: s, _state: state, _props: props, _children: children, elementID: s.id === undefined ? nextId++ : s.id,
@@ -172,10 +182,17 @@ function makeNode(s, parent) {
         setName: (n) => { state.name = n; }, setLabel: (l) => { state.label = l; },
         getNodeParent: () => state.parent,
         getNodeChildren: (recurse) => (recurse ? descendants(node) : children.slice()),
-        isEditorNode: () => !!s.editor, isVisible: () => !s.hidden, isVisibleInRender: () => !s.hidden,
+        isEditorNode: () => !!s.editor, isVisible: () => !state.hidden, isVisibleInRender: () => !state.hidden,
         isSelected: () => state.selected, select: (on) => { state.selected = !!on; },
         getObject: () => object,
         getAllBones: () => descendants(node).filter((n) => n.inherits("DzBone")),
+        getSkeleton: () => {  // DzBone's: the figure it belongs to
+            let p = state.parent;
+            while (p && !p.inherits("DzSkeleton")) {
+                p = p.getNodeParent();
+            }
+            return p || null;
+        },
         getFollowTarget: () => (s.follow ? all.find((n) => n.getName() === s.follow) : null),
         getWSPos: () => vec(where()),
         setWSPos: (v) => { tx[0]._state.raw = v.x; tx[1]._state.raw = v.y; tx[2]._state.raw = v.z; },
@@ -321,6 +338,9 @@ class DzFileInfo {
     size() {
         return fs.existsSync(this.file) ? fs.statSync(this.file).size : 0;
     }
+    lastModified() {  // a Date, as QFileInfo's QDateTime arrives in DAZ Script
+        return new Date(fs.existsSync(this.file) ? fs.statSync(this.file).mtimeMs : 0);
+    }
 }
 
 class DzDir {
@@ -425,6 +445,82 @@ const importModule = {
     },
 };
 
+// DzFileIOSettings: keys in order with a value type (measured in DS 6.26: 0 text, 1 integer, 2 boolean, 3 number);
+// a setter of another type changes the key's type, as DzSettings does
+class DzFileIOSettings {
+    constructor() {
+        this._values = new Map();
+    }
+    _set(key, type, value) {
+        this._values.set(key, [type, value]);
+    }
+    getNumValues() { return this._values.size; }
+    getKey(i) { return [...this._values.keys()][i]; }
+    getValueType(i) { return [...this._values.values()][i][0]; }
+    setStringValue(k, v) {
+        if (typeof v !== "string") { throw new Error("stub: setStringValue(" + k + ") takes a string"); }
+        this._set(k, 0, v);
+    }
+    setIntValue(k, v) {
+        if (typeof v !== "number" || v % 1 !== 0) { throw new Error("stub: setIntValue(" + k + ") takes an integer"); }
+        this._set(k, 1, v);
+    }
+    setBoolValue(k, v) {
+        if (typeof v !== "boolean") { throw new Error("stub: setBoolValue(" + k + ") takes a boolean"); }
+        this._set(k, 2, v);
+    }
+    setFloatValue(k, v) {
+        if (typeof v !== "number") { throw new Error("stub: setFloatValue(" + k + ") takes a number"); }
+        this._set(k, 3, v);
+    }
+    toObject() {
+        return Object.fromEntries([...this._values].map(([k, [, v]]) => [k, v]));
+    }
+}
+
+// Part of the exporters' default options measured in DS 6.26 (2026-12-07), with their types
+const EXPORT_DEFAULTS = {
+    DzObjExporter: [["Preset", 0, "Bryce (1 unit = 8ft)"], ["Scale", 3, 1], ["LatAxis", 0, "X"], ["VertAxis", 0, "Y"],
+                    ["DepthAxis", 0, "Z"], ["IgnoreInvisible", 2, true], ["WriteVN", 2, false],
+                    ["CollectMaps", 2, false], ["WriteMtllib", 2, true], ["SelectedOnly", 2, false],
+                    ["PrimaryRootOnly", 2, false], ["SelectedRootsOnly", 2, true], ["IncludeParented", 2, false],
+                    ["FloatPrecision", 1, 8], ["RunSilent", 1, 0]],
+    DzFbxExporter: [["Format", 0, "FBX 2012 -- Binary"], ["Author", 0, "someone"], ["IncludeSelectedOnly", 2, false],
+                    ["IncludeVisibleOnly", 2, false], ["IncludeFigures", 2, true], ["IncludeProps", 2, false],
+                    ["IncludeMorphs", 2, false], ["EmbedTextures", 2, true], ["CollectTextures", 2, true],
+                    ["GenerateMayaHelperScript", 2, false], ["RunSilent", 1, 0]],
+};
+const exportSpec = spec.export || {};
+const saveSpec = spec.save || {};
+const saves = [];
+const removed = [];
+let sceneFile = (spec.scene || {}).file || "";
+let dirty = !!(spec.scene || {}).needsSave;
+const exported = [];
+
+function makeExporter(cls) {
+    return {
+        className: () => cls,
+        getDefaultOptions: (s) => {
+            if (!(s instanceof DzFileIOSettings)) { throw new Error("stub: getDefaultOptions takes DzFileIOSettings"); }
+            for (const [k, t, v] of EXPORT_DEFAULTS[cls]) { s._set(k, t, v); }
+        },
+        // writes the file (and an OBJ's .mtl), records what it was given; exportSpec.error: the error it returns
+        writeFile: (file, s) => {
+            const values = s.toObject();
+            exported.push({cls, file, options: values, selected: all.filter((n) => n.isSelected()).map((n) => n.getName()),
+                          primary: primary ? primary.getName() : null});
+            if (exportSpec.error) { return exportSpec.error; }
+            if (values.RunSilent !== 1) { throw new Error("stub: an exporter without RunSilent shows a dialog"); }
+            fs.writeFileSync(file, cls + " " + exported.length);
+            if (cls === "DzObjExporter" && values.WriteMtllib !== false) {
+                fs.writeFileSync(file.replace(/\.[^./]+$/, ".mtl"), "mtl " + exported.length);
+            }
+            return 0;
+        },
+    };
+}
+
 class DzAppSettings {
     getStringValue(key, def) {
         return key in settings ? settings[key] : def;
@@ -440,7 +536,22 @@ class DzAppSettings {
     }
 }
 
+// Iray's environment node as DS 6.26 makes it (measured 2026-12-07): it names itself, and its map is a float property
+// with a map (setValue(path) would break it)
+function environmentProps(s) {
+    return [{name: "Environment Mode", cls: "DzEnumProperty", value: 0,
+             items: ["Dome and Scene", "Dome Only", "Sun-Sky Only", "Scene Only"]},
+            {name: "Environment Map", value: 2, max: 10000, map: s.map || null, refuses: !!s.refuses},
+            {name: "Environment Intensity", value: 1, max: 10000},
+            {name: "Dome Rotation", value: 0, max: 360, clamped: true},
+            {name: "Draw Dome", cls: "DzBoolProperty", value: 0},
+            {name: "SS Sun Direction", cls: "DzNodeProperty", target: s.sun}];
+}
+
 function created(cls) {
+    if (cls === "DzEnvironmentNode") {
+        return makeNode({cls: cls, name: "Environment Options", props: environmentProps(spec.environment || {})}, null);
+    }
     // photometric lights: measured property names (DS 6.26)
     const props = cls === "DzSpotLight" || cls === "DzPointLight"
         ? [{name: "Photometric Mode", cls: "DzBoolProperty", value: 0}, {name: "Flux", value: 1500, max: 1e9}]
@@ -487,7 +598,9 @@ const sandbox = {
     DzProcess: function () {
         return {systemEnvironment: () => Object.entries(spec.env || {}).map(([k, v]) => k + "=" + v)};
     },
-    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, Image, Color, Size,
+    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size,
+    // `environment.noClass`: a Daz Studio whose scripts cannot make the node
+    DzEnvironmentNode: (spec.environment || {}).noClass ? undefined : function () { return created("DzEnvironmentNode"); },
     DzNode: function () { return created("DzNode"); },
     DzBasicCamera: function () { return created("DzBasicCamera"); },
     DzSpotLight: function () { return created("DzSpotLight"); },
@@ -542,9 +655,13 @@ const sandbox = {
                 return !!load.ok;
             },
         }),
+        getExportMgr: () => ({
+            findExporterByClassName: (cls) => (exportSpec.missing === cls || !EXPORT_DEFAULTS[cls] ? null : makeExporter(cls)),
+        }),
         getRenderMgr: () => ({
             getActiveRenderer: () => (render.renderer === null ? null
-                : {getName: () => render.renderer || "NVIDIA Iray", className: () => "DzIrayRenderer"}),
+                : {getName: () => render.renderer || "NVIDIA Iray", className: () => render.rendererClass || "DzIrayRenderer",
+                   inherits: (c) => c === (render.rendererClass || "DzIrayRenderer")}),
             isRendering: () => !!render.rendering,
             getRenderElementObjects: () => [{getPropertyList: () => []}, holder],
             getRenderOptions: () => options,
@@ -569,8 +686,32 @@ const sandbox = {
         setPrimarySelection: (n) => { primary = n; },
         selectAllNodes: (on) => { all.forEach((n) => n.select(on)); primary = on ? primary : null; },
         addNode: (n) => { addTree(n); nodeList.push(n); },
-        getFilename: () => (spec.scene || {}).file || "",
-        needsSave: () => !!(spec.scene || {}).needsSave,
+        getFilename: () => sceneFile,
+        needsSave: () => dirty,
+        // Save As (SDK): writes the scene with its thumbnail and tooltip pictures (measured), `file` is the scene's file
+        saveScene: (file) => {
+            if (typeof file !== "string" || !file) { throw new Error("stub: saveScene without a file shows a dialog"); }
+            saves.push(file);
+            if (saveSpec.error) { return saveSpec.error; }
+            for (const f of [file, file + ".png", file.replace(/\.duf$/i, "") + ".tip.png"]) {
+                fs.writeFileSync(f, "saved " + saves.length);
+            }
+            sceneFile = file;
+            dirty = false;
+            return 0;
+        },
+        // removes the node with everything parented to it (measured); `remove.fail`: it reports a failure
+        removeNode: (n) => {
+            removed.push(pathOf(n));
+            if ((spec.remove || {}).fail) { return false; }
+            const drop = new Set([n].concat(descendants(n)));
+            const parent = n.getNodeParent();
+            if (parent) { parent._children.splice(parent._children.indexOf(n), 1); }
+            nodeList.splice(0, nodeList.length, ...nodeList.filter((x) => !drop.has(x)));
+            all.splice(0, all.length, ...all.filter((x) => !drop.has(x)));
+            if (primary && drop.has(primary)) { primary = null; }
+            return true;
+        },
         getFrame: () => 0,
         getTimeStep: () => timeline.step,
         setTimeStep: (s) => { timeline.step = s; },
@@ -636,10 +777,14 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
             props[p.getName()] = propValue(p);
         }
     }
+    const maps = {};
+    for (const p of n._props.filter((x) => x._spec.map !== undefined)) {
+        maps[p.getName()] = p._state.map;
+    }
     const row = {id: n.elementID, path: pathOf(n), label: n.getLabel(), cls: n.className(), selected: n.isSelected(),
                  pos: [0, 1, 2].map((i) => [n.getXPosControl(), n.getYPosControl(), n.getZPosControl()][i]._state.raw),
                  rot: [0, 1, 2].map((i) => [n.getXRotControl(), n.getYRotControl(), n.getZRotControl()][i]._state.raw),
-                 props: props};
+                 props: props, maps: maps, hidden: !n.isVisible()};
     if (n._state.aim) {
         row.aim = n._state.aim;
     }
@@ -652,4 +797,5 @@ process.stdout.write(JSON.stringify({
     out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
     optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline,
+    exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
 }));

@@ -404,6 +404,111 @@
    "required": [
     "manifest"
    ]
+  },
+  "set_environment": {
+   "type": "object",
+   "properties": {
+    "mode": {
+     "type": "string",
+     "enum": [
+      "dome_and_scene",
+      "dome_only",
+      "sun_sky_only",
+      "scene_only"
+     ]
+    },
+    "hdri": {
+     "type": "string",
+     "maxLength": 500
+    },
+    "intensity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10000
+    },
+    "rotation_degrees": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 360
+    },
+    "draw_dome": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false
+  },
+  "export_file": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string",
+     "minLength": 4,
+     "maxLength": 500
+    },
+    "nodes": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+     }
+    },
+    "options": {
+     "type": "object"
+    },
+    "replace": {
+     "type": "boolean",
+     "default": false
+    },
+    "confirm": {
+     "type": "string",
+     "maxLength": 64
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "file"
+   ]
+  },
+  "save_scene": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string",
+     "minLength": 4,
+     "maxLength": 500
+    },
+    "confirm": {
+     "type": "string",
+     "maxLength": 64
+    }
+   },
+   "additionalProperties": false
+  },
+  "delete_nodes": {
+   "type": "object",
+   "properties": {
+    "nodes": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+     }
+    },
+    "confirm": {
+     "type": "string",
+     "maxLength": 64
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "nodes"
+   ]
   }
  },
  "blender": {

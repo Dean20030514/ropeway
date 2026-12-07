@@ -46,11 +46,13 @@ const QStringList &toolNames()
 {
     // The tools dbmcp_tools.dsa answers; search_content runs in the MCP server itself (SPEC.md S15)
     static const QStringList names{QStringLiteral("capture_viewport"), QStringLiteral("create_node"),
+                                   QStringLiteral("delete_nodes"),     QStringLiteral("export_file"),
                                    QStringLiteral("export_to_blender"),
                                    QStringLiteral("frame_camera"),     QStringLiteral("get_app_info"),
                                    QStringLiteral("get_node_details"), QStringLiteral("get_scene_summary"),
                                    QStringLiteral("load_content"),     QStringLiteral("load_from_blender"),
                                    QStringLiteral("render_image"),     QString::fromLatin1(kRawTool),
+                                   QStringLiteral("save_scene"),       QStringLiteral("set_environment"),
                                    QStringLiteral("set_properties")};
     return names;
 }

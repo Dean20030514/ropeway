@@ -1421,6 +1421,534 @@
             seconds: Math.round((Date.now() - started) / 100) / 10, undo: "DazBlenderMCP load_from_blender"}))];
     };
 
+    // ------------------------------------------------------------------ second batch (plan item 9b)
+
+    var CONFIRMED = "_confirmed";  // the preview's fingerprint: only the server sends it (rule S16)
+    var MAX_LISTED = 50;
+
+    // JSON with sorted keys: a fingerprint must not depend on the order keys were added in
+    function canonical(v) {
+        if (Array.isArray(v)) {
+            return "[" + v.map(canonical).join(",") + "]";
+        }
+        if (v !== null && typeof v === "object") {
+            return "{" + Object.keys(v).sort().map(function (k) {
+                return JSON.stringify(k) + ":" + canonical(v[k]);
+            }).join(",") + "}";
+        }
+        return v === undefined ? "null" : JSON.stringify(v);
+    }
+
+    function hex8(n) {
+        return ("0000000" + (n >>> 0).toString(16)).slice(-8);
+    }
+
+    // S16: a hash of what a call depends on (FNV-1a and a second multiply-xor run). It only has to change when that
+    // changes: models cannot send _confirmed at all.
+    function fingerprint(value) {
+        var s = canonical(value);
+        var a = 0x811c9dc5;
+        var b = 0x1b873593;
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            a = Math.imul(a ^ c, 0x01000193);
+            b = Math.imul(b ^ c, 0x5bd1e995);
+        }
+        return hex8(a) + hex8(b);
+    }
+
+    // S16 on Daz Studio's side: a preview when `needed` and the call is not confirmed yet, null to go on. A confirmed
+    // call whose `now` (what the preview's fingerprint was made of) changed since is refused.
+    function confirmGate(args, needed, now, preview) {
+        var mark = fingerprint(now);
+        var given = args[CONFIRMED];
+        if (given !== undefined && given !== mark) {
+            fail("failed", "the scene or the files changed since the preview, so nothing was done: call again " +
+                 "without confirm for a new preview");
+        }
+        if (needed && given === undefined) {
+            var out = record(preview);
+            out.needs_confirmation = true;
+            out.fingerprint = mark;
+            return [text(out)];
+        }
+        return null;
+    }
+
+    function exists(path) {
+        return new DzFileInfo(path).exists();
+    }
+
+    function statOf(path) {
+        var info = new DzFileInfo(path);
+        return info.exists() ? [info.size(), info.lastModified().getTime()] : null;
+    }
+
+    function localTime(d) {
+        function two(n) { return (n < 10 ? "0" : "") + n; }
+        return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + "T" + two(d.getHours()) + ":" +
+               two(d.getMinutes()) + ":" + two(d.getSeconds());
+    }
+
+    function fileRow(path) {
+        var info = new DzFileInfo(path);
+        return {file: clip(path, 500), size: info.size(), modified: localTime(info.lastModified())};
+    }
+
+    function extensionOf(path) {
+        var m = /(\.[^.\/]+)$/.exec(path);
+        return m ? m[1].toLowerCase() : "";
+    }
+
+    // D14, D15: an absolute path without '..' in an existing folder, ending in one of `extensions`
+    function newFile(spec, extensions) {
+        var file = slashes(String(spec).trim());
+        if (!isAbsolute(file) || hasDotDot(file)) {
+            fail("invalid_arguments", "file must be an absolute path without '..'");
+        }
+        var ext = extensionOf(file);
+        if (extensions.indexOf(ext) < 0) {
+            fail("invalid_arguments", "file must end in " + extensions.join(" or "));
+        }
+        if (new DzDir(file).exists()) {
+            fail("invalid_arguments", JSON.stringify(clip(file, 500)) + " is a folder");
+        }
+        var folder = slashes(new DzFileInfo(file).path());
+        if (!new DzDir(folder).exists()) {
+            fail("invalid_arguments", "the folder " + JSON.stringify(clip(folder, 500)) + " does not exist");
+        }
+        return {file: file, ext: ext, folder: folder};
+    }
+
+    // name: [size, time] of the files in a folder
+    function folderFiles(folder) {
+        var out = record({});
+        new DzDir(folder).entryList(["*"], DzDir.Files).forEach(function (n) {
+            out[n] = statOf(folder + "/" + n);
+        });
+        return out;
+    }
+
+    // ---- set_environment (rule D13)
+
+    var ENV_MODES = ["dome_and_scene", "dome_only", "sun_sky_only", "scene_only"];  // Environment Mode's items
+    var HDRI_FILES = [".hdr", ".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff"];
+
+    function ownProperty(node, name) {
+        var list = node.getPropertyList();
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].getName() === name) {
+                return list[i];
+            }
+        }
+        fail("failed", pathOf(node) + " has no property " + JSON.stringify(name));
+    }
+
+    function environmentNow(node) {
+        var mode = ownProperty(node, "Environment Mode");
+        var map = ownProperty(node, "Environment Map").getMapValue();
+        return {mode: ENV_MODES[mode.getValue()] || mode.getValue(), mode_label: clip(mode.getStringValue()),
+                hdri: map ? clip(slashes(map.getFilename()), 500) : null,
+                intensity: round(ownProperty(node, "Environment Intensity").getValue()),
+                rotation_degrees: round(ownProperty(node, "Dome Rotation").getValue()),
+                draw_dome: ownProperty(node, "Draw Dome").getBoolValue()};
+    }
+
+    function hdriFile(spec) {
+        var file = slashes(String(spec).trim());
+        if (!isAbsolute(file) || hasDotDot(file)) {
+            fail("invalid_arguments", "hdri must be an absolute path without '..', or '' to remove the map");
+        }
+        if (HDRI_FILES.indexOf(extensionOf(file)) < 0) {
+            fail("invalid_arguments", "hdri must be an image file: " + HDRI_FILES.join(" "));
+        }
+        // a missing image makes Daz Studio show a modal message (and once crash it, as dazpy reports): checked first
+        if (!exists(file) || new DzDir(file).exists()) {
+            fail("invalid_arguments", "no file " + JSON.stringify(clip(file, 500)));
+        }
+        return file;
+    }
+
+    tools.set_environment = function (args) {
+        if (["mode", "hdri", "intensity", "rotation_degrees", "draw_dome"].every(function (k) {
+            return args[k] === undefined;
+        })) {
+            fail("invalid_arguments", "nothing to set: give mode, hdri, intensity, rotation_degrees or draw_dome");
+        }
+        var mode = args.mode === undefined ? -1 : ENV_MODES.indexOf(args.mode);
+        if (args.mode !== undefined && mode < 0) {
+            fail("invalid_arguments", "mode must be one of " + ENV_MODES.join(", "));
+        }
+        var file = args.hdri === undefined ? null : String(args.hdri).trim() === "" ? "" : hdriFile(args.hdri);
+        if (args.intensity !== undefined && finite(args.intensity, "intensity") < 0) {
+            fail("invalid_arguments", "intensity must not be negative");
+        }
+        if (args.rotation_degrees !== undefined) {
+            var turn = finite(args.rotation_degrees, "rotation_degrees");
+            if (turn < 0 || turn > 360) {
+                fail("invalid_arguments", "rotation_degrees must be from 0 to 360");
+            }
+        }
+        if (args.draw_dome !== undefined && typeof args.draw_dome !== "boolean") {
+            fail("invalid_arguments", "draw_dome takes true or false");
+        }
+        var found = Scene.getNodeList().filter(function (n) { return n.inherits("DzEnvironmentNode"); });
+        if (!found.length && typeof DzEnvironmentNode !== "function") {
+            fail("failed", "this Daz Studio cannot make Iray's Environment Options node (no DzEnvironmentNode)");
+        }
+        var before = found.length ? environmentNow(found[0]) : null;
+        var node = withUndo("set_environment", function () {
+            var env = found[0];
+            if (!env) {
+                // Daz Studio adds this node at a scene's first Iray render (D10); made here, it goes with the undo
+                env = new DzEnvironmentNode();
+                Scene.addNode(env);
+            }
+            if (mode >= 0) {
+                ownProperty(env, "Environment Mode").setValue(mode);
+            }
+            if (file !== null) {
+                var map = ownProperty(env, "Environment Map");
+                map.setMap(file === "" ? null : file);  // a float property with a map; setValue(path) breaks it
+                if (file !== "" && !map.getMapValue()) {
+                    fail("failed", "Daz Studio did not take " + JSON.stringify(clip(file, 500)) + " as an image");
+                }
+            }
+            if (args.intensity !== undefined) {
+                ownProperty(env, "Environment Intensity").setValue(args.intensity);
+            }
+            if (args.rotation_degrees !== undefined) {
+                ownProperty(env, "Dome Rotation").setValue(args.rotation_degrees);
+            }
+            if (args.draw_dome !== undefined) {
+                ownProperty(env, "Draw Dome").setBoolValue(args.draw_dome);
+            }
+            return env;
+        });
+        var out = record({node: pathOf(node), id: node.elementID, created: !before, before: before,
+                          after: environmentNow(node), undo: "DazBlenderMCP set_environment"});
+        var notes = [];
+        if (found.length > 1) {
+            notes.push("the scene has " + found.length + " environment nodes; the first was set");
+        }
+        var renderer = App.getRenderMgr().getActiveRenderer();
+        if (!renderer || !renderer.inherits("DzIrayRenderer")) {
+            notes.push("the active renderer is " + (renderer ? clip(renderer.getName()) : "none") +
+                       ": these are Iray's settings");
+        }
+        if (notes.length) {
+            out.notes = notes;
+        }
+        return [text(out)];
+    };
+
+    // ---- export_file (rule D14)
+
+    var EXPORTERS = {".fbx": "DzFbxExporter", ".obj": "DzObjExporter"};
+    var AXES = ["LatAxis", "VertAxis", "DepthAxis"];  // the only text options taken: X, Y or Z
+    var BOOL = 2;  // DzSettings value types (measured in DS 6.26): 0 text, 1 integer, 2 boolean, 3 number
+    // D14: what is selected and nothing else, and only the files listed (texture folders and helper scripts off, whatever
+    // the exporter's defaults say); the defaults on top of the exporter's own take what is parented to the nodes (OBJ),
+    // and props as well as figures (FBX leaves props out by default)
+    var EXPORT_DEFAULTS = {".obj": {IncludeParented: true}, ".fbx": {IncludeFigures: true, IncludeProps: true}};
+    var EXPORT_SET = {".obj": {SelectedOnly: true, SelectedRootsOnly: true, PrimaryRootOnly: false, CollectMaps: false,
+                               ConvertMaps: false},
+                      ".fbx": {IncludeSelectedOnly: true, CollectTextures: false, GenerateMayaHelperScript: false}};
+
+    function exportSettings(exporter, ext, options) {
+        var settings = new DzFileIOSettings();
+        exporter.getDefaultOptions(settings);
+        var types = record({});
+        for (var i = 0; i < settings.getNumValues(); i++) {
+            types[String(settings.getKey(i))] = Number(settings.getValueType(i));
+        }
+        var fixed = Object.keys(EXPORT_SET[ext]).concat(["RunSilent"]);
+        var usable = Object.keys(types).filter(function (k) {
+            return fixed.indexOf(k) < 0 && types[k] >= 0 && types[k] <= 3 && (types[k] !== 0 || AXES.indexOf(k) >= 0);
+        }).sort();
+        var problems = [];
+        Object.keys(options).forEach(function (k) {
+            var v = options[k];
+            var t = types[k];
+            if (t === undefined) {
+                problems.push(k + ": not an option of " + exporter.className());
+            } else if (fixed.indexOf(k) >= 0) {
+                problems.push(k + ": set by this tool");
+            } else if (usable.indexOf(k) < 0) {
+                problems.push(k + ": not accepted (of the text options only " + AXES.join(", ") + " are)");
+            } else if (t === BOOL ? typeof v !== "boolean"
+                       : t === 0 ? ["X", "Y", "Z"].indexOf(v) < 0
+                       : typeof v !== "number" || !isFinite(v) || (t === 1 && v % 1 !== 0)) {
+                problems.push(k + ": must be " + ["X, Y or Z", "a whole number", "true or false", "a number"][t]);
+            }
+        });
+        if (problems.length) {
+            fail("invalid_arguments", problems.join("; ") + ". Options of " + exporter.className() + ": " +
+                 clip(usable.join(", "), 2000));
+        }
+        var used = record({});
+        [EXPORT_DEFAULTS[ext], options, EXPORT_SET[ext]].forEach(function (o) {
+            Object.keys(o).forEach(function (k) {
+                if (types[k] !== undefined) {  // an exporter of another Daz Studio version may lack one
+                    used[k] = o[k];
+                }
+            });
+        });
+        Object.keys(used).forEach(function (k) {
+            var v = used[k];
+            if (types[k] === BOOL) {
+                settings.setBoolValue(k, v);
+            } else if (types[k] === 1) {
+                settings.setIntValue(k, v);
+            } else if (types[k] === 3) {
+                settings.setFloatValue(k, v);
+            } else {
+                settings.setStringValue(k, v);
+            }
+        });
+        settings.setIntValue("RunSilent", 1);  // else the exporter shows its options dialog
+        return {settings: settings, used: used};
+    }
+
+    function sameNode(list, node) {
+        return list.some(function (n) { return n.elementID === node.elementID; });
+    }
+
+    function exportNodes(specs) {
+        var nodes = [];
+        if (specs !== undefined) {
+            specs.forEach(function (s) {
+                var n = findNode(s);
+                if (n.inherits("DzBone")) {
+                    fail("invalid_arguments", pathOf(n) + " is a bone: name its figure");
+                }
+                if (!sameNode(nodes, n)) {
+                    nodes.push(n);
+                }
+            });
+            return nodes;
+        }
+        Scene.getSelectedNodeList().forEach(function (n) {
+            var node = n.inherits("DzBone") && n.getSkeleton() ? n.getSkeleton() : n;  // a click on a figure picks a bone
+            if (!sameNode(nodes, node)) {
+                nodes.push(node);
+            }
+        });
+        if (!nodes.length) {
+            fail("invalid_arguments", "nothing to export: give nodes, or select them in Daz Studio");
+        }
+        return nodes;
+    }
+
+    function selectOnly(nodes, primary) {
+        Scene.selectAllNodes(false);
+        nodes.forEach(function (n) { n.select(true); });
+        if (primary) {
+            Scene.setPrimarySelection(primary);
+        }
+    }
+
+    tools.export_file = function (args) {
+        var target = newFile(args.file, Object.keys(EXPORTERS));
+        if (insideAny(target.file, contentDirectories())) {
+            fail("invalid_arguments", "exports never go into a content directory: " +
+                 JSON.stringify(clip(target.file, 500)));
+        }
+        var options = args.options === undefined ? {} : args.options;
+        if (options === null || typeof options !== "object" || Array.isArray(options)) {
+            fail("invalid_arguments", "options must be an object of the exporter's option names and values");
+        }
+        var exporter = App.getExportMgr().findExporterByClassName(EXPORTERS[target.ext]);
+        if (!exporter) {
+            fail("failed", "Daz Studio has no " + EXPORTERS[target.ext]);
+        }
+        var made = exportSettings(exporter, target.ext, options);
+        var nodes = exportNodes(args.nodes);
+        var files = [target.file];
+        if (target.ext === ".obj" && options.WriteMtllib !== false) {
+            files.push(target.file.replace(/\.[^.\/]+$/, ".mtl"));
+        }
+        var existing = files.filter(exists);
+        if (existing.length && !args.replace) {
+            fail("invalid_arguments", "these files exist (give replace to overwrite them, after a preview): " +
+                 existing.map(function (f) { return clip(f, 500); }).join(", "));
+        }
+        var paths = nodes.map(pathOf);
+        var preview = {tool: "export_file", file: target.file, nodes: paths.slice(0, MAX_LISTED), node_count: paths.length,
+                       will_overwrite: existing.map(fileRow)};
+        var now = {file: target.file, files: files.map(statOf), options: options,
+                   nodes: nodes.map(function (n) { return [n.elementID, pathOf(n)]; })};
+        var gated = confirmGate(args, existing.length > 0, now, preview);
+        if (gated) {
+            return gated;
+        }
+        var before = folderFiles(target.folder);
+        var selection = Scene.getSelectedNodeList();
+        var primary = Scene.getPrimarySelection();
+        var started = Date.now();
+        var error;
+        try {
+            selectOnly(nodes, nodes[0]);  // the exporters take the selection (D14)
+            error = exporter.writeFile(target.file, made.settings);
+        } finally {
+            selectOnly(selection, primary);
+        }
+        var seconds = Math.round((Date.now() - started) / 100) / 10;
+        if (error || !exists(target.file)) {
+            fail("failed", "Daz Studio's exporter did not write " + JSON.stringify(clip(target.file, 500)) +
+                 (error ? " (error " + error + ")" : ""));
+        }
+        var after = folderFiles(target.folder);
+        var written = Object.keys(after).filter(function (n) {
+            return canonical(before[n]) !== canonical(after[n]);
+        }).sort();
+        var out = record({file: target.file, format: target.ext.slice(1), exporter: exporter.className(),
+                          nodes: paths.slice(0, MAX_LISTED), node_count: paths.length,
+                          written: written.slice(0, MAX_LISTED).map(function (n) { return {file: n, size: after[n][0]}; }),
+                          written_count: written.length,
+                          overwritten: written.filter(function (n) { return !!before[n]; }).slice(0, MAX_LISTED),
+                          options: made.used, seconds: seconds});
+        var hidden = nodes.filter(function (n) { return !n.isVisible(); }).map(pathOf);
+        if (hidden.length) {
+            out.notes = ["hidden: " + hidden.slice(0, 10).join(", ") + (target.ext === ".obj" ?
+                         " (OBJ leaves hidden nodes out unless IgnoreInvisible is false)" :
+                         " (FBX exports them unless IncludeVisibleOnly is true)")];
+        }
+        return [text(out)];
+    };
+
+    // ---- save_scene (rule D15)
+
+    // Daz Studio writes a thumbnail and a tooltip picture next to a saved scene (measured in DS 6.26)
+    function sceneFiles(file) {
+        return [file, file + ".png", file.replace(/\.duf$/i, "") + ".tip.png"];
+    }
+
+    tools.save_scene = function (args) {
+        var current = slashes(Scene.getFilename() || "");
+        var file;
+        if (args.file !== undefined) {
+            file = newFile(args.file, [".duf"]).file;
+        } else if (current) {
+            file = current;
+        } else {
+            fail("invalid_arguments", "the scene has never been saved: give file");
+        }
+        var files = sceneFiles(file);
+        var existing = files.filter(exists);
+        var isOpen = !!current && sameFolder(file, current);
+        var preview = {tool: "save_scene", file: file, will_overwrite: existing.map(fileRow), open_file: isOpen,
+                       unsaved_changes: Scene.needsSave()};
+        var gated = confirmGate(args, existing.length > 0, {file: file, files: files.map(statOf), current: current},
+                                preview);
+        if (gated) {
+            return gated;
+        }
+        var started = Date.now();
+        var error = Scene.saveScene(file);  // Save As: the scene's file is `file` from now on
+        if (error || !exists(file)) {
+            fail("failed", "Daz Studio did not save " + JSON.stringify(clip(file, 500)) +
+                 (error ? " (error " + error + ")" : "") + (existing.length ? "; it may refuse to overwrite a file " +
+                 "whose author is not the one in its preferences" : ""));
+        }
+        return [text(record({file: file, written: files.filter(exists).map(fileRow),
+                             overwritten: existing.map(function (f) { return clip(f, 500); }),
+                             open_file: slashes(Scene.getFilename() || ""), unsaved_changes: Scene.needsSave(),
+                             seconds: Math.round((Date.now() - started) / 100) / 10}))];
+    };
+
+    // ---- delete_nodes (rule D16)
+
+    var DELETE_NOTE = "One undo in Daz Studio brings them back with their fitting (measured in Daz Studio 6.26); " +
+                      "saving the scene first is still the safe way to keep them.";
+
+    // nodes outside `gone` that fit to or point at a node in it
+    function dependents(gone) {
+        var out = [];
+        allNodes().forEach(function (n) {
+            if (gone[n.elementID]) {
+                return;
+            }
+            var follows = typeof n.getFollowTarget === "function" ? n.getFollowTarget() : null;
+            if (follows && gone[follows.elementID]) {
+                out.push({node: pathOf(n), fitted_to: pathOf(follows)});
+            }
+            n.getPropertyList().forEach(function (p) {
+                var to = p.inherits("DzNodeProperty") ? p.getValue()
+                    : p.inherits("DzNumericNodeProperty") ? p.getNode() : null;  // Point At, a sun node...
+                if (to && gone[to.elementID]) {
+                    out.push({node: pathOf(n), property: p.getName(), points_at: pathOf(to)});
+                }
+            });
+        });
+        return out;
+    }
+
+    tools.delete_nodes = function (args) {
+        if (!Array.isArray(args.nodes) || !args.nodes.length) {
+            fail("invalid_arguments", "nodes must be a list of nodes");
+        }
+        var targets = [];
+        args.nodes.forEach(function (s) {
+            var n = findNode(s);
+            if (n.inherits("DzBone")) {
+                fail("invalid_arguments", pathOf(n) + " is a bone: delete its figure, or hide the bone");
+            }
+            if (!sameNode(targets, n)) {
+                targets.push(n);
+            }
+        });
+        var named = record({});
+        targets.forEach(function (n) { named[n.elementID] = true; });
+        var roots = targets.filter(function (n) {  // a node inside another named one goes with it
+            for (var p = n.getNodeParent(); p; p = p.getNodeParent()) {
+                if (named[p.elementID]) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        var doomed = [];
+        roots.forEach(function (n) { doomed = doomed.concat([n], n.getNodeChildren(true)); });
+        var gone = record({});
+        doomed.forEach(function (n) { gone[n.elementID] = true; });
+        var rows = doomed.filter(function (n) { return !n.inherits("DzBone"); }).map(function (n) {
+            return {id: n.elementID, path: pathOf(n), label: clip(n.getLabel()), kind: kindOf(n)};
+        });
+        var affected = dependents(gone);
+        var view = activeView();
+        var camera = view ? view.getCamera() : null;
+        var preview = {tool: "delete_nodes", will_delete: rows.slice(0, MAX_LISTED), count: rows.length,
+                       bones: doomed.length - rows.length, affected: affected.slice(0, MAX_LISTED),
+                       viewport_camera: !!camera && !!gone[camera.elementID], note: DELETE_NOTE};
+        var ids = doomed.map(function (n) { return n.elementID; });
+        var now = {file: slashes(Scene.getFilename() || ""), affected: affected,
+                   doomed: doomed.map(function (n) { return [n.elementID, n.getName()]; })};
+        var gated = confirmGate(args, true, now, preview);
+        if (gated) {
+            return gated;
+        }
+        withUndo("delete_nodes", function () {
+            roots.forEach(function (n) {
+                var where = pathOf(n);
+                if (!Scene.removeNode(n)) {  // with everything parented to it (measured in DS 6.26)
+                    fail("failed", "Daz Studio did not delete " + where + "; nothing was deleted");
+                }
+            });
+        });
+        var left = ids.filter(function (id) { return !!Scene.findNodeByElementID(id); });
+        if (left.length) {
+            fail("failed", left.length + " of the nodes are still in the scene (ids " + left.slice(0, 10).join(", ") +
+                 "); what was deleted is one undo step");
+        }
+        var out = record(preview);
+        delete out.tool;
+        out.deleted = out.will_delete;
+        delete out.will_delete;
+        out.undo = "DazBlenderMCP delete_nodes";
+        return [text(out)];
+    };
+
     tools.run_daz_script = function (args) {
         if (!job.rawScripts) {
             fail("disabled", "Running DAZ Script is off. The user can turn it on in Daz Studio: " +

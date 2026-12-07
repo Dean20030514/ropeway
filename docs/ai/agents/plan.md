@@ -491,7 +491,10 @@
   - 负向对照：服务器的 5 道守护（参数、只用一次、过期、实例、把指纹交给程序）逐个拿掉后 `test_server.py` 的 `test_confirmation` 变红。Blender 端在仓库副本里改代码跑 5.3：去掉“先预览”和“覆盖要 replace”后 17 项变红，去掉指纹核对后 3 项“预览之后有变动”的检查变红。令牌过期只在单元测试里测，实测要等 5 分钟。
   - 工具说明：Blender `tools/list` 18,997 字符（上限 19,000），DAZ 14,032 没变。为了压进上限，Blender 各工具里重复的“按名字找物体”说明改在服务器的 `instructions` 里说一次。
   - 和规划写法的出入（实现细节，不改范围）：`visible_to_camera` 只对 Cycles 有效，实测 EEVEE 不认，工具说明和 SPEC 里写明；`export_file`、`save_file` 存新文件时不用令牌，但带 Claude Code 的 `requiresUserInteraction`，Claude Code 每次都会问用户。
-  - 9b（DAZ）还没做。
+  - 9b（DAZ）完成：`set_environment`、`export_file`、`save_scene`、`delete_nodes`，规则 `protocol/SPEC.md` D13 到 D16，S9、S16 加上 DAZ 的三个确认工具。先在隔离 DAZ 里跑了两次探针（`work/daz-runs/20261207-073459-Probe9b`、`20261207-073840-Probe9c`），把规划里“要实测”的几处定下来：新场景在第一次 Iray 渲染前没有环境节点，`new DzEnvironmentNode()` 加进场景能在撤销步里新建；环境贴图是带贴图的浮点属性，只能用 `setMap`；`Scene.removeNode` 放在撤销步里能一步撤回人物、骨骼和贴合的衣物；`saveScene(路径)` 不弹框。实测 `python -I tests/daz/accept_item9b.py`（`work/daz-runs/item9b-20261207-082326.json`，开着 DAZ 的提示框）38 项全过；用户真实配置里的 `RecentFiles.txt` 被保存改动后由驱动脚本还原，其余没动。安装新编的 DLL 经用户在对话里同意（2026-12-07），原来的 0.1.0 发布版 DLL 备份在 `work/dll-backup`。
+  - 负向对照：DAZ 脚本的 14 道守护（指纹核对、先预览、删除和覆盖保存要预览、覆盖要 replace、`RunSilent`、贴图文件夹、恢复选择、内容目录、HDRI 不存在、新建环境节点、嵌套目标、贴合关系、骨骼）逐个拿掉后对应的单元测试变红。
+  - 工具说明：DAZ `tools/list` 17,065 字符（上限 18,000），Blender 18,997 没变。
+  - 和规划写法的出入（实现细节，不改范围）：删除用 `Scene.removeNode` 而不是 `DzDeleteAction`（两者实测都能撤销，前者不依赖界面动作）；结果里写明一步撤销能恢复，仍一律走确认。DAZ 导出强制关掉贴图文件夹和 Maya 脚本，只写目标文件和 OBJ 的 `.mtl`；文本类选项只收三个轴向。`save_scene` 不拒绝内容目录（用户本来就把场景存在那里），`export_file` 拒绝。
 
 ### 10. 补测第 6 项没实测的（2026-12-07 加，已确认）
 

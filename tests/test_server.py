@@ -221,8 +221,9 @@ class ServerTest(unittest.TestCase):
         tools = self.h.call("tools/list")["result"]["tools"]
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
         changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
-                    "export_to_blender"}
-        destructive = {"run_daz_script", "load_from_blender"}  # clients ask first
+                    "export_to_blender", "set_environment"}
+        # clients ask first; the last three after a preview (S16)
+        destructive = {"run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes"}
         for t in catalog.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
             asks = t["name"] in destructive
@@ -238,7 +239,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((zap["annotations"]["readOnlyHint"], zap["annotations"]["destructiveHint"],
                           zap["annotations"]["idempotentHint"]), (False, True, False))
         self.assertIn("confirm", zap["inputSchema"]["properties"])
-        self.assertFalse(any("_meta" in t for t in tools if t["name"] != "zap"))
+        self.assertEqual({t["name"] for t in tools if "_meta" in t}, {"zap", "export_file", "save_scene", "delete_nodes"})
         # Blender's tools find objects as rule B3 says: its instructions say so once, not each description
         blender = srv.Server("blender", lambda m: None, root=self.h.root)
         self.assertIn(catalog.OBJECT_NOTE, blender._instructions())

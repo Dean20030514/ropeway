@@ -19,10 +19,12 @@ STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
 DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
              "load_content", "set_properties", "create_node", "frame_camera", "render_image", "export_to_blender",
-             "load_from_blender"]
+             "load_from_blender", "set_environment", "export_file", "save_scene", "delete_nodes"]
+CONFIRMED = {"export_file", "save_scene", "delete_nodes"}  # S16, D14 to D16
 CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
-            "export_to_blender", "load_from_blender"}  # S9, D6 to D12
-DESTRUCTIVE = {"run_daz_script", "load_from_blender"}  # D5; D12 overwrites saved clothing with replace
+            "export_to_blender", "load_from_blender", "set_environment"} | CONFIRMED  # S9, D6 to D16
+# D5; D12 overwrites saved clothing with replace
+DESTRUCTIVE = {"run_daz_script", "load_from_blender"} | CONFIRMED
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
 
 
@@ -842,6 +844,306 @@ class DazScriptTest(unittest.TestCase):
             r = self.text("load_from_blender", args, **dict(base, bridge={"load": {"result": dict(old, poses=[])}}))
             self.assertIsNone(r["timeline"], args)
 
+    def test_set_environment(self):
+        # rule D13: Iray's Environment Options node, made when the scene has none yet (inside the undo step); the mode
+        # by index; the map set with setMap, only from an image file that exists; every argument checked first
+        tmp = self.folder()
+        hdr = tmp + "/sky.hdr"
+        for f in (hdr, tmp + "/sky.txt"):
+            open(f, "w").close()
+        os.mkdir(tmp + "/dir.hdr")
+        got = self.ok("set_environment", {"mode": "dome_only", "hdri": hdr.replace("/", "\\"), "intensity": 2.5,
+                                          "rotation_degrees": 90, "draw_dome": True})
+        r = json.loads(got["out"]["content"][0]["text"])
+        env = {n["path"]: n for n in got["state"]}["Environment Options"]
+        self.assertEqual((r["node"], r["id"], r["created"], r["before"], r["undo"]),
+                         ("Environment Options", env["id"], True, None, "DazBlenderMCP set_environment"))
+        self.assertEqual(r["after"], {"mode": "dome_only", "mode_label": "Dome Only", "hdri": hdr, "intensity": 2.5,
+                                      "rotation_degrees": 90, "draw_dome": True})
+        self.assertEqual((env["props"]["Environment Mode"], env["props"]["Draw Dome"], env["maps"]),
+                         (1, 1, {"Environment Map": hdr}))
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_environment"])
+        self.assertNotIn("notes", r)
+
+        # the scene's node is used (the first of two, said); '' removes the map; another renderer is said
+        old = {"name": "Environment Options", "id": 80, "cls": "DzEnvironmentNode", "map": "C:/old/sky.hdr"}
+        nodes = [old, {"name": "Environment Options 2", "id": 81, "cls": "DzEnvironmentNode"}]
+        got = self.ok("set_environment", {"hdri": " ", "intensity": 0, "mode": "scene_only"}, nodes=nodes,
+                      render={"renderer": "3Delight", "rendererClass": "Dz3DelightRenderer"})
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["node"], r["id"], r["created"], r["before"]["hdri"], r["before"]["mode"]),
+                         ("Environment Options", 80, False, "C:/old/sky.hdr", "dome_and_scene"))
+        self.assertEqual((r["after"]["hdri"], r["after"]["intensity"], r["after"]["mode"]), (None, 0, "scene_only"))
+        self.assertEqual(r["notes"], ["the scene has 2 environment nodes; the first was set",
+                                      "the active renderer is 3Delight: these are Iray's settings"])
+        self.assertEqual({n["id"]: n["maps"] for n in got["state"]}[80], {"Environment Map": None})
+
+        for args, words in [({}, "nothing to set"), ({"mode": "dome"}, "mode must be one of dome_and_scene, dome_only"),
+                            ({"hdri": "sky.hdr"}, "absolute path"), ({"hdri": tmp + "/../sky.hdr"}, "'..'"),
+                            ({"hdri": tmp + "/sky.txt"}, "must be an image file"),
+                            ({"hdri": tmp + "/missing.hdr"}, "no file"), ({"hdri": tmp + "/dir.hdr"}, "no file"),
+                            ({"intensity": -1}, "must not be negative"), ({"intensity": "1"}, "intensity must be a number"),
+                            ({"rotation_degrees": 361}, "from 0 to 360"), ({"draw_dome": 1}, "true or false"),
+                            ({"mode": "dome_only", "hdri": tmp + "/missing.hdr"}, "no file")]:
+            got = self.run_tool("set_environment", args)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertEqual(got["undo"], [], args)
+            self.assertNotIn("Environment Options", [n["path"] for n in got["state"]], args)
+        # Daz Studio does not take the image: the step (with the node it made) is cancelled
+        got = self.run_tool("set_environment", {"hdri": hdr}, environment={"refuses": True})
+        self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", ["hold", "cancel"]))
+        self.assertIn("did not take", got["out"]["error"]["message"])
+        # a Daz Studio whose scripts cannot make the node: fine while the scene has one
+        got = self.run_tool("set_environment", {"draw_dome": True}, environment={"noClass": True})
+        self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", []))
+        self.assertIn("cannot make Iray's Environment Options node", got["out"]["error"]["message"])
+        r = self.text("set_environment", {"draw_dome": True}, nodes=[old], environment={"noClass": True})
+        self.assertTrue(r["after"]["draw_dome"])
+
+    def test_export_file(self):
+        # rules D14 and S16: FBX or OBJ by the file's extension through Daz Studio's exporter without its dialog; the
+        # selected nodes by default (a selected bone stands for its figure); options checked against the exporter's
+        # own; existing files only with replace, after a preview, as long as nothing changed since; the selection put
+        # back; nothing in the undo history
+        tmp = self.folder()
+        out, lib = tmp + "/out", tmp + "/lib"
+        for d in (out, lib, out + "/d.obj"):
+            os.makedirs(d)
+        base: dict[str, Any] = {"content": {"dirs": [lib], "loads": {}}}
+
+        def selection(got):
+            return [n["path"] for n in got["state"] if n["selected"]], got["primary"]
+
+        got = self.ok("export_file", {"file": out + "/a.obj"}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["file"], r["format"], r["exporter"], r["nodes"], r["node_count"]),
+                         (out + "/a.obj", "obj", "DzObjExporter", ["Genesis9"], 1))
+        self.assertEqual(([w["file"] for w in r["written"]], r["written_count"], r["overwritten"]),
+                         (["a.mtl", "a.obj"], 2, []))
+        self.assertEqual(r["options"], {"IncludeParented": True, "SelectedOnly": True, "SelectedRootsOnly": True,
+                                        "PrimaryRootOnly": False, "CollectMaps": False})
+        export = got["exports"][0]
+        self.assertEqual((export["cls"], export["file"], export["selected"], export["primary"]),
+                         ("DzObjExporter", out + "/a.obj", ["Genesis9"], "Genesis9"))
+        self.assertEqual((export["options"]["RunSilent"], export["options"]["IgnoreInvisible"]), (1, True))
+        self.assertEqual((got["undo"], selection(got)), ([], (["Genesis9"], "Genesis9")))
+        self.assertNotIn("notes", r)
+
+        # named nodes (the same one twice counts once); the exporter's texture folder is off even when its default is on
+        got = self.ok("export_file", {"file": out + "/b.FBX", "nodes": ["Camera", "#61", "Camera 1"],
+                                      "options": {"IncludeMorphs": True}}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        export = got["exports"][0]
+        self.assertEqual((r["format"], r["nodes"], [w["file"] for w in r["written"]]),
+                         ("fbx", ["Camera", "Group/Cube"], ["b.FBX"]))
+        self.assertEqual((export["selected"], export["primary"]), (["Camera", "Cube"], "Camera"))
+        self.assertEqual(r["options"], {"IncludeFigures": True, "IncludeProps": True, "IncludeMorphs": True,
+                                        "IncludeSelectedOnly": True, "CollectTextures": False,
+                                        "GenerateMayaHelperScript": False})
+        self.assertEqual((export["options"]["CollectTextures"], export["options"]["RunSilent"]), (False, 1))
+        self.assertEqual(selection(got), (["Genesis9"], "Genesis9"))
+
+        # a selected bone (a click on a figure) stands for its figure; hidden nodes are said, differently per format
+        rig = [{"name": "G", "id": 1, "cls": "DzFigure", "object": {}, "children": [bone("hip", id=2, selected=True)]},
+               {"name": "Lamp", "id": 3, "cls": "DzSpotLight", "hidden": True}]
+        got = self.ok("export_file", {"file": out + "/g.obj"}, nodes=rig, **base)
+        self.assertEqual((got["exports"][0]["selected"], got["primary"]), (["G"], "hip"))
+        for ext, words in ((".obj", "(OBJ leaves hidden nodes out"), (".fbx", "(FBX exports them")):
+            r = self.text("export_file", {"file": out + "/lamp" + ext, "nodes": ["Lamp", "G"]}, nodes=rig, **base)
+            self.assertEqual(len(r["notes"]), 1, ext)
+            self.assertTrue(r["notes"][0].startswith("hidden: Lamp " + words), r["notes"])
+
+        # options of each type; without its .mtl an OBJ does not touch an existing one
+        open(out + "/c.mtl", "w").close()
+        got = self.ok("export_file", {"file": out + "/c.obj", "options": {
+            "WriteMtllib": False, "VertAxis": "Z", "Scale": 2.54, "FloatPrecision": 6, "IncludeParented": False}}, **base)
+        self.assertEqual([w["file"] for w in json.loads(got["out"]["content"][0]["text"])["written"]], ["c.obj"])
+        o = got["exports"][0]["options"]
+        self.assertEqual((o["WriteMtllib"], o["VertAxis"], o["Scale"], o["FloatPrecision"], o["IncludeParented"]),
+                         (False, "Z", 2.54, 6, False))
+
+        # overwriting: refused without replace; with it a preview, then the export only with the preview's fingerprint
+        args: dict[str, Any] = {"file": out + "/a.obj"}
+        got = self.run_tool("export_file", args, **base)
+        self.assertEqual(got["out"]["error"]["code"], "invalid_arguments")
+        self.assertIn("these files exist (give replace", got["out"]["error"]["message"])
+        self.assertIn(out + "/a.mtl", got["out"]["error"]["message"])
+        self.assertEqual(got["exports"], [])
+        args["replace"] = True
+        got = self.ok("export_file", args, **base)
+        preview = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((preview["tool"], preview["needs_confirmation"], preview["nodes"], preview["node_count"]),
+                         ("export_file", True, ["Genesis9"], 1))
+        self.assertEqual([w["file"] for w in preview["will_overwrite"]], [out + "/a.obj", out + "/a.mtl"])
+        self.assertEqual(sorted(preview["will_overwrite"][0]), ["file", "modified", "size"])
+        self.assertRegex(preview["fingerprint"], r"^[0-9a-f]{16}$")
+        self.assertEqual(got["exports"], [])
+        got = self.ok("export_file", dict(args, _confirmed=preview["fingerprint"]), **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["overwritten"], r["written_count"], len(got["exports"])), (["a.mtl", "a.obj"], 2, 1))
+        # the files changed since that preview; a made-up fingerprint; other nodes or options than previewed
+        got = self.ok("export_file", args, **base)
+        again = json.loads(got["out"]["content"][0]["text"])["fingerprint"]
+        self.assertNotEqual(again, preview["fingerprint"])
+        for confirmed, extra in ((preview["fingerprint"], {}), ("0" * 16, {}), (again, {"nodes": ["Camera"]}),
+                                 (again, {"options": {"Scale": 2}})):
+            got = self.run_tool("export_file", dict(args, _confirmed=confirmed, **extra), **base)
+            self.assertEqual(got["out"]["error"]["code"], "failed", extra)
+            self.assertIn("changed since the preview", got["out"]["error"]["message"])
+            self.assertEqual(got["exports"], [], extra)
+
+        usable = ("Options of DzObjExporter: DepthAxis, FloatPrecision, IgnoreInvisible, IncludeParented, LatAxis, "
+                  "Scale, VertAxis, WriteMtllib, WriteVN")
+        x = out + "/x.obj"
+        for args, words in [({"file": out + "/x.abc"}, "file must end in .fbx or .obj"),
+                            ({"file": "x.obj"}, "absolute path"), ({"file": out + "/../x.obj"}, "'..'"),
+                            ({"file": out + "/missing/x.obj"}, "does not exist"), ({"file": out + "/d.obj"}, "is a folder"),
+                            ({"file": lib + "/x.obj"}, "never go into a content directory"),
+                            ({"file": x, "options": {"Nope": 1}}, "Nope: not an option of DzObjExporter. " + usable),
+                            ({"file": x, "options": {"CollectMaps": True}}, "CollectMaps: set by this tool"),
+                            ({"file": x, "options": {"RunSilent": 0}}, "RunSilent: set by this tool"),
+                            ({"file": x, "options": {"Preset": "x"}}, "Preset: not accepted (of the text options only"),
+                            ({"file": out + "/x.fbx", "options": {"SelectedOnly": True}}, "not an option of DzFbxExporter"),
+                            ({"file": x, "options": {"IgnoreInvisible": 1}}, "IgnoreInvisible: must be true or false"),
+                            ({"file": x, "options": {"FloatPrecision": 2.5}}, "must be a whole number"),
+                            ({"file": x, "options": {"VertAxis": "up"}}, "must be X, Y or Z"),
+                            ({"file": x, "options": {"Scale": "2"}}, "Scale: must be a number"),
+                            ({"file": x, "options": [1]}, "options must be an object"),
+                            ({"file": x, "nodes": ["Genesis9/hip"]}, "is a bone: name its figure"),
+                            ({"file": x, "nodes": ["Nope"]}, "no node")]:
+            got = self.run_tool("export_file", args, **base)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertEqual((got["exports"], got["undo"]), ([], []), args)
+        self.assertFalse(os.path.exists(x))
+        e = self.error("export_file", {"file": x}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
+        self.assertEqual(e["code"], "invalid_arguments")
+        self.assertIn("nothing to export", e["message"])
+        # the exporter fails, or Daz Studio has none: the selection is back
+        got = self.run_tool("export_file", {"file": x, "nodes": ["Camera"]}, **dict(base, export={"error": 3}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("did not write " + json.dumps(x) + " (error 3)", got["out"]["error"]["message"])
+        self.assertEqual((got["exports"][0]["selected"], selection(got)), (["Camera"], (["Genesis9"], "Genesis9")))
+        e = self.error("export_file", {"file": out + "/x.fbx"}, **dict(base, export={"missing": "DzFbxExporter"}))
+        self.assertEqual((e["code"], e["message"]), ("failed", "Daz Studio has no DzFbxExporter"))
+
+    def test_save_scene(self):
+        # rules D15 and S16: a new file is saved at once and becomes the scene's file (Save As); overwriting, the open
+        # file included, previews what is there and saves only with the preview's fingerprint
+        tmp = self.folder()
+        out = tmp + "/out"
+        os.mkdir(out)
+        new = out + "/new.duf"
+        got = self.ok("save_scene", {"file": new.replace("/", "\\")})
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["file"], [w["file"] for w in r["written"]], r["overwritten"], r["open_file"],
+                          r["unsaved_changes"]),
+                         (new, [new, new + ".png", out + "/new.tip.png"], [], new, False))
+        self.assertEqual((got["saves"], got["sceneFile"], got["needsSave"], got["undo"]), ([new], new, False, []))
+
+        # where it is: the open file is overwritten only after a preview
+        opened = {"file": new, "needsSave": True, "nodes": []}
+        got = self.ok("save_scene", {}, scene=opened)
+        preview = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((preview["tool"], preview["file"], preview["needs_confirmation"], preview["open_file"],
+                          preview["unsaved_changes"]), ("save_scene", new, True, True, True))
+        self.assertEqual([w["file"] for w in preview["will_overwrite"]], [new, new + ".png", out + "/new.tip.png"])
+        self.assertEqual(got["saves"], [])
+        got = self.ok("save_scene", {"_confirmed": preview["fingerprint"]}, scene=opened)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["overwritten"], got["saves"], got["needsSave"]), ([new, new + ".png", out + "/new.tip.png"],
+                                                                             [new], False))
+        # the files changed since the preview; a fingerprint for another file
+        got = self.ok("save_scene", {}, scene=opened)
+        fp = json.loads(got["out"]["content"][0]["text"])["fingerprint"]
+        for args in ({"_confirmed": preview["fingerprint"]}, {"file": out + "/other.duf", "_confirmed": fp}):
+            got = self.run_tool("save_scene", args, scene=opened)
+            self.assertEqual(got["out"]["error"]["code"], "failed", args)
+            self.assertIn("changed since the preview", got["out"]["error"]["message"])
+            self.assertEqual(got["saves"], [], args)
+
+        # another file with only Daz Studio's thumbnail there: previewed too; not the open file
+        open(out + "/thumb.duf.png", "w").close()
+        got = self.ok("save_scene", {"file": out + "/thumb.duf"}, scene=opened)
+        preview = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(([w["file"] for w in preview["will_overwrite"]], preview["open_file"], got["saves"]),
+                         ([out + "/thumb.duf.png"], False, []))
+
+        for args, words, case in [({}, "the scene has never been saved: give file", {"nodes": []}),
+                                  ({"file": out + "/x.txt"}, "file must end in .duf", opened),
+                                  ({"file": "x.duf"}, "absolute path", opened),
+                                  ({"file": out + "/missing/x.duf"}, "does not exist", opened)]:
+            got = self.run_tool("save_scene", args, scene=case)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertEqual(got["saves"], [], args)
+        # Daz Studio does not save: said, with a hint when it was to overwrite
+        e = self.error("save_scene", {"file": out + "/err.duf"}, scene=opened, save={"error": 5})
+        self.assertEqual(e["code"], "failed")
+        self.assertTrue(e["message"].endswith("(error 5)"), e["message"])
+        fp = self.text("save_scene", {}, scene=opened)["fingerprint"]
+        e = self.error("save_scene", {"_confirmed": fp}, scene=opened, save={"error": 5})
+        self.assertIn("(error 5); it may refuse to overwrite", e["message"])
+
+    def test_delete_nodes(self):
+        # rules D16 and S16: always a preview first, of the nodes that go (with everything parented to them) and of what
+        # fits to or points at them; then one undo step that deletes only what was previewed
+        nodes = scene()["nodes"]
+        camera = [n for n in nodes if n["name"] == "Camera"][0]
+        camera["props"] = [{"name": "Point At", "cls": "DzNumericNodeProperty", "value": 0, "target": "Genesis9"}]
+        nodes.append({"name": "Environment Options", "id": 80, "cls": "DzEnvironmentNode", "sun": "Sun"})
+        got = self.ok("delete_nodes", {"nodes": ["Genesis 9"]}, nodes=nodes)
+        preview = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((preview["tool"], preview["needs_confirmation"], preview["count"], preview["bones"],
+                          preview["viewport_camera"]), ("delete_nodes", True, 2, 3, False))
+        self.assertEqual(preview["will_delete"],
+                         [{"id": 10, "path": "Genesis9", "label": "Genesis 9", "kind": "figure"},
+                          {"id": 30, "path": "Genesis9/hip/head/Hat", "label": "Hat", "kind": "prop"}])
+        self.assertEqual(preview["affected"], [{"node": "Shirt", "fitted_to": "Genesis9"},
+                                               {"node": "Camera", "property": "Point At", "points_at": "Genesis9"}])
+        self.assertIn("One undo in Daz Studio brings them back", preview["note"])
+        self.assertEqual((got["removed"], got["undo"]), ([], []))
+
+        got = self.ok("delete_nodes", {"nodes": ["Genesis 9"], "_confirmed": preview["fingerprint"]}, nodes=nodes)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["deleted"], r["count"], r["affected"], r["undo"]),
+                         (preview["will_delete"], 2, preview["affected"], "DazBlenderMCP delete_nodes"))
+        self.assertFalse({"tool", "will_delete", "needs_confirmation", "fingerprint"} & set(r))
+        self.assertEqual((got["removed"], got["undo"]), (["Genesis9"], ["hold", "DazBlenderMCP delete_nodes"]))
+        self.assertFalse({"Genesis9", "Genesis9/hip/head/Hat"} & {n["path"] for n in got["state"]})
+
+        # only what was previewed: a made-up fingerprint, or one for other nodes, deletes nothing
+        for args in ({"nodes": ["Genesis9"], "_confirmed": "0" * 16}, {"nodes": ["Hat"], "_confirmed": preview["fingerprint"]}):
+            got = self.run_tool("delete_nodes", args, nodes=nodes)
+            self.assertEqual(got["out"]["error"]["code"], "failed", args)
+            self.assertIn("changed since the preview", got["out"]["error"]["message"])
+            self.assertEqual((got["removed"], got["undo"]), ([], []), args)
+
+        # a node inside another named one goes with it; a light the environment's sun points at; the viewport's camera
+        fp = self.text("delete_nodes", {"nodes": ["#62", "Group"]}, nodes=nodes)
+        self.assertEqual([row["path"] for row in fp["will_delete"]],
+                         ["Group", "Group/Cube", "Group/Box", "Group/Sub", "Group/Sub/Cube"])
+        got = self.ok("delete_nodes", {"nodes": ["#62", "Group"], "_confirmed": fp["fingerprint"]}, nodes=nodes)
+        self.assertEqual(got["removed"], ["Group"])
+        sun = self.text("delete_nodes", {"nodes": ["Sun"]}, nodes=nodes)
+        self.assertEqual(sun["affected"], [{"node": "Environment Options", "property": "SS Sun Direction",
+                                            "points_at": "Sun"}])
+        self.assertTrue(self.text("delete_nodes", {"nodes": ["Camera"]}, nodes=nodes,
+                                  viewport={"camera": "Camera"})["viewport_camera"])
+
+        for names, words in ((["Genesis9/hip"], "is a bone: delete its figure"), (["Nope"], "no node")):
+            got = self.run_tool("delete_nodes", {"nodes": names}, nodes=nodes)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", names)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual((got["removed"], got["undo"]), ([], []))
+        # Daz Studio does not delete: the undo step is cancelled
+        got = self.run_tool("delete_nodes", {"nodes": ["Genesis9"], "_confirmed": preview["fingerprint"]}, nodes=nodes,
+                            remove={"fail": True})
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("did not delete Genesis9; nothing was deleted", got["out"]["error"]["message"])
+        self.assertEqual(got["undo"], ["hold", "cancel"])
+
 
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
@@ -853,9 +1155,15 @@ class CatalogTest(unittest.TestCase):
             raw = name == "run_daz_script"
             a = t["annotations"]
             idempotent = not raw and name not in {"load_content", "create_node", "render_image", "export_to_blender",
-                                                  "load_from_blender"}
+                                                  "load_from_blender"} | CONFIRMED
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
                              (not raw and name not in CHANGING, name in DESTRUCTIVE, idempotent, False), name)
+            # S16: the tools that overwrite or delete after a preview take a token and make Claude Code ask
+            confirm = name in CONFIRMED
+            self.assertEqual((t["_confirm"], "confirm" in t["inputSchema"]["properties"], "_meta" in t),
+                             (confirm, confirm, confirm), name)
+        self.assertEqual(tools["set_environment"]["inputSchema"]["properties"]["mode"]["enum"],
+                         list(catalog.DAZ_ENV_MODES))
         self.assertEqual(tools["search_content"]["_runs"], "local")
         self.assertEqual(tools["render_image"]["inputSchema"]["properties"]["max_seconds"]["maximum"],
                          catalog.MAX_RENDER_SECONDS)

@@ -87,6 +87,7 @@ BAKE_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's displacement map size
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 STUDIO_LIGHTS = ("city", "courtyard", "forest", "interior", "night", "studio", "sunrise", "sunset")  # Blender's HDRIs
 EXPORT_FORMATS = (".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz")
+DAZ_ENV_MODES = ("dome_and_scene", "dome_only", "sun_sky_only", "scene_only")  # Iray's Environment Mode, in order
 FILE = {"type": "string", "minLength": 4, "maxLength": 500, "description": "Absolute path."}
 
 
@@ -226,6 +227,33 @@ def _daz_tools():
               "maps": {"type": "boolean", "default": True}, "clothing": {"type": "boolean", "default": True},
               "replace": {"type": "boolean", "default": False}},
              required=("manifest",), read_only=False, destructive=True, idempotent=False),
+        tool("set_environment", "Set the Daz environment",
+             "Set Iray's environment (the Environment Options node, made if missing) as one undo step: mode, an HDRI "
+             "map (absolute path; '' removes it), intensity, dome rotation, whether the dome is drawn.",
+             {"mode": {"type": "string", "enum": list(DAZ_ENV_MODES)},
+              "hdri": {"type": "string", "maxLength": 500},
+              "intensity": {"type": "number", "minimum": 0, "maximum": 10000},
+              "rotation_degrees": {"type": "number", "minimum": 0, "maximum": 360},
+              "draw_dome": {"type": "boolean"}},
+             read_only=False),
+        tool("export_file", "Export Daz nodes",
+             "Export nodes (default: selected) to .fbx or .obj without dialogs. OBJ takes what is parented to them; "
+             "FBX takes a figure with its fitted items. options: the exporter's own (an unknown one lists them). Lists "
+             "the files written. Overwriting needs replace, a preview and confirm. " + NODE_NOTE,
+             {"file": FILE,
+              "nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
+              "options": {"type": "object"},
+              "replace": {"type": "boolean", "default": False}},
+             required=("file",), confirm=True),
+        tool("save_scene", "Save the Daz scene",
+             "Save the scene to a .duf, which becomes the open file (Save As), or where it is. Overwriting previews "
+             "first and needs confirm.",
+             {"file": FILE}, confirm=True),
+        tool("delete_nodes", "Delete Daz nodes",
+             "Delete nodes with everything parented to them (fitted items too). A first call previews what goes and "
+             "what depends on it; a second with confirm deletes, as one undo step. " + NODE_NOTE,
+             {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE}},
+             required=("nodes",), confirm=True),
     ]
 
 

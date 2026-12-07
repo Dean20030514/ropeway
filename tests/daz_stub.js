@@ -392,6 +392,15 @@ const bridgeModule = {
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
 // returns `result` (default: ok with nothing loaded) and records the undo stack it found.
 const loadSpec = bridgeSpec.load || {};
+// Daz Studio's timeline in ticks (spec.timeline; a new scene's: 30 fps, frames 0-30, time 0). `load.timeline` makes the
+// stub loader set it as DazBlenderBridge's plan item 10.2 does ({step, anim: [start, end], play, time}).
+const timeline = Object.assign({step: 160, anim: [0, 4800], play: [0, 4800], time: 0}, spec.timeline || {});
+class DzTimeRange {
+    constructor(start, end) {
+        this.start = start;
+        this.end = end;
+    }
+}
 const importModule = {
     FORMAT_VERSION: "0.9",
     readManifest: (file) => {
@@ -405,6 +414,9 @@ const importModule = {
         bridgeCalls.push({call: "loadPackage", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
                           morphs: opts.morphs, pose: opts.pose, maps: opts.maps, clothing: opts.clothing,
                           busyCursor: busyCursor, undo: undo.slice()});
+        if (loadSpec.timeline) {
+            Object.assign(timeline, JSON.parse(JSON.stringify(loadSpec.timeline)));
+        }
         if (loadSpec.throws) {
             throw new Error(loadSpec.throws);
         }
@@ -560,7 +572,16 @@ const sandbox = {
         getFilename: () => (spec.scene || {}).file || "",
         needsSave: () => !!(spec.scene || {}).needsSave,
         getFrame: () => 0,
+        getTimeStep: () => timeline.step,
+        setTimeStep: (s) => { timeline.step = s; },
+        getAnimRange: () => new DzTimeRange(timeline.anim[0], timeline.anim[1]),
+        setAnimRange: (r) => { timeline.anim = [r.start, r.end]; },
+        getPlayRange: () => new DzTimeRange(timeline.play[0], timeline.play[1]),
+        setPlayRange: (r) => { timeline.play = [r.start, r.end]; },
+        getTime: () => timeline.time,
+        setTime: (t) => { timeline.time = t; },
     },
+    DzTimeRange: DzTimeRange,
     MainWindow: {
         getViewportMgr: () => ({
             getActiveViewport: () => (view.none ? null : {
@@ -630,5 +651,5 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
 process.stdout.write(JSON.stringify({
     out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
-    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor,
+    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline,
 }));

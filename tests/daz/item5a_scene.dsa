@@ -20,7 +20,18 @@
 //        hip's and the figure's translation and the morph over frames 0-last, sets the play range to them and the
 //        time to `current` (as DazBlenderBridge's tests/daz/anim_g9.dsa does)
 //   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one
-//        key ("owner:property" -> [[time, value, interpolation], ...]), the time, the play range, the time step
+//        key ("owner:property" -> [[time, value, interpolation], ...]), the time, the play and animation ranges, the
+//        time step
+// and for plan item 5d (tests/daz/accept_item5d.py):
+//   {"op": "timeline", "set": {"step": s, "anim": [t0, t1], "play": [t0, t1], "time": t}}  sets the time step, the
+//        animation range, then the play range and the time (in ticks; "set" optional); the timeline as it is then
+//   {"op": "prekey", "id": <figure>, "keys": [[bone or "", property name, tick, value], ...]}  keys those channels
+//   {"op": "sample", "id": <figure>, "urls": [...], "frames": [...]}  what Daz Studio shows for each pose preset URL
+//        (name://@selection[/bone][#modifier]:?channel[/axis]/value) at each frame of the current time step: a bone's
+//        or the figure's channel with its controllers (getValue), a slider's own value (getRawValue); the time is put
+//        back afterwards
+//   {"op": "bridge_load", "id": <figure>, "manifest": ...}  DazBlenderBridge's loadPackage called directly
+//        (job.bridgeScripts) inside an undo hold that is then cancelled: the tool's failure path without its own repair
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
 // Keep this file ASCII. Adapted from item4a_scene.dsa.
@@ -243,8 +254,101 @@
             }
         });
         const play = Scene.getPlayRange();
+        const anim = Scene.getAnimRange();
         return { keyed: snap, count: Object.keys(snap).length, time: Scene.getTime(), play: [play.start, play.end],
-            step: Scene.getTimeStep() };
+            anim: [anim.start, anim.end], step: Scene.getTimeStep() };
+    }
+
+    // plan item 5d (tests/daz/check_item5d.py)
+    function timelineNow() {
+        const anim = Scene.getAnimRange();
+        const play = Scene.getPlayRange();
+        return { step: Scene.getTimeStep(), anim: [anim.start, anim.end], play: [play.start, play.end],
+            time: Scene.getTime() };
+    }
+
+    function timeline(cmd) {
+        const t = cmd.set;
+        if (t) {
+            Scene.setTimeStep(t.step);
+            Scene.setAnimRange(new DzTimeRange(t.anim[0], t.anim[1]));  // the play range stays within it: first
+            Scene.setPlayRange(new DzTimeRange(t.play[0], t.play[1]));
+            Scene.setTime(t.time);
+        }
+        return timelineNow();
+    }
+
+    function prekey(cmd) {
+        const fig = Scene.findNodeByElementID(cmd.id);
+        cmd.keys.forEach(function (k) {
+            const node = k[0] ? fig.findBone(k[0]) : fig;
+            const p = node ? node.findProperty(k[1]) : null;
+            if (!p) { throw new Error("no property " + k[0] + ":" + k[1]); }
+            p.setValue(k[2], k[3]);
+        });
+        return cmd.keys.length;
+    }
+
+    const URL = /^name:\/\/@selection(?:\/([^:#?]+))?(?:#([^:?]+))?:\?([a-z]+)(?:\/([a-z]+))?\/value$/;
+    const GETTERS = {
+        rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },
+        translation: { x: "getXPosControl", y: "getYPosControl", z: "getZPosControl" },
+        scale: { x: "getXScaleControl", y: "getYScaleControl", z: "getZScaleControl", general: "getScaleControl" },
+    };
+    function channel(fig, url) {
+        const p = URL.exec(url);
+        if (!p) { return null; }
+        if (p[2]) {
+            const name = decodeURIComponent(p[2]);
+            const mod = fig.getObject() ? fig.getObject().findModifier(name) : null;
+            const prop = mod && mod.getValueControl ? mod.getValueControl() : fig.findProperty(name);
+            return prop ? { prop: prop, own: true } : null;
+        }
+        const node = p[1] ? fig.findBone(decodeURIComponent(p[1])) : fig;
+        const g = p[4] && GETTERS[p[3]] && GETTERS[p[3]][p[4]];
+        return node && g && node[g] ? { prop: node[g](), own: false } : null;
+    }
+
+    function sample(cmd) {
+        const fig = Scene.findNodeByElementID(cmd.id);
+        const step = Scene.getTimeStep();
+        const time = Scene.getTime();
+        const found = [];
+        const missing = [];
+        cmd.urls.forEach(function (u) {
+            const c = channel(fig, u);
+            if (c) { found.push([u, c]); } else { missing.push(u); }
+        });
+        const values = Object.create(null);  // a URL never meets Object.prototype's accessors (AGENTS.md)
+        found.forEach(function (f) { values[f[0]] = []; });
+        try {
+            cmd.frames.forEach(function (fr) {
+                Scene.setTime(fr * step);
+                found.forEach(function (f) {
+                    values[f[0]].push(r6(f[1].own ? f[1].prop.getRawValue() : f[1].prop.getValue()));
+                });
+            });
+        } finally {
+            Scene.setTime(time);
+        }
+        return { values: values, missing: missing, step: step };
+    }
+
+    function bridgeLoad(cmd, job) {
+        const dbb = require(job.bridgeScripts + "/dbb_import.js");
+        UndoStack.beginHold();
+        let r = null;
+        let error = null;
+        try {
+            r = dbb.loadPackage({ manifest: cmd.manifest, figure: Scene.findNodeByElementID(cmd.id) });
+        } catch (e) {
+            error = String(e);
+        }
+        const during = timelineNow();
+        UndoStack.cancel();
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        return { ok: r ? r.ok : null, error: error, warnings: r ? r.warnings.slice(0, 5) : [], during: during,
+            after: timelineNow(), undo_caption: String(UndoStack.getUndoCaption()) };
     }
 
     function bridgeExport(cmd, job) {
@@ -278,6 +382,8 @@
                 : cmd.op === "bridge_export" ? bridgeExport(cmd, job) : cmd.op === "undo" ? undo()
                 : cmd.op === "materials" ? materials(cmd) : cmd.op === "followers" ? followers(cmd)
                 : cmd.op === "nodes" ? nodes() : cmd.op === "animate" ? animate(cmd) : cmd.op === "keys" ? keys(cmd)
+                : cmd.op === "timeline" ? timeline(cmd) : cmd.op === "prekey" ? prekey(cmd)
+                : cmd.op === "sample" ? sample(cmd) : cmd.op === "bridge_load" ? bridgeLoad(cmd, job)
                 : null;
             if (value === null) { throw new Error("unknown op " + cmd.op); }
             ack = { ok: true, value: value };

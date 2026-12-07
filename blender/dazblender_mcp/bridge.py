@@ -33,7 +33,10 @@ MAX_WARNINGS = 20
 # export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
 MAP_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's bake.SIZES
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
-FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size")
+FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
+                  "frame_end")
+# the exporter's options from DazBlenderBridge's plan item 10.2 (its commit b5fbaac) on, passed only when asked for
+EXPORT_ANIMATION_OPTIONS = ("animation", "frame_start", "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
@@ -49,6 +52,14 @@ SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"} 
 
 def invalid(message):
     return ToolError("invalid_arguments", message)
+
+
+def _parameters(func):
+    """The names a DazBlenderBridge function takes: its options grow from version to version."""
+    try:
+        return inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return {}
 
 
 def bridge_module():
@@ -203,10 +214,7 @@ def import_daz_package(call):
     edit.need_object_mode()
 
     options = {"apply_daz_pose": a.get("apply_daz_pose", True), "subdivision": a.get("subdivision", True)}
-    try:
-        known = inspect.signature(bridge.importer.import_package).parameters
-    except (TypeError, ValueError):
-        known = {}
+    known = _parameters(bridge.importer.import_package)
     options.update((k, a.get(k, True)) for k in ANIMATION_OPTIONS if k in known)
 
     context = bpy.context
@@ -349,6 +357,10 @@ def export_to_daz(call):
     if wrong:
         raise invalid(f"{', '.join(wrong)} " + ("do not apply to clothing (figure is given)" if wear else
                                                  "apply only to clothing: give figure too"))
+    if not a.get("animation") and ("frame_start" in a or "frame_end" in a):
+        raise invalid("frame_start and frame_end apply only with animation: true")
+    if a.get("animation") and not a.get("pose"):
+        raise invalid("the animation is sent as the pose preset, one key per frame: give pose: true too")
     if not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
         raise invalid("nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a "
                       "Blender-made mesh as clothing)")
@@ -397,6 +409,12 @@ def export_to_daz(call):
                        "report": report}
             if "pose_name" in a:
                 options["pose_name"] = a["pose_name"]
+            if a.get("animation"):
+                if not set(EXPORT_ANIMATION_OPTIONS) <= set(_parameters(exporter.plan_export)):
+                    raise ToolError("failed", "animation needs DazBlenderBridge's plan item 10.2 (its commit b5fbaac) "
+                                              "or later: update its Blender extension and Daz scripts together; "
+                                              "nothing was written")
+                options.update((k, a[k]) for k in EXPORT_ANIMATION_OPTIONS if k in a)
             files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
             warnings = []
             if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
@@ -451,7 +469,9 @@ def export_to_daz(call):
            "kind": "clothing" if wear else "figure", "object": obj.name, "figure": figure.name if figure is not None else None,
            "assets": rows, "assets_total": len(assets), "files_written": len(files),
            "replaced": [shown(p, content_dir) for p in existing[:20]], "replaced_total": len(existing),
-           "sliders": report.get("sliders"), "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings),
+           "sliders": report.get("sliders"),
+           "animation": report.get("animation") if isinstance(report.get("animation"), dict) else None,
+           "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings),
            "seconds": round(time.monotonic() - t0, 2),
            "next": "Daz Studio: load_from_blender with this manifest (the figure must be in Daz Studio's scene)"}
     if "bake" in report:

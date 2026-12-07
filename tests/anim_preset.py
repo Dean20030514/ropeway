@@ -1,0 +1,33 @@
+"""What an animated pose preset holds (DazBlenderBridge's exchange format 0.10, "Animation"): shared by plan item 5d's
+acceptance on the Blender side (tests/blender/accept_item5d.py) and the Daz side (tests/daz/check_item5d.py)."""
+
+import json
+
+# Keys Daz Studio set in plan item 5c (tests/daz/item5a_scene.dsa, op "animate"; frames 0-29 at 30 fps), at frames
+# where each has a key: after Daz -> Blender (5c) -> Daz (5d) the pose preset and Daz Studio show these values again.
+ROUND_TRIP = {
+    "name://@selection/l_upperarm:?rotation/z/value": {0: 0.0, 10: -40.0, 29: 10.0},
+    "name://@selection/r_thigh:?rotation/x/value": {0: 0.0, 8: -30.0, 29: 0.0},
+    "name://@selection/hip:?translation/y/value": {0: 0.0, 29: -5.0},
+    "name://@selection:?translation/x/value": {0: 0.0, 29: 40.0},  # the figure node's own channel
+}
+ROUND_TRIP_TOLERANCE = 0.05  # degrees or cm
+
+
+def read_preset(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def preset_series(path, fps, first, count):
+    """URL -> its value at each frame first .. first + count - 1 (None where a key is missing): a property with one
+    key holds that value at every frame, the others one key [frame / fps, value] per frame."""
+    out = {}
+    for a in read_preset(path)["scene"]["animations"]:
+        keys = a["keys"]
+        if len(keys) == 1:
+            out[a["url"]] = [keys[0][1]] * count
+        else:
+            by_frame = {round(t * fps): v for t, v in keys}
+            out[a["url"]] = [by_frame.get(first + i) for i in range(count)]
+    return out

@@ -203,9 +203,8 @@ def _daz_tools():
              "import_daz_package. Needs DazBlenderBridge's Daz scripts. Morphs are baked at their values; morphs "
              "(names or labels) and active_morphs (every morph not at 0) also become shape keys; hd adds the HD "
              "shape (large files); sliders keeps pose control groups adjustable ('all', or e.g. 'Head/Expressions'; "
-             "an unknown one lists the figure's); animation adds the play range frame by frame (pose, morphs, "
-             "transforms; needs DazBlenderBridge 0.10 or later). folder is a new or empty folder outside the content "
-             "directories "
+             "an unknown one lists the figure's); animation adds the play range frame by frame. folder is a new or "
+             "empty folder outside the content directories "
              "(default: DazBlenderMCP/exports/<label>-<time> in Daz Studio's documents folder): nothing is "
              "overwritten. The scene is left as it was. Takes about 10 to 30 s. " + NODE_NOTE + " " + DATA_NOTE,
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE,
@@ -225,9 +224,10 @@ def _daz_tools():
              "morphs (an earlier send's are updated) at their Blender values, the pose, displacement maps, and "
              "clothing fitted with the Transfer Utility and saved as a wearable in the package's content directory. "
              "The figure must be in the scene (figure picks one when several match). manifest is the absolute path "
-             "of its manifest.json or folder. If anything fails the scene is put back. Saved clothing that exists is "
-             "refused unless replace. Reports whether the content directory is mapped: morphs in an unmapped one "
-             "are lost when the scene is reopened. Undo in Daz leaves loaded morphs on the figure at 0 and keeps "
+             "of its manifest.json or folder. An animated package keys the pose per frame and sets Daz Studio's "
+             "frame rate, range and current frame. If anything fails the scene is put back. Saved clothing that "
+             "exists is refused unless replace. Reports whether the content directory is mapped: morphs in an "
+             "unmapped one are lost when the scene is reopened. Undo in Daz leaves loaded morphs on the figure at 0 and keeps "
              "fitted clothing (delete it if unwanted). Needs DazBlenderBridge's Daz scripts. " + NODE_NOTE + " "
              + DATA_NOTE,
              {"manifest": {"type": "string", "minLength": 4, "maxLength": 500,
@@ -390,9 +390,9 @@ def _blender_tools():
              "Daz Exchange Package does: figures with armature, shape keys and materials, clothing, hair, props. "
              "manifest is the absolute path of its manifest.json (or its folder), as the Daz server's "
              "export_to_blender returns it. apply_daz_pose poses the armature as in Daz Studio; subdivision adds "
-             "Subdivision or Multires modifiers where Daz Studio subdivided (both default true). A package with "
-             "animation is keyed (animation) and the scene takes its frame rate, frame range and current frame "
-             "(set_timeline; false re-times the keys to the scene's rate; both default true). Needs the "
+             "Subdivision or Multires modifiers where Daz Studio subdivided (both default true). Animation is keyed "
+             "(animation) and the scene takes the package's frame rate, range and current frame (set_timeline; "
+             "false re-times the keys; both default true). Needs the "
              "DazBlenderBridge extension enabled and Object Mode. Returns the objects made, the animation, the scene "
              "settings it changed, warnings, size and seconds. " + DATA_NOTE,
              {"manifest": {"type": "string", "minLength": 4, "maxLength": 500,
@@ -406,7 +406,8 @@ def _blender_tools():
              "Send a figure imported with import_daz_package back to Daz Studio, or a Blender-made mesh as clothing, "
              "as a DazBlenderBridge package; returns the manifest path for the Daz server's load_from_blender. For a "
              "figure (object: its mesh or armature) send shape_keys (as morphs), pose (with slider values) and/or "
-             "bake_detail (Multires sculpting as displacement maps). For clothing give figure (at rest); object is "
+             "bake_detail (Multires sculpting as displacement maps); animation (with pose) keys each frame from "
+             "frame_start to frame_end (default: the scene's range). For clothing give figure (at rest); object is "
              "the mesh. Files go into content_dir: use a content directory the Daz server's get_app_info lists, not "
              "the user's main library unless they ask. Existing files there are refused unless replace. folder is a "
              "new or empty folder outside content_dir (default: next to the imported package). Needs "
@@ -422,6 +423,9 @@ def _blender_tools():
               "pose_name": {"type": "string", "minLength": 1, "maxLength": 100},
               "bake_detail": {"type": "boolean", "default": False},
               "map_size": {"type": "integer", "enum": list(BAKE_SIZES), "default": 2048},
+              "animation": {"type": "boolean", "default": False},
+              "frame_start": {"type": "integer", "minimum": 0, "maximum": 1000000},
+              "frame_end": {"type": "integer", "minimum": 0, "maximum": 1000000},
               "figure": dict(OBJECT, description="The imported figure the clothing is for."),
               "projection": {"type": "string", "enum": list(PROJECTIONS), "default": "figure",
                              "description": "Where the clothing's weights come from: the figure or a template."},

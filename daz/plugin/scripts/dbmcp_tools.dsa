@@ -1276,6 +1276,22 @@
         return slashes(a).replace(/\/+$/, "").toLowerCase() === slashes(b).replace(/\/+$/, "").toLowerCase();
     }
 
+    // Daz Studio's timeline, which DazBlenderBridge's loader sets for an animated package (its plan item 10.2): put
+    // back explicitly when a load fails
+    function timelineNow() {
+        var anim = Scene.getAnimRange();
+        var play = Scene.getPlayRange();
+        return {step: Scene.getTimeStep(), anim: [anim.start, anim.end], play: [play.start, play.end],
+                time: Scene.getTime()};
+    }
+
+    function setTimelineTo(t) {
+        Scene.setTimeStep(t.step);
+        Scene.setAnimRange(new DzTimeRange(t.anim[0], t.anim[1]));  // the play range stays within this one: first
+        Scene.setPlayRange(new DzTimeRange(t.play[0], t.play[1]));
+        Scene.setTime(t.time);
+    }
+
     tools.load_from_blender = function (args) {
         var file = manifestFile(args.manifest);
         var bridge = bridgeScript("dbb_import.js");
@@ -1324,6 +1340,9 @@
         });
         var started = Date.now();
         var r = null;
+        var animated = !!manifest.timeline && args.pose !== false;  // pose presets keyed at every frame
+        var before = animated ? timelineNow() : null;
+        var stillLoader = false;
         // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the loader lets
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
@@ -1332,16 +1351,31 @@
                 r = bridge.loadPackage({manifest: file, figure: figure, morphs: args.morphs !== false,
                                         pose: args.pose !== false, maps: args.maps !== false,
                                         clothing: args.clothing !== false});
-                if (!r || !r.ok) {
+                // a loader from before DazBlenderBridge's plan item 10.2 has no "timeline" in its result and loads an
+                // animated pose preset as a still one
+                stillLoader = animated && !!r && !("timeline" in r);
+                if (!r || !r.ok || stillLoader) {
                     throw new Error("loadPackage did not load everything");  // withUndo cancels: the scene is put back
                 }
             });
         } catch (e) {
+            var problems = [];
+            if (before) {
+                try {
+                    setTimelineTo(before);
+                } catch (e2) {
+                    problems.push("the timeline: " + clip(e2 && e2.message ? e2.message : e2, 300));
+                }
+            }
             var saved = r ? (r.clothing || []).filter(function (c) { return c.saved; }) : [];
-            fail("failed", "DazBlenderBridge could not load the package: " +
-                 clip(r ? (r.warnings || []).join("; ") || "nothing was loaded" : e && e.message ? e.message : e, 1500) +
-                 ". The scene was put back" + (saved.length ? "; the saved clothing stays in " +
-                 clip(saved.map(function (c) { return c.saved; }).join(", "), 500) : ""));
+            var why = stillLoader ? "the package is animated and the DazBlenderBridge Daz scripts installed here load " +
+                "it as a still pose (they are from before its plan item 10.2): update DazBlenderBridge's Daz scripts " +
+                "and Blender extension together"
+                : r ? (r.warnings || []).join("; ") || "nothing was loaded" : e && e.message ? e.message : e;
+            fail("failed", "DazBlenderBridge could not load the package: " + clip(why, 1500) +
+                 ". The scene was put back" + (problems.length ? " except " + problems.join("; ") : "") +
+                 (saved.length ? "; the saved clothing stays in " +
+                  clip(saved.map(function (c) { return c.saved; }).join(", "), 500) : ""));
         } finally {
             clearBusyCursor();
         }
@@ -1355,9 +1389,23 @@
                 return {name: clip(m.name), label: clip(m.label), figure: clip(m.figure), value: m.value,
                         updated: !!m.updated, mapped: !!m.mapped};
             }),
+            timeline: r.timeline ? {fps: r.timeline.fps, start_frame: r.timeline.start_frame,
+                                    frame_count: r.timeline.frame_count, current_frame: r.timeline.current_frame}
+                : null,
             poses: rows(r.poses, function (p) {
-                return {name: clip(p.name), figure: clip(p.figure), channels: p.channels, sliders: p.sliders,
-                        changed: p.changed, unlocked: p.unlocked};
+                var row = {name: clip(p.name), figure: clip(p.figure), channels: p.channels, sliders: p.sliders,
+                           changed: p.changed, unlocked: p.unlocked};
+                if (p.frames !== undefined) {  // an animated preset (DazBlenderBridge's plan item 10.2)
+                    var blocked = p.blocked || [];
+                    row.frames = p.frames;
+                    row.keys = p.keys;
+                    row.blocked = blocked.slice(0, 10).map(function (b) {
+                        return {channel: clip(b.channel), frame: b.frame, frames: b.frames, value: round(b.value),
+                                target: round(b.target), limited: !!b.limited};
+                    });
+                    row.blocked_total = blocked.length;
+                }
+                return row;
             }),
             maps: rows(r.maps, function (m) {
                 return {name: clip(m.name), figure: clip(m.figure), material: clip(m.material), file: clip(m.file, 500),

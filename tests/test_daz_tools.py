@@ -778,6 +778,70 @@ class DazScriptTest(unittest.TestCase):
                       self.error("load_from_blender", {"manifest": pkg, "replace": True},
                                  **dict(base, bridge={"load": {"result": failed}}))["message"])
 
+    def test_load_from_blender_animation(self):
+        # rule D12: an animated package (DazBlenderBridge's plan item 10.2) sets Daz Studio's timeline; the result gives
+        # it and each pose's frames, keys and blocked channels; a failed load puts the timeline back too; a loader from
+        # before 10.2 (no "timeline" in its result) would load it as a still pose: cancelled and said
+        tmp = self.folder()
+        lib, content, pkg, still = tmp + "/lib", tmp + "/content", tmp + "/pkg", tmp + "/still"
+        for d in (lib + "/Scripts/DazBlenderBridge", content, pkg, still):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_import.js", "w").close()
+        pose = {"type": "pose", "name": "Pose", "content_dir": content, "path": content + "/People/p.duf"}
+        for folder, extra in ((pkg, {"timeline": {"fps": 30, "start_frame": 0, "frame_count": 30, "current_frame": 12}}),
+                              (still, {})):
+            with open(folder + "/manifest.json", "w", encoding="utf-8") as f:
+                json.dump(dict({"format": "dazblender-exchange", "format_version": "0.10",
+                                "direction": "blender_to_daz", "assets": [pose]}, **extra), f)
+        blocked = [{"channel": "/head:?rotation/y/value", "frame": 7 + i, "frames": 6, "value": 22.0000001,
+                    "target": 25.123456, "limited": True} for i in range(12)]
+        result = {"ok": True, "warnings": [], "morphs": [], "maps": [], "clothing": [],
+                  "timeline": {"fps": 30, "start_frame": 0, "frame_count": 30, "current_frame": 12},
+                  "poses": [{"name": "Pose", "figure": "Genesis 9", "channels": 1788, "sliders": 398, "changed": 131,
+                             "unlocked": 5, "frames": 30, "keys": 3930, "blocked": blocked}]}
+        mine = {"step": 200, "anim": [0, 24000], "play": [200, 4000], "time": 600}  # 24 fps, frames 0-120, 1-20, 3
+        bridged = {"step": 160, "anim": [0, 4640], "play": [0, 4640], "time": 1920}  # what the loader sets
+        base: dict[str, Any] = {"content": {"dirs": [lib], "loads": {}}, "timeline": mine,
+                                "bridge": {"load": {"result": result, "timeline": bridged}}}
+
+        got = self.ok("load_from_blender", {"manifest": pkg}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(r["timeline"], result["timeline"])
+        p = r["poses"][0]
+        self.assertEqual((p["frames"], p["keys"], p["blocked_total"], len(p["blocked"])), (30, 3930, 12, 10))
+        self.assertEqual(p["blocked"][0], {"channel": "/head:?rotation/y/value", "frame": 7, "frames": 6,
+                                           "value": 22.0, "target": 25.1235, "limited": True})
+        self.assertEqual((got["timeline"], got["undo"]), (bridged, ["hold", "DazBlenderMCP load_from_blender"]))
+
+        # a failed load (an asset, or all of it) puts the timeline back as well
+        for load, words in [({"result": dict(result, ok=False, warnings=["Pose: no key at frame 9"])}, "no key"),
+                            ({"throws": "boom"}, "boom")]:
+            got = self.run_tool("load_from_blender", {"manifest": pkg}, **dict(base, bridge={"load": dict(
+                load, timeline=bridged)}))
+            self.assertEqual(got["out"]["error"]["code"], "failed", load)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertIn("The scene was put back.", got["out"]["error"]["message"] + ".")
+            self.assertEqual((got["timeline"], got["undo"]), (mine, ["hold", "cancel"]), load)
+
+        # a loader from before DazBlenderBridge's plan item 10.2: cancelled, said, the timeline put back
+        old = {k: v for k, v in result.items() if k != "timeline"}
+        old["poses"] = [{k: v for k, v in result["poses"][0].items() if k not in ("frames", "keys", "blocked")}]
+        got = self.run_tool("load_from_blender", {"manifest": pkg}, **dict(base, bridge={"load": {"result": old}}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("load it as a still pose (they are from before its plan item 10.2)", got["out"]["error"]["message"])
+        self.assertEqual((got["timeline"], got["undo"]), (mine, ["hold", "cancel"]))
+        # the same loader with a still package, or with the pose left out, is fine; the result has no timeline
+        for args in ({"manifest": still}, {"manifest": pkg, "pose": False}):
+            if "pose" in args:  # something besides the pose to load
+                with open(pkg + "/manifest.json", encoding="utf-8") as f:
+                    m = json.load(f)
+                m["assets"].append({"type": "morph", "name": "Belly", "content_dir": content,
+                                    "path": content + "/data/Belly.dsf"})
+                with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
+                    json.dump(m, f)
+            r = self.text("load_from_blender", args, **dict(base, bridge={"load": {"result": dict(old, poses=[])}}))
+            self.assertIsNone(r["timeline"], args)
+
 
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):

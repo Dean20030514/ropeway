@@ -170,7 +170,7 @@ class BlenderExtensionTest(unittest.TestCase):
         swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
         self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[0] == ""],
                             [("", "frame_start"), ("", "frame_end"), ("", "frame_current")])
-        self.assertIn('known = inspect.signature(bridge.importer.import_package).parameters', text)
+        self.assertIn("known = _parameters(bridge.importer.import_package)", text)
 
     def test_export_checks_before_writing(self):
         # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked
@@ -196,8 +196,20 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(check(schema, {"content_dir": "C:/Lib", "shape_keys": ["Belly"], "pose": True,
                                         "map_size": 1024, "replace": True}), [])
         for bad in ({"shape_keys": ["Belly"]}, {"content_dir": "C:/Lib", "map_size": 300},
-                    {"content_dir": "C:/Lib", "projection": "cape"}, {"content_dir": "C:/Lib", "shape_keys": []}):
+                    {"content_dir": "C:/Lib", "projection": "cape"}, {"content_dir": "C:/Lib", "shape_keys": []},
+                    {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": -1},
+                    {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_end": 2.5}):
             self.assertNotEqual(check(schema, bad), [], bad)
+        # DazBlenderBridge's plan item 10.2: the animation options are figure options, passed on only when asked for
+        self.assertEqual(bridge["EXPORT_ANIMATION_OPTIONS"], ("animation", "frame_start", "frame_end"))
+        self.assertLessEqual(set(bridge["EXPORT_ANIMATION_OPTIONS"]), set(bridge["FIGURE_OPTIONS"]))
+        self.assertEqual(check(schema, {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": 0,
+                                        "frame_end": 29}), [])
+        self.assertIn("if a.get(\"animation\"):\n                if not set(EXPORT_ANIMATION_OPTIONS) <= "
+                      "set(_parameters(exporter.plan_export)):", text)
+        # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
+        self.assertLess(text.index("give pose: true too"), text.index("nothing to send"))
+        self.assertLess(text.index("apply only with animation: true"), text.index("nothing to send"))
 
     def test_bridge_lists_match(self):
         # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling

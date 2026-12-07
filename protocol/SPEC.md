@@ -297,12 +297,20 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   (each default true) are applied, and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/
   <name>` in the package's content directory) already exists, unless `replace` is true. `figure` is passed on (without
   it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
-  named `DazBlenderMCP load_from_blender`. When the loader throws or reports that it did not load everything, the step
-  is cancelled, which puts the scene back as far as Daz Studio's undo reaches, and the call is `failed` with the
-  loader's warnings, naming the clothing it saved. Files the loader writes stay: morph `.dsf` files it updates, its
-  loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step afterwards (or cancelling it)
-  puts every value back, with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day:
-  accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
+  named `DazBlenderMCP load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
+  presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
+  frame, unless `pose` is false; this needs DazBlenderBridge's loader from its plan item 10.2 on, and an older one,
+  which loads such a preset as a still pose (its result has no `timeline`), makes the call `failed` with the scene put
+  back, saying to update DazBlenderBridge's Daz scripts and Blender extension together. When the loader throws or
+  reports that it did not load everything, the step is cancelled, which puts the scene back as far as Daz Studio's undo
+  reaches, the time step, both ranges and the time are set back to what they were before the call, and the call is
+  `failed` with the loader's warnings, naming the clothing it saved. (With DazBlenderBridge's loader before its commit
+  `e957bb7` cancelling or undoing the step put the play range back before the animation range, so a play range wider
+  than the package's frames stayed cut to them, measured 2026-12-07; from that commit on the loader sets the ranges so
+  that undo gives them back, and the tool's own repair covers the older loaders.) Files the loader writes stay: morph
+  `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
+  afterwards (or cancelling it) puts every value back, the keys, the time step, both ranges and the time included,
+  with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
   to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
   DazBlenderBridge (from its commit `1f405f8`) opens, fits and saves clothing with the undo stack locked; the user
@@ -310,7 +318,10 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   the scene root instead, and what the same load changed before the clothing is not undone. The result gives
   `manifest`, the format version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
-  content directory is mapped), poses (figure, channels, sliders, changed, unlocked), maps (figure, material, file,
+  content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
+  null without one), poses (figure, channels, sliders, changed, unlocked; for an animated preset its frames, keys, up
+  to 10 channels Daz Studio does not show at the preset's value, with the first such frame, how many frames, the value
+  shown, the target and whether a limit is the reason, and their total), maps (figure, material, file,
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
   saved file), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
   warnings and their total, seconds and the undo step's name.
@@ -472,7 +483,12 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
   Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
-  required. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
+  required. `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
+  `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
+  timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
+  each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
+  `pose`, are `invalid_arguments`; an exporter from before DazBlenderBridge's plan item 10.2 (its `plan_export`
+  without these parameters) makes the call `failed` before anything is written. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
   the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. An option of the other
   kind is `invalid_arguments`. `folder`, the package's own folder (manifest, meshes, loaders), follows D11's rules (a
   new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
@@ -490,7 +506,8 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the kind, object and
   figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved
   file, a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
-  exporter's slider report, the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
+  exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
+  it), the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
   their total (with sculpting on a Multires modifier that `shape_keys` does not send), seconds and the next step.
 
 ## Records

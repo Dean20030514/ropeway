@@ -125,7 +125,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   JSON-RPC 2.0 -32600, an unknown method -32601, all with `id` null where the request's id cannot be used. Responses
   sent to the server are ignored. A failure inside one request answers -32603 and the server keeps serving.
 - **S9 tools/list.** The server's tools in a fixed order, without pagination (a cursor gets -32602). 2026-07-28 results
-  add `ttlMs` and `cacheScope` as in S4; 2025-03-26 clients get no `title`. Each tool has an input schema with
+  add `ttlMs` and `cacheScope` as in S4. A tool's title is sent once: at the top level, or, for 2025-03-26 clients
+  (whose tools have no top-level `title`), as `annotations.title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5) and those that may overwrite files in a content directory or replace
   a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) are marked not read-only, destructive and not

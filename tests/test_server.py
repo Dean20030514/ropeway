@@ -212,12 +212,15 @@ class ServerTest(unittest.TestCase):
             self.assertFalse(t["annotations"]["openWorldHint"])
         for t in tools:
             self.assertFalse(any(k.startswith("_") for k in t), t["name"])
+            self.assertTrue(t["title"] and "title" not in t["annotations"], t["name"])  # the title is sent once
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
         modern = self.h.call("tools/list", rid=3, modern=True)["result"]
         self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))
+        self.assertTrue(all(t["title"] and "title" not in t["annotations"] for t in modern["tools"]))
         self.h.call("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}}, rid=4)
         old = self.h.call("tools/list", rid=5)["result"]["tools"]
         self.assertFalse(any("title" in t for t in old))
+        self.assertTrue(all(t["annotations"]["title"] for t in old))  # 2025-03-26 has only annotations.title
 
     def test_tools_call_arguments(self):
         # rule S10

@@ -1,0 +1,214 @@
+"""Plan item 8 acceptance: does a model still pick the right tools and arguments from our tool definitions?
+
+Gives `claude -p` the tools/list of both servers and ten typical requests (in Chinese, as users write them), asks for
+the tool calls it would make (nothing is executed), then checks every call against our argument schemas and each
+request's expectations. Run it before and after a change to the descriptions and compare the scores.
+
+Usage: python -I tools/tool_choice_check.py --label before|after [--model <alias>] [--tools-file <saved tools/list>]
+Uses a small amount of Claude usage; touches no MCP configuration (no MCP servers, no built-in tools, run from a
+temporary folder). The record goes to work/tool-choice/<time>-<label>.json. Exit code 0 = every request passed.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from dbmcp import catalog  # noqa: E402
+
+
+def calls_of(answer, server):
+    return [c for c in answer if c.get("server") == server]
+
+
+def find(calls, tool, test=lambda a: True, after=-1):
+    """Index of the first call of `tool` after position `after` whose arguments pass `test`, or -1."""
+    for i, c in enumerate(calls):
+        if i > after and c.get("tool") == tool:
+            try:
+                if test(c.get("arguments") or {}):
+                    return i
+            except (KeyError, TypeError, ValueError, AttributeError):
+                pass
+    return -1
+
+
+def in_order(calls, *steps):
+    """True when the (tool, test) steps occur in this order (other calls may come between)."""
+    at = -1
+    for tool, test in steps:
+        at = find(calls, tool, test, at)
+        if at < 0:
+            return False
+    return True
+
+
+def text(value):
+    return str(value or "").replace("\\", "/").lower()
+
+
+def rotate_45(a):
+    return any("upperarm" in text(c["node"]) and str(c["property"]).endswith("Rotate") and abs(float(c["value"])) == 45
+               for c in a["changes"])
+
+
+def light_aimed(calls):
+    made = find(calls, "create_node", lambda a: a["kind"] == "spot_light")
+    if made < 0:
+        return False
+    aimed = "genesis 9" in text(calls[made]["arguments"].get("aim_at"))
+    return aimed or find(calls, "frame_camera", lambda a: a.get("mode") == "aim", made) >= 0
+
+
+def red_metal(a):
+    color = a.get("base_color")
+    red = (color.lower().startswith("#f") or color.lower().startswith("#e")) if isinstance(color, str) else (
+        color[0] >= 0.5 and color[1] <= 0.3 and color[2] <= 0.3)
+    return a["material"] == "RedMetal" and a["objects"] == ["Cube"] and red and a.get("metallic", 0) >= 0.8
+
+
+def subdivision_and_height(a):
+    paths = {re.sub(r"\s", "", c["path"]).replace("'", '"'): c["value"] for c in a["changes"] if c.get("object") == "Cube"}
+    levels = paths.get('modifiers["Subdivision"].levels') == 2
+    height = paths.get("location[2]") == 1 or (isinstance(paths.get("location"), list) and paths["location"][2] == 1)
+    return levels and height
+
+
+REQUESTS = [
+    ("d1", "daz", "把场景里 Genesis 9 的左上臂抬起 45 度。",
+     lambda c: find(calls_of(c, "daz"), "set_properties", rotate_45) >= 0),
+    ("d2", "daz", "加一盏聚光灯，对准场景里的 Genesis 9。",
+     lambda c: light_aimed(calls_of(c, "daz"))),
+    ("d3", "daz", "用 Iray 渲染一张 1920×1080 的图，存到 D:\\renders\\shot1.png。",
+     lambda c: find(calls_of(c, "daz"), "render_image",
+                    lambda a: text(a["file"]) == "d:/renders/shot1.png" and a["width"] == 1920
+                    and a["height"] == 1080) >= 0),
+    ("d4", "daz", "把选中的人物连同所有不为 0 的形变一起送到 Blender 里。",
+     lambda c: find(calls_of(c, "daz"), "export_to_blender", lambda a: a["active_morphs"] is True) >= 0
+     and find(calls_of(c, "blender"), "import_daz_package") >= 0),
+    ("d5", "daz", "在内容库里找一个 Genesis 9 的坐姿，套到场景里的 Genesis 9 上。",
+     lambda c: in_order(calls_of(c, "daz"), ("search_content", lambda a: a.get("kind") == "pose"
+                                              or "pose" in text(a["query"])),
+                        ("load_content", lambda a: "genesis 9" in text(a["target"])))),
+    ("b1", "blender", "新建一个叫 RedMetal 的红色金属材质，给 Cube 用上。",
+     lambda c: find(calls_of(c, "blender"), "set_material", red_metal) >= 0),
+    ("b2", "blender", "把名字里带 Cube 的物体都改成 Box，先给我看看会怎么改，不要真改。",
+     lambda c: find(calls_of(c, "blender"), "rename_items",
+                    lambda a: a["dry_run"] is True and all("cube" in text(r["from"]) for r in a["renames"])) >= 0
+     and find(calls_of(c, "blender"), "rename_items", lambda a: not a.get("dry_run")) < 0),
+    ("b3", "blender", "检查一下这个文件里有没有丢失的贴图，有没有用绝对路径的文件。",
+     lambda c: find(calls_of(c, "blender"), "check_scene",
+                    lambda a: "checks" not in a or {"missing_files", "absolute_paths"} <= set(a["checks"])) >= 0),
+    ("b4", "blender", "让相机框住 Suzanne，然后用 Cycles 渲染，最多渲 30 秒。",
+     lambda c: in_order(calls_of(c, "blender"), ("frame_camera", lambda a: a["objects"] == ["Suzanne"]
+                                                  and a.get("mode", "frame") == "frame"),
+                        ("render_image", lambda a: a["engine"] == "cycles" and a["max_seconds"] == 30))),
+    ("b5", "blender", "把 Cube 的 Subdivision 修改器级别改成 2，再把它移到 z=1 米的高度。",
+     lambda c: find(calls_of(c, "blender"), "set_properties", subdivision_and_height) >= 0),
+]
+
+INSTRUCTIONS = (
+    "You are planning tool calls for two MCP servers, 'daz' (Daz Studio) and 'blender' (Blender). Their tool "
+    "definitions (MCP tools/list) and ten user requests are in the input. Do not call anything: for each request, "
+    "write the tool calls you would make, in order, as you would send them. Where a value would come from an earlier "
+    "call's result, write a string such as '<from call 1>'. Assume the scene has a figure 'Genesis 9' in Daz Studio "
+    "and objects 'Cube', 'Suzanne' and 'Camera' in Blender. Reply with only one JSON object, no other text: "
+    '{"answers": [{"id": "<request id>", "calls": [{"server": "daz|blender", "tool": "<name>", "arguments": {}}]}]}'
+)
+
+
+TOOLS_FILE = None  # --tools-file: a saved tools/list of both servers, e.g. from before a change
+
+
+def tools_list():
+    if TOOLS_FILE:
+        with open(TOOLS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    return {app: [catalog.public(t) for t in catalog.tools(app)] for app in ("daz", "blender")}
+
+
+def ask(model):
+    payload = {"tools": tools_list(), "requests": [{"id": i, "request": r} for i, _, r, _ in REQUESTS]}
+    exe = shutil.which("claude")
+    if not exe:
+        raise SystemExit("claude is not on PATH")
+    cmd = [exe, "-p", INSTRUCTIONS, "--output-format", "json", "--tools", "", "--strict-mcp-config",
+           "--setting-sources", ""]
+    if model:
+        cmd += ["--model", model]
+    with tempfile.TemporaryDirectory(prefix="dbmcp-choice-") as cwd:
+        done = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True, text=True,
+                              encoding="utf-8", cwd=cwd, timeout=600)
+    try:
+        outer = json.loads(done.stdout)
+    except ValueError:
+        raise SystemExit(f"claude exited {done.returncode}: {(done.stdout + done.stderr)[-2000:]}")
+    reply = outer.get("result", "")
+    if done.returncode != 0 or outer.get("is_error"):
+        raise SystemExit(f"claude exited {done.returncode}: {reply[-2000:]}")
+    start, end = reply.find("{"), reply.rfind("}")
+    return outer, json.loads(reply[start:end + 1])
+
+
+def score(answers):
+    schemas = {app: {t["name"]: t["inputSchema"] for t in tools} for app, tools in tools_list().items()}
+    by_id = {a.get("id"): a.get("calls") or [] for a in answers.get("answers", [])}
+    rows = []
+    for rid, app, request, expect in REQUESTS:
+        calls = by_id.get(rid, [])
+        problems = []
+        for n, c in enumerate(calls, 1):
+            schema = schemas.get(c.get("server"), {}).get(c.get("tool"))
+            if schema is None:
+                problems.append(f"call {n}: unknown tool {c.get('server')}.{c.get('tool')}")
+            else:
+                problems += [f"call {n} ({c['tool']}): {e}" for e in
+                             catalog.check_arguments(schema, c.get("arguments") or {})]
+        try:
+            met = bool(expect(calls))
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+            met, problems = False, problems + [f"expectation raised {e!r}"]
+        rows.append({"id": rid, "request": request, "passed": met and not problems, "expectation_met": met,
+                     "schema_problems": problems, "calls": calls})
+    return rows
+
+
+def main():
+    global TOOLS_FILE
+    parser = argparse.ArgumentParser(description="Check that a model picks the right tools from our definitions.")
+    parser.add_argument("--label", required=True)
+    parser.add_argument("--model")
+    parser.add_argument("--tools-file", help="a saved tools/list ({'daz': [...], 'blender': [...]}) to use instead")
+    args = parser.parse_args()
+    TOOLS_FILE = args.tools_file
+    sizes = {app: len(json.dumps(tools, separators=(",", ":"), ensure_ascii=False)) for app, tools in
+             tools_list().items()}
+    started = time.time()
+    outer, answers = ask(args.model)
+    rows = score(answers)
+    passed = sum(r["passed"] for r in rows)
+    record = {"label": args.label, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "model": args.model or "default",
+              "tools_list_chars": sizes, "seconds": round(time.time() - started, 1),
+              "cost_usd": outer.get("total_cost_usd"), "passed": passed, "total": len(rows), "rows": rows}
+    out_dir = os.path.join(ROOT, "work", "tool-choice")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, time.strftime("%Y%m%d-%H%M%S") + f"-{args.label}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False, indent=1)
+    for r in rows:
+        print(("PASS " if r["passed"] else "FAIL ") + r["id"] + ("" if r["passed"] else
+              f"  expectation_met={r['expectation_met']} {r['schema_problems'][:3]}"))
+    print(f"{passed}/{len(rows)} passed; tools/list chars {sizes}; record {path}")
+    return 0 if passed == len(rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -860,8 +860,7 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(tools["render_image"]["inputSchema"]["properties"]["max_seconds"]["maximum"],
                          catalog.MAX_RENDER_SECONDS)
         self.assertLess(catalog.MAX_RENDER_SECONDS + 10, tools["render_image"]["_timeout_s"])  # room for Iray to start
-        # every tool description is sent to the model in each session: keep them short
-        self.assertLess(sum(len(t["description"]) for t in tools.values()), 9000)
+        # the size of the tool definitions has its budget in test_tool_definitions.py
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         self.assertIn("Allow AI Scripts", tools["run_daz_script"]["description"])

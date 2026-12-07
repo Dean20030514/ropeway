@@ -103,8 +103,7 @@ class BlenderExtensionTest(unittest.TestCase):
                              (not raw and name not in CHANGING, name in DESTRUCTIVE, not raw and name not in ADDING,
                               False), name)
         self.assertTrue(tools["check_scene"]["annotations"]["readOnlyHint"])
-        # every tool description is sent to the model in each session: keep them short
-        self.assertLess(sum(len(t["description"]) for t in tools.values()), 9000)
+        # the size of the tool definitions has its budget in test_tool_definitions.py
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         # the description sends the user to the switch the extension really has (rule B5)

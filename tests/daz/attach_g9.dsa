@@ -1,0 +1,199 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 12.4 acceptance (2) and (3), Daz side. Loads Genesis 9 (read only) and exports it alone at rest and in
+// three poses (pkg-figure-<pose>); then loads the G9 Base Shirt and Mavick Hair onto it (read only) and exports each
+// alone and both together (pkg-shirt, pkg-hair, pkg-both: Object.fitted_to names Genesis 9), records what Daz computes for them at rest and in the
+// same poses (cached geometry at base resolution; the hair every HAIR_STEP-th vertex) in truth.json, and exports the
+// whole family in each pose (pkg-whole-<pose>, for comparison). Negative control: a body morph dialled on Genesis 9,
+// then the shirt alone again (pkg-shirt-changed). Everything is written into the run folder (work/, not committed).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\attach_g9.dsa -Instance Attach -TimeoutSec 2400
+// then: python -I tools/blender_run.py --version all tests/blender/check_attach_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const HAIR = LIB + "/People/Genesis 9/Hair/Daz Originals/Mavick Hair and Beard/Mavick Hair.duf";
+    const HAIR_STEP = 37;
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { hair_step: HAIR_STEP, shirt: {}, hair: {}, names: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            return fn();
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function finish() {
+        dbb.writeText(dir + "/truth.json", dbb.asciiJson(truth, false));
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function exportTo(name, node) {
+        const r = step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: [].concat(node), morphs: [], activeMorphs: false });
+        });
+        out.exports[name] = r ? { ok: r.ok, objects: r.objects, warnings: r.warnings, total_ms: r.timings.total } : null;
+        return r;
+    }
+    function followersOf(fig) {
+        const list = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                list.push(n);
+            }
+        }
+        return list;
+    }
+    function loadOnto(fig, path) {
+        // the follower the file adds to fig
+        const before = {};
+        followersOf(fig).forEach(function (n) { before[String(n.getName())] = true; });
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(path, true);
+        const added = followersOf(fig).filter(function (n) { return !before[String(n.getName())]; });
+        if (added.length !== 1) {
+            throw new Error(path + ": " + added.length + " new followers");
+        }
+        return added[0];
+    }
+    function cached(node, stride) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const flat = [];
+        for (let i = 0; i < n; i += stride) {
+            const v = g.getVertex(i);
+            flat.push(v.x, v.y, v.z);
+        }
+        return flat;
+    }
+
+    step("load", function () { App.getContentMgr().openFile(G9, false); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) {
+        finish();
+        return;
+    }
+    const bones = fig.getAllBones();
+
+    // poses: random rotations of every bone (the same values each time they are set), pose3 also moves the hip, a
+    // shoulder and the figure node
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    const POS = ["getXPosControl", "getYPosControl", "getZPosControl"];
+    function makePose(amp, translate) {
+        const p = { rot: bones.map(function () { return [amp * rnd(), amp * rnd(), amp * rnd()]; }), pos: {}, node: null };
+        if (translate) {
+            p.pos = { hip: [3, -4, 2], l_shoulder: [0.5, 0.3, -0.2] };
+            p.node = { x: 20, z: -10, yRot: 30 };
+        }
+        return p;
+    }
+    const ZERO = { rot: bones.map(function () { return [0, 0, 0]; }), pos: {}, node: null };
+    const POSES = { pose1: makePose(10, false), pose2: makePose(30, false), pose3: makePose(45, true) };
+    function setPose(p) {
+        bones.forEach(function (b, i) {
+            ROT.forEach(function (g, k) { b[g]().setValue(p.rot[i][k]); });
+            const t = p.pos[String(b.getName())] || [0, 0, 0];
+            POS.forEach(function (g, k) { b[g]().setValue(t[k]); });
+        });
+        fig.getXPosControl().setValue(p.node ? p.node.x : 0);
+        fig.getZPosControl().setValue(p.node ? p.node.z : 0);
+        fig.getYRotControl().setValue(p.node ? p.node.yRot : 0);
+    }
+    function eachPose(fn) {
+        ["rest", "pose1", "pose2", "pose3"].forEach(function (name) {
+            step("pose_" + name, function () { setPose(name === "rest" ? ZERO : POSES[name]); });
+            fn(name);
+        });
+        step("pose_back", function () { setPose(ZERO); });
+    }
+
+    // 1: Genesis 9 alone (with the followers it loads with), at rest and in each pose
+    eachPose(function (name) { exportTo("pkg-figure-" + name, fig); });
+
+    // 2: the shirt and the hair put on, each exported alone at rest; Daz's geometry in each pose; the whole family
+    const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
+    const hair = step("loadHair", function () { return loadOnto(fig, HAIR); });
+    if (!shirt || !hair) {
+        finish();
+        return;
+    }
+    truth.names = { figure: String(fig.getName()), shirt: String(shirt.getName()), hair: String(hair.getName()) };
+    step("pose_rest", function () { setPose(ZERO); });
+    exportTo("pkg-shirt", shirt);
+    exportTo("pkg-hair", hair);
+    exportTo("pkg-both", [shirt, hair]); // two fitted to the same figure, which is not selected
+    eachPose(function (name) {
+        step("truth_" + name, function () {
+            truth.shirt[name] = cached(shirt, 1);
+            truth.hair[name] = cached(hair, HAIR_STEP);
+        });
+        if (name !== "rest") {
+            exportTo("pkg-whole-" + name, fig);
+        }
+    });
+
+    // 3: negative control: a body morph dialled on Genesis 9 since pkg-figure-rest, then the shirt alone again. The
+    // morph moving the most vertices of those looked at (Genesis 9's own shape morphs, no formulas)
+    const morph = step("pickMorph", function () {
+        const obj = fig.getObject();
+        const cands = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph")) { continue; }
+            const ctl = m.getValueControl();
+            if (String(ctl.getPath()).indexOf("/Actor/") !== 0 || ctl.isHidden() || ctl.getNumControllers() > 0
+                || ctl.getMax() < 1 || ctl.getValue() !== 0) {
+                continue;
+            }
+            cands.push(m);
+        }
+        cands.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+        let best = null, most = 0;
+        const stride = Math.max(1, Math.floor(cands.length / 40));
+        for (let i = 0; i < cands.length; i += stride) {
+            const d = cands[i].getDeltas();
+            if (d.usesDeferredLoading()) { d.loadDeltas(); }
+            if (d.getNumDeltas() > most) { most = d.getNumDeltas(); best = cands[i]; }
+        }
+        out.info.changedMorph = { name: best ? String(best.getName()) : null, deltas: most, candidates: cands.length };
+        return best;
+    });
+    if (morph) {
+        step("dialMorph", function () { morph.getValueControl().setValue(0.6); });
+        exportTo("pkg-shirt-changed", shirt);
+        step("undialMorph", function () { morph.getValueControl().setValue(0); });
+    }
+
+    out.ok = Object.keys(out.errors).length === 0 && Object.keys(out.exports).every(function (k) {
+        return out.exports[k] && out.exports[k].ok;
+    });
+    finish();
+})();

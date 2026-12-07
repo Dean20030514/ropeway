@@ -278,28 +278,92 @@ function collectEntries(roots, warnings) {
         }
     }
 
-    for (let i = 0; i < roots.length; i++) {
-        const r = owner(roots[i]);
-        if (!r || byKey[nodeKey(r)]) {
+    function followed(node) {
+        // what a follower follows, as addTree() records it
+        return (node.inherits("DzFigure") && node.getFollowTarget && node.getFollowTarget())
+            || (node.inherits("DzStrandHairNode") && node.getTargetNode && node.getTargetNode()) || null;
+    }
+
+    // selected figures before selected followers: a follower selected with its figure joins that figure's tree
+    for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < roots.length; i++) {
+            const r = owner(roots[i]);
+            if (!r || byKey[nodeKey(r)] || !!followed(r) !== (pass === 1)) {
+                continue;
+            }
+            if (!geometryOf(r)) {
+                warnings.push("skipped " + r.getLabel() + ": no geometry");
+                continue;
+            }
+            // the target is dropped below unless it is exported too
+            add(r, followed(r), followed(r));
+            addTree(r);
+        }
+    }
+    // a figure fitted to a figure that is not exported (plan item 12.4, format/SPEC.md "Fitted to a figure not in the
+    // package"): that figure joins as a reference, measured with it as in a whole export but not written, so the
+    // fitted one comes out as it would with its figure and names it in fitted_to. Not for geografts, strands or a
+    // figure fitted to a fitted one: those lose their target.
+    const exported = entries.slice();
+    for (let i = 0; i < exported.length; i++) {
+        const e = exported[i];
+        const t = e.conform;
+        const te = t ? byKey[nodeKey(t)] : null;
+        if (!t || (te && !te.reference)) {
             continue;
         }
-        if (!geometryOf(r)) {
-            warnings.push("skipped " + r.getLabel() + ": no geometry");
+        const followsAnother = t.getFollowTarget && t.getFollowTarget();
+        const ownWarning = isStrands(e.node) || exportGraft(e.node) || e.node.inherits("DzGeometryShellNode");
+        if (e.type === "figure" && t.inherits("DzFigure") && !followsAnother && !ownWarning && geometryOf(t)) {
+            if (!te) {
+                const ref = { node: t, type: "figure", conform: null, parent: null, reference: true };
+                byKey[nodeKey(t)] = ref;
+                entries.push(ref);
+            }
             continue;
         }
-        add(r, null, null);
-        addTree(r);
+        if (!ownWarning) { // strands, geografts and shells warn when they are written
+            warnings.push(e.node.getLabel() + ": exported without " + t.getLabel()
+                + ", which it is fitted to; Blender imports it on its own");
+        }
+        e.conform = null; // also when its target is another one's reference: that is not written
     }
     for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
         if (e.conform && !byKey[nodeKey(e.conform)]) {
             e.conform = null;
         }
-        if (e.parent && !byKey[nodeKey(e.parent)]) {
+        if (e.parent && (!byKey[nodeKey(e.parent)] || byKey[nodeKey(e.parent)].reference)) {
             e.parent = null;
         }
     }
     return entries;
+}
+
+// Object.fitted_to: at most this many rest-shape vertices of the figure, dense enough that a body morph dialled since
+// moves some of them (tests/daz/attach_g9.dsa counts how many its test morph moves)
+const FITTED_SAMPLES = 2048;
+
+function fittedToOf(f, sliders) {
+    // Object.fitted_to (plan item 12.4) naming the reference figure of family item f (measured, not written): bone
+    // centres as exportFigureData() reads them (sliders at 0) and evenly spaced vertices of its rest shape
+    const node = f.entry.node;
+    const nv = f.rest.length / 3;
+    const centers = {};
+    const saved = [];
+    try {
+        Object.keys(sliders || {}).forEach(function (id) { setRaw(sliders[id].prop, 0, saved); });
+        sortedBones(node).forEach(function (b) { centers[String(b.getName())] = vec3(b.getOrigin()); });
+    } finally {
+        restorePose(saved);
+    }
+    const step = Math.max(1, Math.ceil(nv / FITTED_SAMPLES));
+    const samples = [];
+    for (let i = 0; i < nv; i += step) {
+        samples.push([i, f.rest[i * 3], f.rest[i * 3 + 1], f.rest[i * 3 + 2]]);
+    }
+    return { name: String(node.getName()), label: String(node.getLabel()), asset_url: assetUrl(node),
+        vertex_count: nv, centers: centers, samples: samples };
 }
 
 function assignIds(entries) {
@@ -972,18 +1036,15 @@ function settle() {
 
 function primeValue(prop, saved, seen, depth) {
     // Gives prop a non-zero value for priming: its own value 1 and, while a multiply link keeps it at 0, that link's
-    // source too (recursively). saved gets [property, own value] pairs, to be put back in reverse order.
-    const o = prop.getOwner ? prop.getOwner() : null;
-    const key = (o && o.elementID !== undefined ? String(o.elementID) : "") + ":" + String(prop.getName());
+    // source too (recursively), unlocked for the moment: Genesis 9's per-bone factors are locked
+    // (r_thigh:CTRLMD_N_ZRotate_n90 in body_cbs_thigh_x115n_z90n_r; setValue() leaves a locked one at 0, measured in
+    // tests/daz/probe_prime_cbs.dsa). saved is for restorePose().
+    const key = propKey(prop);
     if (seen[key] || depth > 4) {
         return;
     }
     seen[key] = true;
-    const raw = rawValue(prop);
-    if (raw !== 1) {
-        saved.push([prop, raw]);
-        change(prop, 1);
-    }
+    setRaw(prop, 1, saved);
     if (prop.getValue() !== 0) {
         return;
     }
@@ -1023,9 +1084,7 @@ function primeAutoFollow(entries, opts, extra, ownOf) {
             primeValue(ctl, saved, {}, 0);
             if (saved.length) {
                 settle();
-                for (let i = saved.length - 1; i >= 0; i--) {
-                    saved[i][0].setValue(saved[i][1]);
-                }
+                restorePose(saved);
             }
         });
     });
@@ -2213,7 +2272,7 @@ function exportPackageNow(opts) {
     const figures = entries.filter(function (e) { return e.type === "figure" && opts.correctives !== false; });
     figures.forEach(function (e) {
         // fitted figures are read again below; this pass only finds their own correctives to prime
-        const corr = controlsOf(e, e.conform ? [] : warnings);
+        const corr = controlsOf(e, e.conform || e.reference ? [] : warnings);
         corrOf[nodeKey(e.node)] = corr;
         if (!e.conform) {
             Array.prototype.push.apply(correctiveNames, Object.keys(corr.correctives));
@@ -2278,7 +2337,7 @@ function exportPackageNow(opts) {
         warnings.push("simulation results are exported with the animation only");
     } else if (opts.simulation) {
         entries.forEach(function (e) {
-            if (!e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
+            if (!e.reference && !e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
                 cacheKeys[nodeKey(e.node)] = true;
             }
         });
@@ -2303,16 +2362,21 @@ function exportPackageNow(opts) {
     families.forEach(function (fam) {
         fam.forEach(function (f) {
             const e = f.entry;
+            if (e.reference) {
+                return; // measured with the figures fitted to it, not written (they name it in fitted_to)
+            }
             const node = e.node;
             const nv = f.rest.length / 3;
             const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
+            const toRef = e.conform && fam[0].entry.reference && nodeKey(e.conform) === nodeKey(fam[0].entry.node);
             const record = {
                 id: e.id,
                 type: e.type,
                 name: String(node.getName()),
                 label: String(node.getLabel()),
                 parent: e.parent ? idOf[nodeKey(e.parent)] : null,
-                conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands ? idOf[nodeKey(e.conform)] : null,
+                conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands && !toRef
+                    ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: nv },
                 world_matrix: restWorldMatrix(node),
                 // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
@@ -2349,6 +2413,9 @@ function exportPackageNow(opts) {
                     record.graft = graft;
                 } else if (graft) {
                     warnings.push(node.getLabel() + ": geograft exported without its target figure; not welded");
+                }
+                if (toRef) {
+                    record.fitted_to = fittedToOf(fam[0], slidersOf[rootKeyOf(e)] || {});
                 }
                 record.skeleton = fd.skeleton;
                 record.skin = fd.skin;

@@ -33,6 +33,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 12.1, one-click Send to Blender | `python -I tests/link_g9.py --quick [--plugin]` (needs the DLL with `DbbQuickSendToBlenderAction` installed) | 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice |
 | Plan item 12.1, negative control | `python -I tests/quick_send_dialog.py` (two isolated Daz runs) | 0 the report box is logged when nobody listens, the options dialog closes Daz when no settings are saved |
 | Plan items 12.2 and 12.3 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_content_dirs_synth.py` (and `test_link_synth.py`) | 0 ok (no Daz content, no Daz) |
+| Plan item 12.4 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_attach_synth.py` | 0 ok, with its negative controls (no Daz content, no Daz) |
+| Plan item 12.4, Daz side | `daz_run.ps1 -Script tests\daz\attach_g9.dsa -Instance Attach -TimeoutSec 2400` (G9, G9 Base Shirt, Mavick Hair) | 0 every package written (`result.json`); `truth.json` for the next row |
+| Plan item 12.4, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_attach_g9.py -- --run work/daz-runs/<run>` | 0 the shirt and the hair sent alone attach to Genesis 9 and match Daz within 0.001 cm at rest and in 3 poses, the changed figure's shirt comes in on its own; writes `attach-check-<version>.json` |
 | Plan item 12.3, Rigify enabled by the button | `python -I tools/blender_run.py --version all tests/blender/rigify_auto_g9.py -- --pkg work/daz-runs/<Jcm run>/pkg-rest` | 0 ok, with its negative control |
 | Resident-loop probe (plan item 7) | `daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident` | 0 probe ran (findings below); `probe_timer.dsa` writes `done.json` from a timer only, so it times out by design (that was the finding) |
 | Geografts on generated data | `python -I tools/blender_run.py --version all tests/blender/test_graft_synth.py` | 0 ok (no Daz content) |
@@ -395,7 +398,10 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   the instance (`General` 0, `Blended` 2, `DualQuat` 1); both shorts objects are General with dual quaternions.
 - Priming projected morphs by setting a corrective's raw value to 1 does not create the ones a multiplicative factor
   keeps at 0 in the rest pose (`body_cbs_thigh_x115n_z90p_l` and `_z90n_r`): the rest package's shorts have 21
-  morphs, the pose3 package's 23. Since plan item 9.1 the exporter sets the factors too (see "Sliders").
+  morphs, the pose3 package's 23. Since plan item 9.1 the exporter sets the factors too (see "Sliders"), but these
+  factors (`r_thigh:CTRLMD_N_ZRotate_n90`, `l_thigh:CTRLMD_N_ZRotate_90`) are locked, and `setValue()` leaves a locked
+  property at 0: the G9 Base Shirt sent alone at rest still lacked both until plan item 12.4, which unlocks them for
+  the moment (`setRaw`; `tests/daz/probe_prime_cbs.dsa`; a pose making the formula non-zero projects them at once).
 - Test side: reading cached geometry at base resolution (`LOD` 0) must put the level back before the next export, or
   that export records subdivision level 0.
 - Loading a morph of the same name onto a target and its graft (`load_graft.dsa`): Daz gives the graft's morph a

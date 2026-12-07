@@ -1,0 +1,240 @@
+"""Plan item 12.4 on generated data: a shirt Daz sends without its figure (Object.fitted_to) is attached to the figure
+already in the scene, and moves exactly as it does when both come in one package: at the package's pose, in a new
+pose, at rest, and when the figure was posed in Blender before the shirt came. What does not fit (no such figure,
+another shape, a moved joint, a Rigify rig, two candidates) comes in on its own with a warning; without the matching
+the shirt gets an armature of its own (negative control).
+
+Run: python -I tools/blender_run.py --version all tests/blender/test_attach_synth.py
+No Daz content involved (dbb_format.synth).
+"""
+
+import copy
+import math
+import os
+import sys
+import tempfile
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+from _checks import evaluated_vertices, max_error  # noqa: E402
+from dbb_format import package, synth  # noqa: E402
+
+TOL_CM = 1e-5
+NEW_POSE = {"upper": ("x", 70.0), "lower": ("z", 15.0)}  # bone -> (Daz axis, degrees)
+SKELETON = {b["name"]: b for b in synth.cube_figure()["skeleton"]}
+
+
+def fresh():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return _ext.install()
+
+
+def armatures():
+    return [o for o in bpy.data.objects if o.type == "ARMATURE"]
+
+
+def set_pose(importer, arm, pose):
+    for name, (axis, deg) in pose.items():
+        idx, sign = importer.channel_map(SKELETON[name])[axis]
+        arm.pose.bones[name].rotation_euler[idx] = sign * math.radians(deg)
+    bpy.context.view_layer.update()
+
+
+def states(importer, arm, shirt):
+    """Shirt vertices (Daz cm) and its corrective values: at the pose it has now, in NEW_POSE, at rest."""
+    keys = shirt.data.shape_keys.key_blocks
+    out = {}
+    bpy.context.view_layer.update()
+    out["now"] = (evaluated_vertices(shirt), keys["ShirtFix"].value, keys["BendFix"].value)
+    set_pose(importer, arm, NEW_POSE)
+    out["new_pose"] = (evaluated_vertices(shirt), keys["ShirtFix"].value, keys["BendFix"].value)
+    arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    out["rest"] = (evaluated_vertices(shirt), keys["ShirtFix"].value, keys["BendFix"].value)
+    arm.data.pose_position = "POSE"
+    bpy.context.view_layer.update()
+    return out
+
+
+def write(tmp, name, manifest, objects):
+    folder = os.path.join(tmp, name)
+    package.write_package(folder, manifest, objects)
+    return folder
+
+
+def main():
+    args = _ext.script_args()
+    checks, info = {}, {}
+    with tempfile.TemporaryDirectory() as tmp:
+        whole = write(tmp, "whole", *synth.cube_figure_package(shirt=True))
+        figure = write(tmp, "figure", *synth.cube_figure_package())
+        alone = write(tmp, "alone", *synth.cube_shirt_alone_package())
+        checks["alone_package_valid"] = package.read_package(alone, strict=True) is not None
+
+        # A: figure and shirt in one package
+        importer = fresh()
+        r = importer.import_package(whole, bpy.context)
+        arm_a = bpy.data.objects[r["armatures"]["CubeFigure"]]
+        shirt_a = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+        want = states(importer, arm_a, shirt_a)
+        info["whole_follower_offsets"] = r["follower_offsets"]
+        checks["whole_moves_flap"] = max_error(want["now"][0][12:14], want["rest"][0][12:14]) > 0.5
+
+        # B: the figure, then the shirt alone
+        importer = fresh()
+        rf = importer.import_package(figure, bpy.context)
+        arm = bpy.data.objects[rf["armatures"]["CubeFigure"]]
+        cube = bpy.data.objects[rf["objects"]["CubeFigure"]["object"]]
+        bones_before = len(arm.data.bones)
+        r = importer.import_package(alone, bpy.context)
+        info["attach_report"] = {k: r[k] for k in ("warnings", "armatures", "collection", "follower_offsets")}
+        info["attached_to"] = r["objects"]["CubeShirt"].get("attached_to")
+        shirt = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+        checks["one_armature"] = armatures() == [arm] and r["armatures"] == {}
+        checks["reported_attached"] = r["objects"]["CubeShirt"].get("attached_to") == {
+            "figure": cube.name, "armature": arm.name} and not r["warnings"]
+        checks["bound_to_figure_armature"] = shirt.parent == arm and [
+            m.object for m in shirt.modifiers if m.type == "ARMATURE"] == [arm]
+        checks["in_figure_collection"] = list(shirt.users_collection) == list(cube.users_collection) and \
+            r["collection"] == cube.users_collection[0].name and len(bpy.data.collections) == 1
+        checks["own_bone_added"] = "flap" in arm.data.bones and len(arm.data.bones) == bones_before + 1 and \
+            arm.data.bones["flap"].get("dbb_follower") == "CubeShirt"
+        drivers = {fc.data_path for fc in shirt.data.shape_keys.animation_data.drivers} \
+            if shirt.data.shape_keys.animation_data else set()
+        info["shirt_key_drivers"] = sorted(drivers)
+        checks["keys_follow_figure"] = {'key_blocks["Stretch"].value', 'key_blocks["BendFix"].value',
+                                        'key_blocks["ShirtFix"].value'} <= drivers
+        checks["same_follower_offsets"] = r["follower_offsets"] == info["whole_follower_offsets"]
+        got = states(importer, arm, shirt)
+        for k in want:
+            err = max_error(got[k][0], want[k][0])
+            info[f"{k}_error_cm"] = err
+            info[f"{k}_correctives"] = [got[k][1:], want[k][1:]]
+            checks[f"{k}_vertices_as_whole"] = err < TOL_CM
+            checks[f"{k}_correctives_as_whole"] = max_error([got[k][1:]], [want[k][1:]]) < 1e-6
+        checks["shirtfix_moves"] = want["new_pose"][1] > want["now"][1] > 0.0  # tip turns with upper
+
+        # C: the figure posed in Blender first: the shirt takes that pose
+        importer = fresh()
+        rf = importer.import_package(figure, bpy.context)
+        arm = bpy.data.objects[rf["armatures"]["CubeFigure"]]
+        set_pose(importer, arm, NEW_POSE)
+        r = importer.import_package(alone, bpy.context)
+        shirt = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+        err = max_error(evaluated_vertices(shirt), want["new_pose"][0])
+        info["posed_first_error_cm"] = err
+        checks["posed_first_takes_current_pose"] = err < TOL_CM and armatures() == [arm]
+
+        # what does not fit comes in on its own, with a warning
+        def on_own(label, prepare=None, fig_change=None, expect=""):
+            importer = fresh()
+            if fig_change != "none":
+                rf = importer.import_package(figure, bpy.context)
+                if prepare:
+                    prepare(importer, bpy.data.objects[rf["armatures"]["CubeFigure"]])
+            fig = synth.cube_figure()
+            if callable(fig_change):
+                fig_change(fig)
+            folder = write(tmp, f"alone-{label}", *synth.cube_shirt_alone_package(fig))
+            r = importer.import_package(folder, bpy.context)
+            ok = "attached_to" not in r["objects"]["CubeShirt"] and r["armatures"] == {"CubeShirt": r["armatures"].get(
+                "CubeShirt")} and any(expect in w and "imported on its own" in w for w in r["warnings"])
+            info[f"on_own_{label}"] = r["warnings"]
+            checks[f"on_own_{label}"] = ok
+            return importer
+
+        on_own("no_figure", fig_change="none", expect="no Cube Figure from Daz Studio in this scene")
+        on_own("other_shape", fig_change=lambda f: f["mesh"]["vertices"][9].__setitem__(1, 10.002),
+               expect="another shape (another rest shape)")
+        on_own("moved_joint", fig_change=lambda f: f["skeleton"][1]["center"].__setitem__(1, 10.002),
+               expect="joint upper moved")
+        on_own("rigify", prepare=lambda importer, arm: arm.__setitem__("dbb_rigify", arm.name),
+               expect="drives a Rigify rig")
+
+        def second_figure(importer, arm):
+            importer.import_package(figure, bpy.context)
+            for o in bpy.context.view_layer.objects.selected:
+                o.select_set(False)
+            bpy.context.view_layer.objects.active = None
+
+        on_own("two_figures", prepare=second_figure, expect="2 figures Cube Figure fit")
+        # two that fit, one selected: that one
+        importer = fresh()
+        importer.import_package(figure, bpy.context)
+        rf = importer.import_package(figure, bpy.context)
+        chosen = bpy.data.objects[rf["armatures"]["CubeFigure"]]
+        for o in bpy.context.view_layer.objects.selected:
+            o.select_set(False)
+        chosen.select_set(True)
+        r = importer.import_package(alone, bpy.context)
+        checks["two_figures_selected_one"] = (r["objects"]["CubeShirt"].get("attached_to") or {}).get(
+            "armature") == chosen.name and len(armatures()) == 2
+        # within the tolerance it still fits (a rest-shape sample 0.0005 cm off)
+        importer = fresh()
+        importer.import_package(figure, bpy.context)
+        fig = synth.cube_figure()
+        fig["mesh"]["vertices"][9][1] += 0.0005
+        r = importer.import_package(write(tmp, "alone-near", *synth.cube_shirt_alone_package(fig)), bpy.context)
+        checks["fits_within_tolerance"] = "attached_to" in r["objects"]["CubeShirt"]
+        # a package without fitted_to (written before plan item 12.4): on its own, no warning about it
+        importer = fresh()
+        importer.import_package(figure, bpy.context)
+        m, o = synth.cube_shirt_alone_package()
+        o = copy.deepcopy(o)
+        o["CubeShirt"].pop("fitted_to")
+        for mo in o["CubeShirt"]["morphs"]:  # rule 13: without a figure to follow, a corrective needs a control
+            if mo["control"] is None and mo["kind"] != "shape":
+                mo["kind"] = "shape"
+        o["CubeShirt"]["controls"][0]["inputs"][0]["source"]["bone"] = "upper"  # rule 12: its own bones only
+        r = importer.import_package(write(tmp, "alone-old", m, o), bpy.context)
+        checks["without_fitted_to_on_own"] = "attached_to" not in r["objects"]["CubeShirt"] and len(armatures()) == 2
+        # a slider the figure came without (sent again with other slider groups): on its own, saying which
+        importer = fresh()
+        importer.import_package(figure, bpy.context)
+        m, o = synth.cube_shirt_alone_package()
+        o = copy.deepcopy(o)
+        o["CubeShirt"]["controls"].append({"id": "Smile", "label": "Smile", "group": "Pose Controls/Head", "value": 0.0,
+                                           "min": 0.0, "max": 1.0, "clamped": True, "slider": True, "inputs": []})
+        o["CubeShirt"]["controls"][0]["inputs"].append(
+            {"op": "add", "source": {"control": "Smile"}, "scalar": 1.0, "addend": 0.0})
+        next(mo for mo in o["CubeShirt"]["morphs"] if mo["name"] == "ShirtFix")["kind"] = "expression"
+        r = importer.import_package(write(tmp, "alone-slider", m, o), bpy.context)
+        info["on_own_missing_slider"] = r["warnings"]
+        checks["on_own_missing_slider"] = "attached_to" not in r["objects"]["CubeShirt"] and any(
+            "has no slider Smile" in w and "imported on its own" in w for w in r["warnings"])
+
+        # negative control: without the matching the shirt gets an armature of its own
+        importer = fresh()
+        rf = importer.import_package(figure, bpy.context)
+        saved = importer.find_fitted_figure
+        importer.find_fitted_figure = lambda context, fitted: (None, None, "matching removed")
+        try:
+            r = importer.import_package(alone, bpy.context)
+        finally:
+            importer.find_fitted_figure = saved
+        shirt = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+        info["negative_error_cm"] = max_error(evaluated_vertices(shirt), want["now"][0])
+        checks["negative_without_matching"] = len(armatures()) == 2 and "attached_to" not in r["objects"][
+            "CubeShirt"] and shirt.parent != bpy.data.objects[rf["armatures"]["CubeFigure"]]
+        # negative control: without its own pose the flap bone (turned 20 degrees in Daz) is off
+        importer = fresh()
+        importer.import_package(figure, bpy.context)
+        saved = importer.pose_attached_bones
+        importer.pose_attached_bones = lambda rig, rec, root, names: None
+        try:
+            r = importer.import_package(alone, bpy.context)
+        finally:
+            importer.pose_attached_bones = saved
+        shirt = bpy.data.objects[r["objects"]["CubeShirt"]["object"]]
+        info["negative_flap_error_cm"] = max_error(evaluated_vertices(shirt), want["now"][0])
+        checks["negative_without_own_pose"] = info["negative_flap_error_cm"] > 0.1
+
+    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
+    _ext.write_result(args["result"], result)
+    if not result["ok"]:
+        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+
+
+main()

@@ -29,6 +29,8 @@ SHELL_MODIFIER = "Daz Shell"
 SHELL_HIDDEN = "dbb_shell_hidden_"  # target, face: faces shell n does not draw (format/SPEC.md "Shells")
 MIN_TRANSPARENT_BOUNCES = 32  # plan item 8.2: Cycles' transparent bounce limit when cutout surfaces are imported
 HD_TOLERANCE_CM = 0.001  # plan item 8.3: Blender's top Multires level against Daz's HD points
+FIT_TOLERANCE_CM = 0.001  # plan item 12.4: bone centres and rest-shape samples of the figure `fitted_to` names
+ATTACHED_ROOT = "fitted_to:"  # id prefix of the stand-in record of a figure already in the scene (not a valid id)
 
 
 class ImportError_(Exception):
@@ -481,6 +483,144 @@ def _drive_from(target_obj, obj, rec):
         var.targets[0].data_path = f'key_blocks["{kb.name}"].value'
         n += 1
     return n
+
+
+# ------------------------------------------------------------------ fitted to a figure already in Blender
+
+def _rest_coords(me):
+    """Flat rest coordinates (Blender metres) of a mesh: its reference shape key's when it has shape keys."""
+    pts = me.shape_keys.reference_key.data if me.shape_keys else me.vertices
+    flat = [0.0] * (3 * len(pts))
+    pts.foreach_get("co", flat)
+    return flat
+
+
+def _figure_rig(mesh_obj):
+    """The armature a figure mesh imported from Daz deforms with (its own: same dbb_id), or None."""
+    for m in mesh_obj.modifiers:
+        if m.type == "ARMATURE" and m.object is not None and m.object.get("dbb_id") == mesh_obj.get("dbb_id"):
+            return m.object
+    return None
+
+
+def _fit_problem(mesh_obj, rig, fitted):
+    """None when `mesh_obj` and `rig` are the figure `fitted` (Object.fitted_to) names: its bone centres and rest-shape
+    samples within FIT_TOLERANCE_CM; else what differs."""
+    bones = rig.data.bones
+    for name, c in fitted["centers"].items():
+        bone = bones.get(name)
+        if bone is None or "dbb_center" not in bone:
+            return f"no bone {name}"
+        if max(abs(a - b) for a, b in zip(bone["dbb_center"], c)) > FIT_TOLERANCE_CM:
+            return f"joint {name} moved"
+    co = _rest_coords(mesh_obj.data)
+    tol = FIT_TOLERANCE_CM * axes.DAZ_TO_BLENDER_SCALE
+    for i, x, y, z in fitted["samples"]:
+        want = axes.point_to_blender((x, y, z))
+        if max(abs(co[3 * i + k] - want[k]) for k in range(3)) > tol:
+            return "another rest shape"
+    return None
+
+
+def find_fitted_figure(context, fitted):
+    """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (format/SPEC.md
+    "Fitted to a figure not in the package"), else (None, None, why not)."""
+    named = []
+    for obj in context.scene.objects:
+        if obj.type != "MESH" or obj.get("dbb_name") != fitted["name"] \
+                or (obj.get("dbb_asset_url") or "") != (fitted["asset_url"] or "") \
+                or obj.get("dbb_vertex_count") != fitted["vertex_count"] \
+                or len(obj.data.vertices) != fitted["vertex_count"]:
+            continue
+        rig = _figure_rig(obj)
+        if rig is not None:
+            named.append((obj, rig))
+    if not named:
+        return None, None, f"no {fitted['label']} from Daz Studio in this scene"
+    fits, why = [], None
+    for obj, rig in named:
+        problem = _fit_problem(obj, rig, fitted)
+        if problem is None:
+            fits.append((obj, rig))
+        else:
+            why = problem
+    if not fits:
+        return None, None, (f"{fitted['label']} in this scene has another shape ({why}): changed in Daz Studio since, "
+                            f"or exported with other morphs")
+    if len(fits) > 1:
+        active = context.view_layer.objects.active
+        chosen = [f for f in fits if f[0].select_get() or f[1].select_get() or active in f]
+        if len(chosen) != 1:
+            return None, None, f"{len(fits)} figures {fitted['label']} fit: select the one to attach to"
+        fits = chosen
+    obj, rig = fits[0]
+    if rig.get("dbb_rigify") and bpy.data.objects.get(rig["dbb_rigify"]) is not None:
+        return None, None, f"{rig.name} drives a Rigify rig"
+    return obj, rig, None
+
+
+def attached_root(rig, mesh_obj, rid):
+    """A stand-in record for a figure already in the scene (plan item 12.4), with what the follower code reads of its
+    root: the bones of its armature that came from Daz (Bone records from the data import kept on them)."""
+    skeleton = []
+    for bone in rig.data.bones:
+        if "dbb_center" not in bone:
+            continue  # a helper bone
+        skeleton.append({
+            "name": bone.name, "label": bone.get("dbb_label", bone.name), "parent": bone.get("dbb_parent") or None,
+            "center": [float(v) for v in bone["dbb_center"]],
+            # on the twist axis, on the same side as Daz's end point (bone_frame): what channel_map needs
+            "end": list(axes.point_to_daz(tuple(bone.tail_local))),
+            "orientation": [float(v) for v in bone["dbb_orientation"]],
+            "rotation_order": str(bone["dbb_rotation_order"]),
+            "inherits_scale": bool(bone.get("dbb_inherits_scale", True)),
+        })
+    return {"id": rid, "type": "figure", "label": mesh_obj.get("dbb_label", mesh_obj.name), "conform_target": None,
+            "skeleton": skeleton, "pose": [], "morphs": [], "controls": []}
+
+
+REST_CONTROL = "(fitted_to rest)"  # a control fixed at 0, read in place of a bone the importer does not have
+
+
+def rest_bone_sources(rec):
+    """A figure fitted to a figure that is not in the scene comes in on its own (plan item 12.4): its controls' inputs
+    that read that figure's bones (rule 12) read them at rest instead, through a control fixed at 0. Returns how many
+    inputs changed."""
+    bones = {b["name"] for b in rec["skeleton"]}
+    n = 0
+    for c in rec.get("controls", []):
+        for inp in c["inputs"]:
+            if "bone" in inp["source"] and inp["source"]["bone"] not in bones:
+                inp["source"] = {"control": REST_CONTROL}
+                n += 1
+    if n:
+        rec["controls"].append({"id": REST_CONTROL, "label": "Rest", "group": "", "value": 0.0, "min": 0.0,
+                                "max": 0.0, "clamped": True, "slider": False, "inputs": []})
+    return n
+
+
+def _translation(d):
+    return [[1.0, 0.0, 0.0, d[0]], [0.0, 1.0, 0.0, d[1]], [0.0, 0.0, 1.0, d[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def pose_attached_bones(rig, rec, root, names):
+    """The bones an attached object added to the figure's armature (`names`, merge_bones) take their own pose relative
+    to their parents as Daz has it, whatever the armature's pose. A follower bone's Daz matrix is its figure bone's
+    moved by the difference of the two centres (_follower_rest), so a parent of the figure's is measured as the
+    figure's, as apply_pose does on a whole import."""
+    world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
+    own = {b["name"]: b for b in rec["skeleton"]}
+    figure = {b["name"]: b["center"] for b in root["skeleton"]}
+    for name in names:
+        p = own[name]["parent"]
+        if p is None or p not in world or name not in world:
+            continue
+        parent = world[p]
+        if p in figure and p not in names:
+            parent = mat_mul(parent, _translation([own[p]["center"][k] - figure[p][k] for k in range(3)]))
+        rel = axes.matrix_to_blender(mat_mul(mat_inverse(parent), world[name]))
+        rest = to_lists(rig.data.bones[name].matrix_local)
+        rig.pose.bones[name].matrix_basis = Matrix(mat_mul(mat_mul(mat_inverse(rest), rel), rest))
 
 
 # ------------------------------------------------------------------ geografts
@@ -1099,8 +1239,38 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         raise ImportError_(f"{folder}: not a daz_to_blender package")
     if pkg.manifest.get("content_dirs") is not None:
         report.content_dirs = list(pkg.manifest["content_dirs"])
-    objects = pkg.objects
+    objects = dict(pkg.objects)
     ordered = pkg.object_list()
+    # plan item 12.4: a figure fitted to a figure already in the scene follows it as if both had come in this package
+    # (its record then names a stand-in for that figure as its conform_target); else it comes in on its own
+    attached = {}  # record id -> (figure mesh, armature)
+    for rec in ordered:
+        fitted = rec.get("fitted_to") if rec["type"] == "figure" else None
+        if fitted is None:
+            continue
+        mesh_obj, rig, why = find_fitted_figure(context, fitted)
+        if mesh_obj is not None and any(b["name"] not in rig.data.bones for b in rec["skeleton"]) and \
+                (not rig.visible_get() or rig.hide_select):  # merge_bones edits the armature
+            mesh_obj, why = None, f"{rig.name} is hidden and {rec['label']} brings bones of its own"
+        if mesh_obj is not None and rig is not None:  # sliders stay the figure's (add_sliders, add_slider_helpers)
+            have = {str(s["id"]) for s in rig.get("dbb_sliders", [])}
+            missing = sorted({c["id"] for c in rec.get("controls", []) if c["slider"]} - have)
+            if missing:
+                mesh_obj, why = None, (f"{rig.name} has no slider {missing[0]}"
+                                       f"{f' and {len(missing) - 1} more' if len(missing) > 1 else ''}: send "
+                                       f"{fitted['label']} again with the same slider groups")
+            elif rec.get("offset_channels") or rec.get("driven_pivots"):
+                mesh_obj, why = None, f"sliders move bones of {rec['label']}'s own"
+        if mesh_obj is None or rig is None:
+            report.warn(f"{rec['label']}: imported on its own, not attached ({why})")
+            n = rest_bone_sources(rec)
+            if n:
+                report.warn(f"{rec['label']}: {n} control inputs read bones of {fitted['label']}; they stay at rest")
+            continue
+        rid = ATTACHED_ROOT + rig.name
+        objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
+        rec["conform_target"] = rid
+        attached[rec["id"]] = (mesh_obj, rig)
     animated = animation and pkg.manifest.get("timeline") is not None and any(
         r.get("animation") or r.get("cache") for r in ordered)
     if animated and not apply_daz_pose:
@@ -1112,8 +1282,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     collection = bpy.data.collections.new(ordered[0]["label"])
     context.scene.collection.children.link(collection)
     images = {}
-    rigs = {}  # root figure id -> armature object
+    rigs = {}  # root figure id -> armature object (a stand-in's: the armature already in the scene)
     made = {}  # object id -> mesh object
+    for mesh_obj, rig in attached.values():
+        rigs[ATTACHED_ROOT + rig.name] = rig
+        made[ATTACHED_ROOT + rig.name] = mesh_obj
 
     t = time.monotonic()
     roots = [r for r in ordered if r["type"] == "figure" and _figure_root(r, objects) is r]
@@ -1139,8 +1312,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             root = _figure_root(rec, objects)
             rig = rigs[root["id"]]
             rest = _follower_rest(rec, root, report) if root is not rec else None
-            obj = build_mesh_object(rec, rec["label"] + (" Mesh" if root is rec else ""), collection, report,
-                                    images, rest)
+            into = collection
+            if rec["id"] in attached:  # into the figure's collection
+                into = next(iter(attached[rec["id"]][0].users_collection), context.scene.collection)
+            obj = build_mesh_object(rec, rec["label"] + (" Mesh" if root is rec else ""), into, report, images,
+                                    rest)
             add_shape_keys(obj, rec, rest)
             add_vertex_groups(obj, rec["skin"]["weights"])
             mod = obj.modifiers.new("Armature", "ARMATURE")
@@ -1226,10 +1402,21 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     # clothing, which follows the body)
     for rec in followers:
         _drive_from(made[rec["conform_target"]], made[rec["id"]], rec)
+    for rid, (mesh_obj, rig) in attached.items():
+        rec = objects[rid]
+        keys = mesh_obj.data.shape_keys
+        lost = [m["name"] for m in rec["morphs"] if m["kind"] != "shape" and m["control"] is None
+                and (keys is None or m["name"] not in keys.key_blocks)]
+        if lost:
+            report.warn(f"{rec['label']}: {mesh_obj.name} has no shape key to follow for {', '.join(lost[:5])}"
+                        + (f" and {len(lost) - 5} more" if len(lost) > 5 else ""))
+        report.objects[rid]["attached_to"] = {"figure": mesh_obj.name, "armature": rig.name}
 
     t = time.monotonic()
     values = {}  # figure id -> control values in the package's pose (sliders at their values)
     for rec in roots + followers:
+        if rec["id"] in attached:  # its armature keeps its own pose (pose_attached_bones)
+            continue
         try:
             values[rec["id"]] = control_values(rec, _fitted_chain(rec, objects))
         except formula.FormulaError as e:
@@ -1251,6 +1438,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
                 if values[frec["id"]] is not None:
                     apply_user_channels(rig, frec, values[frec["id"]])
+    if apply_daz_pose:
+        for rid, (_mesh, rig) in attached.items():
+            root = objects[ATTACHED_ROOT + rig.name]
+            names = [n for n, frec in extra_bones[root["id"]].items() if frec["id"] == rid]
+            pose_attached_bones(rig, objects[rid], root, names)
     report.timings["pose"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()
@@ -1271,17 +1463,22 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             report.warn(f"{rec['label']}: HD shape off by up to {result['max_error_cm']:.6f} cm")
     report.timings["hd"] = round(time.monotonic() - t, 3)
 
-    for rig in rigs.values():
+    new_rigs = {r["id"]: rigs[r["id"]] for r in roots}  # a figure already in the scene keeps its sliders' values
+    for rig in new_rigs.values():
         set_slider_values(rig)
     if animated:
         from . import animation as anim  # it imports this module
         t = time.monotonic()
-        report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, rigs, made, family, roots,
-                                                 report, set_timeline, folder=folder, grafts=grafts)
+        report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, new_rigs, made, family,
+                                                 roots, report, set_timeline, folder=folder, grafts=grafts)
         report.timings["animation"] = round(time.monotonic() - t, 3)
+    if attached and not collection.objects and not collection.children:
+        # everything went to figures already in the scene: no empty collection
+        bpy.data.collections.remove(collection)
+        collection = next(iter(next(iter(attached.values()))[0].users_collection), context.scene.collection)
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()
     result["collection"] = collection.name
-    result["armatures"] = {k: v.name for k, v in rigs.items()}
+    result["armatures"] = {k: v.name for k, v in new_rigs.items()}
     return result

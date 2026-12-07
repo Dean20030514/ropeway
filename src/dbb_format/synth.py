@@ -346,6 +346,125 @@ def cube_cap_graft(sliders=False):
     }
 
 
+SHIRT_UPPER_Y = 10.25  # the shirt's own centre of `upper` (the cube's is at 10): Daz moves it by the difference
+FLAP_X = 20.0  # the flap bone's own X rotation in the shirt's pose
+SHIRT_FIX_KEYS = [[-90.0, 1.0], [0.0, 0.0]]  # ShirtFix: linear in `tip`'s X rotation, a bone the shirt does not have
+
+
+def _translate(d):
+    return [[1.0, 0.0, 0.0, d[0]], [0.0, 1.0, 0.0, d[1]], [0.0, 0.0, 1.0, d[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def cube_shirt():
+    """A shirt fitted to the cube (plan item 12.4), not a graft: a box 11 cm wide around it, weighted like it, with its
+    own `upper` centre 0.25 cm higher than the cube's and a bone of its own, `flap` (turned 20 degrees about X in the
+    pose), carrying a flap in front. Follows the cube's Stretch and BendFix; its own corrective ShirtFix reads `tip`,
+    a bone of the cube only. Its bones' pose matrices are Daz's for a follower: the cube bone's moved by the difference
+    of the centres, `flap` turned about its own centre below the shirt's `upper`."""
+    fig = cube_figure()
+    vertices = [[x * 1.1, y, z * 1.1] for x, y, z in fig["mesh"]["vertices"]]
+    vertices += [[-2.0, 14.0, 6.0], [2.0, 14.0, 6.0], [2.0, 18.0, 6.0], [-2.0, 18.0, 6.0]]
+    faces = [list(f) for f in fig["mesh"]["faces"]] + [[12, 13, 14, 15]]
+    weights = {k: [list(w) for w in v] for k, v in fig["skin"]["weights"].items()}
+    weights["flap"] = [[12, 1.0], [13, 1.0]]
+    weights["upper"] += [[14, 1.0], [15, 1.0]]
+    skeleton = [dict(b) for b in fig["skeleton"] if b["name"] != "tip"]
+    upper = next(b for b in skeleton if b["name"] == "upper")
+    upper["center"] = [0.0, SHIRT_UPPER_Y, 0.0]
+    skeleton.append({"name": "flap", "label": "Flap", "parent": "upper", "center": [0.0, 15.0, 6.0],
+                     "end": [0.0, 12.0, 6.0], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "XYZ",
+                     "inherits_scale": True})
+    fig_world = {p["bone"]: p["world_matrix"] for p in fig["pose"]}
+    fig_centers = {b["name"]: b["center"] for b in fig["skeleton"]}
+    channels, world = [], {}
+    for b in skeleton:
+        c = next((p for p in fig["pose"] if p["bone"] == b["name"]), None)
+        if c is not None:
+            ch = {k: v for k, v in c.items() if k != "world_matrix"}
+            d = [fig_centers[b["name"]][k] - b["center"][k] for k in range(3)]
+            world[b["name"]] = pose.mat_mul(fig_world[b["name"]], _translate(d))
+        else:
+            ch = {"bone": b["name"], "rotation": [FLAP_X, 0.0, 0.0], "translation": [0.0, 0.0, 0.0],
+                  "scale": [1.0, 1.0, 1.0], "general_scale": 1.0}
+            local = pose.world_matrices([dict(b, parent=None)], [ch])[b["name"]]  # turned about its own centre
+            world[b["name"]] = pose.mat_mul(world[b["parent"]], local)
+        ch["world_matrix"] = [list(r) for r in world[b["name"]]]
+        channels.append(ch)
+    return {
+        "id": "CubeShirt",
+        "type": "figure",
+        "name": "CubeShirt",
+        "label": "Cube Shirt",
+        "parent": "CubeFigure",
+        "conform_target": "CubeFigure",
+        "graft": None,
+        "source": {
+            "asset_url": "/data/DazBlenderBridge/Tests/CubeShirt.dsf#CubeShirt",
+            "geometry_url": "/data/DazBlenderBridge/Tests/CubeShirt.dsf#CubeShirt-1",
+            "vertex_count": len(vertices),
+        },
+        "world_matrix": _identity(),
+        "mesh": {
+            "vertex_count": len(vertices),
+            "vertices": vertices,
+            "faces": faces,
+            "face_groups": ["Shirt"],
+            "face_group_indices": [0] * len(faces),
+            "face_materials": [0] * len(faces),
+            "uv_sets": [_uv_set("Default", faces)],
+            "active_uv_set": "Default",
+            "subd_viewport_level": 1,
+            "subd_render_level": 2,
+        },
+        "materials": [{"name": "Cloth", "shader": "Iray Uber",
+                       "properties": {"Base Color": {"value": [0.2, 0.5, 0.2], "image": None}}}],
+        "skeleton": skeleton,
+        "skin": {"method": "linear", "weights": weights},
+        "pose": channels,
+        "morphs": [
+            {"name": "Stretch", "label": "Stretch", "group": "/Morphs/Tests", "kind": "shape", "value": 0.5,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[v, 0.0, 5.0, 0.0] for v in (8, 9, 10, 11)],
+             "control": None},
+            {"name": "BendFix", "label": "Bend Fix", "group": TESTS, "kind": "corrective", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[v, 0.0, 0.0, 1.0] for v in (4, 5, 6, 7)],
+             "control": None},
+            {"name": "ShirtFix", "label": "Shirt Fix", "group": TESTS, "kind": "corrective", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[12, 0.0, 0.0, 2.0], [13, 0.0, 0.0, 2.0]],
+             "control": "ShirtFix:Value"},
+        ],
+        "controls": [
+            _ctl("ShirtFix:Value", "Shirt Fix", 0.0, 0.0, 1.0, True,
+                 [{"op": "spline", "source": {"bone": "tip", "channel": "rotation", "axis": "x"},
+                   "keys": [list(k) for k in SHIRT_FIX_KEYS], "interpolation": "linear"}]),
+        ],
+        "driven_channels": [],
+        "offset_channels": [],
+        "driven_pivots": [],
+    }
+
+
+def fitted_to_of(fig, samples=None):
+    """Object.fitted_to naming the figure record `fig` (plan item 12.4): every bone centre and the rest-shape vertices
+    `samples` (indices; all by default)."""
+    verts = fig["mesh"]["vertices"]
+    idx = range(len(verts)) if samples is None else sorted(samples)
+    return {"name": fig["name"], "label": fig["label"], "asset_url": fig["source"]["asset_url"],
+            "vertex_count": fig["source"]["vertex_count"],
+            "centers": {b["name"]: list(b["center"]) for b in fig["skeleton"]},
+            "samples": [[i] + list(verts[i]) for i in idx]}
+
+
+def cube_shirt_alone_package(fig=None):
+    """(manifest, objects) with only the cube shirt, fitted to the cube figure `fig` (the default cube figure), which
+    the package does not carry (format/SPEC.md "Fitted to a figure not in the package")."""
+    fig = fig or cube_figure()
+    shirt = cube_shirt()
+    shirt.update(parent=None, conform_target=None, fitted_to=fitted_to_of(fig))
+    manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
+                                    objects=[shirt], created=CREATED)
+    return manifest, {shirt["id"]: shirt}
+
+
 SHELL_OFFSET_CM = 0.5
 
 
@@ -484,17 +603,17 @@ def write_cube_hd(folder, objects):
     return hd.write(folder, objects["CubeFigure"]["hd"], cube_hd_points(objects["CubeFigure"]["hd"]["level"]))
 
 
-def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False, animated=False):
+def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False, animated=False, shirt=False):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
     the paint shell, the hair: write its strand file with write_cube_hair(); an HD shape of the figure at hd_level:
     write its file with write_cube_hd(); the sliders of `cube_controls`; the animation of `add_cube_animation`, which
-    needs the sliders)."""
+    needs the sliders; the shirt of `cube_shirt`)."""
     fig = cube_figure(sliders)
     if hd_level:
         fig["hd"] = {"file": hd.file_name(fig["id"]), "level": hd_level,
                      "vertex_count": hd.vertex_count(fig["mesh"], hd_level)}
     objects = [fig, box_prop()] + ([cube_cap_graft(sliders)] if graft else []) + ([cube_shell()] if shell else [])
-    objects += [cube_hair()] if hair else []
+    objects += ([cube_hair()] if hair else []) + ([cube_shirt()] if shirt else [])
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED
     )

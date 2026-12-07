@@ -621,6 +621,50 @@ class RuleTest(unittest.TestCase):
         m["content_dirs"] = ["C:/Daz Library"]
         self.assertTrue(any("only a daz_to_blender package" in e for e in schema.validate_manifest(m)))
 
+    def test_25_fitted_to(self):
+        # plan item 12.4: a figure fitted to a figure the package does not carry
+        cases = [
+            (lambda s, f: s.__setitem__("conform_target", "CubeFigure"), "conform_target or a graft has no fitted_to"),
+            (lambda s, f: s.__setitem__("graft", {"vertex_pairs": [], "hidden_faces": []}),
+             "conform_target or a graft has no fitted_to"),
+            (lambda s, f: f.__setitem__("vertex_count", 0), "vertex_count: must be at least 1"),
+            (lambda s, f: f.__setitem__("centers", {}), "needs at least one bone"),
+            (lambda s, f: f.__setitem__("samples", []), "needs at least one vertex"),
+            (lambda s, f: f["samples"].reverse(), "ascending, unique and below vertex_count"),
+            (lambda s, f: f["samples"].append(list(f["samples"][-1])), "ascending, unique and below vertex_count"),
+            (lambda s, f: f["samples"][-1].__setitem__(0, 12), "ascending, unique and below vertex_count"),
+            (lambda s, f: s["controls"][0]["inputs"][0]["source"].__setitem__("bone", "elbow"), "'elbow' is not a bone"),
+            (lambda s, f: s.pop("fitted_to"), "needs a control unless its object is fitted to a figure"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                shirt = self.root["objects"]["CubeShirt"]
+                mutate(shirt, shirt.get("fitted_to"))
+                self.assertReported(text)
+        # a prop has no fitted_to, and only a daz_to_blender package carries one
+        self.root = _support.sample_d2b()
+        self.hat = self.root["objects"]["Hat"]
+        self.hat["fitted_to"] = self.root["objects"]["CubeShirt"]["fitted_to"]
+        self.assertReported("only a figure is fitted to a figure")
+        self.root = _support.sample_d2b()
+        self.root["manifest"]["direction"] = "blender_to_daz"
+        self.root["manifest"]["assets"] = synth.blender_to_daz_manifest()["assets"]
+        self.root["manifest"].pop("content_dirs")  # rule 24 would stop the check at the manifest
+        self.assertReported("only a daz_to_blender package carries it")
+        # its controls may read the figure's bones (tip is not the shirt's), and its correctives follow that figure's
+        self.root = _support.sample_d2b()
+        shirt = self.root["objects"]["CubeShirt"]
+        self.assertNotIn("tip", [b["name"] for b in shirt["skeleton"]])
+        self.assertIsNone(next(m for m in shirt["morphs"] if m["name"] == "BendFix")["control"])
+        for value in (None, "absent"):
+            self.root = _support.sample_d2b()
+            if value is None:
+                self.root["objects"]["Hat"]["fitted_to"] = None
+            else:
+                self.root["objects"]["Hat"].pop("fitted_to", None)
+            self.assertEqual(_support.validate_root(self.root), [])
+
     def test_node(self):
         self.assertEqual(self.fig["node"]["rotation_order"], synth.NODE_ROTATION_ORDER)
         cases = [

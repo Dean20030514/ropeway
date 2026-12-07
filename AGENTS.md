@@ -56,7 +56,7 @@ starting work; the index at the end lists what else to read and when.
   `sliderGroups(nodes)` (`[{key, count}]`); `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
   result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
   apply_daz_pose, subdivision, animation, set_timeline)` and its result keys (`objects[]` with `object`, `vertices`,
-  `faces`, `morphs`; `warnings`, `timings`, `scene`, `materials`, `animation`), `exporter.export_to_daz`, `clothing.export_clothing`,
+  `faces`, `morphs`, `attached_to` when attached to a figure already in Blender; `warnings`, `timings`, `scene`, `materials`, `animation`), `exporter.export_to_daz`, `clothing.export_clothing`,
   `dbb_format.schema.FORMAT`, `FORMAT_VERSION` and `is_compatible(version)`. Also `exporter.plan_export` (returns
   `(files, manifest)`, fills `report` with `sliders`, `pose_warnings`, `bake`), `clothing.plan_clothing` (returns
   `(files, manifest, warnings)`) and `exporter.write_export(files, manifest, package_dir)`: the `plan_*` functions

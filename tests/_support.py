@@ -14,11 +14,17 @@ from dbb_format import schema, synth  # noqa: E402
 
 def sample_d2b():
     """Fresh copy of the generated daz_to_blender package (cube figure with sliders, an HD shape, animation and a vertex
-    cache, hat prop, cap graft, paint shell, hair) as a root dict (the strand, HD and cache files are not written)."""
+    cache, hat prop, cap graft, paint shell, hair, and a shirt fitted to a cube figure the package does not carry) as
+    a root dict (the strand, HD and cache files are not written)."""
     manifest, objects = synth.cube_figure_package(graft=True, shell=True, hair=True, hd_level=1, sliders=True,
                                                   animated=True)
     synth.add_cube_cache(manifest, objects)
     manifest["content_dirs"] = ["C:/Daz Library", "/mnt/More Daz"]  # plan item 12.2 (rule 24); never opened
+    _, alone = synth.cube_shirt_alone_package()  # plan item 12.4 (rule 25)
+    alone["CubeShirt"]["fitted_to"]["samples"] = alone["CubeShirt"]["fitted_to"]["samples"][::5]
+    objects.update(alone)
+    manifest["objects"].append({"id": "CubeShirt", "type": "figure", "file": "objects/CubeShirt.json",
+                                "label": alone["CubeShirt"]["label"]})
     return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
 
 

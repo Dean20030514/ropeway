@@ -79,6 +79,7 @@ RECORDS = {
         "parent": F("string|null"),
         "conform_target": F("string|null"),
         "graft": F("Graft|null", "figure"),
+        "fitted_to": F("FittedTo|null", "no"),
         "shell": F("Shell|null", "no"),
         "strands": F("Strands|null", "no"),
         "hd": F("HD|null", "no"),
@@ -123,6 +124,14 @@ RECORDS = {
     "Graft": {
         "vertex_pairs": F("array<array<integer>>"),
         "hidden_faces": F("array<integer>"),
+    },
+    "FittedTo": {
+        "name": F("string"),
+        "label": F("string"),
+        "asset_url": F("string|null"),
+        "vertex_count": F("integer"),
+        "centers": F("map<vec3>"),
+        "samples": F("array<delta>"),
     },
     "Shell": {
         "target": F("string"),
@@ -520,7 +529,7 @@ def _object_rules(obj, path, errors):
         ctl = morph["control"]
         if morph["kind"] == "shape" and ctl is not None:
             errors.append(f"{mpath}.control: a shape morph has no control")
-        elif morph["kind"] != "shape" and ctl is None and obj["conform_target"] is None:
+        elif morph["kind"] != "shape" and ctl is None and obj["conform_target"] is None and not obj.get("fitted_to"):
             errors.append(f"{mpath}.control: a {morph['kind']} morph needs a control unless its object is fitted to a "
                           f"figure")
         elif ctl is not None and ctl not in controls:
@@ -538,6 +547,9 @@ def _object_rules(obj, path, errors):
     graft = obj.get("graft")
     if graft is not None:
         _graft_rules(obj, graft, path, errors)
+    fitted = obj.get("fitted_to")
+    if fitted is not None:
+        _fitted_to_rules(obj, fitted, path, errors)
     shell = obj.get("shell")
     if shell is not None:
         _shell_rules(obj, shell, path, errors)
@@ -553,6 +565,24 @@ def _object_rules(obj, path, errors):
     cache = obj.get("cache")
     if cache is not None:
         _cache_rules(obj, cache, path, errors)
+
+
+def _fitted_to_rules(obj, fitted, path, errors):
+    """Rule 25, the part that needs only the object (the direction: validate_package_data)."""
+    if obj["type"] != "figure":
+        errors.append(f"{path}.fitted_to: only a figure is fitted to a figure")
+        return
+    if obj["conform_target"] is not None or obj.get("graft") is not None:
+        errors.append(f"{path}.fitted_to: an object with a conform_target or a graft has no fitted_to")
+    if fitted["vertex_count"] < 1:
+        errors.append(f"{path}.fitted_to.vertex_count: must be at least 1")
+    if not fitted["centers"]:
+        errors.append(f"{path}.fitted_to.centers: needs at least one bone")
+    indices = [s[0] for s in fitted["samples"]]
+    if not indices:
+        errors.append(f"{path}.fitted_to.samples: needs at least one vertex")
+    elif any(b <= a for a, b in zip(indices, indices[1:])) or indices[-1] >= fitted["vertex_count"]:
+        errors.append(f"{path}.fitted_to.samples: indices must be ascending, unique and below vertex_count")
 
 
 def _cache_rules(obj, cache, path, errors):
@@ -736,7 +766,9 @@ def _control_rules(obj, bones, path, errors):
                     errors.append(f"{ipath}.source: {src['control']!r} is not a control of the object")
             elif keys != {"bone", "channel", "axis"}:
                 errors.append(f"{ipath}.source: needs either control, or bone, channel and axis")
-            elif src["bone"] not in bones and obj["conform_target"] is None:  # fitted: validate_package_data
+            elif src["bone"] not in bones and obj["conform_target"] is None and \
+                    src["bone"] not in ((obj.get("fitted_to") or {}).get("centers") or {}):
+                # fitted: validate_package_data; fitted to a figure not in the package: its bones (rule 25)
                 errors.append(f"{ipath}.source: {src['bone']!r} is not a bone")
             own, other = (("keys", "interpolation"), ("scalar", "addend"))[::1 if inp["op"] == "spline" else -1]
             if not all(k in inp for k in own) or any(k in inp for k in other):
@@ -982,6 +1014,8 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} is not an object in the package")
             elif surface in valid and not objects[surface]["mesh"]["faces"]:
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} has no faces")
+        if obj.get("fitted_to") is not None and manifest["direction"] != "daz_to_blender":  # rule 25, the direction
+            errors.append(f"objects/{oid}.fitted_to: only a daz_to_blender package carries it")
         cache = obj.get("cache")
         if cache is not None:  # rule 23, the timeline
             timeline = manifest.get("timeline")

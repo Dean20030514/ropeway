@@ -61,7 +61,8 @@ A package is a folder:
 - Changes in 0.10: animation (see "Animation"): `Manifest.timeline` (the Timeline record), `Object.animation` (the
   Animation and AnimatedChannel records), `Object.node` (the Node record), rule 22; a `blender_to_daz` package with a
   timeline carries animated pose presets; `Object.cache` (the VertexCache record, `cache/<id>.pc2`, see "Vertex
-  caches"), rule 23; `Manifest.content_dirs`, rule 24. These were added as optional fields without a new version
+  caches"), rule 23; `Manifest.content_dirs`, rule 24; `Object.fitted_to` (the FittedTo record, see "Fitted to a
+  figure not in the package"), rule 25, and rules 12 and 13 for it. These were added as optional fields without a new version
   (0.10 was not released yet), so a 0.10 reader that does not know one ignores it.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
@@ -111,7 +112,7 @@ A package is a folder:
   morphs excluded). A `corrective` or `expression` Morph's `deltas` are the morph's own offsets, applied at the value
   of its control (see "Controls" and "Sliders"). A fitted object carries a Morph of the same name when the morph of
   the figure it is fitted to moves it (projected morphs); importers drive it from that figure's (`conform_target`,
-  rule 13): a geograft on clothing follows the clothing, which follows the body.
+  rule 13, or the figure `fitted_to` names): a geograft on clothing follows the clothing, which follows the body.
 - Setting every `shape` Morph's shape key to its `value` and every `corrective` and `expression` one to its control's
   value in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before skinning.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
@@ -137,6 +138,26 @@ and on G9 Base Shorts with the Toon Base Shorts graft (`tests/daz/probe_graft*.d
   subdivision computed across the seam.
 - A morph that moves both sides of the seam is a morph of the same name on each object; "Blender to Daz" writes both
   (see "DSON assets written by Blender to Daz").
+
+## Fitted to a figure not in the package
+
+Plan item 12.4: a figure fitted to another figure (clothing, conforming hair) can be sent without that figure, to be
+attached to the figure already in Blender.
+
+- Writer: the Object is measured exactly as it would be with its figure in the package (rest shape with the figure in
+  the rest pose, projected morphs, correctives and their controls reading the figure's bones), and written with
+  `conform_target` and `parent` null and `fitted_to` naming the figure: its node name, label, `asset_url` and vertex
+  count, every bone's rest centre (as `Bone.center` would be) and some vertices of its rest shape (as `Mesh.vertices`
+  would be, morphs exported with the same settings at 0). Geografts, shells and strands are not written this way.
+- Reader: a figure already imported with the same name, `asset_url` and vertex count whose bones have these centres
+  and whose rest shape has these vertices (within 0.001 cm) is that figure. The Object is then imported as a follower
+  of it, as if its record had been in the package: extra bones added to its armature, deformed by that armature, its
+  projected morphs driven by the figure's shape keys of the same name. Anything else (no such figure, several, another
+  shape, a slider control the figure was imported without, sliders moving the Object's own bones) imports the Object on
+  its own, as a figure with its own armature, with a warning; control inputs that read bones only the figure has then
+  read their rest value.
+- A different rest shape means the figure was changed in Daz Studio (or exported with other morphs as shape keys)
+  since it was imported: the Object's rest shape includes what the figure's shape moves, so it would not fit.
 
 ## Shells
 
@@ -629,6 +650,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `parent` | string\|null | yes | | `id` of the object this one is parented to in Daz, or null. |
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
+| `fitted_to` | FittedTo\|null | no | | For a figure fitted to a figure the package does not carry, which one (see "Fitted to a figure not in the package"); absent or null otherwise. |
 | `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
 | `strands` | Strands\|null | no | | For hair written as strands, its strand file (see "Strands"); absent or null for other objects. |
 | `hd` | HD\|null | no | | The subdivided shape at High Resolution (see "HD shapes"); absent or null when not exported. |
@@ -696,6 +718,17 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 |---|---|---|---|---|
 | `vertex_pairs` | array<array<integer>> | yes | | `[own vertex, target vertex]` for each vertex Daz welds to the target, ascending by own vertex. |
 | `hidden_faces` | array<integer> | yes | | Faces of the target's `Mesh.faces` that Daz hides while the graft is on, ascending. |
+
+### FittedTo
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `name` | string | yes | | The figure's Daz node name (its `Object.name` had it been exported). |
+| `label` | string | yes | | Its Daz node label. |
+| `asset_url` | string\|null | yes | | Its `Source.asset_url`. |
+| `vertex_count` | integer | yes | | Its `Source.vertex_count`. |
+| `centers` | map<vec3> | yes | | Bone name to the bone's rest centre (`Bone.center`), every bone of the figure. |
+| `samples` | array<delta> | yes | | Some of its rest-shape vertices as `[vertex index, x, y, z]` (`Mesh.vertices`), ascending by index. |
 
 ### Shell
 
@@ -938,11 +971,13 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     texture).
 12. Controls: unique ids; `min` ≤ `max`; an input's source is either `control` alone, naming a control of the object,
     or `bone`, `channel` and `axis`, naming a bone of the skeleton (an object with a `conform_target`: of its skeleton
-    or of the figures it is fitted to, through `conform_target`); no control reads itself through others; `add` and
+    or of the figures it is fitted to, through `conform_target`; with `fitted_to`: of its skeleton or a bone in
+    `fitted_to.centers`); no control reads itself through others; `add` and
     `multiply` inputs have `scalar` and `addend` and no `keys` or `interpolation`; `spline` inputs have `keys` (at
     least one, x increasing) and `interpolation` and no `scalar` or `addend`.
 13. Morph `control`: a `shape` Morph has none; a `corrective` or `expression` Morph names a control of the object, or
-    has none when the object has a `conform_target` whose figure has a Morph of the same name. An `expression`
+    has none when the object has a `conform_target` whose figure has a Morph of the same name, or has `fitted_to`
+    (the figure's Morphs are not in the package; the reader checks what it has). An `expression`
     Morph's control reads a slider (is one, or reads one through others), a `corrective` Morph's control does not.
 14. Driven channels, offset channels and driven pivots: the bone is in the skeleton and `control` names a control; no
     channel appears twice in `driven_channels` and `offset_channels` together, and no bone and axis twice in
@@ -980,6 +1015,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     the record's counts) and size (`32 + 12 × vertex_count × frame_count`).
 24. Content directories: only a `daz_to_blender` package has `content_dirs`; each is an absolute path (`C:/...` or
     `/...`) using `/` only, and none appears twice.
+25. Fitted to a figure not in the package: only a `figure` in a `daz_to_blender` package has `fitted_to`, and then
+    its `conform_target` and `graft` are null; `fitted_to.vertex_count` is at least 1; `centers` has at least one
+    bone; `samples` has at least one entry, with indices below `vertex_count`, ascending and unique.
 
 ## DSON assets written by "Blender to Daz"
 

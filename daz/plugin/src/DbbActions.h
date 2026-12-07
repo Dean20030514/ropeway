@@ -1,12 +1,15 @@
 // The plugin's menu items (plan item 11.1): "Send to Blender..." and "Load from Blender..." under File > Send To,
-// where Daz Studio's own bridges put theirs. Each runs its DAZ script, found where the plugin's listener finds Load
-// from Blender.dsa. Texts stay English in code (the sibling Chinese translation translates them at paint time); the
-// menu path stays English because Daz saves it into menus.dsx, and a translated segment makes Daz add a second menu.
+// where Daz Studio's own bridges put theirs, and the one-click "Send to Blender" (plan item 12.1: the same script with
+// {quick: true}, which sends with the settings saved last time). Each runs its DAZ script, found where the plugin's
+// listener finds Load from Blender.dsa. Texts stay English in code (the sibling Chinese translation translates them at
+// paint time); the menu path stays English because Daz saves it into menus.dsx, and a translated segment makes Daz
+// add a second menu.
 #pragma once
 
 #include <dzaction.h>
 
 #include <QString>
+#include <QVariantList>
 
 namespace dbb {
 
@@ -30,11 +33,12 @@ public:
     QString getDefaultMenuPath() const override { return QStringLiteral("&File/Send To"); }
 
 protected:
-    DbbScriptAction(const QString &text, const QString &desc, const QString &script);
+    DbbScriptAction(const QString &text, const QString &desc, const QString &script, const QVariantList &args = {});
     void executeAction() override;
 
 private:
-    QString m_script;  // the script's file name in Scripts/DazBlenderBridge
+    QString m_script;     // the script's file name in Scripts/DazBlenderBridge
+    QVariantList m_args;  // getArguments() of the script; empty: none
 };
 
 class DbbSendToBlenderAction : public DbbScriptAction
@@ -42,6 +46,13 @@ class DbbSendToBlenderAction : public DbbScriptAction
     Q_OBJECT
 public:
     DbbSendToBlenderAction();
+};
+
+class DbbQuickSendToBlenderAction : public DbbScriptAction
+{
+    Q_OBJECT
+public:
+    DbbQuickSendToBlenderAction();
 };
 
 class DbbLoadFromBlenderAction : public DbbScriptAction

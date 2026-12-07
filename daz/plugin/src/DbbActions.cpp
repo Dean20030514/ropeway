@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QVariantMap>
 
 namespace {
 
@@ -64,8 +65,9 @@ void note(const QString &text, bool warning)
 
 }  // namespace dbb
 
-DbbScriptAction::DbbScriptAction(const QString &text, const QString &desc, const QString &script)
-    : DzAction(text, desc), m_script(script)
+DbbScriptAction::DbbScriptAction(const QString &text, const QString &desc, const QString &script,
+                                 const QVariantList &args)
+    : DzAction(text, desc), m_script(script), m_args(args)
 {
 }
 
@@ -91,7 +93,7 @@ void DbbScriptAction::executeAction()
     script->ref();
     if (!script->loadFromFile(path)) {
         error = QStringLiteral("cannot read %1").arg(path);
-    } else if (!script->execute()) {
+    } else if (!(m_args.isEmpty() ? script->execute() : script->execute(m_args))) {
         error = QStringLiteral("%1 (line %2)").arg(script->errorMessage()).arg(script->errorLine());
     }
     script->unref();
@@ -107,6 +109,16 @@ DbbSendToBlenderAction::DbbSendToBlenderAction()
                       QStringLiteral("Send to Blender.dsa"))
 {
     setObjectName(QStringLiteral("DbbSendToBlenderAction"));
+}
+
+DbbQuickSendToBlenderAction::DbbQuickSendToBlenderAction()
+    : DbbScriptAction(QStringLiteral("Send to Blender"),
+                      QStringLiteral("Sends the selected figures and props to Blender with the settings used last time, "
+                                     "without the options dialog (Ferry)."),
+                      QStringLiteral("Send to Blender.dsa"),
+                      {QVariantMap{{QStringLiteral("quick"), true}}})
+{
+    setObjectName(QStringLiteral("DbbQuickSendToBlenderAction"));
 }
 
 DbbLoadFromBlenderAction::DbbLoadFromBlenderAction()

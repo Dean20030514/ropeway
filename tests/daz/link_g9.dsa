@@ -8,6 +8,9 @@
 // DazBlenderBridge plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
 // is recorded like tests/daz/load_g9.dsa does, and the negative cases run: nobody listening, a stale presence, a
 // presence that never claims, nothing pending, claims and withdrawals by marker in DAZ Script.
+// With job.quick (plan item 12.1) both rounds send the way the plugin's one-click "Send to Blender" item does: the
+// settings a dialog would have saved, then Send to Blender.dsa with {quick: true}. Under -noPrompt Daz quits on any
+// dialog, so reaching the end proves no dialog opened; the plugin's new action and the quietSend() rule are recorded.
 // No content directory is added to Daz; everything is written into the run folder and the test mailbox.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
@@ -208,7 +211,23 @@
         const folder = dir + "/pkg-" + k;
         step("send" + k, function () {
             const t = Date.now();
-            if (k === 0) {
+            if (job.quick) {
+                // what the dialog saves when accepted; no pose control group adjustable, as in the other rounds
+                const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
+                st.setStringValue("folderParent", dir + "/quick-" + k);
+                st.setStringValue("morphs", "");
+                st.setBoolValue("activeMorphs", false);
+                st.setBoolValue("hd", false);
+                st.setBoolValue("animation", false);
+                st.setBoolValue("simulation", true);
+                st.setBoolValue("send", true);
+                st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
+                const s = new DzScript();
+                if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
+                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox }]));
+                rec.folder = dir + "/quick-" + k + "/" + String(fig.getLabel());
+                rec.exported = new DzFile(rec.folder + "/manifest.json").exists();
+            } else if (k === 0) {
                 const r = dbb.exportPackage({ folder: folder, nodes: [fig], morphs: [], activeMorphs: false });
                 rec.exported = r.ok;
                 rec.send = r.ok ? link.sendPackage(job.mailbox, "blender", folder + "/manifest.json", {}) : null;
@@ -309,8 +328,31 @@
         });
     });
 
+    // plan item 12.1: the one-click menu item, and when Send to Blender may leave its report dialog out
+    if (job.quick) {
+        step("quickAction", function () {
+            const a = MainWindow.getActionMgr().findAction("DbbQuickSendToBlenderAction");
+            out.info.quickAction = a ? { text: String(a.text), group: String(a.actionGroup), menu: String(a.defaultMenu) } : null;
+        });
+        step("quietSend", function () {
+            const good = { ok: true, warnings: [], link: { state: "replied", reply: { ok: true, warnings: [] }, otherVersions: [] } };
+            function variant(change) { const r = JSON.parse(JSON.stringify(good)); change(r); return link.quietSend(r); }
+            out.info.quietSend = {
+                good: link.quietSend(good),
+                exportWarning: variant(function (r) { r.warnings.push("w"); }),
+                importWarning: variant(function (r) { r.link.reply.warnings.push("w"); }),
+                importFailed: variant(function (r) { r.link.reply.ok = false; }),
+                exportFailed: variant(function (r) { r.ok = false; }),
+                notListening: variant(function (r) { r.link = { state: "not_listening" }; }),
+                withdrawn: variant(function (r) { r.link = { state: "withdrawn", reply: null }; }),
+                versionsDiffer: variant(function (r) { r.link.otherVersions = ["0.1.0"]; }),
+                notSent: variant(function (r) { delete r.link; }),
+            };
+        });
+    }
+
     // negative cases, each in its own mailbox under the run folder
-    const pkg = dir + "/pkg-0/manifest.json";
+    const pkg = (out.rounds[0] && out.rounds[0].folder ? out.rounds[0].folder : dir + "/pkg-0") + "/manifest.json";
     step("notListening", function () {
         const root = dir + "/mailbox-empty";
         const r = link.sendPackage(root, "blender", pkg, {});

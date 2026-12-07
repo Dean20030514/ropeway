@@ -279,6 +279,15 @@ function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
     }
 }
 
+// Whether Send to Blender can end without its report dialog (plan item 12.1): the export `r` worked with no warning
+// and Blender replied that it imported the package with no warning, from the same release. Anything else, including
+// "nobody listens", is worth a dialog.
+function quietSend(r) {
+    const l = r && r.link;
+    return !!(r && r.ok && !(r.warnings || []).length && l && l.state === "replied" && l.reply && l.reply.ok
+        && !(l.reply.warnings || []).length && !(l.otherVersions || []).length);
+}
+
 // ---------------------------------------------------------------- receiving
 
 // Unclaimed requests (no marker) in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
@@ -430,6 +439,7 @@ module.exports = {
     isClaimed: isClaimed,
     wait: wait,
     sendPackage: sendPackage,
+    quietSend: quietSend,
     pending: pending,
     claim: claim,
     finish: finish,

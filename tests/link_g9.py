@@ -11,6 +11,10 @@ ends it writes <run>/stop, so a Blender still waiting gives up. Output: Daz's in
 --plugin: the DazBlenderBridge plugin (installed in Daz's plugins folder, the same file as build/daz-plugin's) loads
 what Blender sends, with no step of the test; after Daz closed, its log must show it started, listened on the test
 mailbox, loaded each request and stopped listening, and its presence must be gone.
+--quick (plan item 12.1): both rounds send the way the plugin's one-click "Send to Blender" item does (saved
+settings, Send to Blender.dsa with {quick: true}). Under -noPrompt a dialog window makes Daz quit and a message box is
+logged ("MessageBox::<kind> :: Send to Blender : ..."), so a finished run whose log has no such line showed neither
+(tests/quick_send_dialog.py shows both detectors fire); Daz's log must also hold the status line of each quiet send.
 --installed <content dir> --profiles <folder> (plan item 11 acceptance 4, tests/accept_release.py): only what the
 release installer put in place. Daz uses the scripts in that content directory (mapped for the session, no
 DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
@@ -46,10 +50,29 @@ def _same_file(a, b):
         return fa.read() == fb.read()
 
 
+def daz_log(started):
+    """The log of this test's Daz run (copied by daz_run.ps1 after Daz closed), or ""."""
+    runs = [d for d in glob.glob(os.path.join(ROOT, "work", "daz-runs", "*-LinkG9")) if os.path.getmtime(d) >= started]
+    return os.path.join(max(runs), "daz-log.txt") if runs else ""
+
+
+def check_quick_after(started):
+    """After Daz closed: each one-click send ended on the status line (and the log), not in a message box or dialog."""
+    log_path = daz_log(started)
+    log = []
+    if os.path.isfile(log_path):
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            log = [ln.strip() for ln in f]
+    lines = [ln for ln in log if "Send to Blender: Blender imported " in ln]
+    boxes = [ln for ln in log if "MessageBox::" in ln and ":: Send to Blender :" in ln]
+    windows = [ln for ln in log if "displayed while -noPrompt is used" in ln]
+    checks = {"quiet_sends_logged": len(lines) == 2, "no_report_box": not boxes, "no_dialog_window": not windows}
+    return checks, {"log": log_path, "lines": lines, "boxes": boxes[:3], "windows": windows[:3]}
+
+
 def check_plugin_after(run, started, mailbox):
     """After Daz closed: the plugin's log lines and its presence. Returns (checks, info)."""
-    runs = [d for d in glob.glob(os.path.join(ROOT, "work", "daz-runs", "*-LinkG9")) if os.path.getmtime(d) >= started]
-    log_path = os.path.join(max(runs), "daz-log.txt") if runs else ""
+    log_path = daz_log(started)
     lines = []
     if os.path.isfile(log_path):
         with open(log_path, encoding="utf-8", errors="replace") as f:
@@ -115,8 +138,9 @@ def main(argv):
     run = os.path.join(ROOT, "work", "link-g9", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     mailbox = os.path.join(run, "mailbox")
     seeded = seed(mailbox)
+    quick = "--quick" in argv
     job = {"mailbox": mailbox.replace("\\", "/"), "out": run.replace("\\", "/"), "rounds": ["5.2", "5.3"],
-           "waitSec": 600, "seeded": seeded, "plugin": plugin}
+           "waitSec": 600, "seeded": seeded, "plugin": plugin, "quick": quick}
     if installed:
         job.update({"content": installed.replace("\\", "/"), "scripts": "content"})
     job_path = os.path.join(run, "job.json")
@@ -157,6 +181,12 @@ def main(argv):
         failed = [k for k, v in checks.items() if not v]
         print("plugin after close: " + ("FAILED: " + ", ".join(failed) if failed else "all passed"))
         after_ok = not failed
+    if quick:
+        checks, info = check_quick_after(started)
+        print(json.dumps({"quick_after_close": checks, "info": info}, indent=1))
+        failed = [k for k, v in checks.items() if not v]
+        print("quick sends after close: " + ("FAILED: " + ", ".join(failed) if failed else "all passed"))
+        after_ok = after_ok and not failed
     return 0 if daz.returncode == 0 and blender_code == 0 and after_ok else 1
 
 

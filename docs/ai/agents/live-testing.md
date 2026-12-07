@@ -30,6 +30,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | One-click send on generated data | `python -I tools/blender_run.py --version all tests/blender/test_link_synth.py` | 0 ok (no Daz content, no Daz) |
 | Plan item 7, live round trip | `python -I tests/link_g9.py` (Daz and Blender together: one heavy group; about 2 minutes) | 0 the Daz run, `tests/daz/check_link_g9.py` and both Blender runs passed; 2 a Daz is open |
 | Plan item 7 with the plugin | `python -I tests/link_g9.py --plugin` (the installed DLL must be `build\daz-plugin`'s) | 0 as above, plus the plugin's log lines and its presence removed on close; 2 also when the plugin is not installed |
+| Plan item 12.1, one-click Send to Blender | `python -I tests/link_g9.py --quick [--plugin]` (needs the DLL with `DbbQuickSendToBlenderAction` installed) | 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice |
+| Plan item 12.1, negative control | `python -I tests/quick_send_dialog.py` (two isolated Daz runs) | 0 the report box is logged when nobody listens, the options dialog closes Daz when no settings are saved |
+| Plan item 12.3, Rigify enabled by the button | `python -I tools/blender_run.py --version all tests/blender/rigify_auto_g9.py -- --pkg work/daz-runs/<Jcm run>/pkg-rest` | 0 ok, with its negative control |
 | Resident-loop probe (plan item 7) | `daz_run.ps1 -Script tests\daz\probe_resident.dsa -Instance Resident` | 0 probe ran (findings below); `probe_timer.dsa` writes `done.json` from a timer only, so it times out by design (that was the finding) |
 | Geografts on generated data | `python -I tools/blender_run.py --version all tests/blender/test_graft_synth.py` | 0 ok (no Daz content) |
 | Plan item 8.1, Daz export | `daz_run.ps1 -Script tests\daz\export_graft.dsa -Instance Graft -TimeoutSec 1200` | 0 four packages and `truth.json` (weld data, cached meshes of both targets and both grafts) written |
@@ -92,8 +95,12 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   `HKCU\Software\DAZ\Studio6[Bx<Name>]` (no space), including its own `StartupScript.dsa`.
 - A `.dsa` given on the command line runs once the UI is up; the log then says `Script executed successfully: <path>`
   or reports the error. Daz does not exit by itself afterwards.
-- `-noPrompt` makes Daz exit as soon as any dialog opens (logged "displayed while -noPrompt is used"). Use it for
-  scripted export/import checks; check dialogs without it (sibling).
+- `-noPrompt` makes Daz exit as soon as a dialog window opens (a `DzBasicDialog` such as a script's options dialog;
+  logged "ScriptBasicDialog(DzBasicDialog) displayed while -noPrompt is used"). A `MessageBox` does not: it is answered
+  with its default button at once, the script goes on, and the log gets `MessageBox::<Information|Warning|...> ::
+  <caption> : <text>` (seen 2026-12-07, tests/quick_send_dialog.py). So "Daz did not exit" proves no dialog window
+  opened, and "no `MessageBox::` line" proves no message box. Use it for scripted export/import checks; check dialogs
+  without it (sibling).
 - A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it
   (sibling).
 - After each round remove every `Studio6 [Bx*]` folder and `Studio6[Bx*]` key you created, and say what was removed
@@ -744,6 +751,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - The elevated copy into `plugins` from Claude Code (`Start-Process ... -Verb RunAs`) was refused by the auto mode
   permission check on 2026-12-07, before any UAC prompt; the standing approval stands, but then the user runs the copy
   themselves.
+- The one-click item (plan item 12.1) `DbbQuickSendToBlenderAction` runs `Send to Blender.dsa` with `{quick: true}`;
+  `tests/menu_actions.py` does not trigger it (under `-noPrompt` it only logs, like the other two). Its quiet path is
+  proven by `tests/link_g9.py --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
+  `tests/quick_send_dialog.py`. Passing `{quick: true}` from C++ (`DzScript::execute(QVariantList)`) is not covered:
+  if Daz hands the script no argument, the item falls back to the options dialog.
 
 ### The release installed and removed (plan item 11, `tests/accept_release.py`)
 

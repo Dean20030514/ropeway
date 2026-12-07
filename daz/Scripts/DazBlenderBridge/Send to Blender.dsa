@@ -10,6 +10,10 @@
 // animation: export the play range frame by frame; simulation (with animation): the shape of every simulated object at
 // every frame (dForce results). DzScript.result() gives null in Daz Studio 6.26: callers that need
 // the report call dbb_export.js exportPackage() and dbb_link.js themselves.
+// { quick: true, mailbox } is the plugin's one-click "Send to Blender" item (plan item 12.1): the settings the dialog
+// saved last time, no dialog (the dialog only when none were saved yet), and it sends as the dialog would.
+// The report dialog is left out when the export and Blender's import went through without a warning
+// (dbb_link.js quietSend()); the outcome then goes to the status line and the log.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
@@ -27,6 +31,30 @@
     function parseList(text) {
         return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
             .filter(function (s) { return s.length > 0; });
+    }
+    // the pose control groups unticked last time; a group seen for the first time starts ticked
+    function slidersOff() {
+        const off = {};
+        String(settings.getStringValue("slidersOff", "")).split("\n").forEach(function (k) {
+            if (k) { off[k] = true; }
+        });
+        return off;
+    }
+    // the dialog was accepted at least once (it saves every setting then)
+    function hasSaved() {
+        return String(settings.getStringValue("folderParent", "")) !== "";
+    }
+    // what the dialog would start from, for the one-click item
+    function saved() {
+        const node = Scene.getPrimarySelection();
+        const off = slidersOff();
+        const animation = settings.getBoolValue("animation", false);
+        return { folder: settings.getStringValue("folderParent", "") + "/" + cleanName(node ? node.getLabel() : "Scene"),
+            morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
+            hd: settings.getBoolValue("hd", false),
+            sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; }),
+            animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
+            send: settings.getBoolValue("send", true) };
     }
 
     function ask() {
@@ -62,13 +90,9 @@
         morphEdit.text = settings.getStringValue("morphs", "");
         dlg.addWidget(morphEdit);
 
-        // pose control groups kept adjustable in Blender; the unticked ones are remembered, so a group seen for the
-        // first time starts ticked
+        // pose control groups kept adjustable in Blender
         const groups = dbb.sliderGroups(null);
-        const off = {};
-        String(settings.getStringValue("slidersOff", "")).split("\n").forEach(function (k) {
-            if (k) { off[k] = true; }
-        });
+        const off = slidersOff();
         const groupBoxes = [];
         if (groups.length) {
             const box = new DzGroupBox(dlg);
@@ -184,14 +208,19 @@
     }
 
     const args = getArguments();
-    const preset = args && args.length && args[0] && args[0].folder ? args[0] : null;
+    const arg = args && args.length && args[0] ? args[0] : null;
+    const preset = arg && arg.folder ? arg : null;
+    const quick = !preset && !!arg && arg.quick === true;
     if (!preset && Scene.getNumSelectedNodes() === 0) {
         MessageBox.information("Select a figure or a prop first.", "Send to Blender", "&OK");
         return;
     }
-    const opts = preset || ask();
+    const opts = preset || (quick && hasSaved() ? saved() : ask());
     if (!opts) {
         return;
+    }
+    if (quick && arg.mailbox) {
+        opts.mailbox = arg.mailbox;
     }
     let result;
     setBusyCursor();
@@ -210,6 +239,11 @@
     }
     if (preset) {
         return result;
+    }
+    if (link.quietSend(result)) {
+        App.statusLine("Send to Blender: " + result.link.reply.message + " (" + (result.timings.total / 1000).toFixed(1)
+            + " s, " + result.folder + ")", true);
+        return;
     }
     report(result);
 })();

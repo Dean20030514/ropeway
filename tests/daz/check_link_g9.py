@@ -3,8 +3,8 @@
 Usage: python -I tests/daz/check_link_g9.py <Daz run folder>   (tests/link_g9.py runs it through daz_run.ps1 -Then)
 Per Blender version (5.2, 5.3):
   - Send to Blender reached a listening Blender, which imported the figure and replied (first round through the
-    module: state "replied"; second round through the menu script); nothing is left in Blender's inbox and no reply to
-    Daz is left over;
+    module: state "replied"; second round through the menu script; with job "quick" both rounds through the menu
+    script's one-click way, plan item 12.1); nothing is left in Blender's inbox and no reply to Daz is left over;
   - Blender's Send to Daz left one request for Daz; Load from Blender (menu script, no dialog) claimed it, loaded it
     and replied ok; with job "plugin" the DazBlenderBridge plugin did that and the test script ran no Load from Blender;
   - what Daz shows, as in plan item 4: the morph moves every vertex as the shape key did within 0.001 cm, slider label,
@@ -18,7 +18,9 @@ only a stale presence nothing is written ("not_listening"); a presence that neve
 nothing pending loads nothing; DAZ Script's claim marker is exclusive (a second claim and a withdrawal of a claimed
 request fail, a withdrawn request cannot be claimed, nothing is left behind); a request older than a day and a file with another name stay untouched; no content
 directory of Daz is under work/ (except job "content", the release's content folder that installed mode maps for the
-session); nothing was written into the user's libraries.
+session); nothing was written into the user's libraries. With job "quick": the plugin's "Send to Blender" action is in
+the Bridges group under &File/Send To, and dbb_link.js quietSend() lets the report dialog go only when the export and
+Blender's import went through without a warning from the same release.
 Exit code 0 = all passed.
 """
 
@@ -39,7 +41,7 @@ def norm(path):
     return os.path.normcase(os.path.abspath(str(path or "").replace("/", os.sep)))
 
 
-def check_round(k, rounds, measured, run_out, plugin, checks, info):
+def check_round(k, rounds, measured, run_out, plugin, checks, info, quick=False):
     rec, meas = rounds[k], measured[k] if k < len(measured) else {}
     version = (rec.get("blender") or {}).get("version", "")
     tag = "".join(version.split(".")[:2]) or f"r{k}"
@@ -54,7 +56,10 @@ def check_round(k, rounds, measured, run_out, plugin, checks, info):
 
     # Daz -> Blender
     checks[p + "exported"] = rec.get("exported") is True
-    if k == 0:
+    if quick:  # the one-click item's way (plan item 12.1); a dialog would have closed Daz before result.json
+        info[p + "quick_send"] = {"execute": rec.get("quickSend"), "folder": rec.get("folder"), "ms": rec.get("sendMs")}
+        checks[p + "quick_send"] = rec.get("quickSend") == "true"
+    elif k == 0:
         send = rec.get("send") or {}
         reply = send.get("reply") or {}
         info[p + "send"] = {"state": send.get("state"), "message": reply.get("message"), "ms": rec.get("sendMs")}
@@ -143,11 +148,22 @@ def main(run):
     info["timings_ms"] = result.get("timings")
 
     plugin = bool(job.get("plugin"))
+    quick = bool(job.get("quick"))
     info["plugin_mode"] = plugin
+    info["quick_mode"] = quick
     rounds = result.get("rounds", [])
-    tags = [check_round(k, rounds, measured.get("rounds", []), job["out"], plugin, checks, info)
+    tags = [check_round(k, rounds, measured.get("rounds", []), job["out"], plugin, checks, info, quick)
             for k in range(len(rounds))]
     checks["both_blenders"] = sorted(tags) == ["52", "53"]
+
+    if quick:  # plan item 12.1: the plugin's one-click item, and when the report dialog is left out
+        action = result["info"].get("quickAction")
+        info["quick_action"] = action
+        checks["quick_action"] = action == {"text": "Send to Blender", "group": "Bridges", "menu": "&File/Send To"}
+        quiet = result["info"].get("quietSend") or {}
+        info["quiet_send"] = quiet
+        checks["quiet_only_when_all_went_through"] = quiet.get("good") is True and len(quiet) == 9 \
+            and all(v is False for key, v in quiet.items() if key != "good")
 
     # the plugin: listed by Daz, and announcing itself in the test mailbox only when the job wants it
     pl = result["info"].get("plugin") or {}

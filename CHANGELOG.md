@@ -1,0 +1,16 @@
+# 改动记录
+
+版本号同时适用于 DAZ 端脚本、DAZ 端插件和 Blender 扩展：两边请用同一个发布包安装。交换包格式有自己的版本号（`format/SPEC.md`“Versions”）。
+
+## 0.1.0（未发布）
+
+第一个版本。
+
+- DAZ → Blender：Genesis 9 等人物连同贴合物体的网格、骨骼、姿势、材质；形变变成形态键；随姿势变化的修正形变由驱动拨动；表情和身体姿势控制做成能拨的滑块，Genesis 9 加 ARKit 52 个名字；Geograft 和隐藏面、外壳头发、dForce 生成头发、Strand-Based Hair、HD 形变；时间轴动画和 dForce 模拟结果。
+- Blender → DAZ：形变和姿势预设；Blender 里做的衣服；HD 细节烘成法线或置换贴图；动画。
+- Rigify 控制骨架，DAZ 动画转到 Rigify 控制器。
+- 面捕：导入 Live Link Face CSV 和 Face Cap TXT，iFacialMocap 实时接收，烘焙 52 个 ARKit 形态键。
+- 一键互传：两边经本机信箱文件夹互送，DAZ 端插件收到 Blender 发来的东西时自动载入；两边显示对方的插件版本，不一致时提示用同一个发布包重装。
+- DAZ 插件在 `File > Send To` 下加“Send to Blender...”和“Load from Blender...”。
+- 发布包：`install.cmd` 一键安装（DAZ 脚本、DAZ 插件、每个 Blender 5.2+ 的扩展），`uninstall.cmd` 只删自己装的，`install.cmd status` 查看状态。
+- 交换包格式 0.10。

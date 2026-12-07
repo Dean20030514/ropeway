@@ -67,6 +67,8 @@ def versions():
                                                           r'^\s+PLUGIN_VERSION: "([^"]+)",'),
         "daz/plugin/CMakeLists.txt": one("daz/plugin/CMakeLists.txt", r"^project\(\S+ VERSION (\S+) "),
         "tests/daz/check_link_g9.py": one("tests/daz/check_link_g9.py", r'^PLUGIN_VERSION = "([^"]+)"'),
+        # the newest entry: a release needs its changelog
+        "CHANGELOG.md": (re.findall(r"^## (\d+\.\d+\.\d+)", read("CHANGELOG.md"), re.M) or ["<no entry>"])[0],
     }
 
 

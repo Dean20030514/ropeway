@@ -36,9 +36,11 @@ class DbbPlugin : public DzPlugin
 {
 public:
     DbbPlugin()
-        : DzPlugin(QStringLiteral("DazBlenderBridge"), QStringLiteral("DazBlenderBridge contributors"),
-                   QStringLiteral("Loads what Blender's DazBlenderBridge add-on sends (Send to Daz) without a click: "
-                                  "it watches the local mailbox folder and runs Load from Blender for each request."),
+        // the name stays "DazBlenderBridge" (tests find the plugin by it); author and description say Ferry
+        : DzPlugin(QStringLiteral("DazBlenderBridge"), QStringLiteral("Ferry contributors"),
+                   QStringLiteral("Ferry: adds File > Send To > Send to Blender... and Load from Blender..., and loads "
+                                  "what Blender's Ferry add-on sends (Send to Daz) without a click: it watches the local "
+                                  "mailbox folder and runs Load from Blender for each request."),
                    DBB_VERSION_MAJOR, DBB_VERSION_MINOR, DBB_VERSION_PATCH, 0)
     {
     }

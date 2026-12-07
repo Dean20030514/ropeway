@@ -1,4 +1,4 @@
-"""DazBlenderBridge: exchange packages between Daz Studio and Blender (format/SPEC.md).
+"""Ferry (extension id dbb_bridge): exchange packages between Daz Studio and Blender (format/SPEC.md).
 
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
@@ -27,8 +27,7 @@ TRANSLATIONS = {
         ("*", "Daz Exchange Package (manifest.json)"): "Daz 交换包 (manifest.json)",
         ("Operator", "Import Daz Exchange Package"): "导入 Daz 交换包",
         ("*", "Import Daz Exchange Package"): "导入 Daz 交换包",
-        ("*", "Import a package written by the DazBlenderBridge Daz script"):
-            "导入 DazBlenderBridge 的 Daz 脚本写出的交换包",
+        ("*", "Import a package written by Ferry's Daz script"): "导入 Ferry 的 Daz 脚本写出的交换包",
         ("*", "Apply Daz Pose"): "套用 Daz 姿势",
         ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
         ("*", "Subdivision"): "细分",
@@ -251,7 +250,7 @@ def export_defaults(context, obj, prefs):
 
 
 class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
-    """Import a package written by the DazBlenderBridge Daz script"""
+    """Import a package written by Ferry's Daz script"""
 
     bl_idname = "import_scene.dbb_package"
     bl_label = "Import Daz Exchange Package"

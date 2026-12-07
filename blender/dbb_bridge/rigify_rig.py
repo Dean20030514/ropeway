@@ -8,10 +8,18 @@ counterpart takes the pose Rigify gives it relative to its Daz parent (`attach`)
 metatarsals, pectorals, face, eyes) follow their Daz parents and the importer's drivers. The Daz bones keep deforming
 the meshes and the correctives keep reading them, so the correctives behave as in Daz for whatever pose the Rigify
 controls make; the sliders' parts are added after the Rigify pose (importer.add_slider_helpers) and carry the
-children as in Daz. The limbs start without IK stretch (`stretch_off`).
+children as in Daz. The limbs start without IK stretch (`stretch_off`). The wrist's twist turns the Daz forearm (as
+Rigify's own forearm deform bones do), and a twist control on each forearm (forearm_twist.L/.R, at rest by default)
+turns it further, so the Daz forearm can twist apart from the hand as in Daz.
+
+`transfer_animation` (plan item 10.4) bakes the Daz bones' own keys (an imported Daz animation) onto the controls:
+FK controls frame by frame, the forearm twist controls, the IK controls snapped with Rigify's own IK->FK snap.
 """
 
+import ast
 import importlib
+import json
+import re
 
 import addon_utils
 import bpy
@@ -21,6 +29,8 @@ HELPER_PREFIX = "DBB-"
 LOCAL_PREFIX = "DBL-"
 HELPER_COLLECTION = "DBB Helpers"
 CONSTRAINT = "DBB Rigify"
+TWIST = "forearm_twist"  # forearm twist controls, forearm_twist.L/.R
+TWIST_CONSTRAINT = "DBB forearm twist"
 SIDES = (("l_", ".L"), ("r_", ".R"))
 FINGERS = (("index", "f_index"), ("mid", "f_middle"), ("ring", "f_ring"), ("pinky", "f_pinky"))
 HAND_PARTS = ("palm.", "thumb.", "f_")
@@ -190,6 +200,10 @@ def build_metarig(context, daz_rig, collection):
                 eb.use_connect = True
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
+    # a control for each metacarpal (Rigify's "Extra FK Controls"; the palm control still spreads over them): Genesis 9
+    # poses its four metacarpals one by one, and transfer_animation needs a control for each
+    for s in (".L", ".R"):
+        meta.pose.bones["palm.01" + s].rigify_parameters.make_extra_control = True
     return meta
 
 
@@ -207,6 +221,35 @@ def generate(context, meta):
     return rig
 
 
+def _copy_color(dst, src):
+    dst.palette = src.palette
+    if src.palette == "CUSTOM":
+        for k in ("normal", "select", "active"):
+            setattr(dst.custom, k, getattr(src.custom, k))
+
+
+def _twist_control(rig, s):
+    """Pose settings, bone collections, colour and widget of the forearm twist control on side `s` (".L"/".R"): it
+    turns about the forearm's axis only, and shows with the arm's FK and IK controls."""
+    name = TWIST + s
+    pb, bone = rig.pose.bones[name], rig.data.bones[name]
+    pb.rotation_mode = "YXZ"
+    pb.lock_location = pb.lock_scale = (True, True, True)
+    pb.lock_rotation = (True, False, True)
+    for src in ("forearm_fk" + s, "hand_ik" + s):
+        if src in rig.data.bones:
+            for coll in rig.data.bones[src].collections:
+                coll.assign(bone)
+    if "forearm_fk" + s in rig.data.bones:
+        _copy_color(bone.color, rig.data.bones["forearm_fk" + s].color)
+        _copy_color(pb.color, rig.pose.bones["forearm_fk" + s].color)
+    try:  # Rigify's own circle (as on its limb controls); the control works without it
+        widgets = importlib.import_module("rigify.utils.widgets_basic")
+        widgets.create_circle_widget(rig, name, radius=0.5, head_tail=1.0)
+    except (ImportError, AttributeError):
+        pass
+
+
 def attach(context, daz_rig, rig):
     """Helper bones in `rig` and Copy Transforms on the Daz bones that have a counterpart.
 
@@ -216,6 +259,7 @@ def attach(context, daz_rig, rig):
     (one without a followed Daz parent, the hip, copies DBB-<bone> in world space): what the importer's slider
     constraints add to a parent then carries its children as in Daz (Waist Bend bends the spine and the arms and the
     head go with it). Without sliders the Daz bones end up where the DBB- helpers are, as with a world-space copy.
+    The forearm helpers also take the wrist's twist and the forearm twist controls' (`_twist_control`).
     """
     _, follow = plan()
     bones = daz_rig.data.bones
@@ -251,16 +295,33 @@ def attach(context, daz_rig, rig):
         for name, parent in parents.items():
             if parent:
                 ebs[LOCAL_PREFIX + name].parent = ebs[LOCAL_PREFIX + parent]
+        # a twist control on each forearm, in the Daz forearm's frame, over its wrist half
+        for p, s in SIDES:
+            b = bones[p + "forearm"]
+            eb = ebs.new(TWIST + s)
+            eb.head, eb.tail = to_rig @ b.head_local, to_rig @ b.tail_local
+            m = to_rig @ b.matrix_local
+            m.translation = to_rig @ ((b.head_local + b.tail_local) * 0.5)
+            eb.matrix = m
+            eb.length = 0.5 * b.length
+            eb.use_deform = False
+            eb.parent = ebs[follow[p + "forearm"]]
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
-    # the wrist's twist turns the forearm, as Rigify's own deform bones do (Daz then spreads it on the twist bones)
+    # the wrist's twist turns the forearm, as Rigify's own deform bones do (Daz then spreads it on the twist bones), and
+    # the forearm's twist control turns it further: the Daz forearm's own twist, apart from the hand's
     for p, s in SIDES:
-        con = rig.pose.bones[HELPER_PREFIX + p + "forearm"].constraints.new("COPY_ROTATION")
-        con.name = "DBB wrist twist"
-        con.target, con.subtarget = rig, "ORG-hand" + s
-        con.use_x = con.use_z = False
-        con.euler_order = "YXZ"
-        con.owner_space = con.target_space = "LOCAL"
+        helper_pb = rig.pose.bones[HELPER_PREFIX + p + "forearm"]
+        for name, subtarget, mix in (("DBB wrist twist", "ORG-hand" + s, "REPLACE"),
+                                     (TWIST_CONSTRAINT, TWIST + s, "ADD")):
+            con = helper_pb.constraints.new("COPY_ROTATION")
+            con.name = name
+            con.target, con.subtarget = rig, subtarget
+            con.use_x = con.use_z = False
+            con.euler_order = "YXZ"
+            con.owner_space = con.target_space = "LOCAL"
+            con.mix_mode = mix
+        _twist_control(rig, s)
     for name in follow:
         con = rig.pose.bones[LOCAL_PREFIX + name].constraints.new("COPY_TRANSFORMS")
         con.name = CONSTRAINT
@@ -336,8 +397,374 @@ def add_rigify(context, daz_rig):
     collection = daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection
     meta = build_metarig(context, daz_rig, collection)
     rig = generate(context, meta)
+    # Rigify keeps a new rig object's own transform (identity) and builds the bones in the metarig's object space:
+    # put the rig where the metarig, and so the figure, is (a figure away from the origin, or moved by its animation)
+    rig.matrix_world = meta.matrix_world.copy()
     switches = stretch_off(rig)
     count = attach(context, daz_rig, rig)
     meta.hide_set(True)
     _activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches}
+
+
+# ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)
+
+MECHANISM = ("ORG-", "MCH-", "DEF-", HELPER_PREFIX, LOCAL_PREFIX)  # bone name prefixes that are not controls
+SNAP_OPERATOR = re.compile(r"props = \S+\.operator\('(pose\.rigify_limb_ik2fk_(?!bake_)[^']+)'")
+SNAP_PROPERTY = re.compile(r"props\.(\w+) = (.+)$")
+SWITCH = "IK_FK"  # Rigify limbs: 0 IK, 1 FK
+CONSTANT = 1e-6
+
+
+def _control_of(rig, name):
+    """(control, offset) for rig bone `name`: the control that moves it while the limbs are at FK, the bone's pose
+    matrix being (about) the control's @ offset: a control it copies (limbs, head, neck), a control it hangs from
+    (spine, palm), or a control that carries the mechanism bone it copies (fingers: Rigify's stretch chain, whose first
+    bone takes its twist from the palm). None when no single control does."""
+    pb = rig.pose.bones[name]
+
+    def control(b):
+        return b is not None and not b.name.startswith(MECHANISM)
+
+    def offset(c, b):
+        return c.bone.matrix_local.inverted() @ b.bone.matrix_local
+
+    if control(pb):
+        return pb, Matrix.Identity(4)
+    for con in pb.constraints:
+        if con.type == "COPY_TRANSFORMS" and con.target == rig and con.subtarget in rig.pose.bones \
+                and con.mix_mode == "REPLACE" and con.owner_space == "WORLD" and con.target_space == "WORLD":
+            sub = rig.pose.bones[con.subtarget]
+            if control(sub):
+                return sub, Matrix.Identity(4)
+            if control(sub.parent):
+                return sub.parent, offset(sub.parent, sub)
+            for c2 in sub.constraints:
+                if c2.type == "COPY_LOCATION" and c2.target == rig and control(rig.pose.bones.get(c2.subtarget)):
+                    c = rig.pose.bones[c2.subtarget]
+                    return c, offset(c, sub)
+            return None
+    if control(pb.parent) and not pb.constraints:
+        return pb.parent, offset(pb.parent, pb)
+    return None
+
+
+def snap_buttons(rig):
+    """Rigify's IK->FK snap buttons for `rig` (from the UI script it generated): [(operator idname, properties)], one per
+    limb, properties as the button sets them (prop_bone, fk_bones, ik_bones, ctrl_bones, tail_bones, extra_ctrls)."""
+    text = rig.get("rig_ui")
+    found, current = [], None
+    for line in (text.as_string().splitlines() if text else []):
+        s = line.strip()
+        m = SNAP_OPERATOR.match(s)
+        if m:
+            current = (m.group(1), {})
+            found.append(current)
+            continue
+        m = SNAP_PROPERTY.match(s)
+        if m and current is not None:
+            current[1][m.group(1)] = ast.literal_eval(m.group(2))
+            continue
+        current = None
+    out, seen = [], set()
+    for op, props in found:
+        key = (op, props.get("prop_bone"), props.get("fk_bones"))
+        if key not in seen and props.get("fk_bones"):
+            seen.add(key)
+            out.append((op, props))
+    return out
+
+
+def _set_pose(rig, pb, m):
+    """Give pose bone `pb` the transform that puts it at pose-space matrix `m` before its constraints."""
+    pb.matrix_basis = rig.convert_space(pose_bone=pb, matrix=m, from_space="POSE", to_space="LOCAL")
+
+
+def _align_ik(context, rig, props, rounds=12, tolerance=2e-6):
+    """Line a limb's IK chain up with its FK chain at the joints, as Rigify's IK->FK snap button does (`props` are
+    that button's, from `snap_buttons`) but to the tolerance here: on Daz poses Rigify's own snap leaves gaps of
+    centimetres (the feet of a walking, turning figure by tens). Rigify's IK chains bend their middle joint as a hinge
+    and Daz's elbows and knees also bend sideways and twist, so the chain matches at the joints (shoulder, elbow,
+    wrist; hip, knee, ankle) and the hand, foot and toes match whole; the upper and lower limb bones' twist is
+    Rigify's. The extra controls (heel roll, spin) go to rest and the chain's first control starts as the first FK
+    bone, the main IK control and the tail controls (toes) go where their rest relation to the bones they move puts
+    them; then, round by round until the middle joint and the chain's tip are within `tolerance` (rig units) of FK,
+    the main IK control moves by what still lies between the chain's target and its FK bone, the first control turns
+    about the line from the chain's root to its tip until the middle joint lies where FK has it, and the tail
+    controls move by what lies between them and their FK bones; the round that came closest is kept. Returns the
+    rounds taken and the distance left in the round kept."""
+    pb = rig.pose.bones
+
+    def bones(key):
+        return [pb[n] for n in json.loads(props.get(key) or "[]") if n in pb]
+
+    def basis_pose(control):
+        return rig.convert_space(pose_bone=control, matrix=control.matrix_basis, from_space="LOCAL", to_space="POSE")
+
+    def move(control, moved, goal):
+        context.view_layer.update()
+        _set_pose(rig, control, goal @ moved.matrix.inverted() @ basis_pose(control))
+
+    def place(control, moved, goal):
+        # by the rest relation of the control and the bone it moves: a target held back by Rigify's Limit Distance
+        # (the control far from the limb, as when the figure moved a lot since the last frame) would mislead `move`
+        context.view_layer.update()
+        _set_pose(rig, control, goal @ (control.bone.matrix_local.inverted() @ moved.bone.matrix_local).inverted())
+
+    fk, ik, ctrl, tails = bones("fk_bones"), bones("ik_bones"), bones("ctrl_bones"), bones("tail_bones")
+    for b in bones("extra_ctrls"):
+        b.matrix_basis = Matrix.Identity(4)
+    context.view_layer.update()
+    want = [b.matrix.copy() for b in fk]
+    joint = fk[0].tail.copy()
+    _set_pose(rig, ctrl[0], want[0])
+    place(ctrl[-1], ik[-1], want[len(ik) - 1])
+    for i, t in enumerate(tails):
+        if len(ik) + i < len(want):
+            place(t, t, want[len(ik) + i])
+    keyed = ctrl + tails
+    done, best, kept = 0, None, None
+    for done in range(1, rounds + 1):
+        move(ctrl[-1], ik[-1], want[len(ik) - 1])
+        context.view_layer.update()
+        root = ik[0].head.copy()
+        axis = ik[1].tail - root
+        if axis.length > 1e-9:
+            axis.normalize()
+            now, goal = ik[0].tail - root, joint - root
+            now -= axis * now.dot(axis)
+            goal -= axis * goal.dot(axis)
+            if now.length > 1e-9 and goal.length > 1e-9:
+                angle = now.angle(goal) * (1.0 if axis.dot(now.cross(goal)) >= 0.0 else -1.0)
+                turn = Matrix.Translation(root) @ Matrix.Rotation(angle, 4, axis) @ Matrix.Translation(-root)
+                _set_pose(rig, ctrl[0], turn @ basis_pose(ctrl[0]))
+        for i, t in enumerate(tails):
+            if len(ik) + i < len(want):
+                move(t, t, want[len(ik) + i])
+        # the IK solver stops within its own tolerance of the target, and with the limb near straight that small miss
+        # moves the middle joint by up to tens of micrometres, differently each round: keep the best round, and stop
+        # once the middle joint and the chain's tip are within `tolerance` of where FK has them
+        context.view_layer.update()
+        left = max((ik[0].tail - joint).length, (ik[1].tail - fk[1].tail).length)
+        if best is None or left < best:
+            best, kept = left, [b.matrix_basis.copy() for b in keyed]
+        if left < tolerance:
+            break
+    if kept is not None and best < left:
+        for b, m in zip(keyed, kept):
+            b.matrix_basis = m
+        context.view_layer.update()
+    return done, best
+
+
+def _curves(id_data):
+    ad = id_data.animation_data
+    if ad is None or ad.action is None:
+        return []
+    from bpy_extras import anim_utils
+    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+    return list(bag.fcurves) if bag else []
+
+
+def _bone_of(data_path):
+    return data_path.split('"')[1] if data_path.startswith('pose.bones["') else None
+
+
+def _rotation_path(pb):
+    return {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(pb.rotation_mode,
+                                                                                         "rotation_euler")
+
+
+def _key(pb, frame):
+    for path in ("location", _rotation_path(pb), "scale"):
+        pb.keyframe_insert(path, frame=frame, group=pb.name)
+
+
+def _points(rig, m, length):
+    """Head, tail and a point off the axis (one length along X: shows a twist) of a bone with pose matrix m, cm,
+    world."""
+    w = rig.matrix_world @ m
+    return w.translation * 100.0, (w @ Vector((0.0, length, 0.0))) * 100.0, (w @ Vector((length, 0.0, 0.0))) * 100.0
+
+
+def transfer_animation(context, daz_rig, frame_start=None, frame_end=None, mute_native=True):
+    """Bake the animation of `daz_rig`'s own bones (its action, such as a Daz animation the importer brought in) onto
+    the controls of its Rigify rig (`add_rigify`), one key per frame (a channel that never changes keeps one key):
+    at every frame the FK controls take the pose that puts each followed Daz bone where its keys put it, the forearm
+    twist controls what the hand's own twist leaves to the forearm, and the IK controls follow at the joints
+    (`_align_ik`: Rigify's IK chains bend elbows and knees as hinges, so at IK the limbs' twist is Rigify's). The
+    limbs' IK/FK switches are left at FK (user decision 2026-12-07), where the animation is the Daz one; switched
+    by keys of their own, they are left to those. With mute_native the followed bones' F-curves on the Daz armature
+    are muted afterwards (Rigify's constraints override them anyway); the other bones' keys (face, twist bones) keep
+    working. The frame range defaults to the range of those F-curves. Returns a report: frames, controls keyed, the
+    limbs aligned, the largest distance (cm) of a followed bone's head, tail or a point off its axis from its keyed
+    place at FK, and of its head (its joint) at IK, the most rounds an IK alignment took, and the time taken."""
+    import time
+
+    from . import importer
+
+    t0 = time.monotonic()
+    rig = bpy.data.objects.get(daz_rig.get("dbb_rigify", "")) if daz_rig else None
+    if rig is None:
+        raise RigifyError("the armature has no Rigify control rig (Object > Add Rigify Control Rig (Daz))")
+    _, follow = plan()
+    names = [n for n in follow if n in daz_rig.pose.bones and HELPER_PREFIX + n in rig.pose.bones]
+    native = [fc for fc in _curves(daz_rig) if _bone_of(fc.data_path) in follow]
+    if not native:
+        raise RigifyError(f"{daz_rig.name} has no keys on the bones the Rigify rig moves")
+    if frame_start is None or frame_end is None:
+        lo = min(fc.range()[0] for fc in native)
+        hi = max(fc.range()[1] for fc in native)
+        frame_start = int(round(lo)) if frame_start is None else frame_start
+        frame_end = int(round(hi)) if frame_end is None else frame_end
+    frames = list(range(int(frame_start), int(frame_end) + 1))
+
+    # what moves each followed bone's helper: (name, target rig bone, helper, rest offset, control, control offset)
+    entries, unmapped, used = [], [], {}
+    bones = daz_rig.data.bones
+    for name in names:
+        target = rig.pose.bones[follow[name]]
+        helper = rig.pose.bones[HELPER_PREFIX + name]
+        found = _control_of(rig, target.name)
+        if found is None:
+            unmapped.append(target.name)
+            continue
+        depth, b = 0, bones[name].parent
+        while b is not None:
+            depth += b.name in follow
+            b = b.parent
+        rest = target.bone.matrix_local.inverted() @ helper.bone.matrix_local
+        entries.append((depth, name, target, helper, rest, found[0], found[1]))
+        used.setdefault(found[0].name, []).append(name)
+    shared = {c: n for c, n in used.items() if len(n) > 1}
+    if unmapped or shared:
+        raise RigifyError("no single control moves " + ", ".join(unmapped + [f"{c} ({'/'.join(n)})"
+                                                                           for c, n in shared.items()]))
+    levels = [[e for e in entries if e[0] == d] for d in sorted({e[0] for e in entries})]
+    # forearms with a twist control: the FK forearm takes the Daz forearm's pose and the twist control what the wrist's
+    # twist adds to it (the hand's own twist in Daz), so the forearm shows as in Daz with the limbs at FK or at IK
+    twisted = {e[1]: rig.pose.bones[TWIST + s] for e in entries for p, s in SIDES
+               if e[1] == p + "forearm" and TWIST + s in rig.pose.bones}
+    controls = [e[5] for e in entries] + list(twisted.values())
+    switches = [pb for pb in rig.pose.bones if SWITCH in pb]
+    buttons = snap_buttons(rig)
+    ik_controls = list({b: rig.pose.bones[b] for _, p in buttons for k in ("ctrl_bones", "tail_bones", "extra_ctrls")
+                        for b in json.loads(p.get(k) or "[]") if b in rig.pose.bones}.values())
+    scene = context.scene
+    frame_was = (scene.frame_current, scene.frame_subframe)
+    switch_was = {pb.name: pb[SWITCH] for pb in switches}
+    switch_curves = [fc for fc in _curves(rig) if fc.data_path.endswith(f'["{SWITCH}"]') and not fc.mute]
+    # the Rigify and slider constraints of the Daz bones, off while their own keys are read: Rigify's pose takes the
+    # place of the keys, and the sliders' parts come after it as they come after the keys
+    daz_cons = [c for pb in daz_rig.pose.bones for c in pb.constraints
+                if (c.name == CONSTRAINT or c.name.startswith(importer.SLIDER_CONSTRAINT)) and not c.mute]
+    # meshes the armature deforms need no evaluating while baking
+    meshes = [o for o in context.view_layer.objects if o.type == "MESH" and not o.hide_viewport and any(
+        m.type == "ARMATURE" and m.object is daz_rig for m in o.modifiers)]
+    report = {"rig": rig.name, "first": frames[0], "last": frames[-1], "frames": len(frames),
+              "controls": len(controls), "limbs": [p.get("prop_bone") for _, p in buttons],
+              "fk_error_cm": 0.0, "fk_error_where": None, "ik_joint_error_cm": 0.0, "ik_joint_error_where": None,
+              "ik_rounds": 0}
+
+    def switch(value):
+        for pb in switches:
+            pb[SWITCH] = value if isinstance(value, float) else value[pb.name]
+        # a custom property set from Python tags nothing: the drivers that read it would keep their old value
+        rig.update_tag()
+
+    def error(where_key, value_key, joints=False):
+        context.view_layer.update()
+        for e in entries:
+            length = e[3].bone.length
+            want = _points(rig, targets[e[1]], length)[:1 if joints else 3]
+            got = _points(rig, e[3].matrix, length)[:1 if joints else 3]
+            d = max((p - q).length for p, q in zip(want, got))
+            if d > report[value_key]:
+                report[value_key], report[where_key] = d, f"{e[1]}@{f}"
+
+    _activate(context, rig, "POSE")
+    try:
+        for o in meshes:
+            o.hide_viewport = True
+        for fc in switch_curves:
+            fc.mute = True
+        # 1. where the Daz bones' own keys put them, in the rig's space
+        wanted = {}
+        for c in daz_cons:
+            c.mute = True
+        try:
+            for f in frames:
+                scene.frame_set(f)
+                to_rig = rig.matrix_world.inverted() @ daz_rig.matrix_world
+                wanted[f] = {e[1]: to_rig @ daz_rig.pose.bones[e[1]].matrix for e in entries}
+        finally:
+            for c in daz_cons:
+                c.mute = False
+        # 2. frame by frame: FK controls, forearm twist controls, then the IK controls at the joints
+        for f in frames:
+            scene.frame_set(f)
+            targets = wanted[f]
+            switch(1.0)
+            for _ in range(2):
+                for level in levels:
+                    context.view_layer.update()
+                    for _, name, target, helper, rest, control, offset in level:
+                        # what the helper's own constraints add, as they stand (none on a twisted forearm: its
+                        # twist control takes that up below)
+                        extra = Matrix.Identity(4) if name in twisted else \
+                            (target.matrix @ rest).inverted() @ helper.matrix
+                        control.matrix = targets[name] @ extra.inverted() @ rest.inverted() @ offset.inverted()
+            for _ in range(2):
+                context.view_layer.update()
+                for e in entries:
+                    if e[1] in twisted:
+                        # the helper's twist beyond the Daz forearm's (the wrist's and the control's): take it back
+                        turn = targets[e[1]].inverted() @ e[3].matrix
+                        twisted[e[1]].rotation_euler.y -= turn.to_euler("YXZ").y
+            error("fk_error_where", "fk_error_cm")
+            # align before keying anything at this frame: a new key makes the next update evaluate the controls' keys
+            # again, which would put the aligned IK controls back where their earlier keys have them
+            for op, props in buttons:
+                context.view_layer.update()
+                prop_bone = rig.pose.bones.get(props.get("prop_bone", ""))
+                if prop_bone is not None and prop_bone.get("pole_vector"):
+                    # the chain turns toward its pole: Rigify's own snap places the pole
+                    getattr(bpy.ops.pose, op.split(".", 1)[1])(**props)
+                else:
+                    done, _ = _align_ik(context, rig, props)
+                    report["ik_rounds"] = max(report["ik_rounds"], done)
+            for pb in controls + ik_controls:
+                _key(pb, f)
+            if buttons:
+                switch(0.0)
+                error("ik_joint_error_where", "ik_joint_error_cm", joints=True)
+        # 3. a channel that never changes keeps one key; keys are linear, as the importer writes them
+        keyed = {pb.name for pb in controls + ik_controls}
+        report["keys"] = 0
+        for fc in _curves(rig):
+            if _bone_of(fc.data_path) not in keyed:
+                continue
+            pts = [kp for kp in fc.keyframe_points if frames[0] <= kp.co[0] <= frames[-1]]
+            values = [kp.co[1] for kp in pts]
+            if len(pts) > 1 and max(values) - min(values) <= CONSTANT:
+                for kp in reversed(pts[1:]):
+                    fc.keyframe_points.remove(kp, fast=True)
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            fc.update()
+            report["keys"] += len(fc.keyframe_points)
+        if mute_native:
+            for fc in native:
+                fc.mute = True
+        report["muted_native_curves"] = len(native) if mute_native else 0
+        switch_was = {pb.name: 1.0 for pb in switches}  # done: the limbs stay at FK
+        report["switches_at_fk"] = sorted(switch_was)
+    finally:
+        switch(switch_was)
+        for fc in switch_curves:
+            fc.mute = False
+        for o in meshes:
+            o.hide_viewport = False
+        scene.frame_set(frame_was[0], subframe=frame_was[1])
+    report["seconds"] = time.monotonic() - t0
+    return report

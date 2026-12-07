@@ -5,6 +5,7 @@ File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a D
 script "Load from Blender".
 File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported figure (clothing.py).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
+Object > Transfer Daz Animation to Rigify (Daz): the Daz bones' keys baked onto that rig's controls (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
 3D View sidebar > Daz > Daz Sliders: iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
@@ -77,6 +78,12 @@ TRANSLATIONS = {
         ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
         ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
             "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
+        ("Operator", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
+        ("*", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
+        ("*", "Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
+              "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
+            "逐帧给 Rigify 控制器打关键帧，重现 Daz 骨骼上的动画；四肢留在 FK（与原动画一致），IK 控制器在关节处对齐；"
+            "Daz 骨骼自己的关键帧被静音",
         ("*", "Send to Daz Studio"): "发送到 Daz Studio",
         ("*", "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)"):
             "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
@@ -838,8 +845,37 @@ class DBB_OT_add_rigify(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DBB_OT_rigify_transfer(bpy.types.Operator):
+    bl_idname = "object.dbb_rigify_transfer"
+    bl_label = "Transfer Daz Animation to Rigify (Daz)"
+    bl_description = ("Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are "
+                      "left at FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys "
+                      "are muted")
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        if obj is not None and obj.type == "ARMATURE" and "dbb_figure" in obj:
+            obj = bpy.data.objects.get(obj["dbb_figure"])
+        return obj is not None and obj.type == "ARMATURE" and "dbb_rigify" in obj
+
+    def execute(self, context):
+        obj = context.active_object
+        daz_rig = bpy.data.objects.get(obj["dbb_figure"]) if "dbb_figure" in obj else obj
+        try:
+            r = rigify_rig.transfer_animation(context, daz_rig)
+        except Exception as e:  # our refusals are messages, not tracebacks
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{r['rig']}: frames {r['first']}-{r['last']}, {r['controls']} controls keyed, "
+                              f"{len(r['limbs'])} limbs left at FK, their IK controls aligned at the joints")
+        return {"FINISHED"}
+
+
 def menu_func_object(self, context):
     self.layout.operator(DBB_OT_add_rigify.bl_idname)
+    self.layout.operator(DBB_OT_rigify_transfer.bl_idname)
     self.layout.operator(DBB_OT_bake_arkit.bl_idname)
 
 
@@ -854,7 +890,7 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
+           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 
 

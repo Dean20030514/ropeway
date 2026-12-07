@@ -24,7 +24,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 5, Blender side | `python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<Render run> [--case <name>]` (set `DBB_BLENDER_TIMEOUT=1500`) | 0 every acceptance check passed; run all cases for the negative controls |
 | Render probe (plan item 5) | `daz_run.ps1 -Script tests\daz\probe_render.dsa -Instance Probe` | 0 probe ran: renderers, render elements, properties and enum items |
 | ERC probe (plan item 6) | `daz_run.ps1 -Script tests\daz\probe_erc.dsa -Instance Erc -TimeoutSec 900`, then `python -I tests/daz/check_erc.py work/daz-runs/<run> --negative` | 0 the rules of `dbb_format.formula` match Daz (findings below) |
-| Plan item 6, Daz export | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -TimeoutSec 1200`, job `{"mode": "export"}` | 0 `pkg-rest` (format 0.3, controls) written |
+| Plan item 6, Daz export | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -TimeoutSec 1200`, job `{"mode": "export"}` | 0 `pkg-rest` (controls) written; an export older than the current format cannot be read: export again |
 | Plan item 6, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_jcm.py -- --run work/daz-runs/<export run>` | 0 poses recorded (native and Rigify); writes `jcm-poses-<5.2\|5.3>.json` |
 | Plan item 6, Daz check | `daz_run.ps1 -Script tests\daz\jcm_g9.dsa -Instance Jcm -Job <job.json> -Then tests\daz\check_jcm.py -TimeoutSec 1200`, job `{"mode": "check", "poses": [<pose files>]}` | 0 every value within 0.001 of Daz, negative control fails |
 | One-click send on generated data | `python -I tools/blender_run.py --version all tests/blender/test_link_synth.py` | 0 ok (no Daz content, no Daz) |
@@ -58,6 +58,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 10.3 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_vertex_cache_synth.py` | 0 ok (no Daz content) |
 | Plan item 10.3, Daz side | `daz_run.ps1 -Script tests\daz\sim_g9.dsa -Instance Sim -TimeoutSec 3600` | 0 `pkg-sim`, `pkg-nosim`, `pkg-action` and `truth/` written, the exports kept every key, the time and the simulation |
 | Plan item 10.3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_sim_g9.py -- --run work/daz-runs/<run>` | 0 the shirt at every frame and the family at three within 0.001 cm, negative controls fail, the simulation did not blow up; writes `sim-check-<version>.json` |
+| Plan item 10.4 (Blender only, no Daz run) | `python -I tools/blender_run.py --version all tests/blender/check_rigify_anim_g9.py -- --run work/daz-runs/<10.1 anim run>` | 0 at FK every frame within 0.001 cm (bones, the body's vertices at six frames), at IK the joints within 0.01 cm, keys and muted curves right, the limbs left at FK, negative controls fail; writes `rigify-anim-check-<version>.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
@@ -646,6 +647,28 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   with it, 0.25 s without).
 - Runs: probes 20261207-031357-DForce (current frame only) and 20261207-032053-DForce2 (custom range);
   `sim_g9.dsa` 20261207-032413-Sim (blown up), 20261207-035222-Sim2 (passing).
+
+## Rigify and Daz animation (Blender 5.2.5 and 5.3.0, plan item 10.4, `tests/blender/check_rigify_anim_g9.py`)
+
+- Rigify's `generate` keeps the new rig object's own transform (identity) and builds the bones in the metarig's
+  object space: a figure away from the origin got a rig off its body (104 cm in the transfer) until the rig was put at
+  the metarig's matrix.
+- A custom property set from Python (`pb["IK_FK"] = 0.0`) tags nothing: drivers reading it keep their old value until
+  `rig.update_tag()`. The first IK checks evaluated FK without it; the negative control caught it.
+- A new key on the rig makes the next update evaluate its F-curves again: a value set but not keyed yet goes back.
+  Align every control of a frame before keying any.
+- Rigify limbs: the lower IK bone (`MCH-forearm_ik`, `MCH-shin_ik`) is a hinge (`lock_ik_y`, `lock_ik_z`), pole off
+  by default (`pole_vector`), IK stretch 0 here. The chain's target (`MCH-*_ik_target`) has Copy Location plus Limit
+  Distance in custom spaces (arms 0.523 m, 1.035 times the chain), so a control far from the limb (the figure moved a
+  lot since the last frame) leaves the target short of it: place the IK controls by their rest relation to the bones
+  they move first, then correct by what is left.
+- Rigify's own IK->FK snap (`pose.rigify_limb_ik2fk`) on Daz animation: arms 2–3.5 cm off, legs 26–52 cm when the
+  torso moved far.
+- Blender's IK solver (legacy, 500 iterations) stops about 2e-7 m from its target; with a near-straight leg that moves
+  the knee by up to about 6e-5 m, differently each round of alignment (not converging): the check allows 0.01 cm at
+  IK joints (user decision 2026-12-07).
+- G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
+- Runs: `check_rigify_anim_g9.py` on 20261207-012608-Anim (10.1's package); results `rigify-anim-check-*.json` there.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

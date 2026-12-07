@@ -8,7 +8,7 @@ recordings (plan item 9.3b), `ifacialmocap_frame()` the live app's frames (plan 
 import math
 import re
 
-from . import animation, arkit, facecap, formula, hd, package, pose, strands, subd
+from . import animation, arkit, axes, facecap, formula, hd, package, pointcache, pose, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -576,6 +576,50 @@ def add_cube_animation(manifest, objects):
         if oid in objects:
             objects[oid]["animation"] = {"world_matrices": [fr["world"] for fr in frames], "channels": []}
     return manifest, objects
+
+
+# a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest
+# position, a shape no bone or morph gives
+CACHE_WOBBLE_CM = 0.6
+
+
+def cube_cache_object_points(f, fig=None):
+    """The cube figure's vertices at frame f in its object space (Daz cm): rest shape plus a wobble per vertex."""
+    rest = cube_rest_with_morphs(fig)
+    t = f - ANIM_START
+    return [[p[0] + CACHE_WOBBLE_CM * math.sin(0.7 * t + i),
+             p[1] + CACHE_WOBBLE_CM * math.cos(0.5 * t + 2 * i),
+             p[2] + CACHE_WOBBLE_CM * math.sin(0.3 * t + 3 * i)] for i, p in enumerate(rest)]
+
+
+def cube_cache_world_points(f, fig=None):
+    """What Daz shows of the simulated cube figure at frame f: its object-space points moved by its world matrix."""
+    world = cube_frame(f)["world"]
+    return [list(axes.transform_point(world, p)) for p in cube_cache_object_points(f, fig)]
+
+
+def add_cube_cache(manifest, objects):
+    """Adds a vertex cache to the cube figure of an animated package (add_cube_animation); write its file with
+    write_cube_cache()."""
+    fig = objects["CubeFigure"]
+    fig["cache"] = {"file": pointcache.file_name(fig["id"]), "vertex_count": fig["mesh"]["vertex_count"],
+                    "frame_count": manifest["timeline"]["frame_count"]}
+    return manifest, objects
+
+
+def cube_cache_points(timeline):
+    """Flat Blender-frame points of the cube figure's cache over `timeline` (what the PC2 file holds)."""
+    flat = []
+    for f in animation.frames(timeline):
+        for p in cube_cache_object_points(f):
+            flat.extend(p)
+    return pointcache.from_daz(flat)
+
+
+def write_cube_cache(folder, manifest, objects):
+    """Writes the PC2 file of `objects["CubeFigure"]` into a package folder."""
+    tl = manifest["timeline"]
+    return pointcache.write(folder, objects["CubeFigure"]["cache"], cube_cache_points(tl), tl["start_frame"])
 
 
 def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):

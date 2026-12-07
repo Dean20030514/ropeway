@@ -1,0 +1,317 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe for plan item 10.3 (dForce simulation results to Blender). Loads Genesis 9 and the LVA Shirt of "dForce Leather
+// Viking Armor for Genesis 9" (read only), keys a 60-frame motion (30 fps), and reports: the shirt's modifiers
+// (class, properties), the simulation manager and its engines (methods, properties, the elements it simulates), every
+// property of the engines' settings and of the simulation elements ("Frames to Simulate" and its choices), then
+// simulates the play range and measures, at some frames, how far the simulated base mesh is from the posed one before
+// simulating and whether what the simulation adds changes from frame to frame, whether the shirt's world matrix is the
+// figure's, and what reading the cached mesh costs; last, what clearSimulation() leaves.
+// Findings (DS 6.26): the modifier is a DzDForceModifier (Simulation Object Type: Static Surface, Dynamic Surface,
+// Dynamic Surface Add-On); "Frames To Simulate" sits on the dForce engine's getPropertyHolder() (Current Frame,
+// Animated (Use Timeline Play Range), Animated (Custom)); the cached mesh holds the simulated shape at base resolution
+// (10438 vertices at either level), about 30 ms a frame; clearSimulation() gives the posed shirt back exactly.
+// Run 20261207-031357-DForce searched by findProperty and simulated the current frame only; run 20261207-032053-DForce2
+// picked "Animated (Custom)" (it simulated up to about frame 30 and held that shape after).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_dforce.dsa -Instance DForce -TimeoutSec 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
+    const LAST = 59;
+    const FRAMES = [0, 10, 20, 30, 45, 59];
+    const out = { ok: false, errors: {}, timings: {}, info: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = (out.timings[name] || 0) + Date.now() - t; }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function methods(o) {
+        const names = {};
+        try { for (const k in o) { if (typeof o[k] === "function") { names[k] = true; } } } catch (e) { /* none */ }
+        try {
+            let p = Object.getPrototypeOf(o);
+            for (let d = 0; p && d < 4; d++, p = Object.getPrototypeOf(p)) {
+                Object.getOwnPropertyNames(p).forEach(function (k) {
+                    try { if (typeof o[k] === "function") { names[k] = true; } } catch (e) { /* skip */ }
+                });
+            }
+        } catch (e) { /* none */ }
+        return Object.keys(names).sort();
+    }
+    function className(o) {
+        try { return String(o.className()); } catch (e) { return null; }
+    }
+    function props(el, limit) {
+        const list = [];
+        const n = el && el.getNumProperties ? el.getNumProperties() : 0;
+        for (let i = 0; i < n && list.length < (limit || 80); i++) {
+            const p = el.getProperty(i);
+            const item = { name: String(p.getName()), label: String(p.getLabel()), cls: className(p) };
+            try { item.value = p.getValue(); } catch (e) { /* not a value */ }
+            if (p.getNumItems) {
+                item.items = [];
+                for (let k = 0; k < p.getNumItems(); k++) { item.items.push(String(p.getItem(k))); }
+            }
+            list.push(item);
+        }
+        return list;
+    }
+    function parents(el) {
+        const chain = [];
+        for (let k = 0, e = el; e && k < 6; k++) {
+            chain.push(className(e) + ":" + (e.getName ? String(e.getName()) : "?"));
+            e = e.getElementParent ? e.getElementParent() : null;
+        }
+        return chain;
+    }
+    function cached(node) {
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const pts = new Float64Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            pts[3 * i] = v.x; pts[3 * i + 1] = v.y; pts[3 * i + 2] = v.z;
+        }
+        return pts;
+    }
+    function maxDiff(a, b) {
+        let m = 0;
+        for (let i = 0; i < a.length; i++) { m = Math.max(m, Math.abs(a[i] - b[i])); }
+        return m;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const g9 = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        g9.select(true);
+        Scene.setPrimarySelection(g9);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    let shirt = null;
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && /shirt/i.test(String(n.getLabel()))) { shirt = n; }
+    }
+    if (!fig || !shirt) { out.errors.find = "no figure or shirt"; finish(); return; }
+    out.info.shirt = { name: String(shirt.getName()), label: String(shirt.getLabel()), cls: className(shirt) };
+
+    step("modifiers", function () {
+        const o = shirt.getObject();
+        const list = [];
+        for (let i = 0; i < o.getNumModifiers(); i++) {
+            const m = o.getModifier(i);
+            if (m.inherits("DzMorph")) { continue; }
+            list.push({ name: String(m.getName()), label: String(m.getLabel()), cls: className(m),
+                dynamic: /dynamic|dforce|simul/i.test(className(m) + String(m.getName())),
+                props: /dynamic|dforce|simul/i.test(className(m) + String(m.getName())) ? props(m) : undefined,
+                methods: /dynamic|dforce|simul/i.test(className(m) + String(m.getName())) ? methods(m) : undefined });
+        }
+        out.info.modifiers = list;
+        const shape = o.getCurrentShape();
+        out.info.shape = { cls: className(shape), lod: shape.getLODControl ? shape.getLODControl().getValue() : null,
+            subd: shape.getSubDLevelControl ? shape.getSubDLevelControl().getValue() : null,
+            baseVertices: shape.getGeometry().getNumVertices(), methods: methods(shape).filter(function (k) {
+                return /simul|dynamic|dforce/i.test(k);
+            }) };
+    });
+
+    const sim = step("manager", function () {
+        const s = App.getSimulationMgr();
+        out.info.manager = { cls: className(s), methods: methods(s), engines: [] };
+        for (let i = 0; i < s.getNumSimulationEngines(); i++) {
+            const e = s.getSimulationEngine(i);
+            out.info.manager.engines.push({ cls: className(e), name: e.getName ? String(e.getName()) : null,
+                methods: methods(e), props: props(e) });
+        }
+        const a = s.getActiveSimulationEngine();
+        out.info.manager.active = a ? className(a) : null;
+        const els = s.getSimulationElementObjects();
+        out.info.manager.elements = els.map(function (el) {
+            return { cls: className(el), name: el.getName ? String(el.getName()) : null, parents: parents(el),
+                isNode: !!(el.inherits && el.inherits("DzNode")), isModifier: !!(el.inherits && el.inherits("DzModifier")) };
+        });
+        return s;
+    });
+
+    // settings: every property (public and private) of the engines, their global settings and property holders and the
+    // simulation elements; the one named or labelled like "Frames to Simulate"
+    const settings = step("settings", function () {
+        const holders = [];
+        function add(el, where) { if (el && el.getNumProperties) { holders.push({ el: el, where: where }); } }
+        for (let i = 0; sim && i < sim.getNumSimulationEngines(); i++) {
+            const e = sim.getSimulationEngine(i);
+            add(e, "engine " + i);
+            try { add(e.getGlobalSimulationSettings(), "engine " + i + " global settings"); } catch (x) { /* none */ }
+            try { add(e.getPropertyHolder(), "engine " + i + " property holder"); } catch (x) { /* none */ }
+        }
+        (sim ? sim.getSimulationElementObjects() : []).forEach(function (el, i) { add(el, "element " + i); });
+        let found = null;
+        out.info.holders = holders.map(function (h) {
+            const list = [];
+            [["getNumProperties", "getProperty"], ["getNumPrivateProperties", "getPrivateProperty"]].forEach(function (k) {
+                const n = h.el[k[0]] ? h.el[k[0]]() : 0;
+                for (let i = 0; i < n; i++) {
+                    const p = h.el[k[1]](i);
+                    const item = { name: String(p.getName()), label: String(p.getLabel()), cls: className(p),
+                        private: k[0] !== "getNumProperties" };
+                    try { item.value = p.getValue(); } catch (e) { /* not a value */ }
+                    if (p.getNumItems) {
+                        item.items = [];
+                        for (let j = 0; j < p.getNumItems(); j++) { item.items.push(String(p.getItem(j))); }
+                    }
+                    if (!found && /frames\s*to\s*simulate/i.test(item.name + " " + item.label)) {
+                        found = { where: h.where, el: h.el, prop: p };
+                    }
+                    list.push(item);
+                }
+            });
+            return { where: h.where, cls: className(h.el), name: h.el.getName ? String(h.el.getName()) : null, props: list };
+        });
+        out.info.settings = found ? { where: found.where, name: String(found.prop.getName()) } : null;
+        return found;
+    });
+
+    step("animate", function () {
+        Scene.setTimeStep(160); // 30 fps
+        Scene.setAnimRange(new DzTimeRange(0, LAST * 160));
+        Scene.setPlayRange(new DzTimeRange(0, LAST * 160));
+        const T = function (f) { return f * 160; };
+        const b = function (name) { return fig.findBone(name); };
+        const keys = [
+            [b("l_upperarm").getZRotControl(), [[0, 0], [20, -50], [40, 20], [LAST, -10]]],
+            [b("r_upperarm").getZRotControl(), [[0, 0], [25, 45], [LAST, 0]]],
+            [b("spine2").getXRotControl(), [[0, 0], [30, 20], [LAST, -10]]],
+            [b("pelvis").getYRotControl(), [[0, 0], [30, 25], [LAST, -15]]],
+            [fig.getXPosControl(), [[0, 0], [LAST, 40]]],
+        ];
+        keys.forEach(function (k) { k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); }); });
+        Scene.setTime(0);
+    });
+
+    // the posed shirt before simulating, at its own resolution level and at base resolution
+    const before = {}, beforeBase = {};
+    function lodControl() { return shirt.getObject().getCurrentShape().getLODControl(); }
+    step("before", function () {
+        FRAMES.forEach(function (f) { Scene.setTime(f * 160); processEvents(); before[f] = cached(shirt); });
+        Scene.setTime(0);
+        out.info.vertices = before[0].length / 3;
+        // the posed shirt moves with the figure: frames differ before simulating
+        out.info.beforeSpreadCm = FRAMES.map(function (f) { return maxDiff(before[f], before[0]); });
+        const lod = lodControl();
+        const was = lod.getValue();
+        lod.setValue(0);
+        processEvents();
+        FRAMES.forEach(function (f) { Scene.setTime(f * 160); beforeBase[f] = cached(shirt); });
+        Scene.setTime(0);
+        lod.setValue(was);
+        processEvents();
+        out.info.verticesBase = beforeBase[0].length / 3;
+    });
+
+    step("simulate", function () {
+        if (settings) {
+            const p = settings.prop;
+            out.info.framesToSimulateBefore = p.getValue();
+            out.info.framesToSimulateItems = [];
+            for (let k = 0; p.getNumItems && k < p.getNumItems(); k++) { out.info.framesToSimulateItems.push(String(p.getItem(k))); }
+            // the choice that simulates the play range
+            let pick = -1;
+            for (let k = 0; p.getNumItems && k < p.getNumItems(); k++) {
+                if (pick < 0 && /play range/i.test(String(p.getItem(k)))) { pick = k; }
+            }
+            if (pick >= 0) { p.setValue(pick); }
+            out.info.framesToSimulateSet = p.getValue();
+        }
+        const t = Date.now();
+        out.info.simulateReturned = String(sim.simulate());
+        const waitStart = Date.now();
+        while (sim.isSimulating() && Date.now() - waitStart < 1500000) { processEvents(); sleep(200); }
+        out.info.simulateMs = Date.now() - t;
+        out.info.stillSimulating = sim.isSimulating();
+    });
+
+    step("after", function () {
+        const rows = [];
+        let d0 = null;
+        FRAMES.forEach(function (f) {
+            Scene.setTime(f * 160);
+            processEvents();
+            const t = Date.now();
+            const pts = cached(shirt);
+            const ms = Date.now() - t;
+            const wf = dbb.asciiJson(restWorldMatrixOf(shirt), false) === dbb.asciiJson(restWorldMatrixOf(fig), false);
+            // what the simulation adds at this frame against what it adds at frame 0 (world space, so the pose's turns
+            // count too; compare with the first run's one-frame result)
+            const d = pts.map(function (v, i) { return v - before[f][i]; });
+            d0 = d0 || d;
+            rows.push({ frame: f, vertices: pts.length / 3, moved_cm: maxDiff(pts, before[f]), readMs: ms,
+                sameWorldAsFigure: wf, addedVsFrame0_cm: maxDiff(d, d0) });
+        });
+        out.info.after = rows;
+        Scene.setTime(0);
+    });
+    function restWorldMatrixOf(node) {
+        const m = node.getWSTransform();
+        return [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34].map(function (x) {
+            return Math.round(x * 1e6) / 1e6;
+        });
+    }
+
+    // the base resolution after simulating (G9 clothing may load at High Resolution: the cached mesh is subdivided):
+    // does the simulation stay? (set at time 0: at another time Daz keys the level)
+    step("baseResolution", function () {
+        const lod = lodControl();
+        const was = lod.getValue();
+        out.info.lodBefore = was;
+        Scene.setTime(0);
+        lod.setValue(0);
+        processEvents();
+        const rows = [];
+        FRAMES.forEach(function (f) {
+            Scene.setTime(f * 160);
+            const t = Date.now();
+            const pts = cached(shirt);
+            rows.push({ frame: f, vertices: pts.length / 3, readMs: Date.now() - t,
+                moved_cm: pts.length === beforeBase[f].length ? maxDiff(pts, beforeBase[f]) : null });
+        });
+        out.info.atBase = rows;
+        out.info.lodKeys = lod.getNumKeys();
+        Scene.setTime(0);
+        lod.setValue(was);
+        processEvents();
+    });
+
+    step("modifiersAfter", function () {
+        const o = shirt.getObject();
+        for (let i = 0; i < o.getNumModifiers(); i++) {
+            const m = o.getModifier(i);
+            if (/dynamic|dforce|simul/i.test(className(m) + String(m.getName()))) {
+                out.info.modifierAfter = props(m);
+            }
+        }
+    });
+
+    step("clear", function () {
+        out.info.clearReturned = String(sim.clearSimulation());
+        Scene.setTime(30 * 160);
+        out.info.afterClearMovedCm = maxDiff(cached(shirt), before[30]);
+        Scene.setTime(0);
+    });
+    finish();
+})();

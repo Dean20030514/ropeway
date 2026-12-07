@@ -166,6 +166,15 @@
     6. 不勾动画时：姿势预设的写法不变（`tests/test_dson.py` 原有的姿势预设测试没改就通过）；G9 静态姿势载入后 DAZ 的时间轴不变，与 Blender 相差 0.00017 cm。负向对照：错一帧最少差 6.9 cm，不扣 ERC 最少差 1.6 cm，都判失败。
   - 10.2 中发现并修掉：第 6 项记下的“驱动读欧拉角”的规则不准。实际是两组解里取绝对值和较小的那组，再按 Blender 3.6 起的半圈阈值向骨骼自身的欧拉通道靠（不含约束和滑块加上的部分）。旧规则在约束带动骨骼时会选错解：合成测试里一个修正形变 0 对 1，顶点差 0.5 cm。`rotation.channels_near` 已改正，`tests/blender/test_driver_euler.py` 600 个随机情形全部吻合（旧规则只对 298 个）。静态导出只在这种骨骼上数值会变，变得和 Blender 一致。
   - 10.2 的设计和局限：Blender 骨架物体不动时不写人物节点，DAZ 里人物原有的动画保持不变，包括先前载入的包留下的（实测：接着载入的包会带着上一个包的人物移动）；在 Blender 里给非滑块的 DAZ 形状形变做的动画不带回；一键发送只发静态姿势。
+  - 10.3 dForce 模拟结果→Blender：已完成，本地提交（2026-12-07）。格式仍是 0.10，加物体的 `cache`（`cache/<id>.pc2`，PC2 点缓存，逐帧的基础网格，物体自身空间、Blender 坐标）和规则 23（`format/SPEC.md`“Vertex caches”，`src/dbb_format/pointcache.py`）。
+    - DAZ 端：`exportPackage` 加可选的 `simulation`（要和 `animation` 一起用）：带 dForce 修改器（`DzDForceModifier`）且不是 Static Surface 的物体（strand 头发和几何壳除外），逐帧在基础分辨率读 DS 显示的网格（分辨率级别临时改为基础、连键一起放回），写成缓存；结果的 `animation` 多 `caches`。“Send to Blender”加“With the animation, export dForce simulation results (the shape at every frame)”（默认勾，只在勾了动画时可用）。
+    - Blender 端：导入时有缓存的物体在修改器最前面加“网格缓存”修改器（PC2、线性插值，和关键帧一样随场景重新定时），关掉它的骨架修改器；结果的 `animation` 多 `caches`。
+  - 10.3 验收（DS 6.26 独立实例，Blender 5.2.5 和 5.3.0 结果相同；`tests/daz/sim_g9.dsa` → `tests/blender/check_sim_g9.py`，run 20261207-035222-Sim2）：G9 加 5 个跟随物体和 dForce 的 LVA Shirt（10438 顶点），30 fps 60 帧（双臂、脊柱、骨盆的键，人物沿 X 走 30 cm），按播放范围模拟 134 s。
+    1. 衬衫 60 帧每帧与 DS 最大相差 0.0000118 cm；家族其他物体在第 0、20、59 帧最大相差 0.000151 cm（口腔）。
+    2. 负向对照：不带模拟结果差 9.47 cm，缓存晚一帧差 1.31 cm。导出前后场景的键、当前时间和模拟结果都不变；菜单脚本写出的物体和缓存文件与 `exportPackage` 逐字节相同。
+    3. 导出 20.8 s（不带模拟结果 15.3 s；逐帧读 60 帧 4.9 s），交换包 61.1 MB（不带 53.9 MB，缓存 7.5 MB），导入 1.6–1.7 s，回放约 1000 fps（不细分）。合成样例 `tests/blender/test_vertex_cache_synth.py` 另外覆盖帧间线性插值、按 24 fps 重新定时、不导入动画。
+  - 10.3 中发现：（1）“Frames To Simulate”在 dForce 引擎的 `getPropertyHolder()` 上，选项按“play range”挑，“Animated (Custom)”默认只模拟约 30 帧，之后 DS 一直显示最后模拟的形状。（2）第一次验收的动作幅度太大（左臂压到 -50°），从第 33 帧起模拟爆开（顶点离姿势几百厘米），缓存照样逐帧对得上，但场景不可信；动作改温和后重跑，`check_sim_g9.py` 加了“模拟没有爆开”（与不带模拟相差不超过 30 cm）的检查，已在爆开的那次上确认会失败。
+  - 10.3 的局限：缓存只传形状，Blender 里再改姿势或形态键不会让衣服跟着动；没模拟过的物体也会写缓存（内容就是姿势给的形状，只是包更大）；只静态披挂一帧时要用 1 帧的播放范围导出动画。
 - 第 1 项（2026-12-04）：已完成。
   - 规格 `format/SPEC.md`（格式 0.1）和 Python 公共库 `src/dbb_format/`（读写、校验、坐标换算、DSON 写出、测试样例）已写好。
   - 47 个自测在本机 Python 3.15、Blender 5.2 和 5.3 自带的 Python 3.13 上都通过（`tools/check.py`）。故意弄坏 7 处（校验、规格同步、跨字段规则、坐标轴、四元数、形变 parent、顶点数检查），对应测试都会失败。

@@ -1096,7 +1096,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     objects = pkg.objects
     ordered = pkg.object_list()
     animated = animation and pkg.manifest.get("timeline") is not None and any(
-        r.get("animation") for r in ordered)
+        r.get("animation") or r.get("cache") for r in ordered)
     if animated and not apply_daz_pose:
         report.warn("the Daz pose is applied: the animation starts from it")
         apply_daz_pose = True
@@ -1271,7 +1271,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         from . import animation as anim  # it imports this module
         t = time.monotonic()
         report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, rigs, made, family, roots,
-                                                 report, set_timeline)
+                                                 report, set_timeline, folder=folder, grafts=grafts)
         report.timings["animation"] = round(time.monotonic() - t, 3)
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)

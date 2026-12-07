@@ -18,6 +18,7 @@ A package is a folder:
   textures/...           optional: images the writer created, referenced by MaterialValue.image
   strands/<id>.bin       optional: the strands of an Object with `strands` (binary, see "Strands")
   hd/<id>.bin            optional: the subdivided shape of an Object with `hd` (binary, see "HD shapes")
+  cache/<id>.pc2         optional: the shape at every frame of an Object with `cache` (PC2, see "Vertex caches")
   clothing/<name>-<time>.duf   optional (blender_to_daz): the prop of a `clothing` asset (see "Clothing")
 ```
 
@@ -59,7 +60,8 @@ A package is a folder:
   skeleton are measured with the sliders' own values at 0.
 - Changes in 0.10: animation (see "Animation"): `Manifest.timeline` (the Timeline record), `Object.animation` (the
   Animation and AnimatedChannel records), `Object.node` (the Node record), rule 22; a `blender_to_daz` package with a
-  timeline carries animated pose presets.
+  timeline carries animated pose presets; `Object.cache` (the VertexCache record, `cache/<id>.pc2`, see "Vertex
+  caches"), rule 23.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -485,6 +487,32 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   channels their limits keep from the value are listed with the first such frame and the number of frames. The scene
   ends at `current_frame`.
 
+## Vertex caches
+
+Plan item 10.3: what a simulation does to an object (dForce clothing, dForce mesh hair) cannot be rebuilt from bones
+and morphs, so a `daz_to_blender` package with a timeline can carry the shape Daz Studio shows at every frame instead.
+
+- `cache/<id>.pc2`, a PC2 point cache, little-endian: a 32-byte header (`POINTCACHE2` and a zero byte; int32 version
+  1; int32 `vertex_count`; float32 start frame, `timeline.start_frame`; float32 sampling, 1; int32 `frame_count`), then
+  for each frame of the timeline `vertex_count` × 3 float32 coordinates in the order of `Mesh.vertices`. Its size is
+  `32 + 12 × vertex_count × frame_count` bytes. `src/dbb_format/pointcache.py` reads and writes it.
+- The points are the base mesh Daz shows at that frame (base resolution: the simulated cage, before SubD) in the
+  object's space at that frame: Daz's world-space vertices through the inverse of the object's world matrix at that
+  frame (`animation.world_matrices`, or `world_matrix` when it has none), the space of `Mesh.vertices`. They are
+  written in Blender's frame, metres with Z up (Daz `(x, y, z)` cm is `(x, -z, y) / 100`, as the importer converts
+  `Mesh.vertices`), so that Blender's Mesh Cache modifier plays the file as it is. A fitted figure has its figure's
+  world matrix at every frame (measured on Genesis 9's clothing over 90 frames), so its points are in the space of
+  its figure's armature.
+- Daz Studio writes a cache, when asked (`exportPackage` option `simulation`, with `animation`), for every exported
+  object that a simulation moves: one with a dForce modifier (`DzDForceModifier`) whose Simulation Object Type is not
+  Static Surface (strand hair and geometry shells excepted). It writes what Daz shows at each frame, whatever the
+  simulation covered: in DS 6.26 frames past a simulated range show its last simulated shape, and an object never
+  simulated shows the shape the pose gives (its cache then only replaces what the armature would do).
+- Importers play the cache in place of the object's own deformation: Blender puts a Mesh Cache modifier first
+  (replacing the vertices, linear between frames, package frame `start_frame + i` shown at the scene frame the
+  animation's keys put it on) and turns the object's Armature modifier off. Posing the figure or changing its shape
+  keys no longer moves the object; Subdivision and the other modifiers after it still apply.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
@@ -616,6 +644,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `driven_pivots` | array<DrivenPivot> | figure | | Joint centres a control moves (see "Sliders"). |
 | `animation` | Animation\|null | no | | What changes over `Manifest.timeline` (see "Animation"); absent or null when not exported. |
 | `node` | Node\|null | no | | How the node's own translation, rotation and scale channels are measured (see "Animation"); absent or null in packages written before it. |
+| `cache` | VertexCache\|null | no | | The shape Daz shows at every frame of `Manifest.timeline` (see "Vertex caches"); absent or null when not exported. |
 
 ### Node
 
@@ -624,6 +653,14 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `center` | vec3 | yes | | The node's origin (Daz cm, at rest), the point its rotation and scale keep. |
 | `orientation` | quat | yes | | The axes of its channels, as `Bone.orientation`. |
 | `rotation_order` | string | yes | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | Order of its rotation channels. |
+
+### VertexCache
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `file` | string | yes | | `cache/<id>.pc2`, the PC2 file (see "Vertex caches"). |
+| `vertex_count` | integer | yes | | Points per frame: the mesh's `vertex_count`. |
+| `frame_count` | integer | yes | | Frames in the file: the timeline's `frame_count`. |
 
 ### Animation
 
@@ -935,6 +972,10 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     names exactly one of `bone` (with `channel`, and `axis` unless `channel` is `general_scale`; a bone of the object's
     skeleton), `control` (a slider of the object) or `morph` (a `shape` Morph of the object), and no property twice.
     In a `blender_to_daz` package `timeline.start_frame` is at least 0 (Daz Studio's timeline starts at frame 0).
+23. Vertex caches: only a `daz_to_blender` package with a `timeline` has objects with `cache`; such an object has
+    vertices and is not a shell or strands; `cache.file` is `cache/<id>.pc2`; `vertex_count` is the mesh's
+    `vertex_count` and `frame_count` the timeline's. The reader checks the file's header (`POINTCACHE2`, version 1,
+    the record's counts) and size (`32 + 12 × vertex_count × frame_count`).
 
 ## DSON assets written by "Blender to Daz"
 

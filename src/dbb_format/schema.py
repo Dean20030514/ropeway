@@ -95,6 +95,7 @@ RECORDS = {
         "driven_pivots": F("array<DrivenPivot>", "figure"),
         "animation": F("Animation|null", "no"),
         "node": F("Node|null", "no"),
+        "cache": F("VertexCache|null", "no"),
     },
     "Node": {
         "center": F("vec3"),
@@ -138,6 +139,11 @@ RECORDS = {
         "file": F("string"),
         "level": F("integer"),
         "vertex_count": F("integer"),
+    },
+    "VertexCache": {
+        "file": F("string"),
+        "vertex_count": F("integer"),
+        "frame_count": F("integer"),
     },
     "Mesh": {
         "vertex_count": F("integer"),
@@ -543,6 +549,23 @@ def _object_rules(obj, path, errors):
     anim = obj.get("animation")
     if anim is not None:
         _animation_rules(obj, anim, path, errors)
+    cache = obj.get("cache")
+    if cache is not None:
+        _cache_rules(obj, cache, path, errors)
+
+
+def _cache_rules(obj, cache, path, errors):
+    """Rule 23, the part that needs only the object (the timeline: validate_package_data; the file: its reader)."""
+    cpath = f"{path}.cache"
+    if obj["mesh"]["vertex_count"] == 0 or obj.get("shell") is not None or obj.get("strands") is not None:
+        errors.append(f"{cpath}: a vertex cache belongs to an object with vertices that is not a shell or strands")
+        return
+    if cache["file"] != f"cache/{obj['id']}.pc2":
+        errors.append(f"{cpath}.file: must be 'cache/{obj['id']}.pc2'")
+    if cache["vertex_count"] != obj["mesh"]["vertex_count"]:
+        errors.append(f"{cpath}.vertex_count: {cache['vertex_count']}, the mesh has {obj['mesh']['vertex_count']}")
+    if cache["frame_count"] < 1:
+        errors.append(f"{cpath}.frame_count: needs at least one frame")
 
 
 def _animation_rules(obj, anim, path, errors):
@@ -949,6 +972,16 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} is not an object in the package")
             elif surface in valid and not objects[surface]["mesh"]["faces"]:
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} has no faces")
+        cache = obj.get("cache")
+        if cache is not None:  # rule 23, the timeline
+            timeline = manifest.get("timeline")
+            if manifest["direction"] != "daz_to_blender":
+                errors.append(f"objects/{oid}.cache: only a daz_to_blender package carries vertex caches")
+            elif timeline is None:
+                errors.append(f"objects/{oid}.cache: the manifest has no timeline")
+            elif cache["frame_count"] != timeline["frame_count"]:
+                errors.append(f"objects/{oid}.cache.frame_count: {cache['frame_count']} for "
+                              f"{timeline['frame_count']} frames")
         anim = obj.get("animation")
         if anim is not None:  # rule 22, the frame counts
             timeline = manifest.get("timeline")

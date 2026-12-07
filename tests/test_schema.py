@@ -320,7 +320,8 @@ class RuleTest(unittest.TestCase):
                 self._fresh()
                 shirt = copy.deepcopy(self.fig)
                 shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
-                             driven_channels=[], offset_channels=[], driven_pivots=[], hd=None, animation=None)
+                             driven_channels=[], offset_channels=[], driven_pivots=[], hd=None, animation=None,
+                             cache=None)
                 morph = next(m for m in self.fig["morphs"] if m["name"] == name)
                 shirt["morphs"] = [dict(copy.deepcopy(morph), control=None)]
                 self.root["objects"]["Shirt"] = shirt
@@ -373,7 +374,7 @@ class RuleTest(unittest.TestCase):
         self._fresh()
         shirt = copy.deepcopy(self.fig)
         shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", driven_channels=[],
-                     offset_channels=[], driven_pivots=[], hd=None, morphs=[], animation=None)
+                     offset_channels=[], driven_pivots=[], hd=None, morphs=[], animation=None, cache=None)
         shirt["skeleton"] = [b for b in shirt["skeleton"] if b["name"] != "tip"]
         shirt["pose"] = [p for p in shirt["pose"] if p["bone"] != "tip"]
         shirt["skin"]["weights"].pop("tip", None)
@@ -579,6 +580,7 @@ class RuleTest(unittest.TestCase):
         # a timeline alone is fine; so is a package without one
         for obj in self.root["objects"].values():
             obj.pop("animation", None)
+            obj.pop("cache", None)
         self.assertEqual(_support.validate_root(self.root), [])
         self.root["manifest"].pop("timeline")
         self.assertEqual(_support.validate_root(self.root), [])

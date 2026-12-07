@@ -2,10 +2,11 @@
 // "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.10) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
-//                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false })
+//                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
+//                       simulation: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd }], warnings: [...], timings: {...},
-// animation: { fps, frames, objects } or null }. animation: the play range frame by frame (format/SPEC.md
-// "Animation").
+// animation: { fps, frames, objects, caches } or null }. animation: the play range frame by frame (format/SPEC.md
+// "Animation"); simulation (with animation): the shape of every simulated object at every frame ("Vertex caches").
 // Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored, and
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
@@ -73,6 +74,13 @@ function prepareFolder(folder) {
             const files = sd.entryList(["*.bin"], DzDir.Files);
             for (let i = 0; i < files.length; i++) {
                 sd.remove(files[i]);
+            }
+        }
+        const cd = new DzDir(folder + "/" + CACHE_DIR);
+        if (cd.exists()) {
+            const files = cd.entryList(["*.pc2"], DzDir.Files);
+            for (let i = 0; i < files.length; i++) {
+                cd.remove(files[i]);
             }
         }
     }
@@ -1839,12 +1847,87 @@ function animatedProperties(element, into) {
     }
 }
 
-function sampleAnimation(families, slidersOf, rootKeyOf, warnings) {
+// ---------------------------------------------------------------- vertex caches (format/SPEC.md "Vertex caches")
+
+const CACHE_DIR = "cache";
+const CACHE_HEADER_BYTES = 32;
+// dForce's simulation modifier (DSON "studio/modifier/dynamic_simulation") is a DzDForceModifier; its Simulation Object
+// Type is Static Surface (0: collides, never moves), Dynamic Surface (1) or Dynamic Surface Add-On (2)
+// (tests/daz/probe_dforce.dsa, DS 6.26)
+const SIMULATION_MODIFIER = "DzDForceModifier";
+
+function isSimulated(node) {
+    // a node a dForce simulation moves: its object carries a dForce modifier that is not a static surface
+    const obj = node.getObject ? node.getObject() : null;
+    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+        const m = obj.getModifier(i);
+        if (m.inherits(SIMULATION_MODIFIER) && (!m.getSimulationObjectType || m.getSimulationObjectType() !== 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function cachePlan(node, frameCount) {
+    // reading a node's base mesh at every frame: { node, obj, lod, n, data, failed }
+    const geo = geometryOf(node);
+    const n = geo.mesh.getNumVertices();
+    return { node: node, obj: geo.obj, lod: geo.shape.getLODControl ? geo.shape.getLODControl() : null, n: n,
+        data: new Float32Array(frameCount * n * 3), failed: null };
+}
+
+function readCacheFrame(c, i, world) {
+    // frame i: the cached (world-space) base mesh through the inverse of the object's world matrix at that frame, in
+    // Blender's frame (metres, Z up: Daz (x, y, z) cm is (x, -z, y) / 100)
+    c.obj.forceCacheUpdate(c.node, false);
+    const g = c.obj.getCachedGeom();
+    const n = g ? g.getNumVertices() : 0;
+    if (n !== c.n) {
+        c.failed = "Daz gave " + n + " vertices at a frame, expected " + c.n;
+        return;
+    }
+    const b = inverseAffine(world);
+    const s = 0.01;
+    let o = i * c.n * 3;
+    for (let k = 0; k < n; k++, o += 3) {
+        const p = g.getVertex(k);
+        const x = b[0][0] * p.x + b[0][1] * p.y + b[0][2] * p.z + b[0][3];
+        const y = b[1][0] * p.x + b[1][1] * p.y + b[1][2] * p.z + b[1][3];
+        const z = b[2][0] * p.x + b[2][1] * p.y + b[2][2] * p.z + b[2][3];
+        c.data[o] = x * s;
+        c.data[o + 1] = -z * s;
+        c.data[o + 2] = y * s;
+    }
+}
+
+function writeCache(folder, id, c, timeline) {
+    // cache/<id>.pc2: the PC2 header, then the frames (Float32Array: little-endian on Windows) -> VertexCache record
+    const header = new ArrayBuffer(CACHE_HEADER_BYTES);
+    const bytes = new Uint8Array(header);
+    const magic = "POINTCACHE2";
+    for (let k = 0; k < magic.length; k++) {
+        bytes[k] = magic.charCodeAt(k);
+    }
+    const view = new DataView(header);
+    view.setInt32(12, 1, true);
+    view.setInt32(16, c.n, true);
+    view.setFloat32(20, timeline.start_frame, true);
+    view.setFloat32(24, 1, true);
+    view.setInt32(28, timeline.frame_count, true);
+    if (!new DzDir(folder + "/" + CACHE_DIR).exists() && !new DzDir(folder).mkpath(folder + "/" + CACHE_DIR)) {
+        throw new Error("cannot create folder " + folder + "/" + CACHE_DIR);
+    }
+    writeBinary(folder + "/" + CACHE_DIR + "/" + id + ".pc2", [header, c.data.buffer]);
+    return { file: CACHE_DIR + "/" + id + ".pc2", vertex_count: c.n, frame_count: timeline.frame_count };
+}
+
+function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
     // Reads every frame of the play range (Scene.setTime: reading at a time without it gave other values for formula
     // results, probe_anim.dsa) and returns { timeline, byKey: node key -> Animation record (objects with something
-    // that changes) }. Sampled: each object's world matrix; a root figure's bone channels as evaluated, a fitted
-    // figure's only for the bones its figure lacks; the exported sliders' and shape morphs' own values. Animated
-    // properties nothing here carries are reported in warnings.
+    // that changes), caches: node key -> cachePlan() }. Sampled: each object's world matrix; a root figure's bone
+    // channels as evaluated, a fitted figure's only for the bones its figure lacks; the exported sliders' and shape
+    // morphs' own values; the base mesh of the objects cacheKeys names. Animated properties nothing here carries are
+    // reported in warnings.
     const timing = timelineOf();
     const tl = timing.timeline;
     const plans = [];
@@ -1901,14 +1984,44 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings) {
     const now = Scene.getTime();
     const statics = plans.map(read); // what the rest of the package holds
     const frames = plans.map(function () { return []; });
+    // simulated objects at base resolution (the simulated cage: Mesh.vertices' count), set at the current time; the
+    // key Daz may add there goes with finishKeys
+    const caches = [];
+    plans.forEach(function (plan, k) {
+        if (cacheKeys && cacheKeys[plan.key]) {
+            const c = cachePlan(plan.node, tl.frame_count);
+            c.k = k;
+            c.lodWas = c.lod ? rawValue(c.lod) : null;
+            caches.push(c);
+        }
+    });
     try {
+        caches.forEach(function (c) {
+            if (c.lod && c.lodWas !== 0) { change(c.lod, 0); }
+        });
+        if (caches.length) { settle(); }
         for (let i = 0; i < tl.frame_count; i++) {
             Scene.setTime((tl.start_frame + i) * timing.step);
             plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
+            caches.forEach(function (c) {
+                if (!c.failed) { readCacheFrame(c, i, frames[c.k][i].world); }
+            });
         }
     } finally {
         Scene.setTime(now);
+        caches.forEach(function (c) {
+            if (c.lod && c.lodWas !== 0 && c.lodWas !== null) { change(c.lod, c.lodWas); }
+        });
+        if (caches.length) { settle(); }
     }
+    const cacheByKey = {};
+    caches.forEach(function (c) {
+        if (c.failed) {
+            warnings.push(plans[c.k].label + ": simulation results not exported (" + c.failed + ")");
+        } else {
+            cacheByKey[plans[c.k].key] = c;
+        }
+    });
 
     function differs(a, b, eps) {
         if (typeof a === "number") {
@@ -1979,7 +2092,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings) {
                 + (lost.length > 6 ? ", ..." : ""));
         }
     });
-    return { timeline: tl, byKey: byKey };
+    return { timeline: tl, byKey: byKey, caches: cacheByKey };
 }
 
 function exportPackage(opts) {
@@ -2140,6 +2253,17 @@ function exportPackageNow(opts) {
     // values changed above were set back at the current time, and Daz keys a property changed at a time other than
     // 0 even when it had no keys (4 keys left on a keyed control, 377 controls of Genesis 9 keyed at frame 7 in
     // tests/daz/anim_g9.dsa), so the keys are put back first
+    // with opts.simulation, the shape of every simulated object at every frame (format/SPEC.md "Vertex caches")
+    const cacheKeys = {};
+    if (opts.simulation && !opts.animation) {
+        warnings.push("simulation results are exported with the animation only");
+    } else if (opts.simulation) {
+        entries.forEach(function (e) {
+            if (!e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
+                cacheKeys[nodeKey(e.node)] = true;
+            }
+        });
+    }
     let anim = null;
     if (opts.animation) {
         t = Date.now();
@@ -2147,7 +2271,7 @@ function exportPackageNow(opts) {
             finishKeys(keyJournal);
             keyJournal.keys = {};
         }
-        anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings);
+        anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys);
         timings.animation = Date.now() - t;
     }
 
@@ -2218,6 +2342,11 @@ function exportPackageNow(opts) {
             if (anim && anim.byKey[nodeKey(node)]) {
                 record.animation = anim.byKey[nodeKey(node)];
             }
+            if (anim && anim.caches[nodeKey(node)]) {
+                const tc = Date.now();
+                record.cache = writeCache(folder, e.id, anim.caches[nodeKey(node)], anim.timeline);
+                timings.caches = (timings.caches || 0) + Date.now() - tc;
+            }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
             written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length,
@@ -2250,7 +2379,7 @@ function exportPackageNow(opts) {
     timings.total = Date.now() - t0;
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
         animation: anim ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
-            objects: Object.keys(anim.byKey).length } : null };
+            objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null };
 }
 
 module.exports = {

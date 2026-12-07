@@ -6,6 +6,8 @@ object its transform (world matrices per frame, relative to its Blender parent).
 rate, frame range and current frame unless asked not to; then the keys are re-timed to the scene's frame rate.
 """
 
+import os
+
 import bpy
 
 from mathutils import Matrix
@@ -168,13 +170,54 @@ def key_objects(holders, frames, report):
     return written
 
 
-def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True):
-    """Keys the package's animation. `objects` record id -> record, `ordered` the records, `rigs` root figure id ->
-    armature, `made` record id -> object, `family` root id -> the figure and the figures fitted to it. Returns the
-    report's "animation" entry."""
+CACHE_MODIFIER = "Daz Simulation"
+
+
+def play_caches(folder, ordered, made, frames, grafts, report):
+    """Plays each object's vertex cache (format/SPEC.md "Vertex caches", plan item 10.3): a Mesh Cache modifier first
+    in its stack replaces its vertices, the package's frame `start_frame + i` at Blender frame `frames[i]`, linear in
+    between; its Armature modifier is turned off. Returns [{object, frames, file}]."""
+    out = []
+    step = (frames[-1] - frames[0]) / (len(frames) - 1) if len(frames) > 1 else 1.0
+    for rec in ordered:
+        cache = rec.get("cache")
+        obj = made.get(rec["id"]) if cache else None
+        if obj is None or obj.type != "MESH":
+            continue
+        if rec["id"] in grafts:
+            report.warn(f"{rec['label']}: simulation cache not played (a geograft is drawn as part of its target)")
+            continue
+        if len(obj.data.vertices) != cache["vertex_count"]:
+            report.warn(f"{rec['label']}: simulation cache not played ({cache['vertex_count']} points for "
+                        f"{len(obj.data.vertices)} vertices)")
+            continue
+        mod = obj.modifiers.new(CACHE_MODIFIER, "MESH_CACHE")
+        mod.cache_format = "PC2"
+        mod.filepath = os.path.join(os.path.abspath(folder), *cache["file"].split("/"))
+        mod.deform_mode = "OVERWRITE"
+        mod.interpolation = "LINEAR"
+        mod.time_mode = "FRAME"
+        mod.play_mode = "SCENE"
+        # Blender reads sample frame_scale * frame - frame_start (MOD_meshcache.cc)
+        mod.frame_scale = 1.0 / step
+        mod.frame_start = frames[0] / step
+        obj.modifiers.move(len(obj.modifiers) - 1, 0)
+        for m in obj.modifiers:
+            if m.type == "ARMATURE":
+                m.show_viewport = m.show_render = False
+        out.append({"object": obj.name, "frames": cache["frame_count"], "file": cache["file"]})
+    return out
+
+
+def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True,
+                     folder=None, grafts=()):
+    """Keys the package's animation and plays its vertex caches (from `folder`). `objects` record id -> record,
+    `ordered` the records, `rigs` root figure id -> armature, `made` record id -> object, `family` root id -> the
+    figure and the figures fitted to it, `grafts` the ids of geografts. Returns the report's "animation" entry."""
     timeline = manifest["timeline"]
     frames = scene_frames(context.scene, timeline, set_timeline, report)
     out = {"fps": timeline["fps"], "frames": len(frames), "first": frames[0], "last": frames[-1], "keys": 0}
+    out["caches"] = play_caches(folder, ordered, made, frames, grafts, report) if folder else []
     for rec in roots:
         chains = {r["id"]: importer._fitted_chain(r, objects) for r in family[rec["id"]]}
         if any(r.get("animation") for r in family[rec["id"]]):

@@ -4,7 +4,7 @@ import datetime
 import json
 import os
 
-from . import hd, schema, strands
+from . import hd, pointcache, schema, strands
 
 
 class PackageError(Exception):
@@ -155,6 +155,13 @@ def read_package(folder, strict=False):
             errors.append(f"objects/{oid}.hd.file: {rec['file']} is missing")
         elif os.path.getsize(path) != want:
             errors.append(f"objects/{oid}.hd.file: {os.path.getsize(path)} bytes, expected {want}")
+    for oid, obj in objects.items():  # rule 23: the PC2 file is there with the header and size its record says
+        rec = obj.get("cache")
+        if not isinstance(rec, dict) or not isinstance(rec.get("file"), str):
+            continue
+        problem = pointcache.check_file(os.path.join(folder, *rec["file"].split("/")), rec)
+        if problem:
+            errors.append(f"objects/{oid}.cache.file: {problem}")
     if errors:
         raise PackageError(f"{folder}: invalid package", errors)
     return Package(manifest, objects)

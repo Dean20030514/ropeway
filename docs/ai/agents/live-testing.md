@@ -55,6 +55,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 10.2 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_animation_export_synth.py` and `tests/blender/test_driver_euler.py` | 0 ok (no Daz content) |
 | Plan item 10.2, Blender side | the 9.1 Daz export first (its `pkg-sliders` must hold the figure node), then `python -I tools/blender_run.py --version all tests/blender/anim_to_daz_g9.py -- --run work/daz-runs/<export run>` | 0 five scenarios exported and every frame recorded; writes `anim-combos-<5.2\|5.3>.json` and `anim-<5.2\|5.3>/` (packages, mailbox with one waiting request) into the export run. Each Daz run below takes a request: run this again before repeating one |
 | Plan item 10.2, Daz check | `daz_run.ps1 -Script tests\daz\anim_to_daz_g9.dsa -Instance AnimToDaz -Job <job.json> -TimeoutSec 3000`, job `{"combos": [<both anim-combos files>]}`; then the plugin leg (installed plugin) with job `{"plugin": true, "mailbox": "<export run>/anim-plugin-mailbox", "request": "<the 5.3 request file>", "scenario": "native", "combos": [<the 5.3 anim-combos file>]}` (instance AnimPlugin); then `python -I tests/daz/check_anim_to_daz_g9.py work/daz-runs/<AnimToDaz run> work/daz-runs/<AnimPlugin run>` | 0 every frame within 0.001 cm and 1e-6 (own values), timeline, keys, locks and the blocked list right, the mailbox with and without the plugin, negative controls fail; writes `anim-check.json` |
+| Plan item 10.3 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_vertex_cache_synth.py` | 0 ok (no Daz content) |
+| Plan item 10.3, Daz side | `daz_run.ps1 -Script tests\daz\sim_g9.dsa -Instance Sim -TimeoutSec 3600` | 0 `pkg-sim`, `pkg-nosim`, `pkg-action` and `truth/` written, the exports kept every key, the time and the simulation |
+| Plan item 10.3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_sim_g9.py -- --run work/daz-runs/<run>` | 0 the shirt at every frame and the family at three within 0.001 cm, negative controls fail, the simulation did not blow up; writes `sim-check-<version>.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
@@ -619,6 +622,30 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the preset), as in plan item 10.1 (0.00085 cm).
 - Runs: 20261207-023123-Sliders (export, Blender data), 20261207-023445-AnimToDaz (the figure kept an earlier
   package's keys), 20261207-023938-AnimToDaz and 20261207-024225-AnimPlugin (passing).
+
+## Daz: dForce simulation (DS 6.26, plan item 10.3, `tests/daz/probe_dforce.dsa`, `tests/daz/sim_g9.dsa`)
+
+- `App.getSimulationMgr()` is a `DzSimulationMgr`: `simulate()` (returns at once; poll `isSimulating()` with
+  `processEvents()`), `clearSimulation()`, `getSimulationEngine(i)` (one: `DzDForceEngine`, "dForce").
+- **"Frames To Simulate" is on the engine's `getPropertyHolder()`**, not on the engine, its global settings or the
+  simulation elements (`findProperty("Frames to Simulate")` found nothing). Choices: Current Frame, Animated (Use
+  Timeline Play Range), Animated (Custom); pick by "play range": "Animated (Custom)" simulated about 30 frames and
+  Daz then showed the last simulated shape at every later frame.
+- The clothing's simulation modifier is a `DzDForceModifier` ("dForce Simulation"); its Simulation Object Type is
+  Static Surface, Dynamic Surface or Dynamic Surface Add-On (`getSimulationObjectType()` 0, 1, 2). LVA Shirt: Dynamic
+  Surface, 10438 vertices; its cached geometry has the base count at either resolution level and shows the simulated
+  shape, read in about 30 ms a frame. `clearSimulation()` gives the posed shirt back exactly; switching the level
+  after simulating keeps the result.
+- The shirt on Genesis 9 took 53 s to simulate the current frame, 45 s for the custom range (about 30 frames) and
+  134 s for 60 frames of the play range.
+- **A motion that pushes the arm into the shirt blows the simulation up**: with `l_upperarm` keyed to -50 degrees the
+  shirt's vertices ended hundreds of cm away from frame 33 on and simulating took 23 minutes (the cache still matched
+  Daz at every frame). `sim_g9.dsa` keys a gentler motion since; `check_sim_g9.py` fails a shirt more than 30 cm from
+  the posed one.
+- Reading the shirt at every frame for the cache cost 4.6 s over 60 frames in the export (the animation step 4.9 s
+  with it, 0.25 s without).
+- Runs: probes 20261207-031357-DForce (current frame only) and 20261207-032053-DForce2 (custom range);
+  `sim_g9.dsa` 20261207-032413-Sim (blown up), 20261207-035222-Sim2 (passing).
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

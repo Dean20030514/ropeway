@@ -159,6 +159,18 @@ class BlenderExtensionTest(unittest.TestCase):
         schema = next(t for t in catalog.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
         self.assertEqual(catalog.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
         self.assertNotEqual(catalog.check_arguments(schema, {}), [])
+        # exchange format 0.10: the importer's animation options are the schema's, and a failed import puts the
+        # timeline back too, the start before the end (Blender moves the other one when they would cross)
+        self.assertEqual(bridge["ANIMATION_OPTIONS"], ("animation", "set_timeline"))
+        self.assertLessEqual(set(bridge["ANIMATION_OPTIONS"]), set(schema["properties"]))
+        self.assertEqual([schema["properties"][k]["default"] for k in bridge["ANIMATION_OPTIONS"]], [True, True])
+        timeline = [s for s in bridge["SCENE_SETTINGS"] if s[0] in ("", "render")]
+        self.assertEqual(timeline, [("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"),
+                                    ("", "frame_current")])
+        swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
+        self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[0] == ""],
+                            [("", "frame_start"), ("", "frame_end"), ("", "frame_current")])
+        self.assertIn('known = inspect.signature(bridge.importer.import_package).parameters', text)
 
     def test_export_checks_before_writing(self):
         # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked

@@ -34,16 +34,17 @@ CHECK = os.path.join(ROOT, "tests", "daz", "check_item5a.py")
 RUNS = {"main": "Item5a", "missing": "Item5aNone"}
 
 
-def drive(mode, bridge, repo_scripts, record):
-    """One Daz run; its checks go into record["checks"]. Returns the driver's exit code."""
+def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None):
+    """One Daz run; its checks go into record["checks"]. Returns the driver's exit code. check_script and instance:
+    another item's check (tests/daz/accept_item5c.py)."""
     scripts = os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge")
     with tempfile.TemporaryDirectory(prefix="dbmcp-item5a-") as tmp:
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": 1200, "mode": mode, "bridgeRepo": bridge.replace("\\", "/"),
                        "bridgeScripts": scripts.replace("\\", "/")}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", RUNS[mode], "-Job", job,
-               "-TimeoutSec", "300", "-Then", CHECK, "-ThenTimeoutSec", "1200"]
+        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", instance or RUNS[mode], "-Job",
+               job, "-TimeoutSec", "300", "-Then", check_script, "-ThenTimeoutSec", "1200"]
         cmd += ["-BridgeScripts", scripts] if mode == "main" else []
         cmd += ["-RepoScripts"] if repo_scripts else []
         print(">", " ".join(cmd), flush=True)
@@ -68,7 +69,7 @@ def drive(mode, bridge, repo_scripts, record):
         record["checks"] += [dict(c, check=f"{mode}: {c['check']}") for c in inner["checks"]]
         run_record["record"] = inner["record"]
     except OSError:
-        check("check_item5a.py ran", False, summary.get("thenExit"))
+        check(os.path.basename(check_script) + " ran", False, summary.get("thenExit"))
     check("DBB_SCRIPTS was what this run is about", summary.get("dbbScripts", "").endswith(
         "DazBlenderBridge" if mode == "main" else "no-dbb-scripts"), summary.get("dbbScripts"))
     try:

@@ -15,6 +15,7 @@ extension's own code:
 """
 
 import importlib
+import inspect
 import json
 import os
 import sys
@@ -35,8 +36,14 @@ PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dre
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size")
 CLOTHING_OPTIONS = ("projection", "save_clothing")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
-# the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails
-SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"))
+# the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
+# scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
+# Blender moves the end up to a start set past it, and the start down to an end set before it
+SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
+                  ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))
+# the importer's options from exchange format 0.10 on, passed only to an importer that has them (an older one cannot
+# read a package with animation)
+ANIMATION_OPTIONS = ("animation", "set_timeline")
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 
 
@@ -126,7 +133,7 @@ class Snapshot:
         scene = context.scene
         self.settings = []
         for owner, name in SCENE_SETTINGS:
-            struct = getattr(scene, owner, None)
+            struct = getattr(scene, owner, None) if owner else scene
             if struct is not None and hasattr(struct, name):
                 self.settings.append((struct, name, getattr(struct, name)))
         layer = context.view_layer
@@ -195,11 +202,17 @@ def import_daz_package(call):
     manifest = read_manifest(folder, schema)
     edit.need_object_mode()
 
+    options = {"apply_daz_pose": a.get("apply_daz_pose", True), "subdivision": a.get("subdivision", True)}
+    try:
+        known = inspect.signature(bridge.importer.import_package).parameters
+    except (TypeError, ValueError):
+        known = {}
+    options.update((k, a.get(k, True)) for k in ANIMATION_OPTIONS if k in known)
+
     context = bpy.context
     snapshot = Snapshot(context)
     try:
-        report = bridge.importer.import_package(folder, context, apply_daz_pose=a.get("apply_daz_pose", True),
-                                                subdivision=a.get("subdivision", True))
+        report = bridge.importer.import_package(folder, context, **options)
         error = None if isinstance(report, dict) else TypeError(f"the importer returned {type(report).__name__}")
     except Exception as e:  # taken back below
         report, error = None, e
@@ -228,6 +241,7 @@ def import_daz_package(call):
            "collections": collections, "objects": rows, "objects_total": len(objects),
            "materials": sum(isinstance(b, bpy.types.Material) for b in made),
            "images": sum(isinstance(b, bpy.types.Image) for b in made), "sliders": sliders,
+           "animation": report.get("animation") if isinstance(report.get("animation"), dict) else None,
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}

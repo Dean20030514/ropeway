@@ -15,6 +15,12 @@
 //   {"op": "materials", "id": <figure>}  each material's displacement properties and Displacement Strength's map
 //   {"op": "followers", "id": <figure>}  the figures fitted to it (what the Transfer Utility makes of clothing)
 //   {"op": "nodes"}  every node but bones: id, path, class, label
+// and for plan item 5c (tests/daz/accept_item5c.py):
+//   {"op": "animate", "id": <figure>, "morph": <shape morph>, "last": f, "current": f}  keys bone rotations, the
+//        hip's and the figure's translation and the morph over frames 0-last, sets the play range to them and the
+//        time to `current` (as DazBlenderBridge's tests/daz/anim_g9.dsa does)
+//   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one
+//        key ("owner:property" -> [[time, value, interpolation], ...]), the time, the play range, the time step
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
 // Keep this file ASCII. Adapted from item4a_scene.dsa.
@@ -175,6 +181,72 @@
         });
     }
 
+    // plan item 5c (tests/daz/check_item5c.py)
+    function family(fig) {
+        return [fig].concat(Scene.getNodeList().filter(function (n) {
+            const t = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
+            return t && t.elementID === fig.elementID;
+        }));
+    }
+
+    function animate(cmd) {
+        const fig = Scene.findNodeByElementID(cmd.id);
+        const step = Scene.getTimeStep();
+        function T(f) { return f * step; }
+        const bones = {};
+        fig.getAllBones().forEach(function (b) { bones[String(b.getName())] = b; });
+        const morph = fig.getObject().findModifier(cmd.morph);
+        const last = cmd.last;
+        const keyed = [
+            [bones.l_upperarm.getZRotControl(), [[0, 0], [10, -40], [last, 10]]],
+            [bones.head.getYRotControl(), [[0, 0], [20, 25]]],
+            [bones.r_thigh.getXRotControl(), [[0, 0], [8, -30], [last, 0]]],
+            [bones.hip.getYPosControl(), [[0, 0], [last, -5]]],
+            [fig.getXPosControl(), [[0, 0], [last, 40]]],
+            [morph ? morph.getValueControl() : null, [[0, 0], [15, 1], [last, 0.2]]],
+        ];
+        let n = 0;
+        keyed.forEach(function (k) {
+            if (!k[0]) { throw new Error("a property to key is missing (morph " + cmd.morph + ")"); }
+            k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); n++; });
+        });
+        // the play range stays within the animation range (live-testing.md of DazBlenderBridge): that one first
+        Scene.setAnimRange(new DzTimeRange(T(0), T(last)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(last)));
+        Scene.setTime(T(cmd.current));
+        return { keys: n, properties: keyed.length, step: step };
+    }
+
+    function keys(cmd) {
+        const snap = {};
+        function add(owner, p) {
+            if (!p || !p.getNumKeys || p.getNumKeys() < 2) { return; }
+            const list = [];
+            for (let i = 0; i < p.getNumKeys(); i++) {
+                list.push([p.getKeyTime(i), r6(p.getKeyValue(i)), p.getKeyInterpolationType(i)]);
+            }
+            snap[owner + ":" + p.getName()] = list;
+        }
+        function element(label, el) {
+            const count = el && el.getNumProperties ? el.getNumProperties() : 0;
+            for (let i = 0; i < count; i++) { add(label, el.getProperty(i)); }
+        }
+        family(Scene.findNodeByElementID(cmd.id)).forEach(function (node) {
+            const name = String(node.getName());
+            element(name, node);
+            node.getAllBones().forEach(function (b) { element(name + "/" + b.getName(), b); });
+            const o = node.getObject();
+            for (let i = 0; o && i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                element(name + "#" + m.getName(), m);
+                if (m.getValueControl) { add(name + "#" + m.getName(), m.getValueControl()); }
+            }
+        });
+        const play = Scene.getPlayRange();
+        return { keyed: snap, count: Object.keys(snap).length, time: Scene.getTime(), play: [play.start, play.end],
+            step: Scene.getTimeStep() };
+    }
+
     function bridgeExport(cmd, job) {
         const dbb = require(job.bridgeScripts + "/dbb_export.js");
         const t0 = Date.now();
@@ -205,7 +277,8 @@
                 : cmd.op === "pick_morphs" ? pickMorphs(cmd) : cmd.op === "select" ? select(cmd)
                 : cmd.op === "bridge_export" ? bridgeExport(cmd, job) : cmd.op === "undo" ? undo()
                 : cmd.op === "materials" ? materials(cmd) : cmd.op === "followers" ? followers(cmd)
-                : cmd.op === "nodes" ? nodes() : null;
+                : cmd.op === "nodes" ? nodes() : cmd.op === "animate" ? animate(cmd) : cmd.op === "keys" ? keys(cmd)
+                : null;
             if (value === null) { throw new Error("unknown op " + cmd.op); }
             ack = { ok: true, value: value };
         } catch (e) {

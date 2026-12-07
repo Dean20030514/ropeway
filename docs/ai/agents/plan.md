@@ -259,6 +259,45 @@
       - 同一个交接包第二次跑 DAZ 侧时，上次存下的衣服让载入被拒；驱动改为先删掉上次 DAZ 运行存进临时内容目录的衣服。
   - 没实测的，只在本地测试里过了参数：`projection` 用模板、`save_clothing: false`、DAZ 端的 `figure` 参数、`morphs`/`pose`/`maps`/`clothing` 设为 false。内容目录已映射的情况也没实测（避免写进用户的内容库）。
 
+#### 5c. 动画（DazBlenderBridge 交换格式 0.10）
+
+- 2026-12-07 加入规划：用户在对话里选择“加进规划并做”。
+  - 起因：Bridge 第 10.1 项（它的提交 `3e8c8b4`）把动画加进了交换格式 0.10。
+    - DAZ 端 `exportPackage` 多了 `animation`（默认关）。
+    - Blender 端 `import_package` 多了 `animation` 和 `set_timeline`，都默认开。
+  - 不做的话：带动画的包经本项目导入时，会照默认值改掉场景的帧率和帧范围，而工具既不能关掉，也不报导入了什么动画。
+- 工具：
+  - DAZ `export_to_blender` 加 `animation`（默认 false），把播放范围逐帧导出；结果加 `animation`：帧率、帧数、带动画的对象数，没导出时为 null。装的 Bridge 导不了动画（交换格式早于 0.10）时拒绝并说明。
+  - Blender `import_daz_package` 加 `animation`（默认 true，同 File > Import）和 `set_timeline`（默认 true）。
+    - 结果加 `animation`：帧率、帧数、首末帧、关键帧数；包里没有动画时为 null。时间轴的改动照旧列在场景设置的改动里。
+    - 导入失败时，帧率、帧范围和当前帧也一起还原。
+    - 装的 Bridge 没有这两个参数时不传（旧版本来就读不了带动画的包）。
+- 验收：
+  - DAZ 端，在独立实例里给 G9 加一件衣服，给几根骨骼和一个形变打上关键帧：
+    - 经 MCP 用 `animation: true` 导出，包里有 timeline 和对象动画，并通过 Bridge 的 `validate.py --strict`。
+    - 导出前后，场景的关键帧（个数和数值）、当前时间和撤销列表都不变。
+  - Blender 5.2、5.3（临时配置）导入这个包：
+    - 骨架有关键帧，场景的帧率和帧范围变成包里的，结果里有 `animation` 和场景设置的改动。
+    - 撤销一步回到原状，帧率、帧范围、当前帧都回去。
+    - `set_timeline: false` 时场景帧率不变；`animation: false` 时没有关键帧。
+    - 导入器中途失败时，时间轴也还原。
+  - 本地测试覆盖新参数和旧版 Bridge 的情况，并有负向对照。
+- 代价：
+  - DAZ 端的工具脚本编在 DLL 里：要重编插件，并经用户同意装进 DAZ 插件文件夹（要点 UAC）。
+  - 真实环境要重新运行一次 `install.cmd` 才能更新，这也要经用户同意。
+- 进展（2026-12-07）：已完成，验收全部通过，用的是 Bridge 的 `3e8c8b4`。新编的 DLL 经用户在对话里同意（“只装 DLL 再验收”）装进了 DAZ 插件文件夹（SHA-256 `c0b933c0…`）。真实环境的服务器和 Blender 扩展还是旧版，重装要另外问。
+  - DAZ 侧：`python -I tests/daz/accept_item5c.py` 20 项全过（记录 `work/daz-runs/item5c-20261207-015506.json`，独立实例 McItem5c，用完删掉）。
+    - 场景是 G9 加衬衫，在第 0–29 帧给 5 个变换通道和一个形变打关键帧，当前时间在第 12 帧。
+    - 带动画导出用 18.6 秒，7 个对象都带动画，清单的时间轴是 30 fps、第 0–29 帧、当前第 12 帧，通过 Bridge 的 `validate.py --strict`。
+    - 导出前后，关键帧（时间、值、插值）、当前时间、播放范围、节点、选择和撤销列表都不变。
+    - 不带动画的导出（负向对照）没有时间轴，结果的 `animation` 为 null。
+  - Blender 侧：`python -I tests/blender/accept_item5c.py` 31 项全过（记录 `work/blender-runs/item5c-20261207-015645`）。Blender 5.2.5 和 5.3.0 各一个带窗口的实例，导入前场景时间轴设为 24 fps、第 1–250 帧、当前第 7 帧。
+    - 默认导入：骨架有第 0–29 帧的关键帧（570 个），场景改为 30 fps、第 0–29 帧、当前第 12 帧，结果列出这些改动；撤销一步全部回去，当前帧也回去。
+    - `set_timeline: false`：时间轴不变，关键帧换算到第 0–23.2 帧。`animation: false` 和不带动画的包：没有关键帧，时间轴不变。
+    - 故意让 Bridge 的导入器在改了时间轴、打了骨架关键帧之后失败：经工具导入时，时间轴和其余场景都回到原样；同样的失败下直接调用 Bridge 的导入器，时间轴停在包里的值（负向对照）。
+  - 没实测的：装的是旧版 Bridge（交换格式早于 0.10）时 `export_to_blender` 的拒绝，只有本地测试（含负向对照）。
+  - 试跑（DAZ 侧用 `--repo-scripts`）和正式验收的结果相同，中间没改代码。
+
 ### 6. 安装、登记和发布
 
 - 安装方式；Claude Code、Codex、Cursor 的登记说明（Cursor 在 Windows 上命令路径带空格会被拆开），开工时查 dsh 怎么登记；中文 README 和使用说明；许可和第三方声明。

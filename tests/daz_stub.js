@@ -361,7 +361,7 @@ const finds = [];
 const cursor = [];
 let busyCursor = false;
 const bridgeModule = {
-    FORMAT_VERSION: "0.9", PLUGIN_VERSION: "0.1.0",
+    FORMAT_VERSION: bridgeSpec.format || "0.10", PLUGIN_VERSION: "0.1.0",
     sliderGroups: (nodes) => {
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
@@ -369,7 +369,7 @@ const bridgeModule = {
     exportPackage: (opts) => {
         bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
                           morphs: opts.morphs, activeMorphs: opts.activeMorphs, hd: opts.hd, sliders: opts.sliders,
-                          busyCursor: busyCursor});
+                          animation: "animation" in opts ? opts.animation : "absent", busyCursor: busyCursor});
         if (bridgeSpec.throws) {
             throw new Error(bridgeSpec.throws);
         }
@@ -384,7 +384,7 @@ const bridgeModule = {
         return {ok: r.ok, folder: opts.folder, objects: r.objects.map((o) => {
             const {bytes, ...row} = o;
             return row;
-        }), warnings: r.warnings || [], timings: {total: 1}};
+        }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null};
     },
 };
 

@@ -562,7 +562,8 @@ class DazScriptTest(unittest.TestCase):
     def test_export_to_blender(self):
         # rule D11: DazBlenderBridge's own exporter writes the package, found through DBB_SCRIPTS or else in a content
         # directory; the folder is new or empty and outside the content directories; slider groups are matched by key;
-        # the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history
+        # the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history;
+        # animation needs an exporter of exchange format 0.10 or later and is passed on only when asked for
         tmp = self.folder()
         lib, scripts, out = tmp + "/lib", tmp + "/scripts", tmp + "/out"
         for d in (lib + "/Scripts/DazBlenderBridge", scripts, out, tmp + "/nolib", tmp + "/noscripts"):
@@ -580,7 +581,8 @@ class DazScriptTest(unittest.TestCase):
                                             "sliders": ["head/EXPRESSIONS"]}, **base)
         r = json.loads(got["out"]["content"][0]["text"])
         self.assertEqual((r["manifest"], r["folder"], r["format_version"], r["bridge_version"]),
-                         (out + "/pkg/manifest.json", out + "/pkg", "0.9", "0.1.0"))
+                         (out + "/pkg/manifest.json", out + "/pkg", "0.10", "0.1.0"))
+        self.assertIsNone(r["animation"])
         self.assertEqual([(o["id"], o["type"], o["vertices"], o["shape_keys"], o["hd_level"]) for o in r["objects"]],
                          [("genesis9", "figure", 25182, 2, 0), ("shirt", "figure", 4000, 0, 1)])
         self.assertEqual((r["objects_total"], r["sliders"], r["warnings_total"], r["warnings"]),
@@ -595,7 +597,17 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((export["folder"], export["nodes"], export["morphs"], export["activeMorphs"], export["hd"],
                           export["sliders"], export["busyCursor"]),
                          (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
+        self.assertEqual(export["animation"], "absent")  # an exporter older than 0.10 gets the options it knows
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
+
+        # animation: asked for, it is passed on and the exporter's summary comes back
+        anim = dict(bridge, result=dict(bridge["result"], animation={"fps": 30, "frames": 31, "objects": 2,
+                                                                     "extra": 1}))
+        got = self.ok("export_to_blender", {"folder": out + "/anim", "animation": True}, **dict(base, bridge=anim))
+        self.assertEqual([(c["call"], c.get("animation")) for c in got["bridge"]],
+                         [("require", None), ("exportPackage", True)])
+        self.assertEqual(json.loads(got["out"]["content"][0]["text"])["animation"],
+                         {"fps": 30, "frames": 31, "objects": 2})
 
         # defaults: the selected nodes, a new folder in Daz Studio's documents folder; DBB_SCRIPTS comes first
         env = {"DBB_SCRIPTS": scripts.replace("/", "\\") + "\\"}
@@ -625,6 +637,17 @@ class DazScriptTest(unittest.TestCase):
             self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], args)
             self.assertEqual((got["cursor"], got["undo"]), ([], []), args)
         self.assertEqual(os.listdir(tmp + "/docs/DazBlenderMCP/exports"), exports)
+        # an exporter older than exchange format 0.10 would ignore animation and write a still: refused the same way
+        for old in ("0.9", "0.1"):
+            got = self.run_tool("export_to_blender", {"folder": out + "/old", "animation": True},
+                                **dict(base, bridge=dict(bridge, format=old)))
+            self.assertEqual(got["out"]["error"]["code"], "failed", old)
+            self.assertIn("exchange format 0.10 or later; this one writes " + old, got["out"]["error"]["message"])
+            self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], old)
+            self.assertEqual((got["cursor"], got["undo"]), ([], []), old)
+        self.assertFalse(os.path.exists(out + "/old"))
+        self.assertEqual(self.text("export_to_blender", {"folder": out + "/old9", "animation": False},
+                                   **dict(base, bridge=dict(bridge, format="0.9")))["animation"], None)
         e = self.error("export_to_blender", {}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
         self.assertEqual(e["code"], "invalid_arguments")
         self.assertIn("nothing to export", e["message"])

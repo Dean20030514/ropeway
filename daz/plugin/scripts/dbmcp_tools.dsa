@@ -1194,6 +1194,13 @@
         }
         var folder = exportFolder(args.folder, nodes[0]);
         var bridge = bridgeExporter();
+        // animation came with exchange format 0.10; an older exporter would ignore the option and write a still
+        var version = String(bridge.FORMAT_VERSION).split(".").map(Number);
+        if (args.animation && !(version[0] > 0 || version[1] >= 10)) {
+            fail("failed", "animation needs DazBlenderBridge with exchange format 0.10 or later; this one writes " +
+                 clip(bridge.FORMAT_VERSION) + ": update DazBlenderBridge's Daz scripts and its Blender extension " +
+                 "together");
+        }
         var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge.sliderGroups(nodes)) : [];
         var parent = folder.replace(/\/[^\/]*$/, "");  // made only now that everything has been checked
         if (!new DzDir(parent).exists() && !new DzDir(parent).mkpath(parent)) {
@@ -1205,8 +1212,12 @@
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
         try {
-            r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
-                                      activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders});
+            var opts = {folder: folder, nodes: nodes, morphs: args.morphs || [], activeMorphs: !!args.active_morphs,
+                        hd: !!args.hd, sliders: sliders};
+            if (args.animation) {
+                opts.animation = true;
+            }
+            r = bridge.exportPackage(opts);
         } catch (e) {
             fail("failed", "DazBlenderBridge's export failed: " + clip(e && e.message ? e.message : e, 1000) +
                  " (files it wrote may be left in " + clip(folder, 500) + ")");
@@ -1218,6 +1229,7 @@
             fail("failed", "nothing was exported: " + clip(warnings.join("; "), 1000));
         }
         var objects = r.objects || [];
+        var anim = r.animation;
         return [text(record({
             manifest: folder + "/manifest.json", folder: folder,
             format_version: String(bridge.FORMAT_VERSION), bridge_version: String(bridge.PLUGIN_VERSION),
@@ -1226,6 +1238,7 @@
                         shape_keys: o.morphs, hd_level: o.hd || 0};
             }),
             objects_total: objects.length, sliders: sliders,
+            animation: anim ? {fps: anim.fps, frames: anim.frames, objects: anim.objects} : null,
             warnings: warnings.slice(0, 20).map(function (w) { return clip(w, 300); }), warnings_total: warnings.length,
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100,
             seconds: Math.round((Date.now() - started) / 100) / 10,

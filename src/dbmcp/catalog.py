@@ -203,7 +203,9 @@ def _daz_tools():
              "import_daz_package. Needs DazBlenderBridge's Daz scripts. Morphs are baked at their values; morphs "
              "(names or labels) and active_morphs (every morph not at 0) also become shape keys; hd adds the HD "
              "shape (large files); sliders keeps pose control groups adjustable ('all', or e.g. 'Head/Expressions'; "
-             "an unknown one lists the figure's). folder is a new or empty folder outside the content directories "
+             "an unknown one lists the figure's); animation adds the play range frame by frame (pose, morphs, "
+             "transforms; needs DazBlenderBridge 0.10 or later). folder is a new or empty folder outside the content "
+             "directories "
              "(default: DazBlenderMCP/exports/<label>-<time> in Daz Studio's documents folder): nothing is "
              "overwritten. The scene is left as it was. Takes about 10 to 30 s. " + NODE_NOTE + " " + DATA_NOTE,
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE,
@@ -215,7 +217,8 @@ def _daz_tools():
               "active_morphs": {"type": "boolean", "default": False},
               "hd": {"type": "boolean", "default": False},
               "sliders": {"type": "array", "minItems": 1, "maxItems": 100,
-                          "items": {"type": "string", "minLength": 1, "maxLength": 200}}},
+                          "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+              "animation": {"type": "boolean", "default": False}},
              read_only=False, idempotent=False),
         tool("load_from_blender", "Load a package from Blender",
              "Load what the Blender server's export_to_daz sent into the open Daz Studio scene as one undo step: "
@@ -387,13 +390,17 @@ def _blender_tools():
              "Daz Exchange Package does: figures with armature, shape keys and materials, clothing, hair, props. "
              "manifest is the absolute path of its manifest.json (or its folder), as the Daz server's "
              "export_to_blender returns it. apply_daz_pose poses the armature as in Daz Studio; subdivision adds "
-             "Subdivision or Multires modifiers where Daz Studio subdivided (both default true). Needs the "
-             "DazBlenderBridge extension enabled and Object Mode. Returns the objects made, the scene settings it "
-             "changed, warnings, size and seconds. " + DATA_NOTE,
+             "Subdivision or Multires modifiers where Daz Studio subdivided (both default true). A package with "
+             "animation is keyed (animation) and the scene takes its frame rate, frame range and current frame "
+             "(set_timeline; false re-times the keys to the scene's rate; both default true). Needs the "
+             "DazBlenderBridge extension enabled and Object Mode. Returns the objects made, the animation, the scene "
+             "settings it changed, warnings, size and seconds. " + DATA_NOTE,
              {"manifest": {"type": "string", "minLength": 4, "maxLength": 500,
                            "description": "Absolute path of manifest.json or its folder."},
               "apply_daz_pose": {"type": "boolean", "default": True},
-              "subdivision": {"type": "boolean", "default": True}},
+              "subdivision": {"type": "boolean", "default": True},
+              "animation": {"type": "boolean", "default": True},
+              "set_timeline": {"type": "boolean", "default": True}},
              required=("manifest",), read_only=False, idempotent=False),
         tool("export_to_daz", "Send to Daz Studio",
              "Send a figure imported with import_daz_package back to Daz Studio, or a Blender-made mesh as clothing, "

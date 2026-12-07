@@ -269,7 +269,11 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   `failed`, saying DazBlenderBridge is not installed. `nodes` (default: the selected nodes; none is `invalid_arguments`)
   go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
-  Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups. `folder`
+  Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
+  `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
+  "Animation"); it is passed on only when true, and an exporter older than format 0.10, which would ignore it and
+  write a still, is `failed` before anything is written, saying to update DazBlenderBridge's Daz scripts and Blender
+  extension together. `folder`
   must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
   directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
   package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
@@ -280,8 +284,9 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as DazBlenderBridge's own export
   adds, measured 2026-12-06). The result gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the
   package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
-  level) and their total, the slider group keys, up to 20 warnings (300 characters each) and their total, the package's
-  size in MB and seconds. An exception in the exporter is `failed` naming the folder, which may hold what it wrote.
+  level) and their total, the slider group keys, the animation (frame rate, frames, animated objects; null without
+  it), up to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in
+  the exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
   `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
   found as in D11; without it the call is `failed`, saying DazBlenderBridge is not installed. `manifest` is an absolute
@@ -443,15 +448,19 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   path that does not exist, another file, a folder without `manifest.json`, a manifest that cannot be read or is not
   an exchange package, a `blender_to_daz` package, and a format version the enabled DazBlenderBridge cannot read; and
   as `failed` any mode but Object Mode. `apply_daz_pose` and `subdivision` (both default true) are the importer's
-  options. The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
+  options, and so, from exchange format 0.10 on, are `animation` (key a package's animation) and `set_timeline` (the
+  scene takes the package's frame rate, frame range and current frame; false re-times the keys to the scene's frame
+  rate), both default true; they are passed only to an importer that has them (an older one cannot read a package with
+  animation). The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
   sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
-  call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing), the
-  selection and the active object are put back, the call is `failed` with the importer's message, and no undo step is
-  added. The result gives
+  call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
+  rate, the frame range and the current frame), the selection and the active object are put back, the call is `failed`
+  with the importer's message, and no undo step is added. The result gives
   the folder, format version and the manifest's generator, the new collections, up to 50 new objects (name, type,
   package id, parent; meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
-  bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the scene
+  bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
+  animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the scene
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
   and the undo step's name (none in background mode, which has no undo history).
 - **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the

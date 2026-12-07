@@ -137,6 +137,12 @@ Python tools use the standard library only; run them with `python -I` from the r
 - 2026-12-06: plan item 9 makes face and body pose controls adjustable in Blender and adds an ARKit 52 name layer;
   shape (`/Actor`) controls stay baked at export (plan.md "已答复" 12). The user keeps posing the original bones:
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
+- 2026-12-07 (plan item 11, plan.md "已答复" 15): the public name is "Ferry" (no "Daz" or "Blender" in it); the
+  repository folder, extension id `dbb_bridge`, `dsp_DazBlenderBridge.dll`, the `DBB_*` variables and the public
+  interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd` (scripts into Daz's first content
+  directory, the DLL into `plugins`, the extension into every Blender 5.2+); the plugin adds the menu items under
+  `&File/Send To`; no DIM package; Blender extension through GitHub Releases only; GPLv3 section 7 linking exception
+  for Daz Studio and its SDK, the release ships the prebuilt DLL; first version 0.1.0.
 
 ## Read on demand
 

@@ -349,6 +349,17 @@
 
 - Blender 扩展 zip；DAZ 脚本的安装包（解压到内容目录或 DIM 包，方式待定）；中文 README 和使用说明；许可和第三方声明。
 - 验收：在干净的 Blender 配置和独立 DAZ 实例里按说明安装、使用、卸载都正常；发布按全局约定在推送日、经用户批准后做。
+- 范围、做法和验收（2026-12-07，用户在对话里选择，见“已答复”第 15 条；依据 `docs/调研-2026-12.md` 第 11 节）：对外名称 Ferry，仓库文件夹、扩展 id `dbb_bridge`、DLL 名、`DBB_*` 变量和各公共接口都不改；一键安装加插件菜单，不做 DIM 包；Blender 扩展只经 GitHub Releases 发布；加 GPLv3 第 7 节链接例外，发布包带预编译的插件 DLL；第一版 0.1.0。子项按顺序，各自提交：
+  - 11.1 菜单与版本提示：插件在 `&File/Send To` 下加“Send to Blender...”“Load from Blender...”，运行内容目录里的脚本，找不到时点了弹出说明；两端互相显示对方的插件版本（在线状态里已有），不一致时提示用同一个发布包重装。交换格式和信箱格式不变。
+  - 11.2 发布包和安装程序：`tools/build_release.py` 生成 `release/Ferry-<版本>.zip` 和 `.sha256`，包里有 `install.cmd`、`uninstall.cmd`（含 status）、Blender 扩展 zip、DAZ 脚本、插件 DLL、文档、许可、`SHA256SUMS.txt`。安装程序只用 Python 标准库：DAZ 脚本进 DAZ 的第一个内容目录的 `Scripts/DazBlenderBridge`，DLL 进 `plugins`（弹 UAC），本机每个 5.2 起的 Blender 装扩展并启用；哪个程序开着就跳过哪一步；卸载只删自己装的。zip 里另留可手动解压的 `Content` 文件夹。
+  - 11.3 文档与许可：中文 `README.md`、`docs/安装与使用.md`（逐个功能写怎么用）、`CHANGELOG.md`；`LICENSE`（GPL-3.0）、`LICENSE-EXCEPTION.txt`、`THIRD-PARTY-NOTICES.md`（含 Qt 的 LGPL 声明）；对外名称换成 Ferry。
+  - 验收：
+    1. 发布包：Blender 5.3 的 `extension validate` 通过；`SHA256SUMS.txt` 对得上；包里没有 SDK、素材和 `__pycache__`。
+    2. 安装程序的单元测试：测试模式下没重定向的步骤拒绝执行；DAZ 或 Blender 开着时跳过对应步骤；卸载不动内容目录里别人的文件和别的扩展；每条守护拿掉后测试变红。
+    3. 干净的 Blender 5.2 和 5.3（临时配置）：装后扩展已启用，导入 G9 包与仓库版本逐点相同；卸载后扩展和它的用户数据都没了。
+    4. 独立 DAZ 实例加临时内容目录：装后 `File > Send To` 下有两个菜单项；只用装好的文件（不经 `DBB_SCRIPTS`）跑一次 G9 往返（DAZ 发送 → 装好的 Blender 导入 → 回传 → Load from Blender），结果同第 7 项；卸载后脚本都没了。DLL 的卸载只在临时 `plugins` 目录里测，删真实 Program Files 里的 DLL 要用户另批。
+    5. 3、4 按《安装与使用》里写的步骤走。
+  - 不在验收内：建 GitHub 仓库、推送、发 Release（推送日、经用户批准）；装进用户真实的 DAZ 和 Blender（验收后另问）。新 DLL 按长期同意装进 Program Files 后，用户自己的 DAZ 里也会出现这两个菜单项，脚本装进内容库之前点了只弹说明。
 
 ## 已答复（用户在对话里选择；第 1–4 条 2026-12-04）
 
@@ -397,6 +408,12 @@
    - 10.4 的 IK 关节容差“放宽到 0.01 cm”（2026-12-07）：迭代到 16 轮、取最好的一轮都压不到 0.001 cm，根因是 Blender 的 IK 求解器只精确到约 0.00002 cm，腿接近伸直时在膝盖放大 20–100 倍（实测最大约 0.006 cm）。FK 仍按 0.001 cm。
    - 10.4 之后补跑第 9 项时，9.3a 核对里的双四元数蒙皮差异“记为已知局限”（2026-12-07）：`rigify-20-amp30-posed` 中骨盆和左大腿扭转骨相对转了约 172°，Blender 的 Preserve Volume 与 DAZ 选半球的规则不同，37 个顶点差 0.62 cm（见第 10 项状态里的“补跑第 9 项时发现”）。检查和验收口径都不改，这一组照旧判失败。原因：Blender 自带的蒙皮做不到与 DAZ 一致（顶点组按权重从大到小排也还差 0.065 cm）。
 
+15. 第 11 项的范围、做法和验收（2026-12-07，用户在对话里选择）：
+   - 对外名称“自创名，不带商标”，选了“Ferry”（候选 Ferry、Tandem）。原因：Blender 商标政策不许产品名用“Blender”，现名又像官方的“Daz to Blender Bridge”。仓库文件夹、扩展 id `dbb_bridge`、DLL 名和 `DBB_*` 变量不改（DazBlenderMCP 依赖它们）。原“待答问题”第 1 条就此答复。
+   - DAZ 端“一键安装+插件菜单”：`install.cmd` 把脚本放进 DAZ 的第一个内容目录，DLL 复制进 `plugins`（UAC），本机每个 5.2+ 的 Blender 装扩展；插件在 `File > Send To` 下加两个菜单项；`uninstall.cmd` 全部撤掉。不做 DIM 包。
+   - Blender 端“只发 GitHub Releases”：不建 GitHub Pages 扩展仓库，不投 extensions.blender.org。
+   - 子项、许可和验收“确认，按草稿做”（见规划项第 11 条）：加 GPLv3 第 7 节链接例外（同 DazBlenderMCP），发布包带预编译 DLL，第一版 0.1.0。
+
 ## 待答问题
 
-1. 插件的对外名称：要避开 DAZ 的商标“Daz to Blender Bridge”，第 11 项发布前再定，可以吗？
+1. GitHub 仓库名：对外名称定为 Ferry（“已答复”第 15 条），仓库名发布时再定。

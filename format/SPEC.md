@@ -277,6 +277,12 @@ An AssetEntry of `type` `clothing` lists it.
   does (`DzNodeSupportAssetFilter`): support files under `<content_dir>/data/<author>/Clothing/<name>/`, the author
   being the prop's `asset_info.contributor.author`, and at `saved_path` a wearable `.duf` whose parent and
   `conform_target` are `name://@selection:`, so loading it with the figure selected fits it again.
+- Undo: loading clothing is not undoable; the loader records nothing of this step, so the fitted item stays after an
+  undo. Daz Studio 6.26's Transfer Utility drops every undo item recorded before it in the enclosing hold: recorded,
+  an undo brought the unfitted prop back at the scene root, left the figure in its rest pose and did not undo the
+  morphs, pose and maps loaded before it. The pose and what the caller records in the same hold undo and redo as
+  recorded (`tests/daz/undo_clothing.dsa`; morphs and maps not tested); "Load from Blender" makes the whole load one
+  undo step.
 - Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_clothing.dsa`): the prop keeps the vertex order, the UVs
   of every corner, face groups and materials, and Daz shows the Iray Uber values written; fitted with no morph on, the
   item's rest shape equals the prop's within 2e-5 cm, it gets 18 bones and a skin binding, a bent thigh moves it, a

@@ -94,6 +94,7 @@
     let result;
     let handled = null;
     setBusyCursor();
+    beginUndo(); // the whole load is one undo step (clothing is not recorded: dbb_import.js loadClothing)
     try {
         if (opts.claimed) {
             handled = link.handleClaimed(rootPath, opts.claimed);
@@ -111,6 +112,7 @@
     } catch (e) {
         result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
     } finally {
+        acceptUndo(caption);
         clearBusyCursor();
     }
     if (preset) {

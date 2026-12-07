@@ -8,6 +8,9 @@
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
 //           warnings: [...], timings: {...} }.
+// Undo: wrapped in one hold (UndoStack.beginHold() / accept(), or beginUndo() / acceptUndo() as Load from Blender.dsa
+// does) the load is one undo step (checked with pose presets; morphs and maps not tested); without a hold Daz records
+// only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/live-testing.md):
 // - a morph asset merged with openFile() needs its scene instance to name a parent: a small loader .duf (written
@@ -533,7 +536,7 @@ function saveClothing(item, asset, author, warnings) {
     return asset.saved_path;
 }
 
-function loadClothing(fig, asset, warnings) {
+function fitClothing(fig, asset, warnings) {
     // format/SPEC.md "Clothing": open the prop, fit it to the figure at rest with the Transfer Utility, put the pose
     // back, and save it when asked
     if (!new DzFileInfo(asset.path).exists()) {
@@ -616,6 +619,21 @@ function loadClothing(fig, asset, warnings) {
         info.saved = saveClothing(item, asset, author, warnings);
     }
     return info;
+}
+
+function loadClothing(fig, asset, warnings) {
+    // Not undoable: nothing of this step is recorded (format/SPEC.md "Clothing"). Daz Studio 6.26's Transfer Utility
+    // drops every undo item the enclosing hold recorded before it, so a recorded load undid into the unfitted prop
+    // back at the scene root and the figure in its rest pose, and left what was recorded earlier in the same hold
+    // (the package's morphs and pose, the caller's own changes) in place; its redo loses the fitted figure's bones.
+    // With the stack locked the rest of the hold undoes and redoes as recorded. lock() counts, so a caller's lock
+    // stays (docs/ai/agents/live-testing.md "Daz: undo", tests/daz/undo_clothing.dsa).
+    UndoStack.lock();
+    try {
+        return fitClothing(fig, asset, warnings);
+    } finally {
+        UndoStack.unlock();
+    }
 }
 
 // ---------------------------------------------------------------- package

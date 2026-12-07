@@ -1,0 +1,640 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Probe: what Daz Studio 6.26's undo stack records when dbb_import.js loads clothing (open the prop .duf with
+// openFile(path, true), fit it with the Transfer Utility). Reported by DazBlenderMCP (2026-12-06): with loadPackage
+// wrapped in UndoStack.beginHold() / accept(), one undo() removes the fitted item but brings the unfitted prop back at
+// the scene root. Each case starts from a fresh Genesis 9 scene with one recorded entry ("Probe Pre") on the stack.
+// Round 1 (run 20261206-095501-Undo) measured: loadPackage without a hold (ui), inside a hold (mcp), openFile alone with
+// and without a hold, Scene.addNode in a hold, and taking the prop out unrecorded and adding it back recorded before
+// the transfer (lock, nested dropped hold, no lock): docs/ai/agents/live-testing.md "Daz: undo".
+// Round 5 (default; run 20261206-100807-Undo): on a posed figure, with a channel change recorded first in the same
+// hold, the whole clothing load (openFile, rest pose, the loader's own transfer, pose back) with UndoStack.lock(); then
+// the fitted item left unrecorded (lockednone: the fix dbb_import.js took, tests/daz/undo_clothing.dsa), or taken out
+// unrecorded and added back recorded with Scene.addNode (lockedadd), plus the bones addNode left out (lockedbones),
+// plus its parent back (lockedparent): undo, redo, undo, redo. The last three fail: removing the fitted figure with
+// the stack locked destroys it (the script wrapper throws "getAllBones is not a function").
+// Round 4 (job "round": 4; run 20261206-100446-Undo): a channel change recorded in the same hold before the Transfer Utility (tudrop), with the transfer
+// in a nested hold (tunest); a posed figure: the loader as it is (posedcur), and the fix candidates (fixA: openFile,
+// the rest pose and the prop's removal with the stack locked, the Transfer Utility keeping the original; fixB: the same
+// with the transfer in a nested hold; fixBbare: fixB without an enclosing hold), each with a recorded change before the
+// load in the same hold: undo, redo.
+// Round 3 (job "round": 3; run 20261206-100134-Undo):
+//   addremove   Scene.addNode then removeNode of one node inside one hold: undo, redo;
+//   removeadd   a node added in its own hold, then removeNode and addNode inside a second hold: undo, redo;
+//   values      a figure channel set to 1, then 2 inside one hold: undo, redo;
+//   lockall     the candidate: openFile and the prop's removal with UndoStack.lock(), the Transfer Utility keeping
+//               the original target, in one hold: undo, redo, undo, redo, undo;
+//   lockallbare the same without a hold;
+//   reference   the loader's own transfer, for the fitted points (fitted: the largest distance between the two).
+// Round 2 (job "round": 2; run 20261206-095900-Undo):
+//   track      loadPackage's way inside a hold: is the prop object the Transfer Utility removed the one undo brings
+//               back? then redo, undo;
+//   split       openFile in one hold, the transfer in a second: undo, undo;
+//   keep        openFile, the transfer with setRemoveOriginalTarget(false), then Scene.removeNode(prop), all in one
+//               hold: undo, redo, undo, redo;
+//   keepbare    the same without a hold;
+//   fitted      the fitted points of both ways (dbbIn.transfer and keep) for comparison.
+// Inputs: tests/daz/make_undo_job.py. Writes result.json in the run folder.
+// Run: python -I tests/daz/make_undo_job.py work/undo-job, then
+//      pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_undo.dsa -Instance Undo -Job work\undo-job\job.json -TimeoutSec 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, cases: {}, errors: {}, timings: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const dbbIn = require(scripts + "/dbb_import.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            const r = fn();
+            if (r !== undefined) { out.cases[name] = r; }
+            return r;
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function undoState() {
+        return { undo: UndoStack.getNumUndoItems(), redo: UndoStack.getNumRedoItems(),
+            caption: String(UndoStack.getUndoCaption()), redoCaption: String(UndoStack.getRedoCaption()) };
+    }
+    function nodeList() {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            const bone = n.inherits("DzBone");
+            const skel = bone && n.getSkeleton ? n.getSkeleton() : null;
+            r.push({ id: String(n.elementID), name: String(n.getName()), label: String(n.getLabel()),
+                cls: n.className(), bone: bone, skeleton: skel ? String(skel.getName()) : null,
+                parent: n.getNodeParent() ? String(n.getNodeParent().getName()) : null });
+        }
+        return r;
+    }
+    // the scene against the fresh Genesis 9 scene: node count, the non-bone nodes that came or went, stray bones
+    function sceneState(base) {
+        const now = nodeList();
+        const had = {};
+        base.list.forEach(function (n) { had[n.id] = true; });
+        const ids = {};
+        now.forEach(function (n) { ids[n.id] = true; });
+        const newBones = now.filter(function (n) { return n.bone && !had[n.id]; });
+        const owners = {};
+        newBones.forEach(function (b) { const k = b.skeleton || "(none)"; owners[k] = (owners[k] || 0) + 1; });
+        return { count: Scene.getNumNodes(), baseCount: base.count,
+            added: now.filter(function (n) { return !n.bone && !had[n.id]; }),
+            removed: base.list.filter(function (n) { return !ids[n.id]; }).map(function (n) { return n.name; }),
+            newBones: newBones.length, boneOwners: owners,
+            boneSample: newBones.slice(0, 4).map(function (b) { return b.name + "<" + b.parent; }) };
+    }
+    function record(base, extra) {
+        const r = { undo: undoState(), scene: sceneState(base) };
+        Object.keys(extra || {}).forEach(function (k) { r[k] = extra[k]; });
+        return r;
+    }
+    function freshScene() {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+        clearUndoStack();
+        // one recorded entry before the load, so a cleared stack shows
+        UndoStack.beginHold();
+        fig.getXPosControl().setValue(0.5);
+        UndoStack.accept("Probe Pre");
+        fig.getXPosControl().setValue(0); // unrecorded: the figure back at the origin for the fit
+        processEvents();
+        return { fig: fig, base: { count: Scene.getNumNodes(), list: nodeList() } };
+    }
+    function known() {
+        const k = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { k[String(Scene.getNode(i).elementID)] = true; }
+        return k;
+    }
+    function openProp() {
+        const k = known();
+        App.getContentMgr().openFile(job.prop, true);
+        processEvents();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!k[String(n.elementID)] && !n.inherits("DzBone") && n.getObject()) { return n; }
+        }
+        throw new Error("prop not loaded");
+    }
+    function alive(node) {
+        try {
+            return String(node.getName());
+        } catch (e) {
+            return "dead: " + String(e);
+        }
+    }
+    function points(node) {
+        const obj = node.getObject();
+        obj.forceCacheUpdate(node, false);
+        const g = obj.getCachedGeom();
+        const r = [];
+        for (let i = 0; i < g.getNumVertices(); i++) {
+            const p = g.getVertex(i);
+            r.push([Math.round(p.x * 1e5) / 1e5, Math.round(p.y * 1e5) / 1e5, Math.round(p.z * 1e5) / 1e5]);
+        }
+        return r;
+    }
+    // dbb_import.js transfer() with the original target kept
+    function transferKeep(fig, prop) {
+        const tu = new DzTransferUtility();
+        out.removeOriginalTargetDefault = tu.getRemoveOriginalTarget();
+        tu.setSilentImporters(true);
+        tu.setSource(fig);
+        tu.setSourceBaseCurrent();
+        tu.setTarget(prop);
+        tu.setTransferTemplateMorphs(false);
+        tu.setTransferBinding(true);
+        tu.setTransferFaceGroups(true);
+        tu.setTransferRegionGroups(true);
+        tu.setTransferSelectionMap(true);
+        tu.setTransferMorphs(false);
+        tu.setFitToFigure(true);
+        tu.setParentToFigure(true);
+        tu.setAdjustTargetBase(true);
+        tu.setRemoveOriginalTarget(false);
+        if (!tu.doTransfer()) {
+            throw new Error("doTransfer failed");
+        }
+        processEvents();
+        return tu.getTargetOutputFigure();
+    }
+    function steps(s, list) {
+        // list: [[label, fn]]; records the state after each
+        const r = [];
+        list.forEach(function (p) {
+            const v = p[1] ? p[1]() : undefined;
+            processEvents();
+            r.push(record(s.base, { step: p[0], value: v === undefined ? null : v }));
+        });
+        return r;
+    }
+    function undo() { return UndoStack.undo(); }
+    function redo() { return UndoStack.redo(); }
+
+    const fitted = {};
+    function fittedDistance() {
+        const a = fitted.transfer, b = fitted.keep;
+        let m = -1;
+        if (a && b && a.length === b.length) {
+            m = 0;
+            a.forEach(function (p, i) { m = Math.max(m, Math.hypot(p[0] - b[i][0], p[1] - b[i][1], p[2] - b[i][2])); });
+        }
+        return { transferCount: a ? a.length : null, keepCount: b ? b.length : null, maxDistance: m };
+    }
+
+    // ---- round 3: the order a hold's items are undone in, and a fix candidate
+    function round3() {
+    function probeNode(name) {
+        const n = new DzNode();
+        n.setName(name);
+        return n;
+    }
+    function inScene(n) { return Scene.findNodeIndex(n) >= 0; }
+    step("addremove", function () {
+        const s = freshScene();
+        const n = probeNode("DbbProbeAR");
+        return steps(s, [["start", null], ["hold", function () {
+            UndoStack.beginHold();
+            Scene.addNode(n);
+            Scene.removeNode(n);
+            UndoStack.accept("Probe AddRemove");
+            return inScene(n);
+        }], ["undo", function () { undo(); return inScene(n); }], ["redo", function () { redo(); return inScene(n); }]]);
+    });
+    step("removeadd", function () {
+        const s = freshScene();
+        const n = probeNode("DbbProbeRA");
+        return steps(s, [["start", null], ["add", function () {
+            UndoStack.beginHold();
+            Scene.addNode(n);
+            UndoStack.accept("Probe Add");
+            return inScene(n);
+        }], ["hold", function () {
+            UndoStack.beginHold();
+            Scene.removeNode(n);
+            Scene.addNode(n);
+            UndoStack.accept("Probe RemoveAdd");
+            return inScene(n);
+        }], ["undo", function () { undo(); return inScene(n); }], ["redo", function () { redo(); return inScene(n); }]]);
+    });
+    step("values", function () {
+        const s = freshScene();
+        const c = s.fig.getZPosControl();
+        return steps(s, [["start", function () { return c.getValue(); }], ["hold", function () {
+            UndoStack.beginHold();
+            c.setValue(1);
+            c.setValue(2);
+            UndoStack.accept("Probe Values");
+            return c.getValue();
+        }], ["undo", function () { undo(); return c.getValue(); }], ["redo", function () { redo(); return c.getValue(); }]]);
+    });
+    function locked(fn) {
+        UndoStack.lock();
+        try {
+            return fn();
+        } finally {
+            UndoStack.unlock();
+        }
+    }
+    // the candidate: open the prop and take it out with the stack locked, the Transfer Utility keeps the original
+    function lockAll(s, hold) {
+        if (hold) { UndoStack.beginHold(); }
+        try {
+            const prop = locked(openProp);
+            const item = transferKeep(s.fig, prop);
+            const info = { removed: locked(function () { return Scene.removeNode(prop); }) };
+            item.setName(job.name);
+            item.setLabel("DBB Undo Skirt");
+            processEvents();
+            info.name = String(item.getName());
+            return { info: info, item: item };
+        } finally {
+            if (hold) { UndoStack.accept("Probe LockAll"); }
+        }
+    }
+    step("lockall", function () {
+        const s = freshScene();
+        return steps(s, [["start", null], ["load", function () {
+            const r = lockAll(s, true);
+            fitted.keep = points(r.item);
+            return r.info;
+        }], ["undo", undo], ["redo", redo], ["undo2", undo], ["redo2", redo], ["undo3", undo]]);
+    });
+    step("lockallbare", function () {
+        const s = freshScene();
+        return steps(s, [["start", null], ["load", function () { return lockAll(s, false).info; }], ["undo", undo]]);
+    });
+    step("reference", function () {
+        // the fitted points of the loader's own transfer, settled the same way
+        freshScene();
+        const fig = Scene.findNode("Genesis9");
+        const prop = openProp();
+        const item = dbbIn.transfer(fig, prop, null);
+        item.setName(job.name);
+        processEvents();
+        fitted.transfer = points(item);
+        return null;
+    });
+
+    step("fitted", fittedDistance);
+    }
+
+    // ---- round 2 (job "round": 2)
+    function round2() {
+    step("track", function () {
+        const s = freshScene();
+        let prop = null, id = null;
+        return steps(s, [["start", null], ["load", function () {
+            UndoStack.beginHold();
+            try {
+                prop = openProp();
+                id = String(prop.elementID);
+                const item = dbbIn.transfer(s.fig, prop, null);
+                fitted.transfer = points(item);
+                return { propId: id, propAfterTransfer: alive(prop),
+                    propIdInScene: !!Scene.findNodeByElementID(Number(id)), item: String(item.getName()) };
+            } finally {
+                UndoStack.accept("Probe Track");
+            }
+        }], ["undo", function () {
+            undo();
+            processEvents();
+            const back = Scene.findNodeByElementID(Number(id));
+            return { originalNow: alive(prop), sameIdBack: !!back, sameObject: back === prop,
+                originalInScene: Scene.findNodeIndex(prop) };
+        }], ["redo", redo], ["undo2", undo]]);
+    });
+    step("split", function () {
+        const s = freshScene();
+        return steps(s, [["start", null], ["open", function () {
+            UndoStack.beginHold();
+            const p = openProp();
+            UndoStack.accept("Probe Open");
+            UndoStack.beginHold();
+            dbbIn.transfer(s.fig, p, null);
+            UndoStack.accept("Probe Fit");
+            return null;
+        }], ["undo", undo], ["undo2", undo]]);
+    });
+    step("keep", function () {
+        const s = freshScene();
+        return steps(s, [["start", null], ["load", function () {
+            UndoStack.beginHold();
+            try {
+                const prop = openProp();
+                const item = transferKeep(s.fig, prop);
+                const info = { propAfterTransfer: alive(prop), propInScene: Scene.findNodeIndex(prop),
+                    item: item ? String(item.getName()) : null };
+                info.removed = Scene.removeNode(prop);
+                if (item) {
+                    item.setName(job.name);
+                    item.setLabel("DBB Undo Skirt");
+                    info.renamed = String(item.getName());
+                    processEvents();
+                    fitted.keep = points(item);
+                    info.vertices = item.getObject().getCurrentShape().getGeometry().getNumVertices();
+                    info.bones = item.getAllBones().length;
+                }
+                return info;
+            } finally {
+                UndoStack.accept("Probe Keep");
+            }
+        }], ["undo", undo], ["redo", redo], ["undo2", undo], ["redo2", redo]]);
+    });
+    step("keepbare", function () {
+        const s = freshScene();
+        return steps(s, [["start", null], ["load", function () {
+            const prop = openProp();
+            const item = transferKeep(s.fig, prop);
+            return { removed: Scene.removeNode(prop), item: item ? String(item.getName()) : null };
+        }], ["undo", undo]]);
+    });
+    step("fitted", fittedDistance);
+    }
+
+    // ---- round 4: does the Transfer Utility drop what the enclosing hold recorded before it? fix candidates on a posed
+    // figure
+    function round4() {
+        const lockedFn = function (fn) {
+            UndoStack.lock();
+            try {
+                return fn();
+            } finally {
+                UndoStack.unlock();
+            }
+        };
+        function pose(fig) {
+            let seed = 4242;
+            function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) { b[k]().setValue(15 * rnd()); });
+            });
+            processEvents();
+        }
+        function snapshot(fig) {
+            const r = [];
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) { r.push(b[k]().getRawValue()); });
+            });
+            return r;
+        }
+        function diff(a, b) {
+            let m = 0, n = 0;
+            a.forEach(function (v, i) { const d = Math.abs(v - b[i]); m = Math.max(m, d); if (d > 1e-4) { n++; } });
+            return { max: m, changed: n, of: a.length };
+        }
+        // the loader's clothing steps with the candidate fix; nest: the transfer in its own hold
+        function fixLoad(fig, nest) {
+            const prop = lockedFn(openProp);
+            const saved = [];
+            lockedFn(function () { dbb.setRestChannels(fig, saved); dbb.setRestPose(fig, saved); processEvents(); });
+            let item = null;
+            try {
+                if (nest) { UndoStack.beginHold(); }
+                try {
+                    item = transferKeep(fig, prop);
+                } finally {
+                    if (nest) { UndoStack.accept("Probe Fit"); }
+                }
+                lockedFn(function () { Scene.removeNode(prop); });
+                item.setName(job.name);
+                item.setLabel("DBB Undo Skirt");
+            } finally {
+                lockedFn(function () { dbb.restorePose(saved); processEvents(); });
+            }
+            return String(item.getName());
+        }
+        // a posed figure; in one hold: a recorded channel change (Z 1), then load(); then undo, redo
+        function posedCase(load, hold) {
+            const s = freshScene();
+            pose(s.fig);
+            const z = s.fig.getZPosControl();
+            const p0 = snapshot(s.fig);
+            return steps(s, [["start", null], ["load", function () {
+                if (hold) { UndoStack.beginHold(); }
+                try {
+                    if (hold) { z.setValue(1); }
+                    const v = load(s.fig);
+                    processEvents();
+                    return { load: v, z: z.getValue(), pose: diff(p0, snapshot(s.fig)) };
+                } finally {
+                    if (hold) { UndoStack.accept("Probe Posed"); }
+                }
+            }], ["undo", function () { undo(); processEvents(); return { z: z.getValue(), pose: diff(p0, snapshot(s.fig)) }; }],
+                ["redo", function () { redo(); processEvents(); return { z: z.getValue(), pose: diff(p0, snapshot(s.fig)) }; }]]);
+        }
+        step("tudrop", function () {
+            const s = freshScene();
+            const z = s.fig.getZPosControl();
+            return steps(s, [["start", null], ["hold", function () {
+                UndoStack.beginHold();
+                z.setValue(1);
+                const prop = openProp();
+                dbbIn.transfer(s.fig, prop, null);
+                UndoStack.accept("Probe TuDrop");
+                return z.getValue();
+            }], ["undo", function () { undo(); return z.getValue(); }]]);
+        });
+        step("tunest", function () {
+            const s = freshScene();
+            const z = s.fig.getZPosControl();
+            return steps(s, [["start", null], ["hold", function () {
+                UndoStack.beginHold();
+                z.setValue(1);
+                const prop = openProp();
+                UndoStack.beginHold();
+                dbbIn.transfer(s.fig, prop, null);
+                UndoStack.accept("Probe Inner");
+                UndoStack.accept("Probe TuNest");
+                return z.getValue();
+            }], ["undo", function () { undo(); return z.getValue(); }]]);
+        });
+        step("posedcur", function () {
+            return posedCase(function (fig) {
+                const r = dbbIn.loadPackage({ manifest: job.manifest, figure: fig, morphs: false, pose: false, maps: false,
+                    clothing: true });
+                return { ok: r.ok, warnings: r.warnings };
+            }, true);
+        });
+        // the fitted shape at rest: the loader's transfer against the one keeping the original (before and after the
+        // original is removed), each against where the prop was modelled
+        function maxDist(a, b) {
+            let m = 0;
+            a.forEach(function (p, i) { m = Math.max(m, Math.hypot(p[0] - b[i][0], p[1] - b[i][1], p[2] - b[i][2])); });
+            return m;
+        }
+        const shapes = {};
+        step("refdefault", function () {
+            const s = freshScene();
+            const prop = openProp();
+            shapes.modelled = points(prop);
+            const item = dbbIn.transfer(s.fig, prop, null);
+            processEvents();
+            shapes.def = points(item);
+            processEvents();
+            shapes.def2 = points(item);
+            return null;
+        });
+        step("refkeep", function () {
+            const s = freshScene();
+            const prop = openProp();
+            const item = transferKeep(s.fig, prop);
+            processEvents();
+            shapes.keep = points(item);
+            Scene.removeNode(prop);
+            processEvents();
+            shapes.keep2 = points(item);
+            return null;
+        });
+        step("shapes", function () {
+            return { defVsModelled: maxDist(shapes.def, shapes.modelled), def2VsDef: maxDist(shapes.def2, shapes.def),
+                keepVsModelled: maxDist(shapes.keep, shapes.modelled), keep2VsKeep: maxDist(shapes.keep2, shapes.keep),
+                keepVsDef: maxDist(shapes.keep, shapes.def), keep2VsDef2: maxDist(shapes.keep2, shapes.def2) };
+        });
+        step("fixA", function () { return posedCase(function (fig) { return fixLoad(fig, false); }, true); });
+        step("fixB", function () { return posedCase(function (fig) { return fixLoad(fig, true); }, true); });
+        step("fixBbare", function () { return posedCase(function (fig) { return fixLoad(fig, true); }, false); });
+    }
+
+    // ---- round 5: the whole load with the stack locked (the loader's own transfer), then the fitted item's addition
+    // recorded by the script
+    function round5() {
+        function lockedRun(fn) {
+            UndoStack.lock();
+            try {
+                return fn();
+            } finally {
+                UndoStack.unlock();
+            }
+        }
+        function pose(fig) {
+            let seed = 4242;
+            function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) { b[k]().setValue(15 * rnd()); });
+            });
+            processEvents();
+        }
+        function snapshot(fig) {
+            const r = [];
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) { r.push(b[k]().getRawValue()); });
+            });
+            return r;
+        }
+        function diff(a, b) {
+            let m = 0, n = 0;
+            a.forEach(function (v, i) { const d = Math.abs(v - b[i]); m = Math.max(m, d); if (d > 1e-4) { n++; } });
+            return { max: m, changed: n, of: a.length };
+        }
+        function itemState(item) {
+            if (!item) { return null; }
+            const bones = item.getAllBones();
+            return { inScene: inSceneR(item), parent: item.getNodeParent() ? String(item.getNodeParent().getName()) : null,
+                follow: item.getFollowTarget && item.getFollowTarget() ? String(item.getFollowTarget().getName()) : null,
+                bones: bones.length, bonesInScene: bones.filter(inSceneR).length };
+        }
+        function inSceneR(n) { return Scene.findNodeIndex(n) >= 0; }
+        // how: "none" (the item stays unrecorded), "add" (remove it unrecorded, Scene.addNode recorded),
+        // "bones" (as add, then every bone Scene.addNode left out, recorded), "parent" (as bones, then the parent back)
+        function lockedLoad(fig, how, info) {
+            let item = null;
+            lockedRun(function () {
+                const prop = openProp();
+                const saved = [];
+                dbb.setRestChannels(fig, saved);
+                dbb.setRestPose(fig, saved);
+                processEvents();
+                try {
+                    item = dbbIn.transfer(fig, prop, null);
+                    item.setName(job.name);
+                    item.setLabel("DBB Undo Skirt");
+                } finally {
+                    dbb.restorePose(saved);
+                    processEvents();
+                }
+            });
+            info.afterTransfer = itemState(item);
+            if (how === "none") {
+                return item;
+            }
+            const parent = item.getNodeParent();
+            lockedRun(function () { Scene.removeNode(item); });
+            info.afterRemove = itemState(item);
+            Scene.addNode(item);
+            info.afterAdd = itemState(item);
+            if (how !== "add") {
+                item.getAllBones().forEach(function (b) { if (!inSceneR(b)) { Scene.addNode(b); } });
+                info.afterBones = itemState(item);
+            }
+            if (how === "parent" && parent && item.getNodeParent() !== parent) {
+                parent.addNodeChild(item, true);
+                info.afterParent = itemState(item);
+            }
+            return item;
+        }
+        function lockedCase(how) {
+            const s = freshScene();
+            pose(s.fig);
+            const z = s.fig.getZPosControl();
+            const p0 = snapshot(s.fig);
+            let item = null;
+            function look() {
+                processEvents();
+                return { z: z.getValue(), pose: diff(p0, snapshot(s.fig)), item: itemState(item) };
+            }
+            return steps(s, [["start", null], ["load", function () {
+                UndoStack.beginHold();
+                const info = {};
+                try {
+                    z.setValue(1);
+                    item = lockedLoad(s.fig, how, info);
+                } finally {
+                    UndoStack.accept("Probe Locked");
+                }
+                const r = look();
+                r.info = info;
+                return r;
+            }], ["undo", function () { undo(); return look(); }], ["redo", function () { redo(); return look(); }],
+                ["undo2", function () { undo(); return look(); }], ["redo2", function () { redo(); return look(); }]]);
+        }
+        step("lockednone", function () { return lockedCase("none"); });
+        step("lockedadd", function () { return lockedCase("add"); });
+        step("lockedbones", function () { return lockedCase("bones"); });
+        step("lockedparent", function () { return lockedCase("parent"); });
+    }
+
+    if (job.round === 2) {
+        round2();
+    } else if (job.round === 3) {
+        round3();
+    } else if (job.round === 4) {
+        round4();
+    } else {
+        round5();
+    }
+    finish();
+})();

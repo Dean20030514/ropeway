@@ -50,6 +50,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 9.3d, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_arkit_bake_g9.py -- --run work/daz-runs/<9.1 export run>` | 0 Basis and 52 keys within 0.001 cm of the figure (also after the user set sliders, posed, keyed), the figure unchanged, FBX export and import keep every name, a posed Rigify rig changes nothing; writes `arkit-bake-<5.2\|5.3>.json` and the vertex files into the export run |
 | Plan item 9.3d, Daz check | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800 -Then tests\daz\check_arkit_bake_g9.py`, job `{"mode": "check", "combos": [<both arkit-bake files>]}` | 0 Basis and every key within 0.001 cm of Daz with the sliders the name gives, negative controls fail |
 | Scale and `inherits_scale` vs `pose.py` | `daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale`, then `python -I tests/daz/check_scale.py work/daz-runs/<run>` | 0 the model matches Daz, full inheritance does not |
+| Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -523,6 +524,40 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   `python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py -- --src <run>/pkg-rest --out
   work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `-Job work\clothing-g9\job.json`,
   `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`.
+
+## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`)
+
+Reported by DazBlenderMCP (2026-12-06), which wraps `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo
+removed the fitted clothing and brought its unfitted prop back at the scene root. Measured with the package of
+`tests/daz/make_undo_job.py` (a 416-vertex generated skirt and a five-bone pose preset for Genesis 9).
+
+- `UndoStack.push()` fails outside a hold, so a script's own changes outside a hold are not recorded. Daz's file loads
+  record themselves: `openFile(path, true)` pushes its own entry outside a hold (caption `Load: <name>`, translated in
+  the Chinese UI: `加载: <name>`), inside a hold its add belongs to the hold. A hold undoes its items in reverse order.
+- **The Transfer Utility (`doTransfer()`) drops every undo item recorded before it in the enclosing hold**, at any
+  nesting depth (a nested hold around the transfer does not help); items after it stay, its own removal of the
+  original target included. Undo then re-adds the prop (the same node, the same element id) and leaves the figure as
+  the loader's rest-pose step put it (the step is dropped, putting the pose back is not); a change recorded earlier in
+  the hold (here a null's X, the package's pose preset) is not undone. Daz's redo of a recorded transfer is broken:
+  the fitted figure comes back without its bones in the scene, and a further undo leaves 138 stray bones.
+- With the stack locked (`UndoStack.lock()` / `unlock()`) for the whole clothing step (open, rest pose, transfer,
+  rename, pose back, save) nothing of it is recorded and the transfer drops nothing: the hold's other items undo and
+  redo as recorded, no prop comes back, no stray bones, the fit is the same (0.111465 cm from where modelled, equal
+  to the digits before). The fitted item itself stays after undo: the loader does this (`dbb_import.js`
+  `loadClothing`).
+- `lock()` counts: after `lock()` twice and `unlock()` once nothing is recorded, after the second `unlock()` it is.
+- Rejected: taking the prop out unrecorded and adding it back recorded before the transfer (the drop takes it too);
+  `setRemoveOriginalTarget(false)` with our own recorded removal (dropped too; with it unrecorded undo is clean, but
+  the fit moves 0.124 cm from the default transfer's, 0.247 against 0.123 cm from where modelled, which would break plan
+  item 8.4's match with Daz's own Transfer Utility); removing the fitted figure with the stack locked to add it back
+  recorded (it is destroyed: the script wrapper throws `getAllBones is not a function`).
+- `beginUndo()` / `acceptUndo(caption)` in the running script (Load from Blender.dsa) make one step, also when the
+  script runs through `DzScript.execute()`. With nothing recorded inside (a package with clothing only) it still
+  pushes an entry under the caption.
+- Runs: probe 20261206-095501 to 100807-Undo (rounds 1 to 5); `undo_clothing.dsa` on the old loader
+  20261206-193734-UndoCloth (11 checks fail), on the fixed one 20261206-193937-UndoCloth (all pass, `--baseline` the
+  old run). The Daz Script fit of the same prop outside a hold differed from the loader's by 0.0025 cm in both: it
+  depends on what the scene loaded before, so compare fits within one scene history.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

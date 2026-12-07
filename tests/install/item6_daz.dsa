@@ -1,0 +1,17 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 6 acceptance, Daz side (tests/install/accept_item6.py runs it through tools/daz_run.ps1): does nothing
+// but report that Daz Studio is up, so tests/install/check_item6_daz.py can reach the plugin through the commands the
+// installer registered. Writes result.json ({"ok": true}) and done.json into its run folder. Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(JSON.stringify(value));
+        f.close();
+    }
+
+    writeJson("result.json", { ok: true });
+    writeJson("done.json", {});
+})();

@@ -37,7 +37,11 @@
 
 会改场景的工具每次调用都可以一步撤销（`load_from_blender` 的例外见上）。还没有保存、删除或替换场景的工具；HDRI 和导出留到下一批。
 
-安装和在客户端里登记的说明属于第 6 项，还没写。
+第 6 项（安装、登记和发布）：发布包和安装脚本已写好，见下面“安装”；还没公开发布。
+
+## 安装
+
+下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
 
 - 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
@@ -63,6 +67,12 @@ python -I tools/build_daz_plugin.py
 python -I tools/build_blender_ext.py --zip
 ```
 
+生成发布包（先编好 DAZ 端插件；会用 Blender 5.3 重新打包扩展；只生成到 `release/`，不安装）：
+
+```powershell
+python -I tools/build_release.py
+```
+
 用 Claude Code 端到端试一次（会用掉一点 Claude 额度；只用临时配置，不改你的 MCP 设置）：
 
 ```powershell
@@ -71,4 +81,4 @@ pwsh -NoProfile -File tools\claude_code_check.ps1
 
 ## 许可
 
-GPL-3.0-or-later，见 [`LICENSE`](LICENSE)。
+GPL-3.0-or-later，见 [`LICENSE`](LICENSE)。另加 GPLv3 第 7 节附加许可，允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发，见 [`LICENSE-EXCEPTION.txt`](LICENSE-EXCEPTION.txt)；第三方组件见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。

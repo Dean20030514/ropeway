@@ -1,0 +1,530 @@
+"""Plan item 6 acceptance: install, use and uninstall the release package in a throwaway home (heavy: Blender 5.2 and
+5.3 several times in the background, one isolated Daz Studio run).
+
+usage: python -I tests/install/accept_item6.py [--package <release folder>] [--no-daz] [--keep]
+
+The release folder (default release/DazBlenderMCP-<version>, from tools/build_release.py) is copied into a folder
+whose path has spaces and Chinese, under work/install-runs/, next to a throwaway home and the folders the clients,
+Blender and Daz Studio are pointed at (CLAUDE_CONFIG_DIR, CODEX_HOME, DSH_HOME, BLENDER_USER_RESOURCES,
+--daz-plugins). Old `daz` registrations (DazScriptServer's) and other entries are put there first. Then, through
+install.cmd and uninstall.cmd as a user runs them:
+  refusals   Python too old; config files that do not parse; --home without the other locations redirected
+  blender on a running Blender makes the Blender step skip, installing nothing
+  install    all four clients registered, old `daz` replaced, other entries kept, backups made, the Claude Code
+             project-local `daz` reported; `claude mcp list` connects; status; Blender 5.2 and 5.3 have the extension
+  use        each client's registered command reaches a background Blender 5.2 and 5.3 (`--command dbmcp`, which the
+             installed extension provides) and an isolated Daz Studio (tools/daz_run.ps1) that loads the installed
+             plugin, the same file as the release's; get_app_info answers with that program's pid. While Daz runs,
+             the Daz step skips.
+  uninstall  every registration, extension, the plugin and .dazblendermcp gone; the files equal their originals
+             without the old `daz`; the project-local `daz` kept
+The user's real Claude Code, Codex, Cursor and dsh registrations, Blender profiles, Daz plugins folder and
+~/.dazblendermcp are compared before and after. --no-daz leaves out the Daz Studio run (it needs the release's DLL
+installed in Program Files, which needs the user's approval). --keep keeps the throwaway folders.
+Writes work/install-runs/item6-<time>.json; exit 0 = every check passed, 2 = usage, 3 = Daz or Blender is open.
+"""
+
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+import _support  # noqa: E402,F401  (puts src on sys.path)
+from dbmcp import __version__, mailbox  # noqa: E402
+from dbmcp import installer as ins  # noqa: E402
+from mcp_client import Client, data_of, text_of  # noqa: E402
+from test_installer import CODEX, CODEX_WITHOUT_DAZ, DSH, DSH_WITHOUT_DAZ  # noqa: E402
+
+NAME = f"DazBlenderMCP-{__version__}"
+DRIVER = os.path.join(ROOT, "tools", "daz_run.ps1")
+DAZ_SCRIPT = os.path.join(ROOT, "tests", "install", "item6_daz.dsa")
+DAZ_CHECK = os.path.join(ROOT, "tests", "install", "check_item6_daz.py")
+REAL_DLL = os.path.join(r"C:\Program Files\DAZ 3D\DAZStudio6\plugins", ins.DLL)
+OLD = {"type": "stdio", "command": "npx", "args": ["-y", "daz-mcp-server@0.10.0"]}
+OTHER = {"type": "stdio", "command": r"C:\nonexistent\other-server.exe", "args": []}
+CURSOR = {"mcpServers": {"daz": {"command": "npx", "args": ["daz-mcp-server"]}, "other": {"command": "other.exe"}}}
+SANDBOX_REFUSAL = "测试模式（--home）下要同时"
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def load_json(path):
+    for _ in range(5):  # a running Claude Code may be rewriting it
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+        except ValueError:
+            time.sleep(0.5)
+    raise ValueError(f"{path} does not parse")
+
+
+class Paths:
+    def __init__(self, base):
+        j = os.path.join
+        self.base = base
+        self.package = j(base, "下载 目录", NAME)
+        self.home = j(base, "家 目录")
+        self.claude = j(base, "claude 配置")
+        self.codex = j(base, "codex 配置")
+        self.dsh = j(base, "dsh 配置")
+        self.blender = j(base, "blender 配置")
+        self.plugins = j(base, "daz plugins")
+        self.temp = j(base, "temp")
+        self.mailbox = j(base, "mailbox")
+        for folder in (self.home, self.claude, self.codex, self.dsh, self.blender, self.plugins, self.temp):
+            os.makedirs(folder, exist_ok=True)
+
+    def environ(self, **changes):
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.claude, CODEX_HOME=self.codex, DSH_HOME=self.dsh,
+                   BLENDER_USER_RESOURCES=self.blender, TEMP=self.temp, TMP=self.temp, DBMCP_NO_PAUSE="1")
+        for name in ("DBMCP_ACTION", "DBMCP_MAILBOX"):
+            env.pop(name, None)
+        for name, value in changes.items():
+            if value is None:
+                env.pop(name, None)
+            else:
+                env[name] = value
+        return env
+
+    def sandbox_args(self):
+        return ["--home", self.home, "--daz-plugins", self.plugins]
+
+    @property
+    def claude_json(self):
+        return os.path.join(self.claude, ".claude.json")
+
+    @property
+    def codex_toml(self):
+        return os.path.join(self.codex, "config.toml")
+
+    @property
+    def cursor_json(self):
+        return os.path.join(self.home, ".cursor", "mcp.json")
+
+    def dsh_patch(self, profile):
+        return os.path.join(self.dsh, "profiles", profile, "cordis.patch.yml")
+
+
+def seed(p):
+    """The state before the install: old `daz` registrations (DazScriptServer's) and entries of other servers."""
+    write(p.claude_json, json.dumps({"mcpServers": {"daz": OLD, "other": OTHER},
+                                     "projects": {"E:/game": {"mcpServers": {"daz": OLD}}}}, indent=2))
+    write(p.codex_toml, CODEX)
+    write(p.cursor_json, json.dumps(CURSOR, indent=2))
+    for profile in ("desktop", "web"):
+        write(os.path.join(p.dsh, "profiles", profile, "cordis.yml"), "brand: deepseek\n")
+    write(p.dsh_patch("desktop"), DSH)
+
+
+def run_script(p, script, args, environ, timeout=900):
+    """Run install.cmd or uninstall.cmd from the package the way a console does; (exit code, output)."""
+    def quote(a):
+        return f'"{a}"' if (" " in a or not a) else a
+    line = 'cmd /d /s /c "' + " ".join([f'"{os.path.join(p.package, script)}"', *map(quote, args)]) + '"'
+    r = subprocess.run(line, env=environ, cwd=p.base, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
+    return r.returncode, r.stdout + r.stderr
+
+
+def processes():
+    return ins.Env().processes()
+
+
+def failed_steps(out):
+    return sum(1 for line in out.splitlines() if line.startswith("✗ "))
+
+
+def real_state():
+    """What this run must not change in the user's real setup."""
+    home = os.path.expanduser("~")
+    state = {}
+    claude = load_json(os.path.join(home, ".claude.json")) or {}
+    state["claude user"] = claude.get("mcpServers")
+    state["claude projects"] = {k: v.get("mcpServers") for k, v in (claude.get("projects") or {}).items()
+                                if isinstance(v, dict) and v.get("mcpServers")}
+    files = [os.path.join(home, ".codex", "config.toml"), os.path.join(home, ".cursor", "mcp.json"),
+             *sorted(glob.glob(os.path.join(home, ".dsh", "profiles", "*", "cordis.patch.yml")))]
+    state["files"] = {f: digest(f) if os.path.isfile(f) else None for f in files}
+    appdata = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
+    for v in ("5.2", "5.3"):
+        folder = os.path.join(appdata, "Blender Foundation", "Blender", v)
+        ext = os.path.join(folder, "extensions", "user_default")
+        prefs = os.path.join(folder, "config", "userpref.blend")
+        state[f"blender {v}"] = {"extensions": sorted(os.listdir(ext)) if os.path.isdir(ext) else None,
+                                 "userpref": digest(prefs) if os.path.isfile(prefs) else None}
+    plugins = os.path.dirname(REAL_DLL)
+    state["daz plugins"] = sorted(os.listdir(plugins)) if os.path.isdir(plugins) else None
+    state["daz dll"] = digest(REAL_DLL) if os.path.isfile(REAL_DLL) else None
+    data = os.path.join(home, ".dazblendermcp")
+    state["dazblendermcp"] = sorted(os.listdir(data)) if os.path.isdir(data) else None
+    return state
+
+
+class Run:
+    def __init__(self, p, record):
+        self.p, self.record = p, record
+
+    def check(self, name, ok, detail: object = ""):
+        self.record["checks"].append({"check": name, "ok": bool(ok), "detail": detail})
+        print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": {detail}"), flush=True)
+        return ok
+
+    def output(self, label, code, out):
+        self.record["outputs"].append({"step": label, "exit": code, "output": out})
+
+    # ---- refusals and the running-Blender skip ----------------------------------------------------------------
+
+    def refusals(self):
+        p = self.p
+        old = os.path.join(p.base, "old python", "python.cmd")  # answers the version check like a Python 3.12
+        write(old, "@echo 3 12\r\n")
+        code, out = run_script(p, "install.cmd", ["--python", old, *p.sandbox_args()], p.environ())
+        self.output("python too old", code, out)
+        self.check("Python older than 3.13: refused before any change (exit 2)",
+                   code == 2 and "需要 3.13" in out and not os.path.exists(os.path.join(p.home, ".dazblendermcp")),
+                   out[-800:])
+
+        bad_home, bad_codex = os.path.join(p.base, "坏 配置"), os.path.join(p.base, "坏 codex")
+        bad_json, bad_toml = '{\n  // a comment\n  "mcpServers": {}\n}\n', 'model = "gpt-6\n'
+        write(os.path.join(bad_home, ".cursor", "mcp.json"), bad_json)
+        write(os.path.join(bad_codex, "config.toml"), bad_toml)
+        code, out = run_script(p, "install.cmd", ["--home", bad_home, "--clients", "cursor,codex", "--skip",
+                                                  "blender,daz"], p.environ(CODEX_HOME=bad_codex))
+        self.output("bad config files", code, out)
+        left = sorted(os.listdir(os.path.join(bad_home, ".cursor"))) + sorted(os.listdir(bad_codex))
+        self.check("mcp.json with a comment and a broken config.toml: both left alone, no backup, reported (exit 1)",
+                   code == 1 and read(os.path.join(bad_home, ".cursor", "mcp.json")) == bad_json
+                   and read(os.path.join(bad_codex, "config.toml")) == bad_toml
+                   and left == ["mcp.json", "config.toml"] and failed_steps(out) == 2, f"{left} {out[-1200:]}")
+
+        stub = os.path.join(p.base, "stub bin")
+        marker = os.path.join(stub, "claude was run")
+        write(os.path.join(stub, "claude.cmd"), f'@echo off\r\necho run> "{marker}"\r\nexit /b 1\r\n')
+        fake_blender = os.path.join(p.base, "fake blender", "blender.exe")
+        os.makedirs(os.path.join(os.path.dirname(fake_blender), "5.2"))
+        write(fake_blender, "")
+        fake_daz = os.path.join(p.base, "fake daz")
+        os.makedirs(os.path.join(fake_daz, "plugins"))
+        write(os.path.join(fake_daz, "DAZStudio.exe"), "")
+        unguarded = os.path.join(p.base, "没 重定向 家目录")
+        environ = p.environ(CLAUDE_CONFIG_DIR=None, BLENDER_USER_RESOURCES=None,
+                            PATH=stub + os.pathsep + os.environ.get("PATH", ""))
+        code, out = run_script(p, "install.cmd", ["--home", unguarded, "--clients", "claude", "--blender",
+                                                  fake_blender, "--daz-dir", fake_daz], environ)
+        self.output("--home without the other locations", code, out)
+        self.check("--home without CLAUDE_CONFIG_DIR, BLENDER_USER_RESOURCES and --daz-plugins: each of the three "
+                   "steps refused, nothing run or copied (exit 1)",
+                   code == 1 and out.count(SANDBOX_REFUSAL) == 3 and not os.path.exists(marker)
+                   and os.listdir(os.path.join(fake_daz, "plugins")) == [], out[-1500:])
+
+    def blender_running(self, blenders):
+        p = self.p
+        exe = blenders[0][1]
+        idle_env = dict(os.environ, BLENDER_USER_RESOURCES=os.path.join(p.base, "idle blender"), TEMP=p.temp,
+                        TMP=p.temp)
+        idle = subprocess.Popen([exe, "-b", "--factory-startup", "--python-expr", "import time; time.sleep(180)"],
+                                env=idle_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 30
+            while "blender.exe" not in processes() and time.monotonic() < deadline:
+                time.sleep(0.5)
+            code, out = run_script(p, "install.cmd", ["--skip", "clients,daz", *p.sandbox_args()], p.environ())
+        finally:
+            idle.kill()
+            idle.wait(30)
+        self.output("blender running", code, out)
+        installed = glob.glob(os.path.join(p.blender, "*", "extensions", "user_default", ins.EXT_ID))
+        self.check("a running Blender makes the Blender step skip and say why; nothing installed",
+                   code == 0 and "Blender 扩展：跳过。Blender 正开着" in out and not installed, out[-800:])
+
+    # ---- install ------------------------------------------------------------------------------------------------
+
+    def registered(self):
+        """{app: [{"client", "command", "args"}]} as each client's configuration has it now."""
+        p, found = self.p, {app: [] for app in ins.NAMES}
+        sources = [("claude", (load_json(p.claude_json) or {}).get("mcpServers") or {}),
+                   ("codex", tomllib.loads(read(p.codex_toml) or "").get("mcp_servers") or {}),
+                   ("cursor", (load_json(p.cursor_json) or {}).get("mcpServers") or {})]
+        for profile in ("desktop", "web"):
+            sources.append((f"dsh {profile}", ins.Dsh().read_servers(read(p.dsh_patch(profile)) or "")))
+        for client, servers in sources:
+            for app in ins.NAMES:
+                if app in servers:
+                    found[app].append({"client": client, "command": servers[app].get("command"),
+                                       "args": list(servers[app].get("args") or [])})
+        return found
+
+    def install(self, blenders):
+        p = self.p
+        code, out = run_script(p, "install.cmd", p.sandbox_args(), p.environ(), timeout=1200)
+        self.output("install", code, out)
+        self.check("install.cmd: every step done (exit 0)", code == 0 and "安装完成。" in out and "✗" not in out
+                   and "–" not in out, out[-2500:])
+        self.check("the Claude Code project-local `daz` that hides the new one is reported with its fix",
+                   "项目 E:/game 的本地登记 daz 会盖住这次的登记" in out and "claude mcp remove daz -s local" in out,
+                   out[-1500:])
+        server = os.path.join(p.home, ".dazblendermcp", "server", ins.SERVER_SCRIPT)
+        record = load_json(os.path.join(p.home, ".dazblendermcp", "install.json")) or {}
+        python = record.get("python")
+        self.check("server copied into ~/.dazblendermcp/server; the record names the Python found by install.cmd",
+                   os.path.isfile(server) and python and os.path.isfile(python), record)
+
+        reg = self.registered()
+        self.record["registered"] = reg
+        want_args = {app: ["-I", server, "--app", app] for app in ins.NAMES}
+        for app in ins.NAMES:
+            clients = sorted(r["client"] for r in reg[app])
+            ok = clients == ["claude", "codex", "cursor", "dsh desktop", "dsh web"] and all(
+                r["args"] == want_args[app] and os.path.normcase(ins.short_path(r["command"]))
+                == os.path.normcase(ins.short_path(python or "")) for r in reg[app])
+            self.check(f"`{app}` registered in Claude Code, Codex, Cursor and both dsh profiles with that Python",
+                       ok, reg[app])
+
+        claude = load_json(p.claude_json) or {}
+        self.check("Claude Code: the old `daz` replaced, `other` and the project-local `daz` kept",
+                   claude.get("mcpServers", {}).get("other") == OTHER
+                   and claude.get("projects", {}).get("E:/game", {}).get("mcpServers") == {"daz": OLD},
+                   claude.get("mcpServers"))
+        codex = tomllib.loads(read(p.codex_toml) or "")
+        servers = codex.get("mcp_servers", {})
+        rest = dict(codex, mcp_servers={k: v for k, v in servers.items() if k not in ins.NAMES})
+        self.check("Codex: timeouts set, everything else as it was without the old `daz`",
+                   rest == tomllib.loads(CODEX_WITHOUT_DAZ)
+                   and all(servers[n].get("startup_timeout_sec") == 30 and servers[n].get("tool_timeout_sec") == 120
+                           for n in ins.NAMES), servers)
+        cursor = load_json(p.cursor_json) or {}
+        self.check("Cursor: `other` kept", cursor.get("mcpServers", {}).get("other") == CURSOR["mcpServers"]["other"],
+                   cursor)
+        desktop = read(p.dsh_patch("desktop")) or ""
+        self.check("dsh: the other rows kept, the tool-call timeout set",
+                   ins.dsh_text(desktop, {}) == DSH_WITHOUT_DAZ and "toolCallTimeoutMs: 120000" in desktop, desktop)
+        backups = {path: read(f"{path}.bak-{time.strftime('%Y%m%d')}-dbmcp") == original
+                   for path, original in ((p.codex_toml, CODEX), (p.cursor_json, json.dumps(CURSOR, indent=2)),
+                                          (p.dsh_patch("desktop"), DSH))}
+        self.check("a backup of each file that was there before, equal to the original", all(backups.values()),
+                   backups)
+
+        for v, _ in blenders:
+            folder = os.path.join(p.blender, f"{v[0]}.{v[1]}")
+            self.check(f"Blender {v[0]}.{v[1]}: the extension is in its own profile",
+                       os.path.isfile(os.path.join(folder, "extensions", "user_default", ins.EXT_ID,
+                                                   "blender_manifest.toml")), folder)
+        dll = os.path.join(p.plugins, ins.DLL)
+        self.check("Daz Studio plugin copied, the release's file",
+                   os.path.isfile(dll) and digest(dll) == digest(os.path.join(p.package, "daz", ins.DLL)), dll)
+
+        claude_exe = shutil.which("claude")
+        r = subprocess.run([claude_exe or "claude", "mcp", "list"], env=p.environ(), cwd=p.base, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=300)
+        listed = r.stdout + r.stderr
+        self.output("claude mcp list", r.returncode, listed)
+        self.check("`claude mcp list` connects to daz and blender",
+                   all(re.search(rf"^{app}: .*Connected", listed, re.M) for app in ins.NAMES), listed[-1500:])
+
+        code, out = run_script(p, "install.cmd", ["status", *p.sandbox_args()], p.environ(), timeout=600)
+        self.output("status", code, out)
+        wanted = ["Claude Code：daz = 本项目，blender = 本项目", "Codex：daz = 本项目，blender = 本项目",
+                  "Cursor（Grok Build）：daz = 本项目，blender = 本项目", "dsh：daz = 本项目，blender = 本项目",
+                  "与发布包里的相同", *(f"Blender {v[0]}.{v[1]}：已安装并启用" for v, _ in blenders)]
+        self.check("install.cmd status shows all of it", code == 0 and all(w in out for w in wanted),
+                   [w for w in wanted if w not in out] or out[-1500:])
+        return reg
+
+    # ---- use ----------------------------------------------------------------------------------------------------
+
+    def use_blender(self, reg, blenders):
+        p = self.p
+        for v, exe in blenders:
+            name = f"{v[0]}.{v[1]}"
+            root = os.path.join(p.mailbox, f"blender {name}")
+            env = dict(os.environ, BLENDER_USER_RESOURCES=os.path.join(p.blender, name), DBMCP_MAILBOX=root,
+                       TEMP=p.temp, TMP=p.temp)
+            env.pop("BLENDER_USER_SCRIPTS", None)
+            with open(os.path.join(p.base, f"blender {name}.txt"), "wb") as log:
+                proc = subprocess.Popen([exe, "-b", "--command", "dbmcp", "--max-seconds", "300"], env=env,
+                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    deadline = time.monotonic() + 90
+                    while not mailbox.is_listening(root, "blender", proc.pid) and time.monotonic() < deadline:
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.5)
+                    up = mailbox.is_listening(root, "blender", proc.pid)
+                    self.check(f"Blender {name}: `--command dbmcp` from the installed extension listens", up,
+                               f"exit {proc.poll()}")
+                    if up:
+                        for r in reg["blender"]:
+                            self.call(r, root, "blender", proc.pid, f"Blender {name}")
+                finally:
+                    proc.kill()
+                    proc.wait(30)
+
+    def call(self, reg, root, app, pid, label):
+        name = f"{reg['client']}: the registered {app} command reaches {label} (pid {pid})"
+        with open(os.path.join(self.p.base, f"server {reg['client']} {app}.txt"), "ab") as log:
+            try:
+                client = Client(root, log, app=app, name="item6", cmd=[reg["command"], *reg["args"]])
+            except (OSError, KeyError, TimeoutError) as e:
+                return self.check(name, False, f"{type(e).__name__}: {e}")
+            try:
+                r, seconds = client.tool("get_app_info", timeout=60)
+            except TimeoutError as e:
+                return self.check(name, False, str(e))
+            finally:
+                client.close()
+        info = data_of(r) if not r.get("isError") else {}
+        return self.check(name, client.server_info.get("name") == f"dazblender-mcp-{app}" and info.get("pid") == pid,
+                          f"{client.server_info} {text_of(r)[:300]} ({seconds} s)")
+
+    def use_daz(self, reg):
+        p = self.p
+        if not (os.path.isfile(REAL_DLL) and digest(REAL_DLL) == digest(os.path.join(p.package, "daz", ins.DLL))):
+            return self.check("the plugin Daz Studio loads is the release's (installing it needs the user's approval)",
+                              False, REAL_DLL)
+        job = os.path.join(p.base, "job.json")
+        with open(job, "w", encoding="utf-8") as f:
+            json.dump({"registered": reg["daz"], "negative": {
+                "install_py": os.path.join(p.package, "install.py"), "home": os.path.join(p.base, "daz 开着 家目录"),
+                "plugins": os.path.join(p.base, "daz 开着 plugins")}}, f, ensure_ascii=False)
+        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", DAZ_SCRIPT, "-Instance", "Item6", "-Job", job,
+               "-TimeoutSec", "300", "-Then", DAZ_CHECK, "-ThenTimeoutSec", "300"]
+        print(">", " ".join(cmd), flush=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
+        if r.returncode == 3 or not found:
+            self.record["daz_driver"] = r.stdout[-3000:] + r.stderr[-1000:]
+            return self.check("isolated Daz Studio run", False, self.record["daz_driver"])
+        run = found.group(1).strip()
+        self.record["daz_run"] = run
+        summary = load_json(os.path.join(run, "summary.json")) or {}
+        try:
+            with open(os.path.join(run, "check.json"), encoding="utf-8") as f:
+                for c in json.load(f)["checks"]:
+                    self.check(c["check"], c["ok"], c["detail"])
+        except OSError:
+            self.check("check_item6_daz.py ran", False, summary.get("thenExit"))
+        profile = summary.get("realProfile", {})
+        self.check("Daz: real profile and DazScriptServer settings and token unchanged",
+                   profile and all(v in ("unchanged", "changed, restored") for v in profile.values()), profile)
+        self.check("Daz: instance folder and key removed",
+                   summary.get("instanceRemoved") and not summary.get("leftAfterCleanup"),
+                   {"created": summary.get("instanceCreated"), "left": summary.get("leftAfterCleanup")})
+
+    # ---- uninstall ----------------------------------------------------------------------------------------------
+
+    def uninstall(self, blenders):
+        p = self.p
+        code, out = run_script(p, "uninstall.cmd", p.sandbox_args(), p.environ(), timeout=900)
+        self.output("uninstall", code, out)
+        self.check("uninstall.cmd: every step done (exit 0)", code == 0 and "卸载完成。" in out and "✗" not in out,
+                   out[-2500:])
+        claude = load_json(p.claude_json) or {}
+        self.check("Claude Code: only `other` left; the project-local `daz` kept",
+                   claude.get("mcpServers") == {"other": OTHER}
+                   and claude.get("projects", {}).get("E:/game", {}).get("mcpServers") == {"daz": OLD},
+                   {"user": claude.get("mcpServers"), "projects": claude.get("projects")})
+        self.check("Codex: config.toml is the original without the old `daz`", read(p.codex_toml) == CODEX_WITHOUT_DAZ,
+                   read(p.codex_toml))
+        cursor = load_json(p.cursor_json) or {}
+        self.check("Cursor: only `other` left", cursor.get("mcpServers") == {"other": CURSOR["mcpServers"]["other"]},
+                   cursor)
+        self.check("dsh: the desktop patch is the original without the old `daz`; the one the installer made is gone",
+                   read(p.dsh_patch("desktop")) == DSH_WITHOUT_DAZ and not os.path.exists(p.dsh_patch("web")),
+                   read(p.dsh_patch("desktop")))
+        left = glob.glob(os.path.join(p.blender, "*", "extensions", "user_default", ins.EXT_ID))
+        self.check("Blender 5.2 and 5.3: the extension removed", not left and len(blenders) == 2, left)
+        self.check("Daz Studio plugin removed", not os.path.exists(os.path.join(p.plugins, ins.DLL)))
+        self.check("~/.dazblendermcp removed", not os.path.exists(os.path.join(p.home, ".dazblendermcp")))
+
+
+def main(argv):
+    if any(a not in ("--package", "--no-daz", "--keep") and (i == 0 or argv[i - 1] != "--package")
+           for i, a in enumerate(argv)):
+        print(__doc__)
+        return 2
+    package = argv[argv.index("--package") + 1] if "--package" in argv else os.path.join(ROOT, "release", NAME)
+    if not os.path.isfile(os.path.join(package, "install.cmd")):
+        print(f"no release at {package}: python -I tools/build_release.py first")
+        return 2
+    running = {"blender.exe", "dazstudio.exe"} & processes()
+    if running:
+        print(f"{', '.join(sorted(running))} is running: the acceptance needs every Daz Studio and Blender closed "
+              "(it never closes one it did not start)")
+        return 3
+    blenders = ins.find_blenders(ins.Env())
+    if [v for v, _ in blenders] != [(5, 2), (5, 3)]:
+        print(f"needs Blender 5.2 and 5.3 under Program Files, found {blenders}")
+        return 2
+    started = time.strftime("%Y%m%d-%H%M%S")
+    base = os.path.join(ROOT, "work", "install-runs", f"item6 验收 {started}")
+    p = Paths(base)
+    shutil.copytree(package, p.package)
+    record = {"started": started, "package": package, "base": base, "checks": [], "outputs": []}
+    before = real_state()
+    run = Run(p, record)
+    sums = read(os.path.join(p.package, "SHA256SUMS.txt")) or ""
+    bad = [line for line in sums.splitlines()
+           if digest(os.path.join(p.package, line.split("  ", 1)[1])) != line.split("  ", 1)[0]]
+    run.check("SHA256SUMS.txt matches every file of the package", sums and not bad, bad)
+    seed(p)
+    try:
+        run.refusals()
+        run.blender_running(blenders)
+        reg = run.install(blenders)
+        run.use_blender(reg, blenders)
+        if "--no-daz" not in argv:
+            run.use_daz(reg)
+        run.uninstall(blenders)
+    finally:
+        after = real_state()
+        changed = {k: {"before": before[k], "after": after[k]} for k in before if before[k] != after[k]}
+        run.check("the user's real registrations, Blender profiles, Daz plugins and ~/.dazblendermcp unchanged",
+                  not changed, changed)
+        if "--keep" not in argv:
+            for _ in range(10):
+                shutil.rmtree(base, ignore_errors=True)
+                if not os.path.exists(base):
+                    break
+                time.sleep(1)
+            run.check("throwaway folders removed", not os.path.exists(base), base)
+        path = os.path.join(ROOT, "work", "install-runs", f"item6-{started}.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=1)
+        print("record:", path)
+    ok = all(c["ok"] for c in record["checks"])
+    print("item 6 acceptance:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

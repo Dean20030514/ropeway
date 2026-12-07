@@ -519,7 +519,9 @@
 - 2026-12-07 进展：
   - 弹 UAC 复制插件：完成。用户在对话里同意“真实重装 0.2.0”后，在应用外运行 0.2.0 发布包的 `install.cmd --yes`，退出码 0，用户点了 UAC；装好的 DLL 和发布包里的逐字节相同（SHA-256 `0873210d…`）。应用外运行 `install.cmd status`：四个客户端的登记都指向本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。只读检查真实的 5.2、5.3：`dazblender_mcp` 和 DazBlenderBridge 的 `dbb_bridge` 都启用并能加载。原来装着的 9b 版 DLL 没另外备份：和它同源的提交是 `7304697`，可以重编。
   - Python 路径带空格：完成。`tests/install/accept_item6.py` 加了 `--python`，用 Blender 5.3 自带的 `C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe` 安装，42 项全过（`work/install-runs/item6-20261207-084841.json`，不带 DAZ）。Cursor 登记的是 8.3 短路径 `C:\PROGRA~1\BLENDE~1\BLENDE~1.3\…`，其他客户端是完整路径；每个客户端登记的命令都启动了服务器，连到 Blender 5.2、5.3。
-  - 还剩两项要用户参与：Cursor 本体按 `mcp.json` 连上（用户打开 Cursor，或同意读它的日志文件夹）；在资源管理器里双击 `install.cmd`（用户自己双击）。
+  - Cursor 本体按 `mcp.json` 启动服务器：完成。用户在对话里选“现在测”后打开了 Cursor；只读查看它的日志 `%APPDATA%\Cursor\logs\20261207T085403`：`mcp-server-user-daz.log`、`mcp-server-user-blender.log` 都有 “Successfully connected to stdio server”，服务器自报 “dbmcp 0.2.0”。服务器写到 stderr 的启动提示被 Cursor 标成 `[error]`，不是故障。
+  - 在资源管理器里双击 `install.cmd`：完成。用户自己双击 0.2.0 发布包的 `install.cmd`，回报窗口里全是 ✓；安装记录的时间更新为 08:57:38。之后在应用外运行 `install.cmd status`：四个客户端都登记的是本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。
+  - 第 10 项四条都已完成。
 
 ## 已答复（2026-12-05，用户在对话里对 8 个待答问题选择“按你的推荐定”）
 

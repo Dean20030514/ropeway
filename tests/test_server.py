@@ -25,7 +25,26 @@ EXTRA_TOOLS = [
     catalog.tool("big", "Big", "Much text.", {"chars": {"type": "integer"}}),
     catalog.tool("fail", "Fail", "Fails.", {"message": {"type": "string"}}),
     catalog.tool("sleep", "Sleep", "Sleeps.", {"seconds": {"type": "number"}}, timeout_s=0.4),
+    catalog.tool("zap", "Zap", "Deletes after a preview.", {"target": {"type": "string"}}, confirm=True),
 ]
+
+
+def zapper():
+    """A fake confirmable tool (rule S16) and what it saw: it previews unless confirmed, refuses a confirmation whose
+    fingerprint is not the current one, and writes a new target ("new") at once."""
+    seen = {"fingerprint": "fp-1", "calls": [], "done": []}
+
+    def zap(call):
+        seen["calls"].append(dict(call.arguments))
+        given = call.arguments.get(srv.CONFIRMED)
+        if given is not None and given != seen["fingerprint"]:
+            raise mailbox.ToolError("failed", "changed since the preview")
+        if given is None and call.arguments["target"] != "new":
+            return [mailbox.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
+                                             "will_delete": [call.arguments["target"]]}))]
+        seen["done"].append(call.arguments["target"])
+        return [mailbox.text(json.dumps({"deleted": call.arguments["target"]}))]
+    return zap, seen
 
 
 class Harness:
@@ -211,8 +230,20 @@ class ServerTest(unittest.TestCase):
                              (not asks and t["name"] not in changing, asks), t["name"])
             self.assertFalse(t["annotations"]["openWorldHint"])
         for t in tools:
-            self.assertFalse(any(k.startswith("_") for k in t), t["name"])
+            self.assertFalse(any(k.startswith("_") and k != "_meta" for k in t), t["name"])
             self.assertTrue(t["title"] and "title" not in t["annotations"], t["name"])  # the title is sent once
+        # rule S16: a tool that overwrites or deletes is destructive and makes Claude Code ask the user each time
+        zap = next(t for t in tools if t["name"] == "zap")
+        self.assertEqual(zap["_meta"], {"anthropic/requiresUserInteraction": True})
+        self.assertEqual((zap["annotations"]["readOnlyHint"], zap["annotations"]["destructiveHint"],
+                          zap["annotations"]["idempotentHint"]), (False, True, False))
+        self.assertIn("confirm", zap["inputSchema"]["properties"])
+        self.assertFalse(any("_meta" in t for t in tools if t["name"] != "zap"))
+        # Blender's tools find objects as rule B3 says: its instructions say so once, not each description
+        blender = srv.Server("blender", lambda m: None, root=self.h.root)
+        self.assertIn(catalog.OBJECT_NOTE, blender._instructions())
+        self.assertNotIn(catalog.OBJECT_NOTE, self.h.server._instructions())
+        self.assertFalse(any("case-insensitive" in t["description"] for t in catalog.tools("blender")))
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
         modern = self.h.call("tools/list", rid=3, modern=True)["result"]
         self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))
@@ -358,6 +389,58 @@ class ServerTest(unittest.TestCase):
         r = h.tool("get_app_info", rid=1)
         self.assertIn("没有接手", text_of(r))
         self.assertEqual(os.listdir(mailbox.inbox_path(h.root, "daz", 4242)), [])
+
+    def test_confirmation(self):
+        # rule S16: overwriting or deleting takes a preview, then the one-time token, for the same arguments and
+        # instance, within 5 minutes; each guard below has a call that would run without it
+        zap, seen = zapper()
+        first = self.h.app(pid=4242, tools={"zap": zap})
+
+        def preview(target="a", rid=0):
+            r = self.h.tool("zap", {"target": target}, rid=f"p{rid}")
+            self.assertFalse(r["result"]["isError"], text_of(r))
+            data = json.loads(text_of(r))
+            self.assertEqual((data["executed"], data["preview"], data["expires_in_s"]),
+                             (False, {"will_delete": [target]}, 300))
+            self.assertIn(data["confirm"], data["next"])
+            return data["confirm"]
+
+        def refused(arguments, rid, *words):
+            calls = len(seen["calls"])
+            r = self.h.tool("zap", arguments, rid=rid)
+            self.assertTrue(r["result"]["isError"], text_of(r))
+            for w in words:
+                self.assertIn(w, text_of(r))
+            return len(seen["calls"]) - calls  # how many reached the app
+
+        token = preview(rid=1)  # without a token: only a preview, nothing done
+        self.assertEqual(seen["done"], [])
+        self.assertNotIn("fingerprint", text_of(self.h.tool("zap", {"target": "a"}, rid="x")))
+        self.assertEqual(refused({"target": "b", "confirm": token}, 2, "参数和预览时不同"), 0)  # other arguments
+        self.assertEqual(refused({"target": "a", "confirm": token}, 3, "无效或已经用过"), 0)  # used up by that try
+        token = preview(rid=4)
+        r = self.h.tool("zap", {"target": "a", "confirm": token}, rid=5)
+        self.assertEqual((r["result"]["isError"], json.loads(text_of(r))), (False, {"deleted": "a"}))
+        self.assertEqual(seen["calls"][-1], {"target": "a", srv.CONFIRMED: "fp-1"})  # no token, the fingerprint
+        self.assertEqual(refused({"target": "a", "confirm": token}, 6, "无效或已经用过"), 0)  # used once
+        self.assertEqual(refused({"target": "a", "confirm": "f" * 16}, 7, "无效"), 0)  # made up
+        token = preview(rid=8)
+        now = time.monotonic()
+        self.h.server.clock = lambda: now + srv.CONFIRM_TTL_S + 1
+        self.assertEqual(refused({"target": "a", "confirm": token}, 9, "已过期"), 0)  # expired
+        self.h.server.clock = time.monotonic
+        token = preview(rid=10)
+        seen["fingerprint"] = "fp-2"  # the scene changed after the preview: the app refuses
+        self.assertEqual(refused({"target": "a", "confirm": token}, 11, "报告失败（failed）", "changed"), 1)
+        token = preview(rid=12)
+        first.stop()
+        self.h.app(pid=5151, tools={"zap": zap})
+        self.assertEqual(refused({"target": "a", "confirm": token}, 13, "预览来自", "4242", "5151"), 0)  # instance
+        self.assertEqual(refused({"target": "a", srv.CONFIRMED: "fp-2"}, 14, "unknown argument"), 0)  # not for models
+        self.assertEqual(seen["done"], ["a"])
+        r = self.h.tool("zap", {"target": "new"}, rid=15)  # nothing to overwrite: runs at once, no token
+        self.assertEqual(json.loads(text_of(r)), {"deleted": "new"})
+        self.assertEqual(seen["done"], ["a", "new"])
 
     def test_language(self):
         # rule S14

@@ -128,14 +128,17 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   add `ttlMs` and `cacheScope` as in S4. A tool's title is sent once: at the top level, or, for 2025-03-26 clients
   (whose tools have no top-level `title`), as `annotations.title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
-  (`run_daz_script`, D5; `run_blender_python`, B5) and those that may overwrite files in a content directory or replace
-  a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) are marked not read-only, destructive and not
-  idempotent, so clients ask the user before each call. Tools that change the scene or write files without deleting anything (Daz:
+  (`run_daz_script`, D5; `run_blender_python`, B5), those that may overwrite files in a content directory or replace
+  a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) and those that overwrite or delete after a preview
+  (Blender: `export_file`, `save_file`, `delete_objects`, B16 to B18, S16) are marked not read-only, destructive and not
+  idempotent, so clients ask the user before each call; the last three also carry
+  `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code ask in its auto modes too. Tools that change the scene or write files without deleting anything (Daz:
   `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`, D6 to D11;
   Blender: `create_object`, `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`,
-  `import_daz_package`, B6 to B11 and B13) are not read-only and not destructive; of them those that add something each
-  time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `create_object`, `import_daz_package`)
-  are not idempotent. All other tools are read-only.
+  `import_daz_package`, `set_world`, B6 to B11, B13 and B15) are not read-only and not destructive; of them those that
+  add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `create_object`,
+  `import_daz_package`) are not idempotent. All other tools are read-only. Blender's tools find objects as B3 says; the
+  Blender server's `instructions` say so once instead of each tool's description.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
   limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
@@ -162,6 +165,22 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   relative to its directory, as `load_content` takes it, `type`, `kind`, `figure`, `directory` index), and a note in
   Chinese when nothing matched. `figure` is the folder under a top-level `People` folder, which Daz content names
   after the figure a file is made for (`/People/Genesis 9/...` gives `Genesis 9`), else none. The server only reads the content directories.
+- **S16 Confirmation.** A tool marked for confirmation (B16 to B18) has a `confirm` argument and runs in two steps
+  when it would overwrite a file or delete something. A call without `confirm` goes to the app, which checks all the
+  arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text block, a JSON
+  object with `needs_confirmation` true, a `fingerprint` (a hash of what the call depends on: the target files' sizes
+  and times, the objects to delete with their `session_uid`) and what it would delete or overwrite. The server keeps
+  the fingerprint under a random one-time token bound to the tool, the arguments (without `confirm`, compared as
+  sorted JSON) and the instance's pid, valid for 5 minutes, and answers (not as an error) `executed` false, the preview
+  without the two keys, `confirm` (the token), `expires_in_s` and in `next` what to do: show the user, then call again
+  with the same arguments and `confirm`. A call with `confirm` is checked by the server before anything is sent: a
+  token it does not hold (made up, or already tried: any try uses it up), an expired one, other arguments or another
+  instance give an `isError` result. Otherwise the call goes to that instance with the arguments and `_confirmed` (the
+  fingerprint), which models cannot send (S10: the schema has no such argument); the app works out the fingerprint
+  again and refuses with `failed` when it differs, so a scene or file that changed after the preview is not touched.
+  A call that needs no confirmation (a new file) runs at once, without a token. Tokens live in the server's memory
+  only (at most 100), so they end with the server; a client that shares one server process between chats (Codex) can
+  confirm only with the token, which is not guessable.
 
 ## DAZ Studio side
 
@@ -331,8 +350,9 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B14 are checked live (`tests/blender/accept_item3.py`
-B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14); B2's heartbeat also by `tests/test_mailbox.py`,
+enabled. Its tools are Python on Blender's main thread. B1 to B18 are checked live (`tests/blender/accept_item3.py`
+B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14, `accept_item9a.py`
+B15 to B18 with S16); B2's heartbeat also by `tests/test_mailbox.py`,
 B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
 `tests/test_blender_ext.py`.
 
@@ -510,6 +530,60 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
   it), the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
   their total (with sculpting on a Multires modifier that `shape_keys` does not send), seconds and the next step.
+- **B15 World.** `set_world` sets the scene's world as one undo step (B6, Object Mode): `color` (as B10's colors,
+  without alpha), or `hdri`, an absolute path without `..` of an existing file or the name of one of Blender's own
+  studio light HDRIs in its `datafiles/studiolights/world` (`city`, `courtyard`, `forest`, `interior`, `night`,
+  `studio`, `sunrise`, `sunset`), and `strength`, `rotation_degrees` (the HDRI's turn around Z, through a Mapping
+  node) and `visible_to_camera` (`cycles_visibility.camera`: EEVEE ignores it, measured 2026-12-07 in 5.2.5 and 5.3.0;
+  there `render.film_transparent` hides the world). Nothing, both `color` and `hdri`, or a turn without an HDRI is
+  `invalid_arguments`, and so is a file Blender cannot read, which is loaded before anything changes. A world is
+  changed in place only when it is the file's own, used by no other scene, not animated, and has the plain setup:
+  nothing but one World Output whose Surface is a Background, whose Color may come from an Environment Texture fed by
+  a Mapping and a Texture Coordinate. Otherwise (or when the scene has none) the scene gets a new world (`World`, with
+  Blender's Background and Output), and the old one is left as it is, with a fake user when this scene was its only
+  user, said in a note; such a call needs `color` or `hdri`, else it is `invalid_arguments` saying why. A color
+  removes the HDRI's nodes (the image stays in the file until it is saved) and sets the viewport's world color too;
+  an HDRI loads the image (`check_existing`, so the same file is not loaded twice) and adds the missing nodes. The
+  result gives the world before and after (mode, color or HDRI path and image, strength, turn, camera visibility),
+  whether it is new, and notes.
+- **B16 Exporting.** `export_file` writes `objects` (default: the visible selected ones) with, unless
+  `include_children` is false, their visible children (hidden ones are named in a note: exporters leave out hidden
+  objects even when selected, so a named hidden object is `invalid_arguments`) to `file`, an absolute path without
+  `..` in an existing folder whose extension picks the exporter: `.fbx` (`export_scene.fbx`), `.glb` and `.gltf`
+  (`export_scene.gltf` as GLB or GLTF_SEPARATE), `.obj` (`wm.obj_export`), `.usd`, `.usda`, `.usdc`, `.usdz`
+  (`wm.usd_export`), all with their "selected only" option, inside the context override of B2 (they run in background
+  mode too). `options` are passed to the exporter after a check against its RNA: booleans, integers and floats within
+  its hard limits, enum identifiers (a list for a set of flags); anything else, strings (paths, names), hidden
+  properties, `filter_*` and what the tool sets or would write elsewhere, pick other objects, write several files or
+  run another program (`files.FIXED` in the extension, such as `batch_mode`, `export_texture_dir`,
+  `export_use_gltfpack`, `overwrite_textures`) is `invalid_arguments` listing the exporter's usable options, and so is
+  `path_mode` COPY, which copies textures next to the file, except FBX's with `embed_textures`. The files it would
+  write are the file, an `.obj`'s `.mtl` (with materials) and a `.gltf`'s `.bin` and textures (named by a trial
+  export into a temporary folder when the folder already holds image files); USD writes its textures into
+  `textures/` but never over existing ones (`overwrite_textures` false), and the rest is one file. Any of them that
+  exists is `invalid_arguments` unless `replace` is true, and then the call needs confirmation (S16; the fingerprint
+  holds the files' sizes and times, the objects and the options). The selection and active object are set for the
+  export and put back afterwards, failed or not; the scene is otherwise unchanged and no undo step is pushed. The
+  result gives the file, format, exporter, objects (up to 50) and their number, every file in the folder and its
+  `textures/` that is new or changed afterwards, with sizes, those that existed before, seconds and notes.
+- **B17 Saving.** `save_file` saves the `.blend` with `wm.save_as_mainfile` to `file` (an absolute `.blend` path
+  without `..` in an existing folder; Save As, so the open file becomes that one, or with `copy` true Save Copy,
+  which leaves it as it was) or, without `file`, where it is (a file never saved is then `invalid_arguments`). A file
+  that exists, the open one included, is overwritten only after confirmation (S16; the preview gives its size and
+  time, whether it is the open file, whether there are unsaved changes and the `.blend1` backup Blender keeps when its
+  Save Versions preference is above 0; the fingerprint holds the file's size and time, the open file and `copy`); a
+  new file is written at once. The result gives the file, its size, whether it was overwritten, `copy`, the open file
+  afterwards, the backup and seconds. Saving is not an undo step.
+- **B18 Deleting.** `delete_objects` deletes `objects` (found as B3 does) and, unless `include_children` is false,
+  all their children, in Object Mode (B6); linked objects are `invalid_arguments`. Every call needs confirmation
+  (S16): the preview lists what goes (name, type, parent; up to 50) and its number, the children that stay (without
+  `include_children`: they lose their parent and keep their place in the world), data the deleted objects alone used
+  (Blender drops it when the file is saved), other objects whose modifiers or constraints point at them, whether the
+  scene camera goes, other scenes the objects are in, and a note that undoing a deletion can crash Blender 5.2.5 and
+  5.3.0 in a reopened file (Blender bug #167406), so save first. The fingerprint holds the file, the scene, and the
+  names and `session_uid` of the objects that go and the children that stay. Confirmed, it unparents the children
+  that stay, removes the objects with `bpy.data.objects.remove` (children first), and pushes one undo step named
+  `DazBlenderMCP delete_objects`. The result is the preview with `deleted` and `count`.
 
 ## Records
 

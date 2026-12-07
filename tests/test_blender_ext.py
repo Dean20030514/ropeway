@@ -13,6 +13,7 @@ import unittest
 
 import _support
 from dbmcp import __version__, catalog
+from dbmcp import server as srv
 
 sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
 import build_blender_ext  # noqa: E402
@@ -25,10 +26,11 @@ def source(name):
         return f.read()
 
 
+CONFIRMED = {"export_file", "save_file", "delete_objects"}  # B16 to B18: overwrite or delete after a preview (S16)
 CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image",
-            "import_daz_package", "export_to_daz"}
-ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz"}  # each call adds something
-DESTRUCTIVE = {"run_blender_python", "export_to_daz"}  # B5; B14 overwrites files in content_dir with replace
+            "import_daz_package", "export_to_daz", "set_world"} | CONFIRMED
+ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz"} | CONFIRMED  # not idempotent
+DESTRUCTIVE = {"run_blender_python", "export_to_daz"} | CONFIRMED  # B5; B14 overwrites files in content_dir with replace
 BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "DazBlenderBridge")
 
 
@@ -95,13 +97,16 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 16)
+        self.assertEqual(len(tools), 20)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
                              (not raw and name not in CHANGING, name in DESTRUCTIVE, not raw and name not in ADDING,
                               False), name)
+            # rule S16: the tools that overwrite or delete take a confirm token and ask Claude Code's user each time
+            self.assertEqual((t["_confirm"], "confirm" in t["inputSchema"]["properties"], "_meta" in t),
+                             (name in CONFIRMED,) * 3, name)
         self.assertTrue(tools["check_scene"]["annotations"]["readOnlyHint"])
         # the size of the tool definitions has its budget in test_tool_definitions.py
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
@@ -139,6 +144,16 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B12: the checks check_scene runs
         self.assertEqual(check["CHECKS"], catalog.CHECKS)
         self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(catalog.CHECKS))
+        # rule B15: Blender's own HDRIs set_world takes by name (the description lists them)
+        world, files = constants("world.py"), constants("files.py")
+        self.assertEqual(world["STUDIO_LIGHTS"], catalog.STUDIO_LIGHTS)
+        self.assertTrue(all(n in next(t for t in catalog.tools("blender") if t["name"] == "set_world")["description"]
+                            for n in catalog.STUDIO_LIGHTS))
+        # rules B16 to B18 with S16: the formats export_file writes, and the argument that carries the fingerprint
+        self.assertEqual(tuple(files["EXPORTERS"]), catalog.EXPORT_FORMATS)
+        self.assertEqual(files["CONFIRMED"], srv.CONFIRMED)
+        self.assertLessEqual({"filepath", "check_existing", "export_use_gltfpack", "overwrite_textures", "batch_mode",
+                              "use_selection", "export_selected_objects", "selected_objects_only"}, files["FIXED"])
 
     def test_import_undo(self):
         # rule B13: the importer is called directly and one undo step is pushed after it; no operator wraps it (one

@@ -486,6 +486,12 @@
   - 以下情况给出清楚的报错：HDRI 文件不存在、世界是共用的、导出选项不认识。DAZ 不弹模态框、不卡住。
   - Blender 5.2、5.3 和独立 DAZ 实例里各实测一遍，不碰用户的配置和正在运行的 DAZ、Blender。
   - DAZ 的验收要装新编的插件：每次装之前在对话里征得同意，用户点 UAC。
+- 进度（2026-12-07）：
+  - 9a（Blender）完成：`set_world`、`export_file`、`save_file`、`delete_objects`，规则 `protocol/SPEC.md` S16、B15 到 B18。实测 `python -I tests/blender/accept_item9a.py`（`work/blender-runs/item9a-20261207-072357`）117 项全过：Blender 5.2.5、5.3.0 有窗口，5.3.0 无窗口；用户的 Blender 配置和 `quit.blend` 没动。
+  - 负向对照：服务器的 5 道守护（参数、只用一次、过期、实例、把指纹交给程序）逐个拿掉后 `test_server.py` 的 `test_confirmation` 变红。Blender 端在仓库副本里改代码跑 5.3：去掉“先预览”和“覆盖要 replace”后 17 项变红，去掉指纹核对后 3 项“预览之后有变动”的检查变红。令牌过期只在单元测试里测，实测要等 5 分钟。
+  - 工具说明：Blender `tools/list` 18,997 字符（上限 19,000），DAZ 14,032 没变。为了压进上限，Blender 各工具里重复的“按名字找物体”说明改在服务器的 `instructions` 里说一次。
+  - 和规划写法的出入（实现细节，不改范围）：`visible_to_camera` 只对 Cycles 有效，实测 EEVEE 不认，工具说明和 SPEC 里写明；`export_file`、`save_file` 存新文件时不用令牌，但带 Claude Code 的 `requiresUserInteraction`，Claude Code 每次都会问用户。
+  - 9b（DAZ）还没做。
 
 ### 10. 补测第 6 项没实测的（2026-12-07 加，已确认）
 

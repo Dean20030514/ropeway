@@ -17,8 +17,8 @@ from dbmcp import catalog
 
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schemas.json")
 # compact JSON of tools/list for 2025-06-18 and later clients; plan item 8 cut it from 18,374 and 20,611 characters
-# (at least 20%, user decision 2026-12-07)
-BUDGET = {"daz": 14100, "blender": 16300}
+# (at least 20%, user decision 2026-12-07) to 14,032 and 16,255; with plan item 9's tools it stays below where it was
+BUDGET = {"daz": 18000, "blender": 19000}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
 
 

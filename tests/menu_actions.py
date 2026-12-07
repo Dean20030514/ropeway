@@ -12,7 +12,8 @@ and a test mailbox, then checks result.json and, after Daz closed, the plugin's 
 - once it is mapped (this session only), each item finds its script there and, with -noPrompt, logs instead of
   running it; the plugin then listens on the test mailbox with the script from there.
 Exit code 0 = all passed; 1 = a check failed; 2 = a Daz is already open (never closed by this test), a tool is missing,
-or the installed plugin is not the build in build/daz-plugin.
+the installed plugin is not the build in build/daz-plugin, or Ferry's scripts are installed in the real content
+directories (tests/_real_daz.py: Daz would find those first).
 """
 
 import datetime
@@ -22,6 +23,9 @@ import re
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _real_daz  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN_NAME = "dsp_DazBlenderBridge.dll"
@@ -91,7 +95,11 @@ def main(argv):
     if not same_file(INSTALLED, BUILT):
         print(f"{INSTALLED} is missing or not the build in {BUILT}: install the build first")
         return 2
-    run = os.path.join(ROOT, "work", "menu-actions", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    real = _real_daz.ferry_scripts()
+    if real:
+        print(_real_daz.refusal(real))
+        return 2
+    run =os.path.join(ROOT, "work", "menu-actions", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     content = os.path.abspath(argv[argv.index("--content") + 1]) if "--content" in argv else os.path.join(run, "content")
     if "--content" not in argv:
         shutil.copytree(SCRIPTS, os.path.join(content, "Scripts", "DazBlenderBridge"))

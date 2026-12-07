@@ -17,8 +17,9 @@ Run: python -I tests/accept_release.py [--zip <release zip>] [--g9 <package fold
 5. uninstall.cmd: the scripts, the DLL in <run>/plugins, each profile's extension and its user data, and the record
    are gone. The user's real locations (first content directory's Scripts/DazBlenderBridge, %LOCALAPPDATA%\\Ferry,
    the real Blender profiles' extension folders) are compared before and after.
-Exit code 0 = all passed; 1 = a check failed; 2 = Daz Studio or Blender is open (never closed here) or a part is
-missing.
+Exit code 0 = all passed; 1 = a check failed; 2 = Daz Studio or Blender is open (never closed here), a part is
+missing, or (without --no-daz) Ferry's scripts are installed in the real content directories (tests/_real_daz.py),
+checked before anything is installed.
 """
 
 import datetime
@@ -29,6 +30,9 @@ import os
 import subprocess
 import sys
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _real_daz  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSIONS = ("5.2", "5.3")
@@ -126,6 +130,10 @@ def main(argv):
     busy = running()
     if busy:
         print(f"{', '.join(busy)} running: close it first (this test never closes Daz Studio or Blender)")
+        return 2
+    real = [] if "--no-daz" in argv else _real_daz.ferry_scripts()
+    if real:
+        print(_real_daz.refusal(real))
         return 2
     zip_path = os.path.abspath(opt("--zip") or newest(os.path.join(ROOT, "release", "Ferry-*.zip")) or "")
     g9 = os.path.abspath(opt("--g9") or os.path.dirname(

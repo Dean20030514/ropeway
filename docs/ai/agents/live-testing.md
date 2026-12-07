@@ -731,6 +731,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
 - A job with `"scripts": "content"` makes `daz_run.ps1` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
+- Those runs need the real content directories free of Ferry's scripts: an isolated instance lists the real ones and
+  `findFile` returns the first copy, so a real install shadows the mapped one. Since 2026-12-07 Ferry 0.1.0 is
+  installed in the user's real setup (approved in chat; scripts in `ContentDir0`, record in
+  `%LOCALAPPDATA%\Ferry\install.json`). `tests/_real_daz.py` looks in the `ContentDir<n>` registry values and the
+  record; `tests/menu_actions.py`, `tests/link_g9.py --installed` and `tests/accept_release.py` (without `--no-daz`)
+  exit 2 with that message before starting anything. Runs with `DBB_SCRIPTS` (`tests/link_g9.py` without
+  `--installed`, `daz_run.ps1` by default) are not affected: the plugin takes `DBB_SCRIPTS` first.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
   although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
   mapping by `findFile()`, not by the return value.

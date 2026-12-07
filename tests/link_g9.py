@@ -16,7 +16,9 @@ release installer put in place. Daz uses the scripts in that content directory (
 DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
 <folder>/<version> (tools/blender_run.py DBB_BLENDER_PROFILES).
 Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
-(daz_run.ps1 exit 3, never closed by this test), a tool is missing, or (--plugin) the plugin is not installed.
+(daz_run.ps1 exit 3, never closed by this test), a tool is missing, (--plugin) the plugin is not installed, or
+(--installed) Ferry's scripts are installed in the real content directories (tests/_real_daz.py: Daz would find those
+before the mapped ones).
 """
 
 import datetime
@@ -27,6 +29,9 @@ import shutil
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _real_daz  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN_NAME = "dsp_DazBlenderBridge.dll"
@@ -101,6 +106,10 @@ def main(argv):
             return 2
     if plugin and not _same_file(INSTALLED, BUILT):
         print(f"--plugin: {INSTALLED} is missing or not the build in {BUILT}")
+        return 2
+    real = _real_daz.ferry_scripts() if installed else []  # without --installed, DBB_SCRIPTS comes first
+    if real:
+        print(_real_daz.refusal(real))
         return 2
     started = time.time()
     run = os.path.join(ROOT, "work", "link-g9", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))

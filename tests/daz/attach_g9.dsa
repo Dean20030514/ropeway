@@ -6,6 +6,7 @@
 // whole family in each pose (pkg-whole-<pose>, for comparison). Negative control: a body morph dialled on Genesis 9,
 // then the shirt alone again (pkg-shirt-changed). Everything is written into the run folder (work/, not committed).
 // Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\attach_g9.dsa -Instance Attach -TimeoutSec 2400
+//      [-Job <job.json> with {"sliders": true}: every export keeps all of Genesis 9's slider groups adjustable]
 // then: python -I tools/blender_run.py --version all tests/blender/check_attach_g9.py -- --run <run folder>
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
@@ -43,9 +44,11 @@
         dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
         dbb.writeText(dir + "/done.json", "{}");
     }
+    let sliders = []; // job {"sliders": true}: every slider group of Genesis 9, as the one-click Send to Blender does
     function exportTo(name, node) {
         const r = step("export_" + name, function () {
-            return dbb.exportPackage({ folder: dir + "/" + name, nodes: [].concat(node), morphs: [], activeMorphs: false });
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: [].concat(node), morphs: [], activeMorphs: false,
+                sliders: sliders });
         });
         out.exports[name] = r ? { ok: r.ok, objects: r.objects, warnings: r.warnings, total_ms: r.timings.total } : null;
         return r;
@@ -100,6 +103,10 @@
         return;
     }
     const bones = fig.getAllBones();
+    if (job.sliders) {
+        sliders = step("sliders", function () { return dbb.sliderGroups([fig]).map(function (g) { return g.key; }); }) || [];
+        out.info.sliderGroups = sliders.length;
+    }
 
     // poses: random rotations of every bone (the same values each time they are set), pose3 also moves the hip, a
     // shoulder and the figure node

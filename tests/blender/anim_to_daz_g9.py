@@ -83,7 +83,8 @@ def main():
     sliders_mod = sys.modules[_ext.MODULE + ".dbb_format.sliders"]
     link = importlib.import_module(_ext.MODULE + ".link")
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
-    prefs.mailbox_dir, prefs.content_dir = mailbox, content
+    prefs.content_dir = content
+    os.environ["DBB_MAILBOX"] = mailbox  # link.mailbox_root(): no mailbox preference since plan item 12.3
     scene = bpy.context.scene
     root = fig.root["id"] + "/"
     own_bones = [n for n in fig.slider_bones if fig.bones[n][0].startswith(root)]

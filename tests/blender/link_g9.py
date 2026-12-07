@@ -58,7 +58,7 @@ def main():
     link = importlib.import_module(_ext.MODULE + ".link")
     mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
-    prefs.mailbox_dir = root
+    os.environ[mb.ENV] = root  # link.mailbox_root(): no mailbox preference since plan item 12.3
     prefs.content_dir = content
 
     def result():
@@ -100,12 +100,18 @@ def main():
         o.select_set(False)
     bpy.context.view_layer.objects.active = mesh
     mesh.select_set(True)
-    # Without Daz's plugin the request waits in Daz's inbox ("pending"); with it, the button returns once the plugin
-    # loaded the package and its reply is read ("loaded"): either way link.last_sent() has the request
+    # Without Daz's plugin the request waits in Daz's inbox ("pending"); with it, the button returns at once
+    # ("waiting", plan item 12.3) and polling, as Blender's timer does, reads the plugin's reply ("loaded"): either way
+    # link.last_sent() has the request
     before = set(mb.pending(root, "daz"))
     t0 = time.monotonic()
     r = bpy.ops.export_scene.dbb_send_to_daz()
     info["send_s"] = round(time.monotonic() - t0, 2)
+    info["state_on_return"] = link.last_sent().get("state")
+    while link.last_sent().get("state") == "waiting" and time.monotonic() - t0 < 120.0:
+        link.poll_sent()
+        time.sleep(0.1)
+    info["answer_s"] = round(time.monotonic() - t0, 2)
     last = link.last_sent()
     request = last.get("request")
     info["request"] = request

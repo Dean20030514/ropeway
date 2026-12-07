@@ -13,4 +13,5 @@
 - 一键互传：两边经本机信箱文件夹互送，DAZ 端插件收到 Blender 发来的东西时自动载入；两边显示对方的插件版本，不一致时提示用同一个发布包重装。
 - DAZ 插件在 `File > Send To` 下加“Send to Blender...”和“Load from Blender...”。
 - 发布包：`install.cmd` 一键安装（DAZ 脚本、DAZ 插件、每个 Blender 5.2+ 的扩展），`uninstall.cmd` 只删自己装的，`install.cmd status` 查看状态。
+- Blender 端少了几步：加 Rigify 控制骨架时 Rigify 没启用就自动启用；“发送到 Daz”写完文件就返回，不再等 DAZ 回复卡住界面，回复到了显示在侧栏；偏好设置去掉“信箱文件夹”（要换位置用两边都认的环境变量 `DBB_MAILBOX`）。
 - 交换包格式 0.10。

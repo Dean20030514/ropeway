@@ -107,6 +107,15 @@ def _frame(direction, normal):
     return Matrix((e1, e2, e1.cross(e2))).transposed()
 
 
+def ensure_rigify():
+    """Enable Rigify, the add-on Blender ships, when it is off: the same as ticking it in Edit > Preferences >
+    Add-ons (it stays on). Returns True when this call enabled it (plan item 12.3)."""
+    if addon_utils.check("rigify")[1]:
+        return False
+    bpy.ops.preferences.addon_enable(module="rigify")  # the check box's own operator
+    return bool(addon_utils.check("rigify")[1])
+
+
 def check(daz_rig):
     """Problems that stop `add_rigify` (empty list: none)."""
     problems = []
@@ -390,7 +399,9 @@ def stretch_off(rig):
 
 
 def add_rigify(context, daz_rig):
-    """Metarig, generated rig and constraints for an imported Genesis 9 armature. Returns a summary dict."""
+    """Metarig, generated rig and constraints for an imported Genesis 9 armature (Rigify enabled first when off).
+    Returns a summary dict; "rigify_enabled" says this call enabled Rigify."""
+    enabled = ensure_rigify() if daz_rig is not None and daz_rig.type == "ARMATURE" else False
     problems = check(daz_rig)
     if problems:
         raise RigifyError("; ".join(problems))
@@ -404,7 +415,8 @@ def add_rigify(context, daz_rig):
     count = attach(context, daz_rig, rig)
     meta.hide_set(True)
     _activate(context, rig, "POSE")
-    return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches}
+    return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
+            "rigify_enabled": enabled}
 
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)

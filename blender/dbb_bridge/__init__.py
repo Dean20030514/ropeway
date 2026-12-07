@@ -94,9 +94,7 @@ TRANSLATIONS = {
         ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
         ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
             "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
-        ("*", "Mailbox Folder"): "信箱文件夹",
-        ("*", "Folder both programs use for one-click send (empty: the system temp folder)"):
-            "两个程序一键发送共用的文件夹（留空：系统临时文件夹）",
+        ("*", "Waiting for Daz Studio to load it"): "等 Daz Studio 载入",
         ("*", "Listening"): "正在接收",
         ("*", "Not listening"): "未在接收",
         ("*", "Versions differ: install both sides from one Ferry release"):
@@ -192,15 +190,9 @@ TRANSLATIONS = {
 
 def _listen_changed(self, context):
     if self.listen_for_daz and not bpy.app.background:
-        link.start(link.root_from(self))
+        link.start(link.mailbox_root())
     else:
         link.stop()
-
-
-def _mailbox_changed(self, context):
-    if link.is_listening():
-        link.stop()
-        _listen_changed(self, context)
 
 
 class DBB_Preferences(bpy.types.AddonPreferences):
@@ -212,15 +204,12 @@ class DBB_Preferences(bpy.types.AddonPreferences):
     listen_for_daz: BoolProperty(
         name="Listen for Daz Studio", default=True, update=_listen_changed,
         description="Import what Daz Studio's Send to Blender sends, without File > Import")
-    mailbox_dir: StringProperty(
-        name="Mailbox Folder", subtype="DIR_PATH", update=_mailbox_changed,
-        description="Folder both programs use for one-click send (empty: the system temp folder)")
+    # no mailbox folder (plan item 12.3): Daz Studio's side never saw a folder set here; DBB_MAILBOX still moves both
 
     def draw(self, context):
         self.layout.label(text="Content directory and package folder for exports to Daz")
         self.layout.prop(self, "content_dir")
         self.layout.prop(self, "listen_for_daz")
-        self.layout.prop(self, "mailbox_dir")
 
 
 def _prefs(context):
@@ -240,7 +229,7 @@ def export_defaults(context, obj, prefs):
     if mesh.get("dbb_package"):
         out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
     else:
-        out["package_dir"] = os.path.join(os.path.dirname(link.root_from(prefs)), "to-daz",
+        out["package_dir"] = os.path.join(os.path.dirname(link.mailbox_root()), "to-daz",
                                           exporter.safe_folder(mesh.get("dbb_label") or mesh.name))
     keys = mesh.data.shape_keys
     active = mesh.active_shape_key
@@ -395,12 +384,12 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         prefs = _prefs(context)
         if prefs:
             prefs.content_dir = content_dir
-        _report_sent(self, prefs, result, self.send)
+        _report_sent(self, result, self.send)
         return {"FINISHED"}
 
 
-def _report_sent(op, prefs, result, send):
-    """Report what was written and, with `send`, ask Daz to load it."""
+def _report_sent(op, result, send):
+    """Report what was written and, with `send`, ask Daz to load it (without waiting: the sidebar shows the answer)."""
     names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"])
     manifest = os.path.join(result["package"], "manifest.json")
     for w in result.get("warnings", []):
@@ -409,11 +398,13 @@ def _report_sent(op, prefs, result, send):
         op.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
         return
     try:
-        state, text = link.send_to_daz(link.root_from(prefs), manifest)
+        state, text = link.send_to_daz(link.mailbox_root(), manifest, wait=False)
     except OSError as e:
         op.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
                                f"{manifest}")
         return
+    if state == "waiting":
+        text = "Sent to Daz Studio; the Daz tab in the sidebar shows its answer"
     op.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
 
 
@@ -487,7 +478,7 @@ class DBB_OT_export_clothing(bpy.types.Operator):
         prefs = _prefs(context)
         if prefs:
             prefs.content_dir = content_dir
-        _report_sent(self, prefs, result, self.send)
+        _report_sent(self, result, self.send)
         return {"FINISHED"}
 
 
@@ -535,7 +526,7 @@ class DBB_PT_link(bpy.types.Panel):
         prefs = _prefs(context)
         if prefs:
             layout.prop(prefs, "listen_for_daz")
-            root = link.root_from(prefs)
+            root = link.mailbox_root()
             col = layout.column(align=True)
             col.label(text="Listening" if link.is_listening() else "Not listening",
                       icon="CHECKMARK" if link.is_listening() else "X")
@@ -545,8 +536,11 @@ class DBB_PT_link(bpy.types.Panel):
                 col.label(text="Versions differ: install both sides from one Ferry release", icon="ERROR")
                 col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}")
         layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
+        sent = link.sent_status()
+        if sent:  # the last send to Daz: waiting (static text, translated), then Daz's answer
+            layout.label(text=sent[0], icon=sent[1])
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
-        if link.last_message():
+        if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
             layout.label(text=link.last_message())
 
 
@@ -845,8 +839,9 @@ class DBB_OT_add_rigify(bpy.types.Operator):
         except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}
-        self.report({"INFO"}, f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off "
-                              f"(stretched limbs deform differently in Daz)")
+        self.report({"INFO"}, ("Rigify was off: enabled it (Edit > Preferences > Add-ons). " if result["rigify_enabled"]
+                               else "") + f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch "
+                                          f"starts off (stretched limbs deform differently in Daz)")
         return {"FINISHED"}
 
 
@@ -902,7 +897,7 @@ CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_
 def _start_listening():
     prefs = _prefs(bpy.context)
     if prefs and prefs.listen_for_daz:
-        link.start(link.root_from(prefs))
+        link.start(link.mailbox_root())
     return None  # run once
 
 

@@ -9,8 +9,9 @@ the combinations Daz is asked to reproduce:
   - Rigify, after "Add Rigify Control Rig" (IK Stretch off, as the command leaves it; checked): random control poses
     and IK/FK switches with body sliders in every combination, half of them with face bones posed by hand; one
     combination at rest without sliders.
-For each it writes the sliders' own values, the user's own part of every Daz bone's channels (read with the slider
-constraints muted: what Daz is given), and what Blender evaluates: the vertices of every object (float32 files), the
+For each it writes the sliders' own values, the user's own part of every Daz bone's channels (what Daz is given: read
+with the slider constraints muted; a rotation with slider offsets as Blender's drivers read it, minus their part), and
+what Blender evaluates: the vertices of every object (float32 files), the
 posed rest centre and end of every Daz bone, the values of the root's corrective and expression morphs and of its
 driven rotation channels. Negative controls, compared with the record of the combination they vary: the largest
 joint-centre move without the centre constraints, and body sliders with the Rigify copy in world space (the design
@@ -38,7 +39,7 @@ from mathutils import Euler, Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 from _checks import evaluated_vertices, posed_bone_points  # noqa: E402
-from dbb_format import axes, package, pose  # noqa: E402
+from dbb_format import axes, package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-3
 NATIVE, RIGIFY = 24, 24
@@ -175,14 +176,30 @@ class Figure:
                                    for k in ("rotation", "translation", "scale", "general_scale")} for n in ch}
 
     def user_channels(self):
-        """What Daz is given: the channels with the slider constraints muted (offset channels: the user's own part)."""
+        """What Daz is given: the channels with the slider constraints muted (offset channels: the user's own part),
+        except the rotation of a bone with slider offsets: the total Blender's drivers read minus what its "offset"
+        helper adds, as the Daz loader sets it from an exported pose (format/SPEC.md "DSON assets written by Blender to
+        Daz", Sliders), so that Daz shows that total. Read muted instead, a total past 180 degrees comes to Daz as an
+        unwrapped sum its correctives read while Blender's drivers read it wrapped: a bone a constraint turns (Rigify)
+        has no own channels to keep the reading near (plan item 9.3a rerun after 10.4, rigify-20: l_thigh X -136.3 with
+        Knees Up Left adding -44.8, -181.1 in Daz and 178.9 in Blender)."""
+        total = self.channels()
         cons = self.muted(SLIDER)
         try:
-            return self.channels()
+            out = self.channels()
         finally:
             for c in cons:
                 c.mute = False
             bpy.context.view_layer.update()
+        ev = self.arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        for name, (key, _) in self.bones.items():
+            helper = ev.pose.bones.get(sliders.helper_name(name, "offset"))
+            if helper is None or not any(f"{key}/rotation/{a}" in self.offset_keys for a in "xyz"):
+                continue
+            cmap = self.exporter.daz_channel_map(self.arm.data.bones[name])
+            out[key]["rotation"] = [t - cmap[a][1] * math.degrees(helper.rotation_euler[cmap[a][0]])
+                                    for t, a in zip(total[key]["rotation"], "xyz")]
+        return out
 
     def values(self):
         bpy.context.view_layer.update()

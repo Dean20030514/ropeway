@@ -3,11 +3,12 @@
 // puts in to-daz/ (by their marker) and hands each one to that script ({claimed, mailbox}), which loads the package,
 // replies and removes the request and its marker.
 // Everything else stays in DAZ Script; without this plugin the user loads the same requests with Load from Blender.
+// It also adds the menu items File > Send To > Send to Blender... and Load from Blender... (DbbActions.h).
+#include "DbbActions.h"
 #include "DbbMailbox.h"
 
 #include <dzapp.h>
 #include <dzappsettings.h>
-#include <dzcontentmgr.h>
 #include <dzplugin.h>
 #include <dzrendermgr.h>
 #include <dzscript.h>
@@ -26,21 +27,10 @@
 namespace {
 
 constexpr int kTickMs = 500;  // how often the inbox is looked at
-const char kScriptPath[] = "Scripts/DazBlenderBridge/Load from Blender.dsa";
-const char kScriptsEnv[] = "DBB_SCRIPTS";  // tests: the folder with Load from Blender.dsa (the repository's)
+const char kLoadScript[] = "Load from Blender.dsa";
 const char kSettings[] = "DazBlenderBridge/Link";  // the same setting dbb_link.js root() reads
 
-// Daz Studio buffers its log; the plugin's few lines go to disk at once, so they are there even after a crash
-void note(const QString &text, bool warning = false)
-{
-    const QString line = QStringLiteral("DazBlenderBridge: ") + text;
-    if (warning) {
-        dzApp->warning(line);
-    } else {
-        dzApp->log(line);
-    }
-    dzApp->flushLogBuffer();
-}
+using dbb::note;
 
 class DbbPlugin : public DzPlugin
 {
@@ -126,25 +116,12 @@ private:
         return set.isEmpty() ? dbb::defaultRoot() : QDir::cleanPath(QDir::fromNativeSeparators(set));
     }
 
-    static QString findScript()
-    {
-        const QString env = qEnvironmentVariable(kScriptsEnv);
-        if (!env.isEmpty()) {
-            const QString path = QDir::cleanPath(QDir::fromNativeSeparators(env) + QStringLiteral("/")
-                                                 + QFileInfo(QString::fromLatin1(kScriptPath)).fileName());
-            return QFileInfo::exists(path) ? path : QString();
-        }
-        DzContentMgr *content = dzApp->getContentMgr();
-        return content ? content->findFile(QString::fromLatin1(kScriptPath), DzContentMgr::NativeAndBuiltInDirs)
-                       : QString();
-    }
-
     // Every few seconds: follow the mailbox setting, check the script is still there, rewrite the presence.
     void refresh(const QDateTime &now)
     {
-        const QString script = findScript();
+        const QString script = dbb::findScript(QString::fromLatin1(kLoadScript));
         if (script.isEmpty()) {
-            stopListening(QStringLiteral("%1 not found").arg(QString::fromLatin1(kScriptPath)));
+            stopListening(QStringLiteral("%1 not found").arg(dbb::scriptPath(QString::fromLatin1(kLoadScript))));
             return;
         }
         const QString root = mailboxRoot();
@@ -232,3 +209,5 @@ private:
 }  // namespace
 
 DZ_CUSTOM_PLUGIN_DEFINITION(DbbPlugin)
+DZ_PLUGIN_CLASS_GUID(DbbSendToBlenderAction, 6B159738-7BD5-4291-9FAB-DC11C35F82BD);
+DZ_PLUGIN_CLASS_GUID(DbbLoadFromBlenderAction, E40B9BBD-2EA3-4DC2-A3C3-57AC6319F4AC);

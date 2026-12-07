@@ -252,17 +252,28 @@ function wait(rootPath, to, id, claimMs, replyMs) {
     }
 }
 
+// The plugin versions of presences `found` (from listeners()) that differ from this side's, sorted: anything here
+// means the two sides come from different releases (plan item 11.1).
+function otherVersions(found) {
+    const seen = {};
+    found.forEach(function (m) {
+        if (m.program.plugin_version !== dbb.PLUGIN_VERSION) { seen[m.program.plugin_version] = true; }
+    });
+    return Object.keys(seen).sort();
+}
+
 // One-click send of a written package (Send to Blender): never throws.
 // { state: "not_listening" } when no fresh presence of `to` exists (nothing is written), else the request's fate from
-// wait() ("replied" with reply, "withdrawn", "no_reply"), or { state: "error", message }.
+// wait() ("replied" with reply, "withdrawn", "no_reply") with `otherVersions` (see there), or { state: "error", message }.
 function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
     try {
-        if (!listeners(rootPath, to).length) {
+        const found = listeners(rootPath, to);
+        if (!found.length) {
             return { state: "not_listening", mailbox: rootPath };
         }
         const request = sendRequest(rootPath, to, manifest, options || {});
         const w = wait(rootPath, to, request.id, claimMs || CLAIM_WAIT_MS, replyMs || 300000);
-        return { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath };
+        return { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath, otherVersions: otherVersions(found) };
     } catch (e) {
         return { state: "error", message: String(e && e.message ? e.message : e), mailbox: rootPath };
     }

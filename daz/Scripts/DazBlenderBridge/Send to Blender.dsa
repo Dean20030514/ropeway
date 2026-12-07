@@ -140,17 +140,21 @@
         if (!l) {
             return manual;
         }
+        const versions = l.otherVersions && l.otherVersions.length
+            ? "\nVersions differ: install both sides from one Ferry release (Blender " + l.otherVersions.join(", ")
+                + ", Daz Studio " + dbb.PLUGIN_VERSION + ")."
+            : "";
         if (l.state === "replied") {
-            return l.reply.message + (l.reply.ok ? "" : "\n" + manual);
+            return l.reply.message + (l.reply.ok ? "" : "\n" + manual) + versions;
         }
         if (l.state === "not_listening") {
             return "Blender is not listening (3D View sidebar > Daz > Listen for Daz Studio).\n" + manual;
         }
         if (l.state === "withdrawn") {
-            return "Blender did not answer within " + (link.CLAIM_WAIT_MS / 1000) + " s.\n" + manual;
+            return "Blender did not answer within " + (link.CLAIM_WAIT_MS / 1000) + " s.\n" + manual + versions;
         }
         if (l.state === "no_reply") {
-            return "Blender took the package but has not finished importing it yet.";
+            return "Blender took the package but has not finished importing it yet." + versions;
         }
         return "Could not tell Blender (" + l.message + ").\n" + manual;
     }

@@ -100,6 +100,8 @@ TRANSLATIONS = {
             "两个程序一键发送共用的文件夹（留空：系统临时文件夹）",
         ("*", "Listening"): "正在接收",
         ("*", "Not listening"): "未在接收",
+        ("*", "Versions differ: install both sides from one Ferry release"):
+            "两端版本不同：请用同一个 Ferry 发布包重装两端",
         ("*", "Import Daz Package..."): "导入 Daz 交换包...",
         ("*", "Daz Clothing"): "Daz 服装",
         ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
@@ -539,6 +541,10 @@ class DBB_PT_link(bpy.types.Panel):
             col.label(text="Listening" if link.is_listening() else "Not listening",
                       icon="CHECKMARK" if link.is_listening() else "X")
             col.label(text=link.daz_status(root))
+            others = link.daz_versions_differ(root)
+            if others:
+                col.label(text="Versions differ: install both sides from one Ferry release", icon="ERROR")
+                col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}")
         layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
         if link.last_message():

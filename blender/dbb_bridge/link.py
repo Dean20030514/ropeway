@@ -198,5 +198,11 @@ def daz_status(root):
     """A line about Daz Studio's side, for the panel."""
     found = mailbox.listeners(root, "daz", clean=False)
     if found:
-        return f"Daz Studio {found[0]['program']['app_version']} is listening"
+        program = found[0]["program"]
+        return f"Daz Studio {program['app_version']} is listening (plugin {program['plugin_version']})"
     return "Daz Studio is not listening (Load from Blender picks up what is sent)"
+
+
+def daz_versions_differ(root):
+    """The listening Daz Studio plugin versions that differ from this extension's (plan item 11.1), else []."""
+    return mailbox.other_versions(mailbox.listeners(root, "daz", clean=False), exporter.PLUGIN_VERSION)

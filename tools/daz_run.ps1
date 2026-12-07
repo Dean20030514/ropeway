@@ -19,7 +19,8 @@
 #   - compares what all instances share with the real Daz (the DazScriptServer settings key and token file) and fails
 #     the run when they changed, without restoring them (see Get-SharedState);
 #   - starts Daz with DBB_MAILBOX set to the job's "mailbox" or <run folder>\mailbox, never the shared one, and
-#     DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true; and with
+#     DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true (unset for a job with
+#     "scripts": "content": the plugin then looks in the content directories); and with
 #     DBMCP_MAILBOX (<run folder>\dbmcp-mailbox) and DBMCP_LISTEN=0, so the sibling DazBlenderMCP plugin stays off.
 #
 # Exit code: 0 = result ok and profile unchanged; 1 = script failed, gave no result, or the profile changed;
@@ -107,9 +108,15 @@ function Invoke-Inner {
     $summary.mailbox = $env:DBB_MAILBOX
     # The plugin (when installed) listens only while it finds Load from Blender.dsa, and DBB_SCRIPTS overrides where
     # it looks: the repository's scripts for a job with "plugin": true, else a folder that does not exist, so it stays
-    # silent and the job's own steps take every request.
-    $env:DBB_SCRIPTS = if ($jobData.plugin) { Join-Path $RepoRoot 'daz\Scripts\DazBlenderBridge' } else { Join-Path $RunDir 'no-plugin' }
-    $summary.pluginScripts = $env:DBB_SCRIPTS
+    # silent and the job's own steps take every request. A job with "scripts": "content" leaves DBB_SCRIPTS unset: the
+    # plugin and its menu items then look in the content directories, as for a user (plan item 11).
+    if ($jobData.scripts -eq 'content') {
+        Remove-Item Env:DBB_SCRIPTS -ErrorAction SilentlyContinue
+        $summary.pluginScripts = 'content directories'
+    } else {
+        $env:DBB_SCRIPTS = if ($jobData.plugin) { Join-Path $RepoRoot 'daz\Scripts\DazBlenderBridge' } else { Join-Path $RunDir 'no-plugin' }
+        $summary.pluginScripts = $env:DBB_SCRIPTS
+    }
     # The sibling DazBlenderMCP's plugin (dsp_DazBlenderMCP.dll, when installed) honours these two: a scratch mailbox
     # of this run instead of the user's (%USERPROFILE%\.dazblendermcp\mailbox), and no listening at all (no presence,
     # no claims, no listener), so a test instance here never answers the user's MCP calls.

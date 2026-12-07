@@ -42,7 +42,9 @@ if(DAZ_SDK_DIR)
     add_library(dzsdkmemory SHARED IMPORTED)
     set_target_properties(dzsdkmemory PROPERTIES IMPORTED_IMPLIB "${DAZ_SDK_DIR}/x64/lib/dzsdkmemory.lib")
 
-    add_library(dbb_plugin SHARED src/DbbPlugin.cpp src/DazBlenderBridge.def "${DAZ_SDK_DIR}/include/dzsdkmemorydefines.cpp")
+    add_library(dbb_plugin SHARED src/DbbPlugin.cpp src/DbbActions.cpp src/DbbActions.h src/DazBlenderBridge.def
+        "${DAZ_SDK_DIR}/include/dzsdkmemorydefines.cpp")
+    set_target_properties(dbb_plugin PROPERTIES AUTOMOC ON)  # the menu actions are QObjects (DbbActions.h)
     target_link_libraries(dbb_plugin PRIVATE dbb_mailbox dzcore dzsdkmemory
         Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::Widgets Qt6::Qml)
     # the SDK's own build settings: its headers still carry Qt 5 migration code (DZ_QT_MIGRATION), and a std::mutex

@@ -1,0 +1,102 @@
+// DAZ Studio version 6 filetype DAZ Script
+// The plugin's menu items (plan item 11.1): File > Send To > "Send to Blender..." and "Load from Blender...".
+// Records the two actions (text, group, default menu), where they sit in the main menu, and what triggering them does
+// before and after the job's content directory (a copy of Scripts/DazBlenderBridge, as install.cmd leaves it) is
+// mapped for this session only. Daz runs with -noPrompt, so a found script is logged, not run (DbbActions.cpp); the
+// plugin's own lines go to the log, which tests/menu_actions.py reads after Daz closed.
+// The job runs without DBB_SCRIPTS ("scripts": "content"), so the plugin looks in the content directories.
+// Run: python -I tests/menu_actions.py   (prepares the content directory and the job, runs this, checks the result)
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, cases: {}, errors: {} };
+    const NAMES = ["DbbSendToBlenderAction", "DbbLoadFromBlenderAction"];
+    const SCRIPT = "/Scripts/DazBlenderBridge/Load from Blender.dsa";
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    function step(name, fn) {
+        try {
+            const r = fn();
+            if (r !== undefined) { out.cases[name] = r; }
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+        }
+    }
+    function settle(ms) {
+        const end = Date.now() + ms;
+        while (Date.now() < end) { processEvents(); sleep(50); }
+    }
+    function plain(label) { return String(label).replace(/&/g, ""); }
+
+    function menuItems(menu) {
+        return menu ? menu.getItemList().map(function (it) {
+            return { label: String(it.label), action: String(it.action || ""), sub: it.getSubMenu() };
+        }) : [];
+    }
+
+    step("actions", function () {
+        const mgr = MainWindow.getActionMgr();
+        const r = {};
+        NAMES.forEach(function (n) {
+            const a = mgr.findAction(n);
+            r[n] = a ? { text: String(a.text), group: String(a.actionGroup), menu: String(a.defaultMenu),
+                className: String(a.className()) } : null;
+        });
+        return r;
+    });
+
+    step("menu", function () {
+        const top = menuItems(MainWindow.getActionMgr().getMenu());
+        const files = top.filter(function (i) { return plain(i.label) === "File" && i.sub; });
+        const r = { fileMenus: files.length, sendTo: [], topLabels: top.map(function (i) { return i.label; }) };
+        files.forEach(function (f) {
+            menuItems(f.sub).forEach(function (i) {
+                if (plain(i.label) === "Send To" && i.sub) {
+                    r.sendTo.push({ label: i.label, items: menuItems(i.sub).map(function (s) {
+                        return { label: s.label, action: s.action };
+                    }) });
+                }
+            });
+        });
+        return r;
+    });
+
+    function trigger(label) {
+        const mgr = MainWindow.getActionMgr();
+        NAMES.forEach(function (n) {
+            const a = mgr.findAction(n);
+            if (a) { a.trigger(); processEvents(); }
+        });
+        // 0x09: DzContentMgr::NativeAndBuiltInDirs (SDK), the plugin's own search
+        return { label: label, found: String(App.getContentMgr().findFile(SCRIPT, 0x09) || "") };
+    }
+
+    step("before", function () { return trigger("before mapping"); });
+
+    step("mapped", function () {
+        const ok = App.getContentMgr().addContentDirectory(job.content, false); // this session only, never saved
+        settle(500);
+        const r = trigger("after mapping");
+        r.added = !!ok;
+        return r;
+    });
+
+    // the plugin refreshes every 5 s: once it finds Load from Blender.dsa it listens on the run's mailbox
+    step("listening", function () {
+        settle(7000);
+        const presence = new DzDir(job.mailbox + "/presence");
+        return { presence: presence.exists() ? presence.entryList(["daz-*.json"], DzDir.Files).map(String) : [] };
+    });
+
+    out.ok = Object.keys(out.errors).length === 0;
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

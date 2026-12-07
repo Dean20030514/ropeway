@@ -139,6 +139,12 @@ def listeners(root, app, now=None, stale_s=STALE_S, clean=True):
     return out
 
 
+def other_versions(found, mine):
+    """The plugin versions of the presences `found` (from listeners()) that differ from `mine`, sorted. Both sides of
+    one release share a version: anything here means the two sides come from different releases."""
+    return sorted({p["program"]["plugin_version"] for p in found} - {mine})
+
+
 # ---------------------------------------------------------------- requests and replies
 
 def inbox_path(root, to):

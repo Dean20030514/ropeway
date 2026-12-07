@@ -243,6 +243,19 @@ class MailboxTest(unittest.TestCase):
         self.assertTrue(mailbox.remove_presence(self.root, "blender", 5))
         self.assertFalse(mailbox.remove_presence(self.root, "blender", 5))
 
+    def test_other_versions(self):
+        # plan item 11.1: the other side's plugin version, named only when it differs from ours
+        mailbox.write_presence(self.root, "daz", dict(DAZ, plugin_version="0.1.0"), pid=1)
+        found = mailbox.listeners(self.root, "daz")
+        self.assertEqual(mailbox.other_versions(found, "0.1.0"), [])
+        self.assertEqual(mailbox.other_versions(found, "0.2.0"), ["0.1.0"])
+        mailbox.write_presence(self.root, "daz", dict(DAZ, plugin_version="0.3.0"), pid=2)
+        mailbox.write_presence(self.root, "daz", dict(DAZ, plugin_version="0.1.0"), pid=3)
+        found = mailbox.listeners(self.root, "daz")
+        self.assertEqual(mailbox.other_versions(found, "0.1.0"), ["0.3.0"])
+        self.assertEqual(mailbox.other_versions(found, "0.2.0"), ["0.1.0", "0.3.0"])
+        self.assertEqual(mailbox.other_versions([], "0.1.0"), [])
+
     def test_utc(self):
         t = 1796476530.592
         self.assertEqual(mailbox.utc(t), "2026-12-05T13:15:30.592Z")

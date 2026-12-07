@@ -8,6 +8,11 @@ shared one-click mailbox in the system temp folder (tests that need a mailbox se
 work/). The script gets `--result <file>` after `--` and should write a JSON object
 with `"ok": true|false` there. Exit code 0 = every version ran and reported ok; 1 = a script failed or reported
 not ok; 2 = usage error or Blender not found. Heavy: run one at a time, never in subagents.
+
+DBB_BLENDER_PROFILES=<folder> (the release acceptance, tests/accept_release.py): use <folder>/<version> as the profile
+instead of a temporary one and start without --factory-startup, so the preferences the release installer wrote (the
+extension enabled) are loaded; DBB_TEST_INSTALLED=1 is set for the script (tests/blender/_ext.py then uses the
+installed extension instead of the repository's). The folder must be under work/.
 """
 
 import json
@@ -31,12 +36,20 @@ def run_one(version, script, script_args):
     if not os.path.isfile(exe):
         print(f"== Blender {version}: not found at {exe}")
         return None
+    profiles = os.environ.get("DBB_BLENDER_PROFILES")
+    work = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "work")
+    if profiles and os.path.commonpath([os.path.abspath(profiles), work]) != work:
+        print(f"== Blender {version}: DBB_BLENDER_PROFILES must be under {work}")
+        return None
     with tempfile.TemporaryDirectory(prefix=f"dbb-blender-{version}-") as tmp:
         result_path = os.path.join(tmp, "result.json")
         env = dict(os.environ)
-        env["BLENDER_USER_RESOURCES"] = os.path.join(tmp, "user")
+        env["BLENDER_USER_RESOURCES"] = os.path.join(profiles, version) if profiles else os.path.join(tmp, "user")
         env["DBB_MAILBOX"] = os.path.join(tmp, "mailbox")  # never the user's shared mailbox
-        cmd = [exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", script,
+        if profiles:
+            env["DBB_TEST_INSTALLED"] = "1"
+        startup = [] if profiles else ["--factory-startup"]
+        cmd = [exe, "-b", *startup, "--python-exit-code", "1", "--python", script,
                "--", "--result", result_path, *script_args]
         start = time.monotonic()
         try:

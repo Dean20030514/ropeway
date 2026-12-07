@@ -11,6 +11,10 @@ ends it writes <run>/stop, so a Blender still waiting gives up. Output: Daz's in
 --plugin: the DazBlenderBridge plugin (installed in Daz's plugins folder, the same file as build/daz-plugin's) loads
 what Blender sends, with no step of the test; after Daz closed, its log must show it started, listened on the test
 mailbox, loaded each request and stopped listening, and its presence must be gone.
+--installed <content dir> --profiles <folder> (plan item 11 acceptance 4, tests/accept_release.py): only what the
+release installer put in place. Daz uses the scripts in that content directory (mapped for the session, no
+DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
+<folder>/<version> (tools/blender_run.py DBB_BLENDER_PROFILES).
 Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
 (daz_run.ps1 exit 3, never closed by this test), a tool is missing, or (--plugin) the plugin is not installed.
 """
@@ -85,7 +89,12 @@ def seed(mailbox):
 
 
 def main(argv):
-    plugin = "--plugin" in argv
+    installed = os.path.abspath(argv[argv.index("--installed") + 1]) if "--installed" in argv else None
+    profiles = os.path.abspath(argv[argv.index("--profiles") + 1]) if "--profiles" in argv else None
+    if bool(installed) != bool(profiles):
+        print("--installed and --profiles go together")
+        return 2
+    plugin = "--plugin" in argv or bool(installed)
     for tool in ("pwsh", "python"):
         if not shutil.which(tool):
             print(f"{tool} not found on PATH")
@@ -99,12 +108,16 @@ def main(argv):
     seeded = seed(mailbox)
     job = {"mailbox": mailbox.replace("\\", "/"), "out": run.replace("\\", "/"), "rounds": ["5.2", "5.3"],
            "waitSec": 600, "seeded": seeded, "plugin": plugin}
+    if installed:
+        job.update({"content": installed.replace("\\", "/"), "scripts": "content"})
     job_path = os.path.join(run, "job.json")
     with open(job_path, "w", encoding="ascii") as f:
         json.dump(job, f, indent=1)
     print(f"link run: {run}")
 
     env = dict(os.environ, DBB_BLENDER_TIMEOUT="1500")
+    if profiles:
+        env["DBB_BLENDER_PROFILES"] = profiles
     with open(os.path.join(run, "blender.txt"), "w", encoding="utf-8") as log:
         blender = subprocess.Popen(
             [sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", "all",

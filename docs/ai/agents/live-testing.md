@@ -724,6 +724,29 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
 - Live test with the plugin: `python -I tests/link_g9.py --plugin` (refuses to start unless the installed DLL is the
   build); after Daz closed it checks the copied `daz-log.txt` and that the plugin's presence is gone.
+- Menu items (plan item 11.1): `DbbSendToBlenderAction` and `DbbLoadFromBlenderAction` (group "Bridges", default menu
+  `&File/Send To`) find their script as the plugin does and run it. Under `-noPrompt` Daz quits when any dialog
+  opens, so with prompts off they only log ("... was not found ...", "prompts are off (-noPrompt), so ... was not
+  run"): `tests/menu_actions.py` triggers them before and after mapping a content directory for the session and reads
+  those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
+- A job with `"scripts": "content"` makes `daz_run.ps1` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
+  look in the content directories (the menu check and the release acceptance map their own temporary one).
+- The elevated copy into `plugins` from Claude Code (`Start-Process ... -Verb RunAs`) was refused by the auto mode
+  permission check on 2026-12-07, before any UAC prompt; the standing approval stands, but then the user runs the copy
+  themselves.
+
+### The release installed and removed (plan item 11, `tests/accept_release.py`)
+
+- Everything is redirected into `work/release-runs/<time>/`: `install.cmd --data --content-dir --daz-plugins` and
+  `BLENDER_USER_RESOURCES=<run>\blender`, which the installer's test mode splits into one profile per version
+  (`<run>\blender\5.2`, `...\5.3`). The installer refuses a step whose location is not redirected.
+- Blender with the installed extension: `tools/blender_run.py` with `DBB_BLENDER_PROFILES=<run>\blender` uses that
+  profile and starts without `--factory-startup` (the installer's preferences enable the extension), and sets
+  `DBB_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
+  repository's, and every test refuses an extension loaded from anywhere but the profile.
+- Daz with the installed scripts: `tests/link_g9.py --installed <content dir> --profiles <run>\blender` maps the
+  content directory for the session (no `DBB_SCRIPTS`), so the plugin listens with the installed
+  `Load from Blender.dsa`; the Daz instance still loads the DLL from Program Files, so that one must be the release's.
 
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 

@@ -19,6 +19,11 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 import build_blender_ext  # noqa: E402
 
 MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
+# DBB_TEST_INSTALLED=1 (tools/blender_run.py with DBB_BLENDER_PROFILES): the release installer put the extension into
+# this profile; use that copy, never the repository's. Whether the preferences enabled it is read before any test
+# script resets them (read_factory_settings).
+INSTALLED_MODE = os.environ.get("DBB_TEST_INSTALLED") == "1"
+ENABLED_AT_START = MODULE in bpy.context.preferences.addons
 
 
 def script_args():
@@ -33,11 +38,18 @@ def install():
             os.path.normcase(os.environ["BLENDER_USER_RESOURCES"])):
         raise RuntimeError(f"refusing to install outside a temporary user profile: {user}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
-    build_blender_ext.assemble(repo)
+    if INSTALLED_MODE:
+        if not os.path.isfile(os.path.join(repo, build_blender_ext.EXT_ID, "blender_manifest.toml")):
+            raise RuntimeError(f"installed mode: no {build_blender_ext.EXT_ID} in {repo}")
+    else:
+        build_blender_ext.assemble(repo)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
     if errors or MODULE not in sys.modules:
         raise RuntimeError(f"enabling {MODULE} failed: {errors}")
+    loaded = os.path.normcase(os.path.abspath(sys.modules[MODULE].__file__ or ""))
+    if not loaded.startswith(os.path.normcase(os.path.abspath(repo))):
+        raise RuntimeError(f"{MODULE} came from {loaded}, not from {repo}")
     return importlib.import_module(MODULE + ".importer")
 
 

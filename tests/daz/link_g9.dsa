@@ -23,7 +23,12 @@
         return j;
     }
     const job = readJob();
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    // job.content (tests/link_g9.py --installed): the scripts the release installer put into that content directory,
+    // mapped for this session only so the plugin (no DBB_SCRIPTS) finds Load from Blender.dsa there too
+    const scripts = job.content ? job.content + "/Scripts/DazBlenderBridge" : job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    if (job.content) {
+        App.getContentMgr().addContentDirectory(job.content, false);
+    }
     const dbb = require(scripts + "/dbb_export.js");
     const link = require(scripts + "/dbb_link.js");
     const waitMs = (job.waitSec || 600) * 1000;

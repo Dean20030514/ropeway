@@ -66,14 +66,22 @@ def folder_size(path):
     return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
 
 
-def same_objects(a, b):
+def same_objects(a, b, added=()):
+    """The object files of two packages are byte for byte the same; with `added` (record fields a later exporter
+    writes, such as the figure node of format 0.10), a .json record of `a` may differ from `b`'s by those fields only."""
     a, b = os.path.join(a, "objects"), os.path.join(b, "objects")
     if not (os.path.isdir(a) and os.path.isdir(b)) or sorted(os.listdir(a)) != sorted(os.listdir(b)):
         return False
     for name in sorted(os.listdir(a)):
         with open(os.path.join(a, name), "rb") as fa, open(os.path.join(b, name), "rb") as fb:
-            if fa.read() != fb.read():
-                return False
+            da, db = fa.read(), fb.read()
+        if da == db:
+            continue
+        if not (added and name.endswith(".json")):
+            return False
+        ra, rb = json.loads(da), json.loads(db)
+        if {k: v for k, v in ra.items() if k not in added} != rb:
+            return False
     return True
 
 
@@ -178,7 +186,9 @@ def main():
     checks["daz_names_left_out"] = len(lost("partial")) == 1 and partial.startswith("Genesis 9: 3 ") and all(
         label in partial for label in daz["info"].get("labels", ["?"]))
     checks["menu_script_package"] = same_objects(os.path.join(run, "pkg-anim"), os.path.join(run, "pkg-action"))
-    checks["static_as_before"] = same_objects(os.path.join(run, "pkg-static"), os.path.join(run, "pkg-old"))
+    # the figure node (format 0.10, plan item 10.2) is the one field the old exporter did not write
+    checks["static_as_before"] = same_objects(os.path.join(run, "pkg-static"), os.path.join(run, "pkg-old"),
+                                              added=("node",))
     info["package_bytes"] = {k: folder_size(os.path.join(run, "pkg-" + k)) for k in ("anim", "static")}
 
     # --- the import

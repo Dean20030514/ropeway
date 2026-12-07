@@ -7,7 +7,11 @@
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
-//           warnings: [...], timings: {...} }.
+//           timeline, warnings: [...], timings: {...} }.
+// A package with a timeline (plan item 10.2) keys its pose presets at every frame: Daz takes the frame rate and range
+// (timeline: { fps, start_frame, frame_count, current_frame } as set, else null) and each pose also has frames, keys
+// and blocked: [{ channel, frame, frames, value, target, limited }], the channels that did not reach the preset's
+// value (limited: held by their limits) from their first such frame on.
 // Undo: wrapped in one hold (UndoStack.beginHold() / accept(), or beginUndo() / acceptUndo() as Load from Blender.dsa
 // does) the load is one undo step (checked with pose presets; morphs and maps not tested); without a hold Daz records
 // only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
@@ -347,6 +351,205 @@ function applyPose(fig, asset, warnings) {
     };
 }
 
+// ---------------------------------------------------------------- animated poses (plan item 10.2)
+
+const TICKS_PER_SECOND = 4800;
+
+function setTimeline(timeline, warnings) {
+    // Daz Studio's frame rate, animation range and play range from the package's timeline (format/SPEC.md
+    // "Animation"); the play range stays within the animation range, so that goes first
+    const exact = TICKS_PER_SECOND / timeline.fps;
+    const step = Math.max(1, Math.round(exact));
+    if (Math.abs(exact - step) > 1e-6) {
+        warnings.push("Daz Studio's frame rate is 4800 over a whole number: " + timeline.fps + " fps became "
+            + (TICKS_PER_SECOND / step).toFixed(3) + " fps");
+    }
+    Scene.setTimeStep(step);
+    const start = timeline.start_frame * step;
+    const end = (timeline.start_frame + timeline.frame_count - 1) * step;
+    Scene.setAnimRange(new DzTimeRange(start, end));
+    Scene.setPlayRange(new DzTimeRange(start, end));
+    return { step: step, start: start, end: end, frames: timeline.frame_count, first: timeline.start_frame };
+}
+
+function frameValues(keys, timeline, url) {
+    // the preset's value at every frame of the timeline: one key [seconds, value] per frame, or one for all
+    const out = [];
+    if (keys.length === 1) {
+        for (let i = 0; i < timeline.frame_count; i++) {
+            out.push(keys[0][1]);
+        }
+        return out;
+    }
+    const byFrame = {};
+    keys.forEach(function (k) { byFrame[Math.round(k[0] * timeline.fps)] = k[1]; });
+    for (let i = 0; i < timeline.frame_count; i++) {
+        const v = byFrame[timeline.start_frame + i];
+        if (v === undefined) {
+            throw new Error(url + " has no key at frame " + (timeline.start_frame + i));
+        }
+        out.push(v);
+    }
+    return out;
+}
+
+function hasKeysIn(prop, start, end) {
+    for (let i = 0; i < prop.getNumKeys(); i++) {
+        const t = prop.getKeyTime(i);
+        if (t >= start && t <= end) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function applyAnimatedPose(fig, asset, timeline, range, warnings) {
+    // Every frame of the range as applyPose sets one pose: the sliders' own values, then each channel so that Daz
+    // shows the preset's value (what ERC adds at that frame subtracted). A property is left as it is while Daz shows
+    // the preset's value with it; from the first frame where it does not, it is keyed at every frame, the frames
+    // before with the raw values they had, so no key changes a frame already set. Keys are linear.
+    const duf = readJson(asset.path);
+    const targets = [];
+    const missing = [];
+    (duf.scene && duf.scene.animations || []).forEach(function (a) {
+        const c = presetTarget(fig, a.url);
+        if (c) {
+            targets.push({ url: a.url, prop: c.prop, own: c.own, values: frameValues(a.keys, timeline, a.url),
+                keyed: false, setAt: -1, raws: [], off: null });
+        } else {
+            missing.push(a.url);
+        }
+    });
+    const n = range.frames;
+    const unlocked = {};
+    function unlocking(t, fn) {
+        const locked = t.prop.isLocked();
+        if (locked) {
+            t.prop.lock(false);
+            unlocked[t.url] = true;
+        }
+        try {
+            fn();
+        } finally {
+            if (locked) {
+                t.prop.lock(true);
+            }
+        }
+    }
+    function timeOf(i) {
+        return range.start + i * range.step;
+    }
+    function key(t, i, raw) {
+        unlocking(t, function () {
+            if (!t.keyed) {
+                t.keyed = true;
+                for (let j = 0; j < i; j++) {
+                    t.prop.setValue(timeOf(j), t.raws[j]);
+                }
+            }
+            t.prop.setValue(timeOf(i), raw);
+        });
+        t.setAt = i;
+    }
+    function keyShown(t, i) {
+        // keys the raw value at which Daz shows the preset's value, worked out with the limits off for the moment
+        // (see applyPose); false when that is the raw value it has (a limit keeps the channel from the value)
+        const clamped = t.prop.isClamped();
+        if (clamped) {
+            t.prop.setIsClamped(false);
+        }
+        try {
+            const raw = t.prop.getRawValue();
+            const want = raw + t.values[i] - t.prop.getValue();
+            if (Math.abs(want - raw) <= TOLERANCE * 1e-3) {
+                return false;
+            }
+            key(t, i, want);
+            return true;
+        } finally {
+            if (clamped) {
+                t.prop.setIsClamped(true);
+            }
+        }
+    }
+    // the keys the preset's properties have inside the range go
+    targets.forEach(function (t) {
+        if (hasKeysIn(t.prop, range.start, range.end)) {
+            unlocking(t, function () { t.prop.deleteKeys(new DzTimeRange(range.start, range.end)); });
+        }
+    });
+    for (let i = 0; i < n; i++) {
+        Scene.setTime(timeOf(i));
+        targets.forEach(function (t) {
+            if (t.own && (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE)) {
+                key(t, i, t.values[i]);
+            }
+        });
+        for (let pass = 0; pass < 4; pass++) {
+            let off = 0;
+            targets.forEach(function (t) {
+                if (!t.own && Math.abs(t.values[i] - t.prop.getValue()) > TOLERANCE && keyShown(t, i)) {
+                    off++;
+                }
+            });
+            if (off === 0) {
+                break;
+            }
+        }
+        targets.forEach(function (t) {
+            if (t.keyed && t.setAt !== i) {
+                key(t, i, t.prop.getRawValue()); // the frame as it is, so the next key cannot change it
+            }
+            t.raws.push(t.prop.getRawValue());
+            const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
+            if (Math.abs(v - t.values[i]) > TOLERANCE) {
+                if (!t.off) {
+                    t.off = { frame: range.first + i, value: v, target: t.values[i], count: 0 };
+                }
+                t.off.count++;
+            }
+        });
+    }
+    let keys = 0;
+    targets.forEach(function (t) {
+        if (!t.keyed) {
+            return;
+        }
+        keys += n;
+        unlocking(t, function () {
+            for (let k = 0; k < t.prop.getNumKeys(); k++) {
+                const time = t.prop.getKeyTime(k);
+                if (time >= range.start && time <= range.end) {
+                    t.prop.setKeyInterpolationType(k, t.prop.InterpLinear);
+                }
+            }
+        });
+    });
+    const blocked = [];
+    targets.forEach(function (t) {
+        if (!t.off) {
+            return;
+        }
+        const limited = t.prop.isClamped() && (t.off.target < t.prop.getMin() || t.off.target > t.prop.getMax());
+        const channel = t.url.replace("name://@selection", "");
+        blocked.push({ channel: channel, frame: t.off.frame, frames: t.off.count, value: t.off.value,
+            target: t.off.target, limited: limited });
+        warnings.push(asset.name + ": " + channel + " is " + t.off.value.toFixed(4) + " instead of "
+            + t.off.target.toFixed(4) + " at frame " + t.off.frame + (t.off.count > 1 ? " (and " + (t.off.count - 1)
+            + " more frames)" : "") + (limited ? " (outside its limits " + t.prop.getMin() + " to "
+            + t.prop.getMax() + "; turn limits off to reach it)" : ""));
+    });
+    if (missing.length) {
+        warnings.push(asset.name + ": " + missing.length + " channels not found on " + fig.getLabel() + ", e.g. " + missing[0]);
+    }
+    return {
+        name: asset.name, figure: String(fig.getLabel()), channels: targets.length,
+        sliders: targets.filter(function (t) { return t.own; }).length,
+        changed: targets.filter(function (t) { return t.keyed; }).length, unlocked: Object.keys(unlocked).length,
+        frames: n, keys: keys, blocked: blocked,
+    };
+}
+
 // ---------------------------------------------------------------- displacement maps
 
 const DISPLACEMENT = ["Displacement Strength", "Minimum Displacement", "Maximum Displacement",
@@ -641,11 +844,13 @@ function loadClothing(fig, asset, warnings) {
 function loadPackage(opts) {
     const t0 = Date.now();
     const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], warnings: [],
-        timings: {} };
+        timeline: null, timings: {} };
     const manifest = readManifest(opts.manifest);
     const packageDir = folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
+    const timeline = manifest.timeline || null; // pose presets with a key per frame (format/SPEC.md "Animation")
+    let range = null;
     let failed = 0;
     try {
         ["morph", "pose", "displacement", "clothing"].forEach(function (type) {
@@ -661,6 +866,13 @@ function loadPackage(opts) {
                         const r = loadMorph(fig, asset, packageDir, result.warnings);
                         r.value = asset.value;
                         loaded.push(r);
+                    } else if (type === "pose" && timeline) {
+                        if (!range) {
+                            range = setTimeline(timeline, result.warnings);
+                            result.timeline = { fps: TICKS_PER_SECOND / range.step, start_frame: range.first,
+                                frame_count: range.frames, current_frame: timeline.current_frame };
+                        }
+                        result.poses.push(applyAnimatedPose(fig, asset, timeline, range, result.warnings));
                     } else if (type === "pose") {
                         result.poses.push(applyPose(fig, asset, result.warnings));
                     } else if (type === "clothing") {
@@ -685,6 +897,9 @@ function loadPackage(opts) {
             });
         });
     } finally {
+        if (range) {
+            Scene.setTime(timeline.current_frame * range.step);
+        }
         restoreSelection(saved);
     }
     result.ok = failed === 0

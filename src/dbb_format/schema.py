@@ -23,6 +23,7 @@ VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 # AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
 ANIMATED_BONE_CHANNELS = ("rotation", "translation", "scale", "general_scale")
+ROTATION_ORDERS = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
 
 
 class Field:
@@ -93,6 +94,12 @@ RECORDS = {
         "offset_channels": F("array<DrivenChannel>", "figure"),
         "driven_pivots": F("array<DrivenPivot>", "figure"),
         "animation": F("Animation|null", "no"),
+        "node": F("Node|null", "no"),
+    },
+    "Node": {
+        "center": F("vec3"),
+        "orientation": F("quat"),
+        "rotation_order": F("string", values=ROTATION_ORDERS),
     },
     "Animation": {
         "world_matrices": F("array<mat4>"),
@@ -165,7 +172,7 @@ RECORDS = {
         "center": F("vec3"),
         "end": F("vec3"),
         "orientation": F("quat"),
-        "rotation_order": F("string", values=("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")),
+        "rotation_order": F("string", values=ROTATION_ORDERS),
         "inherits_scale": F("boolean"),
     },
     "Skin": {
@@ -849,6 +856,8 @@ def validate_manifest(manifest, strict=True):
             errors.append("timeline.fps: must be positive")
         if timeline["frame_count"] < 1:
             errors.append("timeline.frame_count: must be at least 1")
+        if manifest["direction"] == "blender_to_daz" and timeline["start_frame"] < 0:
+            errors.append("timeline.start_frame: Daz Studio's timeline starts at frame 0")
     for i, asset in enumerate(manifest["assets"]):
         _asset_rules(asset, f"assets[{i}]", errors)
     ids = set()

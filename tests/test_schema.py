@@ -583,6 +583,39 @@ class RuleTest(unittest.TestCase):
         self.root["manifest"].pop("timeline")
         self.assertEqual(_support.validate_root(self.root), [])
 
+    def test_22_blender_to_daz_timeline(self):
+        # plan item 10.2: animated pose presets; Daz's timeline has no negative frames
+        m = synth.blender_to_daz_manifest()
+        m["timeline"] = {"fps": 24.0, "start_frame": 1, "frame_count": 250, "current_frame": 1}
+        self.assertEqual(schema.validate_manifest(m), [])
+        m["timeline"]["start_frame"] = 0
+        self.assertEqual(schema.validate_manifest(m), [])
+        m["timeline"]["start_frame"] = -1
+        self.assertTrue(any("timeline.start_frame" in e for e in schema.validate_manifest(m)))
+        # Daz writes its own negative frames' timeline as it is (a daz_to_blender package is read, not loaded in Daz)
+        self.root["manifest"]["timeline"]["start_frame"] = -1
+        self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_node(self):
+        self.assertEqual(self.fig["node"]["rotation_order"], synth.NODE_ROTATION_ORDER)
+        cases = [
+            (lambda n: n.__setitem__("rotation_order", "XXY"), "rotation_order"),
+            (lambda n: n.pop("center"), "center"),
+            (lambda n: n.__setitem__("orientation", [1.0, 0.0, 0.0]), "orientation"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                mutate(self.root["objects"]["CubeFigure"]["node"])
+                self.assertReported(text)
+        for value in (None, "absent"):  # packages written before Object.node
+            self.root = _support.sample_d2b()
+            if value is None:
+                self.root["objects"]["CubeFigure"]["node"] = None
+            else:
+                self.root["objects"]["CubeFigure"].pop("node")
+            self.assertEqual(_support.validate_root(self.root), [])
+
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True
         self.assertReported("expected number")

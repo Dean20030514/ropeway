@@ -40,6 +40,14 @@ TRANSLATIONS = {
         ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
               "re-timed to the scene's frame rate)"):
             "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
+        ("*", "Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
+              "constraints, IK, a Rigify rig); Daz takes the frame rate and range"):
+            "把帧范围内每一帧的姿势写出（带动骨骼的一切都算：关键帧、约束、IK、Rigify 控制骨架）；Daz 会改用这里的帧率和范围",
+        ("*", "Scene Frame Range"): "场景帧范围",
+        ("*", "Export the scene's frame range (its preview range when that is on)"):
+            "导出场景的帧范围（开启预览范围时用预览范围）",
+        ("*", "First frame to export"): "导出的第一帧",
+        ("*", "Last frame to export"): "导出的最后一帧",
         ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
         ("Operator", "Export to Daz"): "导出到 Daz",
         ("*", "Export to Daz"): "导出到 Daz",
@@ -292,6 +300,15 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
                               description="Write the armature's pose and the Daz sliders' values as a Daz pose preset",
                               default=True)
     pose_name: StringProperty(name="Pose Name")
+    animation: BoolProperty(
+        name="Animation", default=False,
+        description="Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
+                    "constraints, IK, a Rigify rig); Daz takes the frame rate and range")
+    scene_range: BoolProperty(
+        name="Scene Frame Range", default=True,
+        description="Export the scene's frame range (its preview range when that is on)")
+    frame_start: IntProperty(name="Start", default=1, min=0, description="First frame to export")
+    frame_end: IntProperty(name="End", default=250, min=0, description="Last frame to export")
     bake_detail: BoolProperty(
         name="Bake Sculpted Detail", default=False,
         description="Bake what is sculpted on the Multires modifier into displacement maps for the figure's "
@@ -317,6 +334,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
                 setattr(self, key, defaults[key])
         self.export_pose = defaults["export_pose"] and self.export_pose
         self.bake_detail = defaults["bake_detail"] or self.bake_detail
+        if self.scene_range:  # the custom range starts from the scene's
+            self.frame_start, self.frame_end = (max(0, v) for v in exporter.scene_frame_range(context.scene))
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -333,6 +352,16 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         sub = layout.row()
         sub.enabled = arm is not None and self.export_pose
         sub.prop(self, "pose_name")
+        row = layout.row()
+        row.enabled = arm is not None and self.export_pose
+        row.prop(self, "animation")
+        sub = row.row()
+        sub.enabled = self.animation
+        sub.prop(self, "scene_range")
+        sub = row.row(align=True)
+        sub.enabled = self.animation and not self.scene_range
+        sub.prop(self, "frame_start")
+        sub.prop(self, "frame_end")
         if any(m.type == "MULTIRES" for m in mesh.modifiers):
             row = layout.row()
             row.prop(self, "bake_detail")
@@ -349,7 +378,9 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
                 context, context.active_object, content_dir, package_dir,
                 shape_keys=[self.shape_key] if self.shape_key else [], group=self.group,
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
-                map_size=int(self.map_size))
+                map_size=int(self.map_size), animation=self.animation and self.export_pose,
+                frame_start=None if self.scene_range else self.frame_start,
+                frame_end=None if self.scene_range else self.frame_end)
         except Exception as e:  # every refusal is a message, not a traceback
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}
@@ -479,7 +510,8 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             return {"FINISHED"}
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
-            export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], send=True)
+            export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
+            send=True)
         return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
 
 

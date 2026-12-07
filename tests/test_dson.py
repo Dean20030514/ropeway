@@ -161,6 +161,61 @@ class PoseTest(unittest.TestCase):
                 dson.pose_duf("/p.duf", [], morphs={name: 1.0})
 
 
+class AnimatedPoseTest(unittest.TestCase):
+    """Plan item 10.2 (format/SPEC.md "Animation"): one key per frame at frame / fps, one key for a constant."""
+
+    @staticmethod
+    def frames(count, start=0):
+        out = []
+        for i in range(count):
+            f = start + i
+            out.append({"bones": [{"bone": "lower", "rotation": [0.0, 10.0 * f, 0.0], "translation": [0.0, 0.0, 0.0],
+                                   "scale": [1.0, 1.0, 1.0], "general_scale": 1.0}],
+                        "figure": {"rotation": [0.0, 0.0, 0.0], "translation": [2.0 * f, 0.0, 0.0],
+                                   "scale": [1.0, 1.0, 1.0], "general_scale": 1.0},
+                        "morphs": {"Smile": 0.5 + 1e-9 * f, "Happy": 0.1 * f}})
+        return out
+
+    def test_keys(self):
+        d = dson.animated_pose_duf("/People/P/Walk.duf", self.frames(4, start=3), 24.0, 3,
+                                   modified="2026-12-07T00:00:00Z")
+        self.assertEqual(d["asset_info"]["type"], "preset_pose")
+        anims = {a["url"]: a["keys"] for a in d["scene"]["animations"]}
+        self.assertEqual(len(anims), 10 + 10 + 2)
+        times = [3 / 24.0, 4 / 24.0, 5 / 24.0, 6 / 24.0]
+        self.assertEqual(anims["name://@selection/lower:?rotation/y/value"],
+                         [[t, 10.0 * f] for t, f in zip(times, range(3, 7))])
+        self.assertEqual(anims["name://@selection:?translation/x/value"], [[t, 2.0 * f] for t, f in zip(times, range(3, 7))])
+        self.assertEqual(anims["name://@selection#Happy:?value/value"][1], [times[1], 0.1 * 4])
+        # constant (within CONSTANT_TOLERANCE): one key at the first frame
+        self.assertEqual(anims["name://@selection/lower:?rotation/x/value"], [[times[0], 0.0]])
+        self.assertEqual(anims["name://@selection#Smile:?value/value"], [[times[0], 0.5 + 3e-9]])
+        # the same properties and order as a single pose of the first frame
+        single = dson.pose_duf("/p.duf", self.frames(1, start=3)[0]["bones"], self.frames(1, start=3)[0]["figure"],
+                               self.frames(1, start=3)[0]["morphs"])
+        self.assertEqual([a["url"] for a in d["scene"]["animations"]],
+                         [a["url"] for a in single["scene"]["animations"]])
+
+    def test_one_frame(self):
+        d = dson.animated_pose_duf("/p.duf", self.frames(1), 30.0, 0)
+        self.assertTrue(all(len(a["keys"]) == 1 and a["keys"][0][0] == 0.0 for a in d["scene"]["animations"]))
+
+    def test_bad_input(self):
+        with self.assertRaises(dson.DsonError):
+            dson.animated_pose_duf("/p.duf", [], 30.0, 0)
+        for fps in (0, -24.0, float("nan"), "24"):
+            with self.assertRaises(dson.DsonError, msg=repr(fps)):
+                dson.animated_pose_duf("/p.duf", self.frames(2), fps, 0)
+        frames = self.frames(3)
+        del frames[2]["morphs"]["Happy"]
+        with self.assertRaises(dson.DsonError):
+            dson.animated_pose_duf("/p.duf", frames, 30.0, 0)
+        frames = self.frames(3)
+        frames[1]["bones"][0]["rotation"][1] = float("nan")
+        with self.assertRaises(dson.DsonError):
+            dson.animated_pose_duf("/p.duf", frames, 30.0, 0)
+
+
 def _prop_mesh():
     """A pentagon and a quad sharing the edge 1-2; vertex 1 has another UV in the quad (a seam), vertex 2 the same
     UV value under another index."""

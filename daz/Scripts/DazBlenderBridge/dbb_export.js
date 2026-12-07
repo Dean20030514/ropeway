@@ -2172,6 +2172,9 @@ function exportPackageNow(opts) {
                 conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: nv },
                 world_matrix: restWorldMatrix(node),
+                // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
+                node: { center: vec3(node.getOrigin()), orientation: quatHamilton(node.getOrientation()),
+                    rotation_order: String(node.getRotationOrder()) },
                 mesh: e.strands ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
                 materials: mats.materials,
                 morphs: f.records,

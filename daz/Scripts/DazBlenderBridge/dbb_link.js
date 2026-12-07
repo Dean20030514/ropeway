@@ -332,7 +332,10 @@ function writeReply(rootPath, id, ok, message, warnings, seconds) {
 function summary(r) {
     const parts = [];
     r.morphs.forEach(function (m) { parts.push("morph " + m.label + (m.updated ? " (updated)" : "")); });
-    r.poses.forEach(function (p) { parts.push("pose " + p.name + " (" + p.channels + " channels)"); });
+    r.poses.forEach(function (p) {
+        parts.push("pose " + p.name + " (" + p.channels + " channels" + (p.frames ? ", " + p.frames + " frames" : "")
+            + ")");
+    });
     (r.maps || []).forEach(function (m) { parts.push("displacement map on " + m.material); });
     (r.clothing || []).forEach(function (c) { parts.push("clothing " + c.label + (c.saved ? " (saved)" : "")); });
     const first = r.morphs[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];

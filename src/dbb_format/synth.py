@@ -107,6 +107,9 @@ def cube_slider_values(own=None, upper_x=UPPER_X):
     return formula.evaluate(controls, lambda _source: upper_x, own)  # upper's X rotation is the only bone source
 
 
+NODE_ROTATION_ORDER = "YZX"  # the cube figure node's (Object.node): not XYZ, so a wrong order shows
+
+
 def cube_figure(sliders=False):
     """A box 'figure' 20 cm tall with bones `lower` and `upper` and a bone `tip` at the top that a control turns;
     `upper` is bent 30 degrees about X. With `sliders`, the sliders of `cube_controls` at their exported values:
@@ -197,6 +200,7 @@ def cube_figure(sliders=False):
             "vertex_count": len(vertices),
         },
         "world_matrix": _identity(),
+        "node": {"center": [0.0, 0.0, 0.0], "orientation": identity_q, "rotation_order": NODE_ROTATION_ORDER},
         "mesh": {
             "vertex_count": len(vertices),
             "vertices": vertices,

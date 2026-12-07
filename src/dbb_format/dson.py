@@ -190,10 +190,39 @@ def _channel_entries(prefix, pose):
             continue
         values = pose[channel]
         for axis, value in zip(axes, values):
-            out.append({"url": f"{prefix}?{channel}/{axis}/value", "keys": [[0, value]]})
+            out.append((f"{prefix}?{channel}/{axis}/value", value))
     if "general_scale" in pose:
-        out.append({"url": f"{prefix}?scale/general/value", "keys": [[0, pose["general_scale"]]]})
+        out.append((f"{prefix}?scale/general/value", pose["general_scale"]))
     return out
+
+
+def _pose_values(bones, figure=None, morphs=None):
+    """[(preset URL, value)] of a pose (see `pose_duf`), checked."""
+    out = []
+    if figure:
+        out.extend(_channel_entries("name://@selection:", figure))
+    for pose in bones:
+        bone = pose["bone"]
+        if not bone or any(c in bone for c in ":/?#"):
+            raise DsonError(f"bad bone name {bone!r}")
+        out.extend(_channel_entries(f"name://@selection/{bone}:", pose))
+    for name, value in (morphs or {}).items():
+        if not isinstance(name, str) or not name.strip() or any(c in name for c in ":/?#") or \
+                any(ord(c) < 32 for c in name):
+            raise DsonError(f"bad modifier name {name!r}")
+        out.append((f"name://@selection#{quote(name)}:?value/value", value))
+    for url, value in out:
+        if not math.isfinite(value):
+            raise DsonError(f"{url}: value is not a finite number")
+    return out
+
+
+def _preset(asset_id, animations, author, modified):
+    return {
+        "file_version": DUF_FILE_VERSION,
+        "asset_info": _asset_info(asset_id, "preset_pose", author, modified),
+        "scene": {"animations": animations},
+    }
 
 
 def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, modified=None):
@@ -203,27 +232,47 @@ def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, m
     applied to the selected figure's bones. `figure`: the same channels for the figure node. `morphs`: modifier name
     to value (any Daz modifier name: Genesis 9's own expression presets set "Manic EF 01" as `#Manic%20EF%2001`).
     """
+    animations = [{"url": url, "keys": [[0, value]]} for url, value in _pose_values(bones, figure, morphs)]
+    return _preset(asset_id, animations, author, modified)
+
+
+CONSTANT_TOLERANCE = 1e-7  # degrees, cm or scale units: a series closer than this to its first value is one key
+
+
+def animated_pose_duf(asset_id, frames, fps, start_frame, author=DEFAULT_AUTHOR, modified=None):
+    """An animated DSON pose preset (dict; format/SPEC.md "Animation", plan item 10.2).
+
+    `frames`: per frame from `start_frame` on, a dict with the `pose_duf` arguments `bones`, `figure` (optional) and
+    `morphs`, every frame the same properties. Each property gets one key `[frame / fps, value]` per frame, or a
+    single key at `start_frame / fps` when its values stay within CONSTANT_TOLERANCE of the first."""
+    if not frames:
+        raise DsonError("an animated pose needs at least one frame")
+    if not (isinstance(fps, (int, float)) and math.isfinite(fps) and fps > 0):
+        raise DsonError(f"bad frame rate {fps!r}")
+    series = {}
+    order = []
+    for i, fr in enumerate(frames):
+        values = _pose_values(fr["bones"], fr.get("figure"), fr.get("morphs"))
+        if i == 0:
+            order = [url for url, _ in values]
+            series = {url: [v] for url, v in values}
+            if len(series) != len(order):
+                raise DsonError("a property is listed twice")
+            continue
+        if len(values) != len(order) or any(url not in series for url, _ in values):
+            raise DsonError(f"frame {start_frame + i} does not have the same properties as the first frame")
+        for url, v in values:
+            series[url].append(v)
+    times = [(start_frame + i) / fps for i in range(len(frames))]
     animations = []
-    if figure:
-        animations.extend(_channel_entries("name://@selection:", figure))
-    for pose in bones:
-        bone = pose["bone"]
-        if not bone or any(c in bone for c in ":/?#"):
-            raise DsonError(f"bad bone name {bone!r}")
-        animations.extend(_channel_entries(f"name://@selection/{bone}:", pose))
-    for name, value in (morphs or {}).items():
-        if not isinstance(name, str) or not name.strip() or any(c in name for c in ":/?#") or \
-                any(ord(c) < 32 for c in name):
-            raise DsonError(f"bad modifier name {name!r}")
-        animations.append({"url": f"name://@selection#{quote(name)}:?value/value", "keys": [[0, value]]})
-    for a in animations:
-        if not math.isfinite(a["keys"][0][1]):
-            raise DsonError(f"{a['url']}: value is not a finite number")
-    return {
-        "file_version": DUF_FILE_VERSION,
-        "asset_info": _asset_info(asset_id, "preset_pose", author, modified),
-        "scene": {"animations": animations},
-    }
+    for url in order:
+        vals = series[url]
+        if all(abs(v - vals[0]) <= CONSTANT_TOLERANCE for v in vals):
+            keys = [[times[0], vals[0]]]
+        else:
+            keys = [[t, v] for t, v in zip(times, vals)]
+        animations.append({"url": url, "keys": keys})
+    return _preset(asset_id, animations, author, modified)
 
 
 # ------------------------------------------------------------------ static props (plan item 8.4)

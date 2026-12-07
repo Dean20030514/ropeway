@@ -108,36 +108,31 @@ def euler_solutions(r, rotation_order):
     return first, tuple(other[a] for a in "XYZ")
 
 
-_PI_THRESH = math.degrees(5.1)
-_BIG, _SMALL = math.degrees(3.2), math.degrees(1.6)
-
-
 def compatible_euler(eul, old):
-    """Blender's `compatible_eul` in degrees: `eul` shifted by whole turns toward `old`."""
+    """Blender's `compatible_eul` in degrees (since Blender 3.6, !104856: half-turn thresholds): `eul` shifted by
+    whole turns toward `old`."""
     eul = list(eul)
     d = [0.0, 0.0, 0.0]
     for i in range(3):
         d[i] = eul[i] - old[i]
-        if d[i] > _PI_THRESH:
+        if d[i] > 180.0:
             eul[i] -= math.floor(d[i] / 360.0 + 0.5) * 360.0
-        elif d[i] < -_PI_THRESH:
+        elif d[i] < -180.0:
             eul[i] += math.floor(-d[i] / 360.0 + 0.5) * 360.0
         d[i] = eul[i] - old[i]
     for i in range(3):
         j, k = (i + 1) % 3, (i + 2) % 3
-        if abs(d[i]) > _BIG and abs(d[j]) < _SMALL and abs(d[k]) < _SMALL:
+        if abs(d[i]) > 180.0 and abs(d[j]) < 90.0 and abs(d[k]) < 90.0:
             eul[i] += -360.0 if d[i] > 0.0 else 360.0
     return tuple(eul)
 
 
 def channels_near(r, rotation_order, near):
     """The channels of `r` that Blender's drivers read for a bone whose own Euler channels are `near` (driver
-    variables with rotation mode Auto, Blender's `mat3_normalized_to_compatible_eulO`): of the two solutions, each
-    shifted by whole turns toward `near`, the one with the smaller sum of differences; a tie keeps the first."""
-    best, best_d = None, None
-    for sol in euler_solutions(r, rotation_order):
-        e = compatible_euler(sol, near)
-        d = sum(abs(e[i] - near[i]) for i in range(3))
-        if best is None or d < best_d:
-            best, best_d = e, d
-    return best
+    variables with rotation mode Auto): of the two solutions the one with the smaller sum of absolute angles (a tie
+    keeps the first, Blender's `mat3_normalized_to_eulO`), shifted by whole turns toward `near` (`compatible_euler`).
+    Measured in Blender 5.2.5 and 5.3.0 against 600 bones turned by a constraint away from their own channels
+    (tests/blender/test_driver_euler.py)."""
+    first, other = euler_solutions(r, rotation_order)
+    best = other if sum(abs(v) for v in first) > sum(abs(v) for v in other) else first
+    return compatible_euler(best, near)

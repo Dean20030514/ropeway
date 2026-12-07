@@ -58,7 +58,8 @@ A package is a folder:
   `Object.offset_channels` and `Object.driven_pivots` (the DrivenPivot record), rules 13 and 14; the rest shape and the
   skeleton are measured with the sliders' own values at 0.
 - Changes in 0.10: animation (see "Animation"): `Manifest.timeline` (the Timeline record), `Object.animation` (the
-  Animation and AnimatedChannel records), rule 22.
+  Animation and AnimatedChannel records), `Object.node` (the Node record), rule 22; a `blender_to_daz` package with a
+  timeline carries animated pose presets.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -462,6 +463,27 @@ one value per frame.
   frame range to the timeline's unless asked not to; then frame `f` lands at `f / fps` seconds of the scene.
 - An animated property the writer cannot carry (a slider in a group that is not exported, a morph that is not exported,
   a figure's `/Actor` shape controls, which stay baked) is reported in the writer's warnings.
+- `Object.node` (written by Daz Studio for every object: `getOrigin()`, `getOrientation()`, `getRotationOrder()`) is
+  what the way back needs to turn an object transform into the node's own channels, as `Bone` is for a bone.
+
+Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated pose presets.
+
+- Every `pose` asset has, per channel and modifier value, one key `[f / fps, value]` per frame `f` from `start_frame` to
+  `start_frame + frame_count - 1` (Blender's frame numbers and frame rate, `render.fps / render.fps_base`), or a single
+  key at `start_frame / fps` when the value is the same at every frame. The values are those of a single pose taken at
+  that frame: whatever moves the Daz bones in Blender's viewport (keys, constraints, drivers, IK, a Rigify control rig,
+  another armature the bones follow) counts. `current_frame` is Blender's current frame.
+- With animation the figure node's own channels are written too when the armature object's transform, relative to its
+  parent object (the importer parents objects as Daz did), changes over the frames. They are measured with the
+  figure's `Object.node` as imported; each frame's Euler triple is the one nearest the previous frame's. A figure
+  imported without `Object.node` keeps its transform in Daz, with a warning.
+- The Daz loader sets Daz Studio's frame rate (`Scene.setTimeStep(4800 / fps)` ticks, rounded with a warning when not
+  whole) and its animation and play range to the frames, removes the keys the preset's properties have inside them,
+  and keys every frame with linear interpolation: the sliders' own values, then each channel so that Daz shows the
+  preset's value (what ERC adds at that frame subtracted, as for a single pose). A property whose value is the same at
+  every frame is keyed only where it would otherwise show something else. Locked channels are unlocked for the moment;
+  channels their limits keep from the value are listed with the first such frame and the number of frames. The scene
+  ends at `current_frame`.
 
 ## Mailbox
 
@@ -593,6 +615,15 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `offset_channels` | array<DrivenChannel> | figure | | Bone channels to which a control adds (see "Sliders"). |
 | `driven_pivots` | array<DrivenPivot> | figure | | Joint centres a control moves (see "Sliders"). |
 | `animation` | Animation\|null | no | | What changes over `Manifest.timeline` (see "Animation"); absent or null when not exported. |
+| `node` | Node\|null | no | | How the node's own translation, rotation and scale channels are measured (see "Animation"); absent or null in packages written before it. |
+
+### Node
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `center` | vec3 | yes | | The node's origin (Daz cm, at rest), the point its rotation and scale keep. |
+| `orientation` | quat | yes | | The axes of its channels, as `Bone.orientation`. |
+| `rotation_order` | string | yes | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | Order of its rotation channels. |
 
 ### Animation
 
@@ -903,6 +934,7 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `frame_count` at least 1; `world_matrices` and every channel's `values` have one entry or `frame_count`; a channel
     names exactly one of `bone` (with `channel`, and `axis` unless `channel` is `general_scale`; a bone of the object's
     skeleton), `control` (a slider of the object) or `morph` (a `shape` Morph of the object), and no property twice.
+    In a `blender_to_daz` package `timeline.start_frame` is at least 0 (Daz Studio's timeline starts at frame 0).
 
 ## DSON assets written by "Blender to Daz"
 
@@ -969,18 +1001,21 @@ What the Blender exporter writes:
   the inverse of the model in "Space and units"): the translation is where the joint centre moved, the scale is
   per axis of the bone orientation with `scale/general` 1, and the rotation channels are the Euler angles of
   `O^-1 L O` in the bone's rotation order. Of a rotation's two Euler triples the exporter writes the one the
-  importer's corrective drivers read (`rotation.channels_near`, Blender's compatible-Euler rule with the bone's own
-  Euler channels as reference), so a middle angle past 90 degrees (Genesis 9's upper arm at Y -110) comes back as
-  posed and Daz's correctives read the same values as Blender's; bones without Euler channels get the triple with the
-  middle angle within [-90, 90]. The figure node's own channels are not written. Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
+  importer's corrective drivers read (`rotation.channels_near`: the triple with the smaller sum of absolute angles,
+  shifted by whole turns toward the bone's own Euler channels as Blender's `compatible_eul` does since Blender 3.6;
+  constraints, the sliders' offsets included, are not in that reference; `tests/blender/test_driver_euler.py`), so a
+  middle angle past 90 degrees (Genesis 9's upper arm at Y -110) comes back as posed and Daz's correctives read the
+  same values as Blender's, also where IK, Rigify or another armature turn the bone; bones without Euler channels get
+  the triple with the middle angle within [-90, 90]. The figure node's own channels are not written (with animation they can be, see
+  "Animation"). Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
   that this is what Daz shows (see the Daz script `Load from Blender`).
 - Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"), which the Daz loader sets
   as it is, before the channels; a channel that shows the preset's value with the raw value it had before the preset
   keeps that raw value (channels the pose drives: Daz's own loading puts the shown value into the raw value), any
   other gets the preset's value minus what ERC adds, read with the channel's limits off for the moment (at a limit,
   what Daz shows minus the raw value is not what ERC adds). A joint centre the sliders moved (the bone's "pivot+" helper) is the centre the
-  bone's channels are measured about, and the Euler triple is picked near the bone's own Euler channels plus what its
-  "offset" helper adds. Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a
+  bone's channels are measured about; the Euler triple is picked as above (what its "offset" helper adds is not in
+  the reference, plan item 10.2). Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a
   tongue posed by hand in Blender does not come back.
 - Clothing: the mesh as the viewport shows it (modifiers and shape keys evaluated), in the figure's rest space (see
   "Clothing"); faces with more than 4 corners become fans of triangles from their first corner; one face group named

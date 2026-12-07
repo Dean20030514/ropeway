@@ -1,0 +1,437 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 10.2 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear (read only)
+// and loads the packages tests/blender/anim_to_daz_g9.py wrote (job.combos: its anim-combos files) with Load from
+// Blender's loader (dbb_import.js loadPackage, pose only), recording what Daz shows at every frame in
+// ds-<combination file>/<label>.json as tests/daz/sliders_g9.dsa records (vertices, bones, values, own values).
+// Limits are off for every bone channel except those only formulas drive (Blender has none; as sliders_g9.dsa); locks
+// stay on: the loader unlocks what it sets. A package whose preset leaves the figure node out (Blender's armature
+// object did not move) must leave the figure's keys as they were (figureKept); the test then puts the figure back at
+// rest, where Blender's armature is. In this order:
+//   1. each static package: Daz's timeline (time step, ranges, current time) before and after the load;
+//   2. each animated package (native, driver-rig, rigify): the timeline after the load, the keys of every property the
+//      preset names (keyed ones: one linear key at each frame time of the range), then every frame; after the first
+//      native one, negative control: its preset keyed as Daz's own preset loading keys it (raw value = preset value,
+//      nothing subtracted for ERC), every frame recorded as native-naive-f<frame>;
+//   3. without the plugin: the request the first combination file's Blender left in its test mailbox, loaded by Load
+//      from Blender (no dialog, { pending: true, mailbox }); its reply, timeline and keys, then every frame as
+//      mailbox-f<frame> (ds-mailbox);
+//   4. the limits back on, each limits package: Daz's limits of the head's Y rotation, the blocked list, every frame.
+// job.plugin (daz_run with "plugin": true; job.mailbox: the mailbox the DazBlenderBridge plugin listens on; job.request:
+// a request file Blender left in another mailbox; job.scenario: its scenario in job.combos[0]): waits for the plugin's
+// presence, loads Genesis 9, puts the request into the plugin's inbox, waits for the plugin's reply and records every
+// frame as plugin-f<frame> (ds-plugin). Nothing else.
+// For tests/daz/check_anim_to_daz_g9.py.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\anim_to_daz_g9.dsa -Instance AnimToDaz -Job <job.json>
+//      -TimeoutSec 3000, job.json {"combos": ["<run>/anim-combos-5.2.json", "<run>/anim-combos-5.3.json"]}
+//      or {"plugin": true, "mailbox": "...", "request": "...", "scenario": "native", "combos": [...]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const dbbIn = require(scripts + "/dbb_import.js");
+    const link = require(scripts + "/dbb_link.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const TICKS = 4800;
+    const out = { ok: false, plugin: !!job.plugin, errors: {}, timings: {}, info: {}, loads: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = (out.timings[name] || 0) + Date.now() - t; }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    function waitFor(fn, ms, what) {
+        const t = Date.now();
+        for (;;) {
+            const v = fn();
+            if (v) { return v; }
+            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
+            processEvents();
+            sleep(100);
+        }
+    }
+    function mkdir(path) {
+        if (!new DzDir(dir).mkpath(path)) { throw new Error("cannot make " + path); }
+        return path;
+    }
+
+    if (job.plugin) {
+        // the plugin writes its presence within 5 s of starting
+        step("presence", function () {
+            waitFor(function () {
+                const d = new DzDir(job.mailbox + "/presence");
+                return d.exists() && d.entryList(["daz-*.json"], DzDir.Files).length ? true : null;
+            }, 30000, "no Daz presence from the plugin");
+        });
+    }
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+    });
+    processEvents();
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const figName = String(fig.getName());
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    out.info.family = family.map(function (n) { return String(n.getName()); });
+    // "figure/bone": the root's bones and the followers' own ones (Genesis 9 Mouth's tongue); byName: bare names
+    const bones = {}, byName = {};
+    fig.getAllBones().forEach(function (b) {
+        bones[figName + "/" + b.getName()] = b;
+        byName[String(b.getName())] = b;
+    });
+    family.slice(1).forEach(function (f) {
+        f.getAllBones().forEach(function (b) {
+            const name = String(b.getName());
+            if (!byName[name]) {
+                bones[String(f.getName()) + "/" + name] = b;
+                byName[name] = b;
+            }
+        });
+    });
+    const obj = fig.getObject();
+
+    function propOf(id) {
+        const k = id.lastIndexOf(":");
+        const owner = id.slice(0, k), name = id.slice(k + 1);
+        let o = byName[owner] || null;
+        if (!o && owner === figName) { o = fig; }
+        if (!o) {
+            const m = obj.findModifier(owner);
+            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
+            o = m;
+        }
+        return o && o.findProperty ? o.findProperty(name) : null;
+    }
+
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { throw new Error(node.getName() + ": not at base resolution"); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+
+    function record(label, ids, ownIds) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
+        const bonesTxt = Object.keys(bones).map(function (key) {
+            const b = bones[key];
+            const m = b.getWSTransform();
+            const o = b.getOrigin();
+            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
+            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
+        });
+        const values = {}, own = {};
+        (ids || []).forEach(function (id) {
+            const p = propOf(id);
+            values[id] = p ? p.getValue() : null;
+        });
+        (ownIds || []).forEach(function (id) {
+            const p = propOf(id);
+            own[id] = p ? p.getRawValue() : null;
+        });
+        return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
+            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + ",\"own\":"
+            + dbb.asciiJson(own, false) + "}";
+    }
+
+    // base resolution once, at frame 0 (set at another time, Daz would key the level there)
+    step("baseResolution", function () {
+        Scene.setTime(0);
+        family.forEach(function (n) {
+            const s = n.getObject().getCurrentShape();
+            const c = s.getLODControl ? s.getLODControl() : null;
+            if (c && c.getValue() !== 0) { c.setValue(0); }
+        });
+    });
+
+    const combos = (job.combos || []).map(function (path) {
+        return { path: path, base: String(new DzFileInfo(path).fileName()).replace(/\.json$/, ""), data: readJson(path) };
+    });
+    const GETTERS = {
+        rotation: ["getXRotControl", "getYRotControl", "getZRotControl"],
+        translation: ["getXPosControl", "getYPosControl", "getZPosControl"],
+        scale: ["getXScaleControl", "getYScaleControl", "getZScaleControl"],
+    };
+    const KINDS = ["rotation", "translation", "scale"];
+    const drivenOnly = {};
+    combos.forEach(function (c) { c.data.driven.forEach(function (d) { drivenOnly[d.join("/")] = true; }); });
+    const unclamped = [];
+    step("unlimit", function () {
+        let locked = 0;
+        function channels(key, node) {
+            KINDS.forEach(function (kind) {
+                GETTERS[kind].concat(kind === "scale" ? ["getScaleControl"] : []).forEach(function (g, i) {
+                    const p = node[g]();
+                    const kept = key && i < 3 && drivenOnly[key + "/" + kind + "/" + "xyz"[i]];
+                    if (!kept && p.isClamped && p.isClamped()) { p.setIsClamped(false); unclamped.push(p); }
+                    if (p.isLocked && p.isLocked()) { locked++; }
+                });
+            });
+        }
+        Object.keys(bones).forEach(function (key) { channels(key, bones[key]); });
+        channels(null, fig);
+        out.info.unclamped = unclamped.length;
+        out.info.lockedChannels = locked;
+    });
+
+    function selectFig() {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    }
+    function timelineNow() {
+        const a = Scene.getAnimRange(), p = Scene.getPlayRange();
+        return { step: Scene.getTimeStep(), anim: [a.start, a.end], play: [p.start, p.end], time: Scene.getTime() };
+    }
+    function poseFile(manifestPath) {
+        const a = readJson(manifestPath).assets.filter(function (x) { return x.type === "pose"; })[0];
+        if (!a) { throw new Error(manifestPath + " has no pose"); }
+        return a.path;
+    }
+    function frameStep(tl) { return Math.round(TICKS / tl.fps); }
+    function summary(r, before) {
+        return { ok: r.ok, timeline: r.timeline, warningCount: r.warnings.length, warnings: r.warnings.slice(0, 12),
+            ms: r.timings.total, before: before, after: timelineNow(),
+            poses: r.poses.map(function (p) {
+                return { name: p.name, channels: p.channels, sliders: p.sliders, changed: p.changed, unlocked: p.unlocked,
+                    frames: p.frames, keys: p.keys, blocked: p.blocked };
+            }) };
+    }
+    // the figure node's own channels: a preset without them (Blender's armature object did not move) leaves the
+    // figure's animation as it is (format/SPEC.md "Animation"); Blender's armature stays at rest, so the test puts the
+    // figure back at rest after checking that
+    const FIGURE = ["getXPosControl", "getYPosControl", "getZPosControl", "getXRotControl", "getYRotControl",
+        "getZRotControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];
+    function figureKeys() {
+        return FIGURE.map(function (g) {
+            const p = fig[g]();
+            const keys = [];
+            for (let i = 0; i < p.getNumKeys(); i++) { keys.push([p.getKeyTime(i), p.getKeyValue(i)]); }
+            return keys;
+        });
+    }
+    function figureAnimated(keys) { return keys.some(function (k) { return k.length > 1; }); }
+    function restFigure() {
+        const t = Scene.getTime();
+        Scene.setTime(0); // set at another time, Daz keys that time
+        FIGURE.forEach(function (g) {
+            const p = fig[g]();
+            const locked = p.isLocked();
+            if (locked) { p.lock(false); }
+            const n = p.getNumKeys();
+            if (n > 1) { p.deleteKeys(new DzTimeRange(p.getKeyTime(0), p.getKeyTime(n - 1))); }
+            if (p.getValue() !== p.getDefaultValue()) { p.setValue(p.getDefaultValue()); }
+            if (locked) { p.lock(true); }
+        });
+        Scene.setTime(t);
+    }
+    function presetMovesFigure(manifest) {
+        return readJson(poseFile(manifest)).scene.animations.some(function (a) {
+            return a.url.indexOf("name://@selection:") === 0;
+        });
+    }
+    function loadOne(manifest) {
+        selectFig();
+        const before = timelineNow();
+        const figureBefore = figureKeys();
+        const r = dbbIn.loadPackage({ manifest: manifest, morphs: false, pose: true, maps: false, clothing: false });
+        const s = summary(r, before);
+        s.movesFigure = presetMovesFigure(manifest);
+        if (!s.movesFigure) {
+            s.figureHadKeys = figureAnimated(figureBefore);
+            s.figureKept = JSON.stringify(figureKeys()) === JSON.stringify(figureBefore);
+            if (s.figureHadKeys) { restFigure(); }
+            s.figureAtRest = !figureAnimated(figureKeys());
+        }
+        return s;
+    }
+    // the keys of every property the preset names: keyed ones (more than one key: Daz gives a property without keys
+    // one) have one linear key at each frame time of the range and none else in it
+    function keyCheck(manifest, tl) {
+        const duf = readJson(poseFile(manifest));
+        const st = frameStep(tl);
+        const start = tl.start_frame * st, end = (tl.start_frame + tl.frame_count - 1) * st;
+        const r = { properties: 0, keyed: 0, missing: 0, wrongTimes: [], wrongCount: 0, notLinear: 0 };
+        duf.scene.animations.forEach(function (a) {
+            r.properties++;
+            const p = dbbIn.channelOf(fig, a.url);
+            if (!p) { r.missing++; return; }
+            if (p.getNumKeys() < 2) { return; }
+            const times = [];
+            for (let i = 0; i < p.getNumKeys(); i++) {
+                const t = p.getKeyTime(i);
+                if (t >= start && t <= end) {
+                    times.push(t);
+                    if (p.getKeyInterpolationType(i) !== p.InterpLinear) { r.notLinear++; }
+                }
+            }
+            if (!times.length) { return; }
+            r.keyed++;
+            let ok = times.length === tl.frame_count;
+            for (let i = 0; ok && i < times.length; i++) { ok = times[i] === start + i * st; }
+            if (!ok) {
+                r.wrongCount++;
+                if (r.wrongTimes.length < 5) { r.wrongTimes.push([a.url, times.length, times.slice(0, 4)]); }
+            }
+        });
+        return r;
+    }
+    function recordFrames(folder, prefix, sc, tl) {
+        const st = frameStep(tl);
+        let n = 0;
+        for (let f = sc.first; f <= sc.last; f++) {
+            Scene.setTime(f * st);
+            const label = prefix + "-f" + ("00" + f).slice(-3);
+            dbb.writeText(folder + "/" + label + ".json", record(label, sc.ids, sc.own_ids));
+            n++;
+        }
+        return n;
+    }
+    function scenario(c, label) {
+        const sc = c.data.scenarios.filter(function (s) { return s.label === label; })[0];
+        if (!sc) { throw new Error(c.base + " has no scenario " + label); }
+        return sc;
+    }
+
+    if (job.plugin) {
+        step("plugin", function () {
+            const rootPath = link.root(job.mailbox);
+            const req = readJson(job.request);
+            const sc = scenario(combos[0], job.scenario);
+            const tl = readJson(req.manifest).timeline;
+            selectFig();
+            const before = timelineNow();
+            const inbox = mkdir(rootPath + "/to-daz");
+            const name = req.id + ".json";
+            dbb.writeText(inbox + "/" + name + ".tmp", dbb.asciiJson(req, true));
+            if (!new DzDir(inbox).rename(name + ".tmp", name)) { throw new Error("cannot put the request into " + inbox); }
+            const t0 = Date.now();
+            const reply = waitFor(function () { return link.readReply(rootPath, req.id, true); }, 600000,
+                "no reply from the plugin");
+            const rec = { request: req.id, manifest: req.manifest, reply: reply, waitedMs: Date.now() - t0,
+                before: before, after: timelineNow(), keys: keyCheck(req.manifest, tl),
+                stillPending: link.pending(rootPath, "daz").length };
+            out.loads.plugin = rec;
+            rec.recorded = recordFrames(mkdir(dir + "/ds-plugin"), "plugin", sc, tl);
+        });
+        finish();
+        return;
+    }
+
+    // ---- 1. static packages: the timeline stays as it was
+    combos.forEach(function (c) {
+        const folder = mkdir(dir + "/ds-" + c.base);
+        c.data.scenarios.filter(function (s) { return s.expect === "static"; }).forEach(function (sc) {
+            step(c.base + "/" + sc.label, function () {
+                out.loads[c.base + "/" + sc.label] = loadOne(sc.manifest);
+                dbb.writeText(folder + "/" + sc.label + ".json", record(sc.label, sc.ids, sc.own_ids));
+            });
+        });
+    });
+
+    // ---- 2. animated packages, every frame; the negative control after the first native one
+    function naive(manifest, tl) {
+        // what loading the preset as Daz's own pose preset does: raw value = preset value at each key
+        const duf = readJson(poseFile(manifest));
+        const st = frameStep(tl);
+        const range = new DzTimeRange(tl.start_frame * st, (tl.start_frame + tl.frame_count - 1) * st);
+        let n = 0;
+        duf.scene.animations.forEach(function (a) {
+            const p = dbbIn.channelOf(fig, a.url);
+            if (!p) { return; }
+            const locked = p.isLocked();
+            if (locked) { p.lock(false); }
+            if (p.getNumKeys() > 1) { p.deleteKeys(range); }
+            a.keys.forEach(function (k) { p.setValue(Math.round(k[0] * TICKS), k[1]); });
+            if (locked) { p.lock(true); }
+            n++;
+        });
+        return n;
+    }
+    combos.forEach(function (c, ci) {
+        const folder = dir + "/ds-" + c.base;
+        c.data.scenarios.filter(function (s) { return s.expect === "pass"; }).forEach(function (sc) {
+            step(c.base + "/" + sc.label, function () {
+                const rec = loadOne(sc.manifest);
+                out.loads[c.base + "/" + sc.label] = rec;
+                rec.keys = keyCheck(sc.manifest, sc.timeline);
+                rec.recorded = recordFrames(folder, sc.label, sc, sc.timeline);
+                if (ci === 0 && sc.label === "native") {
+                    rec.naiveProperties = naive(sc.manifest, sc.timeline);
+                    rec.naiveRecorded = recordFrames(folder, sc.label + "-naive", sc, sc.timeline);
+                }
+            });
+        });
+    });
+
+    // ---- 3. the mailbox, no plugin: Load from Blender takes the request Blender left
+    if (combos.length) {
+        step("mailbox", function () {
+            const c = combos[0];
+            const rootPath = link.root(c.data.mailbox.root);
+            const p = link.newestPending(rootPath);
+            if (!p) { throw new Error("nothing waits in " + rootPath); }
+            const sc = scenario(c, c.data.mailbox.scenario);
+            const tl = readJson(p.request.manifest).timeline;
+            selectFig();
+            const before = timelineNow();
+            const s = new DzScript();
+            if (!s.loadFromFile(scripts + "/Load from Blender.dsa")) { throw new Error("could not load Load from Blender.dsa"); }
+            const executed = String(s.execute([{ pending: true, mailbox: rootPath }]));
+            const rec = { request: p.request.id, manifest: p.request.manifest, executed: executed,
+                reply: link.readReply(rootPath, p.request.id, true), before: before, after: timelineNow(),
+                keys: keyCheck(p.request.manifest, tl), stillPending: link.pending(rootPath, "daz").length };
+            out.loads.mailbox = rec;
+            rec.recorded = recordFrames(mkdir(dir + "/ds-mailbox"), "mailbox", sc, tl);
+        });
+    }
+
+    // ---- 4. limits on again: the head past its limit
+    step("relimit", function () { unclamped.forEach(function (p) { p.setIsClamped(true); }); });
+    combos.forEach(function (c) {
+        const folder = dir + "/ds-" + c.base;
+        c.data.scenarios.filter(function (s) { return s.expect === "limits"; }).forEach(function (sc) {
+            step(c.base + "/" + sc.label, function () {
+                const h = byName.head.getYRotControl();
+                const limits = { min: h.getMin(), max: h.getMax(), clamped: h.isClamped() };
+                const rec = loadOne(sc.manifest);
+                rec.headLimits = limits;
+                out.loads[c.base + "/" + sc.label] = rec;
+                rec.keys = keyCheck(sc.manifest, sc.timeline);
+                rec.recorded = recordFrames(folder, sc.label, sc, sc.timeline);
+            });
+        });
+    });
+    finish();
+})();

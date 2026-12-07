@@ -52,6 +52,9 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Scale and `inherits_scale` vs `pose.py` | `daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale`, then `python -I tests/daz/check_scale.py work/daz-runs/<run>` | 0 the model matches Daz, full inheritance does not |
 | Plan item 10.1, Daz side | `git cat-file blob <commit before plan item 10>:daz/Scripts/DazBlenderBridge/dbb_export.js` into `work\old-exporter\dbb_export.js` (cmd redirection keeps the bytes), then `daz_run.ps1 -Script tests\daz\anim_g9.dsa -Instance Anim -Job <job.json> -TimeoutSec 2400`, job `{"oldExporter": "<that copy>"}` | 0 `pkg-anim`, `pkg-static`, `pkg-partial`, `pkg-action`, `pkg-old` and `truth/` written, the exports kept every key |
 | Plan item 10.1, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_anim_g9.py -- --run work/daz-runs/<run>` | 0 every compared frame within 0.001 cm (vertices, bones) and 0.001 (values), timing and keys right, negative controls fail; writes `anim-check-<version>.json` |
+| Plan item 10.2 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_animation_export_synth.py` and `tests/blender/test_driver_euler.py` | 0 ok (no Daz content) |
+| Plan item 10.2, Blender side | the 9.1 Daz export first (its `pkg-sliders` must hold the figure node), then `python -I tools/blender_run.py --version all tests/blender/anim_to_daz_g9.py -- --run work/daz-runs/<export run>` | 0 five scenarios exported and every frame recorded; writes `anim-combos-<5.2\|5.3>.json` and `anim-<5.2\|5.3>/` (packages, mailbox with one waiting request) into the export run. Each Daz run below takes a request: run this again before repeating one |
+| Plan item 10.2, Daz check | `daz_run.ps1 -Script tests\daz\anim_to_daz_g9.dsa -Instance AnimToDaz -Job <job.json> -TimeoutSec 3000`, job `{"combos": [<both anim-combos files>]}`; then the plugin leg (installed plugin) with job `{"plugin": true, "mailbox": "<export run>/anim-plugin-mailbox", "request": "<the 5.3 request file>", "scenario": "native", "combos": [<the 5.3 anim-combos file>]}` (instance AnimPlugin); then `python -I tests/daz/check_anim_to_daz_g9.py work/daz-runs/<AnimToDaz run> work/daz-runs/<AnimPlugin run>` | 0 every frame within 0.001 cm and 1e-6 (own values), timeline, keys, locks and the blocked list right, the mailbox with and without the plugin, negative controls fail; writes `anim-check.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
@@ -262,12 +265,18 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   Daz would let the bone go. It also sets raw += target - `getValue()` when they differ (the eyes' -3/+3 degrees;
   `rawAdjustedChannels` lists 376 channels because float32 rounding of random values already exceeds its 1e-6
   threshold).
-- Driver variables (TRANSFORMS, rotation mode Auto) on a bone in an Euler mode read Blender's compatible Euler: of the
-  two triples of the rotation, each shifted by whole turns toward the bone's own Euler channels, the closer one (sum
-  of differences), so the middle angle may pass 90 degrees. With Rigify moving the Daz bones by constraints the bones'
-  own channels stay 0 and the drivers still read a triple past 90 for some poses (r_thigh, spine2): the exporter takes
-  the same triple (`rotation.channels_near`), otherwise Daz read other channels (twist off by 42 degrees, correctives
-  off by up to 1.6).
+- Driver variables (TRANSFORMS, rotation mode Auto) on a bone in an Euler mode read, of the two triples of the
+  rotation, the one with the smaller sum of absolute angles, shifted by whole turns toward the bone's own Euler
+  channels (`compatible_eul` with half-turn thresholds since Blender 3.6), so the middle angle may pass 90 degrees.
+  With Rigify moving the Daz bones by constraints the bones' own channels stay 0 and the drivers still read a triple
+  past 90 for some poses (r_thigh, spine2): the exporter takes the same triple (`rotation.channels_near`), otherwise
+  Daz read other channels (twist off by 42 degrees, correctives off by up to 1.6).
+  **Corrected in plan item 10.2** (`tests/blender/test_driver_euler.py`, Blender 5.2.5 and 5.3.0, 600 bones a
+  constraint turns away from their own channels): the earlier model (each triple shifted toward the own channels,
+  the closer one; thresholds from before 3.6) agreed in 298 of 600, the new one in 600. With own channels 0, as above,
+  the two agree, so plan item 6's runs could not tell them apart; an IK-turned cube bone with own channels
+  [60, 10, 5] read X -67.5 where the old model wrote 112.5 (corrective 0 instead of 1, 0.5 cm). The reference is the
+  bone's own channels only: with the sliders' offset (Copy Rotation, Add) in it 527 of 600 agreed.
 - Plan item 6 acceptance (run 20261205-044815-Jcm): 31 native and 24 Rigify poses from each of Blender 5.2.3 and
   5.3.0, 115 correctives and 30 driven channels each, worst 9.3e-5 (correctives) and 7.2e-5 relative (driven
   channels, 0.0013 degrees at 18.67); Daz load 11.8 s, setting and reading 55 poses 5-7 s.
@@ -589,6 +598,27 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   limitation); `anim_g9.dsa` keys no bone scale since.
 - Runs: probe 20261207-005646-Anim; `anim_g9.dsa` 20261207-010626-Anim (13 frames, no shirt), 20261207-011153-Anim
   (play range not widened: 31 frames), 20261207-011820-Anim (the scaled wrist), then the passing run below.
+
+## Daz: animation from Blender (DS 6.26, Blender 5.2.5 and 5.3.0, plan item 10.2, `tests/daz/anim_to_daz_g9.dsa`)
+
+- The loader keys a property only from the first frame where Daz does not show the preset's value with it as it is,
+  then at every frame (the frames before with the raw values they had): of Genesis 9's 1788 preset properties a
+  native animation keyed 131, Rigify 298. Loading 12-14 frames took 0.5-1.3 s; a static pose 0.5-2 s.
+- **A preset without the figure node (Blender's armature object did not move) leaves the figure's keys as they are**,
+  also keys an earlier package set: in one Daz scene, packages loaded after one that moved the figure showed that
+  movement (21-77 cm off Blender, run 20261207-023445-AnimToDaz). The design (format/SPEC.md "Animation"); the test
+  checks the keys stay, then puts the figure at rest.
+- Locks stay on in the check; the loader unlocks what it keys and locks it again (5 to 79 locked channels per
+  package; a package after one that keyed everything counts each locked channel whose keys it deleted: 346).
+- Genesis 9's head Y rotation is limited to -22..22: a preset rising past it from frame 7 is listed once
+  (`/head:?rotation/y/value`, frame 7, 6 frames, limited), and the frames before match.
+- Load from Blender with `{ pending: true, mailbox }` and the plugin (claimed 2 s after the request appeared, loaded
+  in 1.8 s) load an animated package as a file load does; the reply says "(1788 channels, 14 frames)".
+- Daz's results of one package differ by up to 0.0001 cm with what earlier loads left (raw values within the loader's
+  1e-4 tolerance stay): the worst, 0.00092 cm, is in Genesis 9 Mouth (the tongue: the sliders move it, it is not in
+  the preset), as in plan item 10.1 (0.00085 cm).
+- Runs: 20261207-023123-Sliders (export, Blender data), 20261207-023445-AnimToDaz (the figure kept an earlier
+  package's keys), 20261207-023938-AnimToDaz and 20261207-024225-AnimPlugin (passing).
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

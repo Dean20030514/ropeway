@@ -360,6 +360,11 @@ def build_armature(context, rec, collection):
     arm_obj["dbb_name"] = rec["name"]
     arm_obj["dbb_label"] = rec["label"]
     arm_obj["dbb_asset_url"] = rec["source"]["asset_url"] or ""
+    if rec.get("node"):  # the figure node's channel frame, for animation back to Daz (format/SPEC.md "Animation")
+        node = rec["node"]
+        arm_obj["dbb_node"] = {"center": [float(v) for v in node["center"]],
+                               "orientation": [float(v) for v in node["orientation"]],
+                               "rotation_order": str(node["rotation_order"])}
     return arm_obj
 
 

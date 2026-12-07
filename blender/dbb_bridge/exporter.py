@@ -280,11 +280,11 @@ def slider_values(arm):
 def pose_channels(context, arm):
     """Bone name -> Daz channels of the armature's current pose (constraints and drivers included): what Daz shows,
     the sliders' parts included, measured about the joint centres where the sliders moved them. Of the two channel
-    triples of a rotation it takes the one Blender's drivers read (rotation mode Auto: the one nearest the bone's own
-    Euler channels plus what the sliders add), so correctives in Daz see the values they had in Blender."""
+    triples of a rotation it takes the one Blender's drivers read (rotation mode Auto, rotation.channels_near with
+    the bone's own Euler channels, not what constraints add), so correctives in Daz see the values they had in
+    Blender."""
     context.view_layer.update()
     centres = moved_centres(context, arm)
-    ev = arm.evaluated_get(context.evaluated_depsgraph_get())
     skeleton, world, near = [], {}, {}
     names = set()
     for bone in _ordered_bones(arm):
@@ -305,11 +305,10 @@ def pose_channels(context, arm):
         moved = pb.matrix @ bone.matrix_local.inverted()
         world[bone.name] = axes.matrix_to_daz(_to_lists(moved))
         if pb.rotation_mode in EULER_MODES:
+            # the drivers' reference is the bone's own channels; the sliders' offsets (Copy Rotation, Add) are not
+            # in it (tests/blender/test_driver_euler.py)
             cmap = daz_channel_map(bone)
             euler = list(pb.rotation_euler)
-            offset = ev.pose.bones.get(sliders.helper_name(bone.name, "offset"))
-            if offset is not None:  # Copy Rotation (Add, the bone's Euler order) adds the sliders' angles
-                euler = [a + b for a, b in zip(euler, offset.rotation_euler)]
             near[bone.name] = [cmap[a][1] * math.degrees(euler[cmap[a][0]]) for a in "xyz"]
     if not skeleton:
         raise ExportError_(f"{arm.name} has no bones imported from Daz")
@@ -318,6 +317,89 @@ def pose_channels(context, arm):
     except ValueError as e:
         raise ExportError_(str(e)) from None
     return [dict(bone=b["name"], **channels[b["name"]]) for b in skeleton]
+
+
+# ------------------------------------------------------------------ animation (plan item 10.2)
+
+def scene_frame_range(scene):
+    """The scene's preview range when that is on, else its frame range."""
+    if scene.use_preview_range:
+        return scene.frame_preview_start, scene.frame_preview_end
+    return scene.frame_start, scene.frame_end
+
+
+def frame_range(scene, frame_start=None, frame_end=None):
+    """(first, last) frame to export: the given ones, else `scene_frame_range`."""
+    first, last = scene_frame_range(scene)
+    first = first if frame_start is None else int(frame_start)
+    last = last if frame_end is None else int(frame_end)
+    if first < 0:
+        raise ExportError_(f"the animation starts at frame {first}; Daz Studio's timeline starts at frame 0")
+    if last < first:
+        raise ExportError_(f"the frame range {first} to {last} is empty")
+    return first, last
+
+
+def figure_matrix(context, arm):
+    """The armature object's transform relative to its parent object when that came from Daz (else to the world), in
+    Daz space: what the figure node's own channels hold (format/SPEC.md "Animation")."""
+    dg = context.evaluated_depsgraph_get()
+    m = arm.evaluated_get(dg).matrix_world
+    if arm.parent is not None and arm.parent.get("dbb_id"):
+        m = arm.parent.evaluated_get(dg).matrix_world.inverted() @ m
+    return axes.matrix_to_daz(_to_lists(m))
+
+
+def _node_skeleton(arm):
+    """The figure node as a one-bone skeleton for pose.channels_from_world (its Object.node as imported), or None."""
+    node = arm.get("dbb_node")
+    if not node:
+        return None
+    return [{"name": "figure", "parent": None, "center": [float(v) for v in node["center"]],
+             "orientation": [float(v) for v in node["orientation"]], "rotation_order": str(node["rotation_order"]),
+             "inherits_scale": True}]
+
+
+def _same_matrix(a, b, eps=1e-6):
+    return all(abs(a[i][j] - b[i][j]) <= eps for i in range(4) for j in range(4))
+
+
+def pose_animation(context, arm, first, last):
+    """(frames for dson.animated_pose_duf, warnings): the pose, the sliders' own values and, when the armature object
+    moves, the figure node's channels at every frame from `first` to `last` (whatever moves the bones counts: keys,
+    constraints, drivers, IK, another rig). The scene ends at the frame it was at."""
+    scene = context.scene
+    keep = (scene.frame_current, scene.frame_subframe)
+    frames, matrices, warnings = [], [], []
+    try:
+        for f in range(first, last + 1):
+            scene.frame_set(f)
+            values, w = slider_values(arm)
+            if f == first:
+                warnings += w
+            frames.append({"bones": pose_channels(context, arm), "morphs": values})
+            matrices.append(figure_matrix(context, arm))
+    finally:
+        scene.frame_set(keep[0], subframe=keep[1])
+    if any(not _same_matrix(m, matrices[0]) for m in matrices[1:]):
+        skeleton = _node_skeleton(arm)
+        if skeleton is None:
+            warnings.append(f"{arm.name}: the figure's own movement is not exported (it was imported from a package "
+                            "without the figure node's rotation order; import it from Daz again)")
+        else:
+            near = None
+            for fr, m in zip(frames, matrices):
+                try:
+                    ch = pose.channels_from_world(skeleton, {"figure": m}, near={"figure": near} if near else None)
+                except ValueError as e:
+                    raise ExportError_(f"{arm.name}: {e}") from None
+                fr["figure"] = ch["figure"]
+                near = ch["figure"]["rotation"]
+    return frames, warnings
+
+
+def scene_fps(scene):
+    return scene.render.fps / scene.render.fps_base
 
 
 # ------------------------------------------------------------------ export
@@ -380,9 +462,11 @@ def write_export(files, manifest, package_dir):
 
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
-                report=None):
+                report=None, animation=False, frame_start=None, frame_end=None):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
-    `report` (a dict) gets the bake's report."""
+    `report` (a dict) gets the bake's report. With `animation` the pose preset holds every frame from `frame_start`
+    to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
+    timeline (format/SPEC.md "Animation")."""
     content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
     label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
@@ -424,17 +508,33 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                                "content_dir": content_dir.replace("\\", "/"), "name": name,
                                "target_geometry_url": geometry_url, "target_label": obj_label,
                                "value": float(kb.value)})
+    timeline = None
+    if animation and not export_pose:
+        raise ExportError_("the animation is written as a pose preset: turn on the pose too")
     if export_pose:
         if arm is None:
             raise ExportError_(f"{mesh.name} has no armature to take a pose from")
-        bones = pose_channels(context, arm)
-        values, warnings = slider_values(arm)
+        name = safe_name(pose_name or f"{label} pose")
+        path = os.path.join(content_dir, "People", safe_folder(label), "Poses", author, name + ".duf")
+        asset_id = dson.content_asset_id(content_dir, path)
+        if animation:
+            scene = context.scene
+            first, last = frame_range(scene, frame_start, frame_end)
+            frames, warnings = pose_animation(context, arm, first, last)
+            fps = scene_fps(scene)
+            data = dson.animated_pose_duf(asset_id, frames, fps, first, author=author)
+            timeline = {"fps": fps, "start_frame": first, "frame_count": len(frames),
+                        "current_frame": scene.frame_current}
+            values = frames[0]["morphs"]
+            if report is not None:
+                report["animation"] = dict(timeline, figure="figure" in frames[0])
+        else:
+            bones = pose_channels(context, arm)
+            values, warnings = slider_values(arm)
+            data = dson.pose_duf(asset_id, bones, morphs=values, author=author)
         if report is not None:
             report["sliders"] = len(values)
             report["pose_warnings"] = warnings
-        name = safe_name(pose_name or f"{label} pose")
-        path = os.path.join(content_dir, "People", safe_folder(label), "Poses", author, name + ".duf")
-        data = dson.pose_duf(dson.content_asset_id(content_dir, path), bones, morphs=values, author=author)
         files.append((path, data))
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
                        "name": name, "target_geometry_url": None, "target_label": label, "value": None})
@@ -451,6 +551,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         raise ExportError_("nothing to export: pick a shape key, the pose or the sculpted detail")
     manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, PLUGIN_VERSION,
                                     assets=assets)
+    if timeline is not None:
+        manifest["timeline"] = timeline
     return files, manifest
 
 

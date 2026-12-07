@@ -61,8 +61,13 @@
         });
         r.poses.forEach(function (p) {
             lines.push("Pose " + p.name + " on " + p.figure + ": " + p.channels + " channels"
+                + (p.frames ? ", " + p.frames + " frames, " + p.changed + " channels keyed" : "")
                 + (p.unlocked ? ", " + p.unlocked + " locked channels set" : ""));
         });
+        if (r.timeline) {
+            lines.push("Timeline: frames " + r.timeline.start_frame + " to "
+                + (r.timeline.start_frame + r.timeline.frame_count - 1) + " at " + r.timeline.fps + " fps");
+        }
         (r.maps || []).forEach(function (m) {
             lines.push("Displacement map on " + m.figure + " / " + m.material + ": " + m.min + " to " + m.max
                 + " cm, SubD Displacement Level " + m.subd_level);

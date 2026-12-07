@@ -163,10 +163,11 @@ session as text when it has one (user decision, 2026-12-05).
 - 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items
   (DazBlenderBridge's exporter poses the figure; its own export adds the same ones). Accepted and recorded (SPEC.md
   D11); do not remove them after the export or ask DazBlenderBridge to.
-- 2026-12-06: undoing a `load_from_blender` step leaves what Daz Studio's file merges keep out of the undo history: the
-  loaded morph on the figure and auto-follow morphs on fitted items, all at 0, and the clothing's unfitted mesh back at
-  the scene root. Accepted and recorded (SPEC.md D12, the tool's description); DazBlenderBridge was told about the
-  clothing mesh as text and decides itself whether its loader changes.
+- 2026-12-06: undoing a `load_from_blender` step leaves the loaded morph on the figure and auto-follow morphs on fitted
+  items, all at 0, and the fitted clothing. Accepted and recorded (SPEC.md D12, the tool's description). Changed later
+  that day: first accepted was the clothing's unfitted mesh coming back at the scene root; told about it as text,
+  DazBlenderBridge's loader (its commit `1f405f8`) fits clothing outside the undo history, and the user accepted that
+  the fitted clothing stays instead. The acceptance asserts the new behaviour.
 
 ## Read on demand
 

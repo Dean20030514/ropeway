@@ -295,13 +295,16 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
   named `DazBlenderMCP load_from_blender`. When the loader throws or reports that it did not load everything, the step
   is cancelled, which puts the scene back as far as Daz Studio's undo reaches, and the call is `failed` with the
   loader's warnings, naming the clothing it saved. Files the loader writes stay: morph `.dsf` files it updates, its
-  loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step afterwards puts every value
-  back, with two exceptions that come from Daz Studio, whose file merges do not go into the undo history (measured
-  2026-12-06 with Genesis 9; human decision the same day: accepted and recorded): a loaded morph stays on the figure at
-  value 0, as do the corrective morphs auto-follow added to fitted items while the pose was on; and clothing's unfitted
-  mesh, which the loader opens and the Transfer Utility replaces with the fitted figure, comes back at the scene root,
-  for the user to delete. The result gives `manifest`, the format
-  version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was updated, whether its
+  loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step afterwards (or cancelling it)
+  puts every value back, with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day:
+  accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
+  to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
+  stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
+  DazBlenderBridge (from its commit `1f405f8`) opens, fits and saves clothing with the undo stack locked; the user
+  deletes the clothing if it is not wanted. With an older DazBlenderBridge the clothing's unfitted mesh comes back at
+  the scene root instead, and what the same load changed before the clothing is not undone. The result gives
+  `manifest`, the format version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
+  updated, whether its
   content directory is mapped), poses (figure, channels, sliders, changed, unlocked), maps (figure, material, file,
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
   saved file), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20

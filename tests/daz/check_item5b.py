@@ -11,10 +11,12 @@ no Daz maps, and the Daz package they started from):
         daz_to_blender package, another format version, another format, a folder without a manifest) are refused;
     Genesis 9 from the user's content library (read only); a package whose clothing is missing after its map loaded
         fails and the scene is put back;
-    the figure package: the morph with Blender's value, every channel its pose preset sets; one undo puts it back;
+    the figure package: the morph with Blender's value, every channel its pose preset sets; one undo puts every value
+        back (the morph stays at 0);
     the bake package: the map on its material's Displacement Strength with its range; one undo puts it back;
     the clothing package: fitted to Genesis 9 by the Transfer Utility and saved into the content directory, the
-        presence busy and fresh while it loads; one undo; loading it again is refused until replace.
+        presence busy and fresh while it loads; one undo leaves it (DazBlenderBridge fits it outside the undo
+        history); loading it again is refused until replace.
   mode "missing" (DBB_SCRIPTS = a folder without them): load_from_blender says DazBlenderBridge is not installed and
     changes nothing (the main run, where it is there, is the negative control).
 Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
@@ -267,7 +269,7 @@ class Check(base.Check):
         asset = manifest["assets"][0]
         f0, s0, n0 = self.daz("followers", id=self.g9), self.daz("state"), self.daz("nodes")
         d, text, seconds, seen = self.load_package(self.pk["clothing"])
-        f1, n1 = self.daz("followers", id=self.g9), self.daz("nodes")
+        f1, s1, n1 = self.daz("followers", id=self.g9), self.daz("state"), self.daz("nodes")
         self.record["clothing"] = {"result": d or text, "seconds": seconds, "presence": seen[:80]}
         self.must("load_from_blender loads the clothing package (rule D12)", d, text[:600])
         assert d is not None
@@ -288,20 +290,20 @@ class Check(base.Check):
         u = self.daz("undo")
         f2, s2, n2 = self.daz("followers", id=self.g9), self.daz("state"), self.daz("nodes")
         ids0, ids1, ids2 = ({n["id"] for n in ns} for ns in (n0, n1, n2))
-        self.record["clothing"]["undo"] = {
-            "undo": u, "followers": f2, "node_count": [s0["node_count"], s2["node_count"]],
+        rec = self.record["clothing"]["undo"] = {
+            "undo": u, "followers": f2, "node_count": [s0["node_count"], s1["node_count"], s2["node_count"]],
             "loaded": [n for n in n1 if n["id"] not in ids0],  # in the scene right after the load
             "left": [n for n in n2 if n["id"] not in ids0],  # after the undo, not there before the load
             "back": [n for n in n2 if n["id"] not in ids0 | ids1],  # ... nor right after it (an undone delete)
             "gone": [n for n in n0 if n["id"] not in ids2]}
-        self.check("one undo takes the fitted clothing out of the scene again (the saved files stay) (rule D12)",
-                   u["undone"] == UNDO and f2 == f0, self.record["clothing"]["undo"])
-        rec = self.record["clothing"]["undo"]
-        self.check("after that undo the scene has the nodes it had before the load plus the clothing's unfitted mesh, "
-                   "back at the scene root (the Transfer Utility's delete undone), nothing else (rule D12; human "
-                   "decision 2026-12-06)",
-                   s2["node_count"] == s0["node_count"] + 1 and not rec["gone"] and rec["left"] == rec["back"]
-                   and [(n["path"], n["cls"]) for n in rec["left"]] == [(asset["name"], "DzNode")], rec)
+        self.check("one undo takes the load's step off the undo list (rule D12)",
+                   u["undone"] == UNDO and u["redo_caption"] == UNDO and u["undo_caption"] == s0["undo_caption"],
+                   u)
+        self.check("and leaves the fitted clothing as it was, nothing else: DazBlenderBridge fits clothing outside the "
+                   "undo history, so no unfitted mesh comes back (rule D12; human decision 2026-12-06)",
+                   f2 == f1 and s2["node_count"] == s1["node_count"] and ids2 == ids1 and not rec["back"]
+                   and [(n["path"], n["cls"]) for n in rec["loaded"]]
+                   == [(f"{self.root_path}/{asset['name']}", "DzFigure")], rec)
         s3 = self.daz("state")
         ok, text = self.load_refused({"manifest": self.pk["clothing"]}, "already exist", "replace: true")
         s4 = self.daz("state")

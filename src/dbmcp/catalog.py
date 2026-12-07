@@ -224,9 +224,8 @@ def _daz_tools():
              "The figure must be in the scene (figure picks one when several match). manifest is the absolute path "
              "of its manifest.json or folder. If anything fails the scene is put back. Saved clothing that exists is "
              "refused unless replace. Reports whether the content directory is mapped: morphs in an unmapped one "
-             "are lost when the scene is reopened. Undo in Daz leaves loaded morphs on the figure at 0 and brings "
-             "back the clothing's unfitted mesh at the scene root (delete it). Needs DazBlenderBridge's Daz "
-             "scripts. " + NODE_NOTE + " "
+             "are lost when the scene is reopened. Undo in Daz leaves loaded morphs on the figure at 0 and keeps "
+             "fitted clothing (delete it if unwanted). Needs DazBlenderBridge's Daz scripts. " + NODE_NOTE + " "
              + DATA_NOTE,
              {"manifest": {"type": "string", "minLength": 4, "maxLength": 500,
                            "description": "Absolute path of manifest.json or its folder."},

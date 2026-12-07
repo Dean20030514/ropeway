@@ -4,62 +4,56 @@
 
 ## 状态
 
-第 1 项（通道规格和 MCP 服务器核心）已完成：服务器已能和 MCP 客户端对话（新旧两代协议），经本机信箱把工具调用交给 DAZ 或 Blender。
+0.2.0：DAZ 端 19 个工具、Blender 端 20 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
 
-第 2 项（DAZ 端插件 `dsp_DazBlenderMCP.dll`）已完成，在独立 DAZ 实例里实测验收通过。工具有场景摘要、节点详情、视口截图和执行 DAZ Script（默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次会话）。
+## 工具
 
-第 3 项（Blender 扩展 `dazblender_mcp`，Blender 5.2 起）已完成，在 Blender 5.2 和 5.3 的临时配置里实测验收通过。工具有场景摘要、物体详情、视口截图和执行 Python（默认关，要你在 3D 视图侧栏 MCP 页里自己打开，只管本次会话）；无头使用时可以 `blender -b --command dbmcp`。
+两边都有 `list_instances`（列出开着的 DAZ Studio 或 Blender）和 `use_instance`（同时开着几个时选定一个；只开一个时不用选），以及 `get_app_info`（连接和版本信息；DAZ 还列出内容目录）。
 
-第 4 项的 DAZ 部分（4a，第一批常用工具）已完成，在独立 DAZ 实例里实测验收通过。新增 6 个工具：
-- `search_content`：在内容库里按文件夹名和文件名搜素材，在 MCP 服务器里跑，不占 DAZ。
-- `load_content`：合并载入素材，或把姿势、表情、角色预设套到指定节点。
-- `set_properties`：一次改多个属性，按内部名找，超出限位的值夹到限位。
-- `create_node`：加相机、灯光或空节点，聚光灯和点光源开好光度模式。
-- `frame_camera`：让相机对准、框住指定节点。
-- `render_image`：用 Iray 渲染到新文件，限时 40 秒内，用户的渲染设置不变。
+### DAZ Studio（服务器 `daz`）
 
-第 4 项的 Blender 部分（4b，第一批常用工具）已完成，在 Blender 5.2.5 和 5.3.0 的临时配置里实测验收通过。新增 7 个工具：
-- `create_object`：加几何体、空物体、相机或灯光，默认值与 Blender 的添加菜单一致，可对准别的物体。
-- `set_properties`：按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置），另认 `parent` 和 `hide`。
-- `rename_items`：成对批量改名（物体、数据、材质、集合），可先预览。
-- `set_material`：新建或复用一个 Principled BSDF 材质并指定给物体。
-- `frame_camera`：让相机对准、框住指定物体，可设成场景相机；灯光只转向。
-- `render_image`：用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，限时 40 秒内，场景的渲染设置不变。
-- `check_scene`：只读检查没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、`.001` 重名、非流形网格。
+| 工具 | 做什么 |
+|---|---|
+| `get_scene_summary` | 按树的顺序列出场景里的节点：人物、道具、相机、灯光、组，骨骼只计数。 |
+| `get_node_details` | 一个节点的父子、变换、对象和属性（默认只列改过的）。 |
+| `capture_viewport` | 截视口画面，按 `max_size` 缩小后返回图片。 |
+| `run_daz_script` | 执行一段 DAZ Script，整段一步撤销。默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次运行。 |
+| `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；在服务器里跑，不占 DAZ。 |
+| `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
+| `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
+| `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
+| `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
+| `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，限时 40 秒内，用户的渲染设置不变。 |
+| `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画。 |
+| `load_from_blender` | 用 DazBlenderBridge 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
+| `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
+| `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |
+| `save_scene` | 把场景存成 `.duf`（等于“另存为”），或存回原处。 |
+| `delete_nodes` | 删除节点，连同挂在它下面的骨骼、道具和穿着的衣物。 |
 
-第 5 项的 DAZ→Blender 部分（5a）已完成，在独立 DAZ 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收通过。两边各新增 1 个工具，调用 DazBlenderBridge（需要你装好它的 DAZ 脚本和 Blender 扩展）：
-- DAZ `export_to_blender`：把选中的人物连同衣服、头发导出成交换包，返回 `manifest.json` 的路径；只写进新的或空的文件夹，不写进内容库。
-- Blender `import_daz_package`：按这个路径导入，一步撤销。
+### Blender（服务器 `blender`）
 
-第 5 项的 Blender→DAZ 部分（5b）也已完成，同样实测验收通过。两边再各新增 1 个工具，同样调用 DazBlenderBridge：
-- Blender `export_to_daz`：把从 DAZ 导入的人物送回去，可带形态键（写成形变）、当前姿势（写成姿势预设）、多级精度上的雕刻（烘焙成置换贴图）；给出 `figure` 时把 Blender 里做的网格当衣服送回。必须指定 `content_dir`（形变、姿势和贴图写进去）；同名文件已存在时拒绝，`replace: true` 才覆盖。场景不变。
-- DAZ `load_from_blender`：按清单路径把交换包载入当前场景，衣服由 Transfer Utility 适配到人物并存成资产；整次载入一步撤销，中途失败时撤回已改的部分；报告内容目录有没有在 DAZ 里映射。撤销有两处例外：载入的形变留在人物上，值回到 0；适配好的衣服留在场景里，不要就手动删掉（需要 DazBlenderBridge 提交 `1f405f8` 及以后的版本；更早的版本撤销后冒出来的是衣服未适配的原始网格）。
+| 工具 | 做什么 |
+|---|---|
+| `get_scene_summary` | 文件、帧范围、渲染设置、选择和按树的顺序列出的物体。 |
+| `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据。 |
+| `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。 |
+| `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 MCP 页里自己打开，只管本次运行。 |
+| `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
+| `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置）。 |
+| `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
+| `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
+| `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
+| `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，限时 40 秒内，场景的渲染设置不变。 |
+| `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
+| `import_daz_package` | 用 DazBlenderBridge 导入 DAZ 导出的交换包，可带动画和时间轴。 |
+| `export_to_daz` | 用 DazBlenderBridge 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服的网格。 |
+| `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |
+| `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |
+| `save_file` | 存 `.blend`（另存为，或存副本），或存回原处。 |
+| `delete_objects` | 删除物体（默认连同子物体）。 |
 
-第 5 项的动画部分（5c）也已完成，同样实测验收通过，需要 DazBlenderBridge 写交换格式 0.10 及以后的版本：
-- DAZ `export_to_blender` 加 `animation: true` 时把播放范围逐帧导出（骨骼、形变、位置）；场景的关键帧、当前时间和撤销列表不变。装的 Bridge 太旧时拒绝并说明。
-- Blender `import_daz_package` 默认给导入的骨架打上关键帧，并把场景的帧率、帧范围和当前帧改成包里的；`set_timeline: false` 保留场景的时间轴（关键帧按场景帧率换算），`animation: false` 不导动画。撤销一步全部回去，导入中途失败时时间轴也还原。
-
-反方向的动画（5d）也已完成，同样实测验收通过，需要 DazBlenderBridge 提交 `e957bb7` 及以后的版本（第 10.2 项加了动画，这个提交让撤销能把时间轴完整撤回）：
-- Blender `export_to_daz` 加 `pose: true, animation: true` 时把姿势逐帧写成带关键帧的姿势预设，默认导出场景的帧范围（开了预览范围时用预览范围），可用 `frame_start`、`frame_end` 指定；场景的当前帧、姿势、关键帧和撤销列表不变。装的 Bridge 太旧时拒绝并说明。
-- DAZ `load_from_blender` 载入这种包时逐帧打关键帧，并把 DAZ 的帧率、动画范围、播放范围和当前帧改成包里的；结果列出时间轴、每个姿势的帧数和关键帧数，以及因限位等原因没达到预设值的通道。撤销一步时关键帧和时间轴都回去；载入中途失败时也都还原。
-
-第 9 项的 Blender 部分（9a，第二批常用工具）已完成，在 Blender 5.2.5 和 5.3.0 的临时配置里实测验收通过。新增 4 个工具：
-- `set_world`：把世界设成纯色或 HDRI（绝对路径，或 Blender 自带的 8 张之一），可设强度、绕竖轴的旋转、Cycles 相机里看不看得见；世界是自定义的、几个场景共用或链接来的时不改它，另建一个新世界。一步撤销。
-- `export_file`：把选中的或指定的物体（默认连同子物体）导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的每个文件；导出选项按导出器自己的属性校验，不收路径。场景不变。
-- `save_file`：存到新文件时直接存；覆盖已有文件（包括当前打开的）时先预览再确认。
-- `delete_objects`：删除物体（默认连同子物体），一律先预览会删掉什么、还有谁引用着它们，再确认。
-
-第 9 项的 DAZ 部分（9b）也已完成，在独立 DAZ 实例里实测验收通过（开着 DAZ 的提示框，没有弹窗卡住）。新增 4 个工具：
-- `set_environment`：设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶。场景还没有 Environment Options 节点时（第一次 Iray 渲染前都没有）新建一个，撤销时一起撤掉。HDRI 文件不存在时先拒绝，不让 DAZ 弹提示框。一步撤销。
-- `export_file`：用 DAZ 自己的导出器把选中的或指定的节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。OBJ 带上挂在节点下的东西，FBX 带上人物身上的衣物；不另写贴图文件夹。选项按导出器自己的选项名和类型校验。场景、选择和撤销列表不变。
-- `save_scene`：存成 `.duf`（等于“另存为”，之后场景就存在那里），或存回原处；新文件直接存，覆盖已有文件（包括当前打开的和 DAZ 一起写的两张缩略图）时先预览再确认。
-- `delete_nodes`：删除节点，连同挂在它下面的骨骼、道具和穿着的衣物；一律先预览会删掉什么、还有谁贴合在它上面或指着它，再确认。一步撤销，撤销后衣物照样贴合在人物上。
-
-覆盖文件或删除东西的调用分两步：第一次只预览，并给一个一次性令牌；带上 `confirm: "<令牌>"` 再调一次才执行。令牌 5 分钟内有效，只能用一次；参数改了、换了实例，或者预览之后场景、目标文件变了，都不执行。Claude Code 每次调用这几个工具（两边的导出、保存、删除）前都会问你，自动模式下也一样。
-
-会改场景的工具每次调用都可以一步撤销（`load_from_blender` 的例外见上）。删除在 Blender 5.2.5、5.3.0 里撤销可能崩溃（重新打开过的文件，Blender 的缺陷 #167406），删之前先保存。
-
-第 6 项（安装、登记和发布）：发布包和安装脚本已写好，见下面“安装”；还没公开发布。
+会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 需要另外装好 DazBlenderBridge。
 
 ## 安装
 

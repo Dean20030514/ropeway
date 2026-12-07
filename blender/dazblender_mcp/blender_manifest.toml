@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "dazblender_mcp"
-version = "0.1.0"
+version = "0.2.0"
 name = "DazBlenderMCP"
 tagline = "Let AI assistants work in Blender through a local MCP server"
 maintainer = "Dean20030514"

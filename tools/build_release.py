@@ -5,12 +5,15 @@ Usage: python -I tools/build_release.py [--no-blender-build]
   is refused, since the tool script is compiled into it.
 - The Blender extension zip is rebuilt with tools/build_blender_ext.py --zip (heavy: starts Blender 5.3 in a throwaway
   profile), unless --no-blender-build is given and dist/ already has this version's zip.
-- Writes SHA256SUMS.txt inside the package and <zip>.sha256 next to the zip. Installs nothing.
+- Refuses unless daz/plugin/CMakeLists.txt has the server's version and CHANGELOG.md has an entry for it.
+- Writes SHA256SUMS.txt inside the package, <zip>.sha256 next to the zip, and <name>-notes.md (this version's
+  CHANGELOG.md entry, for the GitHub release). Installs nothing.
 Exit code 0 = built.
 """
 
 import hashlib
 import os
+import re
 import shutil
 import sys
 import zipfile
@@ -26,15 +29,53 @@ import build_blender_ext  # noqa: E402
 NAME = f"DazBlenderMCP-{__version__}"
 DLL = os.path.join(ROOT, "build", "daz-plugin", "Release", "dsp_DazBlenderMCP.dll")
 EXT_ZIP = os.path.join(ROOT, "dist", f"{build_blender_ext.EXT_ID}-{__version__}.zip")
+CMAKE = os.path.join(ROOT, "daz", "plugin", "CMakeLists.txt")
+CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 TOP_FILES = {  # package path: repository path
     "install.cmd": "packaging/install.cmd",
     "uninstall.cmd": "packaging/uninstall.cmd",
     "install.py": "packaging/install.py",
     "安装与使用.md": "docs/安装与使用.md",
+    "CHANGELOG.md": "CHANGELOG.md",
     "LICENSE": "LICENSE",
     "LICENSE-EXCEPTION.txt": "LICENSE-EXCEPTION.txt",
     "THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
 }
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def cmake_version(text):
+    """The VERSION of CMakeLists.txt's project() call, or None."""
+    found = re.search(r"^project\(\S+ VERSION (\S+)", text, re.M)
+    return found.group(1) if found else None
+
+
+def changelog_entry(text, version):
+    """The body of CHANGELOG.md's '## <version>' section, up to the next '## ' heading; None if missing or empty."""
+    body = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            if body is not None:
+                break
+            if re.match(rf"## {re.escape(version)}(?![\w.])", line):
+                body = []
+        elif body is not None:
+            body.append(line)
+    return "\n".join(body or []).strip() or None
+
+
+def version_problems(version, cmake_text, changelog_text):
+    """What keeps a release of this version from being built: a plugin of another version, no changelog entry."""
+    problems = []
+    if cmake_version(cmake_text) != version:
+        problems.append(f"daz/plugin/CMakeLists.txt has version {cmake_version(cmake_text)}, the server {version}")
+    if not changelog_entry(changelog_text, version):
+        problems.append(f"CHANGELOG.md has no entry for {version}")
+    return problems
 
 
 def newest_mtime(folder):
@@ -83,6 +124,11 @@ def make_zip(folder):
 
 
 def main(argv):
+    changelog = read(CHANGELOG)
+    problems = version_problems(__version__, read(CMAKE), changelog)
+    if problems:
+        print("\n".join(problems))
+        return 2
     if not os.path.isfile(DLL):
         print(f"no Daz plugin at {DLL}: run python -I tools/build_daz_plugin.py first")
         return 2
@@ -94,6 +140,8 @@ def main(argv):
             return 1
     dest = assemble(os.path.join(ROOT, "release"))
     path = make_zip(dest)
+    with open(dest + "-notes.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"{changelog_entry(changelog, __version__)}\n")
     print(f"built {path} ({os.path.getsize(path)} bytes)")
     return 0
 

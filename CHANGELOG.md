@@ -1,0 +1,30 @@
+# 更新日志
+
+每个版本的改动，新的在上面。
+
+## 0.2.0（未发布）
+
+第一个公开发布的版本。之前的 0.1.0 只在开发机上装过，没有发布。
+
+### 内容
+
+- 一个程序登记成两个 MCP 服务器：`daz` 和 `blender`。只用 Python 标准库，不装依赖；支持 MCP 协议 2025-11-25 和 2026-07-28 两代。
+- 和 DAZ Studio、Blender 之间走本机信箱（`%USERPROFILE%\.dazblendermcp\mailbox`），不用 DazScriptServer，也没有所有 DAZ 实例共用的 API 令牌。
+- DAZ Studio 6.26 起：本项目自己的插件 `dsp_DazBlenderMCP.dll`，DAZ 一开就听候调用；有弹窗、忙碌光标或正在渲染时先不接。
+- Blender 5.2 起：扩展 `dazblender_mcp`，也能不开窗口运行（`blender -b --command dbmcp`）。
+- DAZ 端 19 个工具、Blender 端 20 个，每个工具做什么见 README 的“工具”一节：
+  - 读场景和节点（物体）、截视口、改属性、加相机和灯光、让相机对准、渲染；
+  - DAZ 搜内容库、载入素材；Blender 批量改名、材质、场景检查；
+  - 环境和世界（HDRI）、导出文件、保存场景、删除；
+  - 经 DazBlenderBridge 在两边之间送人物、形变、姿势和动画、置换贴图、衣服。
+- 会改场景的调用都能一步撤销。覆盖文件和删除分两步：先预览，再带一次性令牌确认；Claude Code 每次都会问你。
+- 执行任意 DAZ Script 或 Blender Python 的工具默认关，要你在 DAZ 或 Blender 里自己打开，只管本次运行。
+- 发布包：`install.cmd` 装服务器，登记到 Claude Code、Codex、Cursor（Grok Build）和 dsh，给 Blender 装扩展，把插件复制进 DAZ（弹一次 UAC）；`uninstall.cmd` 全部撤掉。
+
+### 已知问题
+
+- 只支持 Windows。
+- Blender 5.2.5、5.3.0 里撤销删除可能崩溃（重新打开过的文件，Blender 的缺陷 #167406）。删之前先保存。
+- 撤销 `load_from_blender` 后，载入的形变留在人物上（值回到 0），适配好的衣服留在场景里。
+- `export_to_blender` 可能在穿着的衣物上留下值为 0 的自动跟随形变。
+- DAZ Studio 更新后插件可能要重编，见《安装与使用》的“DAZ Studio 更新之后”。

@@ -125,6 +125,7 @@ class Run:
         folder = os.path.join(self.dir, tag)
         temp = os.path.join(folder, "temp")
         os.makedirs(temp)
+        os.makedirs(os.path.join(folder, "user"))  # Blender ignores a profile folder that does not exist
         # TEMP/TMP too: Blender saves quit.blend (last-session recovery) and autosaves into the system temp folder,
         # where they would replace the user's own
         env = dict(os.environ, BLENDER_USER_RESOURCES=os.path.join(folder, "user"), DBMCP_MAILBOX=root,

@@ -598,6 +598,7 @@ class Run(item3.Run):
         folder = os.path.join(self.dir, tag)
         temp = os.path.join(folder, "temp")
         os.makedirs(temp)
+        os.makedirs(os.path.join(folder, "user"))  # Blender ignores a profile folder that does not exist
         env = dict(os.environ, BLENDER_USER_RESOURCES=os.path.join(folder, "user"), DBMCP_MAILBOX=root,
                    DBMCP_TEST_DIR=folder, TEMP=temp, TMP=temp)
         if background:

@@ -301,6 +301,8 @@ class TestBlenders(unittest.TestCase):
         res = temp_dir(self)
         env = ins.Env(home=res, environ={"BLENDER_USER_RESOURCES": res, "PATH": "x"})
         self.assertEqual(env.blender_environ((5, 2))["BLENDER_USER_RESOURCES"], os.path.join(res, "5.2"))
+        # made first: Blender reads the real profile when the folder does not exist
+        self.assertTrue(os.path.isdir(os.path.join(res, "5.2")))
         self.assertEqual(env.blender_environ((5, 3))["PATH"], "x")
         self.assertEqual(env.environ["BLENDER_USER_RESOURCES"], res)
         real = ins.Env(environ={"PATH": "x"})  # outside tests Blender picks its own per-version folder

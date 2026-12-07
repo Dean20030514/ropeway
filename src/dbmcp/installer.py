@@ -82,10 +82,14 @@ class Env:
 
     def blender_environ(self, version):
         """The environment for one Blender version. In tests BLENDER_USER_RESOURCES stands for the folder that holds
-        one profile per version (as %APPDATA%\\Blender Foundation\\Blender does), so each version keeps its own."""
+        one profile per version (as %APPDATA%\\Blender Foundation\\Blender does), so each version keeps its own.
+        The folder is made first: Blender ignores a BLENDER_USER_RESOURCES that does not exist and reads the user's
+        real preferences instead (measured with 5.2.5 and 5.3.0)."""
         environ = dict(self.environ)
         if self.sandbox and environ.get("BLENDER_USER_RESOURCES"):
-            environ["BLENDER_USER_RESOURCES"] = os.path.join(environ["BLENDER_USER_RESOURCES"], "%d.%d" % version)
+            folder = os.path.join(environ["BLENDER_USER_RESOURCES"], "%d.%d" % version)
+            os.makedirs(folder, exist_ok=True)
+            environ["BLENDER_USER_RESOURCES"] = folder
         return environ
 
     def processes(self):

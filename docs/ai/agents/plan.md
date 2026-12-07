@@ -422,6 +422,17 @@
   - 起草 GitHub 仓库的简介、主题词和第一个 Release 的说明（取自更新日志）。
   - 建仓库、推送、发 Release 都要等推送日（每月 10、20、30 号），并经用户在对话里批准；仓库公开还是私有、建在哪个账号下见待答问题 B。
   - 验收：发布包按第 6 项的临时环境验收（`tests/install/accept_item6.py`）重跑通过；上传前把要上传的文件清单给用户过目。
+  - 2026-12-07 进展：版本号定为 0.2.0（用户选择，见“已答复”），服务器、Blender 扩展清单和 DAZ 插件的 `CMakeLists.txt` 一起改。
+    - README 的“状态”改成按工具的两张表；撤销的例外、覆盖和删除的两步确认、不能写的文件夹这些使用须知只写在《安装与使用》的“使用”一节（发布包里有它，没有 README），README 链过去。
+    - 新增 `CHANGELOG.md`，0.2.0 是第一条，标“未发布”。`build_release.py` 在插件版本和服务器不同、或更新日志没有本版本的条目时拒绝生成，并把本版本的条目另存成 `release/DazBlenderMCP-<版本>-notes.md`，给 Release 当说明。
+    - 新测试 `tests/test_release.py`（5 个）：版本一致、条目解析、拒绝的两种情况、发布包带更新日志、《安装与使用》写的是本版本的 zip 名。5 道守护逐个拿掉后测试都变红。
+    - 验收先失败了一次（`work/install-runs/item6-20261207-083853.json`）：测试模式下 Blender 5.3 没启用扩展。原因：`BLENDER_USER_RESOURCES` 指向的文件夹不存在时，Blender 5.2.5、5.3.0 不用它，改读用户真实的偏好设置；真实配置今天装了 DazBlenderBridge 的 `dbb_bridge`，临时配置里没有这个模块。安装程序在测试模式下拼出的按版本子文件夹事先没建。改为先建文件夹（`installer.py` 的 `blender_environ`，单元测试加了断言，拿掉后变红）；验收脚本和三个 Blender 验收脚本也先建好配置文件夹（后者用 `--factory-startup`，没受影响，没重跑）。真实配置没被写过：两个 `userpref.blend` 还是 Ferry 安装时的，应用的虚拟化目录里也没有写入。真实安装不设这个变量，不受影响。
+    - 修好后重打发布包，`tests/install/accept_item6.py` 全部 50 项通过（`work/install-runs/item6-20261207-084703.json`，带独立 DAZ 实例，用的是装好的 0.2.0 DLL）。
+  - 起草（推送日给用户确认后再用）：
+    - 仓库简介：“让 AI 助手经 MCP 操作 DAZ Studio 6 和 Blender 5.x，走本机信箱，不用 DazScriptServer。MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer.”
+    - 主题词：`mcp`、`mcp-server`、`model-context-protocol`、`daz-studio`、`daz3d`、`blender`、`blender-extension`、`blender-addon`、`claude-code`、`ai-tools`。
+    - Release：标签 `v0.2.0`，标题 “DazBlenderMCP 0.2.0”，说明用 `release/DazBlenderMCP-0.2.0-notes.md`，附件 `DazBlenderMCP-0.2.0.zip` 和 `DazBlenderMCP-0.2.0.zip.sha256`。
+    - 发布当天：把更新日志的“（未发布）”改成日期，重打发布包，再给用户看上传清单（仓库里跟踪的文件和两个附件）。
 
 ### 7. （2026-12-05 并入第 2 项）
 
@@ -505,6 +516,10 @@
   - 弹 UAC 复制插件：真实环境重装时由 `install.py` 经 UAC 复制新的 DLL，用户点 UAC。之后 DLL 和发布包里的逐字节相同。真实安装每次都要先在对话里征得同意。
   - 在资源管理器里双击 `install.cmd`：由用户自己双击，看窗口里的提示、`install.py status` 的结果。
 - 验收：四项各有记录；发现的问题当场修好并补测试。
+- 2026-12-07 进展：
+  - 弹 UAC 复制插件：完成。用户在对话里同意“真实重装 0.2.0”后，在应用外运行 0.2.0 发布包的 `install.cmd --yes`，退出码 0，用户点了 UAC；装好的 DLL 和发布包里的逐字节相同（SHA-256 `0873210d…`）。应用外运行 `install.cmd status`：四个客户端的登记都指向本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。只读检查真实的 5.2、5.3：`dazblender_mcp` 和 DazBlenderBridge 的 `dbb_bridge` 都启用并能加载。原来装着的 9b 版 DLL 没另外备份：和它同源的提交是 `7304697`，可以重编。
+  - Python 路径带空格：完成。`tests/install/accept_item6.py` 加了 `--python`，用 Blender 5.3 自带的 `C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe` 安装，42 项全过（`work/install-runs/item6-20261207-084841.json`，不带 DAZ）。Cursor 登记的是 8.3 短路径 `C:\PROGRA~1\BLENDE~1\BLENDE~1.3\…`，其他客户端是完整路径；每个客户端登记的命令都启动了服务器，连到 Blender 5.2、5.3。
+  - 还剩两项要用户参与：Cursor 本体按 `mcp.json` 连上（用户打开 Cursor，或同意读它的日志文件夹）；在资源管理器里双击 `install.cmd`（用户自己双击）。
 
 ## 已答复（2026-12-05，用户在对话里对 8 个待答问题选择“按你的推荐定”）
 
@@ -527,8 +542,8 @@
 - 破坏性操作怎么确认：“预览 + 一次性令牌”，加 Claude Code 的 `requiresUserInteraction`。没选的：只用 `confirm: true` 参数（模型可以不预览就执行）；另加 elicitation（多数客户端不显示就拒绝，两代协议要写两套）。
 - 保存的语义：“新文件直存，覆盖要确认”。没选的：只能存到新文件、任何已有文件都不覆盖。
 - 规划：“确认，先做 Blender”。原因：Blender 改了不用重装插件、不用点 UAC，实测快；DAZ 之后做，正好和第 10 项的重装一起。没选的：先做 DAZ。
+- 待答问题 A（第一次公开发布的版本号）：0.2.0，和本机已装的 0.1.0 区分开（用户在对话里选择，第 9 项做完后）。
 
 ## 待答问题
 
-- A. 第一次公开发布的版本号：推荐 0.2.0，和本机已装的 0.1.0 区分开。发布前再确认。
 - B. GitHub 仓库公开还是私有、建在哪个账号下：发布前（推送日）再问。

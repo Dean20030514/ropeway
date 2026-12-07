@@ -1,7 +1,7 @@
 """Plan item 6 acceptance: install, use and uninstall the release package in a throwaway home (heavy: Blender 5.2 and
 5.3 several times in the background, one isolated Daz Studio run).
 
-usage: python -I tests/install/accept_item6.py [--package <release folder>] [--no-daz] [--keep]
+usage: python -I tests/install/accept_item6.py [--package <release folder>] [--python <python.exe>] [--no-daz] [--keep]
 
 The release folder (default release/DazBlenderMCP-<version>, from tools/build_release.py) is copied into a folder
 whose path has spaces and Chinese, under work/install-runs/, next to a throwaway home and the folders the clients,
@@ -20,7 +20,8 @@ install.cmd and uninstall.cmd as a user runs them:
              without the old `daz`; the project-local `daz` kept
 The user's real Claude Code, Codex, Cursor and dsh registrations, Blender profiles, Daz plugins folder and
 ~/.dazblendermcp are compared before and after. --no-daz leaves out the Daz Studio run (it needs the release's DLL
-installed in Program Files, which needs the user's approval). --keep keeps the throwaway folders.
+installed in Program Files, which needs the user's approval). --keep keeps the throwaway folders. --python installs
+with `install.cmd --python <python.exe>`, e.g. Blender's own Python, whose path has spaces (plan item 10).
 Writes work/install-runs/item6-<time>.json; exit 0 = every check passed, 2 = usage, 3 = Daz or Blender is open.
 """
 
@@ -189,8 +190,8 @@ def real_state():
 
 
 class Run:
-    def __init__(self, p, record):
-        self.p, self.record = p, record
+    def __init__(self, p, record, python=None):
+        self.p, self.record, self.python = p, record, python
 
     def check(self, name, ok, detail: object = ""):
         self.record["checks"].append({"check": name, "ok": bool(ok), "detail": detail})
@@ -248,8 +249,9 @@ class Run:
     def blender_running(self, blenders):
         p = self.p
         exe = blenders[0][1]
-        idle_env = dict(os.environ, BLENDER_USER_RESOURCES=os.path.join(p.base, "idle blender"), TEMP=p.temp,
-                        TMP=p.temp)
+        idle_profile = os.path.join(p.base, "idle blender")
+        os.makedirs(idle_profile, exist_ok=True)  # Blender ignores a profile folder that does not exist
+        idle_env = dict(os.environ, BLENDER_USER_RESOURCES=idle_profile, TEMP=p.temp, TMP=p.temp)
         idle = subprocess.Popen([exe, "-b", "--factory-startup", "--python-expr", "import time; time.sleep(180)"],
                                 env=idle_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
@@ -285,7 +287,8 @@ class Run:
 
     def install(self, blenders):
         p = self.p
-        code, out = run_script(p, "install.cmd", p.sandbox_args(), p.environ(), timeout=1200)
+        given = ["--python", self.python] if self.python else []
+        code, out = run_script(p, "install.cmd", [*given, *p.sandbox_args()], p.environ(), timeout=1200)
         self.output("install", code, out)
         self.check("install.cmd: every step done (exit 0)", code == 0 and "安装完成。" in out and "✗" not in out
                    and "–" not in out, out[-2500:])
@@ -295,8 +298,10 @@ class Run:
         server = os.path.join(p.home, ".dazblendermcp", "server", ins.SERVER_SCRIPT)
         record = load_json(os.path.join(p.home, ".dazblendermcp", "install.json")) or {}
         python = record.get("python")
-        self.check("server copied into ~/.dazblendermcp/server; the record names the Python found by install.cmd",
-                   os.path.isfile(server) and python and os.path.isfile(python), record)
+        self.check("server copied into ~/.dazblendermcp/server; the record names the Python found by install.cmd "
+                   "(or given with --python)",
+                   os.path.isfile(server) and python and os.path.isfile(python)
+                   and (not self.python or os.path.normcase(python) == os.path.normcase(self.python)), record)
 
         reg = self.registered()
         self.record["registered"] = reg
@@ -467,13 +472,18 @@ class Run:
 
 
 def main(argv):
-    if any(a not in ("--package", "--no-daz", "--keep") and (i == 0 or argv[i - 1] != "--package")
-           for i, a in enumerate(argv)):
+    valued = ("--package", "--python")
+    if any(a not in (*valued, "--no-daz", "--keep") and (i == 0 or argv[i - 1] not in valued)
+           for i, a in enumerate(argv)) or argv[-1:] in (["--package"], ["--python"]):
         print(__doc__)
         return 2
     package = argv[argv.index("--package") + 1] if "--package" in argv else os.path.join(ROOT, "release", NAME)
     if not os.path.isfile(os.path.join(package, "install.cmd")):
         print(f"no release at {package}: python -I tools/build_release.py first")
+        return 2
+    python = argv[argv.index("--python") + 1] if "--python" in argv else None
+    if python and not os.path.isfile(python):
+        print(f"no Python at {python}")
         return 2
     running = {"blender.exe", "dazstudio.exe"} & processes()
     if running:
@@ -488,9 +498,9 @@ def main(argv):
     base = os.path.join(ROOT, "work", "install-runs", f"item6 验收 {started}")
     p = Paths(base)
     shutil.copytree(package, p.package)
-    record = {"started": started, "package": package, "base": base, "checks": [], "outputs": []}
+    record = {"started": started, "package": package, "python": python, "base": base, "checks": [], "outputs": []}
     before = real_state()
-    run = Run(p, record)
+    run = Run(p, record, python)
     sums = read(os.path.join(p.package, "SHA256SUMS.txt")) or ""
     bad = [line for line in sums.splitlines()
            if digest(os.path.join(p.package, line.split("  ", 1)[1])) != line.split("  ", 1)[0]]

@@ -28,8 +28,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from check_item2 import Client, text_of  # noqa: E402
+from dbmcp import __version__  # noqa: E402
 
 BUILT = os.path.join(ROOT, "build", "daz-plugin", "Release", "dsp_DazBlenderMCP.dll")
 INSTALLED = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll"
@@ -44,9 +46,10 @@ RUNS = {
     "cursor": {"flags": [], "timeout": 300, "then": 200},
 }
 LOG_LINES = {
-    "tools": ["DazBlenderMCP: plugin 0.1.0 started", "DazBlenderMCP: listening on", "DazBlenderMCP: stopped listening"],
+    "tools": [f"DazBlenderMCP: plugin {__version__} started", "DazBlenderMCP: listening on",
+              "DazBlenderMCP: stopped listening"],
     "raw": ["DazBlenderMCP: listening on", "raw DAZ Script for AI clients turned on"],
-    "off": ["DazBlenderMCP: plugin 0.1.0 started, not listening (DBMCP_LISTEN=0)"],
+    "off": [f"DazBlenderMCP: plugin {__version__} started, not listening (DBMCP_LISTEN=0)"],
     "modal": ["DazBlenderMCP: listening on"],
     "cursor": ["DazBlenderMCP: listening on"],
 }

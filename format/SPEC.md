@@ -61,7 +61,8 @@ A package is a folder:
 - Changes in 0.10: animation (see "Animation"): `Manifest.timeline` (the Timeline record), `Object.animation` (the
   Animation and AnimatedChannel records), `Object.node` (the Node record), rule 22; a `blender_to_daz` package with a
   timeline carries animated pose presets; `Object.cache` (the VertexCache record, `cache/<id>.pc2`, see "Vertex
-  caches"), rule 23.
+  caches"), rule 23; `Manifest.content_dirs`, rule 24. These were added as optional fields without a new version
+  (0.10 was not released yet), so a 0.10 reader that does not know one ignores it.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on

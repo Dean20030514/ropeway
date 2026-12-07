@@ -4,10 +4,11 @@
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
-// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...], send,
-// mailbox } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true. sliders: the pose
-// control groups to keep adjustable (dbb_export.js sliderGroups() keys; none when left out). DzScript.result() gives
-// null in Daz Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
+// Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
+// animation, send, mailbox } to DzScript.execute(); nothing is shown then, and nothing is sent unless send is true.
+// sliders: the pose control groups to keep adjustable (dbb_export.js sliderGroups() keys; none when left out);
+// animation: export the play range frame by frame. DzScript.result() gives null in Daz Studio 6.26: callers that need
+// the report call dbb_export.js exportPackage() and dbb_link.js themselves.
 (function () {
     const here = new DzFileInfo(getScriptFileName()).path();
     const dbb = require(here + "/dbb_export.js");
@@ -88,6 +89,11 @@
         hdBox.checked = settings.getBoolValue("hd", false);
         dlg.addWidget(hdBox);
 
+        const animBox = new DzCheckBox(dlg);
+        animBox.text = "Export the animation of the play range (every frame)";
+        animBox.checked = settings.getBoolValue("animation", false);
+        dlg.addWidget(animBox);
+
         const sendBox = new DzCheckBox(dlg);
         sendBox.text = "Import in Blender right away when Blender is listening";
         sendBox.checked = settings.getBoolValue("send", true);
@@ -102,11 +108,12 @@
         settings.setStringValue("morphs", morphEdit.text);
         settings.setBoolValue("send", sendBox.checked);
         settings.setBoolValue("hd", hdBox.checked);
+        settings.setBoolValue("animation", animBox.checked);
         groupBoxes.forEach(function (g) { off[g.key] = !g.box.checked; });
         settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, hd: hdBox.checked,
             sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
-            send: sendBox.checked };
+            animation: animBox.checked, send: sendBox.checked };
     }
 
     // one-click send: Blender imports it when it listens; never fails the export
@@ -147,6 +154,9 @@
             return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys"
                 + (o.hd ? ", HD level " + o.hd : "") + ")";
         });
+        if (r.animation) {
+            lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps");
+        }
         let text = "Exported to\n" + r.folder + "\n\n" + lines.join("\n")
             + "\n\n" + linkText(r.link)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
@@ -172,7 +182,8 @@
     setBusyCursor();
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
-            activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [] });
+            activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
+            animation: !!opts.animation });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

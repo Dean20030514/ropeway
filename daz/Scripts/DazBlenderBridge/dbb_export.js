@@ -1,15 +1,18 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.8) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.10) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
-//                       activeMorphs: false, hd: false })
-// returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd }], warnings: [...], timings: {...} }.
-// Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored.
+//                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false })
+// returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd }], warnings: [...], timings: {...},
+// animation: { fps, frames, objects } or null }. animation: the play range frame by frame (format/SPEC.md
+// "Animation").
+// Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored, and
+// so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
 
 const PLUGIN_VERSION = "0.1.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.9";
+const FORMAT_VERSION = "0.10";
 
 // ---------------------------------------------------------------- files
 
@@ -487,7 +490,70 @@ function setRaw(prop, value, saved) {
         prop.lock(false);
     }
     saved.push([prop, raw, locked]);
+    change(prop, value);
+}
+
+// ---------------------------------------------------------------- keys the exporter must not leave behind
+
+// setValue(v) keys the scene's current time, and setting the old value back leaves that key (measured in 6.26,
+// tests/daz/probe_anim.dsa: 3 keys, then 4; a property without keys gets one too when the time is not 0,
+// tests/daz/anim_g9.dsa); a new key changes a TCB curve around it. Every property exportPackage() changes goes through
+// change(), which notes its keys first; finishKeys() puts them back.
+let keyJournal = null;
+
+function propKey(prop) {
+    const o = prop.getOwner ? prop.getOwner() : null;
+    return (o && o.elementID !== undefined ? String(o.elementID) : "") + ":" + String(prop.getName());
+}
+
+function keyList(prop) {
+    const out = [];
+    const n = prop.getNumKeys ? prop.getNumKeys() : 0;
+    for (let i = 0; i < n; i++) {
+        out.push([prop.getKeyTime(i), prop.getKeyValue(i)]);
+    }
+    return out;
+}
+
+function change(prop, value) {
+    if (keyJournal && prop.getNumKeys) {
+        const k = propKey(prop);
+        if (!keyJournal.keys[k]) {
+            keyJournal.keys[k] = { prop: prop, keys: keyList(prop) };
+        }
+    }
     prop.setValue(value);
+}
+
+function finishKeys(journal) {
+    // every noted property's keys as they were: keys at new times deleted, changed key values set back
+    let fixed = 0;
+    Object.keys(journal.keys).forEach(function (k) {
+        const prop = journal.keys[k].prop;
+        const before = {};
+        journal.keys[k].keys.forEach(function (key) { before[String(key[0])] = key[1]; });
+        const locked = prop.isLocked ? prop.isLocked() : false;
+        if (locked) {
+            prop.lock(false);
+        }
+        try {
+            for (let i = prop.getNumKeys() - 1; i >= 0; i--) {
+                const t = prop.getKeyTime(i);
+                if (!(String(t) in before)) {
+                    prop.deleteKeys(new DzTimeRange(t, t));
+                    fixed++;
+                } else if (prop.getKeyValue(i) !== before[String(t)]) {
+                    prop.setKeyValue(i, before[String(t)]);
+                    fixed++;
+                }
+            }
+        } finally {
+            if (locked) {
+                prop.lock(true);
+            }
+        }
+    });
+    return fixed;
 }
 
 // ---------------------------------------------------------------- controls (format/SPEC.md "Controls")
@@ -875,7 +941,7 @@ function setRestChannels(node, saved) {
             c.lock(false);
         }
         saved.push([c, raw, locked]);
-        c.setValue(ch[1]);
+        change(c, ch[1]);
     });
 }
 
@@ -908,7 +974,7 @@ function primeValue(prop, saved, seen, depth) {
     const raw = rawValue(prop);
     if (raw !== 1) {
         saved.push([prop, raw]);
-        prop.setValue(1);
+        change(prop, 1);
     }
     if (prop.getValue() !== 0) {
         return;
@@ -1030,7 +1096,7 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
     try {
         setRestPose(family[0].entry.node, pose);
         Object.keys(sliders).forEach(function (id) { setRaw(sliders[id].prop, 0, pose); });
-        toggles.forEach(function (t) { t.ctl.setValue(0); });
+        toggles.forEach(function (t) { change(t.ctl, 0); });
         const v0 = readValues(family);
 
         // rest shape: base geometry plus every morph at its rest-pose value with the exported morphs at 0 (exported
@@ -1056,9 +1122,9 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
             if (ctl.getMax() < 1 && ctl.isClamped && ctl.isClamped()) {
                 target = ctl.getMax() !== 0 ? ctl.getMax() : ctl.getMin();
             }
-            ctl.setValue(target);
+            change(ctl, target);
             const v1 = readValues(family);
-            ctl.setValue(0);
+            change(ctl, 0);
             const step = v1[t.family][t.index] - v0[t.family][t.index];
             if (Math.abs(step) < 1e-9) {
                 warnings.push("morph " + t.name + " could not be changed (locked or limited); not exported");
@@ -1141,6 +1207,8 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
         toggles.forEach(function (t) { t.ctl.setValue(t.saved); });
         restorePose(pose);
     }
+    // the controls whose own values the shape morph records hold (sampleAnimation)
+    family[0].shapeControls = toggles.map(function (t) { return { name: t.name, ctl: t.ctl }; });
 }
 
 // ---------------------------------------------------------------- one object
@@ -1534,7 +1602,7 @@ function exportStrands(node, root, folder, id, mats, surface, warnings) {
             node.setRenderLineTessellationSides(SBH_LINE_SIDES);
             settle(); // Strand-Based Hair rebuilds its render lines from the event loop (none read before it runs)
         } else if (!was) {
-            preview.setValue(true);
+            change(preview, true);
         }
         obj.forceCacheUpdate(node, false);
         const c = obj.getCachedGeom();
@@ -1684,8 +1752,8 @@ function exportHD(node, root, folder, id, mesh, worldMatrix, warnings, sliders) 
     try {
         setRestPose(root, pose);
         Object.keys(sliders || {}).forEach(function (sid) { setRaw(sliders[sid].prop, 0, pose); });
-        lod.setValue(1); // "High Resolution"
-        view.setValue(level);
+        change(lod, 1); // "High Resolution"
+        change(view, level);
         obj.forceCacheUpdate(node, false);
         settle();
         const c = obj.getCachedGeom();
@@ -1744,7 +1812,190 @@ function warnUnsupportedModifiers(node, warnings) {
 
 // ---------------------------------------------------------------- package
 
+// ---------------------------------------------------------------- animation (format/SPEC.md "Animation")
+
+const TICKS_PER_SECOND = 4800; // DzTime
+const SAME_VALUE = 1e-6;
+const SAME_MATRIX = 1e-5;
+
+function timelineOf() {
+    // the play range at Daz's frame rate, and the frame of the current time
+    const step = Scene.getTimeStep();
+    const range = Scene.getPlayRange();
+    const first = Math.round(range.start / step);
+    const last = Math.round(range.end / step);
+    return { step: step, timeline: { fps: TICKS_PER_SECOND / step, start_frame: first,
+        frame_count: Math.max(1, last - first + 1), current_frame: Math.round(Scene.getTime() / step) } };
+}
+
+function animatedProperties(element, into) {
+    // the properties of a node, bone or modifier that have more than one key
+    const n = element && element.getNumProperties ? element.getNumProperties() : 0;
+    for (let i = 0; i < n; i++) {
+        const p = element.getProperty(i);
+        if (p && p.getNumKeys && p.getNumKeys() > 1) {
+            into.push(p);
+        }
+    }
+}
+
+function sampleAnimation(families, slidersOf, rootKeyOf, warnings) {
+    // Reads every frame of the play range (Scene.setTime: reading at a time without it gave other values for formula
+    // results, probe_anim.dsa) and returns { timeline, byKey: node key -> Animation record (objects with something
+    // that changes) }. Sampled: each object's world matrix; a root figure's bone channels as evaluated, a fitted
+    // figure's only for the bones its figure lacks; the exported sliders' and shape morphs' own values. Animated
+    // properties nothing here carries are reported in warnings.
+    const timing = timelineOf();
+    const tl = timing.timeline;
+    const plans = [];
+    const carried = {};
+    families.forEach(function (fam) {
+        const rootEntry = fam[0].entry;
+        const rootBones = {};
+        if (rootEntry.type === "figure" && rootEntry.node.getAllBones) {
+            rootEntry.node.getAllBones().forEach(function (b) { rootBones[String(b.getName())] = true; });
+        }
+        const sliders = slidersOf[rootKeyOf(rootEntry)] || {};
+        const shapes = fam[0].shapeControls || [];
+        fam.forEach(function (f, fi) {
+            const node = f.entry.node;
+            const plan = { key: nodeKey(node), node: node, label: String(node.getLabel()), props: [] };
+            REST_CHANNELS.forEach(function (ch) {
+                const c = node[ch[0]] ? node[ch[0]]() : null;
+                if (c) { carried[propKey(c)] = true; } // the node's own channels: in its world matrix
+            });
+            if (f.entry.type === "figure" && node.getAllBones) {
+                sortedBones(node).forEach(function (b) {
+                    if (fi > 0 && rootBones[String(b.getName())]) {
+                        return;
+                    }
+                    CHANNEL_GETTERS.forEach(function (g) {
+                        const p = b[g[0]]();
+                        const ch = g[2] === "general" ? { bone: String(b.getName()), channel: "general_scale" }
+                            : { bone: String(b.getName()), channel: g[1], axis: g[2] };
+                        plan.props.push({ ch: ch, prop: p, raw: false });
+                        carried[propKey(p)] = true;
+                    });
+                });
+            }
+            if (fi === 0 && f.entry.type === "figure") {
+                Object.keys(sliders).forEach(function (id) {
+                    plan.props.push({ ch: { control: id }, prop: sliders[id].prop, raw: true });
+                    carried[propKey(sliders[id].prop)] = true;
+                });
+            }
+            shapes.forEach(function (s) {
+                if (f.records.some(function (r) { return r.kind === "shape" && r.name === s.name; })) {
+                    plan.props.push({ ch: { morph: s.name }, prop: s.ctl, raw: true });
+                    carried[propKey(s.ctl)] = true;
+                }
+            });
+            plans.push(plan);
+        });
+    });
+
+    function read(plan) {
+        return { world: restWorldMatrix(plan.node),
+            values: plan.props.map(function (p) { return p.raw ? rawValue(p.prop) : p.prop.getValue(); }) };
+    }
+    const now = Scene.getTime();
+    const statics = plans.map(read); // what the rest of the package holds
+    const frames = plans.map(function () { return []; });
+    try {
+        for (let i = 0; i < tl.frame_count; i++) {
+            Scene.setTime((tl.start_frame + i) * timing.step);
+            plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
+        }
+    } finally {
+        Scene.setTime(now);
+    }
+
+    function differs(a, b, eps) {
+        if (typeof a === "number") {
+            return Math.abs(a - b) > eps;
+        }
+        for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 4; c++) {
+                if (Math.abs(a[r][c] - b[r][c]) > eps) { return true; }
+            }
+        }
+        return false;
+    }
+    function series(list, fixed, eps) {
+        // null when every frame has the package's value; one entry when every frame has the same other value
+        if (!list.some(function (v) { return differs(v, fixed, eps); })) {
+            return null;
+        }
+        return list.some(function (v) { return differs(v, list[0], eps); }) ? list : [list[0]];
+    }
+    const byKey = {};
+    plans.forEach(function (plan, k) {
+        const worlds = series(frames[k].map(function (fr) { return fr.world; }), statics[k].world, SAME_MATRIX);
+        const channels = [];
+        plan.props.forEach(function (p, j) {
+            const values = series(frames[k].map(function (fr) { return fr.values[j]; }), statics[k].values[j],
+                SAME_VALUE);
+            if (values) {
+                const rec = {};
+                Object.keys(p.ch).forEach(function (key) { rec[key] = p.ch[key]; });
+                rec.values = values;
+                channels.push(rec);
+            }
+        });
+        if (worlds || channels.length) {
+            byKey[plan.key] = { world_matrices: worlds || [statics[k].world], channels: channels };
+        }
+    });
+
+    // what moves that the package cannot carry
+    plans.forEach(function (plan) {
+        const found = [];
+        animatedProperties(plan.node, found);
+        if (plan.node.getAllBones) {
+            plan.node.getAllBones().forEach(function (b) { animatedProperties(b, found); });
+        }
+        const obj = plan.node.getObject ? plan.node.getObject() : null;
+        for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            const c = m.getValueControl ? m.getValueControl() : null;
+            if (c && c.getNumKeys && c.getNumKeys() > 1) {
+                found.push(c);
+            }
+        }
+        // a figure's pose control is a node property aliasing its morph's value control, both keyed (Genesis 9's
+        // body_ctrl_WaistBend, tests/daz/anim_g9.dsa): one property, carried when its target is
+        const lost = [];
+        const seen = {};
+        found.forEach(function (p) {
+            const k = propKey(resolveProperty(p));
+            if (!carried[k] && !carried[propKey(p)] && !seen[k]) {
+                seen[k] = true;
+                lost.push(String(p.getLabel ? p.getLabel() : p.getName()));
+            }
+        });
+        if (lost.length) {
+            warnings.push(plan.label + ": " + lost.length + " animated properties are not exported (morphs or pose "
+                + "controls not exported, other properties): " + lost.slice(0, 6).join(", ")
+                + (lost.length > 6 ? ", ..." : ""));
+        }
+    });
+    return { timeline: tl, byKey: byKey };
+}
+
 function exportPackage(opts) {
+    // changes to keyed properties are undone on the way out (finishKeys)
+    const journal = { keys: {} };
+    const outer = keyJournal;
+    keyJournal = journal;
+    try {
+        return exportPackageNow(opts);
+    } finally {
+        keyJournal = outer;
+        finishKeys(journal);
+    }
+}
+
+function exportPackageNow(opts) {
     const t0 = Date.now();
     const warnings = [];
     const timings = {};
@@ -1885,6 +2136,21 @@ function exportPackage(opts) {
     });
     timings.morphs = Date.now() - t;
 
+    // the play range, frame by frame (opts.animation; format/SPEC.md "Animation"), with the scene's own keys: the
+    // values changed above were set back at the current time, and Daz keys a property changed at a time other than
+    // 0 even when it had no keys (4 keys left on a keyed control, 377 controls of Genesis 9 keyed at frame 7 in
+    // tests/daz/anim_g9.dsa), so the keys are put back first
+    let anim = null;
+    if (opts.animation) {
+        t = Date.now();
+        if (keyJournal) {
+            finishKeys(keyJournal);
+            keyJournal.keys = {};
+        }
+        anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings);
+        timings.animation = Date.now() - t;
+    }
+
     prepareFolder(folder);
     const store = new TextureStore(folder, warnings);
     const written = [];
@@ -1946,6 +2212,9 @@ function exportPackage(opts) {
                 record.offset_channels = corr ? corr.offsets : [];
                 record.driven_pivots = corr ? corr.pivots : [];
             }
+            if (anim && anim.byKey[nodeKey(node)]) {
+                record.animation = anim.byKey[nodeKey(node)];
+            }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
             written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length,
@@ -1971,9 +2240,14 @@ function exportPackage(opts) {
         }),
         assets: [],
     };
+    if (anim) {
+        manifest.timeline = anim.timeline;
+    }
     writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
     timings.total = Date.now() - t0;
-    return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings };
+    return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
+        animation: anim ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
+            objects: Object.keys(anim.byKey).length } : null };
 }
 
 module.exports = {

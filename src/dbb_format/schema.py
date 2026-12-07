@@ -10,7 +10,7 @@ import re
 from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.9"
+FORMAT_VERSION = "0.10"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -21,6 +21,8 @@ PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dre
 ABSOLUTE_PATH_PATTERN = re.compile(r"^([A-Za-z]:/|/)")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
+# AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
+ANIMATED_BONE_CHANNELS = ("rotation", "translation", "scale", "general_scale")
 
 
 class Field:
@@ -48,6 +50,13 @@ RECORDS = {
         "up_axis": F("string", values=("Y",)),
         "objects": F("array<ObjectEntry>"),
         "assets": F("array<AssetEntry>"),
+        "timeline": F("Timeline|null", "no"),
+    },
+    "Timeline": {
+        "fps": F("number"),
+        "start_frame": F("integer"),
+        "frame_count": F("integer"),
+        "current_frame": F("integer"),
     },
     "Generator": {
         "app": F("string", values=("DAZ Studio", "Blender")),
@@ -83,6 +92,19 @@ RECORDS = {
         "driven_channels": F("array<DrivenChannel>", "figure"),
         "offset_channels": F("array<DrivenChannel>", "figure"),
         "driven_pivots": F("array<DrivenPivot>", "figure"),
+        "animation": F("Animation|null", "no"),
+    },
+    "Animation": {
+        "world_matrices": F("array<mat4>"),
+        "channels": F("array<AnimatedChannel>"),
+    },
+    "AnimatedChannel": {
+        "bone": F("string", "no"),
+        "channel": F("string", "no", ANIMATED_BONE_CHANNELS),
+        "axis": F("string", "no", ("x", "y", "z")),
+        "control": F("string", "no"),
+        "morph": F("string", "no"),
+        "values": F("array<number>"),
     },
     "Source": {
         "asset_url": F("string|null"),
@@ -511,6 +533,48 @@ def _object_rules(obj, path, errors):
     hd = obj.get("hd")
     if hd is not None:
         _hd_rules(obj, hd, path, errors)
+    anim = obj.get("animation")
+    if anim is not None:
+        _animation_rules(obj, anim, path, errors)
+
+
+def _animation_rules(obj, anim, path, errors):
+    """Rule 22, the part that needs only the object (the frame counts: validate_package_data)."""
+    apath = f"{path}.animation"
+    bones = {b["name"] for b in obj.get("skeleton") or []}
+    sliders = {c["id"] for c in obj.get("controls") or [] if c["slider"]}
+    shapes = {m["name"] for m in obj["morphs"] if m["kind"] == "shape"}
+    if not anim["world_matrices"]:
+        errors.append(f"{apath}.world_matrices: needs at least one matrix")
+    seen = set()
+    for i, ch in enumerate(anim["channels"]):
+        cpath = f"{apath}.channels[{i}]"
+        named = [k for k in ("bone", "control", "morph") if k in ch]
+        if len(named) != 1:
+            errors.append(f"{cpath}: names exactly one of bone, control and morph")
+            continue
+        if not ch["values"]:
+            errors.append(f"{cpath}.values: needs at least one value")
+        if named[0] == "bone":
+            channel = ch.get("channel")
+            if channel is None:
+                errors.append(f"{cpath}: a bone channel needs channel")
+            elif (channel == "general_scale") == ("axis" in ch):
+                errors.append(f"{cpath}: axis goes with every bone channel but general_scale")
+            if ch["bone"] not in bones:
+                errors.append(f"{cpath}.bone: {ch['bone']!r} is not a bone of the object")
+            key = ("bone", ch["bone"], channel, ch.get("axis"))
+        else:
+            if "channel" in ch or "axis" in ch:
+                errors.append(f"{cpath}: channel and axis go with bone only")
+            if "control" in ch and ch["control"] not in sliders:
+                errors.append(f"{cpath}.control: {ch['control']!r} is not a slider of the object")
+            if "morph" in ch and ch["morph"] not in shapes:
+                errors.append(f"{cpath}.morph: {ch['morph']!r} is not a shape morph of the object")
+            key = (named[0], ch[named[0]])
+        if key in seen:
+            errors.append(f"{cpath}: the same property twice")
+        seen.add(key)
 
 
 def _hd_rules(obj, hd, path, errors):
@@ -763,7 +827,7 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3, 20 and 21 that need only the manifest."""
+    """Table checks plus rules 1-3, 20, 21 and the timeline's part of 22, which need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:
@@ -779,6 +843,12 @@ def validate_manifest(manifest, strict=True):
             errors.append("assets: must be empty for daz_to_blender")
     elif not manifest["assets"]:
         errors.append("assets: blender_to_daz needs at least one asset")
+    timeline = manifest.get("timeline")
+    if timeline is not None:  # rule 22, the timeline itself
+        if not timeline["fps"] > 0:
+            errors.append("timeline.fps: must be positive")
+        if timeline["frame_count"] < 1:
+            errors.append("timeline.frame_count: must be at least 1")
     for i, asset in enumerate(manifest["assets"]):
         _asset_rules(asset, f"assets[{i}]", errors)
     ids = set()
@@ -870,6 +940,20 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} is not an object in the package")
             elif surface in valid and not objects[surface]["mesh"]["faces"]:
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} has no faces")
+        anim = obj.get("animation")
+        if anim is not None:  # rule 22, the frame counts
+            timeline = manifest.get("timeline")
+            if timeline is None:
+                errors.append(f"objects/{oid}.animation: the manifest has no timeline")
+                continue
+            counts = (1, timeline["frame_count"])
+            if len(anim["world_matrices"]) not in counts:
+                errors.append(f"objects/{oid}.animation.world_matrices: {len(anim['world_matrices'])} entries for "
+                              f"{timeline['frame_count']} frames")
+            for i, ch in enumerate(anim["channels"]):
+                if len(ch["values"]) not in counts:
+                    errors.append(f"objects/{oid}.animation.channels[{i}].values: {len(ch['values'])} entries for "
+                                  f"{timeline['frame_count']} frames")
     return errors
 
 

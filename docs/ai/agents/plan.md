@@ -145,6 +145,15 @@
   - 9.3d 开发中发现并修掉：放回姿势起初经 `matrix_basis` 写回，有舍入误差，改为逐个保存并写回原通道值；干净骨架上起初留着滑块辅助骨骼（改为按 DAZ 骨骼自带的 `dbb_center` 属性区分，进编辑模式时自己指定活动物体，先收集再删除）。
   - 9.3d 已知局限：形态键在 DAZ 静止姿势下量，副本不带姿势修正形变（JCM），在别的程序里摆姿势时没有这些修正；副本只留骨架修改器（细分、Geograft 隐藏面等修改器去掉）；Blender 的 FBX 导出器会略过在某个网格上什么都没移动的形态键（本次 6 个网格都有 52 个，别的跟随物体可能少几个），所以 FBX 检查按所有网格的并集算；只有 G9（同 9.3a）；多个名字同时开时的误差见上面第 3 条。
 - 第 10 项（2026-12-07）：范围、子项、做法和验收已确认（“已答复”第 14 条）。开工前调研见 `docs/调研-2026-12.md` 第 10 节。
+  - 10.1 DAZ→Blender 动画：已完成，本地提交（2026-12-07）。交换格式升 0.10（manifest 的 `timeline`；物体的 `animation`：每帧的世界矩阵和有变化的骨骼通道、滑块、形状形变值；规则 22；`format/SPEC.md`“Animation”）。DAZ 端“Send to Blender”加“Export the animation of the play range (every frame)”选项（默认关，记住设置），`exportPackage` 加可选的 `animation`：在播放范围内逐帧 `Scene.setTime` 后读值（骨骼通道按显示值，导出的滑块和形状形变按自身值），有动画却没导出的属性列在提示里；结果多一个 `animation`。Blender 端导入选项“Animation”（默认开，包里有动画时才起作用）和“Use Daz Frame Rate”（默认开：场景的帧率、范围和当前帧改成 DAZ 的；关掉时按场景帧率重新定时），在骨架上建一个动作（物体变换、骨骼、滑块属性），形状形变的键在形态键上；每帧一个线性键，不变的通道不写键，被 ERC 驱动的通道和修正形变照旧由驱动算。信箱选项多了 `animation`、`set_timeline`。
+  - 10.1 验收（DS 6.26 独立实例，Blender 5.2.5 和 5.3.0 结果相同；`tests/daz/anim_g9.dsa` → `tests/blender/check_anim_g9.py`，run 20261207-012608-Anim）：G9 加 5 个跟随物体和 G9 Base Shirt，30 fps 90 帧；14 根骨骼的旋转和 hip 平移的随机键、人物节点的移动和转动、Waist Bend 滑块、Vis W 表情、一个形状形变的键，TCB、线性、常量三种插值各约三分之一。
+    1. 18 帧（多数在关键帧之间）所有顶点和骨骼头尾与 DS 最大相差 0.00085 cm（舌头），340 个修正和表情形变值差 9.4e-7。
+    2. 场景 30 fps、0–89 帧、当前帧 44；57 条曲线各是 1 个键或 90 个键，都在整数帧上。
+    3. 26 个被驱动的旋转通道没有键；只导出一部分时提示正好列出没导出的 3 个（Vis W、Waist Bend、形状形变），全导出时没有提示；导出前后场景的键、当前时间、播放范围不变。
+    4. 负向对照：错一帧差 4.41 cm，关掉滑块的键差 68.4 cm，关掉人物节点的键差 132.5 cm，关掉形状形变的键差 0.108 cm，不导入动画时别的帧差 61–157 cm。
+    5. 不勾动画时导出的物体文件与本项之前的导出器逐字节相同；不导入动画时显示第 44 帧（差 0.00018 cm）。导出 49.7 s（不带动画 46.5 s，本项之前的导出器 48.8 s；逐帧读 90 帧 0.6 s），导入 4.7–4.8 s（其中动画 0.45 s），交换包 90.7 MB（不带动画 90.5 MB），回放 267–323 fps（不细分）。合成样例 `tests/blender/test_animation_synth.py` 和 `tests/test_animation.py` 另外覆盖不继承缩放的补偿、按 24 fps 重新定时、不导入动画。
+  - 10.1 中发现并修掉：（1）导出器量形变时临时改值，DS 会在当前时间加键（已有键的属性多一个键；没有键的属性在当前时间不是第 0 帧时也加），改回原值键还在，TCB 曲线随之改变，本项之前的导出器在有动画的场景里就会留下这种键（探针实测）。现在每个改过的属性先记下它的键，逐帧读之前和导出结束时放回（`finishKeys`）。（2）G9 的姿势控制是人物节点上指向形变值的别名属性，判断“没导出”要先解析别名。（3）DS 的播放范围不能超出动画范围，测试要先设动画范围。
+  - 10.1 已知局限：缩放了的骨骼在与转动的相邻骨骼混合的区域和 DS 有差（手掌缩放 1.3、与前臂扭转骨相差 3.8° 时手腕差 0.006 cm，静态姿势同样，是第 3 项“Blended 蒙皮按双四元数近似”的局限），所以验收场景不含骨骼缩放；aniBlock 要先在 DAZ 里烘成关键帧；材质、相机、灯光的动画不导出；人物节点缩放加不继承缩放的骨骼、非均匀的父级缩放按近似处理（有提示）。
 - 第 1 项（2026-12-04）：已完成。
   - 规格 `format/SPEC.md`（格式 0.1）和 Python 公共库 `src/dbb_format/`（读写、校验、坐标换算、DSON 写出、测试样例）已写好。
   - 47 个自测在本机 Python 3.15、Blender 5.2 和 5.3 自带的 Python 3.13 上都通过（`tools/check.py`）。故意弄坏 7 处（校验、规格同步、跨字段规则、坐标轴、四元数、形变 parent、顶点数检查），对应测试都会失败。
@@ -156,7 +165,7 @@
   - 新发现写进了规格：DAZ 的四元数是 Hamilton 四元数的共轭，骨骼旋转公式已用 4 根摆过姿势的 G9 骨骼核对（`src/dbb_format/rotation.py`）；DAZ Script 的 DzFile 按 Latin-1 写文本，交换包 JSON 一律转义成纯 ASCII。
   - DazScriptServer 能在独立实例里用：用户设置里开着“面板打开时自动启动”，实例自己就会起服务；`/health` 返回 200，不带令牌的 `/execute` 返回 401。它的设置和令牌所有实例共用。
   - 事故：第一次试 DazScriptServer 时测试调用了 `setPort(18899)`，DAZ 关闭时插件把它写回共用设置，用户真实 DAZ 的服务端口从 18811 变成了 18899。经用户在对话里同意，已于同日在包外写回 18811 并读回核对。驱动已改成每轮前后比对这份设置和令牌文件，变了就判失败。
-- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3），已装 DazScriptServer（DS 6.26 构建）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
+- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 
 ## 方案

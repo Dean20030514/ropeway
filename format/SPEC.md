@@ -1,4 +1,4 @@
-# Exchange package format 0.9
+# Exchange package format 0.10
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
@@ -57,6 +57,8 @@ A package is a folder:
 - Changes in 0.9: sliders (see "Sliders"): `Control.slider` and `Control.group`, Morph `kind` `expression`,
   `Object.offset_channels` and `Object.driven_pivots` (the DrivenPivot record), rules 13 and 14; the rest shape and the
   skeleton are measured with the sliders' own values at 0.
+- Changes in 0.10: animation (see "Animation"): `Manifest.timeline` (the Timeline record), `Object.animation` (the
+  Animation and AnimatedChannel records), rule 22.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -434,6 +436,33 @@ and what the bones it turns (jaw, eyes, lids) do to the skin. `Basis` is the fig
 values) at that rest pose. The copies keep the Armature modifier only and carry no drivers, so pose correctives and
 combinations that are not linear are not there; the originals end as they were.
 
+## Animation
+
+Plan item 10.1 (format 0.10): a `daz_to_blender` package can carry the animation of Daz Studio's play range, baked to
+one value per frame.
+
+- `Manifest.timeline` gives the frames: `frame_count` frames numbered `start_frame` to `start_frame + frame_count - 1`
+  at `fps` frames per second, frame `f` at `f / fps` seconds on the writer's timeline. `current_frame` is the frame the
+  rest of the package (`world_matrix`, `pose`, morph and control values) was read at; it need not be one of the
+  animated frames. Daz Studio writes its play range, its frame rate (4800 ticks a second over `Scene.getTimeStep()`)
+  and the frame of its current time.
+- `Object.animation` holds what changes over those frames. `world_matrices`: `Object.world_matrix` at each frame.
+  `channels`: one AnimatedChannel per property whose value at some frame differs from the one the rest of the package
+  has, `values` one per frame, or a single value when it is the same at every frame; a property not listed has the
+  package's value at every frame:
+  - bone channels as `BonePose` has them (as evaluated, what formulas add included): every bone of a figure that is not
+    fitted to another one; of a fitted figure only the bones the figure it follows lacks (Genesis 9 Mouth's tongue);
+  - sliders (`control`, a Control with `slider` true): the own value, like `Control.value`;
+  - shape morphs (`morph`, a Morph of `kind` `shape`): the own value, like `Morph.value`.
+- Everything else follows from these as for a single pose: correctives, expression morphs, `driven_channels` and
+  `driven_pivots` through the controls, slider offsets by subtracting `offset_channels` (worked out from the sliders'
+  values at that frame) from the bone channels. Bone channels in `driven_channels` are listed as Daz shows them, but
+  importers drive them rather than key them.
+- Importers key the values at whole frames, linear between them. Blender's importer sets the scene's frame rate and
+  frame range to the timeline's unless asked not to; then frame `f` lands at `f / fps` seconds of the scene.
+- An animated property the writer cannot carry (a slider in a group that is not exported, a morph that is not exported,
+  a figure's `/Actor` shape controls, which stay baked) is reported in the writer's warnings.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
@@ -475,7 +504,8 @@ messages (`MailboxPresence`, `MailboxRequest`, `MailboxReply`) with `format` `da
 - `action` `import_package`: the receiver brings in the package whose `manifest.json` the request names, as its
   manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
   `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
-  `subdivision`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not know. A package that cannot be
+  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not
+  know. A package that cannot be
   read, or that was written for the other direction, gets a reply with `ok` false.
 - Waiting (what the plugins do): Daz Studio's Send to Blender sends only when a fresh Blender presence exists, waits
   up to 10 s for the claim, withdraws the request when nobody claimed it, and otherwise waits for the reply.
@@ -500,7 +530,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.9`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.10`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -508,6 +538,16 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `up_axis` | string | yes | `Y` | Up axis of every coordinate. |
 | `objects` | array<ObjectEntry> | yes | | Scene objects. At least one for `daz_to_blender`. |
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
+| `timeline` | Timeline\|null | no | | The frames of the animation the package carries (see "Animation"); absent or null without one. |
+
+### Timeline
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `fps` | number | yes | | Frames per second. |
+| `start_frame` | integer | yes | | Number of the first animated frame on the writer's timeline. |
+| `frame_count` | integer | yes | | Number of animated frames, at least 1. |
+| `current_frame` | integer | yes | | The frame the rest of the package was read at. |
 
 ### Generator
 
@@ -552,6 +592,25 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `driven_channels` | array<DrivenChannel> | figure | | Bone channels whose value is a control's. |
 | `offset_channels` | array<DrivenChannel> | figure | | Bone channels to which a control adds (see "Sliders"). |
 | `driven_pivots` | array<DrivenPivot> | figure | | Joint centres a control moves (see "Sliders"). |
+| `animation` | Animation\|null | no | | What changes over `Manifest.timeline` (see "Animation"); absent or null when not exported. |
+
+### Animation
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `world_matrices` | array<mat4> | yes | | `world_matrix` at each frame, or one entry when it does not change. |
+| `channels` | array<AnimatedChannel> | yes | | Animated properties. |
+
+### AnimatedChannel
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `bone` | string | no | | A bone of the skeleton, with `channel` (and `axis` unless `channel` is `general_scale`). |
+| `channel` | string | no | `rotation`, `translation`, `scale`, `general_scale` | The bone's channel, as in BonePose. |
+| `axis` | string | no | `x`, `y`, `z` | The Daz axis of the channel. |
+| `control` | string | no | | Id of a slider of the object: its own value. |
+| `morph` | string | no | | Name of a `shape` Morph of the object: its own value. |
+| `values` | array<number> | yes | | One value per frame, or one when it does not change. |
 
 ### Source
 
@@ -840,6 +899,10 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither), a
     `target_geometry_url` and `value` null; `name` uses letters, digits and `_` only; `path` ends in `.duf`;
     `saved_path` is null or a `.duf` path inside `content_dir`.
+22. Animation: a package with an object that has `animation` has a `timeline`; `timeline.fps` is positive and
+    `frame_count` at least 1; `world_matrices` and every channel's `values` have one entry or `frame_count`; a channel
+    names exactly one of `bone` (with `channel`, and `axis` unless `channel` is `general_scale`; a bone of the object's
+    skeleton), `control` (a slider of the object) or `morph` (a `shape` Morph of the object), and no property twice.
 
 ## DSON assets written by "Blender to Daz"
 

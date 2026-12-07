@@ -127,7 +127,8 @@ def handle_next(root=None):
             with bpy.context.temp_override(**override):
                 result = importer.import_package(
                     folder, bpy.context, apply_daz_pose=bool(opts.get("apply_daz_pose", True)),
-                    subdivision=bool(opts.get("subdivision", True)))
+                    subdivision=bool(opts.get("subdivision", True)), animation=bool(opts.get("animation", True)),
+                    set_timeline=bool(opts.get("set_timeline", True)))
                 if override:
                     bpy.ops.ed.undo_push(message="Import from Daz Studio")
             labels = ", ".join(o["object"] for o in list(result["objects"].values())[:3])

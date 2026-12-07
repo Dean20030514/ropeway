@@ -50,6 +50,8 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 9.3d, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_arkit_bake_g9.py -- --run work/daz-runs/<9.1 export run>` | 0 Basis and 52 keys within 0.001 cm of the figure (also after the user set sliders, posed, keyed), the figure unchanged, FBX export and import keep every name, a posed Rigify rig changes nothing; writes `arkit-bake-<5.2\|5.3>.json` and the vertex files into the export run |
 | Plan item 9.3d, Daz check | `daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json> -TimeoutSec 1800 -Then tests\daz\check_arkit_bake_g9.py`, job `{"mode": "check", "combos": [<both arkit-bake files>]}` | 0 Basis and every key within 0.001 cm of Daz with the sliders the name gives, negative controls fail |
 | Scale and `inherits_scale` vs `pose.py` | `daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale`, then `python -I tests/daz/check_scale.py work/daz-runs/<run>` | 0 the model matches Daz, full inheritance does not |
+| Plan item 10.1, Daz side | `git cat-file blob <commit before plan item 10>:daz/Scripts/DazBlenderBridge/dbb_export.js` into `work\old-exporter\dbb_export.js` (cmd redirection keeps the bytes), then `daz_run.ps1 -Script tests\daz\anim_g9.dsa -Instance Anim -Job <job.json> -TimeoutSec 2400`, job `{"oldExporter": "<that copy>"}` | 0 `pkg-anim`, `pkg-static`, `pkg-partial`, `pkg-action`, `pkg-old` and `truth/` written, the exports kept every key |
+| Plan item 10.1, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_anim_g9.py -- --run work/daz-runs/<run>` | 0 every compared frame within 0.001 cm (vertices, bones) and 0.001 (values), timing and keys right, negative controls fail; writes `anim-check-<version>.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
@@ -558,6 +560,35 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   20261206-193734-UndoCloth (11 checks fail), on the fixed one 20261206-193937-UndoCloth (all pass, `--baseline` the
   old run). The Daz Script fit of the same prop outside a hold differed from the loader's by 0.0025 cm in both: it
   depends on what the scene loaded before, so compare fits within one scene history.
+
+## Daz: animation (DS 6.26, plan item 10.1, `tests/daz/probe_anim.dsa`, `tests/daz/anim_g9.dsa`)
+
+- Time is in ticks, 4800 a second: `Scene.getTimeStep()` gives 160 at 30 fps (a number). `getPlayRange()` and
+  `getAnimRange()` give `DzTimeRange` objects with numeric `start` and `end`; a new scene plays 0-4800 (frames 0-30).
+  **The play range stays within the animation range**: `setPlayRange(0-89)` alone gave 0-30; set `setAnimRange`
+  first.
+- **Read a frame with `Scene.setTime(t)` first, then `getValue()` / `getWSTransform()`.** `getValue(t)` and
+  `getWSTransform(t)` without it gave other values where formulas take part, between keys (frame 5 of Genesis 9 with
+  `body_ctrl_WaistBend` keyed: bone channels 14.5 degrees and world translations 33 cm off); `getRawValue(t)` agreed.
+  The cached geometry follows `setTime` (`forceCacheUpdate` after it) and is the same when read again.
+- Genesis 9's pose controls (`body_ctrl_WaistBend`, `facs_ctrl_vW`) are figure properties that alias their morph's
+  value control: keying the figure's shows keys on both, so compare animated properties after `resolveProperty()`.
+- `setValue(t, v)` keys time t. A property without keys has one (`getNumKeys()` 1). Default interpolation 2 (TCB);
+  `setKeyInterpolationType(i, p.InterpTCB | p.InterpLinear | p.InterpConstant)` sets a key's.
+- **`setValue(v)` keys the current time**: on a keyed property (3 keys, then 4; setting the old value back leaves the
+  key, with the value the curve had there, which changes a TCB curve around it), and on a property without keys when
+  the time is not 0 (the exporter's measuring left 377 controls of Genesis 9 keyed at frame 7 before it put the keys
+  back first, 20261207-010626-Anim). `deleteKeys(new DzTimeRange(t, t))` removes the key at t; `setKeyValue(i, v)`
+  sets one back. A cancelled undo hold (`beginUndo()`, `cancelUndo()`) also took the key away. `dbb_export.js` notes
+  each property it changes (`change()`) and puts the keys back (`finishKeys()`), before sampling the frames too.
+- **A scaled bone where its weights blend with a turned neighbour's differs from Daz in Blender**, animated or not:
+  with `l_hand` keyed to scale 1.3, its wrist vertices (weights shared with `l_forearmtwist2`) were 0.006 cm off at
+  frame 31 (scale 1.30, the two bones 3.8 degrees apart), 0.00058 cm at frame 37 (1.24, 0.4 degrees) and 0.00013 cm
+  at frame 25 (1.0, 3.8 degrees); bones and morph values agreed. With Blender's preserve volume off: 0.012 cm at the
+  wrist and 0.74 cm elsewhere. Daz's blended dual quaternion skinning with scale is not modelled (plan item 3's known
+  limitation); `anim_g9.dsa` keys no bone scale since.
+- Runs: probe 20261207-005646-Anim; `anim_g9.dsa` 20261207-010626-Anim (13 frames, no shirt), 20261207-011153-Anim
+  (play range not widened: 31 frames), 20261207-011820-Anim (the scaled wrist), then the passing run below.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

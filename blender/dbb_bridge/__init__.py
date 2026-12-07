@@ -33,6 +33,13 @@ TRANSLATIONS = {
         ("*", "Subdivision"): "细分",
         ("*", "Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
               "where the package has one"): "Daz 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
+        ("*", "Animation"): "动画",
+        ("*", "Key the animation of Daz Studio's play range where the package has one"):
+            "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
+        ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
+        ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
+              "re-timed to the scene's frame rate)"):
+            "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
         ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
         ("Operator", "Export to Daz"): "导出到 Daz",
         ("*", "Export to Daz"): "导出到 Daz",
@@ -241,13 +248,21 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Subdivision", default=True,
         description="Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
                     "where the package has one")
+    animation: BoolProperty(
+        name="Animation", default=True,
+        description="Key the animation of Daz Studio's play range where the package has one")
+    set_timeline: BoolProperty(
+        name="Use Daz Frame Rate", default=True,
+        description="Give the scene the package's frame rate, frame range and current frame (else the animation is "
+                    "re-timed to the scene's frame rate)")
 
     def execute(self, context):
         path = self.filepath
         folder = path if os.path.isdir(path) else os.path.dirname(path)
         try:
             result = importer.import_package(folder, context, apply_daz_pose=self.apply_daz_pose,
-                                             subdivision=self.subdivision)
+                                             subdivision=self.subdivision, animation=self.animation,
+                                             set_timeline=self.set_timeline)
         except Exception as e:  # report every failure in the UI instead of a traceback
             self.report({"ERROR"}, f"{type(e).__name__}: {e}")
             return {"CANCELLED"}

@@ -155,6 +155,7 @@ class Report:
         self.materials = []
         self.scene = {}  # scene settings the import changed: name -> [before, after]
         self.sliders = {}  # root figure id -> {"sliders", "helper_bones"}
+        self.animation = None  # what animation.import_animation keyed (None: the package has none, or not asked)
 
     def warn(self, text):
         self.warnings.append(text)
@@ -170,6 +171,7 @@ class Report:
             "follower_offsets": self.follower_offsets,
             "scene": self.scene,
             "sliders": self.sliders,
+            "animation": self.animation,
         }
 
 
@@ -1075,8 +1077,12 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
     return counts
 
 
-def import_package(folder, context, apply_daz_pose=True, subdivision=True):
-    """Import every object of the package into a new collection. Returns the report as a dict."""
+def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True):
+    """Import every object of the package into a new collection. Returns the report as a dict.
+
+    `animation`: key the package's animation when it has one (format/SPEC.md "Animation"; the Daz pose is then applied
+    whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
+    frame (else the keys are re-timed to the scene's frame rate)."""
     t0 = time.monotonic()
     report = Report(folder)
     pkg = package.read_package(folder)
@@ -1084,6 +1090,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
         raise ImportError_(f"{folder}: not a daz_to_blender package")
     objects = pkg.objects
     ordered = pkg.object_list()
+    animated = animation and pkg.manifest.get("timeline") is not None and any(
+        r.get("animation") for r in ordered)
+    if animated and not apply_daz_pose:
+        report.warn("the Daz pose is applied: the animation starts from it")
+        apply_daz_pose = True
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
     _object_mode(context)
@@ -1251,6 +1262,12 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True):
 
     for rig in rigs.values():
         set_slider_values(rig)
+    if animated:
+        from . import animation as anim  # it imports this module
+        t = time.monotonic()
+        report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, rigs, made, family, roots,
+                                                 report, set_timeline)
+        report.timings["animation"] = round(time.monotonic() - t, 3)
     context.view_layer.update()
     report.timings["total"] = round(time.monotonic() - t0, 3)
     result = report.as_dict()

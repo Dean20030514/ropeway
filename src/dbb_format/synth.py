@@ -1,14 +1,14 @@
 """Small generated packages for tests: no Daz content involved.
 
-`cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft
-and the paint shell it uses every record of the format. `llf_csv()` and `facecap_txt()` write face capture
+`cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft,
+the paint shell and the animation (`cube_frame`) it uses every record of the format. `llf_csv()` and `facecap_txt()` write face capture
 recordings (plan item 9.3b), `ifacialmocap_frame()` the live app's frames (plan item 9.3c).
 """
 
 import math
 import re
 
-from . import arkit, facecap, formula, hd, package, pose, strands, subd
+from . import animation, arkit, facecap, formula, hd, package, pose, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -480,10 +480,11 @@ def write_cube_hd(folder, objects):
     return hd.write(folder, objects["CubeFigure"]["hd"], cube_hd_points(objects["CubeFigure"]["hd"]["level"]))
 
 
-def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False):
+def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False, animated=False):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
     the paint shell, the hair: write its strand file with write_cube_hair(); an HD shape of the figure at hd_level:
-    write its file with write_cube_hd(); the sliders of `cube_controls`)."""
+    write its file with write_cube_hd(); the sliders of `cube_controls`; the animation of `add_cube_animation`, which
+    needs the sliders)."""
     fig = cube_figure(sliders)
     if hd_level:
         fig["hd"] = {"file": hd.file_name(fig["id"]), "level": hd_level,
@@ -493,7 +494,84 @@ def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, slider
     manifest = package.new_manifest(
         "daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=objects, created=CREATED
     )
-    return manifest, {o["id"]: o for o in objects}
+    objects = {o["id"]: o for o in objects}
+    if animated:
+        add_cube_animation(manifest, objects)
+    return manifest, objects
+
+
+# the cube figure's animation (plan item 10.1, format/SPEC.md "Animation"): ANIM_FRAMES frames at ANIM_FPS, the rest
+# of the package read at ANIM_CURRENT
+ANIM_FPS = 30.0
+ANIM_START = 0
+ANIM_FRAMES = 13
+ANIM_CURRENT = 6
+
+
+def _anim_t(f):
+    """-1 at the first frame, 0 at ANIM_CURRENT (the package's pose), 1 at the last."""
+    return (f - ANIM_CURRENT) / float(ANIM_CURRENT - ANIM_START)
+
+
+def _turn_y(degrees, move):
+    a = math.radians(degrees)
+    c, s = math.cos(a), math.sin(a)
+    return [[c, 0.0, s, move[0]], [0.0, 1.0, 0.0, move[1]], [-s, 0.0, c, move[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def cube_frame(f):
+    """What Daz shows of the animated cube figure (with sliders) at frame f, a dict: "world" the figure's world
+    matrix (moves along X and turns about Y), "pose" BonePose records without world_matrix (lower turns about Y,
+    moves along X and grows by general_scale; upper bends on all three axes; tip stretches along Y; the sliders add
+    their parts), "own" the sliders' own values (Smile reaches its clamp), "stretch" the Stretch morph, "values" the
+    control values, "centers" the joint centres the sliders move, "hat" the hat's world matrix (bobs above the
+    figure)."""
+    t = _anim_t(f)
+    own = {"CubeFigure:Smile": SMILE + 0.5 * t, "CubeFigure:Happy": HAPPY + 0.25 * t}
+    upper_x = UPPER_X + 30.0 * t
+    values = cube_slider_values(own, upper_x)
+    skeleton = cube_figure()["skeleton"]
+    channels = {
+        "lower": ([0.0, 15.0 * t, 0.0], [3.0 * t, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0 + 0.1 * t),
+        "upper": ([upper_x, 10.0 * t, 5.0 * t + values["upper:ZRotate"]], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0),
+        "tip": ([values["tip:XRotate"], 0.0, 0.0], [0.0, values["tip:YTranslate"], 0.0], [1.0, 1.0 + 0.25 * t, 1.0],
+                1.0),
+    }
+    bone_poses = [{"bone": b["name"], "rotation": channels[b["name"]][0], "translation": channels[b["name"]][1],
+                   "scale": channels[b["name"]][2], "general_scale": channels[b["name"]][3]} for b in skeleton]
+    pivots = cube_figure(sliders=True)["driven_pivots"]
+    world = _turn_y(20.0 * t, [10.0 * t, 0.0, 0.0])
+    return {"world": world, "pose": bone_poses, "own": own, "stretch": 0.5 + 0.5 * t, "values": values,
+            "centers": pose.current_centers(skeleton, pivots, values),
+            "hat": pose.mat_mul(world, pose.translation([0.0, 2.0 * t * t, 0.0]))}
+
+
+def add_cube_animation(manifest, objects):
+    """Adds the animation of `cube_frame` to a package of cube_figure_package(sliders=True): the manifest's timeline,
+    the figure's channels and world matrices, the hat's world matrices; the paint shell and the hair, if there, move
+    with the figure (the cap graft follows the figure and has none)."""
+    fig = objects["CubeFigure"]
+    if not any(c["slider"] for c in fig["controls"]):
+        raise ValueError("the cube figure's animation needs its sliders")
+    manifest["timeline"] = {"fps": ANIM_FPS, "start_frame": ANIM_START, "frame_count": ANIM_FRAMES,
+                            "current_frame": ANIM_CURRENT}
+    static = animation.pose_properties(fig["pose"])
+    static.update({("control", c["id"]): c["value"] for c in fig["controls"] if c["slider"]})
+    static.update({("morph", m["name"]): m["value"] for m in fig["morphs"] if m["kind"] == "shape"})
+    frames = [cube_frame(f) for f in range(ANIM_START, ANIM_START + ANIM_FRAMES)]
+    per_frame = []
+    for fr in frames:
+        d = animation.pose_properties(fr["pose"])
+        d.update({("control", k): v for k, v in fr["own"].items()})
+        d[("morph", "Stretch")] = fr["stretch"]
+        per_frame.append(d)
+    fig["animation"] = {"world_matrices": [fr["world"] for fr in frames],
+                        "channels": animation.to_channels(static, per_frame)}
+    objects["Hat"]["animation"] = {"world_matrices": [fr["hat"] for fr in frames], "channels": []}
+    for oid in ("CubePaint", "CubeHair"):
+        if oid in objects:
+            objects[oid]["animation"] = {"world_matrices": [fr["world"] for fr in frames], "channels": []}
+    return manifest, objects
 
 
 def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):

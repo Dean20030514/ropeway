@@ -138,7 +138,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.8", "0.10", "1.9", "0", "0.9.0", "x.y", None, 1):
+        for bad in ("0.1", "0.9", "0.11", "1.10", "0", "0.10.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -320,7 +320,7 @@ class RuleTest(unittest.TestCase):
                 self._fresh()
                 shirt = copy.deepcopy(self.fig)
                 shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", controls=[],
-                             driven_channels=[], offset_channels=[], driven_pivots=[], hd=None)
+                             driven_channels=[], offset_channels=[], driven_pivots=[], hd=None, animation=None)
                 morph = next(m for m in self.fig["morphs"] if m["name"] == name)
                 shirt["morphs"] = [dict(copy.deepcopy(morph), control=None)]
                 self.root["objects"]["Shirt"] = shirt
@@ -373,7 +373,7 @@ class RuleTest(unittest.TestCase):
         self._fresh()
         shirt = copy.deepcopy(self.fig)
         shirt.update(id="Shirt", name="Shirt", label="Shirt", conform_target="CubeFigure", driven_channels=[],
-                     offset_channels=[], driven_pivots=[], hd=None, morphs=[])
+                     offset_channels=[], driven_pivots=[], hd=None, morphs=[], animation=None)
         shirt["skeleton"] = [b for b in shirt["skeleton"] if b["name"] != "tip"]
         shirt["pose"] = [p for p in shirt["pose"] if p["bone"] != "tip"]
         shirt["skin"]["weights"].pop("tip", None)
@@ -532,6 +532,56 @@ class RuleTest(unittest.TestCase):
             m = synth.blender_to_daz_manifest(clothing=True)
             m["assets"] = [synth.clothing_asset(saved=saved)]
             self.assertEqual(schema.validate_manifest(m), [])
+
+    def test_22_animation(self):
+        def channel(i):
+            return lambda r: r["objects"]["CubeFigure"]["animation"]["channels"][i]
+
+        first = channel(0)  # a bone rotation channel, one value per frame
+        cases = [
+            (lambda r: r["manifest"].pop("timeline"), "the manifest has no timeline"),
+            (lambda r: r["manifest"]["timeline"].__setitem__("fps", 0), "timeline.fps: must be positive"),
+            (lambda r: r["manifest"]["timeline"].__setitem__("frame_count", 0), "frame_count: must be at least 1"),
+            (lambda r: r["objects"]["Hat"]["animation"].__setitem__("world_matrices", []),
+             "needs at least one matrix"),
+            (lambda r: r["objects"]["Hat"]["animation"]["world_matrices"].pop(), "12 entries for 13 frames"),
+            (lambda r: first(r)["values"].pop(), "12 entries for 13 frames"),
+            (lambda r: first(r).__setitem__("values", []), "needs at least one value"),
+            (lambda r: first(r).__setitem__("control", "CubeFigure:Smile"), "names exactly one of bone, control"),
+            (lambda r: [first(r).pop(k) for k in ("bone", "channel", "axis")], "names exactly one of bone, control"),
+            (lambda r: first(r).pop("channel"), "a bone channel needs channel"),
+            (lambda r: first(r).pop("axis"), "axis goes with every bone channel but general_scale"),
+            (lambda r: first(r).__setitem__("channel", "general_scale"),
+             "axis goes with every bone channel but general_scale"),
+            (lambda r: first(r).__setitem__("bone", "nope"), "'nope' is not a bone of the object"),
+            (lambda r: r["objects"]["CubeFigure"]["animation"]["channels"].append(
+                {"control": "CubeFigure:Master", "values": [1.0]}), "'CubeFigure:Master' is not a slider"),
+            (lambda r: r["objects"]["CubeFigure"]["animation"]["channels"].append(
+                {"morph": "BendFix", "values": [1.0]}), "'BendFix' is not a shape morph"),
+            (lambda r: r["objects"]["CubeFigure"]["animation"]["channels"].append(
+                {"morph": "Stretch", "axis": "x", "values": [1.0]}), "channel and axis go with bone only"),
+            (lambda r: r["objects"]["CubeFigure"]["animation"]["channels"].append(copy.deepcopy(first(r))),
+             "the same property twice"),
+            (lambda r: r["objects"]["Hat"]["animation"]["channels"].append(
+                {"control": "CubeFigure:Smile", "values": [1.0]}), "'CubeFigure:Smile' is not a slider"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                mutate(self.root)
+                self.assertReported(text)
+        # one value for a property the same at every frame, one matrix for an object that does not move
+        self.root = _support.sample_d2b()
+        anim = self.root["objects"]["CubeFigure"]["animation"]
+        anim["channels"][0]["values"] = anim["channels"][0]["values"][:1]
+        anim["world_matrices"] = anim["world_matrices"][:1]
+        self.assertEqual(_support.validate_root(self.root), [])
+        # a timeline alone is fine; so is a package without one
+        for obj in self.root["objects"].values():
+            obj.pop("animation", None)
+        self.assertEqual(_support.validate_root(self.root), [])
+        self.root["manifest"].pop("timeline")
+        self.assertEqual(_support.validate_root(self.root), [])
 
     def test_numbers_reject_bool_and_nan(self):
         self.fig["morphs"][0]["value"] = True

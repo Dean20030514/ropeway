@@ -1,0 +1,198 @@
+"""Animation of a daz_to_blender package (format/SPEC.md "Animation", plan item 10.1).
+
+Keys, linear between whole frames: on the armature the bone channels as the user set them (Daz's values minus what
+sliders add; channels Daz drives stay driven) and the slider properties, on the shape keys the shape morphs, on each
+object its transform (world matrices per frame, relative to its Blender parent). The scene takes the package's frame
+rate, frame range and current frame unless asked not to; then the keys are re-timed to the scene's frame rate.
+"""
+
+import bpy
+
+from mathutils import Matrix
+
+from . import capture, importer
+from .dbb_format import axes, sliders
+from .dbb_format import animation as A
+
+SAME = 1e-7  # Blender values (metres, radians, factors) closer than this are the same
+
+
+def _path(bone, prop):
+    return f'pose.bones["{bpy.utils.escape_identifier(bone)}"].{prop}'
+
+
+def scene_frames(scene, timeline, set_timeline, report):
+    """The Blender frame of each package frame. With `set_timeline` the scene's frame rate, range and current frame
+    become the package's (report.scene records what changed); else the keys are re-timed to the scene's frame rate."""
+    fps = float(timeline["fps"])
+    numbers = A.frames(timeline)
+    if not set_timeline:
+        rate = scene.render.fps / scene.render.fps_base
+        return [n * rate / fps for n in numbers]
+    rate = max(1, round(fps))
+    wanted = (("fps", rate), ("fps_base", rate / fps), ("frame_start", numbers[0]), ("frame_end", numbers[-1]),
+              ("frame_current", timeline["current_frame"]))
+    for name, value in wanted:
+        owner = scene.render if name.startswith("fps") else scene
+        before = getattr(owner, name)
+        if before != value:
+            setattr(owner, name, value)
+            report.scene[name] = [before, getattr(owner, name)]
+    return [float(n) for n in numbers]
+
+
+def _varies(values):
+    return any(abs(v - values[0]) > SAME for v in values[1:])
+
+
+def _key(owner, path, index, frames, values, current=None):
+    """Keys `values` unless they are all `current` (the property's value without animation). Returns keys written."""
+    if current is not None and all(abs(v - current) <= SAME for v in values):
+        return 0
+    return capture.write_keys(owner, path, index, frames, values)
+
+
+def key_figure(rig, family, chains, frames, made, report):
+    """Keys of a figure and the figures fitted to it (the root figure first) on its armature `rig` and meshes
+    (`made`: record id -> object). Returns how many keys."""
+    count = len(frames)
+    keys = A.figure_keys(family, chains, count, family[0]["label"])
+    for w in keys["warnings"]:
+        report.warn(w)
+    skeleton = {b["name"]: b for b in A.family_skeleton(family)}
+    driven = keys["driven"]
+    written = 0
+    for (bone, kind), values in sorted(keys["bones"].items()):
+        pb = rig.pose.bones.get(bone)
+        if pb is None or bone not in skeleton:
+            continue
+        b = skeleton[bone]
+        if kind == "translation":
+            tmap = importer.translation_map(b)
+            held = [a for a in "xyz" if (bone, "translation", a) in driven]
+            for i in range(3):
+                mixed = [k for k, a in enumerate("xyz") if abs(tmap[i][k]) >= 1e-12]
+                if any("xyz"[k] in held for k in mixed):  # Blender's component is driven (importer.add_correctives)
+                    if any("xyz"[k] not in held and _varies([v[k] for v in values]) for k in mixed):
+                        report.warn(f"{family[0]['label']}: {bone}'s animated translation is lost where Daz drives "
+                                    f"another of its axes")
+                    continue
+                written += _key(rig, _path(bone, "location"), i, frames,
+                                [sum(tmap[i][k] * v[k] for k in range(3)) for v in values], pb.location[i])
+            continue
+        # all three Euler angles (or scales) together: the pose's own can be another triple for the same rotation
+        cmap = importer.channel_map(b)
+        prop = "rotation_euler" if kind == "rotation" else "scale"
+        current = getattr(pb, prop)
+        curves = {}
+        for k, axis in enumerate("xyz"):
+            if kind == "rotation" and (bone, "rotation", axis) in driven:
+                continue
+            idx, sign = cmap[axis]
+            curves[idx] = [sign * v[k] / importer.DEG for v in values] if kind == "rotation" else [v[k] for v in values]
+        if all(abs(v - current[idx]) <= SAME for idx, vals in curves.items() for v in vals):
+            continue
+        for idx, vals in sorted(curves.items()):
+            written += _key(rig, _path(bone, prop), idx, frames, vals)
+    for cid, values in sorted(keys["sliders"].items()):
+        name = sliders.property_name(cid)
+        if name not in rig.keys():
+            report.warn(f"{family[0]['label']}: animated slider {cid} not imported")
+            continue
+        written += _key(rig, importer.prop_path(name), -1, frames, values)
+    for (rid, name), values in sorted(keys["morphs"].items()):
+        obj = made.get(rid)
+        shape_keys = obj.data.shape_keys if obj is not None and obj.type == "MESH" else None
+        kb = shape_keys.key_blocks.get(name) if shape_keys else None
+        if kb is None:
+            continue
+        path = f'key_blocks["{bpy.utils.escape_identifier(name)}"].value'
+        ad = shape_keys.animation_data
+        if ad is not None and ad.drivers.find(path) is not None:
+            continue  # it follows the figure's morph of the same name
+        written += _key(shape_keys, path, -1, frames, values)
+    return written
+
+
+def _decompose(m, rotation_mode, previous):
+    loc, quat, scale = m.decompose()
+    if rotation_mode == "QUATERNION":
+        if previous is not None and quat.dot(previous) < 0.0:
+            quat.negate()
+        return loc, quat, scale
+    if rotation_mode == "AXIS_ANGLE":
+        return loc, quat, scale
+    euler = quat.to_euler(rotation_mode, previous) if previous is not None else quat.to_euler(rotation_mode)
+    return loc, euler, scale
+
+
+def key_objects(holders, frames, report):
+    """Keys every object's transform so that it is at its package world matrices: `holders` object -> world matrices
+    per frame (Daz space; the armature for a figure). Objects follow their Blender parents. Returns keys written."""
+    count = len(frames)
+    worlds = {obj: [Matrix(axes.matrix_to_blender(m)) for m in series] for obj, series in holders.items()}
+    memo = {}
+
+    def world_at(obj, f):
+        if obj in worlds:
+            return worlds[obj][f]
+        if (obj, f) not in memo:
+            memo[(obj, f)] = (world_at(obj.parent, f) @ obj.matrix_parent_inverse @ obj.matrix_basis
+                              if obj.parent is not None else obj.matrix_world.copy())
+        return memo[(obj, f)]
+
+    written = 0
+    for obj in holders:
+        basis = []
+        for f in range(count):
+            parent = world_at(obj.parent, f) @ obj.matrix_parent_inverse if obj.parent is not None else Matrix()
+            basis.append(parent.inverted_safe() @ worlds[obj][f])
+        now = obj.matrix_basis
+        if all(max(abs(basis[f][i][j] - now[i][j]) for i in range(4) for j in range(4)) <= SAME
+               for f in range(count)):
+            continue
+        mode = obj.rotation_mode
+        parts, prev = [], None
+        for m in basis:
+            loc, rot, scale = _decompose(m, mode, prev)
+            parts.append((loc, rot, scale))
+            prev = rot
+        if mode == "AXIS_ANGLE":
+            report.warn(f"{obj.name}: rotates by axis and angle; its animated rotation is keyed as a quaternion")
+            obj.rotation_mode = mode = "QUATERNION"
+        rot_path = "rotation_quaternion" if mode == "QUATERNION" else "rotation_euler"
+        for path, which, size in (("location", 0, 3), (rot_path, 1, 4 if mode == "QUATERNION" else 3),
+                                  ("scale", 2, 3)):
+            for i in range(size):
+                written += capture.write_keys(obj, path, i, frames, [p[which][i] for p in parts])
+    return written
+
+
+def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True):
+    """Keys the package's animation. `objects` record id -> record, `ordered` the records, `rigs` root figure id ->
+    armature, `made` record id -> object, `family` root id -> the figure and the figures fitted to it. Returns the
+    report's "animation" entry."""
+    timeline = manifest["timeline"]
+    frames = scene_frames(context.scene, timeline, set_timeline, report)
+    out = {"fps": timeline["fps"], "frames": len(frames), "first": frames[0], "last": frames[-1], "keys": 0}
+    for rec in roots:
+        chains = {r["id"]: importer._fitted_chain(r, objects) for r in family[rec["id"]]}
+        if any(r.get("animation") for r in family[rec["id"]]):
+            out["keys"] += key_figure(rigs[rec["id"]], family[rec["id"]], chains, frames, made, report)
+        rigs[rec["id"]]["dbb_timeline"] = {"fps": float(timeline["fps"]), "start_frame": timeline["start_frame"],
+                                           "frame_count": timeline["frame_count"], "first": frames[0],
+                                           "last": frames[-1]}
+    holders = {}
+    for rec in ordered:
+        if rec["type"] == "figure":
+            if rec["id"] not in rigs:
+                continue  # a fitted figure goes with its figure's armature
+            obj = rigs[rec["id"]]
+        elif rec.get("strands") is not None:
+            continue  # hair follows its surface (hair.py) and keeps its own transform
+        else:
+            obj = made[rec["id"]]
+        holders[obj] = A.world_series(rec, len(frames))
+    out["keys"] += key_objects(holders, frames, report)
+    context.scene.frame_set(context.scene.frame_current)
+    return out

@@ -82,6 +82,9 @@ Python tools use the standard library only; run them with `python -I` from the r
 | A DAZ Script in an isolated Daz | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
 | Build the Daz plugin and run its C++ test | `python -I tools/build_daz_plugin.py [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit, into `build/daz-plugin`) |
+| The plugin's File > Send To items in an isolated Daz | `python -I tests/menu_actions.py [--content <content dir>]` (heavy; refuses unless the installed DLL is the build) |
+| Build the release package | `python -I tools/build_release.py [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; checks versions agree and audits the package; into `release/`; installs nothing) |
+| The installer, from the repository | `python -I packaging/install.py install\|uninstall\|status --package <release folder> [--skip scripts,plugin,blender]` (the real setup: ask first. Tests add `--data`, `--content-dir`, `--daz-plugins` (temp folders) and set `BLENDER_USER_RESOURCES`; a step not redirected is refused) |
 
 - `src/dbb_format/` will be bundled into the Blender extension: standard library only, code that runs on Python 3.13
   (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no `bpy`.

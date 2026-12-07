@@ -165,6 +165,7 @@
     5. 信箱：不带插件时 Load from Blender 直接载入 Blender 5.2 留下的请求；带插件时插件 2 秒内认领、1.8 秒载完 Blender 5.3 的请求。两边回执都写明 14 帧，逐帧都在限值内。
     6. 不勾动画时：姿势预设的写法不变（`tests/test_dson.py` 原有的姿势预设测试没改就通过）；G9 静态姿势载入后 DAZ 的时间轴不变，与 Blender 相差 0.00017 cm。负向对照：错一帧最少差 6.9 cm，不扣 ERC 最少差 1.6 cm，都判失败。
   - 10.2 中发现并修掉：第 6 项记下的“驱动读欧拉角”的规则不准。实际是两组解里取绝对值和较小的那组，再按 Blender 3.6 起的半圈阈值向骨骼自身的欧拉通道靠（不含约束和滑块加上的部分）。旧规则在约束带动骨骼时会选错解：合成测试里一个修正形变 0 对 1，顶点差 0.5 cm。`rotation.channels_near` 已改正，`tests/blender/test_driver_euler.py` 600 个随机情形全部吻合（旧规则只对 298 个）。静态导出只在这种骨骼上数值会变，变得和 Blender 一致。
+  - 10.2 完成后修掉（2026-12-07，DazBlenderMCP 报告）：载入带时间轴的包后撤销一次，播放范围被截到载入的动画范围里（DAZ 撤销时也让播放范围留在动画范围内，撤销又是倒着回放的）。现在先把动画范围放宽到同时包住新旧两个范围，再设播放范围，最后设动画范围。`tests/daz/undo_timeline.dsa`（DS 6.26 独立实例，run 20261207-051955-UndoTimeline）：在 hold 里和经“Load from Blender”载入后，撤销都把帧率、动画范围、播放范围和当前时间恢复原样，重做、再撤销也对；同一次运行里旧载入器撤销后播放范围是 2000–2240（应为 2000–12000），判失败。
   - 10.2 的设计和局限：Blender 骨架物体不动时不写人物节点，DAZ 里人物原有的动画保持不变，包括先前载入的包留下的（实测：接着载入的包会带着上一个包的人物移动）；在 Blender 里给非滑块的 DAZ 形状形变做的动画不带回；一键发送只发静态姿势。
   - 10.3 dForce 模拟结果→Blender：已完成，本地提交（2026-12-07）。格式仍是 0.10，加物体的 `cache`（`cache/<id>.pc2`，PC2 点缓存，逐帧的基础网格，物体自身空间、Blender 坐标）和规则 23（`format/SPEC.md`“Vertex caches”，`src/dbb_format/pointcache.py`）。
     - DAZ 端：`exportPackage` 加可选的 `simulation`（要和 `animation` 一起用）：带 dForce 修改器（`DzDForceModifier`）且不是 Static Surface 的物体（strand 头发和几何壳除外），逐帧在基础分辨率读 DS 显示的网格（分辨率级别临时改为基础、连键一起放回），写成缓存；结果的 `animation` 多 `caches`。“Send to Blender”加“With the animation, export dForce simulation results (the shape at every frame)”（默认勾，只在勾了动画时可用）。

@@ -1,0 +1,115 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Undo after loading an animated package (dbb_import.js setTimeline; reported by DazBlenderMCP 2026-12-07): one undo
+// must give back the frame rate, animation range, play range and current time from before the load. Daz keeps the
+// play range within the animation range also while undoing, so the order the loader sets them in matters.
+// On Genesis 9 (read only) with a timeline of 24 fps, animation range 0-20000, play range 2000-12000 and time 1400
+// (ticks), loads the animated package of the job (a blender_to_daz package with a timeline, such as one
+// tests/blender/anim_to_daz_g9.py writes) and records the timeline:
+//   hold   DazBlenderMCP's way: loadPackage in one hold; after the load, undo, redo, undo;
+//   ui     Load from Blender.dsa run with the manifest (no dialog; beginUndo/acceptUndo): after the load, undo;
+//   old    the hold case with the loader in job.oldScripts (a copy of dbb_import.js and dbb_export.js from before the
+//          fix), if given: the negative control.
+// tests/daz/check_undo_timeline.py checks result.json.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\undo_timeline.dsa -Instance UndoTimeline
+//          -Job <job.json> -Then tests\daz\check_undo_timeline.py -TimeoutSec 900
+//      job {"manifest": "<animated package>/manifest.json", "oldScripts": "<folder>"} (oldScripts optional)
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const BASE = { step: 200, anim: [0, 20000], play: [2000, 12000], time: 1400 };
+    const out = { ok: false, base: BASE, cases: {}, errors: {}, timings: {} };
+
+    function readJob() {
+        const f = new DzFile(dir + "/job.json");
+        f.open(DzFile.ReadOnly);
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    const job = readJob();
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+
+    function step(name, fn) {
+        const t = Date.now();
+        try {
+            const r = fn();
+            if (r !== undefined) { out.cases[name] = r; }
+        } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+    function finish() {
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function timeline(extra) {
+        const a = Scene.getAnimRange(), p = Scene.getPlayRange();
+        const r = { step: Scene.getTimeStep(), anim: [a.start, a.end], play: [p.start, p.end], time: Scene.getTime(),
+            undoItems: UndoStack.getNumUndoItems(), redoItems: UndoStack.getNumRedoItems(),
+            undoCaption: String(UndoStack.getUndoCaption()) };
+        Object.keys(extra || {}).forEach(function (k) { r[k] = extra[k]; });
+        return r;
+    }
+    function undo() { const r = UndoStack.undo(); processEvents(); return r; }
+    function redo() { const r = UndoStack.redo(); processEvents(); return r; }
+
+    let fig = null;
+    step("scene", function () {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+    });
+    function base() {
+        // the timeline before each load, unrecorded (outside a hold), and an empty undo stack
+        Scene.setTimeStep(BASE.step);
+        Scene.setAnimRange(new DzTimeRange(BASE.anim[0], BASE.anim[1]));
+        Scene.setPlayRange(new DzTimeRange(BASE.play[0], BASE.play[1]));
+        Scene.setTime(BASE.time);
+        processEvents();
+        clearUndoStack();
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        return timeline();
+    }
+    function held(loader) {
+        const r = { before: base() };
+        UndoStack.beginHold();
+        try {
+            const l = loader.loadPackage({ manifest: job.manifest, figure: fig, morphs: false, pose: true, maps: false,
+                clothing: false });
+            r.load = { ok: l.ok, timeline: l.timeline, warnings: l.warnings.slice(0, 8) };
+        } finally {
+            UndoStack.accept("DazBlenderBridge Test Load");
+        }
+        processEvents();
+        r.loaded = timeline();
+        r.undo = timeline({ done: undo() });
+        r.redo = timeline({ done: redo() });
+        r.undo2 = timeline({ done: undo() });
+        return r;
+    }
+
+    step("hold", function () { return held(require(scripts + "/dbb_import.js")); });
+    step("ui", function () {
+        const r = { before: base() };
+        const s = new DzScript();
+        if (!s.loadFromFile(scripts + "/Load from Blender.dsa")) { throw new Error("could not load Load from Blender.dsa"); }
+        r.execute = String(s.execute([{ manifest: job.manifest }]));
+        processEvents();
+        r.loaded = timeline();
+        r.undo = timeline({ done: undo() });
+        return r;
+    });
+    if (job.oldScripts) {
+        step("old", function () { return held(require(job.oldScripts + "/dbb_import.js")); });
+    }
+    finish();
+})();

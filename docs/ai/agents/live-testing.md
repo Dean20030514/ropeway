@@ -60,6 +60,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 10.3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_sim_g9.py -- --run work/daz-runs/<run>` | 0 the shirt at every frame and the family at three within 0.001 cm, negative controls fail, the simulation did not blow up; writes `sim-check-<version>.json` |
 | Plan item 10.4 (Blender only, no Daz run) | `python -I tools/blender_run.py --version all tests/blender/check_rigify_anim_g9.py -- --run work/daz-runs/<10.1 anim run>` | 0 at FK every frame within 0.001 cm (bones, the body's vertices at six frames), at IK the joints within 0.01 cm, keys and muted curves right, the limbs left at FK, negative controls fail; writes `rigify-anim-check-<version>.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
+| Undo after loading an animated package | `tests/blender/anim_to_daz_g9.py` first (its packages), then `daz_run.ps1 -Script tests\daz\undo_timeline.dsa -Instance UndoTimeline -Job <job.json> -Then tests\daz\check_undo_timeline.py -TimeoutSec 900`, job `{"manifest": "<export run>/anim-5.3/native/manifest.json", "oldScripts": "<folder with dbb_import.js and dbb_export.js from before a change>"}` (`oldScripts` optional: the negative control) | 0 undo gives the frame rate, both ranges and the time back, redo loads them again, Load from Blender is one undo step, the old loader fails |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -540,7 +541,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
   work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `-Job work\clothing-g9\job.json`,
   `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`.
 
-## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`)
+## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`, `tests/daz/undo_timeline.dsa`)
 
 Reported by DazBlenderMCP (2026-12-06), which wraps `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo
 removed the fitted clothing and brought its unfitted prop back at the scene root. Measured with the package of
@@ -569,6 +570,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - `beginUndo()` / `acceptUndo(caption)` in the running script (Load from Blender.dsa) make one step, also when the
   script runs through `DzScript.execute()`. With nothing recorded inside (a package with clothing only) it still
   pushes an entry under the caption.
+- **Undo replays the timeline's changes backwards, and Daz keeps the play range within the animation range while
+  undoing too** (reported by DazBlenderMCP 2026-12-07, `tests/daz/undo_timeline.dsa`): the loader set the animation
+  range, then the play range, so undoing put the play range back first, cut to the loaded animation range (from 24 fps,
+  animation 0-20000, play 2000-12000 ticks, a 30 fps package of frames 1-14: play 2000-2240 after undo). `setTimeline`
+  now widens the animation range to hold both ranges, sets the play range, then the animation range: undo, redo and
+  undo again give each timeline exactly, in a hold and through Load from Blender. `setTimeStep` and `setTime` undo as
+  recorded. Run 20261207-051955-UndoTimeline (old loader in the same run as the negative control).
 - Runs: probe 20261206-095501 to 100807-Undo (rounds 1 to 5); `undo_clothing.dsa` on the old loader
   20261206-193734-UndoCloth (11 checks fail), on the fixed one 20261206-193937-UndoCloth (all pass, `--baseline` the
   old run). The Daz Script fit of the same prop outside a hold differed from the loader's by 0.0025 cm in both: it

@@ -13,8 +13,9 @@
 // and blocked: [{ channel, frame, frames, value, target, limited }], the channels that did not reach the preset's
 // value (limited: held by their limits) from their first such frame on.
 // Undo: wrapped in one hold (UndoStack.beginHold() / accept(), or beginUndo() / acceptUndo() as Load from Blender.dsa
-// does) the load is one undo step (checked with pose presets; morphs and maps not tested); without a hold Daz records
-// only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
+// does) the load is one undo step (checked with pose presets, animated ones and their timeline included: undo gives
+// the frame rate, ranges and time back, tests/daz/undo_timeline.dsa; morphs and maps not tested); without a hold Daz
+// records only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/live-testing.md):
 // - a morph asset merged with openFile() needs its scene instance to name a parent: a small loader .duf (written
@@ -357,7 +358,10 @@ const TICKS_PER_SECOND = 4800;
 
 function setTimeline(timeline, warnings) {
     // Daz Studio's frame rate, animation range and play range from the package's timeline (format/SPEC.md
-    // "Animation"); the play range stays within the animation range, so that goes first
+    // "Animation"). Daz keeps the play range within the animation range, also while undoing, which replays these
+    // changes backwards: the animation range first takes in both the old and the new ranges, then the play range is
+    // set, then the animation range, so the old play range comes back inside the old animation range (setting the
+    // animation range first left the undone play range cut to the new one; reported by DazBlenderMCP 2026-12-07)
     const exact = TICKS_PER_SECOND / timeline.fps;
     const step = Math.max(1, Math.round(exact));
     if (Math.abs(exact - step) > 1e-6) {
@@ -367,8 +371,10 @@ function setTimeline(timeline, warnings) {
     Scene.setTimeStep(step);
     const start = timeline.start_frame * step;
     const end = (timeline.start_frame + timeline.frame_count - 1) * step;
-    Scene.setAnimRange(new DzTimeRange(start, end));
+    const was = Scene.getAnimRange();
+    Scene.setAnimRange(new DzTimeRange(Math.min(was.start, start), Math.max(was.end, end)));
     Scene.setPlayRange(new DzTimeRange(start, end));
+    Scene.setAnimRange(new DzTimeRange(start, end));
     return { step: step, start: start, end: end, frames: timeline.frame_count, first: timeline.start_frame };
 }
 

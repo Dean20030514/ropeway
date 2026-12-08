@@ -45,6 +45,9 @@ Blender → DAZ（Blender 里“发送到 Daz”，DAZ 里 `File > Send To > Loa
 
 DAZ Studio 或 Blender 开着时对应的一步会跳过，关掉后再运行一次即可。`uninstall.cmd` 只删安装时放进去的东西；`install.cmd status` 查看装到了哪里。
 
+- 解压前先解除锁定（右键 zip > 属性 > 勾选“解除锁定”，或 PowerShell 里 `Unblock-File`），否则双击 `install.cmd` 会被 Windows 拦下或要你确认。
+- DAZ 插件没有代码签名。Windows 11 的 Smart App Control（智能应用控制）开着时它会被拦下：一键互传和 `File > Send To` 下的菜单项不能用，从内容库运行脚本导出、导入照常（见《安装与使用》第 7 节）。
+
 每个功能怎么用、选项是什么意思，见 [安装与使用](docs/安装与使用.md)。
 
 ## 数据和隐私

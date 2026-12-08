@@ -17,7 +17,7 @@
 // the frame rate, ranges and time back, tests/daz/undo_timeline.dsa; morphs and maps not tested); without a hold Daz
 // records only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
 //
-// Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/live-testing.md):
+// Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/platform-facts.md):
 // - a morph asset merged with openFile() needs its scene instance to name a parent: a small loader .duf (written
 //   into the package folder) attaches the morph file to the selected figure; this works from folders that are not
 //   content directories too;
@@ -836,7 +836,7 @@ function loadClothing(fig, asset, warnings) {
     // back at the scene root and the figure in its rest pose, and left what was recorded earlier in the same hold
     // (the package's morphs and pose, the caller's own changes) in place; its redo loses the fitted figure's bones.
     // With the stack locked the rest of the hold undoes and redoes as recorded. lock() counts, so a caller's lock
-    // stays (docs/ai/agents/live-testing.md "Daz: undo", tests/daz/undo_clothing.dsa).
+    // stays (docs/ai/agents/platform-facts.md "Daz: undo", tests/daz/undo_clothing.dsa).
     UndoStack.lock();
     try {
         return fitClothing(fig, asset, warnings);

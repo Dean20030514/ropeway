@@ -8,7 +8,7 @@ hair), imported without subdivision:
   - the shell has its target's vertex count; over the drawn vertices the largest distance from Daz's is at most twice
     the offset plus 0.001 cm and the median at most 0.005 cm, a quarter of the bare target's median or less (plan item
     8.2's acceptance as the user changed it on 2026-12-05: Daz pushes along normals of its own that Blender's normals
-    do not reproduce, see docs/ai/agents/live-testing.md);
+    do not reproduce, see docs/ai/agents/platform-facts.md);
   - the shell shows exactly the target faces whose surface and face group are both visible in Daz.
 Writes shell-check-<version>.json into the run folder.
 """

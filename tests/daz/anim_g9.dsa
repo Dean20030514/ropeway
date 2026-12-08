@@ -126,7 +126,7 @@
         keyed.push([hip.getZPosControl(), randomKeys(3, -5, 5, 0)]);
         // no bone scale: a scaled bone where its weights blend with a turned neighbour's differs from Daz in Blender
         // (l_hand at 1.30 with 3.8 degrees to l_forearmtwist2: 0.006 cm at the wrist, run 20261207-011820-Anim;
-        // live-testing.md "Daz: animation"), static poses too
+        // platform-facts.md "Daz: animation"), static poses too
         keyed.push([fig.getXPosControl(), [[0, 0], [45, 30], [89, 60]]]);
         keyed.push([fig.getZPosControl(), [[0, 0], [20, -15], [70, 10]]]);
         keyed.push([fig.getYRotControl(), [[0, 0], [40, 60], [89, 120]]]);

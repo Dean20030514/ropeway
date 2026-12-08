@@ -97,7 +97,7 @@
         translation: ["getXPosControl", "getYPosControl", "getZPosControl"],
         scale: ["getXScaleControl", "getYScaleControl", "getZScaleControl"],
     };
-    // Genesis 9 has every rotation limited and many channels locked (live-testing.md); Blender has neither
+    // Genesis 9 has every rotation limited and many channels locked (platform-facts.md); Blender has neither
     const unclamped = {}, unlocked = {}, adjusted = {};
     function setChannel(prop, v) {
         const id = String(prop.getOwner().getName()) + ":" + String(prop.getName());

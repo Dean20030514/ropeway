@@ -12,7 +12,7 @@ from dbb_format import mailbox, schema
 
 BLENDER = {"app": "Blender", "app_version": "5.3.0", "plugin_version": "0.0.0-test"}
 DAZ = {"app": "DAZ Studio", "app_version": "6.26.2026.30901", "plugin_version": "0.0.0-test"}
-RACE_TRIALS = 1000  # rename-based claims lost about half of these on Windows (plan.md item 7, 2026-12-05)
+RACE_TRIALS = 1000  # rename-based claims lost about half of these on Windows (history.md item 7, 2026-12-05)
 
 
 def race(root, first, second, trials=RACE_TRIALS):

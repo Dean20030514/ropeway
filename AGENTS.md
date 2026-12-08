@@ -61,7 +61,9 @@ starting work; the index at the end lists what else to read and when.
   `(files, manifest)`, fills `report` with `sliders`, `pose_warnings`, `bake`), `clothing.plan_clothing` (returns
   `(files, manifest, warnings)`) and `exporter.write_export(files, manifest, package_dir)`: the `plan_*` functions
   write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
-  writing; `bake.SIZES` and `schema.PROJECTIONS` too. Renaming one, changing its parameters or its result's structure, or bumping the
+  writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
+  `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`
+  (found in its code and tests 2026-12-07). Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz_run.ps1`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
@@ -154,5 +156,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles. |
+| `docs/ai/agents/history.md` | Looking up how an item 1–12 was scoped, accepted or measured, or its known limitations (moved out of the plan, item 13.1). |
+| `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, every acceptance command, isolated instances. |
+| `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, HD, clothing, undo, animation, dForce, Rigify, mailbox and plugin, Iray): what Daz Studio and Blender were measured to do. |
 | `docs/调研-2026-12.md` | Choosing an approach, comparing with existing bridges, or deciding what to support (Chinese). |

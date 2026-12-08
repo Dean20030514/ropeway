@@ -5,7 +5,7 @@
 // the scene root. Each case starts from a fresh Genesis 9 scene with one recorded entry ("Probe Pre") on the stack.
 // Round 1 (run 20261206-095501-Undo) measured: loadPackage without a hold (ui), inside a hold (mcp), openFile alone with
 // and without a hold, Scene.addNode in a hold, and taking the prop out unrecorded and adding it back recorded before
-// the transfer (lock, nested dropped hold, no lock): docs/ai/agents/live-testing.md "Daz: undo".
+// the transfer (lock, nested dropped hold, no lock): docs/ai/agents/platform-facts.md "Daz: undo".
 // Round 5 (default; run 20261206-100807-Undo): on a posed figure, with a channel change recorded first in the same
 // hold, the whole clothing load (openFile, rest pose, the loader's own transfer, pose back) with UndoStack.lock(); then
 // the fitted item left unrecorded (lockednone: the fix dbb_import.js took, tests/daz/undo_clothing.dsa), or taken out

@@ -1,6 +1,6 @@
 """Daz Studio rotation semantics in standard math (Hamilton quaternions [w, x, y, z], column vectors).
 
-Measured in Daz Studio 6.26 (docs/ai/agents/live-testing.md "Rotation conventions"):
+Measured in Daz Studio 6.26 (docs/ai/agents/platform-facts.md "Daz Script", rotations):
 
 - A DzQuat rotates vectors as q* v q: it is the conjugate of the Hamilton quaternion for the same rotation.
   `quat_from_daz` converts; DzMatrix3 from getWSTransform() already acts on column vectors.

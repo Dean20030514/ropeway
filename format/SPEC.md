@@ -360,7 +360,7 @@ is
   one) takes the followed control as its own. Its other correctives have no control and follow the `conform_target`'s morph of the same name.
 - Daz Studio 6.26 sometimes reads twice the formula's value for some of Genesis 9's Flex morphs that have an alias
   property on a bone, which ones depending on what a script did before; the formula above is what is exported
-  (`docs/ai/agents/live-testing.md`).
+  (`docs/ai/agents/platform-facts.md`).
 
 ## Sliders
 
@@ -563,7 +563,7 @@ messages (`MailboxPresence`, `MailboxRequest`, `MailboxReply`) with `format` `da
   `<id>.json` and then the marker. Receivers skip requests that have a marker. A rename or a delete does not decide
   ownership: on Windows two renames of one file, or a rename and a delete, can both succeed (measured 2026-12-05 on
   NTFS with two threads: two renames both succeeded in 47-100 % of the trials, a rename and a delete in 1-6 %; see
-  `docs/ai/agents/plan.md` item 7).
+  `docs/ai/agents/history.md` item 7).
 - Withdrawing: a sender that stops waiting creates the request's marker as a receiver would; when that succeeds it
   removes `<id>.json` and then the marker, and the request never runs. When the marker exists a receiver owns the
   request, and the reply will still come. A request counts as claimed while its marker exists or once `<id>.json` is

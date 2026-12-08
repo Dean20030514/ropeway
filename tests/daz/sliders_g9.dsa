@@ -216,7 +216,7 @@
         scale: ["getXScaleControl", "getYScaleControl", "getZScaleControl"],
     };
     const KINDS = ["rotation", "translation", "scale"];
-    // Genesis 9 limits every rotation and locks many channels (live-testing.md); Blender has neither on the bones the
+    // Genesis 9 limits every rotation and locks many channels (platform-facts.md); Blender has neither on the bones the
     // user poses. Channels only formulas drive keep their limits: the exported control is clamped the same way
     // (Genesis 9's l_eyelidlower XRotate stops at -10 when expression presets add up past it).
     const drivenOnly = {};

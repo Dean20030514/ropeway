@@ -7,7 +7,7 @@ Also compares every spline with Daz's own evaluation of it (getKeyOpValue at 121
 
 Known Daz anomaly, reported apart: Daz Studio 6.26 reads twice the formula's value for some Genesis 9 Flex morphs that
 have an alias on a bone (and for the alias), which ones depending on what the script did before
-(docs/ai/agents/live-testing.md). Only exact doubling of body_bs_Flex* morphs and their aliases is set aside; any
+(docs/ai/agents/platform-facts.md). Only exact doubling of body_bs_Flex* morphs and their aliases is set aside; any
 other difference fails.
 
 With --negative it also checks that two wrong rules (chord slopes at the spline ends; multiplying before adding) fail.

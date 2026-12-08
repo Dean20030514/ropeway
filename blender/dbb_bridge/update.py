@@ -1,11 +1,15 @@
-"""Pose updates (format/SPEC.md "Pose updates", plan item 14.2): the pose, slider values, transform and animation Daz
-sends for figures already in the scene, put onto their armatures without importing anything.
+"""Updates of figures already in the scene, without importing them again.
 
-Every figure the package updates is found first (as a figure fitted to one already in the scene is, by name, asset,
-vertex count, joint centres and rest-shape samples); when one is missing nothing changes. Then each armature takes the
-figure's transform, its bones (and the bones of clothing fitted to it) the pose as an import gives it, its sliders
-their values; a Rigify control rig made by this extension gets the pose on its controls (rigify_rig.match_pose); the
-animation goes into new actions, the old ones kept.
+Pose updates (format/SPEC.md "Pose updates", plan item 14.2): the pose, slider values, transform and animation Daz
+sends, put onto their armatures. Every figure the package updates is found first (as a figure fitted to one already in
+the scene is, by name, asset, vertex count, joint centres and rest-shape samples); when one is missing nothing
+changes. Then each armature takes the figure's transform, its bones (and the bones of clothing fitted to it) the pose
+as an import gives it, its sliders their values; a Rigify control rig made by this extension gets the pose on its
+controls (rigify_rig.match_pose); the animation goes into new actions, the old ones kept.
+
+Slider updates (format/SPEC.md "Slider updates", plan item 14.3): slider groups added to a figure imported without
+them, and to the clothing on it. The formulas each mesh was imported with (importer.store_formulas) are merged with
+the update's, checked, and the figure's drivers made anew from them.
 """
 
 import time
@@ -14,7 +18,7 @@ import bpy
 from mathutils import Matrix
 
 from . import importer, rigify_rig
-from .dbb_format import axes, formula, sliders
+from .dbb_format import arkit, axes, formula, sliders
 from .dbb_format import animation as A
 
 SHOWN = 8  # names listed in a warning
@@ -127,11 +131,13 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
 
 
 def apply_updates(context, pkg, report, animation=True, set_timeline=True):
-    """Puts the package's pose updates onto the figures they name (see the module). Raises importer.ImportError_
-    before changing anything when a figure is not in the scene. Returns the import report's dict."""
+    """Puts the package's updates onto the figures they name (see the module). Raises importer.ImportError_ before
+    changing anything when a figure is not in the scene. Returns the import report's dict."""
     t0 = time.monotonic()
     objects = dict(pkg.objects)
     ordered = pkg.object_list()
+    if ordered[0]["update"] == "sliders":  # one kind per package (rule 26)
+        return apply_slider_updates(context, pkg, report)
     roots = [r for r in ordered if r["conform_target"] is None]
     found = {}
     for rec in roots:
@@ -165,6 +171,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         rig.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
         entry["updated"]["sliders"] = _set_sliders(rig, family, report)
         entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report)
+        _keep_pose(rig, mesh_obj, family)
         context.view_layer.update()
         if animated:
             from . import animation as anim
@@ -191,6 +198,238 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     result["collection"] = next(iter(first.users_collection), context.scene.collection).name
     result["armatures"] = {}
     result["update"] = "pose"
+    return result
+
+
+def merge_controls(kept, new, pose=False):
+    """Control records by id (format/SPEC.md "Slider updates"): a kept slider stays one; else a slider of `new` comes
+    in; else a formula of `new` replaces a kept formula (keeping its own value: what the figure was imported with) or a
+    kept constant; else the kept one stays. `pose` (a pose update): only formulas replace kept formulas, with their own
+    values (a driven channel's holds the user's part of the new pose), when every control they read is kept."""
+    out = {c["id"]: c for c in kept}
+    for c in new:
+        k = out.get(c["id"])
+        if pose:
+            if k is not None and k["inputs"] and not k["slider"] and c["inputs"] and not c["slider"] and all(
+                    "control" not in inp["source"] or inp["source"]["control"] in out for inp in c["inputs"]):
+                out[c["id"]] = c
+        elif k is None or (not k["slider"] and c["slider"]):
+            out[c["id"]] = c
+        elif not k["slider"] and c["inputs"]:
+            out[c["id"]] = dict(c, value=k["value"]) if k["inputs"] else c
+    return list(out.values())
+
+
+def _merge_by(kept, new, key):
+    out = {key(x): x for x in kept}
+    out.update((key(x), x) for x in new)
+    return list(out.values())
+
+
+def _channel_key(d):
+    return d["bone"], d["channel"], d["axis"]
+
+
+def _pivot_key(d):
+    return d["bone"], d["axis"]
+
+
+def merge_formulas(kept, rec):
+    """The formulas kept on a mesh (importer.kept_formulas) with those of the slider update `rec` merged in, as a record
+    add_correctives reads (with rec's id, name, label and conform_target)."""
+    out = dict(kept)
+    out["controls"] = merge_controls(kept["controls"], rec["controls"])
+    out["morphs"] = _merge_by(kept["morphs"], [{"name": m["name"], "kind": m["kind"], "control": m["control"]}
+                                               for m in rec["morphs"]], lambda m: m["name"])
+    for k in ("driven_channels", "offset_channels"):
+        out[k] = _merge_by(kept[k], rec[k], _channel_key)
+    out["driven_pivots"] = _merge_by(kept["driven_pivots"], rec["driven_pivots"], _pivot_key)
+    out.update(id=rec["id"], name=rec["name"], label=rec["label"], conform_target=rec["conform_target"])
+    return out
+
+
+def _keep_pose(rig, mesh_obj, family):
+    """After a pose update: the formulas kept on the meshes of the figure and its clothing (importer.store_formulas)
+    take the update's pose and its formulas' own values, which the driven channels now have."""
+    for rec in family:
+        obj = mesh_obj if rec is family[0] else _member_mesh(rig, rec, by_count=False)
+        kept = importer.kept_formulas(obj) if obj is not None else None
+        if kept is None:
+            continue
+        kept["controls"] = merge_controls(kept["controls"], rec["controls"], pose=True)
+        kept["pose"] = rec["pose"]
+        importer.store_formulas(obj, kept)
+
+
+def _member_mesh(rig, rec, by_count=True):
+    """The mesh of a figure fitted to the figure of `rig` that the update record `rec` names (by name, asset and, with
+    `by_count`, vertex count; a pose update has none), or None when there is not exactly one."""
+    found = [o for o in _meshes(rig) if o.get("dbb_name") == rec["name"]
+             and (o.get("dbb_asset_url") or "") == (rec["source"]["asset_url"] or "")
+             and (not by_count or o.get("dbb_vertex_count") == rec["source"]["vertex_count"] == len(o.data.vertices))]
+    return found[0] if len(found) == 1 else None
+
+
+def _formula_problem(rig, members):
+    """Why the merged formulas cannot be driven on `rig` (a control or bone they read is missing), or None.
+    `members`: (update record, mesh object, merged record), the figure first."""
+    bones = rig.data.bones
+    have = {str(s["id"]) for s in rig.get("dbb_sliders", [])}
+    figure_sliders = {c["id"] for c in members[0][2]["controls"] if c["slider"]} | have
+    for rec, obj, merged in members:
+        label = f"{rec['label']} ({obj.name})"
+        controls = {c["id"]: c for c in merged["controls"]}
+        try:
+            formula.order(controls)
+        except formula.FormulaError as e:
+            return f"{label}: {e}"
+        for c in merged["controls"]:
+            if c["slider"] and c["id"] not in figure_sliders:
+                return f"{label}: the slider {c['id']} is not one of {rig.name}'s"
+            for inp in c["inputs"]:
+                b = inp["source"].get("bone")
+                if b is not None and b not in bones:
+                    return f"{label}: {c['id']} reads the bone {b}, which {rig.name} does not have"
+        for k in ("driven_channels", "offset_channels", "driven_pivots"):
+            for d in merged[k]:
+                if d["bone"] not in bones:
+                    return f"{label}: {rig.name} has no bone {d['bone']}"
+                if d["control"] not in controls:
+                    return f"{label}: no control {d['control']}"
+        for m in merged["morphs"]:
+            if m["control"] and m["control"] not in controls:
+                return f"{label}: no control {m['control']} for {m['name']}"
+    return None
+
+
+def _add_new_sliders(rig, recs):
+    """Properties for the sliders of `recs` that `rig` does not have yet, listed after its own in rig["dbb_sliders"];
+    returns their Control records."""
+    old = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in rig.get("dbb_sliders", [])]
+    have = {str(s["id"]) for s in old}
+    new, seen = [], set(have)
+    for rec in recs:
+        for c in rec["controls"]:
+            if c["slider"] and c["id"] not in seen:
+                seen.add(c["id"])
+                new.append(c)
+    if new:
+        importer.add_sliders(rig, [{"controls": new}])  # lists only these
+        rig["dbb_sliders"] = old + [s.to_dict() for s in rig["dbb_sliders"]]
+    return new
+
+
+def _remake_arkit(rig, rec, recs, report):
+    """The ARKit names made again for the figure's sliders now (a new slider may be one they reach), with the values
+    the user gave them. Returns how many names."""
+    old = importer.arkit_layer(rig)
+    values = {n: float(rig[n]) for n in old["names"] if n in rig}
+    for t in old["targets"]:
+        rig.driver_remove(importer.prop_path(arkit.own_property(t["id"])))
+    n = importer.add_arkit(rig, rec, recs, report)
+    for name, v in values.items():
+        if name in rig:
+            rig[name] = v
+    return n
+
+
+def _put_morphs(obj, rec):
+    """The update's morphs as shape keys of `obj` (format/SPEC.md "Slider updates"): a key of the same name rewritten,
+    else a new one; obj["dbb_morphs"] lists them. Returns (added, rewritten)."""
+    if not rec["morphs"]:
+        return 0, 0
+    if obj.data.shape_keys is None:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    ref = importer._key_points(obj.data.shape_keys.reference_key)
+    basis = [0.0] * (3 * len(ref))
+    ref.foreach_get("co", basis)
+    meta = {str(m["name"]): (m.to_dict() if hasattr(m, "to_dict") else dict(m)) for m in obj.get("dbb_morphs", [])}
+    added = 0
+    for mo in rec["morphs"]:
+        _kb, made, meta[mo["name"]] = importer.put_shape_key(obj, mo, basis)
+        added += made
+    obj["dbb_morphs"] = list(meta.values())
+    return added, len(rec["morphs"]) - added
+
+
+def apply_slider_updates(context, pkg, report):
+    """Adds the slider groups of the package's slider updates to the figures they name and the clothing on them (see
+    the module). Raises importer.ImportError_ before changing anything when a figure, the formulas it was imported with,
+    or a control or bone the merged formulas read is missing. Returns the import report's dict."""
+    t0 = time.monotonic()
+    objects = dict(pkg.objects)
+    ordered = pkg.object_list()
+    roots = [r for r in ordered if r["conform_target"] is None]
+    plans = []
+    for rec in roots:
+        mesh_obj, rig, why = importer.find_fitted_figure(context, rec["update_of"])
+        if mesh_obj is None:
+            raise importer.ImportError_(f"{rec['label']}: {why}. Send the whole figure from Daz Studio first")
+        if any(rig is p[2] for p in plans):
+            raise importer.ImportError_(f"{rec['label']}: the package updates {rig.name} twice")
+        members = []
+        for frec in _family(rec, ordered, objects):
+            obj = mesh_obj if frec is rec else _member_mesh(rig, frec)
+            if obj is None:
+                report.warn(f"{frec['label']}: not on {rig.name} in this scene, left out (send it whole)")
+                continue
+            kept = importer.kept_formulas(obj)
+            if kept is None:
+                raise importer.ImportError_(f"{frec['label']}: {obj.name} came in without the formulas sliders are "
+                                            f"added to (an older version of Ferry). Send the whole figure from Daz "
+                                            f"Studio once")
+            members.append((frec, obj, merge_formulas(kept, frec)))
+        problem = _formula_problem(rig, members)
+        if problem:
+            raise importer.ImportError_(f"{problem}; nothing changed. Send the whole figure from Daz Studio")
+        names, roles = importer.slider_helper_roles(rig, [m for _r, _o, m in members])
+        if any(importer.helper_name(n, r) not in rig.data.bones for n in names for r in roles(n)) and \
+                (not rig.visible_get() or rig.hide_select):  # add_slider_helpers edits the armature
+            raise importer.ImportError_(f"{rec['label']}: new sliders need helper bones on {rig.name}, which is "
+                                        f"hidden or cannot be selected; show it and send again")
+        plans.append((rec, mesh_obj, rig, members))
+    report.timings["read"] = round(time.monotonic() - t0, 3)
+
+    importer._object_mode(context)
+    t = time.monotonic()
+    out = {}
+    for rec, mesh_obj, rig, members in plans:
+        merged = [m for _r, _o, m in members]
+        entry = {"object": mesh_obj.name, "vertices": 0, "faces": 0, "morphs": 0,
+                 "updated": {"figure": mesh_obj.name, "armature": rig.name}}
+        added = rewritten = 0
+        for frec, obj, _m in members:
+            a, r = _put_morphs(obj, frec)
+            added, rewritten = added + a, rewritten + r
+        new = _add_new_sliders(rig, merged)
+        helpers = importer.add_slider_helpers(context, rig, merged)
+        arkit_names = _remake_arkit(rig, merged[0], merged, report)
+        by_id = {m["id"]: m for m in merged}
+        meshes = {m["id"]: obj for _r, obj, m in members}
+        drivers = {}
+        for frec, obj, m in members:
+            drivers[frec["id"]] = importer.add_correctives(rig, obj, m, report, importer._fitted_chain(m, by_id),
+                                                           rebuild=True)
+            target = meshes.get(m["conform_target"])
+            if target is not None:  # a fitted figure's new keys follow the figure's
+                importer._drive_from(target, obj, m, only={x["name"] for x in frec["morphs"] if not x["control"]})
+            importer.store_formulas(obj, m)
+        for c in new:  # the new sliders at their values in Daz; the others keep the user's
+            rig[sliders.property_name(c["id"])] = float(c["value"])
+        rig.update_tag()
+        entry["morphs"] = added + rewritten
+        entry["updated"].update(sliders=[c["id"] for c in new], added_keys=added, rewritten_keys=rewritten,
+                                helper_bones=helpers, arkit=arkit_names, drivers=drivers)
+        out[rec["id"]] = entry
+    report.timings["sliders"] = round(time.monotonic() - t, 3)
+    context.view_layer.update()
+    report.objects.update(out)
+    report.timings["total"] = round(time.monotonic() - t0, 3)
+    result = report.as_dict()
+    first = plans[0][1]
+    result["collection"] = next(iter(first.users_collection), context.scene.collection).name
+    result["armatures"] = {}
+    result["update"] = "sliders"
     return result
 
 

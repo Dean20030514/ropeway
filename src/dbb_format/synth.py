@@ -58,13 +58,15 @@ TIP_Y_PER_HAPPY = 1.5  # tip's Y translation offset, cm per Happy
 UPPER_CENTER_PER_SMILE = 2.0  # upper's centre: y = 10 + 2 * Smile, x = 1 * Happy (cm)
 
 
-def cube_controls(sliders=False):
+def cube_controls(sliders=False, own=None):
     """Controls of the cube figure: corrective BendFix = Bend * Master, Bend a tcb spline of upper's X rotation,
     Master a constant; tip's X rotation = -0.5 * upper's X rotation (like a twist bone).
 
     With `sliders` also the sliders Smile and Happy (Smile reads Happy): expression morphs Grin (= Smile) and Squint
     (a spline of Smile), an offset on upper's Z rotation (20 * Smile) and on tip's Y translation (1.5 * Happy), and
-    upper's centre moved by both (format/SPEC.md "Sliders")."""
+    upper's centre moved by both (format/SPEC.md "Sliders"). `own`: the sliders' own values (id -> value; SMILE and
+    HAPPY when None)."""
+    own = own or {}
     upper_x = {"bone": "upper", "channel": "rotation", "axis": "x"}
     out = [
         _ctl("CubeFigure:Master", "Correctives", 1.0, 0.0, 1.0, False),
@@ -80,9 +82,10 @@ def cube_controls(sliders=False):
     if sliders:
         face = TESTS + "/Face"
         out += [
-            _ctl("CubeFigure:Happy", "Happy", HAPPY, 0.0, 1.0, True, group=TESTS + "/Expressions", slider=True),
-            _ctl("CubeFigure:Smile", "Smile", SMILE, -1.0, 1.0, True, [_add("CubeFigure:Happy", SMILE_FROM_HAPPY)],
-                 face, slider=True),
+            _ctl("CubeFigure:Happy", "Happy", own.get("CubeFigure:Happy", HAPPY), 0.0, 1.0, True,
+                 group=TESTS + "/Expressions", slider=True),
+            _ctl("CubeFigure:Smile", "Smile", own.get("CubeFigure:Smile", SMILE), -1.0, 1.0, True,
+                 [_add("CubeFigure:Happy", SMILE_FROM_HAPPY)], face, slider=True),
             _ctl("Grin:Value", "Grin", 0.0, 0.0, 1.0, True, [_add("CubeFigure:Smile", 1.0)], face),
             _ctl("Squint:Value", "Squint", 0.0, 0.0, 1.0, True,
                  [{"op": "spline", "source": {"control": "CubeFigure:Smile"}, "keys": [list(k) for k in SQUINT_KEYS],
@@ -112,10 +115,11 @@ def cube_slider_values(own=None, upper_x=UPPER_X):
 NODE_ROTATION_ORDER = "YZX"  # the cube figure node's (Object.node): not XYZ, so a wrong order shows
 
 
-def cube_figure(sliders=False):
+def cube_figure(sliders=False, own=None):
     """A box 'figure' 20 cm tall with bones `lower` and `upper` and a bone `tip` at the top that a control turns;
-    `upper` is bent 30 degrees about X. With `sliders`, the sliders of `cube_controls` at their exported values:
-    expression morphs Grin and Squint, offsets on upper and tip, upper's centre moved."""
+    `upper` is bent 30 degrees about X. With `sliders`, the sliders of `cube_controls` at their exported values (or
+    their own values `own`, id -> value): expression morphs Grin and Squint, offsets on upper and tip, upper's centre
+    moved."""
     vertices, faces = _box(10.0, 20.0)
     # split at the middle so the two bones have their own vertices
     vertices = vertices[:4] + [[x, 10.0, z] for x, _, z in vertices[:4]] + vertices[4:]
@@ -158,7 +162,7 @@ def cube_figure(sliders=False):
     centers = {}
     if sliders:
         # what Daz shows: the user's own parts (0 here) plus the sliders' parts
-        values = cube_slider_values()
+        values = cube_slider_values(own)
         rotations["upper"][2] = values["upper:ZRotate"]
         translations["tip"][1] = values["tip:YTranslate"]
         centers = pose.current_centers(skeleton, pivots, values)
@@ -239,7 +243,7 @@ def cube_figure(sliders=False):
         "skin": {"method": "linear", "weights": weights},
         "pose": channels,
         "morphs": morphs,
-        "controls": cube_controls(sliders),
+        "controls": cube_controls(sliders, own),
         "driven_channels": [{"bone": "tip", "channel": "rotation", "axis": "x", "control": "tip:XRotate"}],
         "offset_channels": offsets if sliders else [],
         "driven_pivots": pivots if sliders else [],
@@ -357,13 +361,13 @@ def _translate(d):
     return [[1.0, 0.0, 0.0, d[0]], [0.0, 1.0, 0.0, d[1]], [0.0, 0.0, 1.0, d[2]], [0.0, 0.0, 0.0, 1.0]]
 
 
-def cube_shirt(fig=None):
+def cube_shirt(fig=None, grin=False):
     """A shirt fitted to the cube (plan item 12.4), not a graft: a box 11 cm wide around it, weighted like it, with its
     own `upper` centre 0.25 cm higher than the cube's and a bone of its own, `flap` (turned 20 degrees about X in the
-    pose), carrying a flap in front. Follows the cube's Stretch and BendFix; its own corrective ShirtFix reads `tip`,
-    a bone of the cube only. Its bones' pose matrices are Daz's for a follower of the cube figure record `fig` (the
-    default cube figure): the cube bone's moved by the difference of the centres, `flap` turned about its own centre
-    below the shirt's `upper`."""
+    pose), carrying a flap in front. Follows the cube's Stretch and BendFix (and with `grin` its expression morph Grin);
+    its own corrective ShirtFix reads `tip`, a bone of the cube only. Its bones' pose matrices are Daz's for a follower
+    of the cube figure record `fig` (the default cube figure): the cube bone's moved by the difference of the centres,
+    `flap` turned about its own centre below the shirt's `upper`."""
     fig = fig or cube_figure()
     vertices = [[x * 1.1, y, z * 1.1] for x, y, z in fig["mesh"]["vertices"]]
     vertices += [[-2.0, 14.0, 6.0], [2.0, 14.0, 6.0], [2.0, 18.0, 6.0], [-2.0, 18.0, 6.0]]
@@ -434,7 +438,9 @@ def cube_shirt(fig=None):
             {"name": "ShirtFix", "label": "Shirt Fix", "group": TESTS, "kind": "corrective", "value": 0.0,
              "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[12, 0.0, 0.0, 2.0], [13, 0.0, 0.0, 2.0]],
              "control": "ShirtFix:Value"},
-        ],
+        ] + ([{"name": "Grin", "label": "Grin", "group": TESTS + "/Face", "kind": "expression", "value": 0.0,
+               "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[8, -1.1, 0.0, 0.0], [9, 1.1, 0.0, 0.0]],
+               "control": None}] if grin else []),
         "controls": [
             _ctl("ShirtFix:Value", "Shirt Fix", 0.0, 0.0, 1.0, True,
                  [{"op": "spline", "source": {"bone": "tip", "channel": "rotation", "axis": "x"},
@@ -924,6 +930,138 @@ def pose_update_package(manifest, objects):
     if manifest.get("timeline") is not None and any(u.get("animation") for u in out):
         m["timeline"] = dict(manifest["timeline"])
     return m, {u["id"]: u for u in out}
+
+
+# ----------------------------------------------- slider updates (plan item 14.3, format/SPEC.md "Slider updates")
+
+EXPRESSIONS, FACE = TESTS + "/Expressions", TESTS + "/Face"  # the groups of the cube figure's sliders Happy, Smile
+ZERO_OWN = {"CubeFigure:Happy": 0.0, "CubeFigure:Smile": 0.0}
+
+
+def cube_slider_family(own=None):
+    """{id: record} of the cube figure with every slider (own values `own`, all 0 when None) and the shirt fitted to
+    it, which follows its Grin: what a whole export with both slider groups carries."""
+    fig = cube_figure(sliders=True, own=ZERO_OWN if own is None else own)
+    shirt = cube_shirt(fig, grin=True)
+    return {fig["id"]: fig, shirt["id"]: shirt}
+
+
+def _bone_rotations(objects):
+    rot = {}
+    for o in objects.values():
+        if o["conform_target"] is None:
+            rot.update({p["bone"]: p["rotation"] for p in o["pose"]})
+    return rot
+
+
+def slider_split(objects, groups):
+    """`objects` (figure records with every slider, as cube_slider_family gives them) as Daz exports them when only the
+    sliders in `groups` (Control.group values) are chosen (dbb_export.js exportControls): the other sliders, and the
+    controls that then read neither a bone nor a slider, become constants at their values; the morphs, channels and
+    centres those drive are left out (they must be at 0: Daz would build them into the rest shape and the pose, which
+    this does not redo; ValueError otherwise), and so are a fitted figure's morphs that follow a morph left out; a
+    morph is an expression when its control reads a slider, else a corrective; only the controls what is left reads
+    stay."""
+    out = copy.deepcopy(objects)
+    rot = _bone_rotations(out)
+    kinds, dropped = {}, set()  # the roots' morph kinds (a follower's follows), the morph names left out
+    for o in sorted(out.values(), key=lambda r: r["conform_target"] is not None):  # roots first
+        controls = {c["id"]: c for c in o["controls"]}
+        values = formula.evaluate(controls, lambda s: rot[s["bone"]]["xyz".index(s["axis"])]
+                                  if s["channel"] == "rotation" else 0.0)
+        for c in controls.values():
+            if c["slider"] and c["group"] not in groups:
+                c["slider"] = False
+        memo = {}
+
+        def flags(cid):  # (reads a bone, is or reads a slider)
+            if cid not in memo:
+                memo[cid] = (False, False)  # cycle guard
+                bone, slider = False, controls[cid]["slider"]
+                for inp in controls[cid]["inputs"]:
+                    if "control" in inp["source"]:
+                        b, s = flags(inp["source"]["control"])
+                        bone, slider = bone or b, slider or s
+                    else:
+                        bone = True
+                memo[cid] = (bone, slider)
+            return memo[cid]
+
+        const = {cid for cid in controls if not any(flags(cid))}
+        for cid in const:
+            controls[cid].update(value=float(values[cid]), clamped=False, inputs=[])
+        centers = {b["name"]: b["center"] for b in o["skeleton"]}
+        for key in ("driven_channels", "offset_channels", "driven_pivots"):
+            for d in o[key]:
+                if d["control"] in const:
+                    want = centers[d["bone"]]["xyz".index(d["axis"])] if key == "driven_pivots" else 0.0
+                    if abs(values[d["control"]] - want) > 1e-9:
+                        raise ValueError(f"{d['control']} is {values[d['control']]}: Daz would build it into the pose")
+            o[key] = [d for d in o[key] if d["control"] not in const]
+        morphs = []
+        for m in o["morphs"]:
+            if m["control"] is None:
+                if m["kind"] != "shape" and m["name"] in dropped:
+                    continue
+                m["kind"] = kinds.get(m["name"], m["kind"]) if m["kind"] != "shape" else "shape"
+            elif m["control"] in const:
+                if abs(values[m["control"]]) > 1e-9:
+                    raise ValueError(f"{m['name']} is at {values[m['control']]}: Daz would build it into the rest shape")
+                dropped.add(m["name"])
+                continue
+            else:
+                m["kind"] = "expression" if flags(m["control"])[1] else "corrective"
+                if o["conform_target"] is None:
+                    kinds[m["name"]] = m["kind"]
+            morphs.append(m)
+        o["morphs"] = morphs
+        roots = [m["control"] for m in morphs if m["control"]]
+        roots += [d["control"] for k in ("driven_channels", "offset_channels", "driven_pivots") for d in o[k]]
+        if o["conform_target"] is None:
+            roots += [cid for cid, c in controls.items() if c["slider"]]
+        keep = set()
+
+        def reach(cid):
+            if cid in keep:
+                return
+            keep.add(cid)
+            for inp in controls[cid]["inputs"]:
+                if "control" in inp["source"]:
+                    reach(inp["source"]["control"])
+
+        for cid in roots:
+            reach(cid)
+        o["controls"] = [c for c in o["controls"] if c["id"] in keep]
+    return out
+
+
+def whole_package(objects):
+    """(manifest, objects) of a daz_to_blender package with the records `objects`."""
+    m = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
+                             objects=list(objects.values()), created=CREATED)
+    return m, {o["id"]: o for o in objects.values()}
+
+
+def slider_update_package(objects, groups):
+    """(manifest, objects): the slider update Daz sends to add the sliders of `groups` to figures imported without them
+    (format/SPEC.md "Slider updates"): slider_split's records with their expression morphs only (a fitted figure's
+    following ones included), no vertices, materials or skin weights, `source.vertex_count` the mesh's; the figure
+    names itself in update_of (its rest shape with every slider at 0, each vertex a sample)."""
+    split = slider_split(objects, groups)
+    out = []
+    for o in split.values():
+        u = copy.deepcopy(o)
+        for k in ("hd", "cache", "fitted_to", "shell", "strands", "animation"):
+            u.pop(k, None)
+        u.update(update="sliders", update_of=fitted_to_of(objects[o["id"]]) if o["conform_target"] is None else None,
+                 parent=None, graft=None, mesh={"vertex_count": 0, "vertices": [], "faces": [], "face_groups": [],
+                                                "face_group_indices": [], "face_materials": [], "uv_sets": [],
+                                                "active_uv_set": None, "subd_viewport_level": 0,
+                                                "subd_render_level": 0},
+                 materials=[], morphs=[m for m in o["morphs"] if m["kind"] == "expression"],
+                 skin={"method": o["skin"]["method"], "weights": {}})
+        out.append(u)
+    return whole_package({u["id"]: u for u in out})
 
 
 # a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest

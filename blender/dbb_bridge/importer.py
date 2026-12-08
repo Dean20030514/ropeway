@@ -237,6 +237,40 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     return obj
 
 
+def _key_points(kb):
+    return getattr(kb, "points", None) or kb.data
+
+
+def put_shape_key(obj, mo, basis):
+    """The Morph record `mo` as the shape key of its name on `obj` (made when missing): `basis` (flat Blender
+    coordinates) plus its deltas. Returns (key, made) and the entry for obj["dbb_morphs"]."""
+    keys = obj.data.shape_keys
+    kb = keys.key_blocks.get(mo["name"]) if keys else None
+    made = kb is None
+    if made:
+        kb = obj.shape_key_add(name=mo["name"], from_mix=False)
+    co = list(basis)
+    s = axes.DAZ_TO_BLENDER_SCALE
+    for i, dx, dy, dz in mo["deltas"]:
+        bx, by, bz = axes.vector_to_blender((dx * s, dy * s, dz * s))
+        co[i * 3] += bx
+        co[i * 3 + 1] += by
+        co[i * 3 + 2] += bz
+    _key_points(kb).foreach_set("co", co)
+    lo = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["min"])))
+    hi = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["max"])))
+    if hi <= lo:
+        lo, hi = min(lo, 0.0), max(hi, 1.0)
+    kb.slider_min, kb.slider_max = lo, hi
+    if made:
+        kb.value = float(mo["value"])  # since Blender 5.0 a new key starts at 1.0
+    # value: what the morph was imported at, the shape a displacement bake measures from (bake.py)
+    meta = {"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
+            "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or "",
+            "value": float(mo["value"])}
+    return kb, made, meta
+
+
 def add_shape_keys(obj, rec, rest=None):
     morphs = rec["morphs"]
     if not morphs:
@@ -246,29 +280,30 @@ def add_shape_keys(obj, rec, rest=None):
     for v in verts:
         basis.extend(axes.point_to_blender(v))
     obj.shape_key_add(name="Basis", from_mix=False)
-    meta = []
-    s = axes.DAZ_TO_BLENDER_SCALE
-    for mo in morphs:
-        kb = obj.shape_key_add(name=mo["name"], from_mix=False)
-        co = list(basis)
-        for i, dx, dy, dz in mo["deltas"]:
-            bx, by, bz = axes.vector_to_blender((dx * s, dy * s, dz * s))
-            co[i * 3] += bx
-            co[i * 3 + 1] += by
-            co[i * 3 + 2] += bz
-        points = getattr(kb, "points", None) or kb.data
-        points.foreach_set("co", co)
-        lo = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["min"])))
-        hi = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["max"])))
-        if hi <= lo:
-            lo, hi = min(lo, 0.0), max(hi, 1.0)
-        kb.slider_min, kb.slider_max = lo, hi
-        kb.value = float(mo["value"])  # since Blender 5.0 a new key starts at 1.0
-        # value: what the morph was imported at, the shape a displacement bake measures from (bake.py)
-        meta.append({"name": mo["name"], "label": mo["label"], "group": mo["group"], "kind": mo["kind"],
-                     "min": float(mo["min"]), "max": float(mo["max"]), "source_url": mo["source_url"] or "",
-                     "value": float(mo["value"])})
-    obj["dbb_morphs"] = meta
+    obj["dbb_morphs"] = [put_shape_key(obj, mo, basis)[2] for mo in morphs]
+
+
+FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are made from (plan item 14.3), JSON
+
+
+def store_formulas(obj, rec):
+    """Keeps on the mesh object of the figure record `rec` what add_correctives drives it from (format/SPEC.md "Slider
+    updates"): controls, morph kinds, driven channels, offsets, centres, skeleton and pose channels."""
+    obj[FORMULAS] = json.dumps({
+        "controls": rec.get("controls", []),
+        "morphs": [{"name": m["name"], "kind": m["kind"], "control": m["control"]} for m in rec["morphs"]
+                   if m["kind"] != "shape"],
+        "driven_channels": rec.get("driven_channels", []), "offset_channels": rec.get("offset_channels", []),
+        "driven_pivots": rec.get("driven_pivots", []), "skeleton": rec.get("skeleton", []),
+        "pose": [{"bone": p["bone"], "rotation": p["rotation"], "translation": p["translation"]}
+                 for p in rec.get("pose", [])],
+    }, separators=(",", ":"))
+
+
+def kept_formulas(obj):
+    """What store_formulas kept on `obj` (a dict), or None for a mesh imported without it."""
+    raw = obj.get(FORMULAS)
+    return json.loads(raw) if raw else None
 
 
 def add_vertex_groups(obj, weights):
@@ -452,17 +487,20 @@ def _follower_rest(follower, root, report):
     return None
 
 
-def _drive_from(target_obj, obj, rec):
+def _drive_from(target_obj, obj, rec, only=None):
     """Shape keys of a fitted object follow the key of the same name on the figure it is fitted to (Daz's
-    auto-follow; format/SPEC.md rule 13), except correctives with a control of their own (add_correctives)."""
+    auto-follow; format/SPEC.md rule 13), except correctives with a control of their own (add_correctives).
+    `only`: just these key names, their drivers made anew (a slider update)."""
     if not obj.data.shape_keys or not target_obj.data.shape_keys:
         return 0
     src = target_obj.data.shape_keys
     own = {m["name"] for m in rec["morphs"] if m["control"]}
     n = 0
     for kb in obj.data.shape_keys.key_blocks[1:]:
-        if kb.name not in src.key_blocks or kb.name in own:
+        if kb.name not in src.key_blocks or kb.name in own or (only is not None and kb.name not in only):
             continue
+        if only is not None:
+            kb.driver_remove("value")
         drv = new_driver(kb, "value").driver
         drv.type = "AVERAGE"
         var = drv.variables.new()
@@ -1002,55 +1040,75 @@ def add_slider_helpers(context, rig, recs):
     (Copy Rotation, Add, the bone's Euler order) and location (Copy Location, offset), local to local, which drivers
     set to what the sliders add; a bone whose centre the sliders move is wrapped in its helpers' moves to the new
     centre and back (Copy Transforms, Before then After Original). Measured in tests/blender/probe_slider_rig.py.
-    Rigify's constraint goes before these (rigify_rig.attach). Returns how many bones got helpers."""
+    Rigify's constraint goes before these (rigify_rig.attach). Helpers and constraints a bone has already are kept
+    (a slider update adds to them). Returns how many bones have helpers."""
+    names, roles = slider_helper_roles(rig, recs)
+    if not names:
+        return 0
+    missing = [(name, role) for name in names for role in roles(name) if helper_name(name, role) not in rig.data.bones]
+
+    def add(ebs):
+        coll = rig.data.collections.get(SLIDER_HELPERS) or rig.data.collections.new(SLIDER_HELPERS)
+        coll.is_visible = False
+        for name, role in missing:
+            src = ebs[name]
+            eb = ebs.new(helper_name(name, role))
+            eb.head = src.head.copy()
+            eb.tail = src.head + (src.tail - src.head) * 0.25
+            eb.roll = src.roll
+            eb.use_deform = False
+            coll.assign(eb)
+
+    if missing:
+        _edit_bones(context, rig, add)
+
+    for name in names:
+        pb = rig.pose.bones[name]
+        for role in roles(name):
+            rig.pose.bones[helper_name(name, role)].rotation_mode = pb.rotation_mode
+        wanted = []
+        if name in roles.rot:
+            wanted.append(("COPY_ROTATION", "offset", "Rotation", {"mix_mode": "ADD", "euler_order": pb.rotation_mode}))
+        if name in roles.loc:
+            wanted.append(("COPY_LOCATION", "offset", "Location", {"use_offset": True}))
+        if name in roles.piv:
+            wanted += [("COPY_TRANSFORMS", "pivot+", "Centre", {"mix_mode": "BEFORE_FULL"}),
+                       ("COPY_TRANSFORMS", "pivot-", "Centre Back", {"mix_mode": "AFTER_FULL"})]
+        for kind, role, label, settings in wanted:
+            if pb.constraints.get(f"{SLIDER_CONSTRAINT} {label}") is not None:
+                continue
+            c = pb.constraints.new(kind)
+            c.name = f"{SLIDER_CONSTRAINT} {label}"
+            c.target, c.subtarget = rig, helper_name(pb.name, role)
+            c.owner_space = c.target_space = "LOCAL"
+            for k, v in settings.items():
+                setattr(c, k, v)
+        for _kind, _role, label, _settings in wanted:  # last, in this order, whatever order they came in
+            pb.constraints.move(pb.constraints.find(f"{SLIDER_CONSTRAINT} {label}"), len(pb.constraints) - 1)
+    return len(names)
+
+
+class _Roles:
+    """The helper roles of a bone (add_slider_helpers): "offset" for offset channels, "pivot+" and "pivot-" for moved
+    centres."""
+
+    def __init__(self, rot, loc, piv):
+        self.rot, self.loc, self.piv = rot, loc, piv
+
+    def __call__(self, name):
+        return (["offset"] if name in self.rot or name in self.loc else []) + \
+            (["pivot+", "pivot-"] if name in self.piv else [])
+
+
+def slider_helper_roles(rig, recs):
+    """(names, roles): the bones of `rig` that the offsets and centres of `recs` give helpers, and roles(name)."""
     rot, loc, piv = set(), set(), set()
     for rec in recs:
         for d in rec.get("offset_channels", []):
             (rot if d["channel"] == "rotation" else loc).add(d["bone"])
         for p in rec.get("driven_pivots", []):
             piv.add(p["bone"])
-    names = [n for n in rig.data.bones.keys() if n in rot | loc | piv]
-    if not names:
-        return 0
-
-    def roles(name):
-        return (["offset"] if name in rot or name in loc else []) + (["pivot+", "pivot-"] if name in piv else [])
-
-    def add(ebs):
-        coll = rig.data.collections.get(SLIDER_HELPERS) or rig.data.collections.new(SLIDER_HELPERS)
-        coll.is_visible = False
-        for name in names:
-            src = ebs[name]
-            for role in roles(name):
-                eb = ebs.new(helper_name(name, role))
-                eb.head = src.head.copy()
-                eb.tail = src.head + (src.tail - src.head) * 0.25
-                eb.roll = src.roll
-                eb.use_deform = False
-                coll.assign(eb)
-
-    _edit_bones(context, rig, add)
-
-    def constrain(pb, kind, role, label, **settings):
-        c = pb.constraints.new(kind)
-        c.name = f"{SLIDER_CONSTRAINT} {label}"
-        c.target, c.subtarget = rig, helper_name(pb.name, role)
-        c.owner_space = c.target_space = "LOCAL"
-        for k, v in settings.items():
-            setattr(c, k, v)
-
-    for name in names:
-        pb = rig.pose.bones[name]
-        for role in roles(name):
-            rig.pose.bones[helper_name(name, role)].rotation_mode = pb.rotation_mode
-        if name in rot:
-            constrain(pb, "COPY_ROTATION", "offset", "Rotation", mix_mode="ADD", euler_order=pb.rotation_mode)
-        if name in loc:
-            constrain(pb, "COPY_LOCATION", "offset", "Location", use_offset=True)
-        if name in piv:
-            constrain(pb, "COPY_TRANSFORMS", "pivot+", "Centre", mix_mode="BEFORE_FULL")
-            constrain(pb, "COPY_TRANSFORMS", "pivot-", "Centre Back", mix_mode="AFTER_FULL")
-    return len(names)
+    return [n for n in rig.data.bones.keys() if n in rot | loc | piv], _Roles(rot, loc, piv)
 
 
 def control_values(rec, chain=None):
@@ -1083,16 +1141,18 @@ def apply_user_channels(rig, rec, values):
         pb.location = [sum(tmap[i][k] * tr[k] for k in range(3)) for i in range(3)]
 
 
-def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False):
+def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, rebuild=False):
     """Drivers for what the figure's controls drive (format/SPEC.md "Controls", "Sliders"): the shape keys of its
     correctives and expression morphs, its driven bone channels, and on the helper bones (`add_slider_helpers`) the
     slider parts of its channels and its moved joint centres. A control too long to inline (or read by a spline) gets
     a hidden property of the armature with a driver of its own (formula.plan_drivers). A fitted figure's bone sources
     may name bones of the figures it is fitted to (`chain`, as `_fitted_chain` gives it). Returns counts.
     `driven_only` (a pose update, plan item 14.2): only the driven bone channels, their drivers (and the hidden
-    properties they read) made anew, as a driven channel's control holds the user's own part as a constant."""
+    properties they read) made anew, as a driven channel's control holds the user's own part as a constant.
+    `rebuild` (a slider update, plan item 14.3): every driver made anew, the old ones removed first."""
     counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots",
                             "intermediates"), 0)
+    fresh = driven_only or rebuild  # drivers the import made are there: remove them first
     controls = {c["id"]: c for c in rec.get("controls", [])}
     keyed = [m for m in rec["morphs"] if m["kind"] in ("corrective", "expression") and m["control"]]
     driven = rec.get("driven_channels", [])
@@ -1189,9 +1249,9 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False):
     slots = arkit_slots(rig)
     for cid in cut:
         path = prop_path(sliders.hidden_name(cid))
-        if path in made and not driven_only:  # another object of the figure reads the same control
+        if path in made and not fresh:  # another object of the figure reads the same control
             continue
-        if driven_only:
+        if fresh:
             rig.driver_remove(path)
         rig[sliders.hidden_name(cid)] = 0.0
         expr, variables = drivers[cid]
@@ -1203,8 +1263,11 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False):
     for nid, (owner, path, index), label, count in jobs:
         if nid not in drivers:
             continue
-        if driven_only:
-            owner.driver_remove(path, index)
+        if fresh:
+            if index is None:
+                owner.driver_remove(path)
+            else:
+                owner.driver_remove(path, index)
         node = folded[nid]
         if isinstance(node, float):
             if index is None:
@@ -1240,7 +1303,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.content_dirs = list(pkg.manifest["content_dirs"])
     objects = dict(pkg.objects)
     ordered = pkg.object_list()
-    if any(r.get("update") for r in ordered):  # plan item 14.2: the pose of figures already in the scene
+    if any(r.get("update") for r in ordered):  # plan items 14.2, 14.3: the pose or sliders of figures in the scene
         from . import update  # it imports this module
         return update.apply_updates(context, pkg, report, animation, set_timeline)
     # plan item 12.4: a figure fitted to a figure already in the scene follows it as if both had come in this package
@@ -1458,6 +1521,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         rig = rigs[_figure_root(rec, objects)["id"]]
         report.objects[rec["id"]]["drivers"] = add_correctives(rig, made[rec["id"]], rec, report,
                                                                _fitted_chain(rec, objects))
+        store_formulas(made[rec["id"]], rec)  # a slider update adds to them (plan item 14.3)
     report.timings["drivers"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()

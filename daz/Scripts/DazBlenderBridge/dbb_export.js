@@ -3,7 +3,7 @@
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
-//                       simulation: false, poseOnly: false })
+//                       simulation: false, poseOnly: false, slidersOnly: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
 // animation: { fps, frames, objects, caches } or null }. animation: the play range frame by frame (format/SPEC.md
 // "Animation"); simulation (with animation): the shape of every simulated object at every frame ("Vertex caches").
@@ -11,6 +11,10 @@
 // figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
 // and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
 // sliders should be chosen as for the whole send: they decide the rest shape Blender recognises the figure by.
+// slidersOnly (plan item 14.3, format/SPEC.md "Slider updates"): the same figures as slider updates adding the groups
+// `sliders` names (only the new ones) to figures sent without them: controls as a whole send with only those groups
+// has them, the expression morphs, no geometry, materials, skin weights or animation; update "sliders". The figure is
+// recognised by its rest shape with every pose control that could be a slider at 0.
 // Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored, and
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
@@ -357,9 +361,10 @@ function collectEntries(roots, warnings) {
 // moves some of them (tests/daz/attach_g9.dsa counts how many its test morph moves)
 const FITTED_SAMPLES = 2048;
 
-function fittedToOf(f, sliders) {
+function fittedToOf(f, sliders, extra) {
     // Object.fitted_to (plan item 12.4) naming the reference figure of family item f (measured, not written): bone
-    // centres as exportFigureData() reads them (sliders at 0) and evenly spaced vertices of its rest shape
+    // centres as exportFigureData() reads them (sliders at 0) and evenly spaced vertices of its rest shape, and the
+    // vertices `extra` (indices) lists too
     const node = f.entry.node;
     const nv = f.rest.length / 3;
     const centers = {};
@@ -371,10 +376,14 @@ function fittedToOf(f, sliders) {
         restorePose(saved);
     }
     const step = Math.max(1, Math.ceil(nv / FITTED_SAMPLES));
-    const samples = [];
+    const picked = {};
     for (let i = 0; i < nv; i += step) {
-        samples.push([i, f.rest[i * 3], f.rest[i * 3 + 1], f.rest[i * 3 + 2]]);
+        picked[i] = true;
     }
+    (extra || []).forEach(function (i) { if (i >= 0 && i < nv) { picked[i] = true; } });
+    const samples = Object.keys(picked).map(Number).sort(function (a, b) { return a - b; }).map(function (i) {
+        return [i, f.rest[i * 3], f.rest[i * 3 + 1], f.rest[i * 3 + 2]];
+    });
     return { name: String(node.getName()), label: String(node.getLabel()), asset_url: assetUrl(node),
         vertex_count: nv, centers: centers, samples: samples };
 }
@@ -1113,7 +1122,7 @@ function restorePose(saved) {
     }
 }
 
-function processFamilyMorphs(family, opts, warnings, sliders, restOnly) {
+function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     // family: [{ entry, geo, morphs, rest(Float64Array), records: [], corr }], the root figure first, then its
     // followers; corr: what exportControls() found for that figure, or null; sliders: the root's (control id ->
     // { prop, ... }). Everything is measured with the root figure in its rest pose and the sliders at 0, so the rest
@@ -1121,8 +1130,10 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly) {
     // values included) whatever the current pose and expression. Morph values are switched to measure what each
     // exported shape morph does (including morphs it drives through formulas); the pose and the values are restored
     // afterwards. Sets f.rest (rest shape) and f.records (Morph records). restOnly (a pose update): the rest shape
-    // alone, the morphs a whole export would carry at 0 as there, and no records.
+    // alone, the morphs a whole export would carry at 0 as there, and no records. zero (a slider update): the pose
+    // controls set to 0 for the measuring instead of the sliders (every one that could be a slider).
     sliders = sliders || {};
+    zero = zero || sliders;
     const isPoseDriven = makePoseDrivenTest();
     const isSliderDriven = makeSliderDrivenTest(sliders);
     // the root's correctives and expression morphs; on followers also every follower's own (a geograft follows its
@@ -1176,7 +1187,7 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly) {
     const pose = [];
     try {
         setRestPose(family[0].entry.node, pose);
-        Object.keys(sliders).forEach(function (id) { setRaw(sliders[id].prop, 0, pose); });
+        Object.keys(zero).forEach(function (id) { setRaw(zero[id].prop, 0, pose); });
         toggles.forEach(function (t) { change(t.ctl, 0); });
         const v0 = readValues(family);
 
@@ -2189,7 +2200,7 @@ function contentDirs(given) {
 
 // a pose update's figures (plan item 14.2): each selected node's figure (a bone's own), up through what it is fitted to,
 // so a selected shirt sends the pose of the figure it is on
-function poseRoots(nodes, warnings) {
+function poseRoots(nodes, warnings, what) {
     const out = [];
     const seen = {};
     const skipped = [];
@@ -2217,7 +2228,7 @@ function poseRoots(nodes, warnings) {
         }
     }
     if (skipped.length) {
-        warnings.push("pose only: " + skipped.join(", ") + " left out (not a figure or fitted to one)");
+        warnings.push(what + ": " + skipped.join(", ") + " left out (not a figure or fitted to one)");
     }
     return out;
 }
@@ -2244,12 +2255,19 @@ function exportPackageNow(opts) {
     }
     const folder = String(opts.folder).replace(/\\/g, "/").replace(/\/+$/, "");
     const poseOnly = !!opts.poseOnly;
+    // plan item 14.3 (format/SPEC.md "Slider updates"): only the slider groups opts.sliders names, added to figures
+    // already in Blender
+    const slidersOnly = !!opts.slidersOnly && !poseOnly;
+    const update = poseOnly ? "pose" : (slidersOnly ? "sliders" : null);
+    const what = poseOnly ? "pose only" : "sliders only";
+    // the morphs a slider update measures: no shape keys of its own
+    const morphOpts = slidersOnly ? { morphs: [], activeMorphs: false } : opts;
     let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
-    if (poseOnly) {
-        roots = poseRoots(roots, warnings);
+    if (update) {
+        roots = poseRoots(roots, warnings, what);
     }
     let entries = collectEntries(roots, warnings);
-    if (poseOnly) {
+    if (update) {
         // figures and the figures fitted to them; what else hangs on them keeps its place in Blender
         const left = [];
         const kept = {};
@@ -2264,13 +2282,13 @@ function exportPackageNow(opts) {
             return ok;
         });
         if (left.length) {
-            warnings.push("pose only: " + left.length + " objects keep the place they have in Blender: "
+            warnings.push(what + ": " + left.length + " objects are left as they are in Blender: "
                 + left.slice(0, 6).join(", ") + (left.length > 6 ? ", ..." : ""));
         }
     }
     if (!entries.length) {
         return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
-            + (poseOnly ? "" : " or a prop")]), timings: timings };
+            + (update ? "" : " or a prop")]), timings: timings };
     }
     assignIds(entries);
     const idOf = {};
@@ -2301,18 +2319,30 @@ function exportPackageNow(opts) {
     const sliderKeys = {};
     (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
     const slidersOf = {};
+    const candidatesOf = {}; // a slider update measures the rest shape with every one of them at 0
+    const none = [];
     entries.forEach(function (e) {
         if (e.type !== "figure" || e.conform || opts.correctives === false) {
             return;
         }
         const chosen = {};
+        const all = {};
         sliderCandidates(e.node).forEach(function (c) {
+            all[c.id] = { prop: c.prop, label: c.label, group: c.group };
             if (sliderKeys[c.key]) {
-                chosen[c.id] = { prop: c.prop, label: c.label, group: c.group };
+                chosen[c.id] = all[c.id];
             }
         });
         slidersOf[nodeKey(e.node)] = chosen;
+        candidatesOf[nodeKey(e.node)] = all;
+        if (!Object.keys(chosen).length) {
+            none.push(String(e.node.getLabel()));
+        }
     });
+    if (slidersOnly && none.length) {
+        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["sliders only: tick the pose "
+            + "control groups to add to " + none.join(", ")]), timings: timings };
+    }
 
     // pose-driven correctives, expression morphs, driven channels, slider offsets and joint centres of every root
     // figure, and fitted figures' own (opts.correctives false: none)
@@ -2357,7 +2387,7 @@ function exportPackageNow(opts) {
     timings.controls = Date.now() - t;
     t = Date.now();
     if (!poseOnly) { // no morphs to project: a pose update carries none
-        primeAutoFollow(entries, opts, correctiveNames, ownOf);
+        primeAutoFollow(entries, morphOpts, correctiveNames, ownOf);
     }
     timings.prime = Date.now() - t;
     // the projected morphs Daz has just created bring formulas of their own onto fitted figures' bones (Genesis 9
@@ -2398,7 +2428,9 @@ function exportPackageNow(opts) {
 
     t = Date.now();
     families.forEach(function (fam) {
-        processFamilyMorphs(fam, opts, warnings, slidersOf[rootKeyOf(fam[0].entry)] || {}, poseOnly);
+        const rootKey = rootKeyOf(fam[0].entry);
+        processFamilyMorphs(fam, morphOpts, warnings, slidersOf[rootKey] || {}, poseOnly,
+            slidersOnly ? candidatesOf[rootKey] : null);
     });
     timings.morphs = Date.now() - t;
 
@@ -2408,9 +2440,9 @@ function exportPackageNow(opts) {
     // tests/daz/anim_g9.dsa), so the keys are put back first
     // with opts.simulation, the shape of every simulated object at every frame (format/SPEC.md "Vertex caches")
     const cacheKeys = {};
-    if (opts.simulation && !opts.animation && !poseOnly) {
+    if (opts.simulation && !opts.animation && !update) {
         warnings.push("simulation results are exported with the animation only");
-    } else if (opts.simulation && !poseOnly) { // a pose update has no vertices to move
+    } else if (opts.simulation && !update) { // an update has no vertices to move
         entries.forEach(function (e) {
             if (!e.reference && !e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
                 cacheKeys[nodeKey(e.node)] = true;
@@ -2418,7 +2450,9 @@ function exportPackageNow(opts) {
         });
     }
     let anim = null;
-    if (opts.animation) {
+    if (opts.animation && slidersOnly) {
+        warnings.push("sliders only: the animation is not exported");
+    } else if (opts.animation) {
         t = Date.now();
         if (keyJournal) {
             finishKeys(keyJournal);
@@ -2428,7 +2462,7 @@ function exportPackageNow(opts) {
         timings.animation = Date.now() - t;
     }
 
-    prepareFolder(folder, poseOnly);
+    prepareFolder(folder, !!update);
     const store = new TextureStore(folder, warnings);
     const written = [];
     const objectRecords = []; // manifest entries
@@ -2442,15 +2476,19 @@ function exportPackageNow(opts) {
             }
             const node = e.node;
             const nv = f.rest.length / 3;
-            const mats = poseOnly ? { materials: [], groupToMaterial: {} }
+            const mats = update ? { materials: [], groupToMaterial: {} }
                 : exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
             const toRef = e.conform && fam[0].entry.reference && nodeKey(e.conform) === nodeKey(fam[0].entry.node);
+            // a slider update carries the expression morphs of the sliders it adds (and the clothing's that follow
+            // them), for the mesh of nv vertices in Blender
+            const morphs = slidersOnly ? f.records.filter(function (m) { return m.kind === "expression"; })
+                : f.records;
             const record = {
                 id: e.id,
                 type: e.type,
                 name: String(node.getName()),
                 label: String(node.getLabel()),
-                parent: e.parent && !poseOnly ? idOf[nodeKey(e.parent)] : null,
+                parent: e.parent && !update ? idOf[nodeKey(e.parent)] : null,
                 conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands && !toRef
                     ? idOf[nodeKey(e.conform)] : null,
                 source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: poseOnly ? 0 : nv },
@@ -2458,13 +2496,19 @@ function exportPackageNow(opts) {
                 // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
                 node: { center: vec3(node.getOrigin()), orientation: quatHamilton(node.getOrientation()),
                     rotation_order: String(node.getRotationOrder()) },
-                mesh: e.strands || poseOnly ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
+                mesh: e.strands || update ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
                 materials: mats.materials,
-                morphs: f.records,
+                morphs: morphs,
             };
             if (poseOnly) { // format/SPEC.md "Pose updates": the figure in Blender it updates, by its rest shape
                 record.update = "pose";
                 record.update_of = record.conform_target ? null : fittedToOf(f, slidersOf[rootKeyOf(e)] || {});
+            } else if (slidersOnly) { // format/SPEC.md "Slider updates": the rest shape with every candidate at 0
+                const moved = {};
+                morphs.forEach(function (m) { m.deltas.forEach(function (d) { moved[d[0]] = true; }); });
+                record.update = "sliders";
+                record.update_of = record.conform_target ? null
+                    : fittedToOf(f, candidatesOf[rootKeyOf(e)] || {}, Object.keys(moved).map(Number));
             }
             if (e.strands) {
                 const ts = Date.now();
@@ -2472,13 +2516,13 @@ function exportPackageNow(opts) {
                     e.conform ? idOf[nodeKey(e.conform)] : null, warnings);
                 timings.strands += Date.now() - ts;
             }
-            if (opts.hd && !poseOnly && !e.strands && !node.inherits("DzGeometryShellNode")) {
+            if (opts.hd && !update && !e.strands && !node.inherits("DzGeometryShellNode")) {
                 const th = Date.now();
                 record.hd = exportHD(node, fam[0].entry.node, folder, e.id, record.mesh, record.world_matrix, warnings,
                     slidersOf[rootKeyOf(e)] || {});
                 timings.hd = (timings.hd || 0) + Date.now() - th;
             }
-            if (!poseOnly) {
+            if (!update) {
                 warnUnsupportedModifiers(node, warnings);
             }
             if (node.inherits("DzGeometryShellNode")) {
@@ -2487,10 +2531,10 @@ function exportPackageNow(opts) {
                 record.source.vertex_count = 0;
             }
             if (e.type === "figure") {
-                const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, poseOnly);
+                const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, !!update);
                 const corr = corrOf[nodeKey(node)];
                 record.graft = null;
-                const graft = poseOnly ? null : exportGraft(node);
+                const graft = update ? null : exportGraft(node);
                 if (graft && record.conform_target) {
                     record.graft = graft;
                 } else if (graft) {
@@ -2517,10 +2561,10 @@ function exportPackageNow(opts) {
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
-            const done = { id: e.id, type: e.type, label: record.label, vertices: poseOnly ? 0 : nv,
-                morphs: f.records.length, hd: record.hd ? record.hd.level : 0 };
-            if (poseOnly) {
-                done.update = "pose";
+            const done = { id: e.id, type: e.type, label: record.label, vertices: update ? 0 : nv,
+                morphs: morphs.length, hd: record.hd ? record.hd.level : 0 };
+            if (update) {
+                done.update = update;
             }
             written.push(done);
         });

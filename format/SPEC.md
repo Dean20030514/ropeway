@@ -64,9 +64,9 @@ A package is a folder:
   caches"), rule 23; `Manifest.content_dirs`, rule 24; `Object.fitted_to` (the FittedTo record, see "Fitted to a
   figure not in the package"), rule 25, and rules 12 and 13 for it. These were added as optional fields without a new version
   (0.10 was not released yet), so a 0.10 reader that does not know one ignores it.
-- Changes in 0.11: pose updates (`Object.update` and `Object.update_of`, rule 26; see "Pose updates"). A 0.10 reader
-  would take an update for a figure without a mesh, so the version changes, and 0.11 readers do not read 0.10
-  packages (rule 1).
+- Changes in 0.11: pose updates (`Object.update` and `Object.update_of`, rule 26; see "Pose updates") and slider
+  updates (`Object.update` `"sliders"`; see "Slider updates"). A 0.10 reader would take an update for a figure
+  without a mesh, so the version changes, and 0.11 readers do not read 0.10 packages (rule 1).
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -191,13 +191,46 @@ animation of figures already imported, without their meshes.
   and their names; so are a fitted figure's own bones whose centres differ from the armature's, except those its
   `driven_pivots` move (Genesis 9 Mouth's tongue follows a toe corrective, so its centres move with the pose). Without `animation`, an action the armature plays would hide the pose: it is set aside, kept, and
   reported. The action of the shape keys of the meshes the armature deforms is set aside the same way, with or
-  without `animation` (an update carries no morphs, so their keys would be from before).
+  without `animation` (an update carries no morphs, so their keys would be from before). What the reader keeps of
+  each mesh for slider updates (see "Slider updates") takes the update's `pose`, and its formulas the update's formulas
+  of the same id that read only controls it keeps, with the update's values (a driven channel's holds the user's part
+  of the new pose), so a later slider update builds on the pose sent last.
 - With a Rigify control rig made by the reader (plan item 12.3), the pose goes onto its controls as the reader moves
   Daz animation onto them (plan item 10.4), the limbs at FK; when the controls only take a pose, the action they
   play is set aside as above.
 - With `animation`, the keys go into a new action with a slot of its own, as an import keys them; the action the
   armature had is kept. With a Rigify control rig the Daz bones' keys are then baked onto its controls, also into a
   new action.
+
+## Slider updates
+
+Plan item 14.3: a `daz_to_blender` package can add slider groups (see "Sliders") to figures imported without them,
+with the clothing fitted to them, without sending the figures again.
+
+- Writer: the figures as for a pose update, each an Object with `update` `"sliders"`, exported as a whole export with
+  only the new groups chosen as sliders exports them (the other sliders are then constants or formulas, see
+  "Controls"), keeping of the morphs only the expression morphs (a fitted figure's: also those that follow the
+  figure's). It has no vertices, `materials`, skin weights or `animation`; `Source.vertex_count` is the vertex count of
+  the mesh the morphs belong to. The figure itself has `update_of`, measured with every pose control that could be a
+  slider at 0 (a whole export measures its rest shape with its own sliders at 0 and the other controls at their
+  values), its samples including every vertex its morphs move; it has at least one slider.
+- Reader: the figure is found as for a pose update; each fitted figure among the meshes its armature deforms, by
+  name, `asset_url` and vertex count (one not found is reported and left out). The reader keeps what each mesh was
+  imported with: its controls, morph kinds, driven channels, offsets and centres (an import that does not keep them
+  cannot be topped up: the reader asks for the whole figure). It merges the update into that per control id: a
+  slider stays one; else a slider of the update becomes one; else a formula of the update replaces a kept formula
+  (with the kept own value: what the figure was imported with, the user's part of a driven channel included) or a
+  kept constant; else the kept control stays. Morphs, channels and centres of the update replace those of the same
+  name or bone and axis, or are added. When a merged formula reads a control or a bone that the figure does not have,
+  nothing changes and the reader says which. Then shape keys of the same name are rewritten, new ones added (a
+  fitted figure's following ones follow the figure's key); the new sliders get properties at their `value`, the
+  sliders already there keep theirs; bones get the helper bones their new offsets and centres need; the ARKit names
+  are made again with their values kept; and every driver of the figure and its clothing is made anew from the
+  merged formulas.
+- A whole export puts the shape and pose of the controls it does not export into the rest shape and the pose. A slider
+  update is therefore exact when the new groups' sliders were at 0 when the figure was sent whole; when one was not,
+  the moved vertices differ from `update_of`'s samples and the reader refuses. A bone channel a new slider adds to
+  keeps what was put into the pose then.
 
 ## Shells
 
@@ -691,8 +724,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `fitted_to` | FittedTo\|null | no | | For a figure fitted to a figure the package does not carry, which one (see "Fitted to a figure not in the package"); absent or null otherwise. |
-| `update` | string\|null | no | `pose` | The Object updates a figure already imported (see "Pose updates"); absent or null for a whole object. |
-| `update_of` | FittedTo\|null | no | | For an update without a `conform_target`, the figure it updates (see "Pose updates"); absent or null otherwise. |
+| `update` | string\|null | no | `pose`, `sliders` | The Object updates a figure already imported (see "Pose updates", "Slider updates"); absent or null for a whole object. |
+| `update_of` | FittedTo\|null | no | | For an update without a `conform_target`, the figure it updates (see "Pose updates", "Slider updates"); absent or null otherwise. |
 | `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
 | `strands` | Strands\|null | no | | For hair written as strands, its strand file (see "Strands"); absent or null for other objects. |
 | `hd` | HD\|null | no | | The subdivided shape at High Resolution (see "HD shapes"); absent or null when not exported. |
@@ -1060,10 +1093,12 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 25. Fitted to a figure not in the package: only a `figure` in a `daz_to_blender` package has `fitted_to`, and then
     its `conform_target` and `graft` are null; `fitted_to.vertex_count` is at least 1; `centers` has at least one
     bone; `samples` has at least one entry, with indices below `vertex_count`, ascending and unique.
-26. Pose updates: only a `figure` in a `daz_to_blender` package has `update`, and when one Object has it every Object
-    has it; an update has no vertices, `materials`, `morphs` or skin weights, `parent` and `graft` null, and no
+26. Updates: only a `figure` in a `daz_to_blender` package has `update`, and when one Object has it every Object has
+    it, all of one kind; an update has no vertices, `materials` or skin weights, `parent` and `graft` null, and no
     `fitted_to`, `shell`, `strands`, `hd` or `cache`; it has `update_of` exactly when its `conform_target` is null,
-    which follows rule 25's checks of `fitted_to`.
+    which follows rule 25's checks of `fitted_to`. A pose update has no `morphs`. A slider update has `morphs` of kind
+    `expression` only, whose vertex indices are below `Source.vertex_count` (at least 1), no `animation`, and, when its
+    `conform_target` is null, at least one slider Control.
 
 ## DSON assets written by "Blender to Daz"
 

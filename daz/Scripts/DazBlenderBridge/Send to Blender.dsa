@@ -9,7 +9,8 @@
 // nothing is sent unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js
 // sliderGroups() keys; none when left out); animation: export the play range frame by frame; simulation (with
 // animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
-// pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); contentDirs
+// pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); slidersOnly (plan
+// item 14.3): the groups in sliders added to figures already in Blender (format/SPEC.md "Slider updates"); contentDirs
 // (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
 // Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
 // { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
@@ -25,10 +26,12 @@
     const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
 
     const POSE_SUFFIX = " Pose";
+    const SLIDERS_SUFFIX = " Sliders";
 
+    // poseOnly: true for a pose update's folder, "sliders" for a slider update's
     function cleanName(text, poseOnly) {
         const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
-        return (s || "Scene") + (poseOnly ? POSE_SUFFIX : "");
+        return (s || "Scene") + (poseOnly === "sliders" ? SLIDERS_SUFFIX : (poseOnly ? POSE_SUFFIX : ""));
     }
     function selectedName(poseOnly) {
         const node = Scene.getPrimarySelection();
@@ -142,17 +145,36 @@
         poseBox.text = "Pose and animation only (the figure is already in Blender; keep the morphs and pose controls "
             + "above as they were for it)";
         poseBox.checked = poseStart;
-        function poseToggled(on) {
-            hdBox.enabled = !on;
-            simBox.enabled = !on && animBox.checked;
+        // plan item 14.3: the ticked pose control groups added to the figure in Blender (format/SPEC.md "Slider
+        // updates"); not remembered: each top-up is chosen anew
+        const slidersBox = new DzCheckBox(dlg);
+        slidersBox.text = "Add the ticked pose controls to the figure already in Blender (tick only the groups it "
+            + "does not have yet; they must have been at 0 when it was sent)";
+        slidersBox.checked = false;
+        let folderKind = poseStart;
+        function updateKind() {
+            const kind = slidersBox.checked ? "sliders" : poseBox.checked;
+            hdBox.enabled = !kind;
+            animBox.enabled = !slidersBox.checked;
+            simBox.enabled = !kind && animBox.checked;
+            activeBox.enabled = morphEdit.enabled = !slidersBox.checked;
             // the suggested folder follows; one the user typed stays
-            if (String(folderEdit.text) === suggested(!on)) { folderEdit.text = suggested(on); }
+            if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
+            folderKind = kind;
         }
         hdBox.enabled = !poseStart;
         simBox.enabled = !poseStart && animBox.checked;
-        connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on && !poseBox.checked; });
-        connect(poseBox, "toggled(bool)", poseToggled);
+        connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on && !poseBox.checked && !slidersBox.checked; });
+        connect(poseBox, "toggled(bool)", function (on) {
+            if (on) { slidersBox.checked = false; }
+            updateKind();
+        });
+        connect(slidersBox, "toggled(bool)", function (on) {
+            if (on) { poseBox.checked = false; }
+            updateKind();
+        });
         dlg.addWidget(poseBox);
+        dlg.addWidget(slidersBox);
 
         const sendBox = new DzCheckBox(dlg);
         sendBox.text = "Import in Blender right away when Blender is listening";
@@ -167,18 +189,23 @@
         settings.setBoolValue("activeMorphs", activeBox.checked);
         settings.setStringValue("morphs", morphEdit.text);
         settings.setBoolValue("send", sendBox.checked);
+        const slidersOnly = slidersBox.checked;
         settings.setBoolValue("hd", hdBox.checked);
-        settings.setBoolValue("animation", animBox.checked);
-        settings.setBoolValue("simulation", simBox.checked);
+        if (!slidersOnly) {
+            settings.setBoolValue("animation", animBox.checked);
+            settings.setBoolValue("simulation", simBox.checked);
+        }
         settings.setBoolValue("poseOnly", poseBox.checked);
-        groupBoxes.forEach(function (g) { off[g.key] = !g.box.checked; });
+        // a top-up's groups join those the figure has: later pose sends measure the figure with them all at 0
+        groupBoxes.forEach(function (g) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !g.box.checked; });
         settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
         const poseOnly = poseBox.checked;
+        const update = poseOnly || slidersOnly;
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
-            hd: hdBox.checked && !poseOnly,
+            hd: hdBox.checked && !update,
             sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
-            animation: animBox.checked, simulation: animBox.checked && simBox.checked && !poseOnly, poseOnly: poseOnly,
-            send: sendBox.checked };
+            animation: animBox.checked && !slidersOnly, simulation: animBox.checked && simBox.checked && !update,
+            poseOnly: poseOnly, slidersOnly: slidersOnly, send: sendBox.checked };
     }
 
     // one-click send: Blender imports it when it listens; never fails the export
@@ -220,6 +247,9 @@
             return;
         }
         const lines = r.objects.map(function (o) {
+            if (o.update === "sliders") {
+                return o.label + " (" + o.type + ", sliders added, " + o.morphs + " shape keys)";
+            }
             if (o.update) {
                 return o.label + " (" + o.type + ", pose only)";
             }
@@ -267,7 +297,7 @@
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
             animation: !!opts.animation, simulation: !!opts.simulation, poseOnly: !!opts.poseOnly,
-            contentDirs: opts.contentDirs || null });
+            slidersOnly: !!opts.slidersOnly, contentDirs: opts.contentDirs || null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

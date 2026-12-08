@@ -1,0 +1,161 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 14.3 acceptance (2), Daz side. Loads Genesis 9 (with the followers it loads with) and the G9 Base Shirt
+// (read only), poses it (random rotations of every bone, body_ctrl_WaistBend dialled) and exports the family whole with
+// every slider group but the one facs_ctrl_vW is in (pkg-whole). Then that group alone as a slider update (exportPackage
+// slidersOnly: pkg-top), and the same through Send to Blender.dsa (no dialog: pkg-top-action). What Daz shows of every
+// object of the family (cached geometry at base resolution, cm) at three values of that group's controls goes into
+// truth/value<k>.json. Negative control: the figure sent whole with facs_ctrl_vW at 0.5 (Daz puts it into the rest
+// shape: pkg-whole-baked) and that group sent on top (pkg-top-baked): Blender must refuse it. The export times are in
+// result.json. Everything is written into the run folder (work/).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\topup_g9.dsa -Instance TopUp -TimeoutSec 2400
+// then: python -I tools/blender_run.py --version all tests/blender/check_topup_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const ANCHOR = "facs_ctrl_vW"; // the top-up group is the one it is in
+    const MORE = ["facs_ctrl_vAA", "facs_ctrl_vEE", "facs_ctrl_vOW", "facs_ctrl_vM", "facs_ctrl_vF"];
+    const STEP = { facs_ctrl_vW: 0.3 }; // value k (1..3): STEP * k; the others 0.25 * k
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+    function finish() { h.finish(dbb, dir, out); }
+
+    function summary(r) {
+        return r ? { ok: r.ok, objects: r.objects, warnings: r.warnings.slice(0, 20), warningCount: r.warnings.length,
+            total_ms: r.timings.total } : null;
+    }
+    function exportTo(name, nodes, sliders, slidersOnly) {
+        out.exports[name] = summary(step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false,
+                sliders: sliders, slidersOnly: slidersOnly });
+        }));
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const g9 = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        g9.select(true);
+        Scene.setPrimarySelection(g9);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    const shirt = family.filter(function (n) { return String(n.getLabel()).indexOf("Shirt") >= 0; })[0] || null;
+    out.info.family = family.map(function (n) { return String(n.getName()); });
+    out.info.shirt = shirt ? String(shirt.getName()) : null;
+
+    // the group of ANCHOR (as dbb_export.js sliderGroupOf names it) and the controls of it to dial
+    function groupOf(prop) {
+        const parts = String(prop.getPath()).split("/");
+        return parts.slice(0, parts[2] === "Head" && parts.length > 3 ? 4 : 3).join("/");
+    }
+    const anchor = fig.findProperty(ANCHOR);
+    const group = anchor ? groupOf(anchor) : null;
+    const dialled = [ANCHOR].concat(MORE.filter(function (n) {
+        const p = fig.findProperty(n);
+        return p && groupOf(p) === group;
+    }));
+    const all = step("sliders", function () { return dbb.sliderGroups([fig]).map(function (g) { return g.key; }); }) || [];
+    const whole = all.filter(function (k) { return k !== group; });
+    out.info.topUp = { group: group, groups: all.length, dialled: {} };
+    dialled.forEach(function (n) {
+        out.info.topUp.dialled[String(fig.getName()) + ":" + n] = [1, 2, 3].map(function (k) {
+            return (STEP[n] || 0.25) * k;
+        });
+    });
+    if (!group || all.indexOf(group) < 0) {
+        out.errors.group = "no slider group for " + ANCHOR;
+        finish();
+        return;
+    }
+
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    function record(state) {
+        processEvents(); // auto-follow morphs are added from the event loop
+        const text = "{" + family.map(function (n) {
+            return JSON.stringify(String(n.getName())) + ":" + baseCached(n);
+        }).join(",") + "}";
+        dbb.writeText(dir + "/truth/" + state + ".json", text);
+    }
+    step("truthDir", function () {
+        if (!new DzDir(dir).mkpath(dir + "/truth")) { throw new Error("cannot make truth"); }
+    });
+    function dial(k) {
+        dialled.forEach(function (n) { fig.findProperty(n).setValue((STEP[n] || 0.25) * k); });
+    }
+
+    // 1. posed, a slider of the whole send dialled, the top-up group at 0
+    step("pose", function () {
+        let seed = 14300;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) { b[g]().setValue(10 * rnd()); });
+        });
+        fig.findProperty("body_ctrl_WaistBend").setValue(0.3);
+        dial(0);
+    });
+    exportTo("pkg-whole", [fig], whole, false);
+
+    // 2. the group on top, and the same through the dialog's script
+    exportTo("pkg-top", [fig], [group], true);
+    step("actionScript", function () {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        const s = new DzScript();
+        if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+            throw new Error("could not load Send to Blender.dsa");
+        }
+        out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-top-action", sliders: [group],
+            slidersOnly: true }]));
+    });
+
+    // 3. what Daz shows at three values of the group's controls
+    [1, 2, 3].forEach(function (k) {
+        step("dial" + k, function () { dial(k); });
+        step("truth" + k, function () { record("value" + k); });
+    });
+    step("dial0", function () { dial(0); });
+
+    // 4. negative control: the group's control at 0.5 when the figure was sent whole
+    step("bake", function () { fig.findProperty(ANCHOR).setValue(0.5); });
+    exportTo("pkg-whole-baked", [fig], whole, false);
+    exportTo("pkg-top-baked", [fig], [group], true);
+    step("unbake", function () { dial(0); });
+
+    out.ok = h.noErrors(out) && Object.keys(out.exports).every(function (k) {
+        return out.exports[k] && out.exports[k].ok;
+    });
+    finish();
+})();

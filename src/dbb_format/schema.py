@@ -24,8 +24,8 @@ CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 # AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
 ANIMATED_BONE_CHANNELS = ("rotation", "translation", "scale", "general_scale")
 ROTATION_ORDERS = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
-# Object.update (format/SPEC.md "Pose updates")
-UPDATES = ("pose",)
+# Object.update (format/SPEC.md "Pose updates", "Slider updates")
+UPDATES = ("pose", "sliders")
 
 
 class Field:
@@ -452,7 +452,9 @@ def _object_rules(obj, path, errors):
     n = mesh["vertex_count"]
     if len(mesh["vertices"]) != n:
         errors.append(f"{path}.mesh.vertex_count: {n} but {len(mesh['vertices'])} vertices")
-    if obj["source"]["vertex_count"] != n:
+    if obj.get("update") == "sliders":  # rule 26: the morphs' vertices are those of the mesh in the reader's scene
+        n = obj["source"]["vertex_count"]
+    elif obj["source"]["vertex_count"] != n:
         errors.append(f"{path}.source.vertex_count: {obj['source']['vertex_count']} differs from mesh.vertex_count {n}")
     faces = mesh["faces"]
     for i, face in enumerate(faces):
@@ -604,8 +606,20 @@ def _update_rules(obj, path, errors):
     if obj["type"] != "figure":
         errors.append(f"{path}.update: only a figure is updated")
         return
-    if obj["mesh"]["vertex_count"] or obj["materials"] or obj["morphs"] or obj["skin"]["weights"]:
-        errors.append(f"{path}: an update has no vertices, materials, morphs or skin weights")
+    if obj["update"] == "pose":
+        if obj["mesh"]["vertex_count"] or obj["materials"] or obj["morphs"] or obj["skin"]["weights"]:
+            errors.append(f"{path}: an update has no vertices, materials, morphs or skin weights")
+    else:  # "sliders": the expression morphs of the sliders it adds, on the mesh of source.vertex_count vertices
+        if obj["mesh"]["vertex_count"] or obj["materials"] or obj["skin"]["weights"]:
+            errors.append(f"{path}: an update has no vertices, materials or skin weights")
+        if obj["source"]["vertex_count"] < 1:
+            errors.append(f"{path}.source.vertex_count: a slider update names the vertex count of its mesh")
+        if any(m["kind"] != "expression" for m in obj["morphs"]):
+            errors.append(f"{path}.morphs: a slider update carries expression morphs only")
+        if obj.get("animation") is not None:
+            errors.append(f"{path}.animation: a slider update has none")
+        if obj["conform_target"] is None and not any(c["slider"] for c in obj.get("controls") or []):
+            errors.append(f"{path}.controls: a slider update of a figure has at least one slider")
     if obj["parent"] is not None or obj.get("graft") is not None:
         errors.append(f"{path}: an update has parent and graft null")
     extra = [k for k in ("fitted_to", "shell", "strands", "hd", "cache") if obj.get(k) is not None]
@@ -1006,6 +1020,9 @@ def validate_package_data(manifest, objects, strict=True):
     if 0 < updates < len(valid):  # rule 26, all or none
         errors.append(f"objects: {updates} of {len(valid)} objects are updates; a package with an update holds "
                       f"updates only")
+    kinds = sorted({objects[oid]["update"] for oid in valid if objects[oid].get("update") is not None})
+    if len(kinds) > 1:  # rule 26, one kind
+        errors.append(f"objects: updates of kinds {', '.join(kinds)}; a package holds one kind")
     for i, entry in enumerate(manifest["objects"]):  # rule 13, followers
         obj = objects.get(entry["id"])
         target = objects.get(obj["conform_target"]) if isinstance(obj, dict) and obj.get("conform_target") else None

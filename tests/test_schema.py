@@ -27,6 +27,12 @@ def _update_sample():
     return {"manifest": manifest, "objects": objects}
 
 
+def _slider_update_sample():
+    """A slider update (plan item 14.3, rule 26): the Face sliders of the cube figure and the shirt's Grin."""
+    manifest, objects = synth.slider_update_package(synth.cube_slider_family(), [synth.FACE])
+    return {"manifest": manifest, "objects": objects}
+
+
 def _roots():
     """(label, root, validate, key, record) for both package directions, a pose update and the mailbox messages."""
     d2b = _support.sample_d2b()
@@ -35,6 +41,7 @@ def _roots():
     out = [
         ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
         ("daz_to_blender pose update", _update_sample(), _support.validate_root, "manifest", "Manifest"),
+        ("daz_to_blender slider update", _slider_update_sample(), _support.validate_root, "manifest", "Manifest"),
         ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
          "manifest", "Manifest"),
         ("blender_to_daz clothing", cloth, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
@@ -718,6 +725,41 @@ class RuleTest(unittest.TestCase):
                 else:
                     self.root["objects"]["Hat"].pop(key, None)
             self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_26_slider_updates(self):
+        # plan item 14.3: a slider update carries the expression morphs and controls of the sliders it adds
+        fam = synth.cube_slider_family()
+        corrective = copy.deepcopy(fam["CubeFigure"]["morphs"][1])
+        pose = synth.pose_update_package(*synth.cube_figure_package(sliders=True, shirt=True))[1]["CubeShirt"]
+
+        def no_sliders(f, _s):
+            for c in f["controls"]:
+                c["slider"] = False
+
+        cases = [
+            (lambda f, s: f.__setitem__("materials", copy.deepcopy(fam["CubeFigure"]["materials"])),
+             "an update has no vertices, materials or skin weights"),
+            (lambda f, s: s["skin"].__setitem__("weights", {"upper": [[0, 1.0]]}),
+             "an update has no vertices, materials or skin weights"),
+            (lambda f, s: f["morphs"].append(corrective), "a slider update carries expression morphs only"),
+            (lambda f, s: f["source"].__setitem__("vertex_count", 0), "names the vertex count of its mesh"),
+            (lambda f, s: f["source"].__setitem__("vertex_count", 10), "vertex"),  # Grin moves vertices 8-11
+            (lambda f, s: f.__setitem__("animation", {"world_matrices": [], "channels": []}), "a slider update has none"),
+            (no_sliders, "a slider update of a figure has at least one slider"),
+            (lambda f, s: s.__setitem__("update_of", copy.deepcopy(f["update_of"])),
+             "an update has it exactly when its conform_target is null"),
+            (lambda f, s: s.update(pose), "updates of kinds pose, sliders; a package holds one kind"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _slider_update_sample()
+                self.assertEqual(_support.validate_root(self.root), [])
+                mutate(self.root["objects"]["CubeFigure"], self.root["objects"]["CubeShirt"])
+                self.assertReported(text)
+        # a fitted figure's update may have no slider of its own (it reads the figure's)
+        self.root = _slider_update_sample()
+        self.assertFalse(any(c["slider"] for c in self.root["objects"]["CubeShirt"]["controls"]))
+        self.assertEqual(_support.validate_root(self.root), [])
 
     def test_node(self):
         self.assertEqual(self.fig["node"]["rotation_order"], synth.NODE_ROTATION_ORDER)

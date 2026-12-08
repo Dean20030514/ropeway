@@ -64,6 +64,33 @@ class PackageTest(unittest.TestCase):
         self.assertIsNotNone(samples[1][0].get("timeline"))
         self.assertIsNone(samples[0][0].get("timeline"))
 
+    def test_slider_update_packages(self):
+        """Plan item 14.3: slider updates of the cube figure and its shirt are written, read back strictly and carry
+        the expression morphs and controls of the sliders they add, no geometry."""
+        fam = synth.cube_slider_family()
+        for groups in ([synth.FACE], [synth.EXPRESSIONS], [synth.FACE, synth.EXPRESSIONS]):
+            manifest, objects = synth.slider_update_package(fam, groups)
+            folder = os.path.join(self._tmp.name, "sliders-" + "-".join(g.rsplit("/", 1)[1] for g in groups))
+            package.write_package(folder, manifest, objects)
+            self.assertEqual(package.read_package(folder, strict=True).objects, objects)
+            fig, shirt = objects["CubeFigure"], objects["CubeShirt"]
+            self.assertEqual({c["group"] for c in fig["controls"] if c["slider"]}, set(groups))
+            for o in (fig, shirt):
+                self.assertEqual((o["update"], o["mesh"]["vertex_count"], o["materials"], o["skin"]["weights"]),
+                                 ("sliders", 0, [], {}))
+                self.assertEqual(o["source"]["vertex_count"], fam[o["id"]]["mesh"]["vertex_count"])
+                self.assertEqual({m["kind"] for m in o["morphs"]}, {"expression"})
+            self.assertEqual([m["name"] for m in shirt["morphs"]], ["Grin"])
+        # with only the Face sliders the Expressions slider is a constant the Face formulas read
+        objects = synth.slider_update_package(fam, [synth.FACE])[1]
+        happy = next(c for c in objects["CubeFigure"]["controls"] if c["id"] == "CubeFigure:Happy")
+        self.assertEqual((happy["slider"], happy["inputs"], happy["value"]), (False, [], 0.0))
+        self.assertEqual([d["control"] for d in objects["CubeFigure"]["offset_channels"]], ["upper:ZRotate"])
+        # a split needs the sliders left out at 0: Daz would build them into the rest shape
+        with self.assertRaises(ValueError):
+            synth.slider_split(synth.cube_slider_family(own={"CubeFigure:Happy": 0.25, "CubeFigure:Smile": 0.0}),
+                               [synth.FACE])
+
     def test_files_are_utf8_json_without_bom_and_lf(self):
         self.write_sample()
         with open(os.path.join(self.dir, "manifest.json"), "rb") as f:

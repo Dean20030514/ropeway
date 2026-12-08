@@ -2,6 +2,8 @@
 
 让 AI 助手经 MCP 操作 DAZ Studio 6 和 Blender 5.x（“AI to DAZ”和“AI to Blender”）。用自己的本机通道，不依赖 DazScriptServer 及其所有 DAZ 实例共用的 API 令牌，也不依赖其他第三方桥。
 
+> **English:** MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer. One Python program (standard library only) is registered as two servers, `daz` and `blender`; DAZ Studio 6.26+ gets a C++ plugin and Blender 5.2+ an extension. Windows only. To install, download `DazBlenderMCP-<version>.zip` from Releases, close DAZ Studio and Blender, and run `install.cmd`. The documentation is in Chinese.
+
 ## 状态
 
 0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。

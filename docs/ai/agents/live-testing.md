@@ -32,6 +32,7 @@ Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md
 | Plan item 7 with the plugin | `python -I tests/link_g9.py --plugin` (the installed DLL must be `build\daz-plugin`'s) | 0 as above, plus the plugin's log lines and its presence removed on close; 2 also when the plugin is not installed |
 | Plan item 12.1, one-click Send to Blender | `python -I tests/link_g9.py --quick [--plugin]` (needs the DLL with `DbbQuickSendToBlenderAction` installed) | 0 as above, both rounds sent the one-click way with no message box or dialog, the status line logged twice |
 | Plan item 12.1, negative control | `python -I tests/quick_send_dialog.py` (two isolated Daz runs) | 0 the report box is logged when nobody listens, the options dialog closes Daz when no settings are saved |
+| Plan item 12.1, the one-click menu item | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\quick_action.dsa -Instance QuickAction -Job <job.json>` with `{"plugin": true}` (needs no content directory, so it runs while Ferry is installed for real) | 0 and by hand: `result.json` lists `DbbQuickSendToBlenderAction` ("Send to Blender", group Bridges, `&File/Send To`) in the one File > Send To submenu, `DbbNoSuchAction` null; `daz-log.txt` has "Send to Blender: prompts are off (-noPrompt), so <repo>/.../Send to Blender.dsa was not run" (without the job: "... was not found") |
 | Plan items 12.2 and 12.3 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_content_dirs_synth.py` (and `test_link_synth.py`) | 0 ok (no Daz content, no Daz) |
 | Plan item 12.4 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_attach_synth.py` | 0 ok, with its negative controls (no Daz content, no Daz) |
 | Plan item 12.4, Daz side | `daz_run.ps1 -Script tests\daz\attach_g9.dsa -Instance Attach -TimeoutSec 2400` (G9, G9 Base Shirt, Mavick Hair; `-Job` with `{"sliders": true}` keeps every slider group, as the one-click send does; about 10 minutes) | 0 every package written (`result.json`); `truth.json` for the next row |
@@ -761,8 +762,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - The one-click item (plan item 12.1) `DbbQuickSendToBlenderAction` runs `Send to Blender.dsa` with `{quick: true}`;
   `tests/menu_actions.py` does not trigger it (under `-noPrompt` it only logs, like the other two). Its quiet path is
   proven by `tests/link_g9.py --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
-  `tests/quick_send_dialog.py`. Passing `{quick: true}` from C++ (`DzScript::execute(QVariantList)`) is not covered:
-  if Daz hands the script no argument, the item falls back to the options dialog.
+  `tests/quick_send_dialog.py`; the item itself (text, menu, finding the script) by `tests/daz/quick_action.dsa`
+  (run 20261207-200809-QuickAction). Passing `{quick: true}` from C++ (`DzScript::execute(QVariantList)`) is not
+  covered: the same call with a map of strings is (the plugin hands each request to Load from Blender.dsa that way,
+  `tests/link_g9.py --plugin`), the boolean is not; if Daz hands the script no `quick === true`, the item falls back
+  to the options dialog.
 - Content directories in packages (plan item 12.2): an isolated instance lists the user's real content directories,
   so every live test that exports passes `contentDirs` of its own (folders under `work/`), and
   `tests/blender/link_g9.py` stops before Send to Daz if a package lists anything outside `work/`.

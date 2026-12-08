@@ -78,7 +78,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 
 | When | Command |
 |---|---|
-| Before every commit | `python -I tools/check.py` (all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Before every commit | `python -I tools/check.py` (all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `tools/blender_paths.py`, `DBB_BLENDER_ROOT`) |
 | One test file | `python -I -m unittest discover -s tests -p test_schema.py` |
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |

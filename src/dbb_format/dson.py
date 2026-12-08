@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import json
 import math
+import ntpath
 import os
 import re
 import sys
@@ -292,8 +293,10 @@ UBER_TYPE = {"type": "studio/material/uber_iray", "version": "1.1.0.0"}
 
 
 def file_url(path):
-    """DSON URL of a file outside the content directories, as Daz writes it: '/C%3A/Users/.../x.duf'."""
-    return "/" + quote(os.path.abspath(path).replace("\\", "/").lstrip("/"))
+    """DSON URL of a file outside the content directories, as Daz writes it: '/C%3A/Users/.../x.duf'. A Windows path
+    with a drive is absolute wherever this runs (on Linux `os.path.abspath` would put the working folder in front)."""
+    full = ntpath.normpath(path) if ntpath.splitdrive(path)[0] and ntpath.isabs(path) else os.path.abspath(path)
+    return "/" + quote(full.replace("\\", "/").lstrip("/"))
 
 
 def uber_channels(base_color=(0.8, 0.8, 0.8), base_image=None, metallic=0.0, metallic_image=None, roughness=0.5,

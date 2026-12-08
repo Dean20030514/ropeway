@@ -1,7 +1,8 @@
 """Run every tests/test_*.py with this Python and with the Python inside each installed Blender (5.2, 5.3).
 
-Usage: python -I tools/check.py [--only-this-python]
-Exit code 0 = all passed. Runs no Blender, only its bundled interpreter.
+Usage: python -I tools/check.py [--only-this-python] [--require-blender]
+Exit code 0 = all passed. Runs no Blender, only its bundled interpreter. A Blender not found is skipped with a warning,
+or fails with --require-blender (CI). Where Blender is: tools/blender_paths.py.
 """
 
 import os
@@ -9,18 +10,21 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BLENDER_VERSIONS = ("5.2", "5.3")
-BLENDER_ROOT = os.environ.get("DBB_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import blender_paths  # noqa: E402
 
 
 def interpreters():
     found = [("this Python", sys.executable)]
     if "--only-this-python" in sys.argv:
         return found
-    for v in BLENDER_VERSIONS:
-        exe = os.path.join(BLENDER_ROOT, f"Blender {v}", v, "python", "bin", "python.exe")
+    for v in blender_paths.VERSIONS:
+        exe = blender_paths.python(v)
         if os.path.isfile(exe):
             found.append((f"Blender {v} Python", exe))
+        elif "--require-blender" in sys.argv:
+            print(f"Blender {v} Python not found at {exe}")
+            found.append((f"Blender {v} Python", None))
         else:
             print(f"warning: Blender {v} Python not found at {exe}; skipped")
     return found
@@ -29,6 +33,9 @@ def interpreters():
 def main():
     failed = []
     for label, exe in interpreters():
+        if exe is None:
+            failed.append(label)
+            continue
         version = subprocess.run([exe, "-I", "-c", "import sys; print(sys.version.split()[0])"],
                                  capture_output=True, text=True).stdout.strip()
         print(f"== {label} ({version}): {exe}", flush=True)

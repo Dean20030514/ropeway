@@ -14,9 +14,11 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import blender_paths  # noqa: E402
+
 EXT_ID = "dbb_bridge"
-BLENDER = os.path.join(os.environ.get("DBB_BLENDER_ROOT", r"C:\Program Files\Blender Foundation"),
-                       "Blender 5.3", "blender.exe")
+BLENDER = blender_paths.executable("5.3")
 
 
 def _copy_tree(src, dst, *skip):

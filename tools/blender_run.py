@@ -22,13 +22,15 @@ import sys
 import tempfile
 import time
 
-VERSIONS = ("5.2", "5.3")
-BLENDER_ROOT = os.environ.get("DBB_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_paths  # noqa: E402
+
+VERSIONS = blender_paths.VERSIONS
 TIMEOUT = int(os.environ.get("DBB_BLENDER_TIMEOUT", "600"))
 
 
 def blender_exe(version):
-    return os.path.join(BLENDER_ROOT, f"Blender {version}", "blender.exe")
+    return blender_paths.executable(version)
 
 
 def run_one(version, script, script_args):

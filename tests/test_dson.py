@@ -53,6 +53,14 @@ class UrlTest(unittest.TestCase):
             with self.assertRaises(dson.DsonError):
                 dson.content_asset_id(os.path.join(tmp, "People"), os.path.join(tmp, "Other", "x.duf"))
 
+    def test_file_url(self):
+        # a Windows path with a drive stays what it is on any system (CI runs on Linux, plan item 16.1)
+        self.assertEqual(dson.file_url("C:/Tex/a b.png"), "/C%3A/Tex/a%20b.png")
+        self.assertEqual(dson.file_url("C:\\Tex\\sub\\..\\x.png"), "/C%3A/Tex/x.png")
+        with tempfile.TemporaryDirectory() as tmp:
+            here = os.path.abspath(os.path.join(tmp, "t.png")).replace("\\", "/").lstrip("/")
+            self.assertEqual(dson.file_url(os.path.join(tmp, "t.png")), "/" + dson.quote(here))
+
 
 class DeltaTest(unittest.TestCase):
     def test_sparse_and_threshold(self):

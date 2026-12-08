@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 5c acceptance, Blender side (protocol/SPEC.md rule B13, exchange format 0.10's animation).
 
 usage: python -I tests/blender/accept_item5c.py [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]

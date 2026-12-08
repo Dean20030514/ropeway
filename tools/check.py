@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Run every tests/test_*.py with this Python and with the Python inside each installed Blender (5.2, 5.3).
 
 Usage: python -I tools/check.py [--only-this-python]

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """send_to_blender and send_to_daz: one call exports in one app and imports in the other (protocol/SPEC.md S18).
 
 A fake Daz Studio and a fake Blender listen on one mailbox; their export and import tools record the requests they

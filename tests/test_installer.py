@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The installer (plan item 6): configuration edits, the guards that keep tests out of the user's real setup, and a
 whole install and uninstall in a temporary home (Codex, Cursor and dsh files; Claude Code through a stand-in for its
 CLI). No Blender, no Daz Studio: those steps run in tests/install/accept_item6.py."""

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """DazBlenderMCP for Blender: lets AI assistants work in Blender through the DazBlenderMCP server (plan item 3).
 
 The server and this extension talk through a mailbox folder (protocol/SPEC.md); this extension listens while

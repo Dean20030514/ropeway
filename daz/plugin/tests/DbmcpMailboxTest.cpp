@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Unit test of the plugin's mailbox core (daz/plugin/src/DbmcpMailbox.*), the cases of tests/test_mailbox.py that
 // apply to a listener. Run by tools/build_daz_plugin.py. With DBMCP_MAILBOX_SAMPLES set it also leaves a presence and
 // replies there, which the build script checks with the Python validator (src/dbmcp/records.py).

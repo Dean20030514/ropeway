@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // DazBlenderMCP tools for Daz Studio (plan item 2; protocol/SPEC.md "DAZ Studio tools"). dsp_DazBlenderMCP.dll runs
 // this script on the main thread for each request it claimed, one at a time, with getArguments()[0] as the job:
 //   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, rawScripts}

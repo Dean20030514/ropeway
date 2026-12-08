@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // What a modal dialog in Daz Studio says, for the presence's busy_reason (protocol/SPEC.md D2, M13): its title, text
 // and buttons, so the client can tell the user what is waiting for an answer. Qt Widgets only, without the Daz Studio
 // SDK, so tests/DbmcpBusyTest.cpp checks it on real widgets. It only reads widgets: it never clicks, closes or changes

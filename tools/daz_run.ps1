@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 # Run one DAZ Script in an isolated Daz Studio 6 instance (Mc<Name>) with the DazBlenderMCP plugin listening on a
 # scratch mailbox, optionally check it from outside while it runs, and clean up after it.
 #

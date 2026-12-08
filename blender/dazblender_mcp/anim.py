@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """set_keyframes (protocol/SPEC.md rule B19) and the animation get_object_details reports (B3), run by listen.py on
 Blender's main thread inside the context override of B2.
 

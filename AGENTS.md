@@ -178,6 +178,10 @@ session as text when it has one (user decision, 2026-12-05).
   local `daz`, rewriting the dsh skill `daz-studio` and removing `dsp_DazScriptServer-ds6.26-windows.dll` (backups in
   `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261207\`; its token and registry settings untouched). The user's
   real Daz no longer loads DazScriptServer.
+- 2026-12-08 (plan item 16): every source file starts with a license header in Ferry's style (its commit `4dd1899`):
+  SPDX GPL-3.0-or-later, `Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors`, the section 7 line; a file
+  adapted from DazBlenderBridge adds Ferry's copyright line. `tests/test_license_headers.py` checks tracked and new
+  files and prints the lines a file lacks.
 
 ## Read on demand
 

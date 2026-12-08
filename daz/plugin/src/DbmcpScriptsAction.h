@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // The user's switch for raw DAZ Script from AI clients (plan item 2; SPEC.md M16): a checkable action under
 // Connect > DazBlenderMCP, off whenever Daz Studio starts and never saved. Its text stays English in code; DAZ汉化
 // translates it at paint time, and the menu path stays English because Daz saves it into menus.dsx.

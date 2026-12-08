@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 11 acceptance, Blender side (protocol/SPEC.md rule S17, with B2, B11, M13).
 
 usage: python -I tests/blender/accept_item11.py [--versions 5.2,5.3] [--seconds 90]

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The Daz Studio tools: their definitions (catalog.py) and the DAZ Script that runs them
 (daz/plugin/scripts/dbmcp_tools.dsa), the script run under Node with stand-ins for Daz Studio's objects
 (tests/daz_stub.js). Skipped without Node; the live checks are in tests/daz/."""

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """protocol/SPEC.md and the code must say the same thing: record tables vs records.RECORDS, and every numbered rule
 covered by a test that names it ("rule M7")."""
 

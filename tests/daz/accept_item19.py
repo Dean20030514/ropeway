@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 19 acceptance: DazBlenderBridge 0.2.0 through the tools: clothing sent without its figure attaches in
 Blender, dForce results go out as vertex caches (heavy: one Daz run with Genesis 9 and a dForce simulation, and
 Blender 5.2 and 5.3 started from its check, both open at once).

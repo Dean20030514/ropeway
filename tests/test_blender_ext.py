@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The Blender extension without Blender: what it is built from, its manifest, that its tools match the server's
 catalog (rules B1, B5 to B12, with S9 and S11), and set_modifiers and edit_shader (rules B20 and B21) run on
 stand-ins for Blender's objects. What needs Blender itself is checked live (tests/blender/)."""

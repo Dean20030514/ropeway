@@ -1,4 +1,8 @@
 @echo off
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+rem Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 rem DazBlenderMCP: find a Python 3.13 or newer (py, python, then the one inside Blender) and run install.py.
 rem uninstall.cmd sets DBMCP_ACTION=uninstall; DBMCP_NO_PAUSE=1 skips the final pause (tests).
 rem The registered Python is the one found here: Blender's own only when no other is installed.

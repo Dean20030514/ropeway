@@ -1,6 +1,6 @@
 # 第三方声明
 
-DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 节附加许可（见 `LICENSE-EXCEPTION.txt`），允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发。
+DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 节附加许可（见 `LICENSE-EXCEPTION.txt`），允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发。每个源码文件开头都写明许可（SPDX 标识）、版权人和这条附加许可。
 
 ## 不随发布包分发的组件
 
@@ -15,7 +15,7 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 
 ## 从 DazBlenderBridge 改写来的代码
 
-以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later），各文件开头注明了来源：
+以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later，发布名 Ferry），各文件开头注明了来源，许可声明里另带 Ferry 的版权行：
 
 - `server/dbmcp/mailbox.py`：信箱的写入、在线和认领规则（来自 `src/dbb_format/mailbox.py`）。
 - DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `029c519`）。

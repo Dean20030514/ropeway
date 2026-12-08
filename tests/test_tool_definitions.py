@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The tool definitions sent to clients: their size, and that changing the wording never changes an argument.
 
 Every tools/list is read by the model in each session (Codex, Cursor and dsh load all of it), so it has a budget.

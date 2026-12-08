@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 6 acceptance: install, use and uninstall the release package in a throwaway home (heavy: Blender 5.2 and
 5.3 several times in the background, one isolated Daz Studio run).
 

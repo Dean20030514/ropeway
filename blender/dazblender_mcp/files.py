@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """export_file, save_file and delete_objects (protocol/SPEC.md rules B16 to B18), run by listen.py on Blender's main
 thread inside the context override of B2.
 

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Blender's scene-changing tools of plan item 4b (protocol/SPEC.md rules B6 to B10), run by listen.py on Blender's
 main thread inside the context override of B2.
 

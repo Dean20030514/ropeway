@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """A stand-in for Daz Studio or Blender, for tests only: listens on the mailbox and answers with fake tools.
 
 As a program: python -I tests/fakeapp.py --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N]

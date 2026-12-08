@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Install, remove or check DazBlenderMCP: python -I <folder>/dbmcp_install.py [install|uninstall|status] [options]
 
 From the repository: python -I src/dbmcp_install.py <action> --package release/DazBlenderMCP-<version>. The release

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The mailbox (protocol/SPEC.md "Mailbox"), both ends: rules M1, M2, M4, M6 to M10, M11 to M16."""
 
 import ast

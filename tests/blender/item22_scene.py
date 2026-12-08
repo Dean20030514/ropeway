@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 22 live checks, inside Blender: install the extension into this run's throwaway profile, build a known
 scene for set_modifiers and edit_shader, find out what Blender itself does where the checks depend on it, save it,
 write truth.json, then listen as a user's Blender would.

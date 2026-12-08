@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Daz Studio's end of the DazBlenderMCP mailbox (protocol/SPEC.md "Mailbox"); the Python reference is
 // src/dbmcp/mailbox.py. Qt Core only, so it builds and is tested without the Daz Studio SDK.
 // Adapted from DazBlenderBridge daz/plugin/src/DbbMailbox.* (commit 029c519, same author, GPL-3.0-or-later): the same

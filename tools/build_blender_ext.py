@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Assemble the Blender extension: blender/dazblender_mcp plus the parts of src/dbmcp it imports.
 
 Usage: python -I tools/build_blender_ext.py [--out <folder>] [--zip]

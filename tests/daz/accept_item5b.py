@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 5b acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9).
 
 usage: python -I tests/daz/accept_item5b.py [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]

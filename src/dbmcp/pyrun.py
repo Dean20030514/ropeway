@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Running Python code for run_blender_python (protocol/SPEC.md rule B5), without Blender.
 
 `run()` executes code in a namespace the caller gives, collects what it prints, and returns the value of its last

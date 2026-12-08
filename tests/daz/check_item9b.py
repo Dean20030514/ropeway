@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 9b acceptance, checks while Daz Studio runs (tools/daz_run.ps1 -Then, outside the MSIX package).
 
 usage: python -I tests/daz/check_item9b.py <run folder>

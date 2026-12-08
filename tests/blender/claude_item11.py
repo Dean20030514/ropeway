@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 11 acceptance with Claude Code (one `claude -p`: uses a little Claude quota; heavy: one Blender renders).
 
 usage: python -I tests/blender/claude_item11.py [--version 5.3] [--model <alias>] [--seconds 90]

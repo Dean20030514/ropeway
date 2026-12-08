@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The server with a noisy start, for tests only: prints to stdout and writes to file descriptor 1 before serving.
 
 python -I tests/noisy_server.py [--no-guard] --app daz --mailbox <folder>

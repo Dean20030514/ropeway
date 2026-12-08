@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Runs daz/plugin/scripts/dbmcp_tools.dsa under Node with stand-ins for the Daz Studio objects it uses, so the tools'
 // logic is tested without Daz Studio (tests/test_daz_tools.py). The stand-ins follow the DAZ Script reference of the
 // DS 6.26 SDK (class names, inheritance, method names) and what was measured live (tests/daz/); what they cannot show

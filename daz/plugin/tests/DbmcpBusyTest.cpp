@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Unit test of what the plugin reads from a modal dialog for the presence's busy_reason (daz/plugin/src/DbmcpBusy.*,
 // protocol/SPEC.md rules D2 and M13), on real Qt widgets. Run by tools/build_daz_plugin.py on the offscreen platform.
 #include "DbmcpBusy.h"

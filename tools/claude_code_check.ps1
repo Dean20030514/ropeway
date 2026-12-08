@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 # Plan item 1 acceptance: Claude Code calls this server through a temporary MCP config.
 # Touches no user or project MCP configuration (--mcp-config plus --strict-mcp-config), starts the fake app
 # (tests/fakeapp.py) on a temporary mailbox, runs one `claude -p` (a small amount of Claude usage), and cleans up.

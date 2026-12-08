@@ -327,6 +327,8 @@
 - DazBlenderBridge 的 `1d9b2a8`（它的第 14.2 项，2026-12-08 本地提交，那个会话来信说明）：交换格式 0.10 → 0.11（0.x 只认同一小版本：0.11 的读取方拒绝 0.10 的包，装着的 Ferry 0.2.0 也拒绝新包）；`exportPackage` 新增 `poseOnly`（只写姿势、滑杆值、节点变换和动画，不写网格；人物带 `Object.update_of`，结果的 `objects[]` 多 `update`）；Blender 的 `import_package` 对这种包只给场景里已有的同一人物摆姿势，结果的 `objects[]` 带 `updated`，人物不在或形状变了时抛 `importer.ImportError_`、什么都不改。
   - 必须跟的：测试里写死 0.10 的断言（如 `tests/daz/check_item5c.py`、`tests/daz_stub.js` 的 `FORMAT_VERSION`），下次用 Bridge 新提交实测前改；工具本身按 Bridge 自己的 `is_compatible` 和版本判断，不写死格式号。
   - 可选的新功能：`export_to_blender` 和 `send_to_blender` 加 `poseOnly`（只送姿势，Blender 里更新已有人物），`import_daz_package` 的结果报出 `updated`。
+  - 同一会话又来信：`7f8ca83`（它的第 14.3 项，格式仍 0.11）给 `exportPackage` 加 `slidersOnly`（给 Blender 里已有的人物追加滑杆组，只写表情形变；没有滑杆可加时拒绝），结果的 `objects[].update` 可为 `"sliders"`，更新类的 `vertices` 为 0；Blender 的结果 `update` 可为 `"sliders"`，`updated` 带新控制项、键、辅助骨骼等；人物不在、是旧版导入的、或公式读不到控制项时抛 `ImportError_`、什么都不改；完整导入会在网格上存 `dbb_formulas`。它确认 `PLUGIN_VERSION` 和 `attached_to` 没变。
+    - 已核实（读它 `7f8ca83` 的 `update.py`）：更新类的报告条目也带 `object`（已有人物的网格名），所以现在的 `import_daz_package` 遇到这种包不会出错，只是结果里“新物体”为 0、不报更新了什么；可选功能里一并加 `slidersOnly` 和报出 `updated`。
 
 ## 待答问题
 

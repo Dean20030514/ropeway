@@ -974,7 +974,6 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     const roots = [];
     const correctives = {};
     const kinds = {};
-    const deltaCache = {};
     morphs.forEach(function (m) {
         const ctl = m.getValueControl();
         const name = String(m.getName());
@@ -985,7 +984,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             return;
         }
         const id = visit(ctl).control;
-        if (constOf(id) !== null || !readDeltas(m, nv, deltaCache).length) {
+        if (constOf(id) !== null || !hasDeltas(m, nv)) {
             return;
         }
         correctives[name] = id;
@@ -1087,12 +1086,15 @@ function readDeltas(morph, nv, cache) {
         }
         const n = d.getNumDeltas();
         const at = {};
+        // looked up once: finding the method on the wrapped object at every call took most of the time (plan item
+        // 15.4 measured the same for getFloatWeight)
+        const indexOf = d.getDeltaIndex, vecOf = d.getDeltaVec;
         for (let k = 0; k < n; k++) {
-            const idx = d.getDeltaIndex(k);
+            const idx = indexOf.call(d, k);
             if (idx < 0 || idx >= nv) {
                 continue;
             }
-            const v = d.getDeltaVec(k);
+            const v = vecOf.call(d, k);
             if (at[idx] !== undefined) {
                 const e = out[at[idx]];
                 e[1] += v.x; e[2] += v.y; e[3] += v.z;
@@ -1104,6 +1106,26 @@ function readDeltas(morph, nv, cache) {
     }
     cache[key] = out;
     return out;
+}
+
+function hasDeltas(morph, nv) {
+    // whether readDeltas() would return any: one delta on a vertex of the mesh is enough
+    const d = morph.getDeltas();
+    if (!d) {
+        return false;
+    }
+    if (d.usesDeferredLoading && d.usesDeferredLoading()) {
+        d.loadDeltas();
+    }
+    const n = d.getNumDeltas();
+    const indexOf = d.getDeltaIndex;
+    for (let k = 0; k < n; k++) {
+        const idx = indexOf.call(d, k);
+        if (idx >= 0 && idx < nv) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function readValues(family) {

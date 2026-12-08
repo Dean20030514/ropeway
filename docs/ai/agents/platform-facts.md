@@ -779,6 +779,19 @@ the fastest of three imports into an empty scene:
 - After 15.4 (run `20261208-045422-Perf`): the write phase 2.59 s in the session's first export (materials 0.71 s:
   Daz composites the eye textures; weights 0.92 s; mesh 0.61 s; encoding 0.20 s), 1.65 s in the second; the whole
   export 21.0 -> 8.4 s and 19.2 -> 6.2 s.
+- Morph deltas (15.5, 2026-12-08): `DzMorphDeltas` has no scriptable bulk read either (SDK `dzmorphdeltas.h`: only
+  `getDeltaIndex(i)`, `getDeltaVec(i)`, `getNumDeltas()`, `hasDeltas()`, `getVertexDeltaIndex()`). `readDeltas` now
+  looks both methods up once (`.call(d, k)`), and the controls phase, which only asks whether a morph has a delta on
+  a vertex of the mesh, stops at the first one (`hasDeltas` in `dbb_export.js`; not `DzMorphDeltas.hasDeltas()`,
+  since the export keeps only deltas whose index is below the mesh's vertex count). Same-day runs of the G9 export
+  (398 sliders), before (run `20261208-055617-PerfBase`, the commit before checked out in a `git worktree` under
+  `work/`) and after (`20261208-055336-Perf`), first / second export of the session: controls 2.22 / 2.32 ->
+  1.70 / 0.63 s, morphs 2.30 / 2.85 -> 1.26 / 1.16 s, whole export 10.4 / 7.7 -> 6.5 / 3.1 s (the 15.4 run:
+  8.4 / 6.2 s). The first export's controls phase is still 1.1 s slower than the second's (not analysed). The write
+  phase's mesh and weights parts were faster too (0.62-0.63 / 0.45 -> 0.23 / 0.21 s, 0.92-1.07 / 0.67-0.73 ->
+  0.51 / 0.44 s) though their code did not change; fewer wrapper objects to collect is the likely reason, not
+  measured. Packages identical: every field compared with lists keyed by name and ERC inputs sorted, deltas value by
+  value, 0 differences against both earlier runs (a changed delta is reported).
 - Blender's undo step after an import (15.4, `tests/blender/probe_import_undo.py`, 5.2.5 and 5.3.0): the step the
   import operator and the mailbox push (`link.py`) make adds 134-136 MB to the working set after the G9 import, whose
   shape keys are 109 MB as Blender stores them (12 bytes a vertex a key); a second step with nothing changed adds

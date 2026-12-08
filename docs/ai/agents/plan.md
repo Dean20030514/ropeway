@@ -696,6 +696,7 @@
   - `python -I tools/check.py`：三个 Python 各 137 项通过（1 项跳过）。
   - 重打发布包后，`tests/install/accept_item6.py`（记录 `work/install-runs/item6-20261207-111108.json`）50 项全过，含新加的 dsh 按需载入检查。第一次跑 49/50：Claude Code 升到 2.1.337 后，`claude mcp list` 只在信任过的文件夹里检查服务器，临时配置里没有信任记录，显示 “Not checked (folder not trusted)”。验收脚本改为在临时配置里信任它运行的那个文件夹；先用小实验做了对照（不信任 Not checked，信任后 Connected）。
   - `tools/tool_choice_check.py`（记录 `work/tool-choice/20261207-111233-after-item14.json`，约 0.21 美元）：按原判定 9/10，没过的 d4 其实答对了，模型用的是第 12 项新增的 `send_to_blender`（`export.active_morphs: true`），原判定写于第 8 项，只认分两步送。判定改为两种送法都认（三个负向对照都判失败）后，同一份记录重判 10/10；前两次记录重判仍是 9/10（b5）。上次没过的 b5 这次过了。只跑了一次，模型的回答本身有波动。
+  - 第 11–14 项一起提交（`ca740fe`，提交前 `check.py` 三个 Python 各 137 项通过）后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是第 13 项那版（`e8214090…`），没弹 UAC；Codex、Cursor 的登记内容没变，没有改写。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器和两个 Blender 版本的扩展与发布包、仓库逐字节相同，dsh 两个配置档的 `daz`、`blender` 都带 `toolLoading: on-demand`。当时 DazBlenderBridge 的会话开着一个 `BxLinkG9` 测试实例，没有碰它。
 
 ## 已答复（2026-12-05，用户在对话里对 8 个待答问题选择“按你的推荐定”）
 

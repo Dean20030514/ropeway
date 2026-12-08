@@ -1195,9 +1195,15 @@ function primeAutoFollow(entries, opts, extra, ownOf) {
     // Shorts). Daz projects a morph only once its value is non-zero (measured 2026-12-06: Genesis 9's combined
     // corrective facs_cbs_EBR_NSR reaches the eyelashes only while facs_bs_NoseSneerRight, its factor, is non-zero
     // too), so primeValue() sets the factors as well.
+    // All of them are set at once and the event loop runs once (plan item 15.4: a turn of the event loop per morph
+    // took 12.6-13.3 s for Genesis 9 with 398 sliders); a morph the others hold at 0 (a subtracting link) gets a turn
+    // of its own afterwards, as every morph had before.
     const wanted = {};
     (opts.morphs || []).concat(extra || []).forEach(function (n) { wanted[String(n)] = true; });
     settle();
+    const saved = [];
+    const seen = {};
+    const primed = [];
     entries.forEach(function (e) {
         if (e.type !== "figure" || (e.conform && !(ownOf || {})[nodeKey(e.node)])) {
             return;
@@ -1208,15 +1214,25 @@ function primeAutoFollow(entries, opts, extra, ownOf) {
             if (own ? !own[String(m.getName())] : (!wanted[String(m.getName())] && !wanted[String(ctl.getLabel())])) {
                 return;
             }
-            const saved = [];
-            primeValue(ctl, saved, {}, 0);
-            if (saved.length) {
-                settle();
-                restorePose(saved);
-            }
+            primeValue(ctl, saved, seen, 0);
+            primed.push(ctl);
         });
     });
+    const alone = primed.filter(function (ctl) { return ctl.getValue() === 0; });
+    if (saved.length) {
+        settle();
+        restorePose(saved);
+    }
+    alone.forEach(function (ctl) {
+        const own = [];
+        primeValue(ctl, own, {}, 0);
+        if (own.length) {
+            settle();
+            restorePose(own);
+        }
+    });
     settle();
+    return { primed: primed.length, alone: alone.length };
 }
 
 function restorePose(saved) {
@@ -1503,8 +1519,9 @@ function exportMesh(geo, rest, groupToMaterial) {
     const fgi = new Array(nf);
     const fmi = new Array(nf);
     const fuv = hasUV ? new Array(nf) : null;
+    const facet = mesh.getFacet; // methods looked up once in loops over the mesh (see exportFigureData)
     for (let i = 0; i < nf; i++) {
-        const f = mesh.getFacet(i);
+        const f = facet.call(mesh, i);
         const quad = f.vertIdx4 >= 0 && f.vertIdx4 !== f.vertIdx3;
         faces[i] = quad ? [f.vertIdx1, f.vertIdx2, f.vertIdx3, f.vertIdx4] : [f.vertIdx1, f.vertIdx2, f.vertIdx3];
         fgi[i] = f.faceGroupIndex >= 0 && f.faceGroupIndex < faceGroups.length ? f.faceGroupIndex : 0;
@@ -1518,8 +1535,9 @@ function exportMesh(geo, rest, groupToMaterial) {
     if (hasUV) {
         const n = uvs.getNumValues();
         const coords = new Array(n);
+        const point = uvs.getPnt2Vec;
         for (let i = 0; i < n; i++) {
-            const p = uvs.getPnt2Vec(i);
+            const p = point.call(uvs, i);
             coords[i] = [p.x, p.y];
         }
         uvSets.push({ name: String(uvs.getLabel() || uvs.getName() || "UV"), coords: coords, face_indices: fuv });
@@ -1608,6 +1626,7 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
         });
     });
     const skin = { method: "linear", weights: {} };
+    let tw = 0; // time spent reading skin weights (plan item 15.4)
     const binding = node.getSkinBinding ? node.getSkinBinding() : null;
     if (binding) {
         const mode = binding.getBindingMode();
@@ -1621,6 +1640,7 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
         }
         const names = {};
         skeleton.forEach(function (b) { names[b.name] = true; });
+        tw = Date.now();
         for (let i = 0; i < (noWeights ? 0 : binding.getNumBoneBindings()); i++) {
             const bb = binding.getBoneBinding(i);
             const bone = bb.getBone();
@@ -1630,8 +1650,11 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
             }
             const n = Math.min(map.getNumWeights(), nv);
             const list = [];
+            // looked up once: looking the method up on every call took about 3/4 of the time (plan item 15.4,
+            // tests/daz/probe_weights.dsa)
+            const weightOf = map.getFloatWeight;
             for (let k = 0; k < n; k++) {
-                const w = map.getFloatWeight(k);
+                const w = weightOf.call(map, k);
                 if (w > 0) {
                     list.push([k, w > 1 ? 1 : w]);
                 }
@@ -1640,10 +1663,11 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
                 skin.weights[String(bone.getName())] = list;
             }
         }
+        tw = Date.now() - tw;
     } else if (!noWeights) {
         warnings.push(node.getLabel() + ": figure without a skin binding");
     }
-    return { skeleton: skeleton, pose: pose, skin: skin };
+    return { skeleton: skeleton, pose: pose, skin: skin, weightsMs: tw };
 }
 
 function intList(v) {
@@ -2493,7 +2517,9 @@ function exportPackageNow(opts) {
     timings.controls = Date.now() - t;
     t = Date.now();
     if (!poseOnly) { // no morphs to project: a pose update carries none
-        primeAutoFollow(entries, morphOpts, correctiveNames, ownOf);
+        const primed = primeAutoFollow(entries, morphOpts, correctiveNames, ownOf);
+        timings.primed = primed.primed; // counts, not times: the morphs primed and those primed one at a time
+        timings.primed_alone = primed.alone;
     }
     timings.prime = Date.now() - t;
     // the projected morphs Daz has just created bring formulas of their own onto fitted figures' bones (Genesis 9
@@ -2575,8 +2601,8 @@ function exportPackageNow(opts) {
     t = Date.now();
     timings.strands = 0;
     // where the write phase goes (plan item 15): reading materials (and writing the textures Daz composites), the
-    // mesh, the skeleton and skin weights, then encoding and writing the object and array files
-    const parts = timings.write_parts = { materials: 0, mesh: 0, figure: 0, encode: 0, files: 0 };
+    // mesh, the skeleton and pose (figure), the skin weights, then encoding and writing the object and array files
+    const parts = timings.write_parts = { materials: 0, mesh: 0, figure: 0, weights: 0, encode: 0, files: 0 };
     families.forEach(function (fam) {
         fam.forEach(function (f) {
             const e = f.entry;
@@ -2647,7 +2673,8 @@ function exportPackageNow(opts) {
             if (e.type === "figure") {
                 tp = Date.now();
                 const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, !!update);
-                parts.figure += Date.now() - tp;
+                parts.figure += Date.now() - tp - fd.weightsMs;
+                parts.weights += fd.weightsMs;
                 const corr = corrOf[nodeKey(node)];
                 record.graft = null;
                 const graft = update ? null : exportGraft(node);

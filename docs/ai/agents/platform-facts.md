@@ -744,10 +744,38 @@ the fastest of three imports into an empty scene:
   stalls skips a slot.
 - Daz Studio 6.26 writing the same G9 package (`timings.write_parts`, run `20261208-042648-Perf`): encoding the arrays
   and the JSON 0.15-0.19 s, writing the files 0.03 s (JSON text with the arrays: most of the 4.7 s write phase
-  before). The write phase is now 3.1-3.4 s: skeleton and skin weights 2.0-2.3 s (`DzWeightMap.getFloatWeight` per
+  before). The write phase is now 3.1-3.4 s: skeleton and skin weights 2.0-2.3 s (nearly all of it the weights: the
+  skeleton and pose take 0.05-0.12 s, measured in 15.4; `DzWeightMap.getFloatWeight` per
   vertex per bone binding; DAZ Script has no bulk read of a weight map: `getWeights()` is C++ only), the mesh 0.5-0.6 s,
   materials 0.05 s (0.72 s in the session's first export, which composites the eye textures).
 - The same scene exported in two Daz sessions (runs `20261208-032913-Perf` and `20261208-042648-Perf`) lists some
   morphs (G9 Eyebrow Cards) and the ERC inputs of many controls in a different order; every value is the same. Blender
   then builds the same drivers with their terms in another order, so "the same result" is checked on one export
-  (`work/perf-15.3-same-data`: run `20261208-032913-Perf`'s package rewritten with array files).
+  (`work/perf-15.3-same-data`: run `20261208-032913-Perf`'s package rewritten with array files). Across sessions,
+  compare the packages with controls, inputs and morphs sorted: those of `20261208-042648-Perf` (before 15.4) and
+  `20261208-045422-Perf` (after) are then the same bytes.
+- Priming (15.4, `tests/daz/probe_prime_batch.dsa`, run `20261208-044827-Prime`): a turn of the event loop
+  (`processEvents()`) per primed morph took 12.6-13.3 s of the G9 export (343 morphs: the slider and corrective
+  morphs), also when the followers already had every projected morph. Setting them all at once and turning the loop
+  once projects the same: 1.4 s in the session's first export, 0.27-0.30 s after. One of the 343 is at 0 while the
+  others are set (a subtracting link) and gets its own turn. Priming every one of Genesis 9's 1205 morphs one at a
+  time afterwards added 120-154 projected morphs to each follower (shape morphs the export does not carry:
+  `Clone*`, `FCF*`, `*Proportion*`, `head_bs_*`) and, through them, 74 controls to Genesis 9 Mouth (their links to
+  the tongue centres, at 0); the exported morphs and every other value stayed the same.
+- Method calls on Daz objects in DAZ Script (15.4, `tests/daz/probe_weights.dsa`, run `20261208-045310-Weights`):
+  `map.getFloatWeight(k)` in a loop looks the method up on every call; `const get = map.getFloatWeight` once and
+  `get.call(map, k)` read the same 2.34 million weights in 293 ms instead of 1252 ms. Skin weights in the G9 export
+  2.0-2.3 -> 0.67-0.92 s. The mesh loop (`getFacet`, `getPnt2Vec`) gained nothing that way: its time is in reading
+  the `DzFacet` fields; DAZ Script has no bulk read of facets either. `DzWeightMap.getNumAffected()` and
+  `hasNonZeroWeight()` matched a full scan for all 212 bone bindings of Genesis 9 and its followers; stopping a scan
+  after `getNumAffected()` non-zero weights would save a third more, not used: a stale count would drop weights
+  without a sign.
+- After 15.4 (run `20261208-045422-Perf`): the write phase 2.59 s in the session's first export (materials 0.71 s:
+  Daz composites the eye textures; weights 0.92 s; mesh 0.61 s; encoding 0.20 s), 1.65 s in the second; the whole
+  export 21.0 -> 8.4 s and 19.2 -> 6.2 s.
+- Blender's undo step after an import (15.4, `tests/blender/probe_import_undo.py`, 5.2.5 and 5.3.0): the step the
+  import operator and the mailbox push (`link.py`) make adds 134-136 MB to the working set after the G9 import, whose
+  shape keys are 109 MB as Blender stores them (12 bytes a vertex a key); a second step with nothing changed adds
+  2-4 MB. The working set after the step (662-669 MB) stays below the import's own peak (696-700 MB: the package's
+  lists while reading), so the step does not raise the peak. Nothing in the add-on lowers it short of making the
+  import not undoable.

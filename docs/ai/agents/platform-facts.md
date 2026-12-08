@@ -725,7 +725,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 Measured on the G9 package of `tests/daz/perf_g9.dsa` (G9 alone, 398 sliders, 80.3 MB; run `20261208-032913-Perf`),
 the fastest of three imports into an empty scene:
 
-- Before item 15 (7f8ca83): reading 1.45 s of 2.41 s. Reading the JSON (`json` in Blender's Python 3.13) 0.54-0.57 s;
+- Before item 15 (25cf64e): reading 1.45 s of 2.41 s. Reading the JSON (`json` in Blender's Python 3.13) 0.54-0.57 s;
   validating 0.96 s, nearly all of it `schema.check_type`'s call per array item (1.19 million calls, 2.3 million
   `_is_number`). Building meshes and shape keys 0.43-0.47 s, drivers 0.39-0.42 s (1255 scripted drivers, 0.22 ms each
   in Blender's API), the rest under 0.05 s. Peak working set about 690 MB.

@@ -42,7 +42,7 @@
 | 5a | DAZ→Blender：`export_to_blender`、`import_daz_package`（经 Bridge）。导出留下值为 0 的自动跟随形变，用户接受。 | D11、B13 | `daz-runs/item5a-20261206-062252.json`、`blender-runs/item5a-20261206-062526` |
 | 5b | Blender→DAZ：`export_to_daz`、`load_from_blender`。撤销后形变和适配好的衣服留下，用户接受。 | D12、B14 | `blender-runs/item5b-20261206-081815`、`daz-runs/item5b-20261206-194843.json` |
 | 5c | 动画 DAZ→Blender（Bridge 交换格式 0.10）。 | D11、B13 | `daz-runs/item5c-20261207-015506.json`、`blender-runs/item5c-20261207-015645` |
-| 5d | 动画 Blender→DAZ（Bridge 第 10.2 项，`e957bb7` 起）。 | D12、B14 | `blender-runs/item5d-20261207-052658`、`daz-runs/item5d-20261207-052528.json` |
+| 5d | 动画 Blender→DAZ（Bridge 第 10.2 项，`57d57e2` 起）。 | D12、B14 | `blender-runs/item5d-20261207-052658`、`daz-runs/item5d-20261207-052528.json` |
 | 6 | 发布包、`install.cmd`/`uninstall.cmd`、四个客户端登记、GPLv3 第 7 节例外、更新日志；真实环境已装并替换了 DazScriptServer。剩建仓库和发布（推送日）。 | — | `install-runs/item6-20261207-084703.json` |
 | 7 | 并入第 2 项。 | — | — |
 | 8 | 工具说明瘦身：`tools/list` DAZ 短 23.6%、Blender 短 21.1%；参数定义与 `tests/tool_schemas.json` 逐字对照。 | S9 | `tool-choice/20261207-091037-before-item8.json` |
@@ -136,7 +136,7 @@
     - 回复构造（4 处）合并；`catalog.APP_NAMES` 和 `mailbox.APPS` 重复，留一个。
     - 删掉没人用的 `records.BASE_TYPES` 和 `mailbox.py` 多余的 `except`。
   - 长函数（`load_from_blender`、`export_to_daz`、`set_material`、`render_image`）只拆出明显独立的部分，有风险的不硬拆。
-  - 兼容旧版 DazBlenderBridge 的分支（格式 0.10 以前的导出器、第 10.2 项以前的加载器、`b5fbaac` 以前的导出器等，约 8 处）：删掉（用户选择，待答问题 J）。遇到旧版时只报“请装 Ferry 0.2.0 或更新”，SPEC D11、D12 和对应的测试一起改。一般性的保护（`put_back`、失败后还原时间轴）留着。
+  - 兼容旧版 DazBlenderBridge 的分支（格式 0.10 以前的导出器、第 10.2 项以前的加载器、`205002e` 以前的导出器等，约 8 处）：删掉（用户选择，待答问题 J）。遇到旧版时只报“请装 Ferry 0.2.0 或更新”，SPEC D11、D12 和对应的测试一起改。一般性的保护（`put_back`、失败后还原时间轴）留着。
 - 验收：
   - `python -I tools/check.py` 三个 Python 全过，不删测试、不改断言；`tests/test_tool_definitions.py` 的逐字对照和预算照过。
   - 精简前后各文件的行数写进进展。
@@ -146,7 +146,7 @@
   - DAZ 工具脚本：路径检查、文件夹检查、编号文件名、内容目录、耗时、错误信息、帧换算、限位、缩图、属性查找等各并成一个函数；`load_from_blender` 拆出衣服检查、内容目录和结果行。子代理用一个对照脚本把全部 251 个测试用例在改前、改后的脚本上各跑一遍，比较完整的桩输出（结果、场景、撤销、时间轴、Bridge 调用），Part A 之后完全一致。顺手修了一处：姿势结果行原来是普通对象字面量、后来再加键，违反 DS 6.26 的规则（`AGENTS.md`），改用 `record()`，输出不变。
   - Blender 扩展：`invalid()`、绝对路径、回复包装、编号路径、包围盒并进 `tools.py`；`anim.py` 和 `edit.py` 共用帧检查、限位报告和 RNA 路径的开头部分（消息不同的部分没合）。三处 5.0 以前 API 的兜底先在 5.2.5、5.3.0 后台模式里实测（`compositing_node_group`、`strips_all`、`media_type` 都在，`sequences_all` 已没有），然后删掉。
   - 服务器：4 处回复构造并成 `_json()`；`catalog.APP_NAMES` 改用 `mailbox.APPS`；删了没人用的 `records.BASE_TYPES` 和 `mailbox.py` 两处多余的 `except`。审阅建议里 `catalog.py` 从 `APP_NAMES` 推出名字那一处没改：会把发给客户端的说明里的 “Daz Studio” 变成 “DAZ Studio”。
-  - 旧版 Bridge：两边各换成一条版本检查（Bridge 的 `PLUGIN_VERSION` 按数字比较，低于 0.2.0 或没有版本就 `failed`，叫用户装 Ferry 0.2.0 或更新，什么都不写）。删掉的：格式 0.10 以前导出器的拒绝、第 10.2 项以前加载器的 `stillLoader`、导入器参数探测和 `ANIMATION_OPTIONS`、`b5fbaac` 以前导出器的拒绝、对缺少错误类的导出器的容忍。留下的：`put_back`、载入失败后还原时间轴。SPEC D11、D12、B13、B14 同步改写。
+  - 旧版 Bridge：两边各换成一条版本检查（Bridge 的 `PLUGIN_VERSION` 按数字比较，低于 0.2.0 或没有版本就 `failed`，叫用户装 Ferry 0.2.0 或更新，什么都不写）。删掉的：格式 0.10 以前导出器的拒绝、第 10.2 项以前加载器的 `stillLoader`、导入器参数探测和 `ANIMATION_OPTIONS`、`205002e` 以前导出器的拒绝、对缺少错误类的导出器的容忍。留下的：`put_back`、载入失败后还原时间轴。SPEC D11、D12、B13、B14 同步改写。
   - 测试：两边各加 `test_bridge_version`（0.1.9、0.1.10、没有版本、`dev` 被拒；0.2、0.2.0、0.10.0、0.3.0-dev、1.0.0 放行），删掉只测旧版分支的断言。负向对照：去掉版本检查，两边的新测试都变红；把数字比较换成字符串比较，0.2 和 0.10.0 被误拒，测试变红。
   - 《安装与使用》和更新日志里“需要 Ferry 0.2.0 或更新”的说明，等第 15、16 项单独提交后再改：这两份文件也进 0.2.0 的发布包。
   - `python -I tools/check.py`：三个 Python 各 139 项通过（1 项跳过）。第一次跑时 Blender 5.2 的 Python 有一项计时断言超时（要求 1 秒内，实际 2.35 秒；`test_stdio`、`test_mailbox` 里“进程或信箱 1 秒内结束”那类），当时 DazBlenderBridge 的会话正在跑 DAZ 导出。单独重跑两次、再完整跑一次都过了，这几处代码这次没改。
@@ -175,7 +175,7 @@
     - 第 12.2 项（`content_dirs`）不用跟：它只改了 Bridge 自己的 Blender 界面；`export_to_daz` 一直要求明确给 `content_dir`。
     - SPEC D11、D12、B13、B14、S18 已写进新行为。测试：`test_daz_tools`、`test_blender_ext`（新 `test_attached_rows`）、`test_send`（新 `test_different_bridge_versions`）都过；四道新检查逐个去掉后对应测试都变红。
     - Blender 端重跑（5.2.5、5.3.0，Bridge 仓库当前的扩展）：第 5c、5d 项各 31 项全过（`work/blender-runs/item5c-20261208-003157`、`item5d-20261208-003302`）。第 5a、5b 项没过：它们导入 12-06 DAZ 端导出的旧包，交换格式 0.9，现在的 Bridge 只读 0.10，工具照规则拒绝了；5b 后面的失败都由此而来。要等 DAZ 端第 5a 项重新导出（第 22 项重编插件后），再重跑这两项。另外 5b 有一条写死“正好 16 个工具”的断言早已过时（第 9、11–13 项加了工具），改成和 5a 一样只和目录逐个对照，标签里的旧数字也去掉了。
-    - DAZ 端实测：新验收 `tests/daz/accept_item19.py`（子代理照第 12 项写，本会话运行）。独立实例 McItem19，`-RepoScripts`（插件的 C++ 从第 13 项起没变，所以用已装的插件跑仓库里的工具脚本，不用重编重装），Bridge 用它已提交的 `626a7c6` 经 `git archive` 导出的副本（它的工作区有 90 个文件没提交，属于它自己的会话）。
+    - DAZ 端实测：新验收 `tests/daz/accept_item19.py`（子代理照第 12 项写，本会话运行）。独立实例 McItem19，`-RepoScripts`（插件的 C++ 从第 13 项起没变，所以用已装的插件跑仓库里的工具脚本，不用重编重装），Bridge 用它已提交的 `5e237e2` 经 `git archive` 导出的副本（它的工作区有 90 个文件没提交，属于它自己的会话）。
       - Blender 5.3.0 一轮（`work/daz-runs/item19-20261208-005240.json`）：功能检查全过。G9 单独送过去后，只送 LVA 衬衫（dForce 衣服），`without_figure` 列出它和 Genesis9，Blender 里衬衫的行带 `attached_to`，挂在第一次送来的 G9 骨架上，没有第二套骨架，两次撤销复原；Blender 里没有 G9 时衬衫单独导入、带 Bridge 的警告、没有 `attached_to`。dForce 模拟播放范围 30 帧后带 `animation`、`simulation` 送：导出 `caches` ≥ 1，Blender 里衬衫第一个修改器是 Mesh Cache，第 15、29 帧和 DAZ 的缓存形状差在 0.001 cm 内；只给 `simulation` 被拒、什么都不写；两边版本都是 0.2.0，没有 `note`；DAZ 里的键、时间、撤销记录和模拟结果都没变。
       - 唯一失败的一条是“内容库没被改过”：报出的是两个内容库的根文件夹本身（修改时间 00:52:42，正是 DAZ 启动那一秒），下面没有任何新的或改过的条目。用最小配置再启动一次隔离 DAZ（`daz_run.ps1 -NoListen`，不给 Bridge 脚本，脚本只报已启动）：启动后 2 秒两个根文件夹的时间同样变了，里面什么都没留下。所以这是 DAZ 启动时自己做的，和本项目的工具无关；以前每次隔离实测都会这样，只是没查过。验收改成：根文件夹本身的时间变化记成注释，根目录下任何新建或改动仍然失败（在临时文件夹里验证过：只在根目录建了又删 → 通过并记注释；下面写了文件 → 失败）。PowerShell 的 `Get-Item` 显示的文件夹时间会是 NTFS 缓存的旧值，要用 Python `os.stat` 看。
       - Blender 5.2.5 一轮（改了判定之后，`work/daz-runs/item19-20261208-005734.json`）：52 项全过，147 秒；两条注释：兄弟会话的一个 Blender 在这期间退出了，内容库根目录的时间变化（同上）。
@@ -263,7 +263,7 @@
     - `ShaderNodeBsdfGlossy`：Blender 4.0 起和各向异性合并，添加菜单仍用这个名字，`nodes.new` 建出的是 `ShaderNodeBsdfAnisotropic`（5.3.0 实测）。工具报告的是实际类型，白名单保留菜单上的名字；验收认可这个别名。
     - 分组出错时记录里加上出错的位置（traceback 最后三帧）。
     - 改完后 5.2.5、5.3.0 窗口模式和 5.3.0 后台模式（`item22-20261208-023432`）115 项全过，3 条注释是上面那项跳过。实测到的：骨架修改器的 `object` 设成网格，Blender 自己不报错、悄悄不设，工具读回发现后拒绝；用眼睛图标隐藏的物体可以“应用”，一步撤销复原；`move` 把 SOFT_BODY 挪到细分后面被 Blender 拒绝，工具整体回滚。
-  - 推迟的重跑（新插件，Bridge 用它 `d3af0d4` 经 `git archive` 导出的副本）：DAZ 第 4a、9b、13 项（`work/daz-runs/item4a-20261208-021123.json`、`item9b-20261208-021349.json`、`item13-20261208-021556.json`），第 5a（DAZ `item5a-20261208-021631.json`、Blender `item5a-20261208-021847` 31 项）、5b（Blender `item5b-20261208-021921` 47 项、DAZ `item5b-20261208-022000.json`）、5c（Blender `item5c-20261208-022230` 31 项、DAZ 见下）、5d（Blender `item5d-20261208-022326` 31 项、DAZ `item5d-20261208-022355.json`）、12 项（`item12-20261208-022435.json`）全过；第 3 项（第 21 项 Blender 的模态一轮，`item3-20261208-022556`）55 项全过。第 5c 项 DAZ 端第一次没过：它断言动画摘要正好是帧率、帧数、对象数三项，第 19 项加了 `caches`；改成也核对 `caches` 为 0（没开模拟），重跑通过（`item5c-20261208-022738.json`）。这一轮 DAZ 端重新导出了 0.10 的包，第 19 项里因旧包是 0.9 没过的 Blender 端 5a、5b 也随之通过。
+  - 推迟的重跑（新插件，Bridge 用它 `08ad548` 经 `git archive` 导出的副本）：DAZ 第 4a、9b、13 项（`work/daz-runs/item4a-20261208-021123.json`、`item9b-20261208-021349.json`、`item13-20261208-021556.json`），第 5a（DAZ `item5a-20261208-021631.json`、Blender `item5a-20261208-021847` 31 项）、5b（Blender `item5b-20261208-021921` 47 项、DAZ `item5b-20261208-022000.json`）、5c（Blender `item5c-20261208-022230` 31 项、DAZ 见下）、5d（Blender `item5d-20261208-022326` 31 项、DAZ `item5d-20261208-022355.json`）、12 项（`item12-20261208-022435.json`）全过；第 3 项（第 21 项 Blender 的模态一轮，`item3-20261208-022556`）55 项全过。第 5c 项 DAZ 端第一次没过：它断言动画摘要正好是帧率、帧数、对象数三项，第 19 项加了 `caches`；改成也核对 `caches` 为 0（没开模拟），重跑通过（`item5c-20261208-022738.json`）。这一轮 DAZ 端重新导出了 0.10 的包，第 19 项里因旧包是 0.9 没过的 Blender 端 5a、5b 也随之通过。
   - 工具选择对照（`tools/tool_choice_check.py`，`claude -p` 只写调用不执行）：加了 4 个请求（d6 找微笑旋钮 → `find_properties`，d7 改 Body 光泽粗糙度 → `set_surface`，b6 加倒角修改器 → `set_modifiers`，b7 改材质 Paint 的粗糙度 → `edit_shader`）；b5（改细分级别）的判定像第 12 项改 d4 那样，`set_modifiers` 加 `set_properties` 改高度也算对；说明里写死的“十个请求”改成“这些请求”，场景里加了材质 Paint。新判定先用手写的对错调用离线核对，11 个用例全对（含 6 个负向对照）。真跑两次（`work/tool-choice/20261208-023922-after-item22.json`、`20261208-024014-after-item22-rerun.json`，各约 0.24 美元）都是 12/14：4 个新请求和 b5 都过；d1、b2 两次都没过，原因相同：模型先读（d1 `get_node_details` 读 l_upperarm 的旋转，b2 `get_scene_summary`），再把要写的值写成说明允许的占位文字（“<from call 1: …>”），落在数字、列表的位置上，按参数定义判为不合格；工具和目标都选对了。上次（第 14 项之后）原有 10 个全过，这次原有 10 个过 8 个，规划“原有请求的结果不比上次差”这条按字面没达到；判定规则没有为此放宽。怎么处理问用户。
     - 用户选“修判定再跑”（2026-12-08）。判定改为认可说明里允许的占位：值写成 `<from call N…>` 且 N 指向本请求里更早的调用时，参数类型检查不算它错；d1 认可“值是写明 45 的占位、属性是写明旋转的占位，都来自更早一次读左上臂的调用”；b2 认可“改名单是写明 Cube 和 Box 的占位，来自更早的 `get_scene_summary`，且只预览”；b5 认可“修改器名是写明 subdivision 的占位，来自更早一次 `get_object_details` 读 Cube”（嵌在路径里或给 `set_modifiers`）。只认 `<from call N` 开头的写法。
     - 离线核对：手写 29 个用例（d1 11、b2 6、b5 9、参数检查 3）全部判对，其中 19 个负向对照（占位指向后面的调用或没有更早的调用、没写 45、没提旋转或细分、读的是别的骨骼、没写 Cube/Box、不是预览、预览后又真改、级别或高度错、只改级别没改高度、随便写的文字）都判失败；第一组 11 个用例照旧全对。
@@ -285,7 +285,7 @@
 6. 先支持 Claude Code、Codex、Cursor；dsh 的登记方式还没查。
 7. 第 1 项之后先做 DAZ（第 2 项），再做 Blender（第 3 项）：出发点就是摆脱 DazScriptServer，Blender 端用户已有官方方案能先用着。
 8. DazBlenderBridge 第 7 项：选的是“把它未提交的信箱代码先在本地提交保存，第 7 项暂停，等本项目第 1 项定下通道格式后直接复用”。执行时发现另一个会话正在推进第 7 项，除 DAZ 端插件外都已做完并实测，所以本会话没有替它提交，也没有改它的规划。
-   - 后续（2026-12-05）：第 7 项已由那个会话完成并提交（`6789f20`），DAZ 端用的是 C++ 插件。原来的待答问题“是否改为复用本项目的常驻脚本监听”不再需要回答，已删去。
+   - 后续（2026-12-05）：第 7 项已由那个会话完成并提交（`278851d`），DAZ 端用的是 C++ 插件。原来的待答问题“是否改为复用本项目的常驻脚本监听”不再需要回答，已删去。
 
 ## 已答复（2026-12-07，第 6 项发布收尾和第 8–10 项）
 
@@ -324,13 +324,16 @@
 
 ## 下一轮的候选（还不是规划项，下一轮开工时由用户选）
 
-- DazBlenderBridge 的 `1d9b2a8`（它的第 14.2 项，2026-12-08 本地提交，那个会话来信说明）：交换格式 0.10 → 0.11（0.x 只认同一小版本：0.11 的读取方拒绝 0.10 的包，装着的 Ferry 0.2.0 也拒绝新包）；`exportPackage` 新增 `poseOnly`（只写姿势、滑杆值、节点变换和动画，不写网格；人物带 `Object.update_of`，结果的 `objects[]` 多 `update`）；Blender 的 `import_package` 对这种包只给场景里已有的同一人物摆姿势，结果的 `objects[]` 带 `updated`，人物不在或形状变了时抛 `importer.ImportError_`、什么都不改。
+- DazBlenderBridge 的 `4b242d6`（它的第 14.2 项，2026-12-08 本地提交，那个会话来信说明）：交换格式 0.10 → 0.11（0.x 只认同一小版本：0.11 的读取方拒绝 0.10 的包，装着的 Ferry 0.2.0 也拒绝新包）；`exportPackage` 新增 `poseOnly`（只写姿势、滑杆值、节点变换和动画，不写网格；人物带 `Object.update_of`，结果的 `objects[]` 多 `update`）；Blender 的 `import_package` 对这种包只给场景里已有的同一人物摆姿势，结果的 `objects[]` 带 `updated`，人物不在或形状变了时抛 `importer.ImportError_`、什么都不改。
   - 必须跟的：测试里写死 0.10 的断言（如 `tests/daz/check_item5c.py`、`tests/daz_stub.js` 的 `FORMAT_VERSION`），下次用 Bridge 新提交实测前改；工具本身按 Bridge 自己的 `is_compatible` 和版本判断，不写死格式号。
   - 可选的新功能：`export_to_blender` 和 `send_to_blender` 加 `poseOnly`（只送姿势，Blender 里更新已有人物），`import_daz_package` 的结果报出 `updated`。
-  - 同一会话又来信：`7f8ca83`（它的第 14.3 项，格式仍 0.11）给 `exportPackage` 加 `slidersOnly`（给 Blender 里已有的人物追加滑杆组，只写表情形变；没有滑杆可加时拒绝），结果的 `objects[].update` 可为 `"sliders"`，更新类的 `vertices` 为 0；Blender 的结果 `update` 可为 `"sliders"`，`updated` 带新控制项、键、辅助骨骼等；人物不在、是旧版导入的、或公式读不到控制项时抛 `ImportError_`、什么都不改；完整导入会在网格上存 `dbb_formulas`。它确认 `PLUGIN_VERSION` 和 `attached_to` 没变。
-    - 已核实（读它 `7f8ca83` 的 `update.py`）：更新类的报告条目也带 `object`（已有人物的网格名），所以现在的 `import_daz_package` 遇到这种包不会出错，只是结果里“新物体”为 0、不报更新了什么；可选功能里一并加 `slidersOnly` 和报出 `updated`。
-  - 第三封来信：`d689fb3`（它的第 15.3 项，格式仍 0.11，`PLUGIN_VERSION` 不变）把每个物体的大数组（`Mesh.vertices`、`faces`、`face_group_indices`、`face_materials`，`UVSet.coords`、`face_indices`，`Skin.weights`，`Morph.deltas`）挪进 `objects/<id>.bin`，`objects/<id>.json` 里这些字段换成 `{"offset", "count"}`；`read_package`/`read_object` 读出来的形状不变，`exportPackage`、`import_package` 的参数和结果不变。
+  - 同一会话又来信：`25cf64e`（它的第 14.3 项，格式仍 0.11）给 `exportPackage` 加 `slidersOnly`（给 Blender 里已有的人物追加滑杆组，只写表情形变；没有滑杆可加时拒绝），结果的 `objects[].update` 可为 `"sliders"`，更新类的 `vertices` 为 0；Blender 的结果 `update` 可为 `"sliders"`，`updated` 带新控制项、键、辅助骨骼等；人物不在、是旧版导入的、或公式读不到控制项时抛 `ImportError_`、什么都不改；完整导入会在网格上存 `dbb_formulas`。它确认 `PLUGIN_VERSION` 和 `attached_to` 没变。
+    - 已核实（读它 `25cf64e` 的 `update.py`）：更新类的报告条目也带 `object`（已有人物的网格名），所以现在的 `import_daz_package` 遇到这种包不会出错，只是结果里“新物体”为 0、不报更新了什么；可选功能里一并加 `slidersOnly` 和报出 `updated`。
+  - 第三封来信：`68de911`（它的第 15.3 项，格式仍 0.11，`PLUGIN_VERSION` 不变）把每个物体的大数组（`Mesh.vertices`、`faces`、`face_group_indices`、`face_materials`，`UVSet.coords`、`face_indices`，`Skin.weights`，`Morph.deltas`）挪进 `objects/<id>.bin`，`objects/<id>.json` 里这些字段换成 `{"offset", "count"}`；`read_package`/`read_object` 读出来的形状不变，`exportPackage`、`import_package` 的参数和结果不变。
     - 已查（2026-12-08）：工具代码不直接读物体文件；DAZ 端算包大小（`folderBytes`）数整个文件夹，`.bin` 已算在内。测试里只有 `tests/daz/check_item5a.py` 用 `len(rec["mesh"]["faces"])` 数面，在新包上会得 2，已改为认 `count`（用 Bridge 的 `write_package` 写的包验证，旧写法作负向对照）。其他直接读物体文件的测试只取 `vertex_count`、`label`、`type`、`morphs[].name/kind`、`cache`、`fitted_to`，不受影响。
+  - 第四封来信（2026-12-08）：Bridge 推送前把全部 76 个提交的作者改成 GitHub noreply，提交号全变（内容树、文件、日期不变）；`05d54da` 把 `PLUGIN_VERSION` 升到 0.3.0，格式仍 0.11。0.3.0 是它第一个公开版本，GitHub 仓库名 ferry-3d。
+    - 已做（2026-12-08）：本仓库文件里引用的 16 个 Bridge 旧提交号按它给的对照表换成新号（每对都核对过内容树相同、新号在它的 main 上、和本仓库的提交号不重名）；提交说明里的旧号不改。我们的版本检查是“≥ 0.2.0”，0.3.0 照样通过；提示语“Ferry 0.2.0 或更新”仍然成立。
+    - 发布时要考虑：README 和《安装与使用》没说联动工具要到哪里装 Ferry。0.2.0 没有公开发布过，公开用户拿到的最早是 0.3.0（ferry-3d）。推送日（第 16 项）写发布说明时问用户要不要加上这条。
 
 ## 待答问题
 

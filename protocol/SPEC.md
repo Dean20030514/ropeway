@@ -17,7 +17,7 @@ not claim from one inbox), one inbox per listening program instead of one per ap
 package imports, deadlines, busy and result files. A rename or a delete does not decide ownership on Windows
 (measured 2026-12-05, Python 3.15.2 and 3.13.13, NTFS, two threads, 2000 files: both of two renames of one file
 succeeded for 940 to 1250 files, a rename and a delete both succeeded for 23 to 33); DazBlenderBridge's mailbox 0.1
-claimed that way and moved to the marker in 0.2 (its commit `2b8f8dc`). A change to a shared rule is made in both
+claimed that way and moved to the marker in 0.2 (its commit `029c519`). A change to a shared rule is made in both
 specifications by hand (human decision, 2026-12-05); DazBlenderBridge names such changes in its commit messages.
 
 Plan item 5a calls DazBlenderBridge's own code instead of writing exchange packages itself: Daz Studio's
@@ -31,7 +31,7 @@ Plan item 5b goes the other way with the same code: Blender's `export_to_daz` (B
 `exporter.plan_export` or `clothing.plan_clothing`, which return the files without writing them, then
 `exporter.write_export`, and treats `exporter.ExportError_`, `clothing.ClothingError` and `dbb_format.dson.DsonError`
 as refusals; Daz Studio's `load_from_blender` (D12) loads `dbb_import.js` and calls `readManifest` and `loadPackage`.
-DazBlenderBridge lists the three Blender functions in that public interface too (2026-12-06, its commit `f961414`).
+DazBlenderBridge lists the three Blender functions in that public interface too (2026-12-06, its commit `627d08c`).
 
 ## Mailbox
 
@@ -413,14 +413,14 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   reaches, the time step, both ranges and the time are set back to what they were before the call, and the call is
   `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
   one that puts the play range back before the animation range leaves a play range wider than the package's frames
-  cut to them, as DazBlenderBridge's loader did before its commit `e957bb7`, measured 2026-12-07.) Files the loader
+  cut to them, as DazBlenderBridge's loader did before its commit `57d57e2`, measured 2026-12-07.) Files the loader
   writes stay: morph
   `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
   afterwards (or cancelling it) puts every value back, the keys, the time step, both ranges and the time included,
   with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
   to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
-  DazBlenderBridge (from its commit `1f405f8`) opens, fits and saves clothing with the undo stack locked; the user
+  DazBlenderBridge (from its commit `a087fd2`) opens, fits and saves clothing with the undo stack locked; the user
   deletes the clothing if it is not wanted. The result gives
   `manifest`, the format version, DazBlenderBridge's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
@@ -726,7 +726,7 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `write_export`). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as DazBlenderBridge's did
-  before its commit `d3a0111`). An exception while writing is
+  before its commit `048b389`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, DazBlenderBridge's version,
   the kind, object and

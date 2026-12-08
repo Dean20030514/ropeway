@@ -1,6 +1,6 @@
 // Daz Studio's end of the DazBlenderMCP mailbox (protocol/SPEC.md "Mailbox"); the Python reference is
 // src/dbmcp/mailbox.py. Qt Core only, so it builds and is tested without the Daz Studio SDK.
-// Adapted from DazBlenderBridge daz/plugin/src/DbbMailbox.* (commit 2b8f8dc, same author, GPL-3.0-or-later): the same
+// Adapted from DazBlenderBridge daz/plugin/src/DbbMailbox.* (commit 029c519, same author, GPL-3.0-or-later): the same
 // writing (M2), presence (M6) and marker claims (M7); this mailbox has one inbox per listening program, a busy flag,
 // its reason and a tool list in the presence, and tool-call requests and replies.
 #pragma once

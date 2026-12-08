@@ -332,7 +332,7 @@ def pose_of(arm):
 def put_back(saved):
     """B14: every pose channel goes back exactly as it was after the exporter, a safety net for its bake: one that
     puts the pose back through each bone's matrix rounds the last digits of the channels it decomposes again (and of
-    the shape keys they drive), as DazBlenderBridge's did before its commit d3a0111 (measured 2026-12-06, Blender
+    the shape keys they drive), as DazBlenderBridge's did before its commit 048b389 (measured 2026-12-06, Blender
     5.2.5 and 5.3.0)."""
     changed = False
     for pb, values in saved:

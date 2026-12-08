@@ -8,7 +8,7 @@ that run's folder; no Daz maps it). Needs the built plugin installed (build/daz-
 copied into C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run
 against another copy. The run (instance McItem5d) goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa and
 tests/daz/check_item5d.py; DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge, from
-its commit e957bb7 on: earlier loaders leave the play range cut to the package's frames after undo). Genesis 9 is read from the user's content library, never written there. Afterwards, with Daz
+its commit 57d57e2 on: earlier loaders leave the play range cut to the package's frames after undo). Genesis 9 is read from the user's content library, never written there. Afterwards, with Daz
 closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and token file are
 unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script (DBMCP_SCRIPTS)
 instead of the DLL's built-in copy (not for the final acceptance). Writes work/daz-runs/item5d-<time>.json; exit 0 =

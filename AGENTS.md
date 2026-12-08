@@ -134,7 +134,7 @@ session as text when it has one (user decision, 2026-12-05).
 - A new Daz Studio release (DAZ汉化 tracks them in its plan item 3) means rebuilding the plugin. DazBlenderBridge
   flags changes to its `format/SPEC.md` "Mailbox" and `DbbMailbox.*` in its commit messages: carry a change to the
   shared writing, presence or claim rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our
-  copy of `DbbMailbox` (plan item 2; copy it from Bridge's `2b8f8dc` or later, which claims by the marker).
+  copy of `DbbMailbox` (plan item 2; copy it from Bridge's `029c519` or later, which claims by the marker).
 
 ## Human decisions
 
@@ -167,7 +167,7 @@ session as text when it has one (user decision, 2026-12-05).
 - 2026-12-06: undoing a `load_from_blender` step leaves the loaded morph on the figure and auto-follow morphs on fitted
   items, all at 0, and the fitted clothing. Accepted and recorded (SPEC.md D12, the tool's description). Changed later
   that day: first accepted was the clothing's unfitted mesh coming back at the scene root; told about it as text,
-  DazBlenderBridge's loader (its commit `1f405f8`) fits clothing outside the undo history, and the user accepted that
+  DazBlenderBridge's loader (its commit `a087fd2`) fits clothing outside the undo history, and the user accepted that
   the fitted clothing stays instead. The acceptance asserts the new behaviour.
 
 - 2026-12-07 (plan item 6; plan.md "2026-12-07 定范围"): a release zip with `install.cmd`/`uninstall.cmd` that does

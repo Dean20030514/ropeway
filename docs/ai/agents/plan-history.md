@@ -17,7 +17,7 @@
 ## 现状（2026-12-05）
 
 - 只有骨架：`AGENTS.md`、`CLAUDE.md`、`README.md`、`LICENSE`（GPL-3.0）、调研报告和本规划草稿。git 已初始化，没有提交，没有 remote。
-- DazBlenderBridge 第 7 项已完成并提交（`6789f20`）：信箱规格（它的 `format/SPEC.md` “Mailbox”，信箱格式 0.1）、Python 参考实现 `src/dbb_format/mailbox.py`、Blender 端监听，以及 DAZ 端的 C++ 插件 `dsp_DazBlenderBridge.dll`（DS6 SDK 6.26.2026.27900，VS 2026 加 Qt 6.10.3 编译；信箱核心 `daz/plugin/src/DbbMailbox.*` 只用 Qt Core，带 10 个单元测试；有弹窗、忙碌光标或正在渲染时不动）。用户已领到 SDK，插件已装进 `C:\Program Files\DAZ 3D\DAZStudio6\plugins`。
+- DazBlenderBridge 第 7 项已完成并提交（`278851d`）：信箱规格（它的 `format/SPEC.md` “Mailbox”，信箱格式 0.1）、Python 参考实现 `src/dbb_format/mailbox.py`、Blender 端监听，以及 DAZ 端的 C++ 插件 `dsp_DazBlenderBridge.dll`（DS6 SDK 6.26.2026.27900，VS 2026 加 Qt 6.10.3 编译；信箱核心 `daz/plugin/src/DbbMailbox.*` 只用 Qt Core，带 10 个单元测试；有弹窗、忙碌光标或正在渲染时不动）。用户已领到 SDK，插件已装进 `C:\Program Files\DAZ 3D\DAZStudio6\plugins`。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；Blender 5.2、5.3；Python 3.15.2；本机的 Claude 已连着 Blender Lab 官方 MCP（无认证，TCP 9876）。
 
 ## 第 1–14 项原文
@@ -35,7 +35,7 @@
 - 进展（2026-12-05）：已完成，验收全部通过。
   - 规格 `protocol/SPEC.md`（信箱格式 `dazblender-mcp-mailbox` 0.1，规则 M1–M16、S1–S14）；代码 `src/dbmcp/`（`records`、`mailbox`、`catalog`、`server`），启动入口 `src/dbmcp_server.py`；假应用端 `tests/fakeapp.py`。工具先只有 `list_instances`、`use_instance`、`get_app_info` 三个，其余随第 2、3 项加。
   - 自测：`python -I tools/check.py` 在本机 Python 3.15.2 和 Blender 5.2、5.3 自带的 3.13.13 上各 48 个测试通过（1 个建符号链接的测试因权限跳过）；每条规则都有测试点名，`tests/test_spec_sync.py` 检查。负向对照：不独占的认领让两个接收者都拿到请求、认领和撤回两边都“赢”；去掉撤回后请求留在收件箱；去掉 stdout 保护后杂讯混进 stdout；规格表格或规则少测都会被同步检查发现。
-  - 实测发现：DazBlenderBridge 信箱 0.1 的“改名认领、删除撤回”在 Windows 上不互斥（两个线程改名同一文件，2000 个里 940–1250 个两边都成功；改名和删除两边都成功 23–33 个）。本项目改用独占创建的标记文件 `<id>.claim` 仲裁，同样的实验重复 0 次（SPEC.md M7、M9）。经用户同意转告后，DazBlenderBridge 在 `2b8f8dc` 也改用同样的标记（它的信箱升到 0.2），两边相同的规则因此多了认领和撤回。用户随后再次确认规格“继续各自一份”（2026-12-05）：信箱位置、收件箱结构、消息内容和版本仍然不同。
+  - 实测发现：DazBlenderBridge 信箱 0.1 的“改名认领、删除撤回”在 Windows 上不互斥（两个线程改名同一文件，2000 个里 940–1250 个两边都成功；改名和删除两边都成功 23–33 个）。本项目改用独占创建的标记文件 `<id>.claim` 仲裁，同样的实验重复 0 次（SPEC.md M7、M9）。经用户同意转告后，DazBlenderBridge 在 `029c519` 也改用同样的标记（它的信箱升到 0.2），两边相同的规则因此多了认领和撤回。用户随后再次确认规格“继续各自一份”（2026-12-05）：信箱位置、收件箱结构、消息内容和版本仍然不同。
   - 官方 SDK 验收：`mcp` 2.3.0（临时虚拟环境，不进仓库）的 `Client` 以 `legacy`（协商到 2025-11-25）、固定 `2026-07-28`、`auto`（先探测 discover）三种方式连上，列出工具，经假 DAZ 调通 `get_app_info`，未知工具和错误参数按规范报错，信箱无残留。
   - Claude Code 验收：`pwsh -NoProfile -File tools\claude_code_check.ps1`，Claude Code 2.1.287 启动服务器、调用 `get_app_info`，答出假 DAZ 的 pid，信箱无残留（第一次因本机 CLI 登录过期失败，用户重新登录后通过）。用的是 `--mcp-config` 临时文件加 `--strict-mcp-config`，没写项目的 `.mcp.json`：同样不碰用户配置，还省去项目服务器的信任确认，属于验收做法的细节调整。
 
@@ -48,7 +48,7 @@
   - 实测验收：`python -I tests/daz/accept_item2.py` 五轮全部通过（记录 `work/daz-runs/item2-20261205-122147.json`）：tools（每个工具的结果与 DAZ 自己读到的一致，执行脚本关着时被拒）、raw（开关打开后的值、打印、报错行号、一步撤销；Iray 渲染 2.0 秒期间第二个调用 0.0 秒被以“正忙”拒绝，presence 最大间隔 2.03 秒，渲染后照常响应）、off（`DBMCP_LISTEN=0` 不写 presence、不认领）、modal（模态对话框期间报忙、不认领，关掉后恢复）、cursor（别的脚本转事件循环时调用正常返回、不死锁；它设了忙碌光标时报忙、不认领）。每轮后 DAZ 关闭时 presence 和空收件箱被删，MCP 调用几秒内返回“没有找到正在监听”；真实配置、DazScriptServer 的设置和令牌文件不变；实例文件夹和注册表键已删。“界面照常响应”没有单独测界面延迟，依据是间接的：插件空闲时每 100 ms 只查一次信箱，测试对话框的计时器按时关掉了对话框，场景脚本的事件循环照常运转。
   - 实测发现并修好的问题：①工具一结束客户端马上发下一个请求会被误判为忙（presence 还没改回空闲），改为插件先把 presence 写成实际状态再写回执（SPEC.md D2）；②DS 6.26 的 `Object.prototype` 上挂着 Qt 信号名的只读访问器（如 `selected`），对普通对象赋这些键会被静默忽略，摘要和详情里的“选中”因此一直丢失，工具脚本的结果对象改用无原型对象；③DAZ Script 6.25 起每个对象都有 `className()`，`run_daz_script` 曾把普通对象和数组误当成 DAZ 对象描述，已改。另外：脚本里的忙碌光标随脚本结束而清除，原来“工具里设光标”的测法不成立，改由场景脚本自己持有光标来测（cursor 轮）。
   - 下面是开工时的记录。
-  - 插件 `daz/plugin/`：信箱核心 `DbmcpMailbox.*` 从 DazBlenderBridge 的 `DbbMailbox`（`2b8f8dc`）改写，文件头注明来源；`DbmcpPlugin.cpp` 在主线程用计时器每次认领一个请求，有弹窗、忙碌光标、进度条、渲染、载入或清空场景时不认领；presence 由单独的心跳线程写，工具长时间占住主线程（如渲染）时 presence 照常更新并标为忙，服务器不会误判 DAZ 已关。原始脚本开关是菜单 Connect > DazBlenderMCP > Allow AI Scripts (This Session)，默认关、只管本次会话，开关本身在 C++ 里把关。
+  - 插件 `daz/plugin/`：信箱核心 `DbmcpMailbox.*` 从 DazBlenderBridge 的 `DbbMailbox`（`029c519`）改写，文件头注明来源；`DbmcpPlugin.cpp` 在主线程用计时器每次认领一个请求，有弹窗、忙碌光标、进度条、渲染、载入或清空场景时不认领；presence 由单独的心跳线程写，工具长时间占住主线程（如渲染）时 presence 照常更新并标为忙，服务器不会误判 DAZ 已关。原始脚本开关是菜单 Connect > DazBlenderMCP > Allow AI Scripts (This Session)，默认关、只管本次会话，开关本身在 C++ 里把关。
   - 工具（DAZ Script，`daz/plugin/scripts/dbmcp_tools.dsa`，编进 DLL 的资源；`DBMCP_SCRIPTS` 可改用仓库里的副本调试）：`get_scene_summary`、`get_node_details`（节点可按 `#id`、完整路径、名字、标签指定，有歧义时列出候选）、`capture_viewport`（JPEG/PNG，全黑帧报错）、`run_daz_script`（每次一步撤销，出错时回行号和出错前的打印）；另有第 1 项的 `get_app_info`。规格 `protocol/SPEC.md` 新增 DAZ 端规则 D1–D5。
   - 本地检查：`python -I tools/build_daz_plugin.py` 编出插件并跑 C++ 单元测试（12 项通过，信箱样本经 Python 校验器检查）；DAZ Script 工具在 Node 下用替身对象测（`tests/daz_stub.js`、`tests/test_daz_tools.py`，没有 node 时跳过）。负向对照：对工具脚本做 6 处变异（去掉原始脚本开关、相机排到灯光前、按标签代替名字找节点、出错时不收撤销、不查全黑帧、按显示值算“已改动”），每处都有测试变红。
   - 实测工具：`tools\daz_run.ps1`（独立实例 `Mc<Name>`，从 DazBlenderBridge 的驱动改写）和 `tests/daz/accept_item2.py`（五轮：tools、raw、off、modal、cursor，对照上面的验收标准逐条记录）。
@@ -193,7 +193,7 @@
     - 结果里新建的集合和骨架有重复（同一数据块出现在 `bpy.data` 的多个集合里），改为按指针去重。
     - 验收脚本的判据错了两处，已改正：Blender 只在工具跑过 5 秒时由心跳标“忙”（原来按 1 秒判断）；相对路径 `pkg` 不到 4 个字符，在服务器的参数检查就被拒了，没走到 DAZ 端的检查（改用 `exports/pkg`）。
   - 没实测的：DAZ 端拒绝内容目录里的路径只有本地桩测试（实测怕万一写进用户的内容库）；`hd`、`active_morphs`、`sliders` 的导出和 Blender 端 `apply_daz_pose`、`subdivision` 设为 false 只在本地测试里过了参数。
-  - Bridge 会话已把本项调用的函数写进它的 AGENTS.md，当公开接口维护（它的用户同意；Bridge 本地提交 a196aa5、daf8760、65459c9）。
+  - Bridge 会话已把本项调用的函数写进它的 AGENTS.md，当公开接口维护（它的用户同意；Bridge 本地提交 fd7c08c、c4a0fc3、6e2ec47）。
 
 #### 5b. Blender→DAZ
 
@@ -213,7 +213,7 @@
   - 两边找不到 Bridge、包的格式、版本或方向不对时，在改动任何东西之前就拒绝。
 - 做法：Blender 端调用 Bridge 的 `exporter.plan_export` 和 `clothing.plan_clothing`（只算出要写的文件，不写），查过同名文件后再调用 `exporter.write_export` 写出；DAZ 端调用 `dbb_import.js` 的 `readManifest` 和 `loadPackage`。
   - 原因：`export_to_daz`、`export_clothing` 会直接写，没有写之前查同名文件的机会。
-  - 这三个 Blender 端函数原先不在 Bridge 的公开接口名单上，经文字请求，Bridge 已登记（2026-12-06，它的提交 `f961414`）。
+  - 这三个 Blender 端函数原先不在 Bridge 的公开接口名单上，经文字请求，Bridge 已登记（2026-12-06，它的提交 `627d08c`）。
 - 验收（DS 6.26 独立实例；Blender 5.2.5 和 5.3.0，临时配置、临时 `TEMP`；内容目录用测试自己建的临时文件夹，不写用户的内容库）：
   - Blender 端：从 5a 导入的 G9 出发，在 Blender 里做一个形态键、摆一个姿势、在多级精度上雕一处、做一件衣服，经 MCP 各导出一次。
     - 写出的文件与场景脚本直接调用 Bridge 写出的相同。
@@ -231,18 +231,18 @@
     - 场景前后不变：形态键的值、姿势、修改器和多级精度的级别都精确到最后一位，也不加撤销项（三次撤销回到导出前的上一个改动）。
     - 拒绝 14 种参数错误和 Bridge 自己的拒绝，以及编辑模式、没烘焙的多级精度，被拒时都不写文件；已有同名文件时列出并拒绝，`replace` 后覆盖。没有 Bridge 扩展时说明（负向对照是上面的导出）。
     - 用户的 Blender 配置和系统临时目录的 `quit.blend` 不变。
-  - DAZ 侧：`python -I tests/daz/accept_item5b.py` 39 项全过（记录 `work/daz-runs/item5b-20261206-194843.json`，用 Bridge 的 `1f405f8`；之前用旧载入器的一次是 `item5b-20261206-082928.json`；独立实例 McItem5b 和 McItem5bNone，用完删掉）。载入的是 Blender 5.3 侧经 MCP 导出的三个包。
+  - DAZ 侧：`python -I tests/daz/accept_item5b.py` 39 项全过（记录 `work/daz-runs/item5b-20261206-194843.json`，用 Bridge 的 `a087fd2`；之前用旧载入器的一次是 `item5b-20261206-082928.json`；独立实例 McItem5b 和 McItem5bNone，用完删掉）。载入的是 Blender 5.3 侧经 MCP 导出的三个包。
     - 人物包：形变 McBelly 的值是 0.7，姿势预设的 1380 个通道与 DAZ 里读到的一致；结果标明内容目录没有映射，并带上 Bridge 的提示。
     - 烘焙包：贴图挂在 Body 材质的 Displacement Strength 上，范围与包一致，别的材质不变。
     - 衣服包：由 Transfer Utility 适配到 G9（误差 0.044 cm，15 根骨骼），存成可穿戴资产。再次载入被拒，`replace` 后覆盖并列出。每次载入不到 1 秒。
     - 拒绝以下情况，都什么都不改：相对路径、`..`、不存在的路径、别的文件、没有清单的文件夹、5a 的包（方向不对）、版本或格式不对的包。场景里没有人物时载入失败，场景不变。中途失败（贴图已挂上，衣服文件不存在）时整步撤回，材质和全部值回到原样。
     - 撤销：每次载入是一步撤销。不一致的有两处。
       - 人物包撤销后所有值回到原样，但载入的形变 McBelly 和嘴部自动跟随建的一个修正形变留在人物上（值 0，不改形状）：DAZ 用 `openFile` 合并文件时不进撤销栈。
-      - 衣服包：起初（Bridge 旧载入器）撤销后适配好的衣服没了，衣服的原始网格却回到场景根上。以文字告诉 Bridge 会话后，它查明 Transfer Utility 会丢掉同一个撤销步里在它之前记录的所有撤销项（所以同一次载入里衣服之前的改动也撤不回），改为锁住撤销栈完成整个衣服步骤（它的提交 `1f405f8`）。现在撤销后适配好的衣服留在场景里，不再冒出原始网格，其余改动正常撤回。
+      - 衣服包：起初（Bridge 旧载入器）撤销后适配好的衣服没了，衣服的原始网格却回到场景根上。以文字告诉 Bridge 会话后，它查明 Transfer Utility 会丢掉同一个撤销步里在它之前记录的所有撤销项（所以同一次载入里衣服之前的改动也撤不回），改为锁住撤销栈完成整个衣服步骤（它的提交 `a087fd2`）。现在撤销后适配好的衣服留在场景里，不再冒出原始网格，其余改动正常撤回。
       - 用户裁决（2026-12-06）：形变残留接受并记录；衣服先是接受“原始网格回来”，Bridge 改了以后改为接受“适配好的衣服留下”（SPEC.md D12、工具说明、README）。验收按实测断言只留下这些，形变的值都为 0；用旧载入器的记录核对过，新断言会判失败。
     - 没有 Bridge 脚本时说明 Bridge 没装、什么都不改（负向对照是主运行）。
   - 实测发现并修好的问题：
-    - Bridge 的烘焙经骨骼矩阵还原姿势，通道值的最后几位会变（直接调用 Bridge 实测：14 根骨骼，最大差 5.96e-08）。工具改为在 Bridge 算完之后把人物的每个姿势通道精确设回原值（SPEC.md B14），已以文字告诉 Bridge 会话。Bridge 随后经它的用户同意修好了（它的提交 `d3a0111`，接口不变）；工具里的设回保留，用户装的可能是旧版 Bridge。
+    - Bridge 的烘焙经骨骼矩阵还原姿势，通道值的最后几位会变（直接调用 Bridge 实测：14 根骨骼，最大差 5.96e-08）。工具改为在 Bridge 算完之后把人物的每个姿势通道精确设回原值（SPEC.md B14），已以文字告诉 Bridge 会话。Bridge 随后经它的用户同意修好了（它的提交 `048b389`，接口不变）；工具里的设回保留，用户装的可能是旧版 Bridge。
     - 验收脚本的问题，已改正：
       - 比较 DSON 时没去掉 `asset_info.modified` 时间。
       - 场景状态带原始值，超出结果的 4 万字符上限；改为只回摘要，原始值留在 Blender 里。
@@ -254,7 +254,7 @@
 #### 5c. 动画（DazBlenderBridge 交换格式 0.10）
 
 - 2026-12-07 加入规划：用户在对话里选择“加进规划并做”。
-  - 起因：Bridge 第 10.1 项（它的提交 `3e8c8b4`）把动画加进了交换格式 0.10。
+  - 起因：Bridge 第 10.1 项（它的提交 `ee1dab9`）把动画加进了交换格式 0.10。
     - DAZ 端 `exportPackage` 多了 `animation`（默认关）。
     - Blender 端 `import_package` 多了 `animation` 和 `set_timeline`，都默认开。
   - 不做的话：带动画的包经本项目导入时，会照默认值改掉场景的帧率和帧范围，而工具既不能关掉，也不报导入了什么动画。
@@ -277,7 +277,7 @@
 - 代价：
   - DAZ 端的工具脚本编在 DLL 里：要重编插件，并经用户同意装进 DAZ 插件文件夹（要点 UAC）。
   - 真实环境要重新运行一次 `install.cmd` 才能更新，这也要经用户同意。
-- 进展（2026-12-07）：已完成，验收全部通过，用的是 Bridge 的 `3e8c8b4`。新编的 DLL 经用户在对话里同意（“只装 DLL 再验收”）装进了 DAZ 插件文件夹（SHA-256 `c0b933c0…`）。提交（`41de34b`）后，经用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC；`install.cmd status` 显示四个客户端的登记都指向本项目。
+- 进展（2026-12-07）：已完成，验收全部通过，用的是 Bridge 的 `ee1dab9`。新编的 DLL 经用户在对话里同意（“只装 DLL 再验收”）装进了 DAZ 插件文件夹（SHA-256 `c0b933c0…`）。提交（`41de34b`）后，经用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC；`install.cmd status` 显示四个客户端的登记都指向本项目。
   - DAZ 侧：`python -I tests/daz/accept_item5c.py` 20 项全过（记录 `work/daz-runs/item5c-20261207-015506.json`，独立实例 McItem5c，用完删掉）。
     - 场景是 G9 加衬衫，在第 0–29 帧给 5 个变换通道和一个形变打关键帧，当前时间在第 12 帧。
     - 带动画导出用 18.6 秒，7 个对象都带动画，清单的时间轴是 30 fps、第 0–29 帧、当前第 12 帧，通过 Bridge 的 `validate.py --strict`。
@@ -292,7 +292,7 @@
 
 #### 5d. Blender→DAZ 动画（DazBlenderBridge 第 10.2 项）
 
-- 2026-12-07 加入规划：Bridge 会话通知它的第 10.2 项（提交 `b5fbaac`）后，用户在对话里选择“加进规划并做”。
+- 2026-12-07 加入规划：Bridge 会话通知它的第 10.2 项（提交 `205002e`）后，用户在对话里选择“加进规划并做”。
   - Bridge 的改动：交换格式仍是 0.10，只加可选内容。
     - Blender 端 `plan_export` 多了 `animation`、`frame_start`、`frame_end`，报告多了 `animation`。
     - DAZ 端 `loadPackage` 遇到带时间轴的包，会设 DAZ 的时间步长、动画范围、播放范围和当前帧，并替换范围内的关键帧；结果多了 `timeline`，每个姿势多了 `frames`、`keys`、`blocked`。
@@ -308,19 +308,19 @@
   - DAZ 独立实例：载入这个包，时间轴和关键帧与包一致（DAZ 当初打的关键帧值能往返回来）；撤销一步的效果实测并记录；中途失败时时间轴和关键帧都还原，并有负向对照。
   - 本地测试覆盖新参数和旧版 Bridge 的情况，并有负向对照。
 - 代价：同第 5c 项，DAZ 端要重编 DLL 并经用户同意安装（要点 UAC）；真实环境重装另外问。
-- 撤销实测和用户裁决（2026-12-07）：用 Bridge `b5fbaac` 试跑时，载入成功后撤销一步，关键帧、帧率、动画范围和当前时间都回来了，但原来比包的帧范围宽的播放范围被截到包的末帧（24 fps 下的 [2000, 12000] 变成 [2000, 4640]）。原因是 DAZ 撤销时先恢复播放范围，这时动画范围还没恢复，播放范围就被截断了；载入失败时取消撤销步骤也一样。
-  - 按本项的规定报告用户，用户在对话里选“请 Bridge 修（推荐）”。修法以文字发给 Bridge 会话，它在提交 `e957bb7` 改了 `setTimeline` 的顺序：先把动画范围扩成新旧并集，再设播放范围，最后设新的动画范围。它自己也实测过，并有旧版本做负向对照。
-  - 本项要求 Bridge `e957bb7` 及以后的版本。工具在载入失败时自己还原时间轴的代码保留，给更早的加载器兜底；它的负向对照在本地测试里。
+- 撤销实测和用户裁决（2026-12-07）：用 Bridge `205002e` 试跑时，载入成功后撤销一步，关键帧、帧率、动画范围和当前时间都回来了，但原来比包的帧范围宽的播放范围被截到包的末帧（24 fps 下的 [2000, 12000] 变成 [2000, 4640]）。原因是 DAZ 撤销时先恢复播放范围，这时动画范围还没恢复，播放范围就被截断了；载入失败时取消撤销步骤也一样。
+  - 按本项的规定报告用户，用户在对话里选“请 Bridge 修（推荐）”。修法以文字发给 Bridge 会话，它在提交 `57d57e2` 改了 `setTimeline` 的顺序：先把动画范围扩成新旧并集，再设播放范围，最后设新的动画范围。它自己也实测过，并有旧版本做负向对照。
+  - 本项要求 Bridge `57d57e2` 及以后的版本。工具在载入失败时自己还原时间轴的代码保留，给更早的加载器兜底；它的负向对照在本地测试里。
 - 进展（2026-12-07）：已完成，验收全部通过。
-  - 新编的 DLL 经用户在对话里同意（“等 Bridge 修完再装”）在 Bridge 提交 `e957bb7` 之后装进 DAZ 插件文件夹（SHA-256 `c183d762…`）。
+  - 新编的 DLL 经用户在对话里同意（“等 Bridge 修完再装”）在 Bridge 提交 `57d57e2` 之后装进 DAZ 插件文件夹（SHA-256 `c183d762…`）。
   - 提交 `50470ef` 后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器 `catalog.py` 和两个 Blender 版本的扩展 `bridge.py` 与仓库里的相同。
-  - Blender 侧：`python -I tests/blender/accept_item5d.py` 31 项全过（记录 `work/blender-runs/item5d-20261207-052658`，Bridge `e957bb7`）。Blender 5.2.5 和 5.3.0 各一个带窗口的实例，导入第 5c 项动画包（场景变为 30 fps、第 0–29 帧、当前第 12 帧）后导出：
+  - Blender 侧：`python -I tests/blender/accept_item5d.py` 31 项全过（记录 `work/blender-runs/item5d-20261207-052658`，Bridge `57d57e2`）。Blender 5.2.5 和 5.3.0 各一个带窗口的实例，导入第 5c 项动画包（场景变为 30 fps、第 0–29 帧、当前第 12 帧）后导出：
     - `animation: true`：姿势预设有 1390 个通道，其中 618 个逐帧有值；清单和结果的时间轴是 30 fps、第 0–29 帧、当前第 12 帧，人物节点的移动也在里面。第 5c 项 DAZ 打的关键帧值原样回来：左上臂 Z 第 10 帧 -40、右大腿 X 第 8 帧 -30、髋 Y 位移第 29 帧 -5、人物 X 位移第 29 帧 40。
     - 文件和时间轴与直接调用 Bridge 的 `plan_export` 一致，通过 `validate.py --strict`。导出用时不到 1 秒。
     - 导出前后当前帧、时间轴、姿势、所有关键帧和数据块数都不变，也不加撤销步骤。
     - `frame_start: 5, frame_end: 14` 导出第 5–14 帧，数值与整段导出的第 5–14 帧相同；不带动画的导出（负向对照）没有时间轴，数值等于第 12 帧的。
     - 只给 `animation` 不给 `pose`、不带动画却给帧参数、空范围、给衣服加动画，都按 `invalid_arguments` 拒绝；负数帧和小数帧被服务器的参数校验拦下。这些情况都什么也不写。
-  - DAZ 侧：`python -I tests/daz/accept_item5d.py` 27 项全过（记录 `work/daz-runs/item5d-20261207-052528.json`，独立实例 McItem5d，用完删掉）。载入的是 Blender 侧 04:22 那轮导出的包：从 `b5fbaac` 到 `e957bb7`，Bridge 的导出器和包的写法都没变。场景是 G9，时间轴设为 24 fps、动画范围第 0–100 帧、播放范围第 10–60 帧、当前第 7 帧，左上臂 Z 在第 5、40 帧有关键帧。
+  - DAZ 侧：`python -I tests/daz/accept_item5d.py` 27 项全过（记录 `work/daz-runs/item5d-20261207-052528.json`，独立实例 McItem5d，用完删掉）。载入的是 Blender 侧 04:22 那轮导出的包：从 `205002e` 到 `57d57e2`，Bridge 的导出器和包的写法都没变。场景是 G9，时间轴设为 24 fps、动画范围第 0–100 帧、播放范围第 10–60 帧、当前第 7 帧，左上臂 Z 在第 5、40 帧有关键帧。
     - 故意让第二个姿势预设缺一帧（第一个已经打上关键帧、时间轴也已经改了）：经工具载入时报失败，关键帧和时间轴都原样；直接调用 Bridge 的加载器再取消撤销步骤，也都原样。
     - 动画包：载入用时 0.61 秒，DAZ 变为 30 fps、动画和播放范围第 0–29 帧、当前第 12 帧。在第 0、5、8、10、12、20、29 帧上，1390 个通道都显示预设的值，没有被挡住的通道。往返值误差在 1e-5 以内。范围外的旧关键帧保留，范围内的被替换。撤销一步后关键帧和时间轴完全复原。
     - 第 5–14 帧的包：DAZ 变为第 5–14 帧、当前第 12 帧，抽样帧的值都对。静态姿势包（负向对照）：结果没有时间轴，DAZ 的时间轴不变。
@@ -330,7 +330,7 @@
   - 没实测的情况只有本地测试（含负向对照）：
     - Bridge 的 `plan_export` 没有动画参数时，`export_to_daz` 拒绝；
     - DAZ 加载器早于第 10.2 项时，`load_from_blender` 拒绝；
-    - 加载器在 `b5fbaac` 到 `e957bb7` 之间时，工具在载入失败后自己还原时间轴。
+    - 加载器在 `205002e` 到 `57d57e2` 之间时，工具在载入失败后自己还原时间轴。
   - 残余风险：带动画导出时，Bridge 逐帧切换场景再切回原帧。骨骼姿势会由工具精确放回，但有关键帧的其他属性（物体变换、形态键值）上没打关键帧的手动改动，会被切帧覆盖成关键帧的值。
 
 ### 6. 安装、登记和发布

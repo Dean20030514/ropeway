@@ -18,6 +18,6 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later），各文件开头注明了来源：
 
 - `server/dbmcp/mailbox.py`：信箱的写入、在线和认领规则（来自 `src/dbb_format/mailbox.py`）。
-- DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `2b8f8dc`）。
+- DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `029c519`）。
 
 仓库里另有几个构建和测试脚本改写自 DazBlenderBridge，不随发布包分发。

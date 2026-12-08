@@ -44,7 +44,7 @@ class Stop(Exception):
 
 def items(field):
     """Length of an object file's array field: the list itself, or since DazBlenderBridge's array files (its format
-    0.11, d689fb3) a Block {"offset", "count"} pointing into objects/<id>.bin, whose count is the number of items."""
+    0.11, 68de911) a Block {"offset", "count"} pointing into objects/<id>.bin, whose count is the number of items."""
     if isinstance(field, dict):
         return field["count"]
     return len(field)

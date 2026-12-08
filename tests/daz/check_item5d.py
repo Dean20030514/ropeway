@@ -10,7 +10,7 @@ library (read only), sets Daz Studio to 24 fps, frames 0-100, play range 10-60, 
 l_upperarm's Z rotation at frames 5 and 40. Then:
   planted: anim with a second pose preset that lacks a frame: the first keys the figure after DazBlenderBridge set the
       timeline, the second fails; the call fails and every key and the timeline are as they were. DazBlenderBridge's
-      loader called directly in an undo hold that is then cancelled does the same from its commit e957bb7 (before it
+      loader called directly in an undo hold that is then cancelled does the same from its commit 57d57e2 (before it
       the play range stayed cut to the package's frames: the tool's own repair is for those loaders);
   anim: the result's timeline and the pose's frames, keys and blocked channels; Daz Studio at 30 fps, frames 0-29,
       the time at frame 12; at frames 0, 5, 8, 10, 12, 20 and 29 Daz shows each channel's preset value (but those it
@@ -118,11 +118,11 @@ class Check(check_item5b.Check):
         b = self.daz("bridge_load", id=self.g9, manifest=manifest)
         k2, tl2 = self.keys(), self.timeline()
         self.record["planted"]["direct"] = {"bridge": b, "timeline": tl2, "keys_back": k2["keyed"] == k0["keyed"]}
-        # measured 2026-12-07 with DazBlenderBridge b5fbaac: the cancel put the play range back before the animation
-        # range, so it stayed cut to the package's frames ([2000, 4640]); its e957bb7 sets the ranges so that undo
+        # measured 2026-12-07 with DazBlenderBridge 205002e: the cancel put the play range back before the animation
+        # range, so it stayed cut to the package's frames ([2000, 4640]); its 57d57e2 sets the ranges so that undo
         # gives them back. The tool's own repair stays for older loaders (negative control: tests/test_daz_tools.py)
         self.check("the same load through DazBlenderBridge's loader directly, in an undo hold that is then cancelled, "
-                   "puts the keys and the whole timeline back too (DazBlenderBridge from its commit e957bb7)",
+                   "puts the keys and the whole timeline back too (DazBlenderBridge from its commit 57d57e2)",
                    b["ok"] is False and b["during"]["step"] == STEP and k2["keyed"] == k0["keyed"] and tl2 == tl0,
                    self.record["planted"]["direct"])
         self.timeline(set=tl0)
@@ -185,7 +185,7 @@ class Check(check_item5b.Check):
         self.record["anim"]["undo"] = {"undo": u, "changed": changed[:10], "timeline_before_load": tl0,
                                        "timeline_after_undo": tl2, "timeline_restored": tl2 == tl0}
         self.check("one undo puts every key and the timeline (time step, animation and play range, time) back as they "
-                   "were before the load (rule D12; DazBlenderBridge from its commit e957bb7)",
+                   "were before the load (rule D12; DazBlenderBridge from its commit 57d57e2)",
                    u["undone"] == UNDO and not changed and tl2 == tl0, self.record["anim"]["undo"])
 
     def frame_range(self):

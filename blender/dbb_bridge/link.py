@@ -139,7 +139,8 @@ def handle_next(root=None):
             labels = ", ".join(o["object"] for o in list(result["objects"].values())[:3])
             more = len(result["objects"]) - 3
             ok = True
-            message = f"Blender imported {len(result['objects'])} objects: {labels}" + (f" and {more} more" if more > 0 else "")
+            done = "posed" if result.get("update") else "imported"
+            message = f"Blender {done} {len(result['objects'])} objects: {labels}" + (f" and {more} more" if more > 0 else "")
             warnings = list(result["warnings"])
         except Exception as e:  # the reply says why; the listener goes on
             ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"

@@ -1,4 +1,4 @@
-# Exchange package format 0.10
+# Exchange package format 0.11
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
@@ -64,6 +64,9 @@ A package is a folder:
   caches"), rule 23; `Manifest.content_dirs`, rule 24; `Object.fitted_to` (the FittedTo record, see "Fitted to a
   figure not in the package"), rule 25, and rules 12 and 13 for it. These were added as optional fields without a new version
   (0.10 was not released yet), so a 0.10 reader that does not know one ignores it.
+- Changes in 0.11: pose updates (`Object.update` and `Object.update_of`, rule 26; see "Pose updates"). A 0.10 reader
+  would take an update for a figure without a mesh, so the version changes, and 0.11 readers do not read 0.10
+  packages (rule 1).
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -161,6 +164,40 @@ attached to the figure already in Blender.
   read their rest value.
 - A different rest shape means the figure was changed in Daz Studio (or exported with other morphs as shape keys)
   since it was imported: the Object's rest shape includes what the figure's shape moves, so it would not fit.
+
+## Pose updates
+
+Plan item 14.2: a `daz_to_blender` package can carry only the pose, the slider values, the transform and the
+animation of figures already imported, without their meshes.
+
+- Writer: each figure asked for (a fitted figure stands for the figure it is fitted to, through every follow link)
+  and the figures fitted to it, each an Object with `update` `"pose"`. An update carries `skeleton`, `pose`,
+  `controls`, `driven_channels`, `offset_channels`, `driven_pivots`, `world_matrix`, `node` and `animation` as a whole
+  export has them, and no geometry: a `mesh` without vertices (`Source.vertex_count` 0), no `materials`, `morphs` or
+  skin weights. The figure itself (`conform_target` null) has `update_of`, a FittedTo naming it as it is in the
+  reader's scene: name, label, `asset_url`, vertex count, bone centres and rest-shape vertices, measured as a whole
+  export with the same settings measures them (morphs exported as shape keys at 0, sliders at 0). Props, geografts,
+  shells and strands are left out (the writer says so). Every Object of a package with an update is an update. The
+  fitted figures' controls may lack links Daz makes only when a morph is dialled (see "Sliders"); after a whole export
+  in the same session they are there.
+- Reader: each `update_of` figure is found as a `fitted_to` figure is (see "Fitted to a figure not in the package":
+  the same name, `asset_url` and vertex count, bone centres and rest-shape samples within 0.001 cm, the selected one
+  when several fit). When one is not found the reader changes nothing and says to send the whole figure first. On the
+  figure's armature: the armature object takes `world_matrix`; every bone of the update and of the figures fitted to
+  it that the armature has takes its `pose` as on import (bones with slider parts the user's part); every slider
+  Control the armature has a property for takes its `value`. The `driven_channels` are driven anew from the update's
+  controls: their controls hold the user's own part as a constant (see "Controls"), so the drivers of the import
+  would keep the twist, eyelid and pectoral turns sent then. Bones and sliders it lacks are reported, with how many
+  and their names; so are a fitted figure's own bones whose centres differ from the armature's, except those its
+  `driven_pivots` move (Genesis 9 Mouth's tongue follows a toe corrective, so its centres move with the pose). Without `animation`, an action the armature plays would hide the pose: it is set aside, kept, and
+  reported. The action of the shape keys of the meshes the armature deforms is set aside the same way, with or
+  without `animation` (an update carries no morphs, so their keys would be from before).
+- With a Rigify control rig made by the reader (plan item 12.3), the pose goes onto its controls as the reader moves
+  Daz animation onto them (plan item 10.4), the limbs at FK; when the controls only take a pose, the action they
+  play is set aside as above.
+- With `animation`, the keys go into a new action with a slot of its own, as an import keys them; the action the
+  armature had is kept. With a Rigify control rig the Daz bones' keys are then baked onto its controls, also into a
+  new action.
 
 ## Shells
 
@@ -605,7 +642,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.10`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.11`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -654,6 +691,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `conform_target` | string\|null | yes | | `id` of the figure this one is fitted to (clothing), or null. Must be a figure. |
 | `graft` | Graft\|null | figure | | For a geograft, how it joins the figure in `conform_target` (see "Geografts"); null for other figures. |
 | `fitted_to` | FittedTo\|null | no | | For a figure fitted to a figure the package does not carry, which one (see "Fitted to a figure not in the package"); absent or null otherwise. |
+| `update` | string\|null | no | `pose` | The Object updates a figure already imported (see "Pose updates"); absent or null for a whole object. |
+| `update_of` | FittedTo\|null | no | | For an update without a `conform_target`, the figure it updates (see "Pose updates"); absent or null otherwise. |
 | `shell` | Shell\|null | no | | For a geometry shell, the surface it copies (see "Shells"); absent or null for other objects. |
 | `strands` | Strands\|null | no | | For hair written as strands, its strand file (see "Strands"); absent or null for other objects. |
 | `hd` | HD\|null | no | | The subdivided shape at High Resolution (see "HD shapes"); absent or null when not exported. |
@@ -1021,6 +1060,10 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 25. Fitted to a figure not in the package: only a `figure` in a `daz_to_blender` package has `fitted_to`, and then
     its `conform_target` and `graft` are null; `fitted_to.vertex_count` is at least 1; `centers` has at least one
     bone; `samples` has at least one entry, with indices below `vertex_count`, ascending and unique.
+26. Pose updates: only a `figure` in a `daz_to_blender` package has `update`, and when one Object has it every Object
+    has it; an update has no vertices, `materials`, `morphs` or skin weights, `parent` and `graft` null, and no
+    `fitted_to`, `shell`, `strands`, `hd` or `cache`; it has `update_of` exactly when its `conform_target` is null,
+    which follows rule 25's checks of `fitted_to`.
 
 ## DSON assets written by "Blender to Daz"
 

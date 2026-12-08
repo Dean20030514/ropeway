@@ -1,10 +1,12 @@
 """Small generated packages for tests: no Daz content involved.
 
 `cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft,
-the paint shell and the animation (`cube_frame`) it uses every record of the format. `llf_csv()` and `facecap_txt()` write face capture
+the paint shell and the animation (`cube_frame`) it uses every record of the format; `pose_update_package()` turns a
+package into pose updates (plan item 14.2). `llf_csv()` and `facecap_txt()` write face capture
 recordings (plan item 9.3b), `ifacialmocap_frame()` the live app's frames (plan item 9.3c).
 """
 
+import copy
 import math
 import re
 
@@ -355,13 +357,14 @@ def _translate(d):
     return [[1.0, 0.0, 0.0, d[0]], [0.0, 1.0, 0.0, d[1]], [0.0, 0.0, 1.0, d[2]], [0.0, 0.0, 0.0, 1.0]]
 
 
-def cube_shirt():
+def cube_shirt(fig=None):
     """A shirt fitted to the cube (plan item 12.4), not a graft: a box 11 cm wide around it, weighted like it, with its
     own `upper` centre 0.25 cm higher than the cube's and a bone of its own, `flap` (turned 20 degrees about X in the
     pose), carrying a flap in front. Follows the cube's Stretch and BendFix; its own corrective ShirtFix reads `tip`,
-    a bone of the cube only. Its bones' pose matrices are Daz's for a follower: the cube bone's moved by the difference
-    of the centres, `flap` turned about its own centre below the shirt's `upper`."""
-    fig = cube_figure()
+    a bone of the cube only. Its bones' pose matrices are Daz's for a follower of the cube figure record `fig` (the
+    default cube figure): the cube bone's moved by the difference of the centres, `flap` turned about its own centre
+    below the shirt's `upper`."""
+    fig = fig or cube_figure()
     vertices = [[x * 1.1, y, z * 1.1] for x, y, z in fig["mesh"]["vertices"]]
     vertices += [[-2.0, 14.0, 6.0], [2.0, 14.0, 6.0], [2.0, 18.0, 6.0], [-2.0, 18.0, 6.0]]
     faces = [list(f) for f in fig["mesh"]["faces"]] + [[12, 13, 14, 15]]
@@ -531,9 +534,10 @@ def _mesh(vertices, faces, group):
             "subd_render_level": 2}
 
 
-def person_figure():
+def person_figure(rotations=None):
     """A stick person with Genesis 9's bone names (plan item 14.1: Ferry's Rigify rig on generated data): a strip 1 cm
-    wide along each bone, weighted to it; at rest, no morphs or controls."""
+    wide along each bone, weighted to it; no morphs or controls; at rest, or posed by `rotations` (bone -> Daz
+    rotation channels, degrees)."""
     skeleton = [_bone(*b) for b in _person_bones()]
     vertices, faces, weights = [], [], {}
     for b in skeleton:
@@ -556,15 +560,16 @@ def person_figure():
                        "properties": {"Base Color": {"value": [0.8, 0.6, 0.5], "image": None}}}],
         "skeleton": skeleton,
         "skin": {"method": "linear", "weights": weights},
-        "pose": _posed(skeleton),
+        "pose": _posed(skeleton, rotations),
         "morphs": [], "controls": [], "driven_channels": [], "offset_channels": [], "driven_pivots": [],
     }
 
 
-def person_shirt():
+def person_shirt(rotations=None):
     """A shirt fitted to the stick person: a tube around the spine and a sleeve along each arm, blended across the
     joints, with a bone of its own at the left cuff, `l_cuff` (turned CUFF_Z degrees about Z in the pose), and a
-    corrective SleeveFix on the left elbow that reads the person's l_forearm."""
+    corrective SleeveFix on the left elbow that reads the person's l_forearm. Its bones posed as the person's are by
+    `rotations` (person_figure)."""
     person = {b["name"]: b for b in person_figure()["skeleton"]}
     vertices, faces, weights = [], [], {}
 
@@ -609,7 +614,7 @@ def person_shirt():
                        "properties": {"Base Color": {"value": [0.2, 0.5, 0.2], "image": None}}}],
         "skeleton": skeleton,
         "skin": {"method": "linear", "weights": weights},
-        "pose": _posed(skeleton, {"l_cuff": [0.0, 0.0, CUFF_Z]}),
+        "pose": _posed(skeleton, dict(rotations or {}, l_cuff=[0.0, 0.0, CUFF_Z])),
         "morphs": [{"name": "SleeveFix", "label": "Sleeve Fix", "group": TESTS, "kind": "corrective", "value": 0.0,
                     "min": 0.0, "max": 1.0, "source_url": None,
                     "deltas": [[elbow + i, 0.0, 1.5, 0.0] for i in range(4)], "control": "SleeveFix:Value"}],
@@ -620,9 +625,9 @@ def person_shirt():
     }
 
 
-def person_package(shirt=False):
-    """(manifest, objects): the stick person, and with `shirt` the shirt on it."""
-    objects = [person_figure()] + ([person_shirt()] if shirt else [])
+def person_package(shirt=False, rotations=None):
+    """(manifest, objects): the stick person, and with `shirt` the shirt on it, posed by `rotations` (person_figure)."""
+    objects = [person_figure(rotations)] + ([person_shirt(rotations)] if shirt else [])
     manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
                                     objects=objects, created=CREATED)
     return manifest, {o["id"]: o for o in objects}
@@ -867,6 +872,58 @@ def add_cube_animation(manifest, objects):
         if oid in objects:
             objects[oid]["animation"] = {"world_matrices": [fr["world"] for fr in frames], "channels": []}
     return manifest, objects
+
+
+# ----------------------------------------------- pose updates (plan item 14.2, format/SPEC.md "Pose updates")
+
+def cube_posed_package(f, shirt=True, tip_twist=0.0):
+    """cube_figure_package(sliders=True, shirt=shirt) with the cube figure as `cube_frame(f)` shows it: its pose,
+    world matrix and sliders' own values (the Stretch morph as exported), the shirt following it. `tip_twist`: the
+    user's own part (degrees) of tip's X rotation, which tip:XRotate drives (Daz adds what the control gives to it)."""
+    manifest, objects = cube_figure_package(sliders=True, shirt=shirt)
+    fig = objects["CubeFigure"]
+    fr = cube_frame(f)
+    next(p for p in fr["pose"] if p["bone"] == "tip")["rotation"][0] += tip_twist
+    next(c for c in fig["controls"] if c["id"] == "tip:XRotate")["value"] = float(tip_twist)
+    world = pose.world_matrices(fig["skeleton"], fr["pose"], fr["world"], fr["centers"])
+    for p in fr["pose"]:
+        p["world_matrix"] = [list(r) for r in world[p["bone"]]]
+    fig["pose"], fig["world_matrix"] = fr["pose"], [list(r) for r in fr["world"]]
+    for c in fig["controls"]:
+        if c["slider"]:
+            c["value"] = fr["own"][c["id"]]
+    if shirt:
+        objects["CubeShirt"] = cube_shirt(fig)
+    return manifest, objects
+
+
+def pose_update_package(manifest, objects):
+    """(manifest, objects): the figures of a daz_to_blender package as pose updates of themselves: no geometry,
+    materials, morphs or skin weights, a figure without a conform_target naming itself in update_of (fitted_to_of);
+    props, geografts, shells, strands and figures fitted to something left out lose their place, and the animation
+    keeps no morph channels."""
+    keep = {oid: o for oid, o in objects.items()
+            if o["type"] == "figure" and not o.get("graft") and not o.get("fitted_to") and not o.get("strands")}
+    keep = {oid: o for oid, o in keep.items() if o["conform_target"] is None or o["conform_target"] in keep}
+    out = []
+    for o in keep.values():
+        u = copy.deepcopy(o)
+        for k in ("hd", "cache", "fitted_to", "shell", "strands"):
+            u.pop(k, None)
+        u.update(update="pose", update_of=fitted_to_of(o) if o["conform_target"] is None else None, parent=None,
+                 graft=None, mesh={"vertex_count": 0, "vertices": [], "faces": [], "face_groups": [],
+                                   "face_group_indices": [], "face_materials": [], "uv_sets": [],
+                                   "active_uv_set": None, "subd_viewport_level": 0, "subd_render_level": 0},
+                 materials=[], morphs=[], skin={"method": o["skin"]["method"], "weights": {}})
+        u["source"] = dict(o["source"], vertex_count=0)
+        if u.get("animation"):
+            u["animation"]["channels"] = [c for c in u["animation"]["channels"] if "morph" not in c]
+        out.append(u)
+    m = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION, objects=out,
+                             created=CREATED)
+    if manifest.get("timeline") is not None and any(u.get("animation") for u in out):
+        m["timeline"] = dict(manifest["timeline"])
+    return m, {u["id"]: u for u in out}
 
 
 # a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest

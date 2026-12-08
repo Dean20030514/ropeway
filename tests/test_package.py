@@ -44,6 +44,26 @@ class PackageTest(unittest.TestCase):
         shirt = synth.person_shirt()
         self.assertEqual({b["name"] for b in shirt["skeleton"]} - names, {"l_cuff"})
 
+    def test_pose_update_packages(self):
+        """Plan item 14.2: pose updates of a posed cube figure, of an animated one and of the person with its shirt
+        are written, read back strictly and carry no geometry."""
+        samples = (synth.pose_update_package(*synth.cube_posed_package(12)),
+                   synth.pose_update_package(*synth.cube_figure_package(sliders=True, animated=True, shirt=True)),
+                   synth.pose_update_package(*synth.person_package(shirt=True, rotations={"l_forearm": [0, 0, 40]})))
+        for i, (manifest, objects) in enumerate(samples):
+            folder = os.path.join(self._tmp.name, f"update{i}")
+            package.write_package(folder, manifest, objects)
+            pkg = package.read_package(folder, strict=True)
+            self.assertEqual(pkg.objects, objects)
+            self.assertEqual(sorted(objects), sorted(o for o in objects if objects[o]["type"] == "figure"))
+            for o in objects.values():
+                self.assertEqual((o["update"], o["mesh"]["vertex_count"], o["materials"], o["morphs"]),
+                                 ("pose", 0, [], []))
+                self.assertEqual(o["update_of"] is None, o["conform_target"] is not None)
+        self.assertEqual(sorted(samples[0][1]), ["CubeFigure", "CubeShirt"])
+        self.assertIsNotNone(samples[1][0].get("timeline"))
+        self.assertIsNone(samples[0][0].get("timeline"))
+
     def test_files_are_utf8_json_without_bom_and_lf(self):
         self.write_sample()
         with open(os.path.join(self.dir, "manifest.json"), "rb") as f:

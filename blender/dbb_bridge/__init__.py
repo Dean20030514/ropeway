@@ -294,7 +294,8 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
             return {"CANCELLED"}
         for w in result["warnings"][:20]:
             self.report({"WARNING"}, w)
-        self.report({"INFO"}, f"Imported {len(result['objects'])} objects in {result['timings']['total']:.1f} s")
+        done = "Posed" if result.get("update") else "Imported"
+        self.report({"INFO"}, f"{done} {len(result['objects'])} objects in {result['timings']['total']:.1f} s")
         return {"FINISHED"}
 
 

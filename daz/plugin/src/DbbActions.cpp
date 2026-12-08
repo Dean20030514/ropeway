@@ -121,6 +121,16 @@ DbbQuickSendToBlenderAction::DbbQuickSendToBlenderAction()
     setObjectName(QStringLiteral("DbbQuickSendToBlenderAction"));
 }
 
+DbbQuickSendPoseToBlenderAction::DbbQuickSendPoseToBlenderAction()
+    : DbbScriptAction(QStringLiteral("Send Pose to Blender"),
+                      QStringLiteral("Sends only the pose and animation of the selected figures, which are in Blender "
+                                     "already, with the settings used last time (Ferry)."),
+                      QStringLiteral("Send to Blender.dsa"),
+                      {QVariantMap{{QStringLiteral("quick"), true}, {QStringLiteral("poseOnly"), true}}})
+{
+    setObjectName(QStringLiteral("DbbQuickSendPoseToBlenderAction"));
+}
+
 DbbLoadFromBlenderAction::DbbLoadFromBlenderAction()
     : DbbScriptAction(QStringLiteral("Load from Blender..."),
                       QStringLiteral("Loads the morphs, pose, animation and clothing Blender sent (Ferry)."),

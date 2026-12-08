@@ -1,6 +1,7 @@
 // The plugin's menu items (plan item 11.1): "Send to Blender..." and "Load from Blender..." under File > Send To,
-// where Daz Studio's own bridges put theirs, and the one-click "Send to Blender" (plan item 12.1: the same script with
-// {quick: true}, which sends with the settings saved last time). Each runs its DAZ script, found where the plugin's
+// where Daz Studio's own bridges put theirs, the one-click "Send to Blender" (plan item 12.1: the same script with
+// {quick: true}, which sends with the settings saved last time) and "Send Pose to Blender" (plan item 14.2: {quick:
+// true, poseOnly: true}, the pose and animation of figures already in Blender). Each runs its DAZ script, found where the plugin's
 // listener finds Load from Blender.dsa. Texts stay English in code (the sibling Chinese translation translates them at
 // paint time); the menu path stays English because Daz saves it into menus.dsx, and a translated segment makes Daz
 // add a second menu.
@@ -53,6 +54,13 @@ class DbbQuickSendToBlenderAction : public DbbScriptAction
     Q_OBJECT
 public:
     DbbQuickSendToBlenderAction();
+};
+
+class DbbQuickSendPoseToBlenderAction : public DbbScriptAction
+{
+    Q_OBJECT
+public:
+    DbbQuickSendPoseToBlenderAction();
 };
 
 class DbbLoadFromBlenderAction : public DbbScriptAction

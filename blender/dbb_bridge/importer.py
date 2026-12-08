@@ -1083,12 +1083,14 @@ def apply_user_channels(rig, rec, values):
         pb.location = [sum(tmap[i][k] * tr[k] for k in range(3)) for i in range(3)]
 
 
-def add_correctives(rig, mesh_obj, rec, report, chain=None):
+def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False):
     """Drivers for what the figure's controls drive (format/SPEC.md "Controls", "Sliders"): the shape keys of its
     correctives and expression morphs, its driven bone channels, and on the helper bones (`add_slider_helpers`) the
     slider parts of its channels and its moved joint centres. A control too long to inline (or read by a spline) gets
     a hidden property of the armature with a driver of its own (formula.plan_drivers). A fitted figure's bone sources
-    may name bones of the figures it is fitted to (`chain`, as `_fitted_chain` gives it). Returns counts."""
+    may name bones of the figures it is fitted to (`chain`, as `_fitted_chain` gives it). Returns counts.
+    `driven_only` (a pose update, plan item 14.2): only the driven bone channels, their drivers (and the hidden
+    properties they read) made anew, as a driven channel's control holds the user's own part as a constant."""
     counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots",
                             "intermediates"), 0)
     controls = {c["id"]: c for c in rec.get("controls", [])}
@@ -1096,6 +1098,8 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
     driven = rec.get("driven_channels", [])
     offsets = rec.get("offset_channels", [])
     pivots = rec.get("driven_pivots", [])
+    if driven_only:
+        keyed, offsets, pivots = [], [], []
     if not (keyed or driven or offsets or pivots):
         return counts
     bones = _by_bone(chain or [rec], "skeleton")
@@ -1185,8 +1189,10 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
     slots = arkit_slots(rig)
     for cid in cut:
         path = prop_path(sliders.hidden_name(cid))
-        if path in made:  # another object of the figure reads the same control
+        if path in made and not driven_only:  # another object of the figure reads the same control
             continue
+        if driven_only:
+            rig.driver_remove(path)
         rig[sliders.hidden_name(cid)] = 0.0
         expr, variables = drivers[cid]
         problem = _scripted_driver(new_driver(rig, path), expr, rig, variables, slots)
@@ -1197,6 +1203,8 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None):
     for nid, (owner, path, index), label, count in jobs:
         if nid not in drivers:
             continue
+        if driven_only:
+            owner.driver_remove(path, index)
         node = folded[nid]
         if isinstance(node, float):
             if index is None:
@@ -1221,7 +1229,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
 
     `animation`: key the package's animation when it has one (format/SPEC.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
-    frame (else the keys are re-timed to the scene's frame rate)."""
+    frame (else the keys are re-timed to the scene's frame rate). A package of pose updates (format/SPEC.md "Pose
+    updates") poses the figures already in the scene instead (update.apply_updates; its result has "update")."""
     t0 = time.monotonic()
     report = Report(folder)
     pkg = package.read_package(folder)
@@ -1231,6 +1240,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.content_dirs = list(pkg.manifest["content_dirs"])
     objects = dict(pkg.objects)
     ordered = pkg.object_list()
+    if any(r.get("update") for r in ordered):  # plan item 14.2: the pose of figures already in the scene
+        from . import update  # it imports this module
+        return update.apply_updates(context, pkg, report, animation, set_timeline)
     # plan item 12.4: a figure fitted to a figure already in the scene follows it as if both had come in this package
     # (its record then names a stand-in for that figure as its conform_target); else it comes in on its own
     attached = {}  # record id -> (figure mesh, armature)

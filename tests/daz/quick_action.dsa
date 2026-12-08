@@ -1,8 +1,9 @@
 // DAZ Studio version 6 filetype DAZ Script
 // Plan item 12.1 acceptance 1, the menu part: the plugin's one-click item "Send to Blender" (DbbQuickSendToBlenderAction)
-// exists next to "Send to Blender..." and "Load from Blender..." and sits in File > Send To. Records the three actions
-// (text, group, default menu, class) and a name no action has (negative control: findAction returns null), the items of
-// every File > Send To submenu, then triggers the one-click item once. With a job {"plugin": true} daz_run.ps1 points
+// exists next to "Send to Blender..." and "Load from Blender..." and sits in File > Send To; plan item 14.2 acceptance 3:
+// so does "Send Pose to Blender" (DbbQuickSendPoseToBlenderAction). Records the four actions (text, group, default
+// menu, class) and a name no action has (negative control: findAction returns null), the items of every File > Send To
+// submenu, then triggers each one-click item once. With a job {"plugin": true} daz_run.ps1 points
 // DBB_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
 // "Send to Blender: prompts are off (-noPrompt), so <path> was not run" instead of running it (DbbActions.cpp); without
 // that job DBB_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
@@ -13,8 +14,8 @@
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, cases: {}, errors: {} };
-    const NAMES = ["DbbQuickSendToBlenderAction", "DbbSendToBlenderAction", "DbbLoadFromBlenderAction",
-        "DbbNoSuchAction"];
+    const NAMES = ["DbbQuickSendToBlenderAction", "DbbQuickSendPoseToBlenderAction", "DbbSendToBlenderAction",
+        "DbbLoadFromBlenderAction", "DbbNoSuchAction"];
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
@@ -53,11 +54,15 @@
     });
 
     step("trigger", function () {
-        const a = MainWindow.getActionMgr().findAction("DbbQuickSendToBlenderAction");
-        if (!a) { throw new Error("DbbQuickSendToBlenderAction not found"); }
-        a.trigger();
-        processEvents();
-        return { triggered: true };
+        const r = {};
+        ["DbbQuickSendToBlenderAction", "DbbQuickSendPoseToBlenderAction"].forEach(function (n) {
+            const a = MainWindow.getActionMgr().findAction(n);
+            if (!a) { throw new Error(n + " not found"); }
+            a.trigger();
+            processEvents();
+            r[n] = true;
+        });
+        return { triggered: r };
     });
 
     out.ok = h.noErrors(out);

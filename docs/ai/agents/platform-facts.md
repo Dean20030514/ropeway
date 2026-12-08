@@ -531,7 +531,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Runs: probes 20261207-031357-DForce (current frame only) and 20261207-032053-DForce2 (custom range);
   `sim_g9.dsa` 20261207-032413-Sim (blown up), 20261207-035222-Sim2 (passing).
 
-## Rigify and Daz animation (Blender 5.2.5 and 5.3.0, plan item 10.4, `tests/blender/check_rigify_anim_g9.py`)
+## Rigify and Daz animation (Blender 5.2.5 and 5.3.0, plan items 10.4 and 14.2, `tests/blender/check_rigify_anim_g9.py`)
 
 - Rigify's `generate` keeps the new rig object's own transform (identity) and builds the bones in the metarig's
   object space: a figure away from the origin got a rig off its body (104 cm in the transfer) until the rig was put at
@@ -551,6 +551,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the knee by up to about 6e-5 m, differently each round of alignment (not converging): the check allows 0.01 cm at
   IK joints (user decision 2026-12-07).
 - G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
+- Not every pose of the hand can be put on Ferry's controls (measured 2026-12-08 on the stick person of
+  `test_pose_update_synth.py`, a 30 degree turn of each bone about each axis, then random poses; plan item 14.2):
+  Rigify's finger aims the first segment's ORG bone along its MCH chain, so that segment loses its twist (Daz X alone
+  2.1 cm off at the fingertip; bend and spread together 0.03-0.37 cm), and Rigify's thumb hangs from the palm where
+  Genesis 9's hangs from the hand (the thumb's first segment, or a metacarpal, turned: 0.5-1.5 cm off). Other bones
+  match within 1e-4 cm. The synthetic checks leave those bones at rest; a Daz pose that turns them lands off by that
+  much on a Rigify figure. 10.4's G9 animation keyed no hand bones, so it did not show there.
 - Runs: `check_rigify_anim_g9.py` on 20261207-012608-Anim (10.1's package); results `rigify-anim-check-*.json` there.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)

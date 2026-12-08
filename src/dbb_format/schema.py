@@ -10,7 +10,7 @@ import re
 from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.10"
+FORMAT_VERSION = "0.11"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -24,6 +24,8 @@ CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 # AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
 ANIMATED_BONE_CHANNELS = ("rotation", "translation", "scale", "general_scale")
 ROTATION_ORDERS = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
+# Object.update (format/SPEC.md "Pose updates")
+UPDATES = ("pose",)
 
 
 class Field:
@@ -80,6 +82,8 @@ RECORDS = {
         "conform_target": F("string|null"),
         "graft": F("Graft|null", "figure"),
         "fitted_to": F("FittedTo|null", "no"),
+        "update": F("string|null", "no", UPDATES),
+        "update_of": F("FittedTo|null", "no"),
         "shell": F("Shell|null", "no"),
         "strands": F("Strands|null", "no"),
         "hd": F("HD|null", "no"),
@@ -550,6 +554,8 @@ def _object_rules(obj, path, errors):
     fitted = obj.get("fitted_to")
     if fitted is not None:
         _fitted_to_rules(obj, fitted, path, errors)
+    if obj.get("update") is not None or obj.get("update_of") is not None:
+        _update_rules(obj, path, errors)
     shell = obj.get("shell")
     if shell is not None:
         _shell_rules(obj, shell, path, errors)
@@ -574,15 +580,42 @@ def _fitted_to_rules(obj, fitted, path, errors):
         return
     if obj["conform_target"] is not None or obj.get("graft") is not None:
         errors.append(f"{path}.fitted_to: an object with a conform_target or a graft has no fitted_to")
+    _figure_identity_rules(fitted, f"{path}.fitted_to", errors)
+
+
+def _figure_identity_rules(fitted, fpath, errors):
+    """Rule 25's checks of a FittedTo record (Object.fitted_to, Object.update_of)."""
     if fitted["vertex_count"] < 1:
-        errors.append(f"{path}.fitted_to.vertex_count: must be at least 1")
+        errors.append(f"{fpath}.vertex_count: must be at least 1")
     if not fitted["centers"]:
-        errors.append(f"{path}.fitted_to.centers: needs at least one bone")
+        errors.append(f"{fpath}.centers: needs at least one bone")
     indices = [s[0] for s in fitted["samples"]]
     if not indices:
-        errors.append(f"{path}.fitted_to.samples: needs at least one vertex")
+        errors.append(f"{fpath}.samples: needs at least one vertex")
     elif any(b <= a for a, b in zip(indices, indices[1:])) or indices[-1] >= fitted["vertex_count"]:
-        errors.append(f"{path}.fitted_to.samples: indices must be ascending, unique and below vertex_count")
+        errors.append(f"{fpath}.samples: indices must be ascending, unique and below vertex_count")
+
+
+def _update_rules(obj, path, errors):
+    """Rule 26, the part that needs only the object (all or none, the direction: validate_package_data)."""
+    if obj.get("update") is None:
+        errors.append(f"{path}.update_of: only an update names the figure it updates")
+        return
+    if obj["type"] != "figure":
+        errors.append(f"{path}.update: only a figure is updated")
+        return
+    if obj["mesh"]["vertex_count"] or obj["materials"] or obj["morphs"] or obj["skin"]["weights"]:
+        errors.append(f"{path}: an update has no vertices, materials, morphs or skin weights")
+    if obj["parent"] is not None or obj.get("graft") is not None:
+        errors.append(f"{path}: an update has parent and graft null")
+    extra = [k for k in ("fitted_to", "shell", "strands", "hd", "cache") if obj.get(k) is not None]
+    if extra:
+        errors.append(f"{path}.{extra[0]}: an update has none")
+    target = obj.get("update_of")
+    if (target is None) != (obj["conform_target"] is not None):
+        errors.append(f"{path}.update_of: an update has it exactly when its conform_target is null")
+    elif target is not None:
+        _figure_identity_rules(target, f"{path}.update_of", errors)
 
 
 def _cache_rules(obj, cache, path, errors):
@@ -969,6 +1002,10 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"{path}.{key}: {ref!r} is not an object in the package")
             elif key == "conform_target" and types[ref] != "figure":
                 errors.append(f"{path}.conform_target: {ref!r} is not a figure")
+    updates = sum(1 for oid in valid if objects[oid].get("update") is not None)
+    if 0 < updates < len(valid):  # rule 26, all or none
+        errors.append(f"objects: {updates} of {len(valid)} objects are updates; a package with an update holds "
+                      f"updates only")
     for i, entry in enumerate(manifest["objects"]):  # rule 13, followers
         obj = objects.get(entry["id"])
         target = objects.get(obj["conform_target"]) if isinstance(obj, dict) and obj.get("conform_target") else None
@@ -1016,6 +1053,8 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"objects/{oid}.strands.surface: {surface!r} has no faces")
         if obj.get("fitted_to") is not None and manifest["direction"] != "daz_to_blender":  # rule 25, the direction
             errors.append(f"objects/{oid}.fitted_to: only a daz_to_blender package carries it")
+        if obj.get("update") is not None and manifest["direction"] != "daz_to_blender":  # rule 26, the direction
+            errors.append(f"objects/{oid}.update: only a daz_to_blender package carries updates")
         cache = obj.get("cache")
         if cache is not None:  # rule 23, the timeline
             timeline = manifest.get("timeline")

@@ -5,15 +5,17 @@
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and nothing is sent
-// unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js sliderGroups() keys; none
-// when left out); animation: export the play range frame by frame; simulation (with animation): the shape of every
-// simulated object at every frame (dForce results); contentDirs (tests): the folders the package lists instead of Daz's
-// content directories. DzScript.result() gives null in Daz Studio 6.26: callers that need
-// the report call dbb_export.js exportPackage() and dbb_link.js themselves.
-// { quick: true, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1): the
-// settings the dialog saved last time, no dialog (the dialog only when none were saved yet), and it sends as the dialog
-// would.
+// animation, simulation, poseOnly, send, mailbox, contentDirs } to DzScript.execute(); nothing is shown then, and
+// nothing is sent unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js
+// sliderGroups() keys; none when left out); animation: export the play range frame by frame; simulation (with
+// animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
+// pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); contentDirs
+// (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
+// Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
+// { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
+// and, with poseOnly: true, its "Send Pose to Blender" (plan item 14.2): the settings the dialog saved last time, no
+// dialog (the dialog only when none were saved yet), and it sends as the dialog would; a pose goes to the folder's
+// " Pose" sibling, so the whole package stays as it was.
 // The report dialog is left out when the export and Blender's import went through without a warning
 // (dbb_link.js quietSend()); the outcome then goes to the status line and the log.
 (function () {
@@ -22,13 +24,18 @@
     const link = require(here + "/dbb_link.js");
     const settings = new DzAppSettings("DazBlenderBridge/SendToBlender");
 
-    function cleanName(text) {
+    const POSE_SUFFIX = " Pose";
+
+    function cleanName(text, poseOnly) {
         const s = String(text).replace(/[\\\/:*?"<>|]+/g, "_").replace(/^\s+|\s+$/g, "");
-        return s || "Scene";
+        return (s || "Scene") + (poseOnly ? POSE_SUFFIX : "");
     }
-    function defaultFolder() {
+    function selectedName(poseOnly) {
         const node = Scene.getPrimarySelection();
-        return App.getDocumentsPath() + "/DazBlenderBridge/Exports/" + cleanName(node ? node.getLabel() : "Scene");
+        return cleanName(node ? node.getLabel() : "Scene", poseOnly);
+    }
+    function defaultFolder(poseOnly) {
+        return App.getDocumentsPath() + "/DazBlenderBridge/Exports/" + selectedName(poseOnly);
     }
     function parseList(text) {
         return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
@@ -46,20 +53,19 @@
     function hasSaved() {
         return String(settings.getStringValue("folderParent", "")) !== "";
     }
-    // what the dialog would start from, for the one-click item
-    function saved() {
-        const node = Scene.getPrimarySelection();
+    // what the dialog would start from, for the one-click items (poseOnly: Send Pose to Blender)
+    function saved(poseOnly) {
         const off = slidersOff();
         const animation = settings.getBoolValue("animation", false);
-        return { folder: settings.getStringValue("folderParent", "") + "/" + cleanName(node ? node.getLabel() : "Scene"),
+        return { folder: settings.getStringValue("folderParent", "") + "/" + selectedName(poseOnly),
             morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
             hd: settings.getBoolValue("hd", false),
             sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; }),
             animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
-            send: settings.getBoolValue("send", true) };
+            poseOnly: poseOnly, send: settings.getBoolValue("send", true) };
     }
 
-    function ask() {
+    function ask(startPoseOnly) {
         const dlg = new DzBasicDialog();
         dlg.caption = "Send to Blender";
 
@@ -68,8 +74,11 @@
         dlg.addWidget(folderLabel);
         const folderEdit = new DzLineEdit(dlg);
         const remembered = settings.getStringValue("folderParent", "");
-        const node = Scene.getPrimarySelection();
-        folderEdit.text = remembered ? remembered + "/" + cleanName(node ? node.getLabel() : "Scene") : defaultFolder();
+        function suggested(poseOnly) {
+            return remembered ? remembered + "/" + selectedName(poseOnly) : defaultFolder(poseOnly);
+        }
+        const poseStart = startPoseOnly === undefined ? settings.getBoolValue("poseOnly", false) : startPoseOnly;
+        folderEdit.text = suggested(poseStart);
         dlg.addWidget(folderEdit);
         const browse = new DzPushButton(dlg);
         browse.text = "Browse...";
@@ -125,9 +134,25 @@
         const simBox = new DzCheckBox(dlg);
         simBox.text = "With the animation, export dForce simulation results (the shape at every frame)";
         simBox.checked = settings.getBoolValue("simulation", true);
-        simBox.enabled = animBox.checked;
-        connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on; });
         dlg.addWidget(simBox);
+
+        // plan item 14.2: the figure is in Blender already, only its pose and animation go (format/SPEC.md "Pose
+        // updates"); its morphs and sliders above still name the rest shape Blender knows it by
+        const poseBox = new DzCheckBox(dlg);
+        poseBox.text = "Pose and animation only (the figure is already in Blender; keep the morphs and pose controls "
+            + "above as they were for it)";
+        poseBox.checked = poseStart;
+        function poseToggled(on) {
+            hdBox.enabled = !on;
+            simBox.enabled = !on && animBox.checked;
+            // the suggested folder follows; one the user typed stays
+            if (String(folderEdit.text) === suggested(!on)) { folderEdit.text = suggested(on); }
+        }
+        hdBox.enabled = !poseStart;
+        simBox.enabled = !poseStart && animBox.checked;
+        connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on && !poseBox.checked; });
+        connect(poseBox, "toggled(bool)", poseToggled);
+        dlg.addWidget(poseBox);
 
         const sendBox = new DzCheckBox(dlg);
         sendBox.text = "Import in Blender right away when Blender is listening";
@@ -145,11 +170,15 @@
         settings.setBoolValue("hd", hdBox.checked);
         settings.setBoolValue("animation", animBox.checked);
         settings.setBoolValue("simulation", simBox.checked);
+        settings.setBoolValue("poseOnly", poseBox.checked);
         groupBoxes.forEach(function (g) { off[g.key] = !g.box.checked; });
         settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
-        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked, hd: hdBox.checked,
+        const poseOnly = poseBox.checked;
+        return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
+            hd: hdBox.checked && !poseOnly,
             sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
-            animation: animBox.checked, simulation: animBox.checked && simBox.checked, send: sendBox.checked };
+            animation: animBox.checked, simulation: animBox.checked && simBox.checked && !poseOnly, poseOnly: poseOnly,
+            send: sendBox.checked };
     }
 
     // one-click send: Blender imports it when it listens; never fails the export
@@ -191,6 +220,9 @@
             return;
         }
         const lines = r.objects.map(function (o) {
+            if (o.update) {
+                return o.label + " (" + o.type + ", pose only)";
+            }
             return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys"
                 + (o.hd ? ", HD level " + o.hd : "") + ")";
         });
@@ -213,11 +245,13 @@
     const arg = args && args.length && args[0] ? args[0] : null;
     const preset = arg && arg.folder ? arg : null;
     const quick = !preset && !!arg && arg.quick === true;
+    const quickPose = quick && arg.poseOnly === true;
     if (!preset && Scene.getNumSelectedNodes() === 0) {
-        MessageBox.information("Select a figure or a prop first.", "Send to Blender", "&OK");
+        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure or a prop first.",
+            "Send to Blender", "&OK");
         return;
     }
-    const opts = preset || (quick && hasSaved() ? saved() : ask());
+    const opts = preset || (quick && hasSaved() ? saved(quickPose) : ask(quick ? quickPose : undefined));
     if (!opts) {
         return;
     }
@@ -232,7 +266,8 @@
     try {
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
-            animation: !!opts.animation, simulation: !!opts.simulation, contentDirs: opts.contentDirs || null });
+            animation: !!opts.animation, simulation: !!opts.simulation, poseOnly: !!opts.poseOnly,
+            contentDirs: opts.contentDirs || null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

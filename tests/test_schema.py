@@ -21,13 +21,20 @@ def _mailbox_samples():
     return [("MailboxPresence", presence), ("MailboxRequest", request), ("MailboxReply", reply)]
 
 
+def _update_sample():
+    """A pose update (plan item 14.2, rule 26): the animated cube figure and the shirt that follows it."""
+    manifest, objects = synth.pose_update_package(*synth.cube_figure_package(sliders=True, animated=True, shirt=True))
+    return {"manifest": manifest, "objects": objects}
+
+
 def _roots():
-    """(label, root, validate, key, record) for both package directions and the mailbox messages."""
+    """(label, root, validate, key, record) for both package directions, a pose update and the mailbox messages."""
     d2b = _support.sample_d2b()
     b2d = {"manifest": synth.blender_to_daz_manifest(displacement=True)}  # the map first: its fields get checked
     cloth = {"manifest": synth.blender_to_daz_manifest(clothing=True)}  # and here the clothing's
     out = [
         ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
+        ("daz_to_blender pose update", _update_sample(), _support.validate_root, "manifest", "Manifest"),
         ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
          "manifest", "Manifest"),
         ("blender_to_daz clothing", cloth, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
@@ -138,7 +145,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.9", "0.11", "1.10", "0", "0.10.0", "x.y", None, 1):
+        for bad in ("0.1", "0.9", "0.10", "0.12", "1.11", "0", "0.11.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -663,6 +670,53 @@ class RuleTest(unittest.TestCase):
                 self.root["objects"]["Hat"]["fitted_to"] = None
             else:
                 self.root["objects"]["Hat"].pop("fitted_to", None)
+            self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_26_updates(self):
+        # plan item 14.2: a pose update carries the pose of figures already in Blender, nothing else
+        def weights(f, _s):
+            f["skin"]["weights"] = {"hip": [[0, 1.0]]}
+
+        cache = copy.deepcopy(_support.sample_d2b()["objects"]["CubeFigure"]["cache"])
+        cases = [
+            (lambda f, s: s.pop("update"), "1 of 2 objects are updates; a package with an update holds updates only"),
+            (weights, "an update has no vertices, materials, morphs or skin weights"),
+            (lambda f, s: f.__setitem__("morphs", copy.deepcopy(synth.cube_figure()["morphs"][:1])),
+             "an update has no vertices, materials, morphs or skin weights"),
+            (lambda f, s: s.__setitem__("parent", "CubeFigure"), "an update has parent and graft null"),
+            (lambda f, s: f.__setitem__("cache", copy.deepcopy(cache)), "cache: an update has none"),
+            (lambda f, s: f.__setitem__("update_of", None), "an update has it exactly when its conform_target is null"),
+            (lambda f, s: s.__setitem__("update_of", copy.deepcopy(f["update_of"])),
+             "an update has it exactly when its conform_target is null"),
+            (lambda f, s: f["update_of"].__setitem__("samples", []), "needs at least one vertex"),
+            (lambda f, s: f["update_of"].__setitem__("centers", {}), "needs at least one bone"),
+            (lambda f, s: f.__setitem__("update", "shape"), "update"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _update_sample()
+                self.assertEqual(_support.validate_root(self.root), [])
+                mutate(self.root["objects"]["CubeFigure"], self.root["objects"]["CubeShirt"])
+                self.assertReported(text)
+        # only an update names a figure, only a figure is updated, and only towards Blender
+        self.root = _support.sample_d2b()
+        self.root["objects"]["Hat"]["update_of"] = synth.fitted_to_of(self.root["objects"]["CubeFigure"])
+        self.assertReported("only an update names the figure it updates")
+        self.root = _support.sample_d2b()
+        self.root["objects"]["Hat"]["update"] = "pose"
+        self.assertReported("only a figure is updated")
+        self.root = _update_sample()
+        self.root["manifest"]["direction"] = "blender_to_daz"
+        self.root["manifest"]["assets"] = synth.blender_to_daz_manifest()["assets"]
+        self.assertReported("only a daz_to_blender package carries updates")
+        # null and absent mean "not an update"
+        for value in (None, "absent"):
+            self.root = _support.sample_d2b()
+            for key in ("update", "update_of"):
+                if value is None:
+                    self.root["objects"]["Hat"][key] = None
+                else:
+                    self.root["objects"]["Hat"].pop(key, None)
             self.assertEqual(_support.validate_root(self.root), [])
 
     def test_node(self):

@@ -1,19 +1,23 @@
 // DAZ Studio version 6 filetype DAZ Script
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.10) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.11) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
-//                       simulation: false })
-// returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd }], warnings: [...], timings: {...},
+//                       simulation: false, poseOnly: false })
+// returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
 // animation: { fps, frames, objects, caches } or null }. animation: the play range frame by frame (format/SPEC.md
 // "Animation"); simulation (with animation): the shape of every simulated object at every frame ("Vertex caches").
+// poseOnly (plan item 14.2, format/SPEC.md "Pose updates"): the figures of the selection (a selected follower's own
+// figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
+// and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
+// sliders should be chosen as for the whole send: they decide the rest shape Blender recognises the figure by.
 // Nothing here changes the scene for good: morph values that are switched to measure morph effects are restored, and
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
 
 const PLUGIN_VERSION = "0.2.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.10";
+const FORMAT_VERSION = "0.11";
 
 // ---------------------------------------------------------------- files
 
@@ -48,7 +52,9 @@ function folderOf(path) {
     return String(path).replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/[^\/]*$/, "");
 }
 
-function prepareFolder(folder) {
+function prepareFolder(folder, keepFiles) {
+    // keepFiles (a pose update): only the object files go; textures, strands and caches a Blender scene may still use
+    // stay
     const dir = new DzDir(folder);
     if (!dir.exists() && !dir.mkpath(folder)) {
         throw new Error("cannot create folder " + folder);
@@ -65,6 +71,9 @@ function prepareFolder(folder) {
         const names = od.entryList(["*.json"], DzDir.Files);
         for (let i = 0; i < names.length; i++) {
             od.remove(names[i]);
+        }
+        if (keepFiles) {
+            return;
         }
         const td = new DzDir(folder + "/" + TEXTURE_DIR);
         if (td.exists()) {
@@ -1104,14 +1113,15 @@ function restorePose(saved) {
     }
 }
 
-function processFamilyMorphs(family, opts, warnings, sliders) {
+function processFamilyMorphs(family, opts, warnings, sliders, restOnly) {
     // family: [{ entry, geo, morphs, rest(Float64Array), records: [], corr }], the root figure first, then its
     // followers; corr: what exportControls() found for that figure, or null; sliders: the root's (control id ->
     // { prop, ... }). Everything is measured with the root figure in its rest pose and the sliders at 0, so the rest
     // shape is what Daz shows with every bone channel and slider at 0 (correctives that are not exported at their rest
     // values included) whatever the current pose and expression. Morph values are switched to measure what each
     // exported shape morph does (including morphs it drives through formulas); the pose and the values are restored
-    // afterwards. Sets f.rest (rest shape) and f.records (Morph records).
+    // afterwards. Sets f.rest (rest shape) and f.records (Morph records). restOnly (a pose update): the rest shape
+    // alone, the morphs a whole export would carry at 0 as there, and no records.
     sliders = sliders || {};
     const isPoseDriven = makePoseDrivenTest();
     const isSliderDriven = makeSliderDrivenTest(sliders);
@@ -1158,7 +1168,7 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
             return f.morphs.some(function (m) { return String(m.getName()) === n || String(m.getValueControl().getLabel()) === n; });
         });
     });
-    if (missing.length) {
+    if (missing.length && !restOnly) {
         warnings.push("morphs not found: " + missing.join(", "));
     }
 
@@ -1187,7 +1197,7 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
         });
 
         // each exported morph: what changes, per object, when its control goes from 0 to 1
-        toggles.forEach(function (t) {
+        (restOnly ? [] : toggles).forEach(function (t) {
             const ctl = t.ctl;
             let target = 1;
             if (ctl.getMax() < 1 && ctl.isClamped && ctl.isClamped()) {
@@ -1248,7 +1258,7 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
 
         // correctives and expression morphs: their own deltas, driven by the object's own control; a fitted object's
         // morph without one follows the morph of the same name on the figure it is fitted to
-        family.forEach(function (f, fi) {
+        (restOnly ? [] : family).forEach(function (f, fi) {
             const nv = f.rest.length / 3;
             f.morphs.forEach(function (m) {
                 const name = String(m.getName());
@@ -1279,7 +1289,7 @@ function processFamilyMorphs(family, opts, warnings, sliders) {
         restorePose(pose);
     }
     // the controls whose own values the shape morph records hold (sampleAnimation)
-    family[0].shapeControls = toggles.map(function (t) { return { name: t.name, ctl: t.ctl }; });
+    family[0].shapeControls = restOnly ? [] : toggles.map(function (t) { return { name: t.name, ctl: t.ctl }; });
 }
 
 // ---------------------------------------------------------------- one object
@@ -1445,9 +1455,9 @@ function sortedBones(figure) {
     return out;
 }
 
-function exportFigureData(node, nv, warnings, sliders) {
+function exportFigureData(node, nv, warnings, sliders, noWeights) {
     // sliders: the root figure's (control id -> { prop, ... }); centres and end points are read with them at 0, the
-    // pose as Daz shows it (format/SPEC.md "Sliders")
+    // pose as Daz shows it (format/SPEC.md "Sliders"); noWeights (a pose update): the skinning method without weights
     const bones = sortedBones(node);
     const skeleton = [];
     const pose = [];
@@ -1489,12 +1499,12 @@ function exportFigureData(node, nv, warnings, sliders) {
         } else {
             skin.method = binding.getGeneralMapMode() === binding.DualQuat ? "dual_quaternion" : "linear";
         }
-        if (mode === binding.Local) {
+        if (mode === binding.Local && !noWeights) {
             warnings.push(node.getLabel() + ": local (TriAx) weight maps are not supported");
         }
         const names = {};
         skeleton.forEach(function (b) { names[b.name] = true; });
-        for (let i = 0; i < binding.getNumBoneBindings(); i++) {
+        for (let i = 0; i < (noWeights ? 0 : binding.getNumBoneBindings()); i++) {
             const bb = binding.getBoneBinding(i);
             const bone = bb.getBone();
             const map = bb.getWeights();
@@ -1513,7 +1523,7 @@ function exportFigureData(node, nv, warnings, sliders) {
                 skin.weights[String(bone.getName())] = list;
             }
         }
-    } else {
+    } else if (!noWeights) {
         warnings.push(node.getLabel() + ": figure without a skin binding");
     }
     return { skeleton: skeleton, pose: pose, skin: skin };
@@ -2177,6 +2187,41 @@ function contentDirs(given) {
     return out;
 }
 
+// a pose update's figures (plan item 14.2): each selected node's figure (a bone's own), up through what it is fitted to,
+// so a selected shirt sends the pose of the figure it is on
+function poseRoots(nodes, warnings) {
+    const out = [];
+    const seen = {};
+    const skipped = [];
+    for (let i = 0; i < nodes.length; i++) {
+        let n = nodes[i];
+        while (n && n.inherits("DzBone")) {
+            n = n.getSkeleton ? n.getSkeleton() : n.getNodeParent();
+        }
+        for (let k = 0; n && k < 8; k++) {
+            const t = (n.inherits("DzFigure") && n.getFollowTarget && n.getFollowTarget())
+                || (n.inherits("DzStrandHairNode") && n.getTargetNode && n.getTargetNode()) || null;
+            if (!t) {
+                break;
+            }
+            n = t;
+        }
+        if (!n) {
+            continue;
+        }
+        if (!n.inherits("DzFigure")) {
+            skipped.push(String(n.getLabel()));
+        } else if (!seen[nodeKey(n)]) {
+            seen[nodeKey(n)] = true;
+            out.push(n);
+        }
+    }
+    if (skipped.length) {
+        warnings.push("pose only: " + skipped.join(", ") + " left out (not a figure or fitted to one)");
+    }
+    return out;
+}
+
 function exportPackage(opts) {
     // changes to keyed properties are undone on the way out (finishKeys)
     const journal = { keys: {} };
@@ -2198,10 +2243,34 @@ function exportPackageNow(opts) {
         throw new Error("exportPackage: folder is required");
     }
     const folder = String(opts.folder).replace(/\\/g, "/").replace(/\/+$/, "");
-    const roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
-    const entries = collectEntries(roots, warnings);
+    const poseOnly = !!opts.poseOnly;
+    let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
+    if (poseOnly) {
+        roots = poseRoots(roots, warnings);
+    }
+    let entries = collectEntries(roots, warnings);
+    if (poseOnly) {
+        // figures and the figures fitted to them; what else hangs on them keeps its place in Blender
+        const left = [];
+        const kept = {};
+        entries = entries.filter(function (e) {
+            const ok = e.type === "figure" && !isStrands(e.node) && !e.node.inherits("DzGeometryShellNode")
+                && !exportGraft(e.node) && (!e.conform || kept[nodeKey(e.conform)]);
+            if (ok) {
+                kept[nodeKey(e.node)] = true;
+            } else {
+                left.push(String(e.node.getLabel()));
+            }
+            return ok;
+        });
+        if (left.length) {
+            warnings.push("pose only: " + left.length + " objects keep the place they have in Blender: "
+                + left.slice(0, 6).join(", ") + (left.length > 6 ? ", ..." : ""));
+        }
+    }
     if (!entries.length) {
-        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure or a prop"]), timings: timings };
+        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
+            + (poseOnly ? "" : " or a prop")]), timings: timings };
     }
     assignIds(entries);
     const idOf = {};
@@ -2287,7 +2356,9 @@ function exportPackageNow(opts) {
     });
     timings.controls = Date.now() - t;
     t = Date.now();
-    primeAutoFollow(entries, opts, correctiveNames, ownOf);
+    if (!poseOnly) { // no morphs to project: a pose update carries none
+        primeAutoFollow(entries, opts, correctiveNames, ownOf);
+    }
     timings.prime = Date.now() - t;
     // the projected morphs Daz has just created bring formulas of their own onto fitted figures' bones (Genesis 9
     // Mouth's tongue centres read facs_bs_MouthLowerDownLeft, facs_bs_JawOpen and more only from now on)
@@ -2327,7 +2398,7 @@ function exportPackageNow(opts) {
 
     t = Date.now();
     families.forEach(function (fam) {
-        processFamilyMorphs(fam, opts, warnings, slidersOf[rootKeyOf(fam[0].entry)] || {});
+        processFamilyMorphs(fam, opts, warnings, slidersOf[rootKeyOf(fam[0].entry)] || {}, poseOnly);
     });
     timings.morphs = Date.now() - t;
 
@@ -2337,9 +2408,9 @@ function exportPackageNow(opts) {
     // tests/daz/anim_g9.dsa), so the keys are put back first
     // with opts.simulation, the shape of every simulated object at every frame (format/SPEC.md "Vertex caches")
     const cacheKeys = {};
-    if (opts.simulation && !opts.animation) {
+    if (opts.simulation && !opts.animation && !poseOnly) {
         warnings.push("simulation results are exported with the animation only");
-    } else if (opts.simulation) {
+    } else if (opts.simulation && !poseOnly) { // a pose update has no vertices to move
         entries.forEach(function (e) {
             if (!e.reference && !e.strands && !e.node.inherits("DzGeometryShellNode") && isSimulated(e.node)) {
                 cacheKeys[nodeKey(e.node)] = true;
@@ -2357,7 +2428,7 @@ function exportPackageNow(opts) {
         timings.animation = Date.now() - t;
     }
 
-    prepareFolder(folder);
+    prepareFolder(folder, poseOnly);
     const store = new TextureStore(folder, warnings);
     const written = [];
     const objectRecords = []; // manifest entries
@@ -2371,48 +2442,55 @@ function exportPackageNow(opts) {
             }
             const node = e.node;
             const nv = f.rest.length / 3;
-            const mats = exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
+            const mats = poseOnly ? { materials: [], groupToMaterial: {} }
+                : exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
             const toRef = e.conform && fam[0].entry.reference && nodeKey(e.conform) === nodeKey(fam[0].entry.node);
             const record = {
                 id: e.id,
                 type: e.type,
                 name: String(node.getName()),
                 label: String(node.getLabel()),
-                parent: e.parent ? idOf[nodeKey(e.parent)] : null,
+                parent: e.parent && !poseOnly ? idOf[nodeKey(e.parent)] : null,
                 conform_target: e.conform && e.conform.inherits("DzFigure") && !e.strands && !toRef
                     ? idOf[nodeKey(e.conform)] : null,
-                source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: nv },
+                source: { asset_url: assetUrl(node), geometry_url: assetUrl(f.geo.mesh), vertex_count: poseOnly ? 0 : nv },
                 world_matrix: restWorldMatrix(node),
                 // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
                 node: { center: vec3(node.getOrigin()), orientation: quatHamilton(node.getOrientation()),
                     rotation_order: String(node.getRotationOrder()) },
-                mesh: e.strands ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
+                mesh: e.strands || poseOnly ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
                 materials: mats.materials,
                 morphs: f.records,
             };
+            if (poseOnly) { // format/SPEC.md "Pose updates": the figure in Blender it updates, by its rest shape
+                record.update = "pose";
+                record.update_of = record.conform_target ? null : fittedToOf(f, slidersOf[rootKeyOf(e)] || {});
+            }
             if (e.strands) {
                 const ts = Date.now();
                 record.strands = exportStrands(node, fam[0].entry.node, folder, e.id, mats,
                     e.conform ? idOf[nodeKey(e.conform)] : null, warnings);
                 timings.strands += Date.now() - ts;
             }
-            if (opts.hd && !e.strands && !node.inherits("DzGeometryShellNode")) {
+            if (opts.hd && !poseOnly && !e.strands && !node.inherits("DzGeometryShellNode")) {
                 const th = Date.now();
                 record.hd = exportHD(node, fam[0].entry.node, folder, e.id, record.mesh, record.world_matrix, warnings,
                     slidersOf[rootKeyOf(e)] || {});
                 timings.hd = (timings.hd || 0) + Date.now() - th;
             }
-            warnUnsupportedModifiers(node, warnings);
+            if (!poseOnly) {
+                warnUnsupportedModifiers(node, warnings);
+            }
             if (node.inherits("DzGeometryShellNode")) {
                 record.shell = exportShell(node, record.materials, idOf, warnings);
                 record.mesh = emptyMesh();
                 record.source.vertex_count = 0;
             }
             if (e.type === "figure") {
-                const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {});
+                const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, poseOnly);
                 const corr = corrOf[nodeKey(node)];
                 record.graft = null;
-                const graft = exportGraft(node);
+                const graft = poseOnly ? null : exportGraft(node);
                 if (graft && record.conform_target) {
                     record.graft = graft;
                 } else if (graft) {
@@ -2439,8 +2517,12 @@ function exportPackageNow(opts) {
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
             writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
-            written.push({ id: e.id, type: e.type, label: record.label, vertices: nv, morphs: f.records.length,
-                hd: record.hd ? record.hd.level : 0 });
+            const done = { id: e.id, type: e.type, label: record.label, vertices: poseOnly ? 0 : nv,
+                morphs: f.records.length, hd: record.hd ? record.hd.level : 0 };
+            if (poseOnly) {
+                done.update = "pose";
+            }
+            written.push(done);
         });
     });
     timings.write = Date.now() - t;

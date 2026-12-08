@@ -3,8 +3,8 @@
 // puts in to-daz/ (by their marker) and hands each one to that script ({claimed, mailbox}), which loads the package,
 // replies and removes the request and its marker.
 // Everything else stays in DAZ Script; without this plugin the user loads the same requests with Load from Blender.
-// It also adds the menu items File > Send To > Send to Blender, Send to Blender... and Load from Blender...
-// (DbbActions.h).
+// It also adds the menu items File > Send To > Send to Blender, Send Pose to Blender, Send to Blender... and Load from
+// Blender... (DbbActions.h).
 #include "DbbActions.h"
 #include "DbbMailbox.h"
 
@@ -39,8 +39,9 @@ public:
     DbbPlugin()
         // the name stays "DazBlenderBridge" (tests find the plugin by it); author and description say Ferry
         : DzPlugin(QStringLiteral("DazBlenderBridge"), QStringLiteral("Ferry contributors"),
-                   QStringLiteral("Ferry: adds File > Send To > Send to Blender (one click, last settings), Send to "
-                                  "Blender... and Load from Blender..., and loads "
+                   QStringLiteral("Ferry: adds File > Send To > Send to Blender (one click, last settings), Send Pose "
+                                  "to Blender (the pose and animation only), Send to Blender... and Load from "
+                                  "Blender..., and loads "
                                   "what Blender's Ferry add-on sends (Send to Daz) without a click: it watches the local "
                                   "mailbox folder and runs Load from Blender for each request."),
                    DBB_VERSION_MAJOR, DBB_VERSION_MINOR, DBB_VERSION_PATCH, 0)
@@ -216,3 +217,4 @@ DZ_CUSTOM_PLUGIN_DEFINITION(DbbPlugin)
 DZ_PLUGIN_CLASS_GUID(DbbSendToBlenderAction, 6B159738-7BD5-4291-9FAB-DC11C35F82BD);
 DZ_PLUGIN_CLASS_GUID(DbbLoadFromBlenderAction, E40B9BBD-2EA3-4DC2-A3C3-57AC6319F4AC);
 DZ_PLUGIN_CLASS_GUID(DbbQuickSendToBlenderAction, 132D4F44-C078-407A-88F8-F29112E587FA);
+DZ_PLUGIN_CLASS_GUID(DbbQuickSendPoseToBlenderAction, A4DF1974-9299-4AD9-9D98-35FF42355E32);

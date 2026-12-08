@@ -445,10 +445,23 @@ var ok = rm.doRender(opts);
         if not ours:
             self.record["modal"]["note"] = "a dialog the test did not open stayed open; left for the user"
             return
-        idle = self.wait_until(lambda: (q := self.presence()) and not q["busy"] and q,
-                               self.job.get("modalSeconds", 30) + 60)
+        # the test's dialog closes itself: the presence must move on from it, to idle, or to a dialog of Daz Studio's
+        # own that came up next (its welcome, the user's choice: never answered here; measured 2026-12-08)
+        moved = self.wait_until(lambda: (q := self.presence()) and (
+            not q["busy"] or (q.get("busy_reason") or {}).get("title") != MODAL_TITLE) and q,
+                                self.job.get("modalSeconds", 30) + 60)
         r, seconds = self.client.tool("get_app_info")
-        self.check("calls work again after the dialog closed", idle and not r["isError"], f"{seconds} s")
+        other = (moved or {}).get("busy_reason") or {}
+        if moved and moved["busy"] and other.get("kind") == "dialog":
+            self.record["modal"]["next_dialog"] = other
+            self.record["modal"]["note"] = ("Daz Studio's own dialog came up after the test's and stayed open; left for "
+                                            "the user")
+            self.check("after the dialog closed the presence names the next one, Daz Studio's own, and calls are "
+                       "refused naming it (rules D2 and M13)",
+                       r["isError"] and f'"{other.get("title")}"' in text_of(r), f"{text_of(r)[:300]} ({seconds} s)")
+        else:
+            self.check("calls work again after the dialog closed", moved and not moved["busy"] and not r["isError"],
+                       f"{seconds} s")
 
     def main(self):
         mode = self.job["mode"]

@@ -1,0 +1,289 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 22 acceptance, Daz side (tests/daz/accept_item22.py runs it through tools/daz_run.ps1): writes done.json
+// at once, then keeps running and answers tests/daz/check_item22.py with what Daz Studio itself reads, without the
+// tool script's code (it reads through other calls: getNumProperties/getProperty, findModifier, findProperty). The
+// check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
+//   {"op": "state"}  node count, roots, undo caption, unsaved changes, time and time step
+//   {"op": "undo"}  UndoStack.undo(), with the undo caption before and after
+//   {"op": "search", "words": [...], "hidden": bool, "ids": [...], "count_only": bool}  number properties (float and
+//        int; enum, bool and colour are int properties) of the nodes `ids`, else of every node that is not a bone and
+//        is a figure or has one above it, whose name, label, group path or modifier name holds every word (lower
+//        case), hidden ones only with `hidden`: their count, the nodes searched ([id, path] each) and per property
+//        the node's path and id, its address (<modifier>/<name> for a modifier's), label, type, hidden, alias,
+//        locked, value, raw value and default
+//   {"op": "props", "items": [{"id": <node>, "address": a}]}  each address looked up on its own (a node property by
+//        findProperty, a modifier's by findModifier and findProperty): found, how, label, value, raw value, default,
+//        hidden and keys [[ticks, value]]; the undo caption, time and time step
+//   {"op": "surfaces", "id": <node>, "read": [{"surface": s, "property": p}]}  the node's surfaces in order (name,
+//        label, shader, class) and the properties named: class, value (a float colour as stored: linear 0-1),
+//        color255 (an 8-bit colour: sRGB), map file, mappable; and the undo caption
+// It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
+// stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
+// Keep this file ASCII. Adapted from item4a_scene.dsa and item19_scene.dsa.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    // every key in the literal: DS 6.26's Object.prototype carries accessors a later plain assignment can hit (AGENTS.md)
+    const out = { ok: false, served: 0, errors: [], stopped: null, needs_save_before_clear: null,
+        needs_save_after_clear: null, nodes_after_clear: null };
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(ascii(JSON.stringify(value)));
+        f.close();
+    }
+    function readJson(name) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.ReadOnly)) { return null; }
+        const text = f.read();
+        f.close();
+        return JSON.parse(text);
+    }
+    function exists(name) {
+        return new DzFileInfo(dir + "/" + name).exists();
+    }
+    function pathOf(n) {
+        const names = [];
+        for (let p = n; p; p = p.getNodeParent()) { names.unshift(p.getName()); }
+        return names.join("/");
+    }
+    function nodeById(id) {
+        const n = Scene.findNodeByElementID(id);
+        if (!n) { throw new Error("no node with element id " + id); }
+        return n;
+    }
+    function number(x) {
+        return typeof x === "number" && isFinite(x) ? x : null;
+    }
+
+    function state() {
+        const nodes = Scene.getNodeList();
+        return {
+            node_count: nodes.length,
+            roots: nodes.filter(function (n) { return !n.getNodeParent(); }).map(function (n) {
+                return { id: n.elementID, path: pathOf(n), cls: n.className() };
+            }),
+            undo_caption: String(UndoStack.getUndoCaption()),
+            needs_save: Scene.needsSave(),
+            time: Scene.getTime(),
+            step: Scene.getTimeStep()
+        };
+    }
+
+    function undo() {
+        const before = String(UndoStack.getUndoCaption());
+        UndoStack.undo();
+        return { before: before, after: String(UndoStack.getUndoCaption()) };
+    }
+
+    // ---- properties
+
+    // the type as the tools name it: enum, bool and colour are int properties, so they are tested first
+    function typeOf(p) {
+        if (p.inherits("DzEnumProperty")) { return "enum"; }
+        if (p.inherits("DzBoolProperty")) { return "bool"; }
+        if (p.inherits("DzColorProperty")) { return "color"; }
+        if (p.inherits("DzFloatProperty")) { return "float"; }
+        return p.inherits("DzIntProperty") ? "int" : null;
+    }
+
+    // [property, its modifier's name or null]: the node's own, then each modifier's, by index
+    function entries(node) {
+        const list = [];
+        for (let i = 0; i < node.getNumProperties(); i++) { list.push([node.getProperty(i), null]); }
+        const o = node.getObject();
+        for (let m = 0; o && m < o.getNumModifiers(); m++) {
+            const mod = o.getModifier(m);
+            for (let i = 0; i < mod.getNumProperties(); i++) { list.push([mod.getProperty(i), String(mod.getName())]); }
+        }
+        return list;
+    }
+
+    function inScope(n) {
+        if (n.inherits("DzBone") || n.isEditorNode()) { return false; }
+        for (let p = n; p; p = p.getNodeParent()) {
+            if (p.inherits("DzSkeleton")) { return true; }
+        }
+        return false;
+    }
+
+    function search(cmd) {
+        const words = (cmd.words || []).map(function (w) { return String(w).toLowerCase(); });
+        const nodes = cmd.ids ? cmd.ids.map(nodeById) : Scene.getNodeList().filter(inScope);
+        const rows = [];
+        const scope = [];
+        let count = 0;
+        nodes.forEach(function (node) {
+            const path = pathOf(node);
+            scope.push([node.elementID, path]);
+            entries(node).forEach(function (e) {
+                const p = e[0];
+                const type = typeOf(p);
+                if (!type) { return; }
+                const hay = [p.getName(), p.getLabel(), p.getPath(), e[1] || ""].join("\n").toLowerCase();
+                if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) { return; }
+                if (!cmd.hidden && p.isHidden()) { return; }
+                count++;
+                if (cmd.count_only) { return; }
+                const numeric = type === "float" || type === "int";
+                rows.push({
+                    path: path, id: node.elementID,
+                    address: e[1] === null ? String(p.getName()) : e[1] + "/" + p.getName(),
+                    label: String(p.getLabel()), type: type, hidden: p.isHidden(), alias: p.isAlias(),
+                    locked: p.isLocked(), value: numeric ? number(p.getValue()) : null,
+                    raw: type === "float" ? number(p.getRawValue()) : null,
+                    "default": numeric ? number(p.getDefaultValue()) : null
+                });
+            });
+        });
+        return { count: count, nodes: nodes.length, scope: scope, rows: rows };
+    }
+
+    // a node property by findProperty; "<modifier>/<name>" by findModifier, then findProperty on it (getValueControl
+    // for a morph's "Value" when findProperty has none)
+    function lookUp(node, address) {
+        const slash = address.lastIndexOf("/");
+        if (slash < 0) {
+            return { p: node.findProperty(address, true), how: "findProperty" };
+        }
+        const o = node.getObject();
+        const mod = o ? o.findModifier(address.slice(0, slash)) : null;
+        if (!mod) { return { p: null, how: "no modifier " + address.slice(0, slash) }; }
+        const name = address.slice(slash + 1);
+        const p = mod.findProperty(name, true);
+        if (p) { return { p: p, how: "findModifier, findProperty" }; }
+        if (name === "Value" && mod.getValueControl) {
+            return { p: mod.getValueControl(), how: "findModifier, getValueControl" };
+        }
+        return { p: null, how: "no property " + name };
+    }
+
+    function props(cmd) {
+        return {
+            undo_caption: String(UndoStack.getUndoCaption()),
+            time: Scene.getTime(),
+            step: Scene.getTimeStep(),
+            rows: (cmd.items || []).map(function (want) {
+                const found = lookUp(nodeById(want.id), String(want.address));
+                const p = found.p;
+                const row = { id: want.id, address: want.address, found: !!p, how: found.how, label: null, value: null,
+                    raw: null, "default": null, hidden: null, keys: [] };
+                if (!p) { return row; }
+                row.label = String(p.getLabel());
+                row.hidden = p.isHidden();
+                if (p.inherits("DzFloatProperty")) {
+                    row.value = number(p.getValue());
+                    row.raw = number(p.getRawValue());
+                    row["default"] = number(p.getDefaultValue());
+                    for (let i = 0; i < p.getNumKeys(); i++) {
+                        row.keys.push([p.getKeyTime(i), number(p.getKeyValue(i))]);
+                    }
+                }
+                return row;
+            })
+        };
+    }
+
+    // ---- surfaces
+
+    function textureFile(t) {
+        return t ? String(t.getFilename()) : null;
+    }
+
+    function surfaceRead(want, p) {
+        const row = { surface: want.surface, property: want.property, found: !!p, cls: p ? String(p.className()) : null,
+            value: null, color255: null, map: null, mappable: false };
+        if (!p) { return row; }
+        if (p.inherits("DzImageProperty")) {
+            row.map = textureFile(p.getValue());
+            return row;
+        }
+        if (p.inherits("DzFloatColorProperty")) {  // before DzColorProperty, which it inherits
+            const f = p.getFloatColorValue();
+            row.value = [f.red, f.green, f.blue];
+        } else if (p.inherits("DzColorProperty")) {
+            const c = p.getColorValue();
+            row.color255 = [c.red, c.green, c.blue];
+        } else if (p.inherits("DzBoolProperty")) {
+            row.value = p.getBoolValue();
+        } else if (p.inherits("DzNumericProperty")) {
+            row.value = number(p.getValue());
+        }
+        if (p.inherits("DzNumericProperty") && p.isMappable()) {
+            row.mappable = true;
+            row.map = textureFile(p.getMapValue());
+        }
+        return row;
+    }
+
+    function surfaces(cmd) {
+        const node = nodeById(cmd.id);
+        const o = node.getObject();
+        const shape = o ? o.getCurrentShape() : null;
+        const list = [];
+        const byName = Object.create(null);  // keys are surface names: never Object.prototype's accessors (AGENTS.md)
+        for (let i = 0; shape && i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            const name = String(m.getName());
+            list.push({ name: name, label: String(m.getLabel()), shader: String(m.getMaterialName()),
+                cls: String(m.className()) });
+            if (!byName[name]) { byName[name] = m; }
+        }
+        return {
+            undo_caption: String(UndoStack.getUndoCaption()),
+            surfaces: list,
+            read: (cmd.read || []).map(function (want) {
+                const m = byName[String(want.surface)];
+                return surfaceRead(want, m ? m.findProperty(String(want.property), true) : null);
+            })
+        };
+    }
+
+    const job = readJson("job.json") || {};
+    writeJson("done.json", {});
+    const deadline = Date.now() + (job.serveSeconds || 900) * 1000;
+    let n = 1;
+    while (Date.now() < deadline && !exists("stop.json")) {
+        processEvents();
+        sleep(20);
+        if (!exists("cmd-" + n + ".json")) { continue; }
+        let cmd = null;
+        try {
+            cmd = readJson("cmd-" + n + ".json");
+        } catch (e) {
+            cmd = null;
+        }
+        if (!cmd) { continue; }  // just renamed into place and still held open by someone (seen once): next round
+        let ack;
+        try {
+            const value = cmd.op === "state" ? state() : cmd.op === "undo" ? undo()
+                : cmd.op === "search" ? search(cmd) : cmd.op === "props" ? props(cmd)
+                : cmd.op === "surfaces" ? surfaces(cmd) : null;
+            if (value === null) { throw new Error("unknown op " + cmd.op); }
+            ack = { ok: true, value: value };
+        } catch (e) {
+            ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };
+            out.errors.push(ack.error);
+        }
+        writeJson("ack-" + n + ".json", ack);
+        out.served = n;
+        n++;
+    }
+    out.stopped = exists("stop.json") ? "stop.json" : "serveSeconds";
+    try {
+        out.needs_save_before_clear = Scene.needsSave();
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        out.needs_save_after_clear = Scene.needsSave();
+        out.nodes_after_clear = Scene.getNumNodes();
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length && out.stopped === "stop.json";
+    writeJson("result.json", out);
+})();

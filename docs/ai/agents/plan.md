@@ -234,6 +234,7 @@
   - Blender：`listen.busy()` 给出 `render`、`bake` 或 `modal_operator`（带 `bl_idname`）。服务器回“正忙”时用中文带上原因，弹窗的文字注明是读来的数据、要用户自己在程序里处理；没有这个字段的旧 presence 照旧给笼统的“正忙”；`list_instances` 也列出原因；没人认领的请求超时时再读一次 presence 报原因。
   - 测试：Python 侧 `test_records`、`test_mailbox`、`test_server`、`test_send` 新增若干项，10 处负向对照都变红；C++ 侧新 `DbmcpBusyTest`（真实 Qt 控件，离屏平台）7 项、`DbmcpMailboxTest` 14 项都过，样本 presence 过 Python 的严格校验（`python -I tools/build_daz_plugin.py`）。
   - 实测脚本已改：DAZ `tests/daz/item2_scene.dsa`/`check_item2.py` 的 `modal` 一轮弹出带两行标签和两个按钮的对话框并核对原因；Blender `tests/blender/accept_item3.py` 的模态一轮核对 `operator`。
+  - DAZ 实测（新插件，`python -I tests/daz/accept_item2.py --only modal`）：第一次（`work/daz-runs/item2-20261208-020055.json`）新检查都过了：presence 报出测试对话框的标题、两行正文和两个按钮，弹窗期间的调用立刻被拒并引用它们、说明要用户在 DAZ 里处理，请求不被认领。两条失败都因为测试对话框关掉后，DAZ 自己的“欢迎”登录框（DAZ汉化 已翻译，标题“欢迎”，按钮“登录”等）接着弹出、一直开着：调用仍被拒（新功能如实报出了它），DAZ 也因此没能正常退出、被强制结束，留下的 presence 在 20 秒过期前仍显示忙。欢迎框是用户自己的选择，不替用户点。检查改为：测试对话框关掉后 presence 换成 DAZ 自己的对话框时，核对拒绝信息报的是那个对话框（同样证明插件注意到测试对话框关了），并记注释；被强制结束时先等 presence 过期再核对“没有在监听”。重跑（`item2-20261208-020536.json`）11 项全过，欢迎框又一次接着弹出，被正确报出。
 
 ### 22. 第三批工具（用户选了 a–d 四个都做，预算 DAZ ≤ 23,000、Blender ≤ 24,000 字符）
 
@@ -253,6 +254,7 @@
   - Blender `set_modifiers`（B20）、`edit_shader`（B21）。`set_modifiers` 只有含 `apply` 的调用走预览加令牌（S16），其他调用直接执行，工具不带 `requiresUserInteraction`：用户 2026-12-08 在对话里选“只有应用要令牌”，改了 2026-12-07 的决定（见“已答复”第三组补充）。`apply` 遇到形态键、数据共用、链接库时拒绝。`edit_shader` 先在材质副本上试全部操作，都成功才改真材质；节点类型限 45 种；共用材质要 `allow_shared`；输出没接 Surface 时警告。
   - 说明总长：DAZ 21,748 / 23,000，Blender 23,977 / 24,000（为放进上限，Blender 两个工具的参数定义省掉了部分 `required`、长度限制，改由扩展自己检查）。参数快照只增加这 4 个工具，已有工具的参数定义没有变化。
   - 测试：`test_daz_tools` 33 项（4 处负向对照变红），`test_blender_ext` 20 项（3 处负向对照变红，另有测试内的对照）。`python -I tools/check.py` 三个 Python 各 169 项通过（1 项跳过）。
+  - DAZ 实测（新插件，新验收 `python -I tests/daz/accept_item22.py`，子代理照第 13 项写，开着 DAZ 的提示框；记录 `work/daz-runs/item22-20261208-020817.json`）：第一次就 52 项全过。G9 加 G9 Base Shirt：`find_properties` 的条数、每行的标签、类型、值、默认值、隐藏标志和 DAZ 自己读的一致（按节点、带不带隐藏的都比过），形变旋钮以 `<修改器>/Value` 出现，和 `get_node_details` 过滤 smile 的结果顺序一致，骨骼 l_forearm 找到 Bend 和限位，`max_results`、`only_changed`（撤销后又为空）都对；两个旋钮的写法一起给 `set_properties`、一起给 `set_keyframes`，DAZ 读回的值和键都对，各一步撤销复原，单写 `Value` 被拒且给出写法示例；`set_surface` 列出各表面（Body、Head 是 Iray Uber），改 Body 的 Glossy Roughness 0.3 和 Diffuse Color [1,0.2,0.2]、加贴图再去掉，DAZ 读回都对，每次一步撤销；缺贴图文件被拒，期间 presence 从没出现 `dialog`、调用后立即不忙；未知表面、未知属性被拒、什么都不变。内容库只有根文件夹时间变了（注释，见第 19 项）。
   - 新插件（第 21、22 项）编译通过、C++ 测试全过；用户在对话里选“装，本轮可重装”后提权复制进 plugins 文件夹，用户点了 UAC，装好的和编出的逐字节相同（SHA-256 `0d91f968…`）；原来的第 13 项版本（`e8214090…`）备份在 `work/dll-backup/dsp_DazBlenderMCP-installed-20261208-0159.dll`。
 - 验收：
   - 每个新工具经 MCP 调用的结果和 DAZ、Blender 里直接读的一致；改场景的撤销一步复原；拒绝路径都有负向对照。

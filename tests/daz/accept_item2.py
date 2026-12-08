@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from check_item2 import Client, text_of  # noqa: E402
-from dbmcp import __version__  # noqa: E402
+from dbmcp import __version__, mailbox  # noqa: E402
 
 BUILT = os.path.join(ROOT, "build", "daz-plugin", "Release", "dsp_DazBlenderMCP.dll")
 INSTALLED = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll"
@@ -116,6 +116,16 @@ def run_one(mode, repo_scripts):
     if mode != "off" and not killed:
         check("presence and empty inbox removed when Daz closed (rule D2)",
               not os.path.exists(presence) and not os.path.isdir(os.path.join(root, "inbox", f"daz-{pid}")))
+    if killed and os.path.exists(presence):
+        # a Daz Studio that had to be killed (its own dialog, e.g. the welcome, kept it from closing) leaves its
+        # presence until that goes stale, 20 s after its last update (M6): until then the server rightly says busy
+        try:
+            with open(presence, encoding="utf-8") as f:
+                updated = mailbox.parse_utc(json.load(f)["updated"])
+            out["waited_for_stale_presence_s"] = round(max(0.0, updated + mailbox.STALE_S + 1 - time.time()), 1)
+            time.sleep(out["waited_for_stale_presence_s"])
+        except (OSError, ValueError, KeyError) as e:
+            out["waited_for_stale_presence_s"] = f"{type(e).__name__}: {e}"
     client = Client(root, open(os.path.join(run, "server-after-stderr.txt"), "ab"))
     try:
         r, seconds = client.tool("get_app_info", timeout=30)

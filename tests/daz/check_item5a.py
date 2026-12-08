@@ -42,6 +42,14 @@ class Stop(Exception):
     """A check the later ones depend on failed."""
 
 
+def items(field):
+    """Length of an object file's array field: the list itself, or since DazBlenderBridge's array files (its format
+    0.11, d689fb3) a Block {"offset", "count"} pointing into objects/<id>.bin, whose count is the number of items."""
+    if isinstance(field, dict):
+        return field["count"]
+    return len(field)
+
+
 def package(folder):
     """What a package holds, for comparing two: id -> label, type, conform target, vertices, faces, morph names, the
     names of its shape morphs (user dials) and the other morph kinds it has."""
@@ -52,7 +60,7 @@ def package(folder):
         with open(os.path.join(folder, entry["file"]), encoding="utf-8") as f:
             rec = json.load(f)
         out[entry["id"]] = {"label": rec["label"], "type": rec["type"], "conform": rec.get("conform_target"),
-                            "vertices": rec["mesh"]["vertex_count"], "faces": len(rec["mesh"]["faces"]),
+                            "vertices": rec["mesh"]["vertex_count"], "faces": items(rec["mesh"]["faces"]),
                             "morphs": sorted(m["name"] for m in rec.get("morphs", [])),
                             "shapes": sorted(m["name"] for m in rec.get("morphs", []) if m["kind"] == "shape"),
                             "other_kinds": sorted({m["kind"] for m in rec.get("morphs", []) if m["kind"] != "shape"})}

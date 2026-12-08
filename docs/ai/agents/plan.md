@@ -329,6 +329,8 @@
   - 可选的新功能：`export_to_blender` 和 `send_to_blender` 加 `poseOnly`（只送姿势，Blender 里更新已有人物），`import_daz_package` 的结果报出 `updated`。
   - 同一会话又来信：`7f8ca83`（它的第 14.3 项，格式仍 0.11）给 `exportPackage` 加 `slidersOnly`（给 Blender 里已有的人物追加滑杆组，只写表情形变；没有滑杆可加时拒绝），结果的 `objects[].update` 可为 `"sliders"`，更新类的 `vertices` 为 0；Blender 的结果 `update` 可为 `"sliders"`，`updated` 带新控制项、键、辅助骨骼等；人物不在、是旧版导入的、或公式读不到控制项时抛 `ImportError_`、什么都不改；完整导入会在网格上存 `dbb_formulas`。它确认 `PLUGIN_VERSION` 和 `attached_to` 没变。
     - 已核实（读它 `7f8ca83` 的 `update.py`）：更新类的报告条目也带 `object`（已有人物的网格名），所以现在的 `import_daz_package` 遇到这种包不会出错，只是结果里“新物体”为 0、不报更新了什么；可选功能里一并加 `slidersOnly` 和报出 `updated`。
+  - 第三封来信：`d689fb3`（它的第 15.3 项，格式仍 0.11，`PLUGIN_VERSION` 不变）把每个物体的大数组（`Mesh.vertices`、`faces`、`face_group_indices`、`face_materials`，`UVSet.coords`、`face_indices`，`Skin.weights`，`Morph.deltas`）挪进 `objects/<id>.bin`，`objects/<id>.json` 里这些字段换成 `{"offset", "count"}`；`read_package`/`read_object` 读出来的形状不变，`exportPackage`、`import_package` 的参数和结果不变。
+    - 已查（2026-12-08）：工具代码不直接读物体文件；DAZ 端算包大小（`folderBytes`）数整个文件夹，`.bin` 已算在内。测试里只有 `tests/daz/check_item5a.py` 用 `len(rec["mesh"]["faces"])` 数面，在新包上会得 2，已改为认 `count`（用 Bridge 的 `write_package` 写的包验证，旧写法作负向对照）。其他直接读物体文件的测试只取 `vertex_count`、`label`、`type`、`morphs[].name/kind`、`cache`、`fitted_to`，不受影响。
 
 ## 待答问题
 

@@ -789,5 +789,96 @@ class RuleTest(unittest.TestCase):
         self.assertReported("expected number")
 
 
+class BlockCheckTest(unittest.TestCase):
+    """Plan item 15.1: lists checked as a whole give the errors the item-by-item checks give."""
+
+    BAD = (True, False, None, "x", float("inf"), float("-inf"), float("nan"), 10 ** 400, -1, -0.5, 1.5, 2, [], [1.0],
+           [1, 2, 3, 4, 5], {"a": 1})
+
+    @staticmethod
+    def _arrays(root):
+        """(path, type) of the sample's lists of a type checked as a whole."""
+        fig = root["objects"]["CubeFigure"]
+        mesh = fig["mesh"]
+        out = [(("mesh", "vertices"), "vec3"), (("mesh", "faces"), "polygon"),
+               (("mesh", "face_group_indices"), "integer"), (("mesh", "face_materials"), "integer"),
+               (("mesh", "face_groups"), "string"), (("mesh", "uv_sets", 0, "coords"), "vec2"),
+               (("mesh", "uv_sets", 0, "face_indices"), "array<integer>")]
+        out += [(("skin", "weights", bone), "weight") for bone in fig["skin"]["weights"]]
+        out += [(("morphs", i, "deltas"), "delta") for i, m in enumerate(fig["morphs"]) if m["deltas"]]
+        assert mesh["uv_sets"] and out
+        return out
+
+    @staticmethod
+    def _get(fig, path):
+        for k in path:
+            fig = fig[k]
+        return fig
+
+    @staticmethod
+    def _item_by_item(root):
+        real = schema._block_ok
+        schema._block_ok = lambda values, type_: False
+        try:
+            return _support.validate_root(root)
+        finally:
+            schema._block_ok = real
+
+    def test_valid_lists_pass_as_a_whole(self):
+        root = _support.sample_d2b()
+        fig = root["objects"]["CubeFigure"]
+        for path, type_ in self._arrays(root):
+            with self.subTest(path=path):
+                self.assertTrue(schema._block_ok(self._get(fig, path), type_))
+        self.assertEqual(_support.validate_root(root), [])
+        self.assertEqual(self._item_by_item(root), [])
+
+    def test_same_errors_as_item_by_item(self):
+        import random
+        rnd = random.Random(1501)
+        reported = 0
+        for n in range(600):
+            root = _support.sample_d2b()
+            fig = root["objects"]["CubeFigure"]
+            path, _type = rnd.choice(self._arrays(root))
+            values = self._get(fig, path)
+            i = rnd.randrange(len(values))
+            bad = copy.deepcopy(rnd.choice(self.BAD))
+            how = rnd.randrange(4)
+            if how == 0 or not isinstance(values[i], list) or not values[i]:
+                values[i] = bad
+            elif how == 1:
+                values[i][rnd.randrange(len(values[i]))] = bad
+            elif how == 2:
+                values[i].append(bad)
+            else:
+                values[i].pop()
+            with self.subTest(n=n, path=path, how=how, bad=repr(bad)[:20]):
+                errors = _support.validate_root(root)
+                self.assertEqual(errors, self._item_by_item(root))
+                reported += bool(errors)
+        self.assertGreater(reported, 400)
+
+    def test_whole_list_ranges(self):
+        """The index checks of rules 5, 7 and 9 that look at a whole list first still name the first bad item."""
+        cases = (
+            (lambda f: f["mesh"]["face_group_indices"].__setitem__(1, -1), ".mesh.face_group_indices[1]: -1 out of"),
+            (lambda f: f["mesh"]["face_materials"].__setitem__(2, 9), ".mesh.face_materials[2]: 9 out of range"),
+            (lambda f: f["mesh"]["faces"][3].__setitem__(1, 999), ".mesh.faces[3]: vertex index 999 out of range"),
+            (lambda f: f["mesh"]["uv_sets"][0]["face_indices"][2].__setitem__(0, -1),
+             ".mesh.uv_sets[0].face_indices[2]: index out of range"),
+            (lambda f: f["mesh"]["uv_sets"][0]["face_indices"][4].append(0),
+             ".mesh.uv_sets[0].face_indices[4]: 5 corners"),
+            (lambda f: f["skin"]["weights"]["lower"].append([500, 0.5]), "vertex index 500 out of range"),
+            (lambda f: f["morphs"][0]["deltas"].append([500, 0.0, 0.0, 0.0]), ".deltas: vertex index out of range"),
+        )
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                root = _support.sample_d2b()
+                mutate(root["objects"]["CubeFigure"])
+                errors = _support.validate_root(root)
+                self.assertTrue(any(text in e for e in errors), f"{text!r} not in {errors}")
+
+
 if __name__ == "__main__":
     unittest.main()

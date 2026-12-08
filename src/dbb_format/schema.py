@@ -6,6 +6,8 @@ are the numbered list in SPEC.md "Rules across fields".
 
 import math
 import re
+from itertools import chain
+from operator import itemgetter
 
 from . import formula, subd
 
@@ -322,7 +324,12 @@ def is_compatible(version, own=FORMAT_VERSION):
 
 
 def _is_number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:  # an integer beyond a float's range (JSON allows it; readers convert numbers to floats)
+        return False
 
 
 def _is_int(v):
@@ -374,6 +381,74 @@ def _check_base(value, type_, path, errors):
         errors.append(f"{path}: expected {type_}")
 
 
+def _finite(flat):
+    """Every item of `flat` (ints and floats) is finite: one inf or nan makes the sum inf or nan."""
+    try:
+        return math.isfinite(sum(flat))
+    except OverflowError:  # an int too large for a float: look item by item
+        return False
+
+
+def _numbers_ok(flat):
+    return set(map(type, flat)) <= {int, float} and _finite(flat)
+
+
+def _lists_of(values, size=None, least=0):
+    """Every item of `values` (not empty) is a list, of `size` items or of at least `least`."""
+    if set(map(type, values)) != {list}:
+        return False
+    lengths = set(map(len, values))
+    return lengths == {size} if size is not None else min(lengths) >= least
+
+
+def _indexed_ok(values, size):
+    """Lists of `size` items, the first a vertex index (an integer, not negative), the rest numbers."""
+    if not _lists_of(values, size):
+        return False
+    indices = list(map(itemgetter(0), values))
+    return set(map(type, indices)) == {int} and min(indices) >= 0 and _numbers_ok(list(chain.from_iterable(values)))
+
+
+def _weights_ok(values):
+    if not _indexed_ok(values, 2):
+        return False
+    w = list(map(itemgetter(1), values))
+    return min(w) >= 0.0 and max(w) <= 1.0
+
+
+def _polygons_ok(values):
+    if not _lists_of(values, least=3):
+        return False
+    flat = list(chain.from_iterable(values))
+    return set(map(type, flat)) == {int} and min(flat) >= 0
+
+
+_BLOCK_CHECKS = {
+    "vec2": lambda v: _lists_of(v, 2) and _numbers_ok(list(chain.from_iterable(v))),
+    "vec3": lambda v: _lists_of(v, 3) and _numbers_ok(list(chain.from_iterable(v))),
+    "delta": lambda v: _indexed_ok(v, 4),
+    "weight": _weights_ok,
+    "polygon": _polygons_ok,
+    "integer": lambda v: set(map(type, v)) == {int},
+    "number": _numbers_ok,
+    "string": lambda v: set(map(type, v)) == {str},
+    "boolean": lambda v: set(map(type, v)) == {bool},
+}
+
+
+def _block_ok(values, type_):
+    """Plan item 15.1: True when the list `values` of items of `type_` is valid, checked as a whole (types, lengths,
+    ranges, finite numbers) without a call per item. False means "look item by item" (check_type), which finds the
+    same problems and names the first one; a valid list may also get False (e.g. a sum that overflows)."""
+    if not values:
+        return True
+    if type_.startswith("array<"):
+        return set(map(type, values)) == {list} and _block_ok(list(chain.from_iterable(values)),
+                                                               type_[len("array<"):-1])
+    check = _BLOCK_CHECKS.get(type_)
+    return check is not None and check(values)
+
+
 def check_type(value, type_, path, errors, strict):
     if type_.endswith("|null"):
         if value is None:
@@ -384,6 +459,8 @@ def check_type(value, type_, path, errors, strict):
             errors.append(f"{path}: expected {type_}")
             return
         inner = type_[len("array<"):-1]
+        if _block_ok(value, inner):
+            return
         for i, item in enumerate(value):
             check_type(item, inner, f"{path}[{i}]", errors, strict)
         return
@@ -457,10 +534,12 @@ def _object_rules(obj, path, errors):
     elif obj["source"]["vertex_count"] != n:
         errors.append(f"{path}.source.vertex_count: {obj['source']['vertex_count']} differs from mesh.vertex_count {n}")
     faces = mesh["faces"]
-    for i, face in enumerate(faces):
-        bad = [v for v in face if v >= n]
-        if bad:
-            errors.append(f"{path}.mesh.faces[{i}]: vertex index {bad[0]} out of range (vertex_count {n})")
+    # Plan item 15.1: each loop below runs only when a check of the whole list finds a problem, to name it.
+    if max(chain.from_iterable(faces), default=-1) >= n:
+        for i, face in enumerate(faces):
+            bad = [v for v in face if v >= n]
+            if bad:
+                errors.append(f"{path}.mesh.faces[{i}]: vertex index {bad[0]} out of range (vertex_count {n})")
     for key, limit, what in (
         ("face_group_indices", len(mesh["face_groups"]), "face_groups"),
         ("face_materials", len(obj["materials"]), "materials"),
@@ -468,17 +547,22 @@ def _object_rules(obj, path, errors):
         values = mesh[key]
         if len(values) != len(faces):
             errors.append(f"{path}.mesh.{key}: {len(values)} entries for {len(faces)} faces")
-        for i, v in enumerate(values):
-            if v >= limit or v < 0:
-                errors.append(f"{path}.mesh.{key}[{i}]: {v} out of range ({limit} {what})")
-                break
+        if values and (min(values) < 0 or max(values) >= limit):
+            for i, v in enumerate(values):
+                if v >= limit or v < 0:
+                    errors.append(f"{path}.mesh.{key}[{i}]: {v} out of range ({limit} {what})")
+                    break
     names = []
+    sizes = list(map(len, faces))
     for u, uv in enumerate(mesh["uv_sets"]):
         names.append(uv["name"])
         fi = uv["face_indices"]
         upath = f"{path}.mesh.uv_sets[{u}]"
         if len(fi) != len(faces):
             errors.append(f"{upath}.face_indices: {len(fi)} entries for {len(faces)} faces")
+            continue
+        if list(map(len, fi)) == sizes and min(chain.from_iterable(fi), default=0) >= 0 and \
+                max(chain.from_iterable(fi), default=-1) < len(uv["coords"]):
             continue
         for i, (corners, face) in enumerate(zip(fi, faces)):
             if len(corners) != len(face):
@@ -506,10 +590,11 @@ def _object_rules(obj, path, errors):
         for bone, weights in obj["skin"]["weights"].items():
             if bone not in bones:
                 errors.append(f"{path}.skin.weights[{bone!r}]: not a bone")
-            for w in weights:
-                if w[0] >= n:
-                    errors.append(f"{path}.skin.weights[{bone!r}]: vertex index {w[0]} out of range")
-                    break
+            if max(map(itemgetter(0), weights), default=-1) >= n:
+                for w in weights:
+                    if w[0] >= n:
+                        errors.append(f"{path}.skin.weights[{bone!r}]: vertex index {w[0]} out of range")
+                        break
         posed = [p["bone"] for p in obj["pose"]]
         if sorted(posed) != sorted(bones) or len(set(posed)) != len(posed):
             missing = sorted(bones - set(posed))
@@ -544,10 +629,10 @@ def _object_rules(obj, path, errors):
             errors.append(f"{mpath}.control: an expression morph's control reads a slider, a corrective's does not")
         if morph["min"] > morph["max"]:
             errors.append(f"{mpath}: min is greater than max")
-        indices = [d[0] for d in morph["deltas"]]
+        indices = list(map(itemgetter(0), morph["deltas"]))
         if len(set(indices)) != len(indices):
             errors.append(f"{mpath}.deltas: a vertex appears more than once")
-        if any(v >= n for v in indices):
+        if max(indices, default=-1) >= n:
             errors.append(f"{mpath}.deltas: vertex index out of range (vertex_count {n})")
 
     graft = obj.get("graft")

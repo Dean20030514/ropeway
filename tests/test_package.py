@@ -31,6 +31,19 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(pkg.objects, objects)
         self.assertEqual([o["id"] for o in pkg.object_list()], ["CubeFigure", "Hat"])
 
+    def test_stick_person_packages(self):
+        """The generated Genesis 9 stand-in of plan item 14.1: the person, the person with its shirt, the shirt alone."""
+        for i, (manifest, objects) in enumerate((synth.person_package(), synth.person_package(shirt=True),
+                                                 synth.person_shirt_alone_package())):
+            folder = os.path.join(self._tmp.name, f"person{i}")
+            package.write_package(folder, manifest, objects)
+            self.assertEqual(package.read_package(folder, strict=True).objects, objects)
+        names = {b["name"] for b in synth.person_figure()["skeleton"]}
+        self.assertEqual(len(names), 63)
+        self.assertLessEqual({"hip", "pelvis", "head", "l_pinky3", "r_thumb3", "r_toes"}, names)
+        shirt = synth.person_shirt()
+        self.assertEqual({b["name"] for b in shirt["skeleton"]} - names, {"l_cuff"})
+
     def test_files_are_utf8_json_without_bom_and_lf(self):
         self.write_sample()
         with open(os.path.join(self.dir, "manifest.json"), "rb") as f:

@@ -515,7 +515,7 @@ def _fit_problem(mesh_obj, rig, fitted):
 def find_fitted_figure(context, fitted):
     """(figure mesh, armature, None) for the figure of the scene that `fitted` (Object.fitted_to) names (format/SPEC.md
     "Fitted to a figure not in the package"), else (None, None, why not)."""
-    named = []
+    named, foreign = [], None
     for obj in context.scene.objects:
         if obj.type != "MESH" or obj.get("dbb_name") != fitted["name"] \
                 or (obj.get("dbb_asset_url") or "") != (fitted["asset_url"] or "") \
@@ -525,7 +525,13 @@ def find_fitted_figure(context, fitted):
         rig = _figure_rig(obj)
         if rig is not None:
             named.append((obj, rig))
+        elif foreign is None:  # deformed by a rig Rigify generated (it marks its data with rig_id), not by Ferry's
+            foreign = next((m.object for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None
+                            and m.object.type == "ARMATURE" and "rig_id" in m.object.data), None)
     if not named:
+        if foreign is not None:
+            return None, None, (f"{fitted['label']} in this scene is deformed by the Rigify rig {foreign.name}, not by "
+                                f"its Daz bones (a Rigify rig not made by Ferry)")
         return None, None, f"no {fitted['label']} from Daz Studio in this scene"
     fits, why = [], None
     for obj, rig in named:
@@ -543,9 +549,7 @@ def find_fitted_figure(context, fitted):
         if len(chosen) != 1:
             return None, None, f"{len(fits)} figures {fitted['label']} fit: select the one to attach to"
         fits = chosen
-    obj, rig = fits[0]
-    if rig.get("dbb_rigify") and bpy.data.objects.get(rig["dbb_rigify"]) is not None:
-        return None, None, f"{rig.name} drives a Rigify rig"
+    obj, rig = fits[0]  # Ferry's Rigify rig only poses the Daz bones, which still deform the figure (plan item 14.1)
     return obj, rig, None
 
 
@@ -1253,6 +1257,11 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             if n:
                 report.warn(f"{rec['label']}: {n} control inputs read bones of {fitted['label']}; they stay at rest")
             continue
+        control_rig = bpy.data.objects.get(rig.get("dbb_rigify") or "")
+        own = [b["name"] for b in rec["skeleton"] if b["name"] not in rig.data.bones]
+        if control_rig is not None and own:
+            report.warn(f"{rec['label']}: its own bones ({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}) "
+                        f"follow the Daz bones; the Rigify rig {control_rig.name} has no controls for them")
         rid = ATTACHED_ROOT + rig.name
         objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
         rec["conform_target"] = rid

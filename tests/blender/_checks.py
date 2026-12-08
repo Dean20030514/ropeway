@@ -1,9 +1,11 @@
 """Measurements shared by the Blender test scripts: what Blender evaluates, in Daz space (cm, Y up)."""
 
+import math
 import os
+import random
 
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Matrix, Vector
 
 from dbb_format import axes
 
@@ -70,6 +72,40 @@ def posed_bone_points(arm_obj, name, daz_end):
     end_rest = Vector(axes.point_to_blender(daz_end))
     end = mw @ (pb.matrix @ (rest_inv @ end_rest))
     return to_daz(mw @ pb.head), to_daz(mw @ pb.tail), to_daz(end)
+
+
+RIGIFY_MECHANISM = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "VIS_")  # bone name prefixes that are not controls
+
+
+def random_rigify_pose(rig, seed, amplitude):
+    """Every control of the Rigify rig `rig` turned at random by up to `amplitude` degrees, the IK targets moved by up
+    to 5 cm, each limb at IK or FK at random."""
+    rng = random.Random(seed)
+    for pb in rig.pose.bones:
+        if pb.name.startswith(RIGIFY_MECHANISM):
+            continue
+        rot = Euler([math.radians(rng.uniform(-amplitude, amplitude)) for _ in range(3)]).to_quaternion()
+        loc = Vector([rng.uniform(-0.05, 0.05) for _ in range(3)]) if "_ik" in pb.name else Vector()
+        pb.matrix_basis = Matrix.LocRotScale(loc, rot, None)
+    for pb in rig.pose.bones:
+        if "IK_FK" in pb:
+            pb["IK_FK"] = float(rng.random() < 0.5)
+    bpy.context.view_layer.update()
+
+
+def pose_matrices(arm_obj, names):
+    """Bone -> armature-space pose matrix (rows) of the bones `names`."""
+    return {n: [list(row) for row in arm_obj.pose.bones[n].matrix] for n in names}
+
+
+def set_pose_matrices(arm_obj, matrices):
+    """Give the bones of `arm_obj` the pose matrices `matrices` (from pose_matrices; parents before children).
+    Returns the largest distance (m) left between a bone's head and where `matrices` put it."""
+    for name, rows in matrices.items():
+        arm_obj.pose.bones[name].matrix = Matrix(rows)
+        bpy.context.view_layer.update()  # the next bone's parent must be in place
+    return max(max_error([list(arm_obj.pose.bones[n].matrix.translation)], [[r[3] for r in rows[:3]]])
+               for n, rows in matrices.items())
 
 
 def rest_tail_daz(importer, bone):

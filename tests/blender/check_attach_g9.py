@@ -7,7 +7,10 @@ Checks:
   - at rest and in 3 poses: Genesis 9 imported alone in that pose, then the shirt and the hair each alone: both attach
     to its armature (no new armature, parented to it), and their vertices equal what Daz computed within 0.001 cm (the
     hair every hair_step-th vertex);
-  - the shirt sent after a body morph was dialled on Genesis 9 (pkg-shirt-changed) comes in on its own with a warning.
+  - the shirt sent after a body morph was dialled on Genesis 9 (pkg-shirt-changed) comes in on its own with a warning;
+  - plan item 14.1: Genesis 9 at rest given Ferry's Rigify rig, then the shirt alone: it attaches to the Daz armature,
+    and in 3 random poses of the controls its vertices equal, within 0.001 cm, those of the shirt attached without
+    Rigify when the Daz bones the rig poses are given the same pose.
 For comparison (reported, not checked): the whole family imported in each pose, against Daz and against the attached
 objects. Writes attach-check-<version>.json into the run folder.
 """
@@ -16,15 +19,18 @@ import json
 import os
 import sys
 
+import addon_utils
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import chunk, evaluated_vertices, max_error  # noqa: E402
+from _checks import (chunk, evaluated_vertices, max_error, pose_matrices, random_rigify_pose,  # noqa: E402
+                     set_pose_matrices)
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
 POSES = ("rest", "pose1", "pose2", "pose3")
+RIGIFY_AMPLITUDES = (10, 20, 35)  # degrees: one pose of the Rigify controls each
 
 
 def fresh():
@@ -127,6 +133,37 @@ def main():
     info["changed_warnings"] = rc["warnings"][:6]
     checks["changed_shape_on_own"] = "attached_to" not in ec and len(armatures()) == 2 and any(
         "imported on its own" in w and "another shape" in w for w in rc["warnings"])
+
+    # plan item 14.1: Genesis 9 given Ferry's Rigify rig, then the shirt alone: it attaches and follows the controls as
+    # the shirt attached to Genesis 9 without Rigify (checked against Daz above) follows the same pose of the Daz bones
+    rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
+    follow = list(rigify_rig.plan()[1])  # the Daz bones the Rigify rig poses, parents first
+    importer = fresh()
+    addon_utils.enable("rigify", default_set=True)  # Rigify registers only as a listed add-on (temporary profile)
+    importer.import_package(os.path.join(run, "pkg-figure-rest"), bpy.context, subdivision=False)
+    (arm,) = armatures()
+    control = bpy.data.objects[rigify_rig.add_rigify(bpy.context, arm)["rig"]]
+    rr = importer.import_package(os.path.join(run, "pkg-shirt"), bpy.context, subdivision=False)
+    shirt, er = only_object(rr)
+    info["rigify"] = {"warnings": rr["warnings"][:6], "attached_to": er.get("attached_to")}
+    checks["rigify_shirt_attached"] = (er.get("attached_to") or {}).get("armature") == arm.name and \
+        shirt.parent == arm and rr["armatures"] == {}
+    at_rest = evaluated_vertices(shirt)
+    posed = []
+    for k, amplitude in enumerate(RIGIFY_AMPLITUDES):
+        random_rigify_pose(control, 1410 + k, amplitude)
+        posed.append((pose_matrices(arm, follow), evaluated_vertices(shirt)))
+    info["rigify"]["shirt_moved_cm"] = [max_error(v, at_rest) for _, v in posed]
+    checks["rigify_controls_move_shirt"] = min(info["rigify"]["shirt_moved_cm"]) > 1.0
+    importer = fresh()
+    importer.import_package(os.path.join(run, "pkg-figure-rest"), bpy.context, subdivision=False)
+    (arm,) = armatures()
+    shirt_ref, _ = only_object(importer.import_package(os.path.join(run, "pkg-shirt"), bpy.context, subdivision=False))
+    for k, (matrices, want) in enumerate(posed):
+        copied = set_pose_matrices(arm, matrices)
+        err = error(evaluated_vertices(shirt_ref), want)
+        info["rigify"][f"pose{k}"] = {"shirt_cm": err, "bone_copy_m": copied}
+        checks[f"rigify_pose{k}_as_without_rigify"] = err <= TOL_CM and copied < 1e-5
 
     version = ".".join(str(n) for n in bpy.app.version)
     _ext.finish(args, checks, info, os.path.join(run, f"attach-check-{version}.json"))

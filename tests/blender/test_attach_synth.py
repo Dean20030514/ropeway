@@ -1,8 +1,9 @@
 """Plan item 12.4 on generated data: a shirt Daz sends without its figure (Object.fitted_to) is attached to the figure
 already in the scene, and moves exactly as it does when both come in one package: at the package's pose, in a new
 pose, at rest, and when the figure was posed in Blender before the shirt came. What does not fit (no such figure,
-another shape, a moved joint, a Rigify rig, two candidates) comes in on its own with a warning; without the matching
-the shirt gets an armature of its own (negative control).
+another shape, a moved joint, a figure deformed by a Rigify rig Ferry did not make, two candidates) comes in on its own
+with a warning (Ferry's own Rigify rig: test_rigify_attach_synth.py); without the matching the shirt gets an armature
+of its own (negative control).
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_attach_synth.py
 No Daz content involved (dbb_format.synth).
@@ -150,8 +151,16 @@ def main():
                expect="another shape (another rest shape)")
         on_own("moved_joint", fig_change=lambda f: f["skeleton"][1]["center"].__setitem__(1, 10.002),
                expect="joint upper moved")
-        on_own("rigify", prepare=lambda importer, arm: arm.__setitem__("dbb_rigify", arm.name),
-               expect="drives a Rigify rig")
+        def foreign_rigify(importer, arm):  # the cube deformed by a rig Rigify generated, not by its Daz bones
+            rig = bpy.data.objects.new("rig", bpy.data.armatures.new("rig"))
+            rig.data["rig_id"] = "a1b2c3"  # what Rigify marks a generated rig with
+            bpy.context.scene.collection.objects.link(rig)
+            for o in bpy.data.objects:
+                for m in (o.modifiers if o.get("dbb_name") == "CubeFigure" else []):
+                    if m.type == "ARMATURE":
+                        m.object = rig
+
+        on_own("foreign_rigify", prepare=foreign_rigify, expect="deformed by the Rigify rig rig, not by its Daz bones")
 
         def second_figure(importer, arm):
             importer.import_package(figure, bpy.context)

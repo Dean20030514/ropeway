@@ -465,6 +465,178 @@ def cube_shirt_alone_package(fig=None):
     return manifest, {shirt["id"]: shirt}
 
 
+# ----------------------------------------------- a stick person with Genesis 9's bone names (plan item 14.1)
+
+FINGERS = (("index", 2.4), ("mid", 0.8), ("ring", -0.8), ("pinky", -2.4))  # finger -> depth (Z, cm) on the hand
+CUFF_Z = 20.0  # the person shirt's own bone l_cuff: its Z rotation in the shirt's pose
+SLEEVE_FIX_KEYS = [[-90.0, 1.0], [0.0, 0.0], [90.0, 1.0]]  # SleeveFix: linear in l_forearm's Z rotation
+
+
+def _person_bones():
+    """(name, parent, centre, end, rotation order) of the stick person: the Genesis 9 bones Ferry's Rigify rig follows
+    (rigify_rig.plan), 172 cm tall in a T pose, facing +Z with its left side at +X; each bone twists about the axis it
+    points along (the first of its rotation order)."""
+    bones = [("hip", None, (0, 100, 0), (0, 105, 0), "YZX"), ("pelvis", "hip", (0, 100, 0), (0, 92, 0), "YZX")]
+    parent = "hip"
+    for name, y0, y1 in (("spine1", 105, 115), ("spine2", 115, 125), ("spine3", 125, 135), ("spine4", 135, 145),
+                         ("neck1", 148, 153), ("neck2", 153, 158), ("head", 158, 172)):
+        bones.append((name, parent, (0, y0, 0), (0, y1, 0), "YZX"))
+        parent = name
+    for p, s in (("l_", 1.0), ("r_", -1.0)):
+        def add(name, parent, c, e, order):
+            bones.append((p + name, parent if parent in ("spine4", "pelvis") else p + parent,
+                          (s * c[0], c[1], c[2]), (s * e[0], e[1], e[2]), order))
+
+        add("shoulder", "spine4", (3, 143, 0), (16, 143, 0), "XYZ")
+        add("upperarm", "shoulder", (16, 143, 0), (44, 143, 0), "XYZ")
+        add("forearm", "upperarm", (44, 143, 0), (70, 143, 0), "XYZ")
+        add("hand", "forearm", (70, 143, 0), (78, 143, 0), "XYZ")
+        for f, z in FINGERS:
+            add(f + "metacarpal", "hand", (71, 143, z), (79, 143, z), "XYZ")
+            x = 80.0
+            for j, length in ((1, 4.0), (2, 3.0), (3, 2.0)):
+                add(f"{f}{j}", f"{f}{j - 1}" if j > 1 else f + "metacarpal", (x, 143, z), (x + length, 143, z), "XYZ")
+                x += length
+        add("thumb1", "hand", (71, 142, 3.5), (74, 141, 6), "XYZ")
+        add("thumb2", "thumb1", (74, 141, 6), (76, 140.5, 8), "XYZ")
+        add("thumb3", "thumb2", (76, 140.5, 8), (77.5, 140, 9.5), "XYZ")
+        add("thigh", "pelvis", (10, 95, 0), (10, 52, 0), "YZX")
+        add("shin", "thigh", (10, 52, 0), (10, 9, 0), "YZX")
+        add("foot", "shin", (10, 9, 0), (10, 2, 12), "ZYX")
+        add("toes", "foot", (10, 2, 12), (10, 2, 18), "ZYX")
+    return bones
+
+
+def _bone(name, parent, center, end, order):
+    return {"name": name, "label": name, "parent": parent, "center": [float(v) for v in center],
+            "end": [float(v) for v in end], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": order,
+            "inherits_scale": True}
+
+
+def _posed(skeleton, rotations=None):
+    """Pose channels of `skeleton` with their world matrices: bone -> Daz rotation (degrees) in `rotations`, the rest
+    at rest."""
+    channels = [{"bone": b["name"], "rotation": list((rotations or {}).get(b["name"], [0.0, 0.0, 0.0])),
+                 "translation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0], "general_scale": 1.0} for b in skeleton]
+    world = pose.world_matrices(skeleton, channels)
+    for c in channels:
+        c["world_matrix"] = [list(r) for r in world[c["bone"]]]
+    return channels
+
+
+def _mesh(vertices, faces, group):
+    return {"vertex_count": len(vertices), "vertices": vertices, "faces": faces, "face_groups": [group],
+            "face_group_indices": [0] * len(faces), "face_materials": [0] * len(faces),
+            "uv_sets": [_uv_set("Default", faces)], "active_uv_set": "Default", "subd_viewport_level": 1,
+            "subd_render_level": 2}
+
+
+def person_figure():
+    """A stick person with Genesis 9's bone names (plan item 14.1: Ferry's Rigify rig on generated data): a strip 1 cm
+    wide along each bone, weighted to it; at rest, no morphs or controls."""
+    skeleton = [_bone(*b) for b in _person_bones()]
+    vertices, faces, weights = [], [], {}
+    for b in skeleton:
+        c, e = b["center"], b["end"]
+        n = [0.0, 0.0, 0.5] if c[2] == e[2] else [0.0, 0.5, 0.0]  # across the bone
+        k = len(vertices)
+        vertices += [[p[i] + sign * n[i] for i in range(3)] for p, sign in ((c, 1), (e, 1), (e, -1), (c, -1))]
+        faces.append([k, k + 1, k + 2, k + 3])
+        weights[b["name"]] = [[k + i, 1.0] for i in range(4)]
+    return {
+        "id": "StickPerson", "type": "figure", "name": "StickPerson", "label": "Stick Person", "parent": None,
+        "conform_target": None, "graft": None,
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/StickPerson.dsf#StickPerson",
+                   "geometry_url": "/data/DazBlenderBridge/Tests/StickPerson.dsf#StickPerson-1",
+                   "vertex_count": len(vertices)},
+        "world_matrix": _identity(),
+        "node": {"center": [0.0, 0.0, 0.0], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "XYZ"},
+        "mesh": _mesh(vertices, faces, "Body"),
+        "materials": [{"name": "Skin", "shader": "PBRSkin",
+                       "properties": {"Base Color": {"value": [0.8, 0.6, 0.5], "image": None}}}],
+        "skeleton": skeleton,
+        "skin": {"method": "linear", "weights": weights},
+        "pose": _posed(skeleton),
+        "morphs": [], "controls": [], "driven_channels": [], "offset_channels": [], "driven_pivots": [],
+    }
+
+
+def person_shirt():
+    """A shirt fitted to the stick person: a tube around the spine and a sleeve along each arm, blended across the
+    joints, with a bone of its own at the left cuff, `l_cuff` (turned CUFF_Z degrees about Z in the pose), and a
+    corrective SleeveFix on the left elbow that reads the person's l_forearm."""
+    person = {b["name"]: b for b in person_figure()["skeleton"]}
+    vertices, faces, weights = [], [], {}
+
+    def ring(points, w):
+        k = len(vertices)
+        vertices.extend([float(v) for v in pt] for pt in points)
+        for bone, x in w:
+            weights.setdefault(bone, []).extend([k + i, x] for i in range(4))
+        return k
+
+    def tube(rings):
+        for a, b in zip(rings, rings[1:]):
+            faces.extend([a + i, a + (i + 1) % 4, b + (i + 1) % 4, b + i] for i in range(4))
+
+    corners = ((-13, -9), (13, -9), (13, 9), (-13, 9))
+    tube([ring([(x, y, z) for x, z in corners], w) for y, w in (
+        (105, [("spine1", 1.0)]), (115, [("spine1", 0.5), ("spine2", 0.5)]),
+        (125, [("spine2", 0.5), ("spine3", 0.5)]), (135, [("spine3", 0.5), ("spine4", 0.5)]), (143, [("spine4", 1.0)]))])
+    sleeves = {}
+    for p, s in (("l_", 1.0), ("r_", -1.0)):
+        stations = [(16, [(p + "shoulder", 0.5), (p + "upperarm", 0.5)]), (30, [(p + "upperarm", 1.0)]),
+                    (44, [(p + "upperarm", 0.5), (p + "forearm", 0.5)]), (57, [(p + "forearm", 1.0)])]
+        if p == "l_":
+            stations.append((66, [("l_cuff", 1.0)]))
+        sleeves[p] = [ring([(s * x, y, z) for y, z in ((139, -4), (147, -4), (147, 4), (139, 4))], w)
+                      for x, w in stations]
+        tube(sleeves[p])
+    elbow = sleeves["l_"][2]
+    used = {"hip", "spine1", "spine2", "spine3", "spine4"} | {p + n for p in ("l_", "r_")
+                                                              for n in ("shoulder", "upperarm", "forearm")}
+    skeleton = [dict(person[name]) for name, *_ in _person_bones() if name in used]
+    skeleton.append(_bone("l_cuff", "l_forearm", (60, 143, 0), (68, 143, 0), "XYZ"))
+    return {
+        "id": "PersonShirt", "type": "figure", "name": "PersonShirt", "label": "Person Shirt",
+        "parent": "StickPerson", "conform_target": "StickPerson", "graft": None,
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/PersonShirt.dsf#PersonShirt",
+                   "geometry_url": "/data/DazBlenderBridge/Tests/PersonShirt.dsf#PersonShirt-1",
+                   "vertex_count": len(vertices)},
+        "world_matrix": _identity(),
+        "mesh": _mesh(vertices, faces, "Shirt"),
+        "materials": [{"name": "Cloth", "shader": "Iray Uber",
+                       "properties": {"Base Color": {"value": [0.2, 0.5, 0.2], "image": None}}}],
+        "skeleton": skeleton,
+        "skin": {"method": "linear", "weights": weights},
+        "pose": _posed(skeleton, {"l_cuff": [0.0, 0.0, CUFF_Z]}),
+        "morphs": [{"name": "SleeveFix", "label": "Sleeve Fix", "group": TESTS, "kind": "corrective", "value": 0.0,
+                    "min": 0.0, "max": 1.0, "source_url": None,
+                    "deltas": [[elbow + i, 0.0, 1.5, 0.0] for i in range(4)], "control": "SleeveFix:Value"}],
+        "controls": [_ctl("SleeveFix:Value", "Sleeve Fix", 0.0, 0.0, 1.0, True,
+                          [{"op": "spline", "source": {"bone": "l_forearm", "channel": "rotation", "axis": "z"},
+                            "keys": [list(k) for k in SLEEVE_FIX_KEYS], "interpolation": "linear"}])],
+        "driven_channels": [], "offset_channels": [], "driven_pivots": [],
+    }
+
+
+def person_package(shirt=False):
+    """(manifest, objects): the stick person, and with `shirt` the shirt on it."""
+    objects = [person_figure()] + ([person_shirt()] if shirt else [])
+    manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
+                                    objects=objects, created=CREATED)
+    return manifest, {o["id"]: o for o in objects}
+
+
+def person_shirt_alone_package():
+    """(manifest, objects) with only the person shirt, fitted to the stick person, which the package does not carry."""
+    shirt = person_shirt()
+    shirt.update(parent=None, conform_target=None, fitted_to=fitted_to_of(person_figure()))
+    manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
+                                    objects=[shirt], created=CREATED)
+    return manifest, {shirt["id"]: shirt}
+
+
 SHELL_OFFSET_CM = 0.5
 
 

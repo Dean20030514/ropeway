@@ -152,8 +152,11 @@ attached to the figure already in Blender.
 - Reader: a figure already imported with the same name, `asset_url` and vertex count whose bones have these centres
   and whose rest shape has these vertices (within 0.001 cm) is that figure. The Object is then imported as a follower
   of it, as if its record had been in the package: extra bones added to its armature, deformed by that armature, its
-  projected morphs driven by the figure's shape keys of the same name. Anything else (no such figure, several, another
-  shape, a slider control the figure was imported without, sliders moving the Object's own bones) imports the Object on
+  projected morphs driven by the figure's shape keys of the same name. A Rigify control rig the importer's own operator
+  added poses that armature, which still deforms the figure, so it does not stop this (plan item 14.1); the Object's
+  extra bones follow the figure's bones and get no control. Anything else (no such figure, several, another
+  shape, the figure's mesh deformed by another armature such as a Rigify rig made otherwise, a slider control the
+  figure was imported without, sliders moving the Object's own bones) imports the Object on
   its own, as a figure with its own armature, with a warning; control inputs that read bones only the figure has then
   read their rest value.
 - A different rest shape means the figure was changed in Daz Studio (or exported with other morphs as shape keys)

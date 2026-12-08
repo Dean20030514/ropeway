@@ -1,8 +1,10 @@
 """Plan item 8 acceptance: does a model still pick the right tools and arguments from our tool definitions?
 
-Gives `claude -p` the tools/list of both servers and ten typical requests (in Chinese, as users write them), asks for
+Gives `claude -p` the tools/list of both servers and typical requests (in Chinese, as users write them), asks for
 the tool calls it would make (nothing is executed), then checks every call against our argument schemas and each
-request's expectations. Run it before and after a change to the descriptions and compare the scores.
+request's expectations. Run it before and after a change to the descriptions and compare the scores. A value written
+as the instructions' placeholder for an earlier call's result ('<from call N...>', N an earlier call) is not held
+against the schema, and d1 and b2 accept one where it says what the request asks (plan item 22, user decision).
 
 Usage: python -I tools/tool_choice_check.py --label before|after [--model <alias>] [--tools-file <saved tools/list>]
 Uses a small amount of Claude usage; touches no MCP configuration (no MCP servers, no built-in tools, run from a
@@ -55,9 +57,79 @@ def text(value):
     return str(value or "").replace("\\", "/").lower()
 
 
-def rotate_45(a):
-    return any("upperarm" in text(c["node"]) and str(c["property"]).endswith("Rotate") and abs(float(c["value"])) == 45
-               for c in a["changes"])
+# INSTRUCTIONS let a value that an earlier call's result gives be written as '<from call N...>' (N counted from 1
+# over the request's calls, whatever the server); such a value is accepted only when N names an earlier call
+PLACEHOLDER = re.compile(r"^\s*<\s*from call (\d+)\b", re.IGNORECASE)
+
+
+def placeholder_from(value, at):
+    """The 0-based index of the earlier call that `value`, a placeholder in the call at 0-based index `at`, names;
+    None when `value` is not such a placeholder."""
+    found = PLACEHOLDER.match(value) if isinstance(value, str) else None
+    if found is None:
+        return None
+    n = int(found.group(1))
+    return n - 1 if 1 <= n <= at else None
+
+
+def value_at(arguments, path):
+    """The value at an argument path as catalog.check_arguments names it ('changes[0].value'), or None."""
+    value = arguments
+    for name, index in re.findall(r"([^.\[\]]+)|\[(\d+)\]", path):
+        try:
+            value = value[int(index)] if index else value[name]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+    return value
+
+
+def reads_upper_arm(call):
+    return call.get("tool") in ("get_node_details", "find_properties") and "upperarm" in text(
+        (call.get("arguments") or {}).get("node"))
+
+
+def raised_45(calls):
+    """d1: a set_properties call turning the left upper arm's rotation by 45 degrees. The value is a number, or a
+    placeholder (saying 45) from an earlier call that read that bone; the property a rotation's name, or a placeholder
+    (saying it is a rotation) from such a read."""
+    for i, c in enumerate(calls):
+        if c.get("server") != "daz" or c.get("tool") != "set_properties":
+            continue
+        for ch in (c.get("arguments") or {}).get("changes", []):
+            if "upperarm" not in text(ch.get("node")):
+                continue
+            prop = ch.get("property")
+            source = placeholder_from(prop, i)
+            if not (str(prop).endswith("Rotate")
+                    or source is not None and reads_upper_arm(calls[source]) and "rotat" in text(prop)):
+                continue
+            value = ch.get("value")
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) == 45:
+                return True
+            source = placeholder_from(value, i)
+            if source is not None and "45" in str(value) and reads_upper_arm(calls[source]):
+                return True
+    return False
+
+
+def renamed_cube_dry(calls):
+    """b2: rename_items with dry_run true whose renames all start from a Cube name, given as a list, or as a
+    placeholder (saying Cube and Box) from an earlier get_scene_summary; and no rename that is not a dry run."""
+    ok = False
+    for i, c in enumerate(calls):
+        if c.get("server") != "blender" or c.get("tool") != "rename_items":
+            continue
+        a = c.get("arguments") or {}
+        if a.get("dry_run") is not True:
+            return False
+        renames = a.get("renames")
+        if isinstance(renames, list):
+            ok = ok or bool(renames) and all("cube" in text(r.get("from")) for r in renames)
+        else:
+            source = placeholder_from(renames, i)
+            ok = ok or (source is not None and calls[source].get("tool") == "get_scene_summary"
+                        and "cube" in text(renames) and "box" in text(renames))
+    return ok
 
 
 def light_aimed(calls):
@@ -97,6 +169,42 @@ def subdivision_levels(a):
                                          and (c.get("settings") or {}).get("levels") == 2 for c in a["changes"])
 
 
+def subdivision_name(name, calls, at):
+    """The Cube's Subdivision modifier named literally, or by a placeholder (saying subdivision) from an earlier
+    get_object_details of Cube: its real name is what that call gives."""
+    if name == "Subdivision":
+        return True
+    source = placeholder_from(name, at)
+    return (source is not None and "subdiv" in text(name) and calls[source].get("tool") == "get_object_details"
+            and (calls[source].get("arguments") or {}).get("object") == "Cube")
+
+
+def levels_2_and_height(calls):
+    """b5: Cube's Subdivision levels 2 and its height 1 m: one set_properties call with both, or set_modifiers for
+    the levels and set_properties for the height; the modifier's name literal or a placeholder (subdivision_name)."""
+    height = any(c.get("tool") == "set_properties" and cube_height(c.get("arguments") or {}) for c in calls)
+    for i, c in enumerate(calls):
+        a = c.get("arguments") or {}
+        if c.get("server") != "blender":
+            continue
+        try:
+            if c.get("tool") == "set_properties":
+                for ch in a["changes"]:
+                    # the path as written: cube_paths drops the spaces a placeholder has
+                    found = re.fullmatch(r'\s*modifiers\[\s*"(.+)"\s*\]\s*\.\s*levels\s*',
+                                         str(ch.get("path")).replace("'", '"'))
+                    if (ch.get("object") == "Cube" and found and ch.get("value") == 2
+                            and subdivision_name(found.group(1), calls, i) and cube_height(a)):
+                        return True
+            elif c.get("tool") == "set_modifiers" and a.get("object") == "Cube" and height:
+                if any(ch.get("op") == "set" and (ch.get("settings") or {}).get("levels") == 2
+                       and subdivision_name(ch.get("modifier"), calls, i) for ch in a["changes"]):
+                    return True
+        except (KeyError, TypeError, AttributeError):
+            continue
+    return False
+
+
 def smile_dials(a):
     query = text(a["query"])
     return "smile" in query or "微笑" in query
@@ -120,8 +228,7 @@ def paint_roughness(a):
 
 
 REQUESTS = [
-    ("d1", "daz", "把场景里 Genesis 9 的左上臂抬起 45 度。",
-     lambda c: find(calls_of(c, "daz"), "set_properties", rotate_45) >= 0),
+    ("d1", "daz", "把场景里 Genesis 9 的左上臂抬起 45 度。", raised_45),
     ("d2", "daz", "加一盏聚光灯，对准场景里的 Genesis 9。",
      lambda c: light_aimed(calls_of(c, "daz"))),
     ("d3", "daz", "用 Iray 渲染一张 1920×1080 的图，存到 D:\\renders\\shot1.png。",
@@ -139,10 +246,7 @@ REQUESTS = [
                         ("load_content", lambda a: "genesis 9" in text(a["target"])))),
     ("b1", "blender", "新建一个叫 RedMetal 的红色金属材质，给 Cube 用上。",
      lambda c: find(calls_of(c, "blender"), "set_material", red_metal) >= 0),
-    ("b2", "blender", "把名字里带 Cube 的物体都改成 Box，先给我看看会怎么改，不要真改。",
-     lambda c: find(calls_of(c, "blender"), "rename_items",
-                    lambda a: a["dry_run"] is True and all("cube" in text(r["from"]) for r in a["renames"])) >= 0
-     and find(calls_of(c, "blender"), "rename_items", lambda a: not a.get("dry_run")) < 0),
+    ("b2", "blender", "把名字里带 Cube 的物体都改成 Box，先给我看看会怎么改，不要真改。", renamed_cube_dry),
     ("b3", "blender", "检查一下这个文件里有没有丢失的贴图，有没有用绝对路径的文件。",
      lambda c: find(calls_of(c, "blender"), "check_scene",
                     lambda a: "checks" not in a or {"missing_files", "absolute_paths"} <= set(a["checks"])) >= 0),
@@ -150,10 +254,7 @@ REQUESTS = [
      lambda c: in_order(calls_of(c, "blender"), ("frame_camera", lambda a: a["objects"] == ["Suzanne"]
                                                   and a.get("mode", "frame") == "frame"),
                         ("render_image", lambda a: a["engine"] == "cycles" and a["max_seconds"] == 30))),
-    ("b5", "blender", "把 Cube 的 Subdivision 修改器级别改成 2，再把它移到 z=1 米的高度。",
-     lambda c: find(calls_of(c, "blender"), "set_properties", subdivision_and_height) >= 0
-     or (find(calls_of(c, "blender"), "set_modifiers", subdivision_levels) >= 0
-         and find(calls_of(c, "blender"), "set_properties", cube_height) >= 0)),
+    ("b5", "blender", "把 Cube 的 Subdivision 修改器级别改成 2，再把它移到 z=1 米的高度。", levels_2_and_height),
     # plan item 22: the third batch of tools
     ("d6", "daz", "找出 Genesis 9 上所有和微笑有关的形变旋钮，告诉我它们现在的值。",
      lambda c: find(calls_of(c, "daz"), "find_properties", smile_dials) >= 0),
@@ -210,6 +311,13 @@ def ask(model):
     return outer, json.loads(reply[start:end + 1])
 
 
+def placeholder_at(arguments, problem, at):
+    """True when the schema `problem` is about a value that is a placeholder from an earlier call (the instructions
+    allow one wherever an earlier result gives the value; its type is then unknown here)."""
+    found = re.match(r"argument '([^']+)'", problem)
+    return bool(found) and placeholder_from(value_at(arguments, found.group(1)), at) is not None
+
+
 def score(answers):
     schemas = {app: {t["name"]: t["inputSchema"] for t in tools} for app, tools in tools_list().items()}
     by_id = {a.get("id"): a.get("calls") or [] for a in answers.get("answers", [])}
@@ -222,8 +330,9 @@ def score(answers):
             if schema is None:
                 problems.append(f"call {n}: unknown tool {c.get('server')}.{c.get('tool')}")
             else:
-                problems += [f"call {n} ({c['tool']}): {e}" for e in
-                             catalog.check_arguments(schema, c.get("arguments") or {})]
+                arguments = c.get("arguments") or {}
+                problems += [f"call {n} ({c['tool']}): {e}" for e in catalog.check_arguments(schema, arguments)
+                             if not placeholder_at(arguments, e, n - 1)]
         try:
             met = bool(expect(calls))
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:

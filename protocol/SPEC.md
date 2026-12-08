@@ -69,15 +69,16 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   Receivers skip requests that have a marker and handle the others oldest first (file time, then name). A rename or a
   delete does not decide ownership: on Windows two of them on one file can both succeed (see the section above).
 - **M8 Sending.** The server sends only to a program with a fresh presence, into that program's inbox. `deadline` is
-  `created` plus the tool's timeout (55 s unless the tool says otherwise: Codex gives a call 60 s).
+  `created` plus the tool's timeout: 600 s, and for `render_image` its longest `max_seconds` (3600) plus 300 s. The
+  client gets its answer within about 50 s all the same (S17).
 - **M9 Withdrawing.** A sender that stops waiting withdraws the request by creating its marker as in M7; when that
   succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
   receiver owns the request, and its reply may still come. A request counts as claimed while its marker exists or
   once `<id>.json` is gone. The server withdraws a request nobody claimed within 10 s, when the call is cancelled, and
   when the receiver's presence goes away (checked every second).
 - **M10 Deadline.** A receiver drops a claimed request whose `deadline` has passed, without running it or replying.
-  The server stops waiting for a claimed request at its deadline and reports a timeout; a reply that comes later is
-  left for M14.
+  The server stops waiting for a claimed request at its deadline and reports a timeout (as the call's result, or the
+  job's once the call became a job, S17); a reply that comes later is left for M14.
 - **M11 Replies.** `replies/<id>.json` answers request `<id>` (same `id`). `ok` is true exactly when `error` is null.
   The receiver writes the reply before removing the request and its marker. An unreadable request, or one whose `id` does not
   match its file name, gets an `internal` error.
@@ -90,8 +91,8 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   A tool that leaves the program busy (it started a render) has the program rewrite its presence before the reply,
   so the client's next call is told "busy" at once instead of waiting for M9.
 - **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers in inboxes
-  older than one hour (left behind by timeouts, cancellations or crashes; every deadline is shorter), at most once a
-  minute, before sending.
+  older than two hours (left behind by timeouts, cancellations or crashes; every deadline is shorter, so a request
+  still running is never swept), at most once a minute, before sending.
 - **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
   arguments, already checked by the server against the tool's input schema. A tool the receiver does not have gets
   `unknown_tool`; a tool's expected failure its own code (`invalid_arguments`, `disabled`, `busy`, `failed`); an
@@ -129,28 +130,31 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   (whose tools have no top-level `title`), as `annotations.title`. Each tool has an input schema with
   `additionalProperties` false and annotations; every tool has `openWorldHint` false. Tools that run raw scripts
   (`run_daz_script`, D5; `run_blender_python`, B5), those that may overwrite files in a content directory or replace
-  a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14) and those that overwrite or delete after a preview
+  a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14; `send_to_daz`, S18) and those that overwrite or delete after a preview
   (Daz: `export_file`, `save_scene`, `delete_nodes`, D14 to D16; Blender: `export_file`, `save_file`,
   `delete_objects`, B16 to B18; S16) are marked not read-only, destructive and not idempotent, so clients ask the user
   before each call; the last six also carry `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code
   ask in its auto modes too. Tools that change the scene or write files without deleting anything (Daz:
-  `load_content`, `set_properties`, `create_node`, `frame_camera`, `render_image`, `export_to_blender`,
-  `set_environment`, D6 to D11 and D13;
-  Blender: `create_object`, `set_properties`, `rename_items`, `set_material`, `frame_camera`, `render_image`,
-  `import_daz_package`, `set_world`, B6 to B11, B13 and B15) are not read-only and not destructive; of them those that
-  add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `create_object`,
-  `import_daz_package`) are not idempotent. All other tools are read-only. Blender's tools find objects as B3 says; the
-  Blender server's `instructions` say so once instead of each tool's description.
+  `load_content`, `set_properties`, `set_keyframes`, `create_node`, `frame_camera`, `render_image`,
+  `export_to_blender`, `set_environment`, `send_to_blender`, D6 to D11, D13, D17 and S18;
+  Blender: `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material`, `frame_camera`,
+  `render_image`, `import_daz_package`, `set_world`, B6 to B11, B13, B15 and B19) are not read-only and not
+  destructive (keys `set_keyframes` removes come back with one undo); of them those that
+  add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `send_to_blender`,
+  `create_object`, `import_daz_package`) are not idempotent. All other tools are read-only. Daz's tools find nodes as
+  D3 says and Blender's find objects as B3 says; each server's `instructions` say so once instead of each tool's
+  description.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
   limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
-  thread through the mailbox, and so does `search_content` (S15), so the server keeps reading requests and
-  cancellations.
+  thread through the mailbox, and so do `search_content` (S15), `wait_for_job` (S17) and `send_to_blender` /
+  `send_to_daz` (S18), so the server keeps reading requests and cancellations.
 - **S11 Instances.** App tools go to the program chosen with `use_instance`; without a choice, to the only fresh
   presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13), or
   a program whose presence does not list the tool each give an `isError` result saying what to do.
 - **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9) and
-  suppresses the call's response.
+  suppresses the call's response. A call that became a job (S17) is answered: cancelling it changes nothing, and a
+  newer call that reuses its id keeps its own cancellation.
 - **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
   Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
   `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
@@ -184,6 +188,31 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   A call that needs no confirmation (a new file) runs at once, without a token. Tokens live in the server's memory
   only (at most 100), so they end with the server; a client that shares one server process between chats (Codex) can
   confirm only with the token, which is not guessable.
+- **S17 Long calls.** Codex, dsh and Cursor's CLI give a call 60 s. A call that goes through the mailbox (app tools,
+  `search_content`) and still runs 50 s after it came is answered, not as an error, with one text block: a JSON
+  object with `status` `running`, `job` (random), `tool`, `elapsed_s` and in `next` what to do. The server keeps
+  waiting up to the request's deadline (M8) and keeps the result in memory, images included (M12). `wait_for_job`, a
+  tool of the server on both sides, takes `job` and `wait_s` (1 to 45, default 45: it must answer within the 60 s
+  itself) and answers that call's own result, exactly as the call would have, or `running` again for the same job
+  when `wait_s` passes first; it never becomes a job itself. A result is taken once and kept for 30 minutes after
+  the call ended; beyond 50 jobs the oldest finished go first. An unknown, expired or taken job gives an `isError`
+  result. Cancellation after the call became a job: S12 (a render ends by its own `max_seconds`). A call whose
+  `_meta.progressToken` is a string or an integer gets `notifications/progress` every 5 s until it is answered:
+  `progress` the seconds it has run (rising), `message` saying so in Chinese with `max_seconds` when the tool has
+  one; a call without the token gets none, and none follows the answer. Jobs live in the server's memory only, so
+  they end with the server.
+- **S18 Sending between the apps.** `send_to_blender` (Daz server) runs `export_to_blender` in Daz Studio, then
+  `import_daz_package` in Blender; `send_to_daz` (Blender server) runs `export_to_daz` in Blender, then
+  `load_from_blender` in Daz Studio. `export` holds the first tool's arguments, `import` the second's without
+  `manifest`, which the server takes from the first result; each group is checked against its own tool's schema, with
+  problems named `export.<key>` and `import.<key>` (S10). The other app's instance is `blender_pid` or `daz_pid`, else
+  its only fresh presence (`use_instance` chooses this server's own instance only); before the first step it must be
+  listening, not busy (M13) and list the second tool, or nothing runs and the result says why. Each step sends the
+  request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program. A failed
+  first step sends nothing to the other app; a failed second step gives an `isError` result with the package's
+  manifest and how to retry the second tool alone. The result is one text block, a JSON object: `export` (the first
+  result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`). A call
+  still running after 50 s becomes a job (S17).
 
 ## DAZ Studio side
 
@@ -193,8 +222,8 @@ plugin runs that script once per request with the request as its argument and re
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
 (`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`), D13 to D16 with S16
-(`tests/daz/accept_item9b.py`); D3 to D16 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's
-objects.
+(`tests/daz/accept_item9b.py`), D17 with B19 (`tests/daz/accept_item13.py`, `tests/blender/accept_item13.py`); D3
+to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -221,7 +250,8 @@ objects.
   clothing fitted (parented) to it, which `G9BaseShirt/l_upperarm` names. Results give names
   next to labels: labels may be translated (AGENTS.md), names are what tools take back. Text from the scene is cut at
   200 characters (asset and map paths at 500). "Changed" properties are those whose own value (without what other
-  properties add) differs from the default.
+  properties add) differs from the default, and those with keys (more than the one key every property has): they give
+  `keys` and `frames` [first, last], and their value is the one at the current frame.
 - **D4 Viewport.** `capture_viewport` takes the active 3D viewport's picture (device pixels), scales it down so its
   longer side is at most `max_size` (default 1024; 256 to 1568: larger costs tokens and clients scale it down anyway),
   saves it as JPEG quality 85 (default) or PNG into `results/<id>/` and returns an image block, then a text block with
@@ -237,7 +267,8 @@ objects.
   Studio objects become `{class, name, label, id}` (every object has `className()` in DAZ Script 6.25 and later: a
   plain one answers `Object`). An exception gives `failed` with its message, line and what was printed before it.
   The client's own per-call approval still applies (S9).
-- **D6 Undo.** `load_content`, `set_properties`, `create_node` and `frame_camera` change the scene inside one undo
+- **D6 Undo.** `load_content`, `set_properties`, `set_keyframes`, `create_node` and `frame_camera` change the scene
+  inside one undo
   step named `DazBlenderMCP <tool>` (Daz Studio may show its own name for a load). When such a tool fails part-way it
   cancels the step, which takes back what it had done, so a failed call leaves the scene as it was. Measured in DS
   6.26 (2026-12-05): one undo takes back a loaded figure with its bones, fitted clothing, added cameras and lights, a
@@ -251,7 +282,8 @@ objects.
   preset in advance, by setting the application settings `DSONCharacterShowLoadDlg` to `false` and
   `DSONCharacterLoadAsPreset` to `true` with a target and `false` without; the user's values, or their absence, are
   put back afterwards, also when loading fails. Other questions Daz Studio asks while loading (Auto-Fit for clothing
-  made for another figure, missing files) wait for the user, and the call may end by the server's timeout (S13). The
+  made for another figure, missing files) wait for the user: the call becomes a job (S17) and may end by its deadline
+  (M8, M10). The
   result gives the file's relative path, the root nodes it added (at most 50, as D3 rows), the count of all nodes it
   added (bones included), `removed_total` when the load removed nodes (a character preset swaps the add-ons it
   replaces: Ty for Genesis 9 swaps the eyebrows, seen 2026-12-06), the target, and a note when it added and removed
@@ -265,6 +297,9 @@ objects.
   properties add comes on top: reported as `raw` beside `after` when they differ); a value beyond the limits of a
   property that has its limits on is set to the nearest limit (Daz Studio would keep the raw value beyond them and
   only show it clamped, measured 2026-12-06) and reported with `requested`, `clamped`, `min` and `max`. Each change reports `before` and `after`.
+  On a keyed property, or when the current time is not 0, Daz Studio keys the current time instead of setting the
+  value (measured in DS 6.26 by DazBlenderBridge, its `docs/ai/agents/live-testing.md`); a change that leaves its
+  property keyed reports `keyed_frame`. `set_keyframes` (D17) keys other frames.
 - **D9 Cameras and lights.** `create_node` adds a camera, spot light, point light, distant light or null (an empty
   `DzNode`), names it after its kind, unique in the scene (`Camera`, `Camera 2`; a node made by script has no name,
   and paths need one), labels it `label` or its name, and turns Photometric Mode on for spot and point lights. Without
@@ -279,7 +314,8 @@ objects.
   new file, through the active viewport looking through `camera` (default: the viewport's camera; a light is
   refused). It renders with a copy of the user's render options (`copyFrom`) that writes straight to the file, so the
   user's render settings stay as they are; `width` and `height` set the copy's size (one alone keeps the current
-  aspect ratio). For the render only, Iray's `Max Time` becomes `max_seconds` (5 to 40, default 20) and the viewport
+  aspect ratio). For the render only, Iray's `Max Time` becomes `max_seconds` (5 to 3600, default 20; past about 50 s
+  the call becomes a job, S17) and the viewport
   looks through `camera`, inside an undo hold that is dropped; both are put back also when the render fails. `file`
   must be an absolute `.png` or `.jpg` path without `..` in an existing folder and outside the content directories; an
   existing file is refused (Daz Studio would ask whether to overwrite it). Without `file` the image goes to
@@ -403,14 +439,33 @@ objects.
   2026-12-07 in DS 6.26: one undo restores a figure with its bones and fitted clothing, the fitting included); a node
   Daz Studio does not remove cancels the step, and a node still there afterwards is `failed`. The result is the
   preview with `deleted` in place of `will_delete` and the undo step's name.
+- **D17 Keyframes.** `set_keyframes` animates float properties, found as D8 finds them; other types, locked
+  properties and those that cannot be animated (`canAnimate()`) are refused, and so is one property named twice. Per
+  item of `keys`, `remove` [first, last] deletes the property's keys in that range of frames (`deleteKeys`; a property
+  without animation has only its one key, which stays; deleting every key of an animated one leaves none,
+  `getNumKeys()` 0, measured with the value 0), then `values` are keyed at `frames` (lists of the same
+  length, each frame once) with `setValue(time, value)`: the property's own value, as D8 sets it, a value beyond the
+  limits of a property that has its limits on set to the nearest limit. A property without animation that gets a key
+  at another time keeps its old value as a key at time 0. `interpolation` (`tcb`, `linear`, `constant`) is set on each
+  new key (`setKeyInterpolationType`); without it Daz Studio gives TCB. `timeline` is applied first: the time step
+  from `fps` (4800 ticks a second; a rate that does not divide 4800 gives a `warning` with the rate Daz Studio keeps),
+  the animation range from `range`, the play range from `play_range` (default: `range`), the current time from
+  `frame`; frames count at the new rate, while keys keep their time in ticks and so fall on other frames after a new
+  rate (a `note` says so). At most 1,000 keys in one call. Everything is checked before anything changes, and it all
+  happens in one undo step named `DazBlenderMCP set_keyframes` (D6), the timeline included: the range is first
+  widened to hold the old and the new one, then the play range is set, then the range, so one undo puts back a play
+  range the new range would cut. The result gives per item `removed`; `keyed` (`frame`, `before`: the property's own
+  value there, `after`: the key's value, `requested` when the limits applied) with `min` and `max`; and the
+  property's `keys` and `frames` [first, last] afterwards (`keys` 0: no animation). With a timeline it gives
+  `timeline.before` and `after` (fps, range, play_range, frame).
 
 ## Blender side
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B18 are checked live (`tests/blender/accept_item3.py`
+enabled. Its tools are Python on Blender's main thread. B1 to B19 are checked live (`tests/blender/accept_item3.py`
 B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14, `accept_item9a.py`
-B15 to B18 with S16); B2's heartbeat also by `tests/test_mailbox.py`,
+B15 to B18 with S16, `accept_item13.py` B19 and B3's animation); B2's heartbeat also by `tests/test_mailbox.py`,
 B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
 `tests/test_blender_ext.py`.
 
@@ -437,7 +492,10 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   case-insensitive match; none or several give `invalid_arguments` listing up to 10 candidates. Names are given whole
   (Blender keeps them under 256 bytes) because tools take them back; other text from the file (custom properties,
   text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total. Transforms are as
-  Blender stores them (`rotation_euler` in radians, per `rotation_mode`), rounded to 4 decimals.
+  Blender stores them (`rotation_euler` in radians, per `rotation_mode`), rounded to 4 decimals. An object's
+  `animation` gives its action, drivers, keys, `frames` [first, last] and F-curves (path, index, keys; at most
+  `max_items`, with their total); bones' keys are the object's. Its data's own animation (a light's power) is the
+  data's `animation`, a mesh's shape keys' is `shape_keys_animation`.
 - **B4 Viewport.** `capture_viewport` takes the largest 3D viewport of Blender's windows with
   `screen.screenshot_area` (as drawn, header and sidebars included), scales it down so its longer side is at most
   `max_size` (as D4), saves it as JPEG quality 85 or PNG with `imbuf` (no data-block is made), and returns an image
@@ -452,9 +510,10 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
   `DazBlenderMCP script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
-- **B6 Changing the file.** `create_object`, `set_properties`, `rename_items`, `set_material` and `frame_camera`
-  check all their arguments before they change anything, need Object Mode (else `failed`: Edit and Sculpt Mode keep
-  the edited data apart), refuse data linked from another file (`invalid_arguments`), find objects as B3 does, and end
+- **B6 Changing the file.** `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material` and
+  `frame_camera` check all their arguments before they change anything, need Object Mode (else `failed`: Edit and
+  Sculpt Mode keep the edited data apart; `set_keyframes` also runs in Pose Mode, where animators pose), refuse data
+  linked from another file (`invalid_arguments`), find objects as B3 does, and end
   with one undo step named `DazBlenderMCP <tool>` (`ed.undo_push`: operators run from Python push none; background
   mode has no undo history). When a change fails part-way the tool takes back what it had done, so a failed call
   leaves the file as it was and pushes no step. What lies outside the undo step is named in the tool's own rule.
@@ -508,14 +567,15 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
   scene camera (`camera`, default: the scene's; no camera at all is `invalid_arguments`), `width` and `height` (one
   alone keeps the aspect ratio) at 100 %, `samples` (Cycles samples, EEVEE render samples; Workbench has none, said in a
-  note), Cycles' time limit to `max_seconds` (5 to 40, default 20) and the file format by the extension (PNG RGBA 8 bit,
+  note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17) and
+  the file format by the extension (PNG RGBA 8 bit,
   JPEG RGB quality 90; the scene's format, colour mode, depth and quality are saved first, as Blender changes the
   colour mode by itself when the format changes); it turns the compositor off when it has enabled File Output nodes, which would write files of
   their own, and the sequencer off when it has strips, each with a note. Everything is put back afterwards, failed or
   not; nothing goes into the undo history. `file` must be an absolute `.png`, `.jpg` or `.jpeg` path without `..` in an
   existing folder; an existing file is refused (Blender would overwrite it without asking). Without `file` the image
   goes to `renders/render-<yyyymmdd-hhmmss>.png` next to the saved `.blend` (an unsaved file needs `file`). EEVEE and
-  Workbench have no time limit: the server's timeout applies (S13). The result is a JPEG preview (quality 85, longer
+  Workbench have no time limit of their own: the request's deadline applies (M8, M10). The result is a JPEG preview (quality 85, longer
   side at most `preview_size`) in `results/<id>/`, then the file's path, size, seconds, engine, samples, camera, the
   time limit for Cycles and notes. The heartbeat of B2 keeps the presence fresh while it renders.
 - **B12 Checking the file.** `check_scene` changes nothing. Each check in `checks` (default: all) gives a `count`, up
@@ -642,6 +702,25 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   names and `session_uid` of the objects that go and the children that stay. Confirmed, it unparents the children
   that stay, removes the objects with `bpy.data.objects.remove` (children first), and pushes one undo step named
   `DazBlenderMCP delete_objects`. The result is the preview with `deleted` and `count`.
+- **B19 Keyframes.** `set_keyframes` (B6, in Object or Pose Mode) names each property of `keys` as B8 resolves it
+  (`object`, none: the scene; a `path` with an optional `[i]`). It must be animatable (`is_animatable`: `parent` and
+  `hide` are not, `hide_viewport` and `hide_render` are), and its data-block and that one's action editable; one
+  property named twice is `invalid_arguments`. `remove` [first, last] deletes its F-curves' keys in that range of
+  frames, and an F-curve left without keys; then each of `values` (checked as B8 checks a value: a list for a whole
+  array, one value for `[i]`) is set and keyed at its frame of `frames` (lists of the same length, each frame once)
+  with `keyframe_insert` on the property's own struct, which makes the data-block's action, slot and F-curve when
+  there are none: an object's and its bones' keys go to the object's action, a shape key's to its Key's, a light's
+  power to the light's. `interpolation` (`bezier`, `linear`, `constant`) is set on the new keys (default: the
+  preference for new keys, Bezier in a factory setup). `timeline` is applied first: `render.fps` (with `fps_base` 1),
+  `frame_start` and `frame_end` in an order that does not make Blender push one to the other, `frame_current`; keys
+  stay on their frames when the rate changes. At most 1,000 keys in one call, frames 0 to 1,048,574. Afterwards
+  `frame_set` evaluates the scene at the current frame; one undo takes it all back, the current frame included
+  (measured in 5.2.5 and 5.3.0). When a step fails, the keys, F-curves, new actions, values and
+  the timeline are put back and no undo step is pushed. The result gives per item `removed`; `keyed` (`frame`;
+  `before` and `after`, the value at that frame from its F-curves, else the property's own; `requested` when Blender's
+  limits changed it; `after_degrees` for rotations); `unit`; its F-curves' `keys` and `frames` [first, last]; and
+  `shared` when the action has other users, who change too. With a timeline it gives `timeline.before` and `after`
+  (fps, range, frame).
 
 ## Records
 

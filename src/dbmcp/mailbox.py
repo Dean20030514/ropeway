@@ -29,7 +29,8 @@ APPS = {"daz": "DAZ Studio", "blender": "Blender"}
 REFRESH_S = 5.0  # M6: a listener rewrites its presence at least this often
 STALE_S = 20.0  # M6: a presence older than this belongs to a program that ended
 CLAIM_WAIT_S = 10.0  # M9: a sender withdraws a request nobody claimed in this time
-SWEEP_AGE_S = 3600.0  # M14: leftover replies, results and temporary files older than this are removed
+SWEEP_AGE_S = 7200.0  # M14: leftover replies, results and temporary files older than this are removed; longer than
+# every request's deadline (render_image allows an hour and more, rule S17), so a request still running stays
 GONE_CHECK_S = 1.0  # how often a waiting sender looks at the receiver's presence
 MAX_RESULT_BYTES = 20 * 1024 * 1024
 CLAIM = ".claim"

@@ -91,9 +91,11 @@ REQUESTS = [
      lambda c: find(calls_of(c, "daz"), "render_image",
                     lambda a: text(a["file"]) == "d:/renders/shot1.png" and a["width"] == 1920
                     and a["height"] == 1080) >= 0),
+    # plan item 12 added send_to_blender, which does both steps in one call
     ("d4", "daz", "把选中的人物连同所有不为 0 的形变一起送到 Blender 里。",
-     lambda c: find(calls_of(c, "daz"), "export_to_blender", lambda a: a["active_morphs"] is True) >= 0
-     and find(calls_of(c, "blender"), "import_daz_package") >= 0),
+     lambda c: (find(calls_of(c, "daz"), "export_to_blender", lambda a: a["active_morphs"] is True) >= 0
+                and find(calls_of(c, "blender"), "import_daz_package") >= 0)
+     or find(calls_of(c, "daz"), "send_to_blender", lambda a: a["export"]["active_morphs"] is True) >= 0),
     ("d5", "daz", "在内容库里找一个 Genesis 9 的坐姿，套到场景里的 Genesis 9 上。",
      lambda c: in_order(calls_of(c, "daz"), ("search_content", lambda a: a.get("kind") == "pose"
                                               or "pose" in text(a["query"])),
@@ -144,7 +146,8 @@ def ask(model):
            "--setting-sources", ""]
     if model:
         cmd += ["--model", model]
-    with tempfile.TemporaryDirectory(prefix="dbmcp-choice-") as cwd:
+    # claude may leave a helper process in the folder for a moment: a failed cleanup must not lose the answer
+    with tempfile.TemporaryDirectory(prefix="dbmcp-choice-", ignore_cleanup_errors=True) as cwd:
         done = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False), capture_output=True, text=True,
                               encoding="utf-8", cwd=cwd, timeout=600)
     try:

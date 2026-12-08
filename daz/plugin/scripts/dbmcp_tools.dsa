@@ -245,6 +245,14 @@
         } else {
             row.type = prop.className();
         }
+        if (prop.inherits("DzFloatProperty") || prop.inherits("DzIntProperty")) {
+            var keys = keysOf(prop);  // animated: its value is the one at the current frame
+            if (keys) {
+                row.keys = keys.keys;
+                row.frames = keys.frames;
+                changed = true;
+            }
+        }
         if (prop.inherits("DzNumericProperty") && prop.isMappable()) {
             try {
                 var map = prop.getMapValue();
@@ -774,6 +782,9 @@
                 row.raw = round(raw);
             }
         }
+        if (keysOf(p)) {  // Daz Studio keyed the current frame (D8)
+            row.keyed_frame = Math.round(Scene.getTime() / Scene.getTimeStep() * 1000) / 1000;
+        }
         return row;
     }
 
@@ -784,6 +795,250 @@
         var plans = args.changes.map(planChange);  // every change is checked before anything changes
         var rows = withUndo("set_properties", function () { return plans.map(applyChange); });
         return [text({changed: rows})];
+    };
+
+    // ---- set_keyframes (rule D17)
+
+    var TICKS = 4800;  // Daz Studio's time unit: ticks a second (a DzTime is a number of ticks)
+    var MAX_KEYS = 1000;
+
+    // a property's keys as frames: keyed (more than the one key every property has), their number, first and last
+    function keysOf(prop) {
+        var n = prop.getNumKeys();
+        if (n < 2) {
+            return null;
+        }
+        var step = Scene.getTimeStep();
+        var frame = function (i) { return Math.round(prop.getKeyTime(i) / step * 1000) / 1000; };
+        return {keys: n, frames: [frame(0), frame(n - 1)]};
+    }
+
+    function keyIndex(prop, time) {
+        for (var i = 0; i < prop.getNumKeys(); i++) {
+            if (prop.getKeyTime(i) === time) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    function framePair(value, what) {
+        if (!Array.isArray(value) || value.length !== 2 || value.some(function (f) {
+            return typeof f !== "number" || f % 1 !== 0 || f < 0;
+        }) || value[0] > value[1]) {
+            fail("invalid_arguments", what + " takes [first, last]: whole frames, first not after last");
+        }
+        return value;
+    }
+
+    function planKeys(item, index) {
+        var where = "keys[" + index + "]";
+        try {
+            var node = findNode(item.node);
+            var prop = findProperty(node, String(item.property));
+            if (!prop.inherits("DzFloatProperty")) {
+                fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ": set_keyframes keys " +
+                     "number (float) properties");
+            }
+            if (prop.isLocked()) {
+                fail("invalid_arguments", prop.getName() + " is locked");
+            }
+            if (!prop.canAnimate()) {
+                fail("invalid_arguments", prop.getName() + " cannot be animated");
+            }
+            var frames = item.frames || [];
+            var values = item.values || [];
+            if (!Array.isArray(frames) || !Array.isArray(values) || frames.length !== values.length) {
+                fail("invalid_arguments", "frames and values must be lists of the same length");
+            }
+            if (!frames.length && item.remove === undefined) {
+                fail("invalid_arguments", "give frames and values, remove, or both");
+            }
+            var seen = Object.create(null);
+            frames.forEach(function (f, i) {
+                if (typeof f !== "number" || f % 1 !== 0 || f < 0) {
+                    fail("invalid_arguments", "frames[" + i + "] must be a whole frame, 0 or more");
+                }
+                if (seen[f]) {
+                    fail("invalid_arguments", "frame " + f + " is given twice");
+                }
+                seen[f] = true;
+                finite(values[i], "values[" + i + "]");
+            });
+            return {node: node, prop: prop, frames: frames, values: values,
+                    remove: item.remove === undefined ? null : framePair(item.remove, "remove")};
+        } catch (e) {
+            if (e instanceof ToolError) {
+                fail(e.code, where + ": " + e.message);
+            }
+            throw e;
+        }
+    }
+
+    var INTERPOLATIONS = ["tcb", "linear", "constant"];
+
+    function interpolationType(prop, name) {
+        return name === "linear" ? prop.InterpLinear : name === "constant" ? prop.InterpConstant : prop.InterpTCB;
+    }
+
+    function timelineFrames() {
+        var t = timelineNow();
+        var frame = function (ticks) { return Math.round(ticks / t.step * 1000) / 1000; };
+        return {fps: Math.round(TICKS / t.step * 1000) / 1000, range: t.anim.map(frame), play_range: t.play.map(frame),
+                frame: frame(t.time)};
+    }
+
+    function planTimeline(t) {
+        var out = {};
+        if (t.fps !== undefined) {
+            if (typeof t.fps !== "number" || t.fps % 1 !== 0 || t.fps < 1 || t.fps > 240) {
+                fail("invalid_arguments", "timeline.fps must be a whole number from 1 to 240");
+            }
+            out.step = Math.round(TICKS / t.fps);
+            if (TICKS % t.fps !== 0) {
+                out.warning = "Daz Studio keeps time in 1/4800 s: " + t.fps + " fps is " +
+                              Math.round(TICKS / out.step * 1000) / 1000 + " fps there";
+            }
+        }
+        if (t.range !== undefined) {
+            out.range = framePair(t.range, "timeline.range");
+        }
+        if (t.play_range !== undefined) {
+            out.play = framePair(t.play_range, "timeline.play_range");
+        } else if (out.range) {
+            out.play = out.range;
+        }
+        if (t.frame !== undefined) {
+            if (typeof t.frame !== "number" || t.frame % 1 !== 0 || t.frame < 0) {
+                fail("invalid_arguments", "timeline.frame must be a whole frame, 0 or more");
+            }
+            out.frame = t.frame;
+        }
+        return out;
+    }
+
+    // The play range stays within the animation range, and an undo takes the steps back in reverse: widen the range
+    // to cover the old and the new one, set the play range, then the range itself, so one undo restores both
+    function applyTimeline(plan) {
+        if (plan.step) {
+            Scene.setTimeStep(plan.step);
+        }
+        var step = Scene.getTimeStep();
+        var anim = Scene.getAnimRange();
+        var range = plan.range ? [plan.range[0] * step, plan.range[1] * step] : [anim.start, anim.end];
+        if (plan.play) {
+            Scene.setAnimRange(new DzTimeRange(Math.min(anim.start, range[0]), Math.max(anim.end, range[1])));
+            Scene.setPlayRange(new DzTimeRange(plan.play[0] * step, plan.play[1] * step));
+        }
+        if (plan.range) {
+            Scene.setAnimRange(new DzTimeRange(range[0], range[1]));
+        }
+        if (plan.frame !== undefined) {
+            Scene.setTime(plan.frame * step);
+        }
+    }
+
+    function applyKeys(plan, interpolation) {
+        var p = plan.prop;
+        var step = Scene.getTimeStep();
+        var row = record({node: pathOf(plan.node), property: p.getName(), label: clip(p.getLabel())});
+        if (plan.remove) {
+            var first = plan.remove[0] * step;
+            var last = plan.remove[1] * step;
+            var removed = 0;
+            if (p.getNumKeys() > 1) {  // a property without animation has one key: its value
+                for (var i = 0; i < p.getNumKeys(); i++) {
+                    var t = p.getKeyTime(i);
+                    removed += t >= first && t <= last ? 1 : 0;
+                }
+                if (removed) {
+                    p.deleteKeys(new DzTimeRange(first, last));
+                }
+            }
+            row.removed = removed;
+        }
+        if (plan.frames.length) {
+            var clamped = false;
+            row.keyed = plan.frames.map(function (frame, k) {
+                var time = frame * step;
+                var value = plan.values[k];
+                var key = record({frame: frame, before: round(p.getRawValue(time))});
+                if (p.isClamped()) {  // the nearest limit, as set_properties does (D8)
+                    value = Math.min(p.getMax(), Math.max(p.getMin(), value));
+                }
+                p.setValue(time, value);
+                var at = keyIndex(p, time);
+                if (at < 0) {
+                    fail("failed", pathOf(plan.node) + " " + p.getName() + ": Daz Studio made no key at frame " + frame);
+                }
+                if (interpolation) {
+                    p.setKeyInterpolationType(at, interpolationType(p, interpolation));
+                }
+                key.after = round(p.getKeyValue(at));
+                if (value !== plan.values[k]) {
+                    key.requested = plan.values[k];
+                    clamped = true;
+                }
+                return key;
+            });
+            if (clamped) {
+                row.min = round(p.getMin());
+                row.max = round(p.getMax());
+            }
+        }
+        var keys = keysOf(p);
+        row.keys = keys ? keys.keys : 0;
+        if (keys) {
+            row.frames = keys.frames;
+        }
+        return row;
+    }
+
+    tools.set_keyframes = function (args) {
+        var items = args.keys === undefined ? [] : args.keys;
+        if (!Array.isArray(items)) {
+            fail("invalid_arguments", "keys must be a list of {node, property, frames, values, remove}");
+        }
+        if (!items.length && !args.timeline) {
+            fail("invalid_arguments", "nothing to do: give keys, timeline, or both");
+        }
+        if (args.interpolation !== undefined && INTERPOLATIONS.indexOf(args.interpolation) < 0) {
+            fail("invalid_arguments", "interpolation is one of " + INTERPOLATIONS.join(", "));
+        }
+        var timeline = args.timeline ? planTimeline(args.timeline) : null;
+        var plans = items.map(planKeys);  // everything is checked before anything changes
+        var total = 0;
+        plans.forEach(function (plan) { total += plan.frames.length; });
+        if (total > MAX_KEYS) {
+            fail("invalid_arguments", total + " keys in one call: at most " + MAX_KEYS);
+        }
+        var seen = Object.create(null);
+        plans.forEach(function (plan, i) {
+            var id = plan.node.elementID + "/" + plan.prop.getName();
+            if (seen[id] !== undefined) {
+                fail("invalid_arguments", "keys[" + i + "]: the same property as keys[" + seen[id] + "]");
+            }
+            seen[id] = i;
+        });
+        var out = record({});
+        var before = timeline ? timelineFrames() : null;
+        var stepBefore = Scene.getTimeStep();
+        out.keys = withUndo("set_keyframes", function () {
+            if (timeline) {
+                applyTimeline(timeline);
+            }
+            return plans.map(function (plan) { return applyKeys(plan, args.interpolation); });
+        });
+        if (timeline) {
+            out.timeline = {before: before, after: timelineFrames()};
+            if (timeline.warning) {
+                out.warning = timeline.warning;
+            }
+            if (Scene.getTimeStep() !== stepBefore) {
+                out.note = "keys keep their time in seconds: at the new frame rate they fall on other frames";
+            }
+        }
+        return [text(out)];
     };
 
     // ---- create_node and frame_camera (rule D9)

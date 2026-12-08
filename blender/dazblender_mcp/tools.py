@@ -264,7 +264,7 @@ def get_object_details(call):
     constraints, constraints_total = first_n(({"name": c.name, "type": c.type, "enabled": not c.mute}
                                               for c in obj.constraints), limit)
     materials, materials_total = first_n((s.material.name if s.material else None for s in obj.material_slots), limit)
-    anim = obj.animation_data
+    from . import anim  # it imports this module
     out = {
         "name": obj.name, "type": obj.type, "data": obj.data.name if obj.data is not None else None,
         "library": clip(obj.library.filepath, MAX_PATH) if obj.library else None,
@@ -279,11 +279,17 @@ def get_object_details(call):
         "constraints": constraints, "constraints_total": constraints_total,
         "materials": materials, "materials_total": materials_total,
         "custom_properties": custom_properties(obj, limit),
-        "animation": {"action": anim.action.name if anim.action else None, "drivers": len(anim.drivers)}
-        if anim else None,
+        "animation": anim.summary(obj, limit),  # bones' keys are the object's
     }
     key, details = _data_details(obj, limit)
     if key:
+        data_anim = anim.summary(obj.data, limit)  # a light's power, a camera's lens...
+        if data_anim:
+            details["animation"] = data_anim
+        shape_keys = getattr(obj.data, "shape_keys", None)
+        keyed = anim.summary(shape_keys, limit) if shape_keys is not None else None
+        if keyed:
+            details["shape_keys_animation"] = keyed
         out[key] = details
     return [text(json.dumps(out, ensure_ascii=False))]
 
@@ -392,11 +398,12 @@ def push_undo(message):
 
 
 def handlers():
-    from . import bridge, check, edit, files, render, world  # they import this module
+    from . import anim, bridge, check, edit, files, render, world  # they import this module
     return {"get_app_info": get_app_info, "get_scene_summary": in_context(get_scene_summary),
             "get_object_details": in_context(get_object_details), "capture_viewport": capture_viewport,
             "run_blender_python": in_context(run_blender_python),
             "create_object": in_context(edit.create_object), "set_properties": in_context(edit.set_properties),
+            "set_keyframes": in_context(anim.set_keyframes),
             "rename_items": in_context(edit.rename_items), "set_material": in_context(edit.set_material),
             "frame_camera": in_context(edit.frame_camera), "render_image": render.render_image,
             "check_scene": in_context(check.check_scene),

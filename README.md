@@ -4,11 +4,13 @@
 
 ## 状态
 
-0.2.0：DAZ 端 19 个工具、Blender 端 20 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
+0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
 
 ## 工具
 
 两边都有 `list_instances`（列出开着的 DAZ Studio 或 Blender）和 `use_instance`（同时开着几个时选定一个；只开一个时不用选），以及 `get_app_info`（连接和版本信息；DAZ 还列出内容目录）。
+
+超过约 50 秒还没完成的调用（比如长渲染）会先返回 `running` 和一个 `job`，再用两边都有的 `wait_for_job` 取结果，每次最多等 45 秒；这样 Codex、dsh 这些每次调用只等 60 秒的客户端也不会超时。
 
 ### DAZ Studio（服务器 `daz`）
 
@@ -21,15 +23,17 @@
 | `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；在服务器里跑，不占 DAZ。 |
 | `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
 | `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
+| `set_keyframes` | 给数字属性（形变、骨骼旋转、位移等）在指定帧打关键帧，或删掉一段帧里的关键帧；可一起设帧率、动画范围和当前帧，插值默认 TCB，可选线性、常量。 |
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
-| `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，限时 40 秒内，用户的渲染设置不变。 |
+| `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
 | `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画。 |
 | `load_from_blender` | 用 DazBlenderBridge 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
 | `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
 | `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |
 | `save_scene` | 把场景存成 `.duf`（等于“另存为”），或存回原处。 |
 | `delete_nodes` | 删除节点，连同挂在它下面的骨骼、道具和穿着的衣物。 |
+| `send_to_blender` | 一次调用送到 Blender：先在 DAZ 里 `export_to_blender`，再让 Blender `import_daz_package`。 |
 
 ### Blender（服务器 `blender`）
 
@@ -41,10 +45,11 @@
 | `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 MCP 页里自己打开，只管本次运行。 |
 | `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
 | `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置）。 |
+| `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
 | `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
 | `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
 | `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
-| `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，限时 40 秒内，场景的渲染设置不变。 |
+| `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
 | `import_daz_package` | 用 DazBlenderBridge 导入 DAZ 导出的交换包，可带动画和时间轴。 |
 | `export_to_daz` | 用 DazBlenderBridge 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服的网格。 |
@@ -52,8 +57,9 @@
 | `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |
 | `save_file` | 存 `.blend`（另存为，或存副本），或存回原处。 |
 | `delete_objects` | 删除物体（默认连同子物体）。 |
+| `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
 
-会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 需要另外装好 DazBlenderBridge。
+会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*` 需要另外装好 DazBlenderBridge；`send_to_*` 还要 DAZ 和 Blender 都开着。
 
 ## 安装
 

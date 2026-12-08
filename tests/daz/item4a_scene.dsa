@@ -5,6 +5,11 @@
 //   {"op": "state", "props": [{"id": <element id>, "property": <name>}]}  nodes, undo caption, viewport camera,
 //        render settings, the load-dialog settings, and the named property values
 //   {"op": "undo"}  UndoStack.undo(), with the undo caption before and after
+//   {"op": "set_render", "values": {<render setting name>: <value>}}  sets the active renderer's settings (this
+//        instance's own), answering [before, after] per name or null when there is no such setting (plan item 11)
+//   {"op": "keys", "props": [{"id": <element id>, "property": <name>}]}  the timeline in ticks, the undo caption, and
+//        each property's keys [[ticks, value, interpolation or null]], value, raw value and the interpolation
+//        constants (plan item 13)
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
 // Keep this file ASCII.
@@ -116,6 +121,50 @@
         return { before: before, after: String(UndoStack.getUndoCaption()) };
     }
 
+    function setRender(cmd) {
+        const out = Object.create(null);
+        Object.keys(cmd.values || {}).forEach(function (name) {
+            const p = renderSetting(name);
+            if (!p) { out[name] = null; return; }
+            const before = valueOf(p);
+            if (p.inherits("DzBoolProperty")) {
+                p.setBoolValue(!!cmd.values[name]);
+            } else {
+                p.setValue(cmd.values[name]);
+            }
+            out[name] = [before, valueOf(p)];
+        });
+        return out;
+    }
+
+    function keys(cmd) {
+        const anim = Scene.getAnimRange();
+        const play = Scene.getPlayRange();
+        return {
+            timeline: { step: Scene.getTimeStep(), anim: [anim.start, anim.end], play: [play.start, play.end],
+                        time: Scene.getTime() },
+            undo_caption: String(UndoStack.getUndoCaption()),
+            props: (cmd.props || []).map(function (want) {
+                const node = Scene.findNodeByElementID(want.id);
+                const p = node ? propertyOf(node, want.property) : null;
+                if (!p) { return { id: want.id, property: want.property, found: false }; }
+                const list = [];
+                for (let i = 0; i < p.getNumKeys(); i++) {
+                    let interp = null;
+                    try {
+                        interp = p.getKeyInterpolationType(i);  // not in every version's scripting API
+                    } catch (e) {
+                        interp = null;
+                    }
+                    list.push([p.getKeyTime(i), p.getKeyValue(i), interp === undefined ? null : interp]);
+                }
+                return { id: want.id, property: want.property, found: true, keys: list, value: p.getValue(),
+                         raw: p.getRawValue(),
+                         interp: { tcb: p.InterpTCB, linear: p.InterpLinear, constant: p.InterpConstant } };
+            }),
+        };
+    }
+
     const job = readJson("job.json") || {};
     writeJson("done.json", {});
     const deadline = Date.now() + (job.serveSeconds || 900) * 1000;
@@ -133,7 +182,8 @@
         if (!cmd) { continue; }  // just renamed into place and still held open by someone (seen once): next round
         let ack;
         try {
-            ack = { ok: true, value: cmd.op === "state" ? state(cmd) : cmd.op === "undo" ? undo() : null };
+            ack = { ok: true, value: cmd.op === "state" ? state(cmd) : cmd.op === "undo" ? undo()
+                                     : cmd.op === "set_render" ? setRender(cmd) : cmd.op === "keys" ? keys(cmd) : null };
             if (ack.value === null) { throw new Error("unknown op " + cmd.op); }
         } catch (e) {
             ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };

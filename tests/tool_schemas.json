@@ -199,6 +199,102 @@
     "changes"
    ]
   },
+  "set_keyframes": {
+   "type": "object",
+   "properties": {
+    "keys": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "node",
+       "property"
+      ],
+      "properties": {
+       "node": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+       },
+       "property": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       },
+       "remove": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "frames": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "values": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    },
+    "interpolation": {
+     "type": "string",
+     "enum": [
+      "tcb",
+      "linear",
+      "constant"
+     ]
+    },
+    "timeline": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "fps": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 240
+      },
+      "range": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "frame": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "play_range": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     }
+    }
+   },
+   "additionalProperties": false
+  },
   "create_node": {
    "type": "object",
    "properties": {
@@ -302,7 +398,7 @@
     "max_seconds": {
      "type": "integer",
      "minimum": 5,
-     "maximum": 40,
+     "maximum": 3600,
      "default": 20
     },
     "preview_size": {
@@ -508,6 +604,61 @@
    "additionalProperties": false,
    "required": [
     "nodes"
+   ]
+  },
+  "send_to_blender": {
+   "type": "object",
+   "properties": {
+    "export": {
+     "type": "object"
+    },
+    "import": {
+     "type": "object",
+     "properties": {
+      "apply_daz_pose": {
+       "type": "boolean",
+       "default": true
+      },
+      "subdivision": {
+       "type": "boolean",
+       "default": true
+      },
+      "animation": {
+       "type": "boolean",
+       "default": true
+      },
+      "set_timeline": {
+       "type": "boolean",
+       "default": true
+      }
+     },
+     "additionalProperties": false
+    },
+    "blender_pid": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "additionalProperties": false
+  },
+  "wait_for_job": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "wait_s": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 45,
+     "default": 45
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "job"
    ]
   }
  },
@@ -732,6 +883,97 @@
     "changes"
    ]
   },
+  "set_keyframes": {
+   "type": "object",
+   "properties": {
+    "keys": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "path"
+      ],
+      "properties": {
+       "object": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255
+       },
+       "path": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+       },
+       "remove": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "frames": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "values": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+         "type": [
+          "number",
+          "boolean",
+          "string",
+          "array"
+         ]
+        }
+       }
+      }
+     }
+    },
+    "interpolation": {
+     "type": "string",
+     "enum": [
+      "bezier",
+      "linear",
+      "constant"
+     ]
+    },
+    "timeline": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "fps": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 240
+      },
+      "range": {
+       "type": "array",
+       "minItems": 2,
+       "maxItems": 2,
+       "items": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "frame": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    }
+   },
+   "additionalProperties": false
+  },
   "rename_items": {
    "type": "object",
    "properties": {
@@ -941,7 +1183,7 @@
     "max_seconds": {
      "type": "integer",
      "minimum": 5,
-     "maximum": 40,
+     "maximum": 3600,
      "default": 20
     },
     "preview_size": {
@@ -1229,6 +1471,70 @@
    "additionalProperties": false,
    "required": [
     "objects"
+   ]
+  },
+  "send_to_daz": {
+   "type": "object",
+   "properties": {
+    "export": {
+     "type": "object"
+    },
+    "import": {
+     "type": "object",
+     "properties": {
+      "figure": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 500
+      },
+      "morphs": {
+       "type": "boolean",
+       "default": true
+      },
+      "pose": {
+       "type": "boolean",
+       "default": true
+      },
+      "maps": {
+       "type": "boolean",
+       "default": true
+      },
+      "clothing": {
+       "type": "boolean",
+       "default": true
+      },
+      "replace": {
+       "type": "boolean",
+       "default": false
+      }
+     },
+     "additionalProperties": false
+    },
+    "daz_pid": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "additionalProperties": false
+  },
+  "wait_for_job": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64
+    },
+    "wait_s": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 45,
+     "default": 45
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "job"
    ]
   }
  }

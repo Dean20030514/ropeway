@@ -38,7 +38,7 @@ EXT_ID = "dazblender_mcp"
 DLL = "dsp_DazBlenderMCP.dll"
 MIN_PYTHON = (3, 13)
 MIN_BLENDER = (5, 2)
-TOOL_TIMEOUT_S = 120  # the server waits at most 55 s for Daz Studio or Blender (catalog.DEFAULT_TIMEOUT_S)
+TOOL_TIMEOUT_S = 120  # the server answers a call within about 50 s; longer ones become jobs (SPEC.md rule S17)
 BEGIN = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd"
 END = "# <<< DazBlenderMCP"
 STEPS = ("clients", "blender", "daz")
@@ -395,6 +395,8 @@ def dsh_text(text, entries):
                       "      config:", f"        serverName: {name}", "        transport: stdio",
                       f"        command: {yq(e['command'])}",
                       "        args: [" + ", ".join(yq(a) for a in e["args"]) + "]",
+                      # dsh lists each tool by its description's first line and loads it when needed (plan item 14)
+                      "        toolLoading: on-demand",
                       f"        toolCallTimeoutMs: {TOOL_TIMEOUT_S * 1000}"]
         new = append_block(rest, block)
     else:

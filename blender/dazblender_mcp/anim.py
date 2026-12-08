@@ -1,0 +1,333 @@
+"""set_keyframes (protocol/SPEC.md rule B19) and the animation get_object_details reports (B3), run by listen.py on
+Blender's main thread inside the context override of B2.
+
+Keys go in with keyframe_insert on the property's own struct, which makes the action, its slot and the F-curve when
+there are none (measured 2026-12-07 in Blender 5.3.0: an object's location, a pose bone's rotation_quaternion and
+rotation_euler, a shape key's value on the Key's own action, slot "KEKey"). Everything is checked before anything
+changes; when a step fails part-way what was done is taken back (keys, curves, a new action, values, the timeline),
+so a failed call leaves the file as it was and pushes no undo step (B6).
+"""
+
+import math
+
+import bpy
+from bpy_extras import anim_utils
+
+from . import edit, tools
+from .dbmcp.mailbox import ToolError
+
+num, find_object, invalid = tools.num, tools.find_object, edit.invalid
+INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum
+MAX_KEYS = 1000  # = catalog.MAX_KEYS: keys in one call
+MAX_FRAME = 1048574  # Blender's last frame
+MODES = ("OBJECT", "POSE")  # Edit and Sculpt Mode keep their data apart, with undo steps of their own (B6)
+FRAME_TOLERANCE = 1e-3
+# a key point's fields, in the order they are put back (the handle types before the handles they would move)
+POINT_FIELDS = ("co", "handle_left_type", "handle_right_type", "handle_left", "handle_right", "interpolation",
+                "easing", "type")
+VECTORS = ("co", "handle_left", "handle_right")
+
+
+def channelbag(idb):
+    """The F-curves of `idb`'s action for its slot, or None (Blender 5's layered actions)."""
+    ad = getattr(idb, "animation_data", None)
+    if ad is None or ad.action is None:
+        return None
+    return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+
+
+def find_curve(idb, path, index):
+    bag = channelbag(idb)
+    return bag.fcurves.find(path, index=index) if bag is not None else None
+
+
+def curve_rows(curves):
+    frames = [kp.co[0] for fc in curves for kp in fc.keyframe_points]
+    return len(frames), [num(min(frames)), num(max(frames))] if frames else None
+
+
+def summary(idb, limit):
+    """get_object_details' animation of one data-block (B3): its action, drivers and F-curves; None without any."""
+    ad = getattr(idb, "animation_data", None)
+    if ad is None:
+        return None
+    out = {"action": ad.action.name if ad.action else None, "drivers": len(ad.drivers)}
+    bag = channelbag(idb)
+    if bag is not None:
+        curves = list(bag.fcurves)
+        out["keys"], out["frames"] = curve_rows(curves)
+        out["curves"] = [{"path": fc.data_path, "index": fc.array_index, "keys": len(fc.keyframe_points)}
+                         for fc in curves[:limit]]
+        out["curves_total"] = len(curves)
+    return out
+
+
+def resolve(where, owner, path):
+    """(struct, name, index, prop, length) of a property path as set_properties resolves it (B8), when it can be
+    keyed."""
+    if isinstance(owner, bpy.types.Object) and path in ("parent", "hide"):
+        raise invalid(f"{where}: {path} cannot be keyed (hide_viewport and hide_render can)")
+    head, name, index = edit.split_path(path)
+    try:
+        struct = owner.path_resolve(head) if head else owner
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise invalid(f"{where}: {head!r} is not found") from None
+    if not isinstance(struct, bpy.types.bpy_struct):
+        raise invalid(f"{where}: {head!r} is a value, not something with properties")
+    prop = struct.bl_rna.properties.get(name)
+    if prop is None or name == "rna_type":
+        raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}")
+    if not prop.is_animatable:
+        raise invalid(f"{where}: {name!r} cannot be animated")
+    owner_id = struct.id_data
+    edit.editable(owner_id, f"{type(owner_id).__name__} {getattr(owner_id, 'name', '')!r}")
+    action = owner_id.animation_data.action if getattr(owner_id, "animation_data", None) else None
+    edit.editable(action, f"action {action.name!r}" if action else "")
+    length = len(getattr(struct, name)) if getattr(prop, "is_array", False) else 0
+    if index is not None and (not length or index >= length):
+        raise invalid(f"{where}: {name!r} " + (f"has {length} items" if length else "is not an array"))
+    return struct, name, index, prop, length
+
+
+def frame_list(where, frames):
+    for i, f in enumerate(frames):
+        if isinstance(f, bool) or not isinstance(f, int) or not 0 <= f <= MAX_FRAME:
+            raise invalid(f"{where}.frames[{i}] must be a whole frame from 0 to {MAX_FRAME}")
+    if len(set(frames)) != len(frames):
+        raise invalid(f"{where}: frame {next(f for f in frames if frames.count(f) > 1)} is given twice")
+    return frames
+
+
+def frame_pair(where, value):
+    if (not isinstance(value, list) or len(value) != 2
+            or any(isinstance(f, bool) or not isinstance(f, int) or not 0 <= f <= MAX_FRAME for f in value)
+            or value[0] > value[1]):
+        raise invalid(f"{where} takes [first, last]: whole frames, first not after last")
+    return value
+
+
+class Item:
+    """One checked item of keys: a property, the frames to clear, and the values to key at frames."""
+
+    def __init__(self, where, owner, item):
+        self.where, self.owner, self.path = where, owner, item["path"]
+        self.struct, self.name, self.index, self.prop, self.length = resolve(where, owner, self.path)
+        self.idb = self.struct.id_data
+        self.fpath = self.struct.path_from_id(self.name)  # the F-curve's path, relative to its data-block
+        self.indexes = [self.index] if self.index is not None else list(range(self.length)) if self.length else [0]
+        frames, values = item.get("frames", []), item.get("values", [])
+        if len(frames) != len(values):
+            raise invalid(f"{where}: frames and values must be lists of the same length")
+        if not frames and item.get("remove") is None:
+            raise invalid(f"{where}: give frames and values, remove, or both")
+        self.frames = frame_list(where, frames)
+        self.remove = frame_pair(f"{where}.remove", item["remove"]) if item.get("remove") is not None else None
+        # each value as set_properties checks it (B8): type, array length, read-only
+        self.changes = [edit.Change(f"{where}.values[{i}]", owner, self.path, v) for i, v in enumerate(values)]
+        self.values = values
+
+    def curves(self):
+        return [fc for fc in (find_curve(self.idb, self.fpath, i) for i in self.indexes) if fc is not None]
+
+    def value_at(self, frame):
+        """The value the property has at `frame`: its curves where it has them, else what it holds now."""
+        current = getattr(self.struct, self.name)
+        out = []
+        for i in self.indexes:
+            fc = find_curve(self.idb, self.fpath, i)
+            v = fc.evaluate(frame) if fc is not None else (current[i] if self.length else current)
+            out.append(bool(round(v)) if self.prop.type == "BOOLEAN" else num(v) if self.prop.type == "FLOAT"
+                       else int(round(v)) if not isinstance(v, str) else v)
+        return out if self.index is None and self.length else out[0]
+
+
+class Undo:
+    """What set_keyframes changes, kept before it changes it, to take back when a step fails (B6)."""
+
+    def __init__(self, scene):
+        render = scene.render
+        self.scene = scene
+        self.timeline = (render.fps, render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
+        self.ids, self.curves, self.changes = {}, {}, []
+
+    def keep(self, item):
+        ptr = item.idb.as_pointer()
+        if ptr not in self.ids:
+            ad = item.idb.animation_data
+            self.ids[ptr] = (item.idb, ad is not None, ad.action if ad else None)
+        for i in item.indexes:
+            key = (ptr, item.fpath, i)
+            if key not in self.curves:
+                fc = find_curve(item.idb, item.fpath, i)
+                self.curves[key] = None if fc is None else [
+                    {f: tuple(getattr(kp, f)) if f in VECTORS else getattr(kp, f) for f in POINT_FIELDS}
+                    for kp in fc.keyframe_points]
+
+    def restore(self):
+        for change in reversed(self.changes):
+            change.restore()
+        for (ptr, path, index), points in self.curves.items():
+            idb = self.ids[ptr][0]
+            fc = find_curve(idb, path, index)
+            if fc is None:
+                continue
+            if points is None:
+                channelbag(idb).fcurves.remove(fc)
+                continue
+            fc.keyframe_points.clear()
+            fc.keyframe_points.add(len(points))
+            for kp, saved in zip(fc.keyframe_points, points):
+                for f in POINT_FIELDS:
+                    setattr(kp, f, saved[f])
+            fc.update()
+        for idb, had_data, action in self.ids.values():
+            ad = idb.animation_data
+            if ad is not None and ad.action is not None and ad.action != action:
+                made = ad.action
+                ad.action = action
+                if made.users == 0:
+                    bpy.data.actions.remove(made)
+            if not had_data and idb.animation_data is not None:
+                idb.animation_data_clear()
+        render = self.scene.render
+        render.fps, render.fps_base = self.timeline[0], self.timeline[1]
+        set_range(self.scene, self.timeline[2], self.timeline[3])
+        self.scene.frame_current = self.timeline[4]
+
+
+def set_range(scene, first, last):
+    """Blender pushes frame_end up to a new frame_start beyond it: set them in an order that pushes nothing."""
+    if first > scene.frame_end:
+        scene.frame_end, scene.frame_start = last, first
+    else:
+        scene.frame_start, scene.frame_end = first, last
+
+
+def timeline_now(scene):
+    render = scene.render
+    return {"fps": num(render.fps / render.fps_base), "range": [scene.frame_start, scene.frame_end],
+            "frame": scene.frame_current}
+
+
+def plan_timeline(t):
+    fps = t.get("fps")
+    if fps is not None and (isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 240):
+        raise invalid("timeline.fps must be a whole number from 1 to 240")
+    if t.get("range") is not None:
+        frame_pair("timeline.range", t["range"])
+    frame = t.get("frame")
+    if frame is not None and (isinstance(frame, bool) or not isinstance(frame, int) or not 0 <= frame <= MAX_FRAME):
+        raise invalid(f"timeline.frame must be a whole frame from 0 to {MAX_FRAME}")
+    return t
+
+
+def apply_timeline(scene, t):
+    if t.get("fps") is not None:
+        scene.render.fps, scene.render.fps_base = t["fps"], 1.0
+    if t.get("range") is not None:
+        set_range(scene, *t["range"])
+    if t.get("frame") is not None:
+        scene.frame_current = t["frame"]
+
+
+def remove_keys(item):
+    first, last = item.remove
+    removed = 0
+    for fc in item.curves():
+        points = fc.keyframe_points
+        for i in reversed(range(len(points))):  # from the end: removing a point moves the ones after it
+            if first - FRAME_TOLERANCE <= points[i].co[0] <= last + FRAME_TOLERANCE:
+                points.remove(points[i])
+                removed += 1
+        if not len(points):
+            channelbag(item.idb).fcurves.remove(fc)
+    return removed
+
+
+def insert_keys(item, interpolation):
+    rows = []
+    for frame, value, change in zip(item.frames, item.values, item.changes):
+        before = item.value_at(frame)
+        try:
+            change.apply()  # Blender applies the property's limits; the key holds what the property got
+        except (TypeError, ValueError, AttributeError) as e:
+            raise invalid(f"{change.where} ({item.path}): {e}") from None
+        if not item.struct.keyframe_insert(item.name, index=-1 if item.index is None else item.index, frame=frame):
+            raise ToolError("failed", f"{item.where}: Blender made no key for {item.path} at frame {frame}")
+        if interpolation:
+            for fc in item.curves():
+                for kp in fc.keyframe_points:
+                    if abs(kp.co[0] - frame) <= FRAME_TOLERANCE:
+                        kp.interpolation = interpolation
+        row = {"frame": frame, "before": before, "after": item.value_at(frame)}
+        if item.prop.type in ("INT", "FLOAT"):
+            want = value if isinstance(value, list) else [value]
+            got = row["after"] if isinstance(row["after"], list) else [row["after"]]
+            if any(abs(w - g) > 1e-4 * max(1.0, abs(w)) for w, g in zip(want, got)):
+                row["requested"] = value
+        if item.prop.unit == "ROTATION" and item.prop.type == "FLOAT":
+            after = row["after"]
+            row["after_degrees"] = [num(math.degrees(x)) for x in after] if isinstance(after, list) \
+                else num(math.degrees(after))
+        rows.append(row)
+    for fc in item.curves():
+        fc.update()  # sorted, handles recalculated after the interpolation changed
+    return rows
+
+
+def set_keyframes(call):
+    mode = bpy.context.mode
+    if mode not in MODES:
+        raise ToolError("failed", f"Blender is in mode {mode}: set_keyframes needs Object or Pose Mode (the user can "
+                                  "leave Edit Mode with Tab)")
+    args = call.arguments
+    scene = bpy.context.scene
+    raw = args.get("keys", [])
+    timeline = plan_timeline(args["timeline"]) if args.get("timeline") else None
+    if not raw and not timeline:
+        raise invalid("nothing to do: give keys, timeline, or both")
+    interpolation = INTERPOLATIONS[args["interpolation"]] if args.get("interpolation") else None
+    items, seen = [], {}
+    for i, it in enumerate(raw):
+        where = f"keys[{i}]"
+        owner = find_object(scene, it["object"]) if it.get("object") is not None else scene
+        item = Item(where, owner, it)
+        key = (item.idb.as_pointer(), item.fpath)
+        if key in seen:
+            raise invalid(f"{where}: the same property as {seen[key]}")
+        seen[key] = where
+        items.append(item)
+    total = sum(len(item.frames) for item in items)
+    if total > MAX_KEYS:
+        raise invalid(f"{total} keys in one call: at most {MAX_KEYS}")
+    undo = Undo(scene)
+    for item in items:
+        undo.keep(item)
+    before = timeline_now(scene)
+    out: dict = {"keys": []}
+    try:
+        if timeline:
+            apply_timeline(scene, timeline)
+        for item in items:
+            row = {"object": item.owner.name if isinstance(item.owner, bpy.types.Object) else None,
+                   "path": item.path, "unit": item.prop.unit}
+            if item.remove:
+                row["removed"] = remove_keys(item)
+            if item.frames:
+                undo.changes.extend(item.changes)
+                row["keyed"] = insert_keys(item, interpolation)
+            row["keys"], frames = curve_rows(item.curves())
+            if frames:
+                row["frames"] = frames
+            action = item.idb.animation_data.action if item.idb.animation_data else None
+            if action is not None and action.users > 1:
+                row["shared"] = f"action {action.name!r} has {action.users} users: they all change"
+            out["keys"].append(row)
+        scene.frame_set(scene.frame_current)  # what the scene shows follows the keys
+    except Exception:
+        undo.restore()
+        scene.frame_set(scene.frame_current)
+        raise
+    if timeline:
+        out["timeline"] = {"before": before, "after": timeline_now(scene)}
+    return edit.done("set_keyframes", out)

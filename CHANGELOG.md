@@ -12,14 +12,15 @@
 - 和 DAZ Studio、Blender 之间走本机信箱（`%USERPROFILE%\.dazblendermcp\mailbox`），不用 DazScriptServer，也没有所有 DAZ 实例共用的 API 令牌。
 - DAZ Studio 6.26 起：本项目自己的插件 `dsp_DazBlenderMCP.dll`，DAZ 一开就听候调用；有弹窗、忙碌光标或正在渲染时先不接。
 - Blender 5.2 起：扩展 `dazblender_mcp`，也能不开窗口运行（`blender -b --command dbmcp`）。
-- DAZ 端 19 个工具、Blender 端 20 个，每个工具做什么见 README 的“工具”一节：
-  - 读场景和节点（物体）、截视口、改属性、加相机和灯光、让相机对准、渲染；
+- DAZ 端 22 个工具、Blender 端 23 个，每个工具做什么见 README 的“工具”一节：
+  - 读场景和节点（物体）、截视口、改属性、打关键帧、加相机和灯光、让相机对准、渲染；
   - DAZ 搜内容库、载入素材；Blender 批量改名、材质、场景检查；
   - 环境和世界（HDRI）、导出文件、保存场景、删除；
-  - 经 DazBlenderBridge 在两边之间送人物、形变、姿势和动画、置换贴图、衣服。
+  - 经 DazBlenderBridge 在两边之间送人物、形变、姿势和动画、置换贴图、衣服；`send_to_blender`、`send_to_daz` 一次调用做完导出和导入。
+- 超过约 50 秒的调用（比如长渲染）先返回一个任务，用 `wait_for_job` 取结果；Codex、dsh 这些每次调用只等 60 秒的客户端也不会超时。
 - 会改场景的调用都能一步撤销。覆盖文件和删除分两步：先预览，再带一次性令牌确认；Claude Code 每次都会问你。
 - 执行任意 DAZ Script 或 Blender Python 的工具默认关，要你在 DAZ 或 Blender 里自己打开，只管本次运行。
-- 发布包：`install.cmd` 装服务器，登记到 Claude Code、Codex、Cursor（Grok Build）和 dsh，给 Blender 装扩展，把插件复制进 DAZ（弹一次 UAC）；`uninstall.cmd` 全部撤掉。
+- 发布包：`install.cmd` 装服务器，登记到 Claude Code、Codex、Cursor（Grok Build）和 dsh（dsh 按需载入工具说明），给 Blender 装扩展，把插件复制进 DAZ（弹一次 UAC）；`uninstall.cmd` 全部撤掉。
 
 ### 已知问题
 

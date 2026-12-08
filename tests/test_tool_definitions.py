@@ -7,6 +7,7 @@ tests/tool_schemas.json holds each tool's input schema without its descriptions:
 
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -17,9 +18,26 @@ from dbmcp import catalog
 
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schemas.json")
 # compact JSON of tools/list for 2025-06-18 and later clients; plan item 8 cut it from 18,374 and 20,611 characters
-# (at least 20%, user decision 2026-12-07) to 14,032 and 16,255; with plan item 9's tools it stays below where it was
-BUDGET = {"daz": 18000, "blender": 19000}
+# (at least 20%, user decision 2026-12-07) to 14,032 and 16,255; plan item 9 allowed 18,000 and 19,000; for plan
+# items 11 to 13 the user raised it to 20,000 and 22,000 (2026-12-07: all four clients now load tools on demand)
+BUDGET = {"daz": 20000, "blender": 22000}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
+# dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
+# of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),
+# so a description's first sentence has to fit in 157 and say on its own what the tool does
+CATALOG_LINE, CATALOG_CUT = 160, 157
+SENTENCE_END = re.compile(r"(?<!e\.g)(?<!i\.e)[.!?](?=\s|$)")
+
+
+def first_sentence(description):
+    found = SENTENCE_END.search(description)
+    return description[:found.end()] if found else description
+
+
+def catalog_text(description):
+    """The text of a description dsh's on-demand catalog shows (before the "..." it adds when it cuts)."""
+    line = " ".join(description.strip().split("\n", 1)[0].split())
+    return line if len(line) <= CATALOG_LINE else line[:CATALOG_CUT]
 
 
 def without_descriptions(value):
@@ -65,6 +83,26 @@ class ToolDefinitionsTest(unittest.TestCase):
             self.assertLessEqual(size, limit, f"{app} tools/list is {size} characters, over its budget of {limit}")
             for t in catalog.tools(app):
                 self.assertLessEqual(len(t["description"]), CLAUDE_CODE_DESCRIPTION_LIMIT, t["name"])
+
+    def test_first_sentence_fits_the_on_demand_catalog(self):
+        long = []
+        for app in catalog.APP_NAMES:
+            for t in catalog.tools(app):
+                first = first_sentence(t["description"])
+                if not (first[:1].isupper() and catalog_text(t["description"]).startswith(first)):
+                    long.append(f"{app}.{t['name']} ({len(first)}): {first}")
+        self.assertEqual(long, [], "first sentences dsh's on-demand catalog would cut")
+
+    def test_catalog_text_cuts_as_dsh_does(self):
+        # negative control: a first sentence of 158 characters is cut (the "..." dsh adds must not pass for its full
+        # stop); 157 fits; a description of 160 is shown whole, and only its first line
+        head = "Do " + "x" * 153 + "."
+        self.assertEqual(len(head), 157)
+        self.assertTrue(catalog_text(head + " More words follow here.").startswith(head))
+        self.assertFalse(catalog_text("Do x" + head[3:] + " More words follow here.").startswith("Do x" + head[3:]))
+        self.assertEqual(catalog_text("Do " + "x" * 156 + "."), "Do " + "x" * 156 + ".")
+        self.assertEqual(catalog_text("Short.\nSecond line."), "Short.")
+        self.assertEqual(first_sentence("Set a value, e.g. 5. Then more."), "Set a value, e.g. 5.")
 
 
 def update():

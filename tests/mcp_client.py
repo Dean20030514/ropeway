@@ -23,6 +23,7 @@ class Client:
         cmd = cmd or [sys.executable, "-I", SERVER, "--app", app, "--mailbox", root]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=env)
         self.responses = {}
+        self.notifications = []  # (seconds since start, message) of what the server sends unasked
         self.cond = threading.Condition()
         self.next_id = 0
         threading.Thread(target=self._read, daemon=True).start()
@@ -35,7 +36,10 @@ class Client:
         for line in self.proc.stdout:
             message = json.loads(line)
             with self.cond:
-                self.responses[message.get("id")] = message
+                if "method" in message and "id" not in message:
+                    self.notifications.append((time.monotonic(), message))
+                else:
+                    self.responses[message.get("id")] = message
                 self.cond.notify_all()
 
     def _send(self, message):
@@ -55,11 +59,20 @@ class Client:
                     raise TimeoutError(f"{method}: no response in {timeout} s")
             return self.responses.pop(rid)
 
-    def tool(self, name, arguments=None, timeout=90):
-        """(result, seconds) of tools/call."""
+    def tool(self, name, arguments=None, timeout=90, progress_token=None):
+        """(result, seconds) of tools/call; with `progress_token` the server may send notifications/progress."""
         t = time.monotonic()
-        r = self.call("tools/call", {"name": name, "arguments": arguments or {}}, timeout)
+        params = {"name": name, "arguments": arguments or {}}
+        if progress_token is not None:
+            params["_meta"] = {"progressToken": progress_token}
+        r = self.call("tools/call", params, timeout)
         return r["result"], round(time.monotonic() - t, 2)
+
+    def progress(self, token):
+        """(time, params) of the notifications/progress the server sent for `token`."""
+        with self.cond:
+            return [(t, m["params"]) for t, m in self.notifications
+                    if m.get("method") == "notifications/progress" and m["params"].get("progressToken") == token]
 
     def close(self):
         self.proc.stdin.close()

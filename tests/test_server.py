@@ -25,6 +25,8 @@ EXTRA_TOOLS = [
     catalog.tool("big", "Big", "Much text.", {"chars": {"type": "integer"}}),
     catalog.tool("fail", "Fail", "Fails.", {"message": {"type": "string"}}),
     catalog.tool("sleep", "Sleep", "Sleeps.", {"seconds": {"type": "number"}}, timeout_s=0.4),
+    catalog.tool("nap", "Nap", "Sleeps, then answers text and an image.", {"seconds": {"type": "number"}},
+                 timeout_s=10),
     catalog.tool("zap", "Zap", "Deletes after a preview.", {"target": {"type": "string"}}, confirm=True),
 ]
 
@@ -50,11 +52,12 @@ def zapper():
 class Harness:
     """A Server writing into a list, plus fake Daz Studio listeners ticking on threads."""
 
-    def __init__(self, test, claim_timeout=0.3):
-        self.root = _support.mailbox_root(test)
+    def __init__(self, test, claim_timeout=0.3, app="daz", root=None):
+        """`app`: the server's app; `root`: share another harness's mailbox (the other app's server on it)."""
+        self.root = root or _support.mailbox_root(test)
         self.out = []
         self.cv = threading.Condition()
-        self.server = srv.Server("daz", self._write, root=self.root, tools=catalog.tools("daz") + EXTRA_TOOLS,
+        self.server = srv.Server(app, self._write, root=self.root, tools=catalog.tools(app) + EXTRA_TOOLS,
                                  claim_timeout=claim_timeout, poll=0.01)
         self.stop = threading.Event()
         self.threads = []
@@ -98,8 +101,8 @@ class Harness:
             raise AssertionError(f"no response to request {rid!r}")
         return message
 
-    def app(self, pid=4242, ticking=True, busy=None, tools=None):
-        listener = _support.listener(self.root, pid=pid, busy=busy, tools=tools)
+    def app(self, pid=4242, ticking=True, busy=None, tools=None, app="daz"):
+        listener = _support.listener(self.root, app=app, pid=pid, busy=busy, tools=tools)
         listener.start()
         self.listeners.append(listener)
         if ticking:
@@ -220,8 +223,8 @@ class ServerTest(unittest.TestCase):
         # rule S9
         tools = self.h.call("tools/list")["result"]["tools"]
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
-        changing = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
-                    "export_to_blender", "set_environment"}
+        changing = {"load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
+                    "export_to_blender", "set_environment", "send_to_blender"}
         # clients ask first; the last three after a preview (S16)
         destructive = {"run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes"}
         for t in catalog.tools("daz"):
@@ -240,11 +243,14 @@ class ServerTest(unittest.TestCase):
                           zap["annotations"]["idempotentHint"]), (False, True, False))
         self.assertIn("confirm", zap["inputSchema"]["properties"])
         self.assertEqual({t["name"] for t in tools if "_meta" in t}, {"zap", "export_file", "save_scene", "delete_nodes"})
-        # Blender's tools find objects as rule B3 says: its instructions say so once, not each description
+        # how tools find objects (B3) and nodes (D3): each server's instructions say so once, not each description
         blender = srv.Server("blender", lambda m: None, root=self.h.root)
         self.assertIn(catalog.OBJECT_NOTE, blender._instructions())
         self.assertNotIn(catalog.OBJECT_NOTE, self.h.server._instructions())
+        self.assertIn(catalog.NODE_NOTE, self.h.server._instructions())
+        self.assertNotIn(catalog.NODE_NOTE, blender._instructions())
         self.assertFalse(any("case-insensitive" in t["description"] for t in catalog.tools("blender")))
+        self.assertFalse(any("unique name or label" in t["description"] for t in catalog.tools("daz")))
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
         modern = self.h.call("tools/list", rid=3, modern=True)["result"]
         self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))
@@ -382,6 +388,79 @@ class ServerTest(unittest.TestCase):
         self.assertIn("没有报告内容目录", text_of(r))
         none = Harness(self)
         self.assertIn("没有找到正在监听", text_of(none.tool("search_content", {"query": "x"}, rid=1)))
+
+    def test_long_calls(self):
+        # rule S17: a call still running after detach_s is answered with a job; wait_for_job gives its result once
+        def nap(call):
+            time.sleep(float(call.arguments.get("seconds", 1)))
+            with open(os.path.join(call.results_dir(), "p.png"), "wb") as f:
+                f.write(fakeapp.tiny_png())
+            return [mailbox.text("slept"), mailbox.image("p.png")]
+        h = Harness(self)
+        h.server.detach_s = 0.3
+        h.server.progress_every_s = 0.1
+        h.app(tools={"nap": nap})
+        t0 = time.monotonic()
+        r = h.tool("nap", {"seconds": 1.0}, rid=1)
+        self.assertLess(time.monotonic() - t0, 0.9)
+        running = json.loads(text_of(r))
+        self.assertFalse(r["result"]["isError"])
+        self.assertEqual((running["status"], running["tool"]), ("running", "nap"))
+        self.assertIn("wait_for_job", running["next"])
+        job = running["job"]
+        # the call is answered: cancelling it now changes nothing, and it gets no second answer
+        h.server.handle_message({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}})
+        r = h.tool("wait_for_job", {"job": job, "wait_s": 5}, rid=2)
+        blocks = r["result"]["content"]
+        self.assertFalse(r["result"]["isError"])
+        self.assertEqual([b["type"] for b in blocks], ["text", "image"])
+        self.assertEqual(blocks[0]["text"], "slept")
+        self.assertEqual(base64.b64decode(blocks[1]["data"]), fakeapp.tiny_png())
+        self.assertIsNone(h.maybe_response(1, wait=0.2))
+        self.assertEqual(os.listdir(os.path.join(h.root, "results")), [])
+        # taken once
+        r = h.tool("wait_for_job", {"job": job}, rid=3)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("没有这个 job", text_of(r))
+        self.assertIn("没有这个 job", text_of(h.tool("wait_for_job", {"job": "job-nope"}, rid=4)))
+        # still running after wait_s: 'running' again for the same job (wait_for_job never detaches itself)
+        job = json.loads(text_of(h.tool("nap", {"seconds": 1.6}, rid=5)))["job"]
+        again = json.loads(text_of(h.tool("wait_for_job", {"job": job, "wait_s": 1}, rid=6, wait=3)))
+        self.assertEqual((again["status"], again["job"]), ("running", job))
+        self.assertEqual(text_of(h.tool("wait_for_job", {"job": job, "wait_s": 5}, rid=7)), "slept")
+        # a finished result is kept for JOB_TTL_S only
+        job = json.loads(text_of(h.tool("nap", {"seconds": 0.5}, rid=8)))["job"]
+        time.sleep(0.6)
+        h.server.clock = lambda: time.monotonic() + srv.JOB_TTL_S + 1
+        self.assertIn("没有这个 job", text_of(h.tool("wait_for_job", {"job": job}, rid=9)))
+        h.server.clock = time.monotonic
+        # a job's request id may be reused once it was answered: the job ending later leaves the newer call's
+        # cancellation in place
+        job = json.loads(text_of(h.tool("nap", {"seconds": 0.4}, rid=13)))["job"]  # the next waits < claim_timeout
+        h.server.detach_s = 5
+        h.server.handle_message({"jsonrpc": "2.0", "id": 13, "method": "tools/call",
+                                 "params": {"name": "nap", "arguments": {"seconds": 1.0}}})
+        self.assertEqual(text_of(h.tool("wait_for_job", {"job": job, "wait_s": 5}, rid=14)), "slept")
+        h.server.handle_message({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 13}})
+        self.assertIsNone(h.maybe_response(13, wait=1.6))
+        # a call that ends in time is answered directly, as before
+        self.assertEqual(text_of(h.tool("nap", {"seconds": 0.1}, rid=10)), "slept")
+        # progress: only for a call that carries a progressToken, rising, and none after the answer
+        with h.cv:
+            h.out.clear()
+        h.server.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                                 "params": {"name": "nap", "arguments": {"seconds": 0.45},
+                                            "_meta": {"progressToken": "p1"}}})
+        self.assertEqual(text_of(h.response(11)), "slept")
+        time.sleep(0.3)
+        notes = [m["params"] for m in h.out if m.get("method") == "notifications/progress"]
+        self.assertGreaterEqual(len(notes), 2)
+        self.assertTrue(all(n["progressToken"] == "p1" and "nap 已运行" in n["message"] for n in notes))
+        self.assertEqual([n["progress"] for n in notes], sorted({n["progress"] for n in notes}))
+        with h.cv:
+            h.out.clear()
+        self.assertEqual(text_of(h.tool("nap", {"seconds": 0.45}, rid=12)), "slept")
+        self.assertEqual([m for m in h.out if m.get("method") == "notifications/progress"], [])
 
     def test_unclaimed(self):
         # rule S13 (with M9)

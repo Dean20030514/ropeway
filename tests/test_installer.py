@@ -192,6 +192,8 @@ class TestDsh(unittest.TestCase):
         self.assertEqual(set(servers), {"daz", "blender", "deepseek-tools"})
         self.assertTrue(ins.is_ours(servers["daz"]) and ins.is_ours(servers["blender"]))
         self.assertEqual(servers["daz"]["command"], PY)
+        # plan item 14: dsh lists our tools by their first lines and loads them on demand
+        self.assertEqual(new[len(DSH_WITHOUT_DAZ):].count("\n        toolLoading: on-demand\n"), len(ins.NAMES))
         self.assertEqual(ins.dsh_text(new, entries()), new)
         self.assertEqual(ins.dsh_text(new, {}), DSH_WITHOUT_DAZ)
 

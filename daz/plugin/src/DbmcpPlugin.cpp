@@ -53,7 +53,7 @@ const QStringList &toolNames()
                                    QStringLiteral("load_content"),     QStringLiteral("load_from_blender"),
                                    QStringLiteral("render_image"),     QString::fromLatin1(kRawTool),
                                    QStringLiteral("save_scene"),       QStringLiteral("set_environment"),
-                                   QStringLiteral("set_properties")};
+                                   QStringLiteral("set_keyframes"),    QStringLiteral("set_properties")};
     return names;
 }
 

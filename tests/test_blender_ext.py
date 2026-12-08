@@ -27,10 +27,10 @@ def source(name):
 
 
 CONFIRMED = {"export_file", "save_file", "delete_objects"}  # B16 to B18: overwrite or delete after a preview (S16)
-CHANGING = {"create_object", "set_properties", "rename_items", "set_material", "frame_camera", "render_image",
-            "import_daz_package", "export_to_daz", "set_world"} | CONFIRMED
-ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz"} | CONFIRMED  # not idempotent
-DESTRUCTIVE = {"run_blender_python", "export_to_daz"} | CONFIRMED  # B5; B14 overwrites files in content_dir with replace
+CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", "set_material", "frame_camera",
+            "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz"} | CONFIRMED
+ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz"} | CONFIRMED  # not idempotent
+DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
 BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "DazBlenderBridge")
 
 
@@ -97,7 +97,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 20)
+        self.assertEqual(len(tools), 23)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
@@ -144,6 +144,11 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B12: the checks check_scene runs
         self.assertEqual(check["CHECKS"], catalog.CHECKS)
         self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(catalog.CHECKS))
+        # rule B19: set_keyframes' interpolations and its limit on keys
+        anim = constants("anim.py")
+        self.assertEqual(sorted(anim["INTERPOLATIONS"]), sorted(props["set_keyframes"]["interpolation"]["enum"]))
+        self.assertEqual(anim["MAX_KEYS"], catalog.MAX_KEYS)
+        self.assertEqual(props["set_keyframes"]["keys"]["items"]["properties"]["frames"]["maxItems"], catalog.MAX_KEYS)
         # rule B15: Blender's own HDRIs set_world takes by name (the description lists them)
         world, files = constants("world.py"), constants("files.py")
         self.assertEqual(world["STUDIO_LIGHTS"], catalog.STUDIO_LIGHTS)

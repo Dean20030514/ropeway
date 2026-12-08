@@ -18,11 +18,12 @@ SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.ds
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
 DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
-             "load_content", "set_properties", "create_node", "frame_camera", "render_image", "export_to_blender",
-             "load_from_blender", "set_environment", "export_file", "save_scene", "delete_nodes"]
+             "load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
+             "export_to_blender", "load_from_blender", "set_environment", "export_file", "save_scene", "delete_nodes",
+             "send_to_blender"]
 CONFIRMED = {"export_file", "save_scene", "delete_nodes"}  # S16, D14 to D16
-CHANGING = {"load_content", "set_properties", "create_node", "frame_camera", "render_image",
-            "export_to_blender", "load_from_blender", "set_environment"} | CONFIRMED  # S9, D6 to D16
+CHANGING = {"load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
+            "export_to_blender", "load_from_blender", "set_environment", "send_to_blender"} | CONFIRMED  # S9, D6 to D17, S18
 # D5; D12 overwrites saved clothing with replace
 DESTRUCTIVE = {"run_daz_script", "load_from_blender"} | CONFIRMED
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
@@ -422,6 +423,130 @@ class DazScriptTest(unittest.TestCase):
         got = self.run_tool("set_properties", {"changes": [{"node": "N", "property": "Free", "value": 1},
                                                            {"node": "N", "property": "Flaky", "value": 1}]}, nodes=nodes)
         self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", ["hold", "cancel"]))
+        # rule D8: on a keyed property, or at a frame other than 0, Daz Studio keys the current frame: said
+        keyed = [{"name": "N", "id": 1, "props": [{"name": "Free", "value": 0, "max": 9, "keys": [[0, 0], [1600, 5]]},
+                                                   {"name": "Still", "value": 0, "max": 9}]}]
+        for time, still in ((0, None), (480, 3)):
+            got = self.ok("set_properties", {"changes": [{"node": "N", "property": "Free", "value": 2},
+                                                         {"node": "N", "property": "Still", "value": 1}]},
+                          nodes=keyed, timeline={"time": time})
+            rows = json.loads(got["out"]["content"][0]["text"])["changed"]
+            self.assertEqual([r.get("keyed_frame") for r in rows], [time / 160, still])
+            keys = got["state"][0].get("keys", {})
+            self.assertIn([time, 2, 2], keys["Free"])
+            self.assertEqual(keys.get("Still"), None if time == 0 else [[0, 0, 2], [480, 1, 2]])
+
+    def test_set_keyframes(self):
+        # rules D6 and D17: keys at frames (the property's own value, limits applied), removing keys in a range, the
+        # timeline first; one undo step
+        props = [{"name": "XRotate", "value": 0, "min": -45, "max": 45, "clamped": True},
+                 {"name": "YRotate", "value": 0, "min": -180, "max": 180, "keys": [[0, 0], [800, 10], [1600, 20],
+                                                                                    [3200, 40]]},
+                 {"name": "Visible", "cls": "DzBoolProperty", "value": 1},
+                 {"name": "Fixed", "value": 0, "fixed": True}, {"name": "Locked", "value": 0, "locked": True}]
+        modifier = {"name": "m", "props": [{"name": "body_bs_Smile", "value": 0, "max": 1, "erc": 0.25}]}
+        nodes = [{"name": "N", "id": 1, "props": props, "object": {"modifiers": [modifier]}}]
+        args = {"keys": [{"node": "N", "property": "XRotate", "frames": [0, 10, 30], "values": [5, 60, -10]},
+                         {"node": "N", "property": "YRotate", "remove": [5, 10]},
+                         {"node": "#1", "property": "body_bs_Smile", "frames": [10, 20], "values": [1, 0.5]}],
+                "interpolation": "linear"}
+        got = self.ok("set_keyframes", args, nodes=nodes)
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_keyframes"])
+        out = json.loads(got["out"]["content"][0]["text"])
+        rows = out["keys"]
+        self.assertEqual([(k["frame"], k["before"], k["after"]) for k in rows[0]["keyed"]],
+                         [(0, 0, 5), (10, 5, 45), (30, 45, -10)])  # 60 is beyond the limits: 45
+        self.assertEqual((rows[0]["keyed"][1]["requested"], rows[0]["min"], rows[0]["max"]), (60, -45, 45))
+        self.assertNotIn("requested", rows[0]["keyed"][0])
+        self.assertEqual((rows[0]["keys"], rows[0]["frames"]), (3, [0, 30]))
+        self.assertEqual((rows[1]["removed"], rows[1]["keys"], rows[1]["frames"]), (2, 2, [0, 20]))
+        self.assertNotIn("keyed", rows[1])
+        self.assertEqual([(k["frame"], k["after"]) for k in rows[2]["keyed"]], [(10, 1), (20, 0.5)])  # own values
+        self.assertEqual((rows[2]["keys"], rows[2]["frames"]), (3, [0, 20]))  # the old value stays as a key at 0
+        self.assertNotIn("timeline", out)
+        keys = got["state"][0]["keys"]
+        self.assertEqual(keys["XRotate"], [[0, 5, 0], [1600, 45, 0], [4800, -10, 0]])  # linear, as asked
+        self.assertEqual(keys["YRotate"], [[0, 0, 2], [3200, 40, 2]])
+        self.assertEqual(keys["body_bs_Smile"], [[0, 0, 2], [1600, 1, 0], [3200, 0.5, 0]])
+        self.assertEqual(got["timeline"]["time"], 0)
+        # get_node_details: keyed properties count as changed and give their keys
+        details = self.text("get_node_details", {"node": "N"}, nodes=nodes)
+        self.assertEqual({p["name"]: (p["keys"], p["frames"]) for p in details["properties"] if "keys" in p},
+                         {"YRotate": (4, [0, 20])})
+        # removing every key leaves the property without animation, with no key at all (measured, the stub's note);
+        # a range without keys removes none
+        got = self.ok("set_keyframes", {"keys": [{"node": "N", "property": "YRotate", "remove": [0, 20]},
+                                                 {"node": "N", "property": "XRotate", "remove": [0, 99]}]}, nodes=nodes)
+        rows = json.loads(got["out"]["content"][0]["text"])["keys"]
+        self.assertEqual([(r["removed"], r["keys"]) for r in rows], [(4, 0), (0, 0)])
+        self.assertEqual(got["state"][0]["keys"], {"YRotate": []})
+
+    def test_set_keyframes_timeline(self):
+        # rule D17: the timeline is set first (keys then fall on the new frames); one undo takes back a play range
+        # wider than the new range: the range is widened, the play range set, then the range narrowed
+        nodes = [{"name": "N", "id": 1, "props": [{"name": "XRotate", "value": 0, "min": -90, "max": 90}]}]
+        old = {"step": 160, "anim": [0, 4800 * 4], "play": [480, 4800 * 3], "time": 0}
+        args = {"timeline": {"fps": 24, "range": [0, 48], "frame": 12},
+                "keys": [{"node": "N", "property": "XRotate", "frames": [24], "values": [30]}]}
+        got = self.ok("set_keyframes", args, nodes=nodes, timeline=old)
+        out = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(out["timeline"], {"before": {"fps": 30, "range": [0, 120], "play_range": [3, 90], "frame": 0},
+                                           "after": {"fps": 24, "range": [0, 48], "play_range": [0, 48], "frame": 12}})
+        self.assertEqual(got["timeline"], {"step": 200, "anim": [0, 9600], "play": [0, 9600], "time": 2400})
+        self.assertEqual(got["timelineCalls"], [["anim", 0, 19200], ["play", 0, 9600], ["anim", 0, 9600]])
+        self.assertEqual(got["state"][0]["keys"]["XRotate"], [[0, 0, 2], [4800, 30, 2]])  # frame 24 at 24 fps
+        self.assertIn("other frames", out["note"])
+        self.assertNotIn("warning", out)
+        # a play range of its own, inside the range; a frame rate that is not a whole number of ticks
+        got = self.ok("set_keyframes", {"timeline": {"fps": 7, "range": [10, 20], "play_range": [12, 15]}},
+                      nodes=nodes, timeline=old)
+        out = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(got["timeline"]["step"], 686)
+        self.assertEqual((out["timeline"]["after"]["range"], out["timeline"]["after"]["play_range"]), ([10, 20], [12, 15]))
+        self.assertIn("6.997 fps", out["warning"])
+        self.assertEqual(out["keys"], [])
+
+    def test_set_keyframes_checks_first(self):
+        # rule D17: every item is checked before anything changes; one bad item changes nothing
+        props = [{"name": "XRotate", "value": 0, "min": -90, "max": 90}, {"name": "YRotate", "value": 0},
+                 {"name": "Visible", "cls": "DzBoolProperty", "value": 1},
+                 {"name": "Fixed", "value": 0, "fixed": True}, {"name": "Locked", "value": 0, "locked": True}]
+        nodes = [{"name": "N", "id": 1, "props": props}]
+        good = {"node": "N", "property": "XRotate", "frames": [1], "values": [2]}
+        bad = [({"node": "N", "property": "Visible", "frames": [1], "values": [1]}, "DzBoolProperty"),
+               ({"node": "N", "property": "Fixed", "frames": [1], "values": [1]}, "cannot be animated"),
+               ({"node": "N", "property": "Locked", "frames": [1], "values": [1]}, "locked"),
+               ({"node": "N", "property": "XRotate", "frames": [1, 2], "values": [1]}, "same length"),
+               ({"node": "N", "property": "XRotate", "frames": [1, 1], "values": [1, 2]}, "frame 1 is given twice"),
+               ({"node": "N", "property": "XRotate", "frames": [1.5], "values": [1]}, "whole frame"),
+               ({"node": "N", "property": "XRotate", "frames": [1], "values": [True]}, "must be a number"),
+               ({"node": "N", "property": "XRotate"}, "remove, or both"),
+               ({"node": "N", "property": "XRotate", "remove": [5, 2]}, "first not after last"),
+               ({"node": "N", "property": "Nope", "frames": [1], "values": [1]}, "no property"),
+               ({"node": "#1", "property": "XRotate", "frames": [3], "values": [1]}, "same property as keys[0]")]
+        for item, words in bad:
+            got = self.run_tool("set_keyframes", {"keys": [good, item]}, nodes=nodes)
+            message = got["out"]["error"]["message"]
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", item)
+            self.assertTrue(message.startswith("keys[1]"), message)
+            self.assertIn(words, message)
+            self.assertEqual((got["undo"], got["state"][0].get("keys")), ([], None), item)  # nothing changed
+        cases: list[tuple[dict[str, Any], str]] = [
+            ({}, "nothing to do"), ({"keys": [good], "interpolation": "bezier"}, "one of tcb"),
+            ({"keys": [good], "timeline": {"range": [9, 3]}}, "timeline.range"),
+            ({"keys": [good], "timeline": {"fps": 0}}, "timeline.fps"),
+            ({"keys": [dict(good, frames=list(range(600)), values=[0] * 600),
+                       dict(good, property="YRotate", frames=list(range(401)), values=[0] * 401)]},
+             "1001 keys in one call: at most 1000")]
+        for args, words in cases:
+            if "keys" in args:  # with a new frame rate, which must not be set either
+                timeline: dict[str, Any] = {"fps": 24}
+                timeline.update(args.get("timeline", {}))
+                args = dict(args, timeline=timeline)
+            got = self.run_tool("set_keyframes", args, nodes=nodes)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual((got["undo"], got["timeline"]["step"]), ([], 160))  # the timeline too
 
     def test_create_node(self):
         # rules D6 and D9: named after its kind, unique; photometric spot and point lights; placed at the viewport's
@@ -1149,13 +1274,14 @@ class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
         # rules D4, D5 and S9: the Daz tools, their limits, and which ones change the scene
         tools = {t["name"]: t for t in catalog.tools("daz")}
-        self.assertEqual(list(tools)[3:], DAZ_TOOLS)
+        self.assertEqual(list(tools)[3:-1], DAZ_TOOLS)
+        self.assertEqual(list(tools)[-1], "wait_for_job")  # rule S17: the server's own, last
         self.assertNotIn("run_daz_script", [t["name"] for t in catalog.tools("blender")])
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]
             idempotent = not raw and name not in {"load_content", "create_node", "render_image", "export_to_blender",
-                                                  "load_from_blender"} | CONFIRMED
+                                                  "load_from_blender", "send_to_blender"} | CONFIRMED
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
                              (not raw and name not in CHANGING, name in DESTRUCTIVE, idempotent, False), name)
             # S16: the tools that overwrite or delete after a preview take a token and make Claude Code ask

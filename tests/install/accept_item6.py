@@ -136,8 +136,11 @@ class Paths:
 
 def seed(p):
     """The state before the install: old `daz` registrations (DazScriptServer's) and entries of other servers."""
+    # Claude Code 2.1.337 checks servers in `claude mcp list` only in a trusted folder: trust the one it runs in
     write(p.claude_json, json.dumps({"mcpServers": {"daz": OLD, "other": OTHER},
-                                     "projects": {"E:/game": {"mcpServers": {"daz": OLD}}}}, indent=2))
+                                     "projects": {"E:/game": {"mcpServers": {"daz": OLD}},
+                                                  p.base.replace("\\", "/"): {"hasTrustDialogAccepted": True}}},
+                                    indent=2))
     write(p.codex_toml, CODEX)
     write(p.cursor_json, json.dumps(CURSOR, indent=2))
     for profile in ("desktop", "web"):
@@ -330,8 +333,9 @@ class Run:
         self.check("Cursor: `other` kept", cursor.get("mcpServers", {}).get("other") == CURSOR["mcpServers"]["other"],
                    cursor)
         desktop = read(p.dsh_patch("desktop")) or ""
-        self.check("dsh: the other rows kept, the tool-call timeout set",
-                   ins.dsh_text(desktop, {}) == DSH_WITHOUT_DAZ and "toolCallTimeoutMs: 120000" in desktop, desktop)
+        self.check("dsh: the other rows kept, the tool-call timeout set, tools loaded on demand (plan item 14)",
+                   ins.dsh_text(desktop, {}) == DSH_WITHOUT_DAZ and "toolCallTimeoutMs: 120000" in desktop
+                   and desktop.count("\n        toolLoading: on-demand\n") == len(ins.NAMES), desktop)
         backups = {path: read(f"{path}.bak-{time.strftime('%Y%m%d')}-dbmcp") == original
                    for path, original in ((p.codex_toml, CODEX), (p.cursor_json, json.dumps(CURSOR, indent=2)),
                                           (p.dsh_patch("desktop"), DSH))}

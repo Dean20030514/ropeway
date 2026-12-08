@@ -9,7 +9,7 @@
 //          render: {renderer, maxTime, options: {...}, fail}}
 //   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
-//            broken (setValue throws)}
+//            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated)}
 //   <load>: {ok, nodes: [<node>], parent: "selection" (fitted to the primary selection), apply: {prop: value},
 //            remove: [names of nodes the load removes]}
 // Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
@@ -78,20 +78,105 @@ function makeBox(min, max, valid) {
 // A property with state: setValue() sets the raw value as given, getValue() adds `erc` and applies the limits of a
 // clamped property (measured 2026-12-06: setValue(-200) on G9 l_forearm YRotate, -135 to 20, gave getValue() -135 and
 // getRawValue() -200).
+// Keys (`keys`: [[ticks, value, interpolation]]), as measured in DS 6.26 (DazBlenderBridge's live-testing.md): a
+// property without animation has one key (getNumKeys() 1), its value; setValue(t, v) keys time t, and setValue(v)
+// keys the current time on a keyed property, or on any when the time is not 0; the first key at another time keeps
+// the old value as a key at 0. Default interpolation 2 (TCB). Values between keys are linear here (Daz Studio's TCB
+// curve differs: tests read keys, not values between them). Deleting every key leaves none (getNumKeys() 0) and the
+// value 0 (measured by tests/daz/check_item13.py, 2026-12-07: Genesis 9's XTranslate keyed 0 at
+// frame 0 and 50 at 12, read at 12; 0 was its default and its first key's value alike); here the default.
+const INTERP = {InterpLinear: 0, InterpConstant: 1, InterpTCB: 2};
+const allProps = [];
+// Daz Studio's timeline in ticks (spec.timeline; a new scene's: 30 fps, frames 0-30, time 0)
+const timeline = Object.assign({step: 160, anim: [0, 4800], play: [0, 4800], time: 0}, spec.timeline || {});
+const timelineCalls = [];  // setAnimRange and setPlayRange in order, to check what one undo would take back
+
 function makeProp(p) {
     const cls = p.cls || "DzFloatProperty";
     const state = {raw: p.raw === undefined ? (p.value === undefined ? 0 : p.value) : p.raw,
-                   color: p.color ? p.color.slice() : null, map: p.map || null};
+                   color: p.color ? p.color.slice() : null, map: p.map || null,
+                   keys: p.keys ? p.keys.map((k) => ({time: k[0], value: k[1], interp: k[2] === undefined ? 2 : k[2]}))
+                       : null,
+                   interp: 2};  // the interpolation of the one key a property without animation has
     const extra = () => (p.erc === undefined ? (p.value === undefined || p.raw === undefined ? 0 : p.value - p.raw) : p.erc);
     const min = () => p.min || 0;
     const max = () => (p.max === undefined ? 1 : p.max);
+    const valueAt = (t) => {
+        const keys = state.keys;
+        if (!keys || !keys.length || t === undefined) {
+            return state.raw;
+        }
+        if (t <= keys[0].time) {
+            return keys[0].value;
+        }
+        for (let i = 0; i < keys.length - 1; i++) {
+            const [a, b] = [keys[i], keys[i + 1]];
+            if (t < b.time) {
+                return a.interp === INTERP.InterpConstant ? a.value
+                    : a.value + (b.value - a.value) * (t - a.time) / (b.time - a.time);
+            }
+        }
+        return keys[keys.length - 1].value;
+    };
+    if (state.keys) {
+        state.raw = valueAt(timeline.time);  // a keyed property's value is the one at the current time
+    }
+    const keyAt = (time, v) => {
+        if (!state.keys) {
+            if (time === 0) {
+                state.raw = v;
+                return;
+            }
+            state.keys = [{time: 0, value: state.raw, interp: state.interp}];
+        }
+        const at = state.keys.find((k) => k.time === time);
+        if (at) {
+            at.value = v;
+        } else {
+            state.keys.push({time: time, value: v, interp: 2});
+            state.keys.sort((a, b) => a.time - b.time);
+        }
+        state.raw = valueAt(timeline.time);
+    };
+    const shown = (raw) => (p.clamped ? Math.min(max(), Math.max(min(), raw + extra())) : raw + extra());
     const prop = {
-        _spec: p, _state: state,
+        _spec: p, _state: state, _sync: () => { if (state.keys) { state.raw = valueAt(timeline.time); } },
         className: () => cls, inherits: (c) => inheritsFrom(cls, c),
         getName: () => p.name, getLabel: () => (p.label === undefined ? p.name : p.label), getPath: () => p.path || "",
-        getValue: () => (cls === "DzNodeProperty" ? prop.getNode() : typeof state.raw !== "number" ? state.raw
-                         : p.clamped ? Math.min(max(), Math.max(min(), state.raw + extra())) : state.raw + extra()),
-        getRawValue: () => state.raw,
+        getValue: (t) => (cls === "DzNodeProperty" ? prop.getNode() : typeof state.raw !== "number" ? state.raw
+                          : shown(valueAt(t))),
+        getRawValue: (t) => valueAt(t),
+        canAnimate: () => !p.fixed,
+        getNumKeys: () => (state.keys ? state.keys.length : 1),
+        getKeyTime: (i) => (state.keys ? state.keys[i].time : 0),
+        getKeyValue: (i) => (state.keys ? state.keys[i].value : state.raw),
+        setKeyInterpolationType: (i, type) => {
+            if (i < 0 || i >= prop.getNumKeys() || !Object.values(INTERP).includes(type)) {
+                throw new Error("stub: setKeyInterpolationType(" + i + ", " + type + ") on " + p.name);
+            }
+            if (state.keys) {
+                state.keys[i].interp = type;
+            } else {
+                state.interp = type;
+            }
+        },
+        deleteKeys: (range) => {
+            if (!(range instanceof DzTimeRange)) {
+                throw new Error("stub: deleteKeys takes a DzTimeRange");
+            }
+            if (!state.keys) {
+                return;
+            }
+            state.keys = state.keys.filter((k) => k.time < range.start || k.time > range.end);
+            if (!state.keys.length) {
+                state.raw = p.def || 0;  // no key at all (getNumKeys() 0)
+            } else if (state.keys.length === 1) {
+                state.raw = state.keys[0].value;
+                state.keys = null;
+            } else {
+                state.raw = valueAt(timeline.time);
+            }
+        },
         getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
         getStringValue: () => (p.items || [])[state.raw], getBoolValue: () => !!state.raw,
         getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
@@ -108,14 +193,19 @@ function makeProp(p) {
         // a node property's node (`target`: its name), as DzNodeProperty.getValue() and DzNumericNodeProperty.getNode()
         getNode: () => (p.target ? all.find((n) => n.getName() === p.target) || null : null),
         isHidden: () => !!p.hidden, isLocked: () => !!p.locked, isAlias: () => !!p.alias,
-        setValue: (v) => {
+        setValue: (a, b) => {
+            const [time, v] = b === undefined ? [timeline.time, a] : [a, b];
             if (p.broken) {
                 throw new Error("stub: this property fails when set");
             }
-            if (typeof v !== "number") {
-                throw new Error("stub: setValue(" + JSON.stringify(v) + ") on " + p.name);
+            if (typeof v !== "number" || typeof time !== "number") {
+                throw new Error("stub: setValue(" + JSON.stringify(a) + ", " + JSON.stringify(b) + ") on " + p.name);
             }
-            state.raw = v;
+            if (b === undefined && !state.keys && time === 0) {
+                state.raw = v;
+            } else {
+                keyAt(time, v);
+            }
         },
         setBoolValue: (b) => {
             if (typeof b !== "boolean") {
@@ -130,6 +220,8 @@ function makeProp(p) {
             state.color = [c.red, c.green, c.blue];
         },
     };
+    Object.assign(prop, INTERP);
+    allProps.push(prop);
     return prop;
 }
 
@@ -412,9 +504,8 @@ const bridgeModule = {
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
 // returns `result` (default: ok with nothing loaded) and records the undo stack it found.
 const loadSpec = bridgeSpec.load || {};
-// Daz Studio's timeline in ticks (spec.timeline; a new scene's: 30 fps, frames 0-30, time 0). `load.timeline` makes the
-// stub loader set it as DazBlenderBridge's plan item 10.2 does ({step, anim: [start, end], play, time}).
-const timeline = Object.assign({step: 160, anim: [0, 4800], play: [0, 4800], time: 0}, spec.timeline || {});
+// Daz Studio's timeline (`timeline`, above). `load.timeline` makes the stub loader set it as DazBlenderBridge's plan
+// item 10.2 does ({step, anim: [start, end], play, time}).
 class DzTimeRange {
     constructor(start, end) {
         this.start = start;
@@ -712,15 +803,19 @@ const sandbox = {
             if (primary && drop.has(primary)) { primary = null; }
             return true;
         },
-        getFrame: () => 0,
+        getFrame: () => timeline.time / timeline.step,
         getTimeStep: () => timeline.step,
         setTimeStep: (s) => { timeline.step = s; },
         getAnimRange: () => new DzTimeRange(timeline.anim[0], timeline.anim[1]),
-        setAnimRange: (r) => { timeline.anim = [r.start, r.end]; },
+        setAnimRange: (r) => { timeline.anim = [r.start, r.end]; timelineCalls.push(["anim", r.start, r.end]); },
         getPlayRange: () => new DzTimeRange(timeline.play[0], timeline.play[1]),
-        setPlayRange: (r) => { timeline.play = [r.start, r.end]; },
+        // measured: the play range stays within the animation range (setPlayRange(0-89) alone gave 0-30)
+        setPlayRange: (r) => {
+            timeline.play = [Math.max(r.start, timeline.anim[0]), Math.min(r.end, timeline.anim[1])];
+            timelineCalls.push(["play", r.start, r.end]);
+        },
         getTime: () => timeline.time,
-        setTime: (t) => { timeline.time = t; },
+        setTime: (t) => { timeline.time = t; allProps.forEach((p) => p._sync()); },
     },
     DzTimeRange: DzTimeRange,
     MainWindow: {
@@ -781,6 +876,13 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
     for (const p of n._props.filter((x) => x._spec.map !== undefined)) {
         maps[p.getName()] = p._state.map;
     }
+    const keys = {};
+    for (const p of n._props.concat(...(object ? [...Array(object.getNumModifiers()).keys()].map(
+        (i) => object.getModifier(i).getPropertyList()) : []))) {
+        if (p._state.keys) {
+            keys[p.getName()] = p._state.keys.map((k) => [k.time, k.value, k.interp]);
+        }
+    }
     const row = {id: n.elementID, path: pathOf(n), label: n.getLabel(), cls: n.className(), selected: n.isSelected(),
                  pos: [0, 1, 2].map((i) => [n.getXPosControl(), n.getYPosControl(), n.getZPosControl()][i]._state.raw),
                  rot: [0, 1, 2].map((i) => [n.getXRotControl(), n.getYRotControl(), n.getZRotControl()][i]._state.raw),
@@ -791,11 +893,14 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
     if (n._state.frame) {
         row.frame = n._state.frame;
     }
+    if (Object.keys(keys).length) {
+        row.keys = keys;
+    }
     return row;
 });
 process.stdout.write(JSON.stringify({
     out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
-    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline,
+    optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
 }));

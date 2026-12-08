@@ -16,7 +16,7 @@ from . import tools
 from .dbmcp.mailbox import ToolError, image, text
 
 ENGINES = {"eevee": "BLENDER_EEVEE", "cycles": "CYCLES", "workbench": "BLENDER_WORKBENCH"}
-MAX_SECONDS = 40  # = catalog.MAX_RENDER_SECONDS: a tool call has about 60 s
+MAX_SECONDS = 3600  # = catalog.MAX_RENDER_SECONDS; past about 50 s the server answers the call with a job (S17)
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 
 

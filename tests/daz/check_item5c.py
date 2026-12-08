@@ -72,10 +72,10 @@ class Check(base.Check):
                    "(rule D11; exchange format 0.10)",
                    timeline == {"fps": 30, "start_frame": 0, "frame_count": LAST + 1, "current_frame": CURRENT}
                    and manifest["format_version"] == d["format_version"] == "0.10", timeline)
-        self.check("the figure's record has its animation, and the result gives the frame rate, frames and animated "
-                   "objects (rule D11)",
+        self.check("the figure's record has its animation, and the result gives the frame rate, frames, animated "
+                   "objects and vertex caches, none without simulation (rule D11)",
                    "Genesis9" in animated and d["animation"] == {"fps": 30, "frames": LAST + 1,
-                                                                 "objects": len(animated)},
+                                                                 "objects": len(animated), "caches": 0},
                    {"result": d["animation"], "animated": animated})
         changed = sorted(k for k in set(k0["keyed"]) | set(k1["keyed"]) if k0["keyed"].get(k) != k1["keyed"].get(k))
         self.check("every key, the time and the play range are as they were (rule D11)",

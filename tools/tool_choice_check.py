@@ -75,11 +75,48 @@ def red_metal(a):
     return a["material"] == "RedMetal" and a["objects"] == ["Cube"] and red and a.get("metallic", 0) >= 0.8
 
 
+def cube_paths(a):
+    return {re.sub(r"\s", "", c["path"]).replace("'", '"'): c["value"] for c in a["changes"] if c.get("object") == "Cube"}
+
+
 def subdivision_and_height(a):
-    paths = {re.sub(r"\s", "", c["path"]).replace("'", '"'): c["value"] for c in a["changes"] if c.get("object") == "Cube"}
+    paths = cube_paths(a)
     levels = paths.get('modifiers["Subdivision"].levels') == 2
     height = paths.get("location[2]") == 1 or (isinstance(paths.get("location"), list) and paths["location"][2] == 1)
     return levels and height
+
+
+def cube_height(a):
+    paths = cube_paths(a)
+    return paths.get("location[2]") == 1 or (isinstance(paths.get("location"), list) and paths["location"][2] == 1)
+
+
+def subdivision_levels(a):
+    # plan item 22 added set_modifiers, the natural tool for a modifier's setting
+    return a["object"] == "Cube" and any(c.get("op") == "set" and c.get("modifier") == "Subdivision"
+                                         and (c.get("settings") or {}).get("levels") == 2 for c in a["changes"])
+
+
+def smile_dials(a):
+    query = text(a["query"])
+    return "smile" in query or "微笑" in query
+
+
+def body_roughness(a):
+    props = a.get("properties") or {}
+    return ("genesis 9" in text(a["node"]) and props.get("Glossy Roughness") == 0.3
+            and ("surfaces" not in a or "Body" in a["surfaces"]))
+
+
+def cube_bevel(a):
+    return a["object"] == "Cube" and any(c.get("op") == "add" and c.get("type") == "BEVEL"
+                                         and (c.get("settings") or {}).get("width") == 0.05 for c in a["changes"])
+
+
+def paint_roughness(a):
+    return a["material"] == "Paint" and any(
+        c.get("op") == "set_input" and c.get("node") == "Principled BSDF" and c.get("socket") == "Roughness"
+        and c.get("value") == 0.2 for c in a["ops"])
 
 
 REQUESTS = [
@@ -114,15 +151,27 @@ REQUESTS = [
                                                   and a.get("mode", "frame") == "frame"),
                         ("render_image", lambda a: a["engine"] == "cycles" and a["max_seconds"] == 30))),
     ("b5", "blender", "把 Cube 的 Subdivision 修改器级别改成 2，再把它移到 z=1 米的高度。",
-     lambda c: find(calls_of(c, "blender"), "set_properties", subdivision_and_height) >= 0),
+     lambda c: find(calls_of(c, "blender"), "set_properties", subdivision_and_height) >= 0
+     or (find(calls_of(c, "blender"), "set_modifiers", subdivision_levels) >= 0
+         and find(calls_of(c, "blender"), "set_properties", cube_height) >= 0)),
+    # plan item 22: the third batch of tools
+    ("d6", "daz", "找出 Genesis 9 上所有和微笑有关的形变旋钮，告诉我它们现在的值。",
+     lambda c: find(calls_of(c, "daz"), "find_properties", smile_dials) >= 0),
+    ("d7", "daz", "把 Genesis 9 Body 表面的 Glossy Roughness 改成 0.3。",
+     lambda c: find(calls_of(c, "daz"), "set_surface", body_roughness) >= 0),
+    ("b6", "blender", "给 Cube 加一个 Bevel 修改器，宽度 0.05。",
+     lambda c: find(calls_of(c, "blender"), "set_modifiers", cube_bevel) >= 0),
+    ("b7", "blender", "把材质 Paint 里 Principled BSDF 的 Roughness 设成 0.2。",
+     lambda c: find(calls_of(c, "blender"), "edit_shader", paint_roughness) >= 0),
 ]
 
 INSTRUCTIONS = (
     "You are planning tool calls for two MCP servers, 'daz' (Daz Studio) and 'blender' (Blender). Their tool "
-    "definitions (MCP tools/list) and ten user requests are in the input. Do not call anything: for each request, "
+    "definitions (MCP tools/list) and the user requests are in the input. Do not call anything: for each request, "
     "write the tool calls you would make, in order, as you would send them. Where a value would come from an earlier "
     "call's result, write a string such as '<from call 1>'. Assume the scene has a figure 'Genesis 9' in Daz Studio "
-    "and objects 'Cube', 'Suzanne' and 'Camera' in Blender. Reply with only one JSON object, no other text: "
+    "and objects 'Cube', 'Suzanne' and 'Camera' and a material 'Paint' in Blender. Reply with only one JSON object, "
+    "no other text: "
     '{"answers": [{"id": "<request id>", "calls": [{"server": "daz|blender", "tool": "<name>", "arguments": {}}]}]}'
 )
 

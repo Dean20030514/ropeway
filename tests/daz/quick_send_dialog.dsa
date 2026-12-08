@@ -9,14 +9,8 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
     const dbb = require(scripts + "/dbb_export.js");
     const out = { ok: false, case: job.case };
@@ -48,6 +42,5 @@
     out.execute = String(s.execute([{ quick: true, mailbox: dir + "/mailbox-nobody" }]));
     out.reachedEnd = true;
     out.ok = true;  // ran to the end; tests/quick_send_dialog.py decides whether that was right for the case
-    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-    dbb.writeText(dir + "/done.json", "{}");
+    h.finish(dbb, dir, out);
 })();

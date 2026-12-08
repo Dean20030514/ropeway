@@ -19,7 +19,7 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error  # noqa: E402
+from _checks import evaluated_vertices, files_under, max_error  # noqa: E402
 from dbb_format import axes, dson, package, synth  # noqa: E402
 
 TOL_CM = 1e-4
@@ -227,9 +227,6 @@ def main():
         checks["negative_single_object"] = n == 1
 
         # the graft's topology changed: exporting the welded group is refused and nothing is written
-        def files_under(folder):
-            return sorted(os.path.join(r, f) for r, _, names in os.walk(folder) for f in names)
-
         before = files_under(content)
         bm = bmesh.new()
         bm.from_mesh(cap.data)
@@ -248,10 +245,7 @@ def main():
         checks["refuses_changed_graft"] = bool(refused) and "Cube Cap" in refused and \
             files_under(content) == before and not os.path.exists(os.path.join(tmp, "pkg-d"))
 
-    result ={"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

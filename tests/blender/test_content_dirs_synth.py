@@ -23,6 +23,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+from _checks import files_under  # noqa: E402
 from dbb_format import package, synth  # noqa: E402
 
 
@@ -49,10 +50,6 @@ def make_active(mesh, key):
         points = getattr(kb, "points", None) or kb.data
         points[8].co.z += 0.02
     mesh.active_shape_key_index = list(mesh.data.shape_keys.key_blocks).index(mesh.data.shape_keys.key_blocks[key])
-
-
-def files_under(folder):
-    return sorted(os.path.relpath(os.path.join(d, f), folder) for d, _s, fs in os.walk(folder) for f in fs)
 
 
 def main():
@@ -141,7 +138,7 @@ def main():
                 and addon._send_target(bpy.context, prefs) == ""
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    _ext.write_result(args["result"], {"ok": bool(checks) and all(checks.values()), "checks": checks, "info": info})
+    _ext.finish(args, checks, info)
 
 
 main()

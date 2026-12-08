@@ -20,7 +20,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
+from _checks import chunk, evaluated_vertices, max_error, posed_bone_points, rest_tail_daz  # noqa: E402
 from dbb_format import axes, package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -30,10 +30,6 @@ POSES = ("pose1", "pose2", "pose3")
 def fresh_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     return _ext.install()
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
 
 
 def objects_by_name(report):
@@ -160,7 +156,7 @@ def main():
             head, tail, end = posed_bone_points(arm, b["name"], b["end"])
             worst["head"] = max(worst["head"], max_error([head], [t["head"]]))
             worst["end"] = max(worst["end"], max_error([end], [t["tail"]]))
-            expected_tail = axes.transform_point(world[b["name"]], importer.rest_tail_daz(b))
+            expected_tail = axes.transform_point(world[b["name"]], rest_tail_daz(importer, b))
             worst["tail"] = max(worst["tail"], max_error([tail], [expected_tail]))
         bone_err[p] = worst
         model_dev[p] = report["pose_deviation_cm"]["Genesis9"]
@@ -182,11 +178,7 @@ def main():
                                     os.path.join(run, f"side-by-side-{version}-{state}.png"))
     info["side_by_side"] = shots
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"blender-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"blender-check-{version}.json"))
 
 
 main()

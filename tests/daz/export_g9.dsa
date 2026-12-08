@@ -12,27 +12,11 @@
     const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
     const truth = { rest: {}, morphs: {}, poses: {}, posed_vertices: {} };
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            return fn();
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out);
     function vec(v) { return [v.x, v.y, v.z]; }
 
     // --- scene ---
@@ -46,8 +30,7 @@
     });
     const fig = Scene.findNode("Genesis9");
     if (!fig) {
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        h.finish(dbb, dir, out);
         return;
     }
     const family = [fig];
@@ -280,7 +263,5 @@
     // screenshots are evidence, not part of the pass/fail
     out.ok = Object.keys(out.errors).filter(function (k) { return k !== "camera" && k.indexOf("capture_") !== 0; }).length === 0
         && ["pkg-rest", "pkg-pose1", "pkg-pose2", "pkg-pose3"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
-    dbb.writeText(dir + "/truth.json", dbb.asciiJson(truth, false));
-    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-    dbb.writeText(dir + "/done.json", "{}");
+    h.finish(dbb, dir, out, {"truth.json": truth});
 })();

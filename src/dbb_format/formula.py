@@ -93,13 +93,6 @@ def combine(control, contributions):
     return v
 
 
-def source_key(source):
-    """A hashable key for an input's source: ("control", id) or ("bone", name, channel, axis)."""
-    if "control" in source:
-        return ("control", source["control"])
-    return ("bone", source["bone"], source["channel"], source["axis"])
-
-
 def evaluate(controls, read_source, own=None):
     """Values of every control. `controls` maps id to Control records; `read_source(source)` gives the value of a
     source that is not a control (a bone channel); `own` maps control ids to own values that replace their `value`
@@ -351,16 +344,6 @@ def folded_expression(folded, cid, var_of, digits=DIGITS, cut=frozenset()):
     return expr
 
 
-def driver_expression(folded, cid, var_of, limit=EXPRESSION_LIMIT):
-    """`folded_expression` short enough for a Blender driver: fewer digits when needed (10, 8, then 7 significant
-    digits). Raises FormulaError when even that is longer than `limit`."""
-    for digits in (DIGITS, 8, 7):
-        expr = folded_expression(folded, cid, var_of, digits)
-        if len(expr) <= limit:
-            return expr
-    raise FormulaError(f"{cid}: expression of {len(expr)} characters is longer than {limit}")
-
-
 def sum_node(folded, terms, constant=0.0):
     """A node like those of `fold` for `constant + sum of scalar * control` over `terms` [(scalar, control id)]: what
     an importer drives from several controls (a Blender channel made of Daz channels, units converted). Constant
@@ -486,20 +469,3 @@ def plan_drivers(folded, targets, keyof, limit=EXPRESSION_LIMIT):
     for c in order_:
         drivers[c] = done[c]
     return drivers, order_
-
-
-def control_expression(control, var_of):
-    """The control's value as an expression. `var_of(source)` gives (variable name, scale) with the source's Daz
-    value = scale * variable."""
-    adds, mults = [], []
-    for inp in control["inputs"]:
-        var, scale = var_of(inp["source"])
-        e = input_expression(inp, var, scale)
-        (mults if inp["op"] == "multiply" else adds).append(e)
-    parts = ([num(control["value"])] if control["value"] != 0 else []) + adds
-    expr = "+".join(parts) if parts else "0.0"
-    if mults:
-        expr = f"({expr})*" + "*".join(f"({m})" if not m.startswith("(") else m for m in mults)
-    if control["clamped"]:
-        expr = f"clamp({expr},{num(control['min'])},{num(control['max'])})"
-    return expr

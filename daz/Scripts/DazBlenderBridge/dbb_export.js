@@ -44,6 +44,10 @@ function readText(path) {
     return text;
 }
 
+function folderOf(path) {
+    return String(path).replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/[^\/]*$/, "");
+}
+
 function prepareFolder(folder) {
     const dir = new DzDir(folder);
     if (!dir.exists() && !dir.mkpath(folder)) {
@@ -2478,6 +2482,8 @@ module.exports = {
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,
+    folderOf: folderOf,
+    settle: settle,
     setRestChannels: setRestChannels,
     setRestPose: setRestPose,
     restorePose: restorePose,

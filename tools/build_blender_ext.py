@@ -1,4 +1,5 @@
-"""Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it.
+"""Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it (without synth.py, the
+generated test data only tests and tools use).
 
 Usage: python -I tools/build_blender_ext.py [--out build] [--zip]
   default: writes <out>/dbb_bridge/ (the folder Blender loads; Blender's build skips symlinks, so dbb_format is
@@ -18,8 +19,8 @@ BLENDER = os.path.join(os.environ.get("DBB_BLENDER_ROOT", r"C:\Program Files\Ble
                        "Blender 5.3", "blender.exe")
 
 
-def _copy_tree(src, dst):
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+def _copy_tree(src, dst, *skip):
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", *skip))
 
 
 def assemble(out_dir):
@@ -28,7 +29,7 @@ def assemble(out_dir):
     if os.path.isdir(dest):
         shutil.rmtree(dest)
     _copy_tree(os.path.join(ROOT, "blender", EXT_ID), dest)
-    _copy_tree(os.path.join(ROOT, "src", "dbb_format"), os.path.join(dest, "dbb_format"))
+    _copy_tree(os.path.join(ROOT, "src", "dbb_format"), os.path.join(dest, "dbb_format"), "synth.py")
     return dest
 
 

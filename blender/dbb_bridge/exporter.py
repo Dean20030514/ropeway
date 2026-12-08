@@ -17,7 +17,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import bake, hdshape
+from . import bake, hdshape, importer
 from .dbb_format import arkit, axes, dson, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.2.0"
@@ -218,10 +218,6 @@ def _ordered_bones(arm):
     return out
 
 
-def _to_lists(m):
-    return [[float(m[i][j]) for j in range(4)] for i in range(4)]
-
-
 EULER_MODES = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
 
 
@@ -303,7 +299,7 @@ def pose_channels(context, arm):
         pb = arm.pose.bones[bone.name]
         # rest -> posed in armature space, Blender units; then Daz figure space
         moved = pb.matrix @ bone.matrix_local.inverted()
-        world[bone.name] = axes.matrix_to_daz(_to_lists(moved))
+        world[bone.name] = axes.matrix_to_daz(importer.to_lists(moved))
         if pb.rotation_mode in EULER_MODES:
             # the drivers' reference is the bone's own channels; the sliders' offsets (Copy Rotation, Add) are not
             # in it (tests/blender/test_driver_euler.py)
@@ -347,7 +343,7 @@ def figure_matrix(context, arm):
     m = arm.evaluated_get(dg).matrix_world
     if arm.parent is not None and arm.parent.get("dbb_id"):
         m = arm.parent.evaluated_get(dg).matrix_world.inverted() @ m
-    return axes.matrix_to_daz(_to_lists(m))
+    return axes.matrix_to_daz(importer.to_lists(m))
 
 
 def _node_skeleton(arm):

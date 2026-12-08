@@ -153,11 +153,7 @@ def main():
     checks["daz_state_restored"] = daz["info"].get("subdBefore") == daz["info"].get("subdAfter") and \
         daz["info"].get("poseRestored") is True
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": version}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"hd-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"hd-check-{version}.json"))
 
 
 main()

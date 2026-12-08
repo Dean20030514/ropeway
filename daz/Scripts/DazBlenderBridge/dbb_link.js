@@ -33,10 +33,6 @@ function slashes(path) {
     return String(path).replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
-function folderOf(path) {
-    return slashes(path).replace(/\/[^\/]*$/, "");
-}
-
 function nameOf(path) {
     return slashes(path).replace(/^.*\//, "");
 }
@@ -96,7 +92,7 @@ function ensureDir(path) {
 
 // written as <name>.tmp, then renamed: readers only take *.json
 function writeMessage(path, message) {
-    const folder = folderOf(path);
+    const folder = dbb.folderOf(path);
     const name = nameOf(path);
     ensureDir(folder);
     dbb.writeText(path + ".tmp", dbb.asciiJson(message, true));

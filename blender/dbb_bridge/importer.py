@@ -39,10 +39,6 @@ class ImportError_(Exception):
 
 # ------------------------------------------------------------------ matrices (lists, double precision)
 
-def mat_mul(a, b):
-    return pose.mat_mul(a, b)
-
-
 def mat_inverse(m):
     try:
         return pose.mat_inverse(m)
@@ -137,12 +133,6 @@ def translation_map(bone):
     daz_axes = [axes.vector_to_blender(e) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))]
     s = axes.DAZ_TO_BLENDER_SCALE
     return [[s * sum(f[k] * d[k] for k in range(3)) for d in daz_axes] for f in (xb, yb, zb)]
-
-
-def rest_tail_daz(bone):
-    """The rest position (Daz space, cm) of the Blender bone's tail."""
-    head, tail, *_ = bone_frame(bone)
-    return axes.point_to_daz(tail)
 
 
 # ------------------------------------------------------------------ report
@@ -400,15 +390,15 @@ def apply_pose(arm_obj, figure_rec, world_by_bone, order):
     for name in order:
         if name not in world_by_bone or name not in bones:
             continue
-        a = axes.matrix_to_blender(mat_mul(f_inv, world_by_bone[name]))  # armature space, rest -> posed
+        a = axes.matrix_to_blender(pose.mat_mul(f_inv, world_by_bone[name]))  # armature space, rest -> posed
         posed[name] = a
         bone = bones[name]
         rest = to_lists(bone.matrix_local)
         parent = bone.parent
         rel = a
         if parent is not None and parent.name in posed:
-            rel = mat_mul(mat_inverse(posed[parent.name]), a)
-        basis = mat_mul(mat_mul(mat_inverse(rest), rel), rest)
+            rel = pose.mat_mul(mat_inverse(posed[parent.name]), a)
+        basis = pose.mat_mul(pose.mat_mul(mat_inverse(rest), rel), rest)
         arm_obj.pose.bones[name].matrix_basis = Matrix(basis)
 
 
@@ -599,10 +589,6 @@ def rest_bone_sources(rec):
     return n
 
 
-def _translation(d):
-    return [[1.0, 0.0, 0.0, d[0]], [0.0, 1.0, 0.0, d[1]], [0.0, 0.0, 1.0, d[2]], [0.0, 0.0, 0.0, 1.0]]
-
-
 def pose_attached_bones(rig, rec, root, names):
     """The bones an attached object added to the figure's armature (`names`, merge_bones) take their own pose relative
     to their parents as Daz has it, whatever the armature's pose. A follower bone's Daz matrix is its figure bone's
@@ -617,10 +603,10 @@ def pose_attached_bones(rig, rec, root, names):
             continue
         parent = world[p]
         if p in figure and p not in names:
-            parent = mat_mul(parent, _translation([own[p]["center"][k] - figure[p][k] for k in range(3)]))
-        rel = axes.matrix_to_blender(mat_mul(mat_inverse(parent), world[name]))
+            parent = pose.mat_mul(parent, pose.translation([own[p]["center"][k] - figure[p][k] for k in range(3)]))
+        rel = axes.matrix_to_blender(pose.mat_mul(mat_inverse(parent), world[name]))
         rest = to_lists(rig.data.bones[name].matrix_local)
-        rig.pose.bones[name].matrix_basis = Matrix(mat_mul(mat_mul(mat_inverse(rest), rel), rest))
+        rig.pose.bones[name].matrix_basis = Matrix(pose.mat_mul(pose.mat_mul(mat_inverse(rest), rel), rest))
 
 
 # ------------------------------------------------------------------ geografts

@@ -174,7 +174,7 @@ def main():
         checks["presence_removed"] = mb.listeners(root, "blender") == [] and not link.is_listening()
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    _ext.write_result(args["result"], {"ok": all(checks.values()), "checks": checks, "info": info})
+    _ext.finish(args, checks, info)
 
 
 main()

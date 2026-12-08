@@ -140,10 +140,7 @@ def main():
         checks["graft_target_skips_hd"] = "MULTIRES" not in [m.type for m in cube2.modifiers] and \
             "SUBSURF" in [m.type for m in cube2.modifiers] and any("HD shape not used" in x for x in r2["warnings"])
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

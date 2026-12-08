@@ -24,7 +24,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error  # noqa: E402
+from _checks import chunk, evaluated_vertices, folder_size, max_error  # noqa: E402
 from dbb_format import package, pointcache  # noqa: E402
 
 TOL_CM = 1e-3
@@ -35,14 +35,6 @@ STABLE_CM = 30.0  # the simulated shirt within this of the posed one at every fr
 def load(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
-
-
-def folder_size(path):
-    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
 
 
 def same_files(a, b, sub):
@@ -181,12 +173,7 @@ def main():
     checks["simulation_stable"] = worst_n[0] < STABLE_CM
     checks["nosim_rest_of_family"] = family_n <= TOL_CM
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"sim-check-{version}.json"), result)
-    print(json.dumps(checks))
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"sim-check-{version}.json"))
 
 
 main()

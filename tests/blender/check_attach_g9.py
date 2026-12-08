@@ -20,7 +20,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error  # noqa: E402
+from _checks import chunk, evaluated_vertices, max_error  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -30,10 +30,6 @@ POSES = ("rest", "pose1", "pose2", "pose3")
 def fresh():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     return _ext.install()
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
 
 
 def armatures():
@@ -132,12 +128,8 @@ def main():
     checks["changed_shape_on_own"] = "attached_to" not in ec and len(armatures()) == 2 and any(
         "imported on its own" in w and "another shape" in w for w in rc["warnings"])
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
     version = ".".join(str(n) for n in bpy.app.version)
-    _ext.write_result(os.path.join(run, f"attach-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"attach-check-{version}.json"))
 
 
 main()

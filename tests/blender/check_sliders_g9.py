@@ -38,7 +38,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, posed_bone_points  # noqa: E402
+from _checks import evaluated_vertices, folder_size, posed_bone_points  # noqa: E402
 from dbb_format import axes, package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-3
@@ -48,10 +48,6 @@ SKIP_PREFIXES = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "VIS_")
 HEAD = "/Pose Controls/Head"
 SLIDER = "DBB Slider"  # importer.SLIDER_CONSTRAINT: the slider constraints' names start with it
 FPS_FRAMES = 60
-
-
-def folder_size(path):
-    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
 
 
 def blend_size(path):
@@ -531,10 +527,7 @@ def main():
                    "driven_controls": sorted({cid for _, _, cid in fig.driven_rotations}),
                    "combos": entries, "info": info, "checks": checks}, f)
     info["written"] = path
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 if __name__ == "__main__":  # tests/blender/roundtrip_sliders_g9.py imports Figure

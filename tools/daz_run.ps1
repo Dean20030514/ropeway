@@ -219,6 +219,8 @@ if ($running.Count) {
 $RunDir = Join-Path $RepoRoot ("work\daz-runs\" + (Get-Date).ToString('yyyyMMdd-HHmmss') + "-$Instance")
 New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
 Copy-Item -LiteralPath $Script -Destination (Join-Path $RunDir 'job.dsa')
+# the jobs' shared helpers (readJob, step, finish), loaded with require() from the run folder
+Copy-Item -LiteralPath (Join-Path $RepoRoot 'tests\daz\harness.js') -Destination (Join-Path $RunDir 'harness.js')
 # job.json: { repoRoot } plus the -Job file's fields (ASCII JSON, as DzFile reads text as Latin-1)
 $jobData = if ($Job) { Get-Content -LiteralPath $Job -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
 $jobData['repoRoot'] = $RepoRoot.Replace('\', '/')

@@ -18,14 +18,8 @@
     const out = { ok: false, info: {}, errors: {}, timings: {}, rounds: [] };
     const measured = { rounds: [] }; // bone matrices and morph deltas: measured.json (large)
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     // job.content (tests/link_g9.py --installed): the scripts the release installer put into that content directory,
     // mapped for this session only so the plugin (no DBB_SCRIPTS) finds Load from Blender.dsa there too
     const scripts = job.content ? job.content + "/Scripts/DazBlenderBridge" : job.repoRoot + "/daz/Scripts/DazBlenderBridge";
@@ -36,22 +30,10 @@
     const link = require(scripts + "/dbb_link.js");
     const waitMs = (job.waitSec || 600) * 1000;
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            return fn();
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out);
     function finish() {
-        out.ok = Object.keys(out.errors).length === 0;
-        dbb.writeText(dir + "/measured.json", dbb.asciiJson(measured, false));
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, {"measured.json": measured});
     }
     function files(folder) {
         const d = new DzDir(folder);

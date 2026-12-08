@@ -54,10 +54,6 @@ function readJson(path) {
     return JSON.parse(text);
 }
 
-function folderOf(path) {
-    return String(path).replace(/\\/g, "/").replace(/\/[^\/]*$/, "");
-}
-
 function fileUrl(path) {
     // a file outside the content directories, as Daz writes it: /C%3A/Users/.../x.dsf
     return "/" + String(path).replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
@@ -152,12 +148,6 @@ function selectOnly(node) {
     Scene.setPrimarySelection(node);
 }
 
-function settle() {
-    if (typeof processEvents === "function") {
-        processEvents();
-    }
-}
-
 // ---------------------------------------------------------------- morphs
 
 function loadMorph(fig, asset, packageDir, warnings) {
@@ -203,7 +193,7 @@ function loadMorph(fig, asset, packageDir, warnings) {
         }, true));
         selectOnly(fig);
         cm.openFile(loader, true);
-        settle();
+        dbb.settle();
         m = obj.findModifier(name);
         if (!m) {
             throw new Error("Daz did not load " + asset.path + " (see Help > Troubleshooting > View Log File)");
@@ -272,7 +262,7 @@ function applyPose(fig, asset, warnings) {
     });
     selectOnly(fig);
     App.getContentMgr().openFile(asset.path, true);
-    settle();
+    dbb.settle();
     const changed = {}, unlocked = {};
     function setRaw(t, raw) {
         const locked = t.prop.isLocked();
@@ -332,7 +322,7 @@ function applyPose(fig, asset, warnings) {
             break;
         }
     }
-    settle();
+    dbb.settle();
     targets.forEach(function (t) {
         const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
         if (Math.abs(v - t.value) > TOLERANCE) {
@@ -664,7 +654,7 @@ function elementKey(node) {
 
 function worldPoints(node) {
     // the shape Daz draws (pose, morphs and node transform included)
-    settle();
+    dbb.settle();
     const obj = node.getObject();
     obj.forceCacheUpdate(node, false);
     const g = obj.getCachedGeom();
@@ -709,7 +699,7 @@ function transfer(fig, prop, template) {
     if (!tu.doTransfer()) {
         return null;
     }
-    settle();
+    dbb.settle();
     let out = null;
     try {
         out = tu.getTargetOutputFigure();
@@ -727,7 +717,7 @@ function saveClothing(item, asset, author, warnings) {
         warnings.push(asset.name + ": " + asset.content_dir + " is not a Daz content directory, so Daz will not find "
             + "the saved clothing's files; add it in Edit > Preferences > Content Directory Manager");
     }
-    new DzDir(folderOf(asset.saved_path)).mkpath(folderOf(asset.saved_path));
+    new DzDir(dbb.folderOf(asset.saved_path)).mkpath(dbb.folderOf(asset.saved_path));
     const filter = new DzNodeSupportAssetFilter();
     filter.setNode(item);
     const s = new DzFileIOSettings();
@@ -774,7 +764,7 @@ function fitClothing(fig, asset, warnings) {
     sceneNodes().forEach(function (n) { known[elementKey(n)] = true; });
     Scene.selectAllNodes(false);
     App.getContentMgr().openFile(asset.path, true);
-    settle();
+    dbb.settle();
     const added = sceneNodes().filter(function (n) { return !known[elementKey(n)] && !n.inherits("DzBone"); });
     const prop = added.filter(function (n) { return n.getObject() && String(n.getName()) === asset.name; })[0]
         || added.filter(function (n) { return n.getObject(); })[0];
@@ -788,7 +778,7 @@ function fitClothing(fig, asset, warnings) {
     try {
         dbb.setRestChannels(fig, saved); // the clothing is in the figure's rest space, at the origin
         dbb.setRestPose(fig, saved);
-        settle();
+        dbb.settle();
         const modelled = worldPoints(prop);
         item = transfer(fig, prop, template);
         if (!item) {
@@ -813,7 +803,7 @@ function fitClothing(fig, asset, warnings) {
         fitError = maxDistance(worldPoints(item), modelled);
     } finally {
         dbb.restorePose(saved);
-        settle();
+        dbb.settle();
     }
     if (fitError > FIT_TOLERANCE) {
         warnings.push(label + ": up to " + fitError.toFixed(2) + " cm from where it was modelled; the Transfer "
@@ -852,7 +842,7 @@ function loadPackage(opts) {
     const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], warnings: [],
         timeline: null, timings: {} };
     const manifest = readManifest(opts.manifest);
-    const packageDir = folderOf(opts.manifest);
+    const packageDir = dbb.folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
     const timeline = manifest.timeline || null; // pose presets with a key per frame (format/SPEC.md "Animation")
@@ -896,7 +886,7 @@ function loadPackage(opts) {
                     r.ctl.setValue(r.value);
                 }
             });
-            settle();
+            dbb.settle();
             loaded.forEach(function (r) {
                 r.info.value = r.ctl.getValue();
                 result.morphs.push(r.info);

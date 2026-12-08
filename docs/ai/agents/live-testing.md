@@ -12,7 +12,6 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 | Blender, headless | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
 | Daz, isolated instance | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-Keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 | Rotation model vs Daz | `python -I tests/daz/check_probe.py work/daz-runs/<run>` (after a `tests/daz/probe_api.dsa` run) | 0 match, 1 mismatch |
-| DazScriptServer | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\server_probe.dsa -Instance Server -Then tests\daz\server_check.py` | 0 server answers and refuses `/execute` without a token |
 | Plan item 3, Daz side | `pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_g9.dsa -Instance Export -TimeoutSec 900` | 0 four packages and `truth.json` written |
 | Plan item 3, Blender side | `python -I tools/blender_run.py --version all tests/blender/check_g9.py -- --run work/daz-runs/<run>` | 0 every acceptance check passed |
 | Importer on generated data | `python -I tools/blender_run.py --version all tests/blender/test_import_synth.py` | 0 ok (no Daz content) |
@@ -87,7 +86,9 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 - `daz_run.ps1` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `-Job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see
-  `platform-facts.md` "Daz Script") and then `done.json`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
+  `platform-facts.md` "Daz Script") and then `done.json`. `tests/daz/harness.js`, copied next to it, has the shared
+  `readJob`, `stepper` (a step that records errors and timings) and `finish` (the result files); a job loads it with
+  `require(<run folder> + "/harness.js")`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
   profile files and removes the instance folder and key (`-Keep` leaves them). `summary.json` records all of it.
 - `-Then <check.py>` runs `python -I <check.py> <run folder>` after `done.json`, while Daz is still open and idle
   (at most 120 s; output in `then.txt`). Use it for anything that must talk to the running Daz, such as HTTP.

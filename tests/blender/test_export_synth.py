@@ -17,7 +17,7 @@ from mathutils import Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import max_error, posed_bone_points  # noqa: E402
+from _checks import files_under, max_error, posed_bone_points  # noqa: E402
 from dbb_format import axes, dson, package, pose, synth  # noqa: E402
 
 TOL_CM = 1e-4
@@ -32,13 +32,6 @@ def fresh(pkg_dir):
     arm = bpy.data.objects[report["armatures"]["CubeFigure"]]
     mesh = bpy.data.objects[report["objects"]["CubeFigure"]["object"]]
     return exporter, mesh, arm
-
-
-def files_under(folder):
-    out = []
-    for root, _, names in os.walk(folder):
-        out.extend(os.path.join(root, n) for n in names)
-    return out
 
 
 def add_bulge(mesh):
@@ -245,10 +238,7 @@ def main():
         info["edit_mode_delta_v1"] = got.get(1)
         checks["edit_mode_change_exported"] = 1 in got and abs(got[1][0] - 2.0) < TOL_CM and mesh.mode == "OBJECT"
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

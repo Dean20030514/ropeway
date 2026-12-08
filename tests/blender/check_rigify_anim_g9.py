@@ -31,22 +31,13 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error, posed_bone_points, to_daz  # noqa: E402
+from _checks import curves_of, evaluated_vertices, max_error, posed_bone_points, to_daz  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
 TOL_IK_CM = 1e-2  # at IK, the joints only (user decision 2026-12-07)
 NEGATIVE = 10 * TOL_CM
 SWITCH = "IK_FK"
-
-
-def curves_of(id_data):
-    ad = id_data.animation_data if id_data else None
-    if ad is None or ad.action is None:
-        return []
-    from bpy_extras import anim_utils
-    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
-    return list(bag.fcurves) if bag else []
 
 
 def bone_of(path):
@@ -213,12 +204,7 @@ def main():
     at(0.0)
     checks["after_negatives_ik"] = worst(joints(bone_points(arm, skeleton)), native[frames[-1]])[0] <= TOL_IK_CM
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"rigify-anim-check-{version}.json"), result)
-    print(json.dumps(checks))
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"rigify-anim-check-{version}.json"))
 
 
 main()

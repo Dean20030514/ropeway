@@ -10,35 +10,18 @@
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
     const out = { ok: false, info: {}, errors: {}, timings: {} };
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            return fn();
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out);
     function members(o, re) {
         const names = [];
         for (const k in o) { if (re.test(k)) { names.push(k + "/" + (typeof o[k] === "function" ? o[k].length : typeof o[k])); } }
         return names.sort();
     }
     function finish() {
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        h.finish(dbb, dir, out);
     }
 
     step("load", function () { App.getContentMgr().openFile(G9, false); });
@@ -236,6 +219,6 @@
         out.info.reload = r;
     });
 
-    out.ok = Object.keys(out.errors).length === 0;
+    out.ok = h.noErrors(out);
     finish();
 })();

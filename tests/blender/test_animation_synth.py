@@ -17,7 +17,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
+from _checks import bone_error, curves_of, daz_skinned, evaluated_vertices, max_error  # noqa: E402
 from dbb_format import animation, axes, package, pose, sliders, synth  # noqa: E402
 
 TOL_CM = 1e-4
@@ -28,19 +28,8 @@ def daz_frame(fig, hat, f):
     """(bone world matrices, figure vertices, hat vertices) Daz shows at frame f (synth.cube_frame)."""
     fr = synth.cube_frame(f)
     world = pose.world_matrices(fig["skeleton"], fr["pose"], fr["world"], fr["centers"])
-    verts = [list(v) for v in fig["mesh"]["vertices"]]
-    for m in fig["morphs"]:
-        v = fr["values"][m["control"]] if m["control"] else fr["stretch"] if m["name"] == "Stretch" else m["value"]
-        for i, dx, dy, dz in m["deltas"]:
-            verts[i][0] += v * dx
-            verts[i][1] += v * dy
-            verts[i][2] += v * dz
-    out = [[0.0, 0.0, 0.0] for _ in verts]
-    for bone, entries in fig["skin"]["weights"].items():
-        for i, w in entries:
-            q = axes.transform_point(world[bone], verts[i])
-            for k in range(3):
-                out[i][k] += w * q[k]
+    _, out = daz_skinned(fig, world, lambda m: fr["values"][m["control"]] if m["control"] else
+                         fr["stretch"] if m["name"] == "Stretch" else m["value"])
     hat_verts = [axes.transform_point(fr["hat"], v) for v in hat["mesh"]["vertices"]]
     return world, out, hat_verts
 
@@ -53,23 +42,8 @@ def frame_errors(importer, report, fig, hat, f, blender_frame):
     mesh = bpy.data.objects[report["objects"]["CubeFigure"]["object"]]
     hat_obj = bpy.data.objects[report["objects"]["Hat"]["object"]]
     world, verts, hat_verts = daz_frame(fig, hat, f)
-    bones = 0.0
-    for b in fig["skeleton"]:
-        head, tail, end = posed_bone_points(arm, b["name"], b["end"])
-        w = world[b["name"]]
-        bones = max(bones, max_error([head, tail, end], [
-            axes.transform_point(w, b["center"]), axes.transform_point(w, importer.rest_tail_daz(b)),
-            axes.transform_point(w, b["end"])]))
-    return bones, max_error(evaluated_vertices(mesh), verts), max_error(evaluated_vertices(hat_obj), hat_verts)
-
-
-def curves_of(id_data):
-    ad = id_data.animation_data
-    if ad is None or ad.action is None:
-        return []
-    from bpy_extras import anim_utils
-    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
-    return list(bag.fcurves) if bag else []
+    return (bone_error(arm, fig["skeleton"], world, importer), max_error(evaluated_vertices(mesh), verts),
+            max_error(evaluated_vertices(hat_obj), hat_verts))
 
 
 def main():
@@ -164,10 +138,7 @@ def main():
     arm3 = bpy.data.objects[r3["armatures"]["CubeFigure"]]
     checks["animation_off"] = r3["animation"] is None and not curves_of(arm3)
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

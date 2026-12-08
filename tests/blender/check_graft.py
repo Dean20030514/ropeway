@@ -22,16 +22,12 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import max_error  # noqa: E402
+from _checks import chunk, max_error  # noqa: E402
 from dbb_format import axes, package  # noqa: E402
 
 TOL_CM = 1e-3
 TOL_NORMAL_DEG = 1.0
 STATES = ("rest", "pose1", "pose2", "pose3")
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
 
 
 def welded(obj):
@@ -142,11 +138,7 @@ def main():
             info[f"{key}_seam_normal_deg"] = {"welded": worst, "host_alone": apart, "seam_vertices": len(seam)}
             checks[f"{key}_seam_normals"] = worst < TOL_NORMAL_DEG and apart > TOL_NORMAL_DEG
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"graft-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"graft-check-{version}.json"))
 
 
 main()

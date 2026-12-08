@@ -426,10 +426,7 @@ def main():
                        "driven_controls": sorted({cid for _, _, cid in fig.driven_rotations}),
                        "combos": items, "info": info, "checks": checks}, f)
         info.setdefault("written", []).append(path)
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 if __name__ == "__main__":

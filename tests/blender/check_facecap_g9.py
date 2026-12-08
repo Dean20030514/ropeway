@@ -232,11 +232,7 @@ def main():
         checks["negative_shares_fail"] = shares > TOL_DEG
         checks["negative_axes_fail"] = axes > TOL_DEG
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(os.path.join(run, f"facecap-{version}.json"), result)
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"facecap-{version}.json"))
 
 
 main()

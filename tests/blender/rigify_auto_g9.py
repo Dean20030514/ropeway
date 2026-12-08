@@ -83,5 +83,4 @@ def main():
 
 
 checks, info = main()
-_ext.write_result(_ext.script_args()["result"], {"ok": bool(checks) and all(checks.values()), "checks": checks,
-                                                 "info": info})
+_ext.finish(_ext.script_args(), checks, info)

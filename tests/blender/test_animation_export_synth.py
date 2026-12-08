@@ -21,7 +21,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
+from _checks import bone_error, evaluated_vertices, max_error  # noqa: E402
 from dbb_format import axes, dson, package, pose, synth  # noqa: E402
 from test_slider_export_synth import daz_load  # noqa: E402
 
@@ -74,16 +74,6 @@ def daz_shows(fig, urls, f):
     return world, [axes.transform_point(node, v) for v in verts]
 
 
-def bone_error(fig, arm, world):
-    worst = 0.0
-    for b in fig["skeleton"]:
-        head, _tail, end = posed_bone_points(arm, b["name"], b["end"])
-        w = world[b["name"]]
-        worst = max(worst, max_error([head, end], [axes.transform_point(w, b["center"]),
-                                                   axes.transform_point(w, b["end"])]))
-    return worst
-
-
 def main():
     args = _ext.script_args()
     importer = _ext.install()
@@ -126,7 +116,7 @@ def main():
                 own = max(max_error([axes.transform_point(world[b["name"]], p) for p in (b["center"], b["end"])],
                                     [axes.transform_point(daz[b["name"]], p) for p in (b["center"], b["end"])])
                           for b in fig["skeleton"])
-                errs = [bone_error(fig, arm, world), max_error(evaluated_vertices(mesh), verts), own]
+                errs = [bone_error(arm, fig["skeleton"], world), max_error(evaluated_vertices(mesh), verts), own]
                 worst = [max(a, b) for a, b in zip(worst, errs)]
             return worst
 
@@ -219,7 +209,7 @@ def main():
         for i, urls_i in enumerate(rig_frames):
             scene.frame_set(i)
             world, verts = daz_shows(fig, urls_i, i)
-            worst = [max(worst[0], bone_error(fig, arm, world)),
+            worst = [max(worst[0], bone_error(arm, fig["skeleton"], world)),
                      max(worst[1], max_error(evaluated_vertices(mesh), verts))]
         info["rigs_error_cm"] = worst
         checks["rigs"] = max(worst) < TOL_CM
@@ -244,10 +234,7 @@ def main():
         checks["no_node_warned"] = any("rotation order" in w for w in r_old["warnings"]) and \
             not any(k.startswith(FIGURE) for k in old[0])
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 """Measurements shared by the Blender test scripts: what Blender evaluates, in Daz space (cm, Y up)."""
 
+import os
+
 import bpy
 from mathutils import Vector
 
@@ -12,6 +14,30 @@ def to_daz(world_co):
 
 def max_error(a, b):
     return max(max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(a, b)) if a else 0.0
+
+
+def chunk(flat):
+    """[x, y, z, x, y, z, ...] -> [[x, y, z], ...] (Daz's flat vertex lists in truth files)."""
+    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
+
+
+def files_under(folder):
+    """Every file below `folder`, full paths, sorted."""
+    return sorted(os.path.join(d, f) for d, _, names in os.walk(folder) for f in names)
+
+
+def folder_size(path):
+    return sum(os.path.getsize(p) for p in files_under(path))
+
+
+def curves_of(id_data):
+    """The F-curves of the action slot `id_data` uses (none without animation)."""
+    ad = id_data.animation_data if id_data else None
+    if ad is None or ad.action is None:
+        return []
+    from bpy_extras import anim_utils
+    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+    return list(bag.fcurves) if bag else []
 
 
 def evaluated_vertices(obj, without_subdivision=True):
@@ -44,3 +70,41 @@ def posed_bone_points(arm_obj, name, daz_end):
     end_rest = Vector(axes.point_to_blender(daz_end))
     end = mw @ (pb.matrix @ (rest_inv @ end_rest))
     return to_daz(mw @ pb.head), to_daz(mw @ pb.tail), to_daz(end)
+
+
+def rest_tail_daz(importer, bone):
+    """The rest position (Daz space, cm) of the Blender bone's tail (importer.bone_frame)."""
+    return axes.point_to_daz(importer.bone_frame(bone)[1])
+
+
+def bone_error(arm_obj, skeleton, world, importer=None):
+    """Largest distance (cm) of a posed bone's head and Daz end point (and, given the importer, its tail) from where
+    the world matrices `world` (bone -> rest to posed, Daz space) put the Daz centre, end and the rest tail."""
+    worst = 0.0
+    for b in skeleton:
+        head, tail, end = posed_bone_points(arm_obj, b["name"], b["end"])
+        got, want = [head, end], [b["center"], b["end"]]
+        if importer is not None:
+            got.append(tail)
+            want.append(rest_tail_daz(importer, b))
+        worst = max(worst, max_error(got, [axes.transform_point(world[b["name"]], p) for p in want]))
+    return worst
+
+
+def daz_skinned(fig, world, morph_value):
+    """What Daz shows (cm): the rest shape with each morph m at morph_value(m), moved by linear blend skinning with the
+    world matrices `world` (bone -> rest to posed, Daz space). Returns (morphed rest vertices, posed vertices)."""
+    verts = [list(v) for v in fig["mesh"]["vertices"]]
+    for m in fig["morphs"]:
+        v = morph_value(m)
+        for i, dx, dy, dz in m["deltas"]:
+            verts[i][0] += v * dx
+            verts[i][1] += v * dy
+            verts[i][2] += v * dz
+    out = [[0.0, 0.0, 0.0] for _ in verts]
+    for bone, entries in fig["skin"]["weights"].items():
+        for i, w in entries:
+            q = axes.transform_point(world[bone], verts[i])
+            for k in range(3):
+                out[i][k] += w * q[k]
+    return verts, out

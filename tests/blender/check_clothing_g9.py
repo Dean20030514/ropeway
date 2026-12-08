@@ -33,7 +33,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error  # noqa: E402
+from _checks import chunk, evaluated_vertices, max_error  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -44,10 +44,6 @@ MORPH_CM = 0.5
 UV_TOL = 1e-6
 POSES = ("pose1", "pose2", "pose3")
 STATES = ("rest",) + POSES + ("morph",)
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
 
 
 def inside_share(tree, points):
@@ -171,11 +167,7 @@ def main():
             info[f"{n}_reexport_{s}_cm"] = err
             checks[f"{n}_reexport_{s}"] = err < TOL_CM
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"clothing-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"clothing-check-{version}.json"))
 
 
 main()

@@ -13,13 +13,7 @@
     const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
     const PATTERN = /displac|normal|bump|subd|tiling|offset|uv set|strength|minimum|maximum/i;
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
+    const h = require(dir + "/harness.js");
     function writeText(name, text) {
         const f = new DzFile(dir + "/" + name);
         f.open(DzFile.WriteOnly | DzFile.Truncate);
@@ -62,7 +56,7 @@
     }
 
     try {
-        const job = readJob();
+        const job = h.readJob(dir);
         App.getContentMgr().openFile(lib + "Genesis 9/Genesis 9.duf", false);
         processEvents();
         const fig = Scene.findNode("Genesis9");

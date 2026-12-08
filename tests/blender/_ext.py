@@ -84,3 +84,14 @@ def install():
 def write_result(path, result):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
+
+
+def finish(args, checks, info, *also):
+    """Write the result tools/blender_run.py reads (and the same to every path in `also`); raise if a check failed."""
+    result = {"ok": bool(checks) and all(checks.values()), "checks": checks, "info": info,
+              "blender": bpy.app.version_string}
+    for path in (args["result"], *also):
+        write_result(path, result)
+    if not result["ok"]:
+        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    return result

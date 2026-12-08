@@ -693,7 +693,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   too; the DazBlenderMCP session removed it with the user's approval on 2026-12-07 (plan.md "现状").
   The user's settings have "Start server when pane opens" on, so an isolated instance starts the server by itself, on
   the stored port and `127.0.0.1` only (checked 2026-12-04: `/health` and `/status` answer 200 without a token;
-  `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`).
+  `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`; the probe scripts, `tests/daz/server_probe.dsa` and
+  `server_check.py`, were deleted in plan item 13.2).
 - Script access: `MainWindow.getPaneMgr().findPane("DzScriptServerPane")` has `isRunning()`, `startServer()`,
   `stopServer()`, `getPort()`, `setPort()` (never call `setPort`, see `live-testing.md` "Daz: side effects on the real profile"). Its log goes only to the pane's text
   box, not to Daz's `log.txt`.

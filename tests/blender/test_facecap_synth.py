@@ -166,10 +166,7 @@ def main():
         checks["operator"] = result == {"FINISHED"} and len(keys_between(arm, "jawOpen", 5000, 5000 + 3 * FPS)) \
             == ROWS
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

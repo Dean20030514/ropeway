@@ -18,8 +18,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
-from dbb_format import axes, package, pose, sliders, synth  # noqa: E402
+from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
+from dbb_format import package, pose, sliders, synth  # noqa: E402
 
 TOL_CM = 1e-4
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"
@@ -36,19 +36,7 @@ def daz_model(fig, own=None, upper_x=synth.UPPER_X):
                  "scale": [1.0, 1.0, 1.0], "general_scale": 1.0} for b in fig["skeleton"]]
     centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"], values)
     world = pose.world_matrices(fig["skeleton"], channels, centers=centers)
-    verts = [list(v) for v in fig["mesh"]["vertices"]]
-    for m in fig["morphs"]:
-        v = values[m["control"]] if m["control"] else m["value"]
-        for i, dx, dy, dz in m["deltas"]:
-            verts[i][0] += v * dx
-            verts[i][1] += v * dy
-            verts[i][2] += v * dz
-    out = [[0.0, 0.0, 0.0] for _ in verts]
-    for bone, entries in fig["skin"]["weights"].items():
-        for i, w in entries:
-            q = axes.transform_point(world[bone], verts[i])
-            for k in range(3):
-                out[i][k] += w * q[k]
+    _, out = daz_skinned(fig, world, lambda m: values[m["control"]] if m["control"] else m["value"])
     return world, out, values
 
 
@@ -100,14 +88,8 @@ def main():
     def errors(own=None, upper_x=synth.UPPER_X):
         world, verts, values = daz_model(fig, own, upper_x)
         bpy.context.view_layer.update()
-        worst = 0.0
-        for b in fig["skeleton"]:
-            head, tail, end = posed_bone_points(arm, b["name"], b["end"])
-            w = world[b["name"]]
-            worst = max(worst, max_error([head, tail, end], [
-                axes.transform_point(w, b["center"]), axes.transform_point(w, importer.rest_tail_daz(b)),
-                axes.transform_point(w, b["end"])]))
-        return worst, max_error(evaluated_vertices(mesh_obj), verts), values
+        bones_err = bone_error(arm, fig["skeleton"], world, importer)
+        return bones_err, max_error(evaluated_vertices(mesh_obj), verts), values
 
     def set_sliders(values):
         for cid, v in values.items():
@@ -172,10 +154,7 @@ def main():
     kb.value = 0.0
     record("negative_without_expression", other, 60.0, expect_ok=False)
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 if __name__ == "__main__":  # test_arkit_synth.py imports daz_model

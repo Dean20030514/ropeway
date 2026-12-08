@@ -339,12 +339,7 @@ def main():
     else:
         checks, info, out = step_bake(run, args)
         name = "bake-live.json"
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    with open(os.path.join(out, name), "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=1)
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(out, name))
 
 
 main()

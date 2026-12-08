@@ -13,8 +13,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
-from dbb_format import axes, formula, package, pose, synth  # noqa: E402
+from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
+from dbb_format import formula, package, pose, synth  # noqa: E402
 
 TOL_CM = 1e-4
 TOL_VALUE = 1e-6
@@ -45,21 +45,8 @@ def expected_posed(fig, channels=None):
     values (what Daz shows)."""
     channels = channels or fig["pose"]
     values = control_values(fig, channels)
-    verts = [list(v) for v in fig["mesh"]["vertices"]]
-    for m in fig["morphs"]:
-        v = values[m["control"]] if m["kind"] == "corrective" else m["value"]
-        for i, dx, dy, dz in m["deltas"]:
-            verts[i][0] += v * dx
-            verts[i][1] += v * dy
-            verts[i][2] += v * dz
-    world = {p["bone"]: p["world_matrix"] for p in channels}
-    out = [[0.0, 0.0, 0.0] for _ in verts]
-    for bone, entries in fig["skin"]["weights"].items():
-        for i, w in entries:
-            q = axes.transform_point(world[bone], verts[i])
-            for k in range(3):
-                out[i][k] += w * q[k]
-    return verts, out
+    return daz_skinned(fig, {p["bone"]: p["world_matrix"] for p in channels},
+                       lambda m: values[m["control"]] if m["kind"] == "corrective" else m["value"])
 
 
 def main():
@@ -99,21 +86,11 @@ def main():
         abs(upper.rotation_euler[0]) < 1e-5 and abs(upper.rotation_euler[2]) < 1e-5
     checks["lower_rotation_mode"] = arm.pose.bones["lower"].rotation_mode == "YZX"
 
-    def bone_error(channels):
+    def bones_error(channels):
         bpy.context.view_layer.update()
-        world = {p["bone"]: p["world_matrix"] for p in channels}
-        worst = 0.0
-        for b in fig["skeleton"]:
-            head, tail, end = posed_bone_points(arm, b["name"], b["end"])
-            w = world[b["name"]]
-            worst = max(worst, max_error([head, tail, end], [
-                axes.transform_point(w, b["center"]),
-                axes.transform_point(w, importer.rest_tail_daz(b)),
-                axes.transform_point(w, b["end"]),
-            ]))
-        return worst
+        return bone_error(arm, fig["skeleton"], {p["bone"]: p["world_matrix"] for p in channels}, importer)
 
-    info["bone_error_cm"] = bone_error(fig["pose"])
+    info["bone_error_cm"] = bones_error(fig["pose"])
     checks["bones_posed"] = info["bone_error_cm"] < TOL_CM
 
     _, posed = expected_posed(fig)
@@ -155,7 +132,7 @@ def main():
         got = daz_rotation("tip", "x")
         info[f"{label}_tip_x"] = [got, values["tip:XRotate"]]
         checks[f"{label}_driven_channel"] = abs(got - values["tip:XRotate"]) < 1e-4
-        err = bone_error(channels)
+        err = bones_error(channels)
         info[f"{label}_bone_error_cm"] = err
         checks[f"{label}_bones"] = err < TOL_CM
         err = max_error(evaluated_vertices(mesh_obj), expected_posed(fig, channels)[1])
@@ -180,14 +157,11 @@ def main():
     idx, _ = importer.channel_map(bones["tip"])["x"]
     arm.pose.bones["tip"].driver_remove("rotation_euler", idx)
     arm.pose.bones["tip"].rotation_euler[idx] = 0.0
-    err = bone_error(reposed)
+    err = bones_error(reposed)
     info["negative_bone_error_cm"] = err
     checks["negative_without_driven_channel_fails"] = err > 100 * TOL_CM
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

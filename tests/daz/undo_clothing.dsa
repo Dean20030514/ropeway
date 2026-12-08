@@ -22,33 +22,16 @@
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
     const out = { ok: false, cases: {}, errors: {}, timings: {} };
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
     const dbb = require(scripts + "/dbb_export.js");
     const dbbIn = require(scripts + "/dbb_import.js");
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            const r = fn();
-            if (r !== undefined) { out.cases[name] = r; }
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out, "cases");
     function finish() {
-        out.ok = Object.keys(out.errors).length === 0;
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out);
     }
     const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
     const MARKER = "DbbUndoMarker";

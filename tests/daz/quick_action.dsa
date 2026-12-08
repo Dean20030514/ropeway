@@ -16,24 +16,11 @@
     const NAMES = ["DbbQuickSendToBlenderAction", "DbbSendToBlenderAction", "DbbLoadFromBlenderAction",
         "DbbNoSuchAction"];
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
 
-    function step(name, fn) {
-        try {
-            const r = fn();
-            if (r !== undefined) { out.cases[name] = r; }
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-        }
-    }
+    const step = h.stepper(out, "cases");
     function plain(label) { return String(label).replace(/&/g, ""); }
     function menuItems(menu) {
         return menu ? menu.getItemList().map(function (it) {
@@ -73,7 +60,6 @@
         return { triggered: true };
     });
 
-    out.ok = Object.keys(out.errors).length === 0;
-    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-    dbb.writeText(dir + "/done.json", "{}");
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
 })();

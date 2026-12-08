@@ -1,7 +1,6 @@
 """The release (plan item 11.2): every place that states the plugins' version agrees, and tools/build_release.py's
 audit catches what must not ship (the DS6 SDK, Daz content, __pycache__) and checksums that do not match."""
 
-import hashlib
 import os
 import shutil
 import sys
@@ -13,11 +12,6 @@ import _support
 
 sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
 import build_release  # noqa: E402
-
-
-def digest(path):
-    with open(path, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
 
 
 class VersionTest(unittest.TestCase):
@@ -39,6 +33,15 @@ class VersionTest(unittest.TestCase):
                 build_release.version()
         finally:
             build_release.read = real
+
+
+class ExtensionTest(unittest.TestCase):
+    def test_test_data_left_out(self):
+        """dbb_format.synth makes test data; only tests and tools use it (plan item 13.2)."""
+        with tempfile.TemporaryDirectory(prefix="ferry-ext-") as tmp:
+            names = os.listdir(os.path.join(build_release.build_blender_ext.assemble(tmp), "dbb_format"))
+        self.assertIn("formula.py", names)
+        self.assertNotIn("synth.py", names)
 
 
 class AuditTest(unittest.TestCase):
@@ -67,7 +70,7 @@ class AuditTest(unittest.TestCase):
         rels = sorted(os.path.relpath(os.path.join(d, f), self.pkg).replace("\\", "/")
                       for d, _, names in os.walk(self.pkg) for f in names if f != "SHA256SUMS.txt")
         with open(os.path.join(self.pkg, "SHA256SUMS.txt"), "w", encoding="utf-8", newline="\n") as f:
-            f.writelines(f"{digest(os.path.join(self.pkg, r))}  {r}\n" for r in rels)
+            f.writelines(f"{build_release.digest(os.path.join(self.pkg, r))}  {r}\n" for r in rels)
 
     def test_a_good_package_passes(self):
         self.sums()

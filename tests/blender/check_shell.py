@@ -21,16 +21,12 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices  # noqa: E402
+from _checks import chunk, evaluated_vertices  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
 MEDIAN_CM = 5e-3
 STATES = ("rest", "pose1", "pose2", "pose3")
-
-
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
 
 
 def face_count(obj):
@@ -113,11 +109,7 @@ def main():
                                     "target": len(target_rec["mesh"]["faces"])}
             checks[f"{key}_faces"] = face_count(shell) == shown
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"shell-check-{version}.json"), result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"shell-check-{version}.json"))
 
 
 main()

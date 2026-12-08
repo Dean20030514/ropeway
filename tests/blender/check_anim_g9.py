@@ -27,7 +27,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
+from _checks import chunk, curves_of, evaluated_vertices, folder_size, max_error, posed_bone_points  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -42,28 +42,11 @@ def load(path):
         return json.load(f)
 
 
-def chunk(flat):
-    return [flat[i:i + 3] for i in range(0, len(flat), 3)]
-
-
 def carried(rec, p):
     """Daz: rest point p (cm, figure rest space) under a bone's record [m11..m34, ox, oy, oz]."""
     m, o = rec[:12], rec[12:15]
     d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
     return [m[4 * r] * d[0] + m[4 * r + 1] * d[1] + m[4 * r + 2] * d[2] + m[4 * r + 3] for r in range(3)]
-
-
-def curves_of(id_data):
-    ad = id_data.animation_data if id_data else None
-    if ad is None or ad.action is None:
-        return []
-    from bpy_extras import anim_utils
-    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
-    return list(bag.fcurves) if bag else []
-
-
-def folder_size(path):
-    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(path) for f in files)
 
 
 def same_objects(a, b, added=()):
@@ -272,12 +255,7 @@ def main():
         current["vertex_cm"], current["bone_cm"]) <= TOL_CM and current["value"] <= TOL_VALUE
     checks["negative_animation_off"] = min(errs) > NEGATIVE
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info}
-    _ext.write_result(args["result"], result)
-    _ext.write_result(os.path.join(run, f"anim-check-{version}.json"), result)
-    print(json.dumps(checks))
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info, os.path.join(run, f"anim-check-{version}.json"))
 
 
 main()

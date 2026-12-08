@@ -198,10 +198,7 @@ def main():
         arm["dbb_arkit"] = saved
         checks["refused_without_names"] = refused is not None and "no ARKit names" in refused
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

@@ -97,8 +97,8 @@ Python tools use the standard library only; run them with `python -I` from the r
   files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
-- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`); never import from
-  `src/` in the extension by path.
+- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`), without `synth.py`
+  (test data; the extension must not import it); never import from `src/` in the extension by path.
 - Heavy work, one at a time and never in subagents: starting Daz or Blender (also headless `blender -b`), native builds.
 
 ## Repository conventions

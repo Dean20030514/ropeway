@@ -159,27 +159,6 @@ class ExpressionTest(unittest.TestCase):
                         continue
                     self.assertAlmostEqual(got, want, places=9, msg=(keys, interp, scale, x))
 
-    def test_control_expression_matches_evaluate(self):
-        g = EvaluateTest().graph()
-        rng = random.Random(11)
-        # bone channels read in radians with a sign, controls read directly
-        scales = {("forearm", "y"): -math.degrees(1.0), ("upperarm", "x"): math.degrees(1.0),
-                  ("thigh", "z"): -math.degrees(1.0)}
-
-        def var_of(src):
-            if "control" in src:
-                return "c_" + src["control"], 1.0
-            return f"b_{src['bone']}_{src['axis']}", scales[(src["bone"], src["axis"])]
-
-        for _ in range(300):
-            pose = {k: rng.uniform(-140, 120) for k in scales}
-            values = F.evaluate(g, lambda s: pose[(s["bone"], s["axis"])])
-            env = {f"b_{b}_{a}": pose[(b, a)] / scales[(b, a)] for b, a in scales}
-            env.update({"c_" + k: v for k, v in values.items()})
-            for cid, c in g.items():
-                self.assertAlmostEqual(run_expression(F.control_expression(c, var_of), env), values[cid], places=9,
-                                       msg=cid)
-
     def test_negative_control_wrong_sign_fails(self):
         # reading a negated channel without its sign must give other values
         keys = [[-135, 1], [-75, 0], [0.5, 0]]
@@ -187,9 +166,8 @@ class ExpressionTest(unittest.TestCase):
         self.assertGreater(abs(run_expression(expr, {"v": 105.0}) - F.spline(keys, "tcb", -105.0)), 0.1)
 
     def test_only_simple_expression_syntax(self):
-        g = EvaluateTest().graph()
-        for c in g.values():
-            e = F.control_expression(c, lambda s: ("v", -57.29577951308232) if "bone" in s else ("w", 1.0))
+        drivers, _ = F.plan_drivers(F.fold(slider_graph(), TARGETS, SLIDERS), TARGETS, slider_key)
+        for e, _ in drivers.values():
             self.assertIsNone(re.search(r"\d[eE][+-]?\d", e), e)
             self.assertIsNone(re.search(r"[\[\]{}'\"]|\*\*|lambda|import", e), e)
 
@@ -207,10 +185,6 @@ NAMES = {("forearm", "y"): "a", ("upperarm", "x"): "b", ("thigh", "z"): "c"}  # 
 def bone_var(src):
     key = (src["bone"], src["axis"])
     return NAMES[key], SCALES[key]
-
-
-def bone_env(pose):
-    return {NAMES[k]: pose[k] / SCALES[k] for k in SCALES}
 
 
 class FoldTest(unittest.TestCase):
@@ -236,25 +210,25 @@ class FoldTest(unittest.TestCase):
 
     def test_expressions_match_evaluate(self):
         g = EvaluateTest().graph()
-        folded = F.fold(g, self.ROOTS)
+        drivers, cut = F.plan_drivers(F.fold(g, self.ROOTS), self.ROOTS, slider_key)
+        for cid in self.ROOTS:
+            self.assertLessEqual(len(drivers[cid][0]), F.EXPRESSION_LIMIT)
         rng = random.Random(3)
         for _ in range(300):
             pose = {k: rng.uniform(-150, 130) for k in SCALES}
             values = F.evaluate(g, lambda s: pose[(s["bone"], s["axis"])])
-            env = bone_env(pose)
+            got = run_drivers(drivers, cut, self.ROOTS, {}, pose)
             for cid in self.ROOTS:
-                e = F.driver_expression(folded, cid, bone_var)
-                self.assertLessEqual(len(e), F.EXPRESSION_LIMIT)
                 # long ones fall back to 8 significant digits: about 1e-7 here, against the 0.001 of plan item 6
-                self.assertAlmostEqual(run_expression(e, env), values[cid], delta=1e-6, msg=(cid, e))
+                self.assertAlmostEqual(got[cid], values[cid], delta=1e-6, msg=(cid, drivers[cid][0]))
 
     def test_negative_control_changed_constant_fails(self):
         # the expressions carry the constants: folding with another character value must give other values
         g = EvaluateTest().graph()
-        folded = F.fold(g, ["variant"])
+        drivers, cut = F.plan_drivers(F.fold(g, ["variant"]), ["variant"], slider_key)
         g["character"]["value"] = 1.0
         want = F.evaluate(g, lambda _: -110.0)["variant"]
-        got = run_expression(F.driver_expression(folded, "variant", bone_var), {"a": -110.0 / SCALES[("forearm", "y")]})
+        got = run_drivers(drivers, cut, ["variant"], {}, {k: -110.0 for k in SCALES})["variant"]
         self.assertGreater(abs(got - want), 0.1)
 
     def test_spline_of_a_control_is_refused(self):
@@ -264,19 +238,17 @@ class FoldTest(unittest.TestCase):
         with self.assertRaises(F.FormulaError):
             F.folded_expression(F.fold(g, ["linear"]), "linear", bone_var)
 
-    def test_long_expressions_use_fewer_digits_or_fail(self):
-        def adds(n):
-            return {"c": control(0.0, [{"op": "add", "source": bone("upperarm", "x"), "scalar": 1 / 7 + k,
-                                        "addend": 0.0} for k in range(n)], clamped=False)}
-
-        folded = F.fold(adds(20), ["c"])
+    def test_long_expressions_use_fewer_digits(self):
+        adds = {"c": control(0.0, [{"op": "add", "source": bone("upperarm", "x"), "scalar": 1 / 7 + k,
+                                    "addend": 0.0} for k in range(20)], clamped=False)}
+        folded = F.fold(adds, ["c"])
         self.assertGreater(len(F.folded_expression(folded, "c", bone_var)), F.EXPRESSION_LIMIT)
-        e = F.driver_expression(folded, "c", bone_var)
-        self.assertLessEqual(len(e), F.EXPRESSION_LIMIT)
-        want = F.evaluate(adds(20), lambda _: math.degrees(0.5))["c"]
-        self.assertAlmostEqual(run_expression(e, {"b": 0.5}), want, delta=1e-6 * abs(want))
-        with self.assertRaises(F.FormulaError):
-            F.driver_expression(F.fold(adds(40), ["c"]), "c", bone_var)
+        drivers, cut = F.plan_drivers(folded, ["c"], slider_key)
+        self.assertEqual(cut, [])  # fewer digits were enough: nothing shared out
+        self.assertLessEqual(len(drivers["c"][0]), F.EXPRESSION_LIMIT)
+        want = F.evaluate(adds, lambda _: math.degrees(0.5))["c"]
+        got = run_drivers(drivers, cut, ["c"], {}, {k: math.degrees(0.5) * (k == ("upperarm", "x")) for k in SCALES})
+        self.assertAlmostEqual(got["c"], want, delta=1e-6 * abs(want))
 
 
 def add(cid, scalar=1.0, addend=0.0):
@@ -391,14 +363,11 @@ class SliderTest(unittest.TestCase):
         folded = F.fold(EvaluateTest().graph(), FoldTest.ROOTS)
         drivers, cut = F.plan_drivers(folded, FoldTest.ROOTS, slider_key)
         self.assertEqual(cut, [])
-        for cid in FoldTest.ROOTS:  # the same expressions as before sliders, variables named in order of appearance
-            names = {}
-
-            def var_of(src):
-                key, scale = slider_key(src)
-                return names.setdefault(key, F.variable_name(len(names))), scale
-
-            self.assertEqual(drivers[cid][0], F.driver_expression(folded, cid, var_of))
+        for cid in FoldTest.ROOTS:  # variables named a, b, ... in order of appearance
+            expr, names = drivers[cid]
+            first = {v: m.start() for v in names if (m := re.search(rf"\b{v}\b", expr))}
+            self.assertEqual(sorted(first, key=lambda v: first[v]), [F.variable_name(k) for k in range(len(names))],
+                             expr)
 
     def test_many_sliders_shared_out_to_partial_sums(self):
         # a control reading 60 sliders (Genesis 9's lip centres read some 25): too long even with every control cut

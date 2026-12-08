@@ -16,22 +16,13 @@
     const PROBE = { EssentialShortsG9: [8197, 6093, 6088, 5888, 5037, 100], BaseShortsGeoGraft_318: [251, 36, 142] };
     const out = { ok: false, info: {}, errors: {} };
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
-    function step(name, fn) {
-        try { return fn(); } catch (e) { out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : ""); return null; }
-    }
+    const step = h.stepper(out);
     function finish() {
-        out.ok = Object.keys(out.errors).length === 0;
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out);
     }
     function vec(v) { return [v.x, v.y, v.z]; }
 

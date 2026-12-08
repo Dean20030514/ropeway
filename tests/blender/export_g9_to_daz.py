@@ -22,18 +22,12 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+from _checks import files_under  # noqa: E402
 from _g9_edit import halve_rotation, posed_bones, sculpt  # noqa: E402
 from dbb_format import dson  # noqa: E402
 
 WORK = os.path.join(_ext.ROOT, "work")
 TOL_CM = 1e-4
-
-
-def files_under(folder):
-    out = []
-    for root, _, names in os.walk(folder):
-        out.extend(os.path.join(root, n) for n in names)
-    return sorted(out)
 
 
 def edit_mode(obj, fn):
@@ -146,7 +140,7 @@ def main():
     with open(os.path.join(out, "expected.json"), "w", encoding="ascii") as f:
         json.dump(expected, f)
     info["expected"] = os.path.join(out, "expected.json")
-    _ext.write_result(args["result"], {"ok": all(checks.values()), "checks": checks, "info": info})
+    _ext.finish(args, checks, info)
 
 
 main()

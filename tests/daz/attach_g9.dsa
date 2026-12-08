@@ -18,31 +18,13 @@
     const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
     const truth = { hair_step: HAIR_STEP, shirt: {}, hair: {}, names: {} };
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            return fn();
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out);
     function finish() {
-        dbb.writeText(dir + "/truth.json", dbb.asciiJson(truth, false));
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        h.finish(dbb, dir, out, {"truth.json": truth});
     }
     let sliders = []; // job {"sliders": true}: every slider group of Genesis 9, as the one-click Send to Blender does
     function exportTo(name, node) {
@@ -199,7 +181,7 @@
         step("undialMorph", function () { morph.getValueControl().setValue(0); });
     }
 
-    out.ok = Object.keys(out.errors).length === 0 && Object.keys(out.exports).every(function (k) {
+    out.ok = h.noErrors(out) && Object.keys(out.exports).every(function (k) {
         return out.exports[k] && out.exports[k].ok;
     });
     finish();

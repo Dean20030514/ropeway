@@ -13,38 +13,20 @@
     const out = { ok: false, info: {}, errors: {}, timings: {}, packages: [] };
     const measured = { rest: null, packages: [] }; // bone matrices and morph deltas: measured.json (large)
 
-    function readJob() {
-        const f = new DzFile(dir + "/job.json");
-        f.open(DzFile.ReadOnly);
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    const job = readJob();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
     const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
     const dbb = require(scripts + "/dbb_export.js");
 
-    function step(name, fn) {
-        const t = Date.now();
-        try {
-            return fn();
-        } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally {
-            out.timings[name] = Date.now() - t;
-        }
-    }
+    const step = h.stepper(out);
     function members(o, re) {
         const names = [];
         for (const k in o) { if (re.test(k)) { names.push(k); } }
         return names.sort();
     }
     function finish() {
-        out.ok = Object.keys(out.errors).length === 0;
-        dbb.writeText(dir + "/measured.json", dbb.asciiJson(measured, false));
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, {"measured.json": measured});
     }
 
     const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });

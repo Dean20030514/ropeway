@@ -231,10 +231,7 @@ def main():
         info["negative_flap_error_cm"] = max_error(evaluated_vertices(shirt), want["now"][0])
         checks["negative_without_own_pose"] = info["negative_flap_error_cm"] > 0.1
 
-    result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
-    _ext.write_result(args["result"], result)
-    if not result["ok"]:
-        raise RuntimeError(f"failed: {[k for k, v in checks.items() if not v]}")
+    _ext.finish(args, checks, info)
 
 
 main()

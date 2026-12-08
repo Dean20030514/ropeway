@@ -15,16 +15,12 @@ import bpy
 from . import edit, tools
 from .dbmcp.mailbox import ToolError
 
-num, vec = tools.num, tools.vec
+num, vec, invalid = tools.num, tools.vec, tools.invalid
 
 STUDIO_LIGHTS = ("city", "courtyard", "forest", "interior", "night", "studio", "sunrise", "sunset")  # = catalog's
 PLAIN = {"ShaderNodeOutputWorld", "ShaderNodeBackground", "ShaderNodeTexEnvironment", "ShaderNodeMapping",
          "ShaderNodeTexCoord"}
 SETTINGS = ("color", "hdri", "strength", "rotation_degrees", "visible_to_camera")
-
-
-def invalid(message):
-    return ToolError("invalid_arguments", message)
 
 
 def hdri_file(value):
@@ -38,11 +34,10 @@ def hdri_file(value):
         return os.path.normpath(path)
     if not os.path.isabs(value):
         raise invalid(f"hdri must be an absolute path or one of Blender's own: {', '.join(STUDIO_LIGHTS)}")
-    if ".." in value.replace("\\", "/").split("/"):
-        raise invalid("hdri must not contain '..'")
+    path = tools.absolute(value, "hdri")
     if not os.path.isfile(value):
         raise invalid(f"no file {tools.clip(value, tools.MAX_PATH)!r}")
-    return os.path.normpath(value)
+    return path
 
 
 def single(nodes, kind):

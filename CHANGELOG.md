@@ -2,6 +2,13 @@
 
 每个版本的改动，新的在上面。
 
+## 0.3.0（未发布）
+
+### 改动
+
+- 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 DazBlenderBridge 0.2.0 或更新。更旧的会直接拒绝并提示装 Ferry 0.2.0 或更新，它把 DAZ 脚本和 Blender 扩展一起装好。
+- 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
+
 ## 0.2.0（未发布）
 
 第一个公开发布的版本。之前的 0.1.0 只在开发机上装过，没有发布。

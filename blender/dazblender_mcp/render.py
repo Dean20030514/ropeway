@@ -6,49 +6,36 @@ It is called with the window alone in the context, never a 3D viewport: a viewpo
 otherwise be rendered through instead of the scene camera.
 """
 
-import json
 import os
 import time
 
 import bpy
 
 from . import tools
-from .dbmcp.mailbox import ToolError, image, text
+from .dbmcp.mailbox import ToolError, image
+
+invalid = tools.invalid
 
 ENGINES = {"eevee": "BLENDER_EEVEE", "cycles": "CYCLES", "workbench": "BLENDER_WORKBENCH"}
 MAX_SECONDS = 3600  # = catalog.MAX_RENDER_SECONDS; past about 50 s the server answers the call with a job (S17)
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 
 
-def invalid(message):
-    return ToolError("invalid_arguments", message)
-
-
 def target_file(arguments):
     """B11: a new absolute .png or .jpg in an existing folder, or renders/render-<time>.png next to the .blend."""
     if "file" in arguments:
         path = arguments["file"]
-        if not os.path.isabs(path):
-            raise invalid(f"file must be an absolute path: {path!r}")
-        if ".." in path.replace("\\", "/").split("/"):
-            raise invalid("file must not contain '..'")
+        full = tools.absolute(path, "file")
         if os.path.splitext(path)[1].lower() not in FORMATS:
             raise invalid("file must end in .png, .jpg or .jpeg")
         if not os.path.isdir(os.path.dirname(path)):
             raise invalid(f"the folder {os.path.dirname(path)!r} does not exist")
         if os.path.lexists(path):
             raise invalid(f"{path!r} exists: render_image never overwrites a file")
-        return os.path.normpath(path)
+        return full
     if not bpy.data.filepath:
         raise invalid("the .blend file is not saved, so there is no default folder: give file")
-    folder = os.path.join(os.path.dirname(bpy.data.filepath), "renders")
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    path = os.path.join(folder, f"render-{stamp}.png")
-    n = 2
-    while os.path.lexists(path):
-        path = os.path.join(folder, f"render-{stamp}-{n}.png")
-        n += 1
-    return path
+    return tools.numbered(os.path.join(os.path.dirname(bpy.data.filepath), "renders", "render"), ".png")
 
 
 class Settings:
@@ -86,7 +73,7 @@ class Settings:
 
 def file_outputs(scene):
     """Enabled File Output nodes of the scene's compositor: they write files of their own when it runs."""
-    group = getattr(scene, "compositing_node_group", None)
+    group = scene.compositing_node_group  # None while the scene has no compositor
     if group is None:
         return []
     return [n.name for n in group.nodes if n.type == "OUTPUT_FILE" and not n.mute]
@@ -96,10 +83,37 @@ def strips(scene):
     editor = scene.sequence_editor
     if editor is None:
         return 0
-    found = getattr(editor, "strips_all", None)
-    if found is None:
-        found = getattr(editor, "sequences_all", [])
-    return len(found)
+    return len(editor.strips_all)
+
+
+def render_camera(scene, a):
+    """B11: the named camera, else the scene's."""
+    if "camera" in a:
+        camera = tools.find_object(scene, a["camera"])
+        if camera.type != "CAMERA":
+            raise invalid(f"{camera.name!r} is a {camera.type.lower()}, not a camera")
+        return camera
+    if scene.camera is not None:
+        return scene.camera
+    raise invalid("the scene has no camera: add one with create_object (frame_camera points it)")
+
+
+def set_samples(settings, scene, engine, samples, max_seconds, notes):
+    """B11: Cycles' time limit, and the engine's sample count when `samples` is given. Returns the count rendered
+    with (None for Workbench, which has none)."""
+    if engine == "CYCLES":
+        settings.set(scene.cycles, "time_limit", float(max_seconds))
+        if samples:
+            settings.set(scene.cycles, "samples", samples)
+        return scene.cycles.samples
+    if engine == "BLENDER_EEVEE":
+        if samples:
+            settings.set(scene.eevee, "taa_render_samples", samples)
+        return scene.eevee.taa_render_samples
+    if samples:
+        notes.append("Workbench has no sample count: samples was not used")
+        return None
+    return samples
 
 
 def render_image(call):
@@ -108,14 +122,7 @@ def render_image(call):
     scene = context.scene
     render = scene.render
     path = target_file(a)
-    if "camera" in a:
-        camera = tools.find_object(scene, a["camera"])
-        if camera.type != "CAMERA":
-            raise invalid(f"{camera.name!r} is a {camera.type.lower()}, not a camera")
-    elif scene.camera is not None:
-        camera = scene.camera
-    else:
-        raise invalid("the scene has no camera: add one with create_object (frame_camera points it)")
+    camera = render_camera(scene, a)
     engine = ENGINES[a["engine"]] if "engine" in a else render.engine
     if engine not in ENGINES.values():
         raise invalid(f"the scene's engine {engine!r} is not one render_image knows: give engine")
@@ -137,23 +144,10 @@ def render_image(call):
             settings.set(render, "resolution_x", width)
             settings.set(render, "resolution_y", height)
             settings.set(render, "resolution_percentage", 100)
-        samples = a.get("samples")
-        if engine == "CYCLES":
-            settings.set(scene.cycles, "time_limit", float(max_seconds))
-            if samples:
-                settings.set(scene.cycles, "samples", samples)
-            samples = scene.cycles.samples
-        elif engine == "BLENDER_EEVEE":
-            if samples:
-                settings.set(scene.eevee, "taa_render_samples", samples)
-            samples = scene.eevee.taa_render_samples
-        elif samples:
-            notes.append("Workbench has no sample count: samples was not used")
-            samples = None
+        samples = set_samples(settings, scene, engine, a.get("samples"), max_seconds, notes)
         image_settings = render.image_settings
         settings.keep(image_settings, ("media_type", "file_format", "color_mode", "color_depth", "quality"))
-        if hasattr(image_settings, "media_type"):
-            settings.set(image_settings, "media_type", "IMAGE")  # Blender 5: before file_format
+        settings.set(image_settings, "media_type", "IMAGE")  # before file_format
         settings.set(image_settings, "file_format", fmt)
         settings.set(image_settings, "color_mode", "RGBA" if fmt == "PNG" else "RGB")
         if fmt == "PNG":
@@ -195,4 +189,4 @@ def render_image(call):
         out["max_seconds"] = max_seconds
     if notes:
         out["notes"] = notes
-    return [image("render.jpg", "image/jpeg"), text(json.dumps(out, ensure_ascii=False))]
+    return [image("render.jpg", "image/jpeg"), *tools.reply(out)]

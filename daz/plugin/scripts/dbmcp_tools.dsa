@@ -28,6 +28,18 @@
         return Math.round(x * 10000) / 10000;
     }
 
+    function two(n) {  // a zero-padded date or time part
+        return (n < 10 ? "0" : "") + n;
+    }
+
+    function secondsSince(started) {  // to a tenth
+        return Math.round((Date.now() - started) / 100) / 10;
+    }
+
+    function messageOf(e) {
+        return e && e.message ? e.message : e;
+    }
+
     function vec(v) {
         return [round(v.x), round(v.y), round(v.z)];
     }
@@ -275,9 +287,9 @@
         return {row: row, changed: changed};
     }
 
-    function properties(node, mode, filter, limit) {
-        var found = [];
-        node.getPropertyList().forEach(function (p) { found.push([p, null]); });
+    // the node's own properties, then its modifiers', as [property, the modifier's name or null]
+    function nodeProperties(node) {
+        var found = node.getPropertyList().map(function (p) { return [p, null]; });
         var object = node.getObject();
         if (object) {
             for (var i = 0; i < object.getNumModifiers(); i++) {
@@ -285,6 +297,11 @@
                 modifier.getPropertyList().forEach(function (p) { found.push([p, modifier.getName()]); });
             }
         }
+        return found;
+    }
+
+    function properties(node, mode, filter, limit) {
+        var found = nodeProperties(node);
         var needle = filter ? String(filter).toLowerCase() : "";
         var rows = [];
         var matched = 0;
@@ -366,8 +383,7 @@
         out.channels = {
             translate: [node.getXPosControl().getValue(), node.getYPosControl().getValue(),
                         node.getZPosControl().getValue()].map(round),
-            rotate: [node.getXRotControl().getValue(), node.getYRotControl().getValue(),
-                     node.getZRotControl().getValue()].map(round),
+            rotate: rotation(node),
             scale: round(node.getScaleControl().getValue()),
             scale_xyz: [node.getXScaleControl().getValue(), node.getYScaleControl().getValue(),
                         node.getZScaleControl().getValue()].map(round)
@@ -419,12 +435,18 @@
         return true;
     }
 
+    // the image with its longer side at most `limit` (never scaled up)
+    function scaledDown(image, limit) {
+        var longest = Math.max(image.width, image.height);
+        var k = limit / longest;
+        return longest > limit ? image.smoothScale(Math.max(1, Math.round(image.width * k)),
+                                                   Math.max(1, Math.round(image.height * k))) : image;
+    }
+
     tools.capture_viewport = function (args) {
         var maxSize = args.max_size || 1024;
         var format = args.format || "jpeg";
-        var manager = MainWindow.getViewportMgr();
-        var viewport = manager ? manager.getActiveViewport() : null;
-        var view = viewport ? viewport.get3DViewport() : null;
+        var view = activeView();
         if (!view) {
             fail("failed", "there is no active 3D viewport");
         }
@@ -437,11 +459,7 @@
             fail("failed", "the viewport image is all black (" + captured.join("x") + "): try again, or change the " +
                  "viewport's draw style");
         }
-        var longest = Math.max(image.width, image.height);
-        if (longest > maxSize) {
-            var k = maxSize / longest;
-            image = image.smoothScale(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
-        }
+        image = scaledDown(image, maxSize);
         var file = format === "png" ? "viewport.png" : "viewport.jpg";
         var saved = format === "png" ? image.save(job.resultsDir + "/" + file, "PNG")
                                      : image.save(job.resultsDir + "/" + file, "JPG", 85);
@@ -504,6 +522,39 @@
         return /(^|\/)\.\.(\/|$)/.test(path);
     }
 
+    // `spec` with forward slashes (and, for a `folder`, without trailing ones): an absolute path without '..', or
+    // invalid_arguments "<what> must be an absolute path without '..'<more>"
+    function absolutePath(spec, what, folder, more) {
+        var path = slashes(String(spec).trim());
+        path = folder ? path.replace(/\/+$/, "") : path;
+        if (!isAbsolute(path) || hasDotDot(path)) {
+            fail("invalid_arguments", what + " must be an absolute path without '..'" + (more || ""));
+        }
+        return path;
+    }
+
+    function exists(path) {
+        return new DzFileInfo(path).exists();
+    }
+
+    // the folder `path` is in, which must exist
+    function existingFolderOf(path) {
+        var folder = slashes(new DzFileInfo(path).path());
+        if (!new DzDir(folder).exists()) {
+            fail("invalid_arguments", "the folder " + JSON.stringify(clip(folder, 500)) + " does not exist");
+        }
+        return folder;
+    }
+
+    // `base` + `ext`, or with "-2", "-3"... before `ext` while that is taken
+    function freeName(base, ext) {
+        var path = base + ext;
+        for (var i = 2; exists(path); i++) {
+            path = base + "-" + i + ext;
+        }
+        return path;
+    }
+
     function activeView() {
         var manager = MainWindow.getViewportMgr();
         var viewport = manager ? manager.getActiveViewport() : null;
@@ -524,9 +575,9 @@
         return out;
     }
 
-    function insideAny(path, directories) {
+    function inContentDir(path) {
         var p = slashes(path).toLowerCase();
-        return directories.some(function (d) {
+        return contentDirectories().some(function (d) {
             var root = slashes(d).replace(/\/+$/, "").toLowerCase();
             return root.length > 0 && p.slice(0, root.length + 1) === root + "/";
         });
@@ -577,7 +628,7 @@
         }
         var file;
         if (isAbsolute(path)) {
-            if (!insideAny(path, contentDirectories())) {
+            if (!inContentDir(path)) {
                 fail("invalid_arguments", JSON.stringify(clip(path, 500)) + " is not inside a content directory " +
                      "Daz Studio has mapped; search_content gives paths that load");
             }
@@ -585,7 +636,7 @@
         } else {
             file = slashes(manager.findFile(path.charAt(0) === "/" ? path : "/" + path));
         }
-        if (!file || !new DzFileInfo(file).exists()) {
+        if (!file || !exists(file)) {
             fail("invalid_arguments", "no file " + JSON.stringify(clip(path, 500)) + " in the content directories; " +
                  "search_content finds paths");
         }
@@ -646,20 +697,9 @@
 
     // ---- set_properties (rule D8)
 
-    function nodeProperties(node) {
-        var found = node.getPropertyList().slice();
-        var object = node.getObject();
-        if (object) {
-            for (var i = 0; i < object.getNumModifiers(); i++) {
-                found = found.concat(object.getModifier(i).getPropertyList());
-            }
-        }
-        return found;
-    }
-
     // By name (exact, then ignoring case), then by label; aliases give way to the property they stand for.
     function findProperty(node, spec) {
-        var all = nodeProperties(node);
+        var all = nodeProperties(node).map(function (pair) { return pair[0]; });
         var lower = spec.toLowerCase();
         var tests = [function (p) { return p.getName() === spec; },
                      function (p) { return p.getName().toLowerCase() === lower; },
@@ -686,9 +726,20 @@
                           : "; get_node_details with properties 'all' lists them"));
     }
 
-    function planChange(change, index) {
-        var where = "changes[" + index + "]";
+    // what `body` returns; a ToolError it throws gets "<where>: " before its message
+    function prefixed(where, body) {
         try {
+            return body();
+        } catch (e) {
+            if (e instanceof ToolError) {
+                fail(e.code, where + ": " + e.message);
+            }
+            throw e;
+        }
+    }
+
+    function planChange(change, index) {
+        return prefixed("changes[" + index + "]", function () {
             var node = findNode(change.node);
             var prop = findProperty(node, String(change.property));
             var value = change.value;
@@ -729,12 +780,7 @@
                      "cannot set");
             }
             return {node: node, prop: prop, kind: kind, value: value};
-        } catch (e) {
-            if (e instanceof ToolError) {
-                fail(e.code, where + ": " + e.message);
-            }
-            throw e;
-        }
+        });
     }
 
     function valueOf(plan) {
@@ -749,17 +795,18 @@
         return plan.kind === "float" ? round(p.getValue()) : p.getValue();
     }
 
+    // Daz Studio keeps a raw value beyond the limits and only shows it clamped (measured 2026-12-06): the hidden value
+    // would come back when the limits are turned off, so the nearest limit is set instead
+    function withinLimits(p, value) {
+        return p.isClamped() ? Math.min(p.getMax(), Math.max(p.getMin(), value)) : value;
+    }
+
     function applyChange(plan) {
         var p = plan.prop;
         var row = record({node: pathOf(plan.node), property: p.getName(), label: clip(p.getLabel()),
                           before: valueOf(plan)});
         var numeric = plan.kind === "float" || plan.kind === "int";
-        var value = plan.value;
-        if (numeric && p.isClamped()) {
-            // Daz Studio keeps a raw value beyond the limits and only shows it clamped (measured 2026-12-06): the
-            // hidden value would come back when the limits are turned off, so the nearest limit is set instead
-            value = Math.min(p.getMax(), Math.max(p.getMin(), value));
-        }
+        var value = numeric ? withinLimits(p, plan.value) : plan.value;
         if (plan.kind === "color") {
             p.setColorValue(new Color(plan.value[0], plan.value[1], plan.value[2]));
         } else if (plan.kind === "bool") {
@@ -783,7 +830,7 @@
             }
         }
         if (keysOf(p)) {  // Daz Studio keyed the current frame (D8)
-            row.keyed_frame = Math.round(Scene.getTime() / Scene.getTimeStep() * 1000) / 1000;
+            row.keyed_frame = toFrames(Scene.getTime(), Scene.getTimeStep());
         }
         return row;
     }
@@ -802,6 +849,10 @@
     var TICKS = 4800;  // Daz Studio's time unit: ticks a second (a DzTime is a number of ticks)
     var MAX_KEYS = 1000;
 
+    function toFrames(ticks, step) {  // to a thousandth; toFrames(TICKS, step) is the frame rate
+        return Math.round(ticks / step * 1000) / 1000;
+    }
+
     // a property's keys as frames: keyed (more than the one key every property has), their number, first and last
     function keysOf(prop) {
         var n = prop.getNumKeys();
@@ -809,8 +860,7 @@
             return null;
         }
         var step = Scene.getTimeStep();
-        var frame = function (i) { return Math.round(prop.getKeyTime(i) / step * 1000) / 1000; };
-        return {keys: n, frames: [frame(0), frame(n - 1)]};
+        return {keys: n, frames: [toFrames(prop.getKeyTime(0), step), toFrames(prop.getKeyTime(n - 1), step)]};
     }
 
     function keyIndex(prop, time) {
@@ -832,8 +882,7 @@
     }
 
     function planKeys(item, index) {
-        var where = "keys[" + index + "]";
-        try {
+        return prefixed("keys[" + index + "]", function () {
             var node = findNode(item.node);
             var prop = findProperty(node, String(item.property));
             if (!prop.inherits("DzFloatProperty")) {
@@ -867,12 +916,7 @@
             });
             return {node: node, prop: prop, frames: frames, values: values,
                     remove: item.remove === undefined ? null : framePair(item.remove, "remove")};
-        } catch (e) {
-            if (e instanceof ToolError) {
-                fail(e.code, where + ": " + e.message);
-            }
-            throw e;
-        }
+        });
     }
 
     var INTERPOLATIONS = ["tcb", "linear", "constant"];
@@ -883,9 +927,8 @@
 
     function timelineFrames() {
         var t = timelineNow();
-        var frame = function (ticks) { return Math.round(ticks / t.step * 1000) / 1000; };
-        return {fps: Math.round(TICKS / t.step * 1000) / 1000, range: t.anim.map(frame), play_range: t.play.map(frame),
-                frame: frame(t.time)};
+        var frame = function (ticks) { return toFrames(ticks, t.step); };
+        return {fps: frame(TICKS), range: t.anim.map(frame), play_range: t.play.map(frame), frame: frame(t.time)};
     }
 
     function planTimeline(t) {
@@ -896,8 +939,8 @@
             }
             out.step = Math.round(TICKS / t.fps);
             if (TICKS % t.fps !== 0) {
-                out.warning = "Daz Studio keeps time in 1/4800 s: " + t.fps + " fps is " +
-                              Math.round(TICKS / out.step * 1000) / 1000 + " fps there";
+                out.warning = "Daz Studio keeps time in 1/4800 s: " + t.fps + " fps is " + toFrames(TICKS, out.step) +
+                              " fps there";
             }
         }
         if (t.range !== undefined) {
@@ -961,11 +1004,8 @@
             var clamped = false;
             row.keyed = plan.frames.map(function (frame, k) {
                 var time = frame * step;
-                var value = plan.values[k];
                 var key = record({frame: frame, before: round(p.getRawValue(time))});
-                if (p.isClamped()) {  // the nearest limit, as set_properties does (D8)
-                    value = Math.min(p.getMax(), Math.max(p.getMin(), value));
-                }
+                var value = withinLimits(p, plan.values[k]);  // the nearest limit, as set_properties does (D8)
                 p.setValue(time, value);
                 var at = keyIndex(p, time);
                 if (at < 0) {
@@ -1194,14 +1234,21 @@
 
     // ---- render_image (rule D10)
 
+    function namedProperty(list, name) {
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].getName() === name) {
+                return list[i];
+            }
+        }
+        return null;
+    }
+
     function renderSetting(name) {
         var holders = App.getRenderMgr().getRenderElementObjects() || [];
         for (var i = 0; i < holders.length; i++) {
-            var list = holders[i].getPropertyList();
-            for (var j = 0; j < list.length; j++) {
-                if (list[j].getName() === name) {
-                    return list[j];
-                }
+            var found = namedProperty(holders[i].getPropertyList(), name);
+            if (found) {
+                return found;
             }
         }
         return null;
@@ -1209,7 +1256,6 @@
 
     function stamp() {
         var d = new Date();
-        function two(n) { return (n < 10 ? "0" : "") + n; }
         return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + "-" + two(d.getHours()) +
                two(d.getMinutes()) + two(d.getSeconds());
     }
@@ -1221,29 +1267,19 @@
             if (!new DzDir(folder).exists() && !new DzDir(folder).mkpath(folder)) {
                 fail("failed", "cannot make the folder " + folder);
             }
-            var base = folder + "/render-" + stamp();
-            file = base + ".png";
-            for (var i = 2; new DzFileInfo(file).exists(); i++) {
-                file = base + "-" + i + ".png";
-            }
+            file = freeName(folder + "/render-" + stamp(), ".png");
         } else {
-            file = slashes(String(spec).trim());
-            if (!isAbsolute(file) || hasDotDot(file)) {
-                fail("invalid_arguments", "file must be an absolute path without '..'");
-            }
+            file = absolutePath(spec, "file");
             if (!/\.(png|jpe?g)$/i.test(file)) {
                 fail("invalid_arguments", "file must end in .png or .jpg");
             }
-            var info = new DzFileInfo(file);
-            if (info.exists()) {
+            if (exists(file)) {
                 fail("invalid_arguments", JSON.stringify(clip(file, 500)) + " exists; render_image never " +
                      "overwrites a file: choose a new name");
             }
-            if (!new DzDir(info.path()).exists()) {
-                fail("invalid_arguments", "the folder " + JSON.stringify(clip(info.path(), 500)) + " does not exist");
-            }
+            existingFolderOf(file);
         }
-        if (insideAny(file, contentDirectories())) {
+        if (inContentDir(file)) {
             fail("invalid_arguments", "renders never go into a content directory: " + JSON.stringify(clip(file, 500)));
         }
         return file;
@@ -1301,24 +1337,17 @@
             view.setCamera(previous);
             UndoStack.drop();
         }
-        var elapsed = (Date.now() - started) / 1000;
+        var elapsed = secondsSince(started);
         var image = new Image();
-        if (!ok || !new DzFileInfo(file).exists() || !image.load(file)) {
+        if (!ok || !exists(file) || !image.load(file)) {
             fail("failed", "the render did not produce " + JSON.stringify(clip(file, 500)) +
                  (ok ? "" : " (Daz Studio reported a failure)"));
         }
-        var preview = image;
-        var longest = Math.max(image.width, image.height);
-        var limit = args.preview_size || 1024;
-        if (longest > limit) {
-            var k = limit / longest;
-            preview = image.smoothScale(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
-        }
-        if (!preview.save(job.resultsDir + "/render.jpg", "JPG", 85)) {
+        if (!scaledDown(image, args.preview_size || 1024).save(job.resultsDir + "/render.jpg", "JPG", 85)) {
             fail("failed", "cannot save the preview");
         }
         return [{type: "image", file: "render.jpg", mime_type: "image/jpeg"},
-                text({file: file, width: image.width, height: image.height, seconds: Math.round(elapsed * 10) / 10,
+                text({file: file, width: image.width, height: image.height, seconds: elapsed,
                       max_seconds: seconds, camera: clip(camera.getLabel()), camera_name: camera.getName(),
                       renderer: clip(renderer.getName())})];
     };
@@ -1327,8 +1356,10 @@
 
     // ---- export_to_blender (rule D11)
 
-    var BRIDGE_EXPORT = "Scripts/DazBlenderBridge/dbb_export.js";
     var NATIVE_AND_BUILT_IN_DIRS = 0x09;  // DzContentMgr.NativeAndBuiltInDirs (SDK): no cloud folders
+    // the oldest DazBlenderBridge whose Daz scripts are used (D11, D12); Ferry of the same version installs them and
+    // DazBlenderBridge's Blender extension together
+    var BRIDGE_LEAST = "0.2.0";
 
     function environment(name) {
         // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; DazBlenderBridge reads it the same way)
@@ -1348,23 +1379,49 @@
         return "";
     }
 
+    // "0.10.1" against "0.2.0": dotted numbers compared part by part ("0.3.0-dev" as 0.3.0); a version that does not
+    // start with a number counts as older
+    function versionAtLeast(version, least) {
+        if (!/^\d/.test(version)) {
+            return false;
+        }
+        var a = version.split(".").map(function (s) { return parseInt(s, 10) || 0; });
+        var b = least.split(".").map(Number);
+        for (var i = 0; i < b.length; i++) {
+            if ((a[i] || 0) !== b[i]) {
+                return (a[i] || 0) > b[i];
+            }
+        }
+        return true;
+    }
+
     // A DazBlenderBridge script module (dbb_export.js, dbb_import.js), found as its own plugin finds its scripts: in
-    // $DBB_SCRIPTS when that is set (its and our live tests), else in a mapped content directory
+    // $DBB_SCRIPTS when that is set (its and our live tests), else in a mapped content directory. One older than
+    // BRIDGE_LEAST (or without PLUGIN_VERSION) is refused.
     function bridgeScript(name) {
         var wanted = "Scripts/DazBlenderBridge/" + name;
         var env = environment("DBB_SCRIPTS");
         var file = env ? slashes(env).replace(/\/+$/, "") + "/" + name
                        : slashes(App.getContentMgr().findFile("/" + wanted, NATIVE_AND_BUILT_IN_DIRS) || "");
-        if (!file || !new DzFileInfo(file).exists()) {
+        if (!file || !exists(file)) {
             fail("failed", "DazBlenderBridge is not installed in Daz Studio: no " + wanted + " in the mapped " +
                  "content directories" + (env ? " or in DBB_SCRIPTS (" + clip(env, 300) + ")" : "") +
                  ". The user can install DazBlenderBridge's Daz scripts and try again.");
         }
-        return require(file);
+        var loaded = require(file);
+        var version = loaded.PLUGIN_VERSION === undefined || loaded.PLUGIN_VERSION === null ? null
+                    : String(loaded.PLUGIN_VERSION);
+        if (version === null || !versionAtLeast(version, BRIDGE_LEAST)) {
+            fail("failed", "the DazBlenderBridge Daz scripts installed in Daz Studio (" + clip(file, 500) + ") " +
+                 (version === null ? "have no version" : "are version " + clip(version)) + "; DazBlenderMCP needs " +
+                 BRIDGE_LEAST + " or later. The user can install Ferry " + BRIDGE_LEAST + " or later, which installs " +
+                 "DazBlenderBridge's Daz scripts and Blender extension together, and try again.");
+        }
+        return loaded;
     }
 
-    function bridgeExporter() {
-        return bridgeScript("dbb_export.js");
+    function someWarnings(warnings) {  // up to 20, 300 characters each
+        return warnings.slice(0, 20).map(function (w) { return clip(w, 300); });
     }
 
     function entriesOf(folder) {
@@ -1388,18 +1445,10 @@
         if (spec === undefined) {
             var parent = slashes(App.getDocumentsPath()) + "/DazBlenderMCP/exports";
             var name = String(node.getLabel()).replace(/[\\\/:*?"<>|]+/g, "_").trim().slice(0, 60) || "Scene";
-            var base = parent + "/" + name + "-" + stamp();
-            folder = base;
-            for (var i = 2; new DzFileInfo(folder).exists(); i++) {
-                folder = base + "-" + i;
-            }
+            folder = freeName(parent + "/" + name + "-" + stamp(), "");
         } else {
-            folder = slashes(String(spec).trim()).replace(/\/+$/, "");
-            if (!isAbsolute(folder) || hasDotDot(folder)) {
-                fail("invalid_arguments", "folder must be an absolute path without '..'");
-            }
-            var info = new DzFileInfo(folder);
-            if (info.exists()) {
+            folder = absolutePath(spec, "folder", true);
+            if (exists(folder)) {
                 if (!new DzDir(folder).exists()) {
                     fail("invalid_arguments", JSON.stringify(clip(folder, 500)) + " is a file, not a folder");
                 }
@@ -1407,11 +1456,11 @@
                     fail("invalid_arguments", JSON.stringify(clip(folder, 500)) + " is not empty; export_to_blender " +
                          "never overwrites: choose a new folder");
                 }
-            } else if (!new DzDir(info.path()).exists()) {
-                fail("invalid_arguments", "the folder " + JSON.stringify(clip(info.path(), 500)) + " does not exist");
+            } else {
+                existingFolderOf(folder);
             }
         }
-        if (insideAny(folder + "/manifest.json", contentDirectories())) {
+        if (inContentDir(folder + "/manifest.json")) {
             fail("invalid_arguments", "packages never go into a content directory: " + JSON.stringify(clip(folder, 500)));
         }
         return folder;
@@ -1448,14 +1497,7 @@
             fail("invalid_arguments", "nothing to export: give nodes, or select a figure or prop in Daz Studio");
         }
         var folder = exportFolder(args.folder, nodes[0]);
-        var bridge = bridgeExporter();
-        // animation came with exchange format 0.10; an older exporter would ignore the option and write a still
-        var version = String(bridge.FORMAT_VERSION).split(".").map(Number);
-        if (args.animation && !(version[0] > 0 || version[1] >= 10)) {
-            fail("failed", "animation needs DazBlenderBridge with exchange format 0.10 or later; this one writes " +
-                 clip(bridge.FORMAT_VERSION) + ": update DazBlenderBridge's Daz scripts and its Blender extension " +
-                 "together");
-        }
+        var bridge = bridgeScript("dbb_export.js");
         var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge.sliderGroups(nodes)) : [];
         var parent = folder.replace(/\/[^\/]*$/, "");  // made only now that everything has been checked
         if (!new DzDir(parent).exists() && !new DzDir(parent).mkpath(parent)) {
@@ -1467,14 +1509,11 @@
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
         try {
-            var opts = {folder: folder, nodes: nodes, morphs: args.morphs || [], activeMorphs: !!args.active_morphs,
-                        hd: !!args.hd, sliders: sliders};
-            if (args.animation) {
-                opts.animation = true;
-            }
-            r = bridge.exportPackage(opts);
+            r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
+                                      activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders,
+                                      animation: !!args.animation});
         } catch (e) {
-            fail("failed", "DazBlenderBridge's export failed: " + clip(e && e.message ? e.message : e, 1000) +
+            fail("failed", "DazBlenderBridge's export failed: " + clip(messageOf(e), 1000) +
                  " (files it wrote may be left in " + clip(folder, 500) + ")");
         } finally {
             clearBusyCursor();
@@ -1494,9 +1533,8 @@
             }),
             objects_total: objects.length, sliders: sliders,
             animation: anim ? {fps: anim.fps, frames: anim.frames, objects: anim.objects} : null,
-            warnings: warnings.slice(0, 20).map(function (w) { return clip(w, 300); }), warnings_total: warnings.length,
-            size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100,
-            seconds: Math.round((Date.now() - started) / 100) / 10,
+            warnings: someWarnings(warnings), warnings_total: warnings.length,
+            size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
             next: "Blender: import_daz_package with this manifest"}))];
     };
 
@@ -1507,16 +1545,13 @@
 
     // an absolute manifest.json, or the folder that holds it
     function manifestFile(spec) {
-        var path = slashes(String(spec).trim()).replace(/\/+$/, "");
-        if (!isAbsolute(path) || hasDotDot(path)) {
-            fail("invalid_arguments", "manifest must be an absolute path without '..'");
-        }
-        if (!new DzFileInfo(path).exists()) {
+        var path = absolutePath(spec, "manifest", true);
+        if (!exists(path)) {
             fail("invalid_arguments", JSON.stringify(clip(path, 500)) + " does not exist");
         }
         if (new DzDir(path).exists()) {
             path += "/manifest.json";
-            if (!new DzFileInfo(path).exists()) {
+            if (!exists(path)) {
                 fail("invalid_arguments", "there is no manifest.json in " + JSON.stringify(clip(path.slice(0, -14), 500)) +
                      ": it is not an exchange package");
             }
@@ -1529,6 +1564,73 @@
 
     function sameFolder(a, b) {
         return slashes(a).replace(/\/+$/, "").toLowerCase() === slashes(b).replace(/\/+$/, "").toLowerCase();
+    }
+
+    // the files saved clothing goes to (its .duf and its data folder) that exist already: overwritten only with
+    // replace (D12)
+    function clothingInTheWay(assets) {
+        var existing = [];
+        assets.forEach(function (a) {
+            if (a.type === "clothing" && a.saved_path) {
+                [slashes(a.saved_path), slashes(a.content_dir).replace(/\/+$/, "") + "/data/" + BRIDGE_AUTHOR +
+                 "/Clothing/" + a.name].forEach(function (p) {
+                    if (exists(p) && existing.indexOf(p) < 0) {
+                        existing.push(p);
+                    }
+                });
+            }
+        });
+        return existing;
+    }
+
+    // the content directories the assets use, and whether Daz Studio has each mapped
+    function assetDirectories(assets) {
+        var mapped = contentDirectories();
+        var dirs = [];
+        assets.forEach(function (a) {
+            var d = slashes(a.content_dir || "").replace(/\/+$/, "");
+            if (d && !dirs.some(function (x) { return sameFolder(x.path, d); })) {
+                dirs.push({path: d, mapped: mapped.some(function (m) { return sameFolder(m, d); })});
+            }
+        });
+        return dirs;
+    }
+
+    // the loader's report as the result gives it: up to 50 of each kind
+    function firstRows(list, row) {
+        return (list || []).slice(0, 50).map(row);
+    }
+
+    function morphRow(m) {
+        return {name: clip(m.name), label: clip(m.label), figure: clip(m.figure), value: m.value, updated: !!m.updated,
+                mapped: !!m.mapped};
+    }
+
+    function poseRow(p) {
+        var row = record({name: clip(p.name), figure: clip(p.figure), channels: p.channels, sliders: p.sliders,
+                          changed: p.changed, unlocked: p.unlocked});
+        if (p.frames !== undefined) {  // an animated preset (DazBlenderBridge's plan item 10.2)
+            var blocked = p.blocked || [];
+            row.frames = p.frames;
+            row.keys = p.keys;
+            row.blocked = blocked.slice(0, 10).map(function (b) {
+                return {channel: clip(b.channel), frame: b.frame, frames: b.frames, value: round(b.value),
+                        target: round(b.target), limited: !!b.limited};
+            });
+            row.blocked_total = blocked.length;
+        }
+        return row;
+    }
+
+    function mapRow(m) {
+        return {name: clip(m.name), figure: clip(m.figure), material: clip(m.material), file: clip(m.file, 500),
+                min: m.min, max: m.max, subd_level: m.subd_level, replaced: m.replaced ? clip(m.replaced, 500) : null};
+    }
+
+    function clothingRow(c) {
+        return {name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices, bones: c.bones,
+                fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
+                saved: c.saved ? clip(c.saved, 500) : null};
     }
 
     // Daz Studio's timeline, which DazBlenderBridge's loader sets for an animated package (its plan item 10.2): put
@@ -1554,7 +1656,7 @@
         try {
             manifest = bridge.readManifest(file);  // the format, its version and the direction
         } catch (e) {
-            fail("invalid_arguments", clip(e && e.message ? e.message : e, 1000) + "; nothing was loaded");
+            fail("invalid_arguments", clip(messageOf(e), 1000) + "; nothing was loaded");
         }
         var figure = null;
         if (args.figure !== undefined) {
@@ -1568,36 +1670,17 @@
             fail("invalid_arguments", "nothing to load: the package has " + ((manifest.assets || []).length ?
                  "only what morphs, pose, maps and clothing turned off" : "no assets"));
         }
-        // D12: saved clothing (its .duf and its data folder) is overwritten only with replace
-        var existing = [];
-        assets.forEach(function (a) {
-            if (a.type === "clothing" && a.saved_path) {
-                [slashes(a.saved_path), slashes(a.content_dir).replace(/\/+$/, "") + "/data/" + BRIDGE_AUTHOR +
-                 "/Clothing/" + a.name].forEach(function (p) {
-                    if (new DzFileInfo(p).exists() && existing.indexOf(p) < 0) {
-                        existing.push(p);
-                    }
-                });
-            }
-        });
+        var existing = clothingInTheWay(assets);
         if (existing.length && !args.replace) {
             fail("invalid_arguments", existing.length + " of the files the clothing is saved to already exist (" +
                  clip(existing.slice(0, 5).join(", "), 1500) + "); nothing was loaded. Pass replace: true to overwrite " +
                  "them, or clothing: false to load the rest");
         }
-        var mapped = contentDirectories();
-        var dirs = [];
-        assets.forEach(function (a) {
-            var d = slashes(a.content_dir || "").replace(/\/+$/, "");
-            if (d && !dirs.some(function (x) { return sameFolder(x.path, d); })) {
-                dirs.push({path: d, mapped: mapped.some(function (m) { return sameFolder(m, d); })});
-            }
-        });
+        var dirs = assetDirectories(assets);
         var started = Date.now();
         var r = null;
         var animated = !!manifest.timeline && args.pose !== false;  // pose presets keyed at every frame
         var before = animated ? timelineNow() : null;
-        var stillLoader = false;
         // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the loader lets
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
@@ -1606,10 +1689,7 @@
                 r = bridge.loadPackage({manifest: file, figure: figure, morphs: args.morphs !== false,
                                         pose: args.pose !== false, maps: args.maps !== false,
                                         clothing: args.clothing !== false});
-                // a loader from before DazBlenderBridge's plan item 10.2 has no "timeline" in its result and loads an
-                // animated pose preset as a still one
-                stillLoader = animated && !!r && !("timeline" in r);
-                if (!r || !r.ok || stillLoader) {
+                if (!r || !r.ok) {
                     throw new Error("loadPackage did not load everything");  // withUndo cancels: the scene is put back
                 }
             });
@@ -1619,14 +1699,11 @@
                 try {
                     setTimelineTo(before);
                 } catch (e2) {
-                    problems.push("the timeline: " + clip(e2 && e2.message ? e2.message : e2, 300));
+                    problems.push("the timeline: " + clip(messageOf(e2), 300));
                 }
             }
             var saved = r ? (r.clothing || []).filter(function (c) { return c.saved; }) : [];
-            var why = stillLoader ? "the package is animated and the DazBlenderBridge Daz scripts installed here load " +
-                "it as a still pose (they are from before its plan item 10.2): update DazBlenderBridge's Daz scripts " +
-                "and Blender extension together"
-                : r ? (r.warnings || []).join("; ") || "nothing was loaded" : e && e.message ? e.message : e;
+            var why = r ? (r.warnings || []).join("; ") || "nothing was loaded" : messageOf(e);
             fail("failed", "DazBlenderBridge could not load the package: " + clip(why, 1500) +
                  ". The scene was put back" + (problems.length ? " except " + problems.join("; ") : "") +
                  (saved.length ? "; the saved clothing stays in " +
@@ -1635,45 +1712,15 @@
             clearBusyCursor();
         }
         var warnings = (r.warnings || []).map(String);
-        function rows(list, pick) {
-            return (list || []).slice(0, 50).map(pick);
-        }
+        var t = r.timeline;
         return [text(record({
-            manifest: file, format_version: String(manifest.format_version),
-            morphs: rows(r.morphs, function (m) {
-                return {name: clip(m.name), label: clip(m.label), figure: clip(m.figure), value: m.value,
-                        updated: !!m.updated, mapped: !!m.mapped};
-            }),
-            timeline: r.timeline ? {fps: r.timeline.fps, start_frame: r.timeline.start_frame,
-                                    frame_count: r.timeline.frame_count, current_frame: r.timeline.current_frame}
-                : null,
-            poses: rows(r.poses, function (p) {
-                var row = {name: clip(p.name), figure: clip(p.figure), channels: p.channels, sliders: p.sliders,
-                           changed: p.changed, unlocked: p.unlocked};
-                if (p.frames !== undefined) {  // an animated preset (DazBlenderBridge's plan item 10.2)
-                    var blocked = p.blocked || [];
-                    row.frames = p.frames;
-                    row.keys = p.keys;
-                    row.blocked = blocked.slice(0, 10).map(function (b) {
-                        return {channel: clip(b.channel), frame: b.frame, frames: b.frames, value: round(b.value),
-                                target: round(b.target), limited: !!b.limited};
-                    });
-                    row.blocked_total = blocked.length;
-                }
-                return row;
-            }),
-            maps: rows(r.maps, function (m) {
-                return {name: clip(m.name), figure: clip(m.figure), material: clip(m.material), file: clip(m.file, 500),
-                        min: m.min, max: m.max, subd_level: m.subd_level, replaced: m.replaced ? clip(m.replaced, 500) : null};
-            }),
-            clothing: rows(r.clothing, function (c) {
-                return {name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices,
-                        bones: c.bones, fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
-                        saved: c.saved ? clip(c.saved, 500) : null};
-            }),
-            content_directories: dirs, replaced: existing.slice(0, 20),
-            warnings: warnings.slice(0, 20).map(function (w) { return clip(w, 300); }), warnings_total: warnings.length,
-            seconds: Math.round((Date.now() - started) / 100) / 10, undo: "DazBlenderMCP load_from_blender"}))];
+            manifest: file, format_version: String(manifest.format_version), morphs: firstRows(r.morphs, morphRow),
+            timeline: t ? {fps: t.fps, start_frame: t.start_frame, frame_count: t.frame_count,
+                           current_frame: t.current_frame} : null,
+            poses: firstRows(r.poses, poseRow), maps: firstRows(r.maps, mapRow),
+            clothing: firstRows(r.clothing, clothingRow), content_directories: dirs, replaced: existing.slice(0, 20),
+            warnings: someWarnings(warnings), warnings_total: warnings.length, seconds: secondsSince(started),
+            undo: "DazBlenderMCP load_from_blender"}))];
     };
 
     // ------------------------------------------------------------------ second batch (plan item 9b)
@@ -1730,17 +1777,12 @@
         return null;
     }
 
-    function exists(path) {
-        return new DzFileInfo(path).exists();
-    }
-
     function statOf(path) {
         var info = new DzFileInfo(path);
         return info.exists() ? [info.size(), info.lastModified().getTime()] : null;
     }
 
     function localTime(d) {
-        function two(n) { return (n < 10 ? "0" : "") + n; }
         return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + "T" + two(d.getHours()) + ":" +
                two(d.getMinutes()) + ":" + two(d.getSeconds());
     }
@@ -1757,10 +1799,7 @@
 
     // D14, D15: an absolute path without '..' in an existing folder, ending in one of `extensions`
     function newFile(spec, extensions) {
-        var file = slashes(String(spec).trim());
-        if (!isAbsolute(file) || hasDotDot(file)) {
-            fail("invalid_arguments", "file must be an absolute path without '..'");
-        }
+        var file = absolutePath(spec, "file");
         var ext = extensionOf(file);
         if (extensions.indexOf(ext) < 0) {
             fail("invalid_arguments", "file must end in " + extensions.join(" or "));
@@ -1768,11 +1807,7 @@
         if (new DzDir(file).exists()) {
             fail("invalid_arguments", JSON.stringify(clip(file, 500)) + " is a folder");
         }
-        var folder = slashes(new DzFileInfo(file).path());
-        if (!new DzDir(folder).exists()) {
-            fail("invalid_arguments", "the folder " + JSON.stringify(clip(folder, 500)) + " does not exist");
-        }
-        return {file: file, ext: ext, folder: folder};
+        return {file: file, ext: ext, folder: existingFolderOf(file)};
     }
 
     // name: [size, time] of the files in a folder
@@ -1790,13 +1825,8 @@
     var HDRI_FILES = [".hdr", ".exr", ".png", ".jpg", ".jpeg", ".tif", ".tiff"];
 
     function ownProperty(node, name) {
-        var list = node.getPropertyList();
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].getName() === name) {
-                return list[i];
-            }
-        }
-        fail("failed", pathOf(node) + " has no property " + JSON.stringify(name));
+        return namedProperty(node.getPropertyList(), name) ||
+               fail("failed", pathOf(node) + " has no property " + JSON.stringify(name));
     }
 
     function environmentNow(node) {
@@ -1810,10 +1840,7 @@
     }
 
     function hdriFile(spec) {
-        var file = slashes(String(spec).trim());
-        if (!isAbsolute(file) || hasDotDot(file)) {
-            fail("invalid_arguments", "hdri must be an absolute path without '..', or '' to remove the map");
-        }
+        var file = absolutePath(spec, "hdri", false, ", or '' to remove the map");
         if (HDRI_FILES.indexOf(extensionOf(file)) < 0) {
             fail("invalid_arguments", "hdri must be an image file: " + HDRI_FILES.join(" "));
         }
@@ -1969,20 +1996,26 @@
         return list.some(function (n) { return n.elementID === node.elementID; });
     }
 
-    function exportNodes(specs) {
+    // the nodes `specs` name, each once; a bone is invalid_arguments: "<path> is a bone: <hint>"
+    function namedNodes(specs, hint) {
         var nodes = [];
+        specs.forEach(function (s) {
+            var n = findNode(s);
+            if (n.inherits("DzBone")) {
+                fail("invalid_arguments", pathOf(n) + " is a bone: " + hint);
+            }
+            if (!sameNode(nodes, n)) {
+                nodes.push(n);
+            }
+        });
+        return nodes;
+    }
+
+    function exportNodes(specs) {
         if (specs !== undefined) {
-            specs.forEach(function (s) {
-                var n = findNode(s);
-                if (n.inherits("DzBone")) {
-                    fail("invalid_arguments", pathOf(n) + " is a bone: name its figure");
-                }
-                if (!sameNode(nodes, n)) {
-                    nodes.push(n);
-                }
-            });
-            return nodes;
+            return namedNodes(specs, "name its figure");
         }
+        var nodes = [];
         Scene.getSelectedNodeList().forEach(function (n) {
             var node = n.inherits("DzBone") && n.getSkeleton() ? n.getSkeleton() : n;  // a click on a figure picks a bone
             if (!sameNode(nodes, node)) {
@@ -2005,7 +2038,7 @@
 
     tools.export_file = function (args) {
         var target = newFile(args.file, Object.keys(EXPORTERS));
-        if (insideAny(target.file, contentDirectories())) {
+        if (inContentDir(target.file)) {
             fail("invalid_arguments", "exports never go into a content directory: " +
                  JSON.stringify(clip(target.file, 500)));
         }
@@ -2048,7 +2081,7 @@
         } finally {
             selectOnly(selection, primary);
         }
-        var seconds = Math.round((Date.now() - started) / 100) / 10;
+        var seconds = secondsSince(started);
         if (error || !exists(target.file)) {
             fail("failed", "Daz Studio's exporter did not write " + JSON.stringify(clip(target.file, 500)) +
                  (error ? " (error " + error + ")" : ""));
@@ -2109,7 +2142,7 @@
         return [text(record({file: file, written: files.filter(exists).map(fileRow),
                              overwritten: existing.map(function (f) { return clip(f, 500); }),
                              open_file: slashes(Scene.getFilename() || ""), unsaved_changes: Scene.needsSave(),
-                             seconds: Math.round((Date.now() - started) / 100) / 10}))];
+                             seconds: secondsSince(started)}))];
     };
 
     // ---- delete_nodes (rule D16)
@@ -2143,16 +2176,7 @@
         if (!Array.isArray(args.nodes) || !args.nodes.length) {
             fail("invalid_arguments", "nodes must be a list of nodes");
         }
-        var targets = [];
-        args.nodes.forEach(function (s) {
-            var n = findNode(s);
-            if (n.inherits("DzBone")) {
-                fail("invalid_arguments", pathOf(n) + " is a bone: delete its figure, or hide the bone");
-            }
-            if (!sameNode(targets, n)) {
-                targets.push(n);
-            }
-        });
+        var targets = namedNodes(args.nodes, "delete its figure, or hide the bone");
         var named = record({});
         targets.forEach(function (n) { named[n.elementID] = true; });
         var roots = targets.filter(function (n) {  // a node inside another named one goes with it

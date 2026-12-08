@@ -9,11 +9,13 @@ import shutil
 import sys
 import tempfile
 import tomllib
+import types
 import unittest
 
 import _support
 from dbmcp import __version__, catalog
 from dbmcp import server as srv
+from dbmcp.mailbox import ToolError
 
 sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
 import build_blender_ext  # noqa: E402
@@ -86,6 +88,28 @@ def import_calls(text):
             calls = [(c.lineno, c.func.attr) for c in ast.walk(node) if isinstance(c, ast.Call)
                      and isinstance(c.func, ast.Attribute) and c.func.attr in ("import_package", "push_undo")]
     return operators, [name for _, name in sorted(calls)]
+
+
+BRIDGE_KEY = "bl_ext.user_default.dbb_bridge"  # DazBlenderBridge's module when installed from a zip
+
+
+def bridge_lookup(text, modules):
+    """bridge.py's bridge_module() and its version check, run without Blender: their source with stand-ins for bpy (the
+    enabled extensions are `modules`' keys) and for sys.modules."""
+    names = ("version_of", "check_version", "bridge_module")
+    body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
+    preferences = types.SimpleNamespace(addons=dict.fromkeys(modules))
+    namespace = dict(constants("bridge.py", text), re=re, ToolError=ToolError,
+                     sys=types.SimpleNamespace(modules=modules),
+                     bpy=types.SimpleNamespace(context=types.SimpleNamespace(preferences=preferences)))
+    exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+    return namespace["bridge_module"]
+
+
+def bridge_stand_in(version, exporter=True):
+    """A DazBlenderBridge extension module whose exporter has PLUGIN_VERSION `version` (None: none)."""
+    found = types.SimpleNamespace(**({} if version is None else {"PLUGIN_VERSION": version}))
+    return types.SimpleNamespace(__name__=BRIDGE_KEY, importer=object(), **({"exporter": found} if exporter else {}))
 
 
 class BlenderExtensionTest(unittest.TestCase):
@@ -178,18 +202,16 @@ class BlenderExtensionTest(unittest.TestCase):
         schema = next(t for t in catalog.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
         self.assertEqual(catalog.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
         self.assertNotEqual(catalog.check_arguments(schema, {}), [])
-        # exchange format 0.10: the importer's animation options are the schema's, and a failed import puts the
-        # timeline back too, the start before the end (Blender moves the other one when they would cross)
-        self.assertEqual(bridge["ANIMATION_OPTIONS"], ("animation", "set_timeline"))
-        self.assertLessEqual(set(bridge["ANIMATION_OPTIONS"]), set(schema["properties"]))
-        self.assertEqual([schema["properties"][k]["default"] for k in bridge["ANIMATION_OPTIONS"]], [True, True])
+        # the importer's options are the schema's, each default true; a failed import puts the timeline (exchange
+        # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
+        self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
+        self.assertEqual({schema["properties"][k]["default"] for k in bridge["IMPORT_OPTIONS"]}, {True})
         timeline = [s for s in bridge["SCENE_SETTINGS"] if s[0] in ("", "render")]
         self.assertEqual(timeline, [("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"),
                                     ("", "frame_current")])
         swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
         self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[0] == ""],
                             [("", "frame_start"), ("", "frame_end"), ("", "frame_current")])
-        self.assertIn("known = _parameters(bridge.importer.import_package)", text)
 
     def test_export_checks_before_writing(self):
         # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked
@@ -219,16 +241,41 @@ class BlenderExtensionTest(unittest.TestCase):
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": -1},
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_end": 2.5}):
             self.assertNotEqual(check(schema, bad), [], bad)
-        # DazBlenderBridge's plan item 10.2: the animation options are figure options, passed on only when asked for
-        self.assertEqual(bridge["EXPORT_ANIMATION_OPTIONS"], ("animation", "frame_start", "frame_end"))
-        self.assertLessEqual(set(bridge["EXPORT_ANIMATION_OPTIONS"]), set(bridge["FIGURE_OPTIONS"]))
+        # the animation options are figure options
+        self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
         self.assertEqual(check(schema, {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": 0,
                                         "frame_end": 29}), [])
-        self.assertIn("if a.get(\"animation\"):\n                if not set(EXPORT_ANIMATION_OPTIONS) <= "
-                      "set(_parameters(exporter.plan_export)):", text)
         # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
         self.assertLess(text.index("give pose: true too"), text.index("nothing to send"))
         self.assertLess(text.index("apply only with animation: true"), text.index("nothing to send"))
+
+    def test_bridge_version(self):
+        """Rules B13 and B14: import_daz_package and export_to_daz refuse a DazBlenderBridge older than Ferry 0.2.0
+        (its exporter's PLUGIN_VERSION, compared as numbers) or without a version, as `failed`, sending the user to
+        Ferry 0.2.0 or later; 0.2.0 and later are used."""
+        text = source("bridge.py")
+        for version in ("0.2.0", "0.2", "0.10.0", "0.2.1", "1.0.0"):
+            module = bridge_stand_in(version)
+            self.assertIs(bridge_lookup(text, {BRIDGE_KEY: module})(), module, version)
+        for version, exporter, says in (("0.1.9", True, "is version 0.1.9"), ("0.1.0", True, "is version 0.1.0"),
+                                        (None, True, "has no version"), ("", True, "has no version"),
+                                        (None, False, "has no version")):
+            with self.assertRaises(ToolError, msg=(version, exporter)) as caught:
+                bridge_lookup(text, {BRIDGE_KEY: bridge_stand_in(version, exporter)})()
+            self.assertEqual(caught.exception.code, "failed")
+            self.assertIn(says, caught.exception.message)
+            self.assertIn("install Ferry 0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender "
+                          "extension together", caught.exception.message)
+        # without the extension (or with another module of that name) the call says it is not enabled
+        for modules in ({}, {BRIDGE_KEY: types.SimpleNamespace(__name__=BRIDGE_KEY)}):
+            with self.assertRaises(ToolError) as caught:
+                bridge_lookup(text, modules)()
+            self.assertIn("DazBlenderBridge is not enabled in this Blender", caught.exception.message)
+        # negative control: without the check an old one would be used
+        unchecked = text.replace("                check_version(module)\n", "")
+        self.assertNotEqual(unchecked, text)
+        old = bridge_stand_in("0.1.9")
+        self.assertIs(bridge_lookup(unchecked, {BRIDGE_KEY: old})(), old)
 
     def test_bridge_lists_match(self):
         # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling

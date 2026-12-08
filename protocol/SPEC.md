@@ -326,14 +326,15 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
 - **D11 Sending to Blender.** `export_to_blender` writes a DazBlenderBridge exchange package with DazBlenderBridge's own
   exporter: `dbb_export.js` in the folder `DBB_SCRIPTS` names when it is set (as DazBlenderBridge's plugin finds it),
   else `Scripts/DazBlenderBridge/dbb_export.js` in the native and built-in content directories; without it the call is
-  `failed`, saying DazBlenderBridge is not installed. `nodes` (default: the selected nodes; none is `invalid_arguments`)
+  `failed`, saying DazBlenderBridge is not installed, and so is it with Daz scripts older than DazBlenderBridge 0.2.0
+  (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to install Ferry
+  0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension together; both before anything is
+  written. `nodes` (default: the selected nodes; none is `invalid_arguments`)
   go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
-  "Animation"); it is passed on only when true, and an exporter older than format 0.10, which would ignore it and
-  write a still, is `failed` before anything is written, saying to update DazBlenderBridge's Daz scripts and Blender
-  extension together. `folder`
+  "Animation"). `folder`
   must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
   directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
   package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
@@ -349,7 +350,8 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   the exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
   `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
-  found as in D11; without it the call is `failed`, saying DazBlenderBridge is not installed. `manifest` is an absolute
+  found and checked as in D11; without it, or with one older than 0.2.0, the call is `failed`, saying so. `manifest` is
+  an absolute
   path without `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as
   `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
   loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
@@ -359,23 +361,20 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
   named `DazBlenderMCP load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
   presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
-  frame, unless `pose` is false; this needs DazBlenderBridge's loader from its plan item 10.2 on, and an older one,
-  which loads such a preset as a still pose (its result has no `timeline`), makes the call `failed` with the scene put
-  back, saying to update DazBlenderBridge's Daz scripts and Blender extension together. When the loader throws or
+  frame, unless `pose` is false. When the loader throws or
   reports that it did not load everything, the step is cancelled, which puts the scene back as far as Daz Studio's undo
   reaches, the time step, both ranges and the time are set back to what they were before the call, and the call is
-  `failed` with the loader's warnings, naming the clothing it saved. (With DazBlenderBridge's loader before its commit
-  `e957bb7` cancelling or undoing the step put the play range back before the animation range, so a play range wider
-  than the package's frames stayed cut to them, measured 2026-12-07; from that commit on the loader sets the ranges so
-  that undo gives them back, and the tool's own repair covers the older loaders.) Files the loader writes stay: morph
+  `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
+  one that puts the play range back before the animation range leaves a play range wider than the package's frames
+  cut to them, as DazBlenderBridge's loader did before its commit `e957bb7`, measured 2026-12-07.) Files the loader
+  writes stay: morph
   `.dsf` files it updates, its loader `.duf` files in the package's `loaders` folder, saved clothing. Undoing the step
   afterwards (or cancelling it) puts every value back, the keys, the time step, both ranges and the time included,
   with two exceptions (measured 2026-12-06 with Genesis 9; human decision the same day: accepted and recorded). A loaded morph stays on the figure at value 0, as do the corrective morphs auto-follow added
   to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
   DazBlenderBridge (from its commit `1f405f8`) opens, fits and saves clothing with the undo stack locked; the user
-  deletes the clothing if it is not wanted. With an older DazBlenderBridge the clothing's unfitted mesh comes back at
-  the scene root instead, and what the same load changed before the clothing is not undone. The result gives
+  deletes the clothing if it is not wanted. The result gives
   `manifest`, the format version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
   content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
@@ -593,15 +592,16 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   cut at 500 characters (B3).
 - **B13 Importing from Daz Studio.** `import_daz_package` imports a DazBlenderBridge exchange package with the
   importer of the enabled DazBlenderBridge extension (`dbb_bridge`), as its File > Import > Daz Exchange Package does,
-  into a new collection; without the extension the call is `failed`, saying so. `manifest` is an absolute path without
+  into a new collection; without the extension the call is `failed`, saying so, and so is it with an extension older
+  than DazBlenderBridge 0.2.0 (its `exporter.PLUGIN_VERSION`, compared as dotted numbers; none counts as older),
+  telling the user to install Ferry 0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension
+  together. `manifest` is an absolute path without
   `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as `invalid_arguments` a
   path that does not exist, another file, a folder without `manifest.json`, a manifest that cannot be read or is not
   an exchange package, a `blender_to_daz` package, and a format version the enabled DazBlenderBridge cannot read; and
-  as `failed` any mode but Object Mode. `apply_daz_pose` and `subdivision` (both default true) are the importer's
-  options, and so, from exchange format 0.10 on, are `animation` (key a package's animation) and `set_timeline` (the
-  scene takes the package's frame rate, frame range and current frame; false re-times the keys to the scene's frame
-  rate), both default true; they are passed only to an importer that has them (an older one cannot read a package with
-  animation). The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
+  as `failed` any mode but Object Mode. `apply_daz_pose`, `subdivision`, `animation` (key a package's animation) and
+  `set_timeline` (the scene takes the package's frame rate, frame range and current frame; false re-times the keys to
+  the scene's frame rate) are the importer's options, each default true. The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
   sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
@@ -614,8 +614,8 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
   and the undo step's name (none in background mode, which has no undo history).
 - **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the
-  exporter of the enabled DazBlenderBridge extension, as its Send to Daz does; without the extension the call is
-  `failed`, saying so. `content_dir` (required, no default) is an absolute path without `..` of an existing Daz content
+  exporter of the enabled DazBlenderBridge extension, as its Send to Daz does; without the extension, or with one older
+  than 0.2.0 (B13), the call is `failed`, saying so. `content_dir` (required, no default) is an absolute path without `..` of an existing Daz content
   directory: morph, pose and texture files go into it where Daz Studio looks for them (DazBlenderBridge's
   `format/SPEC.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
   not the user's main library unless the user asks. A call is one of two kinds. Without `figure`, `object` (default:
@@ -626,8 +626,7 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
   each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
-  `pose`, are `invalid_arguments`; an exporter from before DazBlenderBridge's plan item 10.2 (its `plan_export`
-  without these parameters) makes the call `failed` before anything is written. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
+  `pose`, are `invalid_arguments`. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
   the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. An option of the other
   kind is `invalid_arguments`. `folder`, the package's own folder (manifest, meshes, loaders), follows D11's rules (a
   new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
@@ -637,10 +636,10 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
   `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
   is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
-  `write_export`). The call changes nothing in the scene and pushes no undo step: DazBlenderBridge's bake before its
-  commit `d3a0111` put the pose back through each bone's matrix, which rounds the last digits of the channels (and of
-  the shape keys they drive), so every pose channel of the figure is then set back exactly as it was, whichever
-  version the user has. An exception while writing is
+  `write_export`). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
+  then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
+  bone's matrix rounds the last digits of the channels and of the shape keys they drive, as DazBlenderBridge's did
+  before its commit `d3a0111`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, the kind, object and
   figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved

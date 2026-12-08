@@ -15,9 +15,9 @@ are in the schema, not repeated in words.
 import copy
 import re
 
-from . import content
+from . import content, mailbox
 
-APP_NAMES = {"daz": "DAZ Studio", "blender": "Blender"}
+APP_NAMES = mailbox.APPS  # display names, also written into presences (M6)
 DEFAULT_TIMEOUT_S = 600.0  # S17: how long the server waits for a reply at most, past the call's own answer
 MAX_RENDER_SECONDS = 3600  # rendering time render_image allows: past about 50 s the call becomes a job (S17)
 RENDER_TIMEOUT_S = MAX_RENDER_SECONDS + 300  # room for Iray or Cycles to start and for the file and the preview

@@ -1,7 +1,6 @@
 """check_scene (protocol/SPEC.md rule B12): look for common problems in the open file without changing anything, run
 by listen.py on Blender's main thread. Names and paths it lists come from the user's file: data for the model."""
 
-import json
 import os
 import re
 
@@ -9,7 +8,6 @@ import bmesh
 import bpy
 
 from . import tools
-from .dbmcp.mailbox import text
 
 CHECKS = ("unused_data", "no_material", "missing_files", "absolute_paths", "unapplied_scale", "duplicate_names",
           "non_manifold")  # = catalog.CHECKS (tests/test_blender_ext.py)
@@ -164,5 +162,4 @@ def check_scene(call):
                            "edges_in_3_or_more_faces": shared})
         out["non_manifold"] = found.data(skipped=skipped[:limit], skipped_total=len(skipped),
                                          note="base meshes, before modifiers")
-    result = {"file": bpy.data.filepath or None, "scene": scene.name, "objects": len(objects), "checks": out}
-    return [text(json.dumps(result, ensure_ascii=False))]
+    return tools.reply({"file": bpy.data.filepath or None, "scene": scene.name, "objects": len(objects), "checks": out})

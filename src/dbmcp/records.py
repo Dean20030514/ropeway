@@ -12,7 +12,6 @@ ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 FILE_PATTERN = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
-BASE_TYPES = ("string", "integer", "number", "boolean", "time", "id", "object")
 
 
 class F:

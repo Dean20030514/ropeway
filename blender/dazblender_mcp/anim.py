@@ -8,15 +8,13 @@ changes; when a step fails part-way what was done is taken back (keys, curves, a
 so a failed call leaves the file as it was and pushes no undo step (B6).
 """
 
-import math
-
 import bpy
 from bpy_extras import anim_utils
 
 from . import edit, tools
 from .dbmcp.mailbox import ToolError
 
-num, find_object, invalid = tools.num, tools.find_object, edit.invalid
+num, find_object, invalid = tools.num, tools.find_object, tools.invalid
 INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum
 MAX_KEYS = 1000  # = catalog.MAX_KEYS: keys in one call
 MAX_FRAME = 1048574  # Blender's last frame
@@ -68,12 +66,7 @@ def resolve(where, owner, path):
     if isinstance(owner, bpy.types.Object) and path in ("parent", "hide"):
         raise invalid(f"{where}: {path} cannot be keyed (hide_viewport and hide_render can)")
     head, name, index = edit.split_path(path)
-    try:
-        struct = owner.path_resolve(head) if head else owner
-    except (ValueError, TypeError, KeyError, IndexError):
-        raise invalid(f"{where}: {head!r} is not found") from None
-    if not isinstance(struct, bpy.types.bpy_struct):
-        raise invalid(f"{where}: {head!r} is a value, not something with properties")
+    struct = edit.struct_at(where, owner, head)
     prop = struct.bl_rna.properties.get(name)
     if prop is None or name == "rna_type":
         raise invalid(f"{where}: {type(struct).__name__} has no property {name!r}")
@@ -89,9 +82,14 @@ def resolve(where, owner, path):
     return struct, name, index, prop, length
 
 
+def is_frame(f):
+    """A whole frame from 0 to Blender's last."""
+    return not isinstance(f, bool) and isinstance(f, int) and 0 <= f <= MAX_FRAME
+
+
 def frame_list(where, frames):
     for i, f in enumerate(frames):
-        if isinstance(f, bool) or not isinstance(f, int) or not 0 <= f <= MAX_FRAME:
+        if not is_frame(f):
             raise invalid(f"{where}.frames[{i}] must be a whole frame from 0 to {MAX_FRAME}")
     if len(set(frames)) != len(frames):
         raise invalid(f"{where}: frame {next(f for f in frames if frames.count(f) > 1)} is given twice")
@@ -99,9 +97,7 @@ def frame_list(where, frames):
 
 
 def frame_pair(where, value):
-    if (not isinstance(value, list) or len(value) != 2
-            or any(isinstance(f, bool) or not isinstance(f, int) or not 0 <= f <= MAX_FRAME for f in value)
-            or value[0] > value[1]):
+    if not isinstance(value, list) or len(value) != 2 or not all(is_frame(f) for f in value) or value[0] > value[1]:
         raise invalid(f"{where} takes [first, last]: whole frames, first not after last")
     return value
 
@@ -216,7 +212,7 @@ def plan_timeline(t):
     if t.get("range") is not None:
         frame_pair("timeline.range", t["range"])
     frame = t.get("frame")
-    if frame is not None and (isinstance(frame, bool) or not isinstance(frame, int) or not 0 <= frame <= MAX_FRAME):
+    if frame is not None and not is_frame(frame):
         raise invalid(f"timeline.frame must be a whole frame from 0 to {MAX_FRAME}")
     return t
 
@@ -260,15 +256,11 @@ def insert_keys(item, interpolation):
                     if abs(kp.co[0] - frame) <= FRAME_TOLERANCE:
                         kp.interpolation = interpolation
         row = {"frame": frame, "before": before, "after": item.value_at(frame)}
-        if item.prop.type in ("INT", "FLOAT"):
-            want = value if isinstance(value, list) else [value]
-            got = row["after"] if isinstance(row["after"], list) else [row["after"]]
-            if any(abs(w - g) > 1e-4 * max(1.0, abs(w)) for w, g in zip(want, got)):
-                row["requested"] = value
-        if item.prop.unit == "ROTATION" and item.prop.type == "FLOAT":
-            after = row["after"]
-            row["after_degrees"] = [num(math.degrees(x)) for x in after] if isinstance(after, list) \
-                else num(math.degrees(after))
+        if edit.clamped(item.prop, value, row["after"]):
+            row["requested"] = value
+        turned = edit.after_degrees(item.prop, row["after"])
+        if turned is not None:
+            row["after_degrees"] = turned
         rows.append(row)
     for fc in item.curves():
         fc.update()  # sorted, handles recalculated after the interpolation changed

@@ -9,6 +9,7 @@ model is told so in the tool descriptions, and it is cut in length here.
 import contextlib
 import json
 import os
+import time
 
 import bpy
 import imbuf
@@ -38,6 +39,34 @@ def num(x):
 
 def vec(v):
     return [num(x) for x in v]
+
+
+def invalid(message):
+    return ToolError("invalid_arguments", message)
+
+
+def reply(out):
+    """A tool's result: its JSON as one text block."""
+    return [text(json.dumps(out, ensure_ascii=False))]
+
+
+def absolute(path, what, limit=None):
+    """An absolute path without '..', normalized; the message shows the path cut to `limit` when given."""
+    if not os.path.isabs(path):
+        shown = clip(path, limit) if limit else path
+        raise invalid(f"{what} must be an absolute path: {shown!r}")
+    if ".." in path.replace("\\", "/").split("/"):
+        raise invalid(f"{what} must not contain '..'")
+    return os.path.normpath(path)
+
+
+def numbered(stem, ext=""):
+    """<stem>-<yyyymmdd-hhmmss><ext>, or with -2, -3... before <ext> while that exists (B11, B14)."""
+    base = f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}"
+    path, n = base + ext, 2
+    while os.path.lexists(path):
+        path, n = f"{base}-{n}{ext}", n + 1
+    return path
 
 
 # ---------------------------------------------------------------- context
@@ -144,12 +173,12 @@ def find_object(scene, name):
         if not loose:
             near = [o.name for o in scene.objects if folded in o.name.casefold()][:10]
             where = "" if name not in bpy.data.objects else " (it exists in the file, but not in this scene)"
-            raise ToolError("invalid_arguments", f"no object named {name!r} in scene {scene.name!r}{where}"
-                            + (f"; similar: {', '.join(near)}" if near else ""))
+            raise invalid(f"no object named {name!r} in scene {scene.name!r}{where}"
+                          + (f"; similar: {', '.join(near)}" if near else ""))
         exact = loose
     listed = ", ".join(o.name + (f" (library {clip(o.library.filepath, MAX_PATH)})" if o.library else "")
                        for o in exact[:10])
-    raise ToolError("invalid_arguments", f"{len(exact)} objects match {name!r}: {listed}")
+    raise invalid(f"{len(exact)} objects match {name!r}: {listed}")
 
 
 def first_n(items, limit):
@@ -157,15 +186,28 @@ def first_n(items, limit):
     return items[:limit], len(items)
 
 
+def corners(obj):
+    """World corners of the object's bounding box, or its origin when it has no geometry."""
+    if obj.type in GEOMETRY:
+        return [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
+    return [obj.matrix_world.translation.copy()]
+
+
+def bounding_box(obj):
+    cs = corners(obj)
+    return {"min": [num(min(c[i] for c in cs)) for i in range(3)],
+            "max": [num(max(c[i] for c in cs)) for i in range(3)]}
+
+
 # ---------------------------------------------------------------- tools
 
 def get_app_info(call):
     listen = _listen()
-    return [text(json.dumps({
+    return reply({
         "app": "Blender", "app_version": bpy.app.version_string, "plugin_version": listen.VERSION,
         "pid": os.getpid(), "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
         "background": bpy.app.background, "raw_script": listen.state["allow_python"], "mailbox": listen.root(),
-    }, ensure_ascii=False))]
+    })
 
 
 def get_scene_summary(call):
@@ -185,7 +227,7 @@ def get_scene_summary(call):
     selected = [o.name for o in context.selected_objects] if hasattr(context, "selected_objects") else []
     render = scene.render
     active = layer.objects.active
-    return [text(json.dumps({
+    return reply({
         "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
         "scene": {"name": scene.name, "frame": scene.frame_current, "frame_start": scene.frame_start,
                   "frame_end": scene.frame_end, "fps": num(render.fps / render.fps_base),
@@ -198,7 +240,7 @@ def get_scene_summary(call):
                    "collections": len(scene.collection.children_recursive), "materials": len(bpy.data.materials)},
         "active_object": active.name if active else None, "selected": selected[:50],
         "selected_total": len(selected), "objects": rows, "shown": len(rows), "truncated": len(rows) < len(objects),
-    }, ensure_ascii=False))]
+    })
 
 
 def _data_details(obj, limit):
@@ -256,9 +298,7 @@ def get_object_details(call):
     transform.update(scale=vec(obj.scale), dimensions=vec(obj.dimensions))
     world: dict = {"location": vec(obj.matrix_world.translation)}
     if obj.type in GEOMETRY:
-        corners = [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
-        world["bounding_box"] = {"min": [num(min(c[i] for c in corners)) for i in range(3)],
-                                 "max": [num(max(c[i] for c in corners)) for i in range(3)]}
+        world["bounding_box"] = bounding_box(obj)
     modifiers, modifiers_total = first_n(({"name": m.name, "type": m.type, "show_viewport": m.show_viewport,
                                            "show_render": m.show_render} for m in obj.modifiers), limit)
     constraints, constraints_total = first_n(({"name": c.name, "type": c.type, "enabled": not c.mute}
@@ -291,7 +331,7 @@ def get_object_details(call):
         if keyed:
             details["shape_keys_animation"] = keyed
         out[key] = details
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return reply(out)
 
 
 def _looks_black(buffer):
@@ -363,7 +403,7 @@ def capture_viewport(call):
     info = {"width": size[0], "height": size[1], "captured": captured, "format": fmt,
             "view": view, "camera": bpy.context.scene.camera.name if view == "CAMERA" and bpy.context.scene.camera
             else None, "shading": space.shading.type}
-    return [image(name, "image/png" if fmt == "png" else "image/jpeg"), text(json.dumps(info, ensure_ascii=False))]
+    return [image(name, "image/png" if fmt == "png" else "image/jpeg"), *reply(info)]
 
 
 def run_blender_python(call):

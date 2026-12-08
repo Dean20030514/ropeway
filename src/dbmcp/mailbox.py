@@ -133,9 +133,7 @@ def _remove(path):
     try:
         _retry(os.remove, path)
         return True
-    except FileNotFoundError:
-        return False
-    except OSError:
+    except OSError:  # gone already, or still locked after the retries
         return False
 
 
@@ -180,10 +178,8 @@ def _take_marker(marker):
     """Create `marker` exclusively (M7). True when this call created it; False when it already existed."""
     try:
         fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except (FileExistsError, PermissionError):
+    except (FileExistsError, PermissionError, FileNotFoundError):  # taken, or the inbox itself is gone
         return False
-    except FileNotFoundError:
-        return False  # the inbox itself is gone
     os.close(fd)
     return True
 

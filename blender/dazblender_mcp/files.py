@@ -17,9 +17,9 @@ import time
 import bpy
 
 from . import edit, tools
-from .dbmcp.mailbox import ToolError, text
+from .dbmcp.mailbox import ToolError
 
-clip, find_object = tools.clip, tools.find_object
+clip, find_object, invalid = tools.clip, tools.find_object, tools.invalid
 
 CONFIRMED = "_confirmed"  # = server.CONFIRMED
 # B16: the file's extension picks the exporter: (operator, its "selected only" option)
@@ -40,10 +40,6 @@ UNDO_NOTE = ("Undoing a deletion can crash Blender 5.2.5 and 5.3.0 in a file tha
              "#167406): save the file first if they may be wanted back.")
 
 
-def invalid(message):
-    return ToolError("invalid_arguments", message)
-
-
 def fingerprint(value):
     raw = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:32]
@@ -58,7 +54,7 @@ def confirm_gate(call, needed, now, preview):
         raise ToolError("failed", "the scene or the files changed since the preview, so nothing was done: call "
                                   "again without confirm for a new preview")
     if needed and given is None:
-        return [text(json.dumps(dict(preview, needs_confirmation=True, fingerprint=mark), ensure_ascii=False))]
+        return tools.reply(dict(preview, needs_confirmation=True, fingerprint=mark))
     return None
 
 
@@ -78,14 +74,10 @@ def file_row(path):
 
 def new_path(value, extensions, what="file"):
     """B16, B17: an absolute path without '..' in an existing folder, with one of `extensions`."""
-    if not os.path.isabs(value):
-        raise invalid(f"{what} must be an absolute path: {clip(value, tools.MAX_PATH)!r}")
-    if ".." in value.replace("\\", "/").split("/"):
-        raise invalid(f"{what} must not contain '..'")
+    path = tools.absolute(value, what, tools.MAX_PATH)
     ext = os.path.splitext(value)[1].lower()
     if ext not in extensions:
         raise invalid(f"{what} must end in {', '.join(extensions)}")
-    path = os.path.normpath(value)
     if not os.path.isdir(os.path.dirname(path)):
         raise invalid(f"the folder {clip(os.path.dirname(path), tools.MAX_PATH)!r} does not exist")
     if os.path.isdir(path):
@@ -130,7 +122,7 @@ def save_file(call):
            "open_file": clip(bpy.data.filepath, tools.MAX_PATH),
            "backup": clip(path + "1", tools.MAX_PATH) if exists and os.path.isfile(path + "1") else None,
            "seconds": round(time.monotonic() - start, 2)}
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return tools.reply(out)
 
 
 # ---------------------------------------------------------------- export_file (B16)
@@ -316,7 +308,7 @@ def export_file(call):
         notes.append("textures that already existed in textures/ were kept, not rewritten: " + ", ".join(kept[:10]))
     if notes:
         out["notes"] = notes
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return tools.reply(out)
 
 
 # ---------------------------------------------------------------- delete_objects (B18)

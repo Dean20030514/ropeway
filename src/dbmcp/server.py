@@ -387,7 +387,7 @@ class Server:
         out = {"status": "running", "job": call.job, "tool": call.name, "elapsed_s": elapsed,
                "next": f"还在执行（已 {elapsed} 秒），这时 {self.app_name} 正忙。用 wait_for_job 加这个 job 取结果：每次最多等 "
                        f"{catalog.JOB_WAIT_S} 秒，还没完成会再回 running；完成后 {JOB_TTL_S / 60:g} 分钟内可取，只能取一次。"}
-        return {"content": [mailbox.text(json.dumps(out, ensure_ascii=False))], "isError": False}
+        return _json(out)
 
     def _detach(self, call):
         """Answer a call that is still running with a job (S17); its result waits for wait_for_job."""
@@ -471,7 +471,7 @@ class Server:
         out = {"executed": False, "preview": preview, "confirm": token, "expires_in_s": int(CONFIRM_TTL_S),
                "next": "还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 "
                        f"confirm（{token}）再调用一次。令牌 {CONFIRM_TTL_S / 60:g} 分钟内有效，只能用一次。"}
-        return {"content": [mailbox.text(json.dumps(out, ensure_ascii=False))], "isError": False}
+        return _json(out)
 
     def _call_app(self, definition, arguments, cancel, pid=None, preview_key=None, app=None):
         """An app tool through the mailbox. `pid`: the instance a confirmed call must go to (S16); `preview_key`: the
@@ -530,7 +530,7 @@ class Server:
         """The other app's instance for a step of S18: `pid`, else its only fresh presence; listening, not busy and
         with `tool`, else nothing is exported."""
         name = catalog.APP_NAMES[app]
-        key = "blender_pid" if app == "blender" else "daz_pid"
+        key = f"{app}_pid"
         live = mailbox.listeners(self.root, app)
         if pid is not None:
             found = [p for p in live if p["pid"] == pid]
@@ -595,8 +595,7 @@ class Server:
             import_data = json.loads(_text(loaded))
         except ValueError:
             import_data = _text(loaded)
-        out = {"export": export_data, "import": import_data, pid_key: peer["pid"]}
-        return {"content": [mailbox.text(json.dumps(out, ensure_ascii=False))], "isError": False}
+        return _json({"export": export_data, "import": import_data, pid_key: peer["pid"]})
 
     # ------------------------------------------------------------ local tools (rule S15)
 
@@ -618,7 +617,7 @@ class Server:
         found["directories"] = directories
         if not found["results"]:
             found["note"] = "没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"
-        return {"content": [mailbox.text(json.dumps(found, ensure_ascii=False))], "isError": False}
+        return _json(found)
 
     def _content(self, request_id, blocks):
         out = []
@@ -661,6 +660,11 @@ class Server:
 
 def _failure(message):
     return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def _json(data):
+    """A successful tool result carrying `data` as one JSON text block."""
+    return {"content": [mailbox.text(json.dumps(data, ensure_ascii=False))], "isError": False}
 
 
 def _text(result):

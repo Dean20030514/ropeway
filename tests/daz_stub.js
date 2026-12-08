@@ -466,14 +466,23 @@ class DzDir {
 Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 
 // DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], result:
-// {ok, objects, warnings}, throws: "message"}. exportPackage writes a manifest and one object file per object.
+// {ok, objects, warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.2.0", null: none)}.
+// exportPackage writes a manifest and one object file per object.
 const bridgeSpec = spec.bridge || {};
 const bridgeCalls = [];
 const finds = [];
 const cursor = [];
 let busyCursor = false;
-const bridgeModule = {
-    FORMAT_VERSION: bridgeSpec.format || "0.10", PLUGIN_VERSION: "0.1.0",
+// DazBlenderBridge 0.2.0's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08)
+function withVersion(module) {
+    const version = "version" in bridgeSpec ? bridgeSpec.version : "0.2.0";
+    if (version !== null) {
+        module.PLUGIN_VERSION = version;
+    }
+    return module;
+}
+const bridgeModule = withVersion({
+    FORMAT_VERSION: "0.10",
     sliderGroups: (nodes) => {
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
@@ -498,7 +507,7 @@ const bridgeModule = {
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null};
     },
-};
+});
 
 // DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
@@ -512,8 +521,8 @@ class DzTimeRange {
         this.end = end;
     }
 }
-const importModule = {
-    FORMAT_VERSION: "0.9",
+const importModule = withVersion({
+    FORMAT_VERSION: "0.10",
     readManifest: (file) => {
         bridgeCalls.push({call: "readManifest", file: file});
         if (loadSpec.readError) {
@@ -532,9 +541,10 @@ const importModule = {
             throw new Error(loadSpec.throws);
         }
         return JSON.parse(JSON.stringify(loadSpec.result ||
-                                         {ok: true, morphs: [], poses: [], maps: [], clothing: [], warnings: []}));
+                                         {ok: true, morphs: [], poses: [], maps: [], clothing: [], timeline: null,
+                                          warnings: []}));
     },
-};
+});
 
 // DzFileIOSettings: keys in order with a value type (measured in DS 6.26: 0 text, 1 integer, 2 boolean, 3 number);
 // a setter of another type changes the key's type, as DzSettings does

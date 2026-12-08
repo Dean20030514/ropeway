@@ -7,7 +7,6 @@ scene as it was and adds no undo step. They need Object Mode: in Edit or Sculpt 
 apart, and its undo steps there are of another kind.
 """
 
-import json
 import math
 import re
 
@@ -16,9 +15,9 @@ import bpy
 import mathutils
 
 from . import tools
-from .dbmcp.mailbox import ToolError, text
+from .dbmcp.mailbox import ToolError
 
-num, vec, clip, find_object = tools.num, tools.vec, tools.clip, tools.find_object
+num, vec, clip, find_object, invalid = tools.num, tools.vec, tools.clip, tools.find_object, tools.invalid
 
 MESHES = {"cube": "Cube", "uv_sphere": "Sphere", "ico_sphere": "Icosphere", "cylinder": "Cylinder", "cone": "Cone",
           "plane": "Plane", "monkey": "Suzanne"}
@@ -36,10 +35,6 @@ SOCKETS = {"base_color": "Base Color", "metallic": "Metallic", "roughness": "Rou
 MATERIAL_TYPES = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES"}
 
 
-def invalid(message):
-    return ToolError("invalid_arguments", message)
-
-
 def need_object_mode():
     mode = bpy.context.mode
     if mode != "OBJECT":
@@ -49,7 +44,7 @@ def need_object_mode():
 
 def done(tool, out):
     tools.push_undo(f"DazBlenderMCP {tool}")
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return tools.reply(out)
 
 
 def degrees(euler):
@@ -76,16 +71,8 @@ def find_collection(scene, name):
 
 def centre(obj):
     """World centre of the object's bounding box, or its origin when it has no geometry."""
-    if obj.type in tools.GEOMETRY:
-        corners = [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
-        return sum(corners, mathutils.Vector()) / len(corners)
-    return obj.matrix_world.translation.copy()
-
-
-def corners(obj):
-    if obj.type in tools.GEOMETRY:
-        return [obj.matrix_world @ mathutils.Vector(c) for c in obj.bound_box]
-    return [obj.matrix_world.translation.copy()]
+    cs = tools.corners(obj)
+    return sum(cs, mathutils.Vector()) / len(cs)
 
 
 def aim(obj, point):
@@ -108,9 +95,7 @@ def object_row(obj):
            "location": vec(world.translation), "rotation_degrees": degrees(world.to_euler()),
            "dimensions": vec(obj.dimensions)}
     if obj.type in tools.GEOMETRY:
-        cs = corners(obj)
-        out["bounding_box"] = {"min": [num(min(c[i] for c in cs)) for i in range(3)],
-                               "max": [num(max(c[i] for c in cs)) for i in range(3)]}
+        out["bounding_box"] = tools.bounding_box(obj)
     if obj.type == "LIGHT":
         out["light"] = {"type": obj.data.type, "energy": num(obj.data.energy), "color": vec(obj.data.color)}
     if obj.type == "CAMERA":
@@ -269,6 +254,33 @@ def split_path(path):
     return head, name, index
 
 
+def struct_at(where, owner, head):
+    """The struct a property path's head names (B8, B19): `owner` itself when there is none."""
+    try:
+        struct = owner.path_resolve(head) if head else owner
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise invalid(f"{where}: {head!r} is not found") from None
+    if not isinstance(struct, bpy.types.bpy_struct):
+        raise invalid(f"{where}: {head!r} is a value, not something with properties")
+    return struct
+
+
+def after_degrees(prop, after):
+    """A rotation's new value in degrees (B8, B19); None for other properties."""
+    if prop.unit != "ROTATION" or prop.type != "FLOAT":
+        return None
+    return degrees(after) if isinstance(after, list) else num(math.degrees(after))
+
+
+def clamped(prop, requested, after):
+    """Whether a number property got another value than the one asked for: Blender applied its limits (B8, B19)."""
+    if prop.type not in ("INT", "FLOAT"):
+        return False
+    want = requested if isinstance(requested, list) else [requested]
+    got = after if isinstance(after, list) else [after]
+    return any(abs(w - g) > 1e-4 * max(1.0, abs(w)) for w, g in zip(want, got))
+
+
 class Change:
     """One checked change of set_properties: reads, applies and takes back its value."""
 
@@ -307,12 +319,7 @@ class Change:
 
     def _check_rna(self):
         head, name, index = split_path(self.path)
-        try:
-            struct = self.owner.path_resolve(head) if head else self.owner
-        except (ValueError, TypeError, KeyError, IndexError):
-            raise self.fail(f"{head!r} is not found") from None
-        if not isinstance(struct, bpy.types.bpy_struct):
-            raise self.fail(f"{head!r} is a value, not something with properties")
+        struct = struct_at(self.where, self.owner, head)
         prop = struct.bl_rna.properties.get(name)
         if prop is None or name == "rna_type":
             near = [p.identifier for p in struct.bl_rna.properties
@@ -410,15 +417,11 @@ class Change:
             return out
         prop = self.prop
         out["unit"] = prop.unit
-        if prop.unit == "ROTATION" and prop.type == "FLOAT":
-            after = out["after"]
-            out["after_degrees"] = [num(math.degrees(x)) for x in after] if isinstance(after, list) \
-                else num(math.degrees(after))
-        if prop.type in ("INT", "FLOAT"):
-            want = self.value if isinstance(self.value, list) else [self.value]
-            got = out["after"] if isinstance(out["after"], list) else [out["after"]]
-            if any(abs(w - g) > 1e-4 * max(1.0, abs(w)) for w, g in zip(want, got)):
-                out.update(requested=self.value, clamped=True, min=num(prop.hard_min), max=num(prop.hard_max))
+        turned = after_degrees(prop, out["after"])
+        if turned is not None:
+            out["after_degrees"] = turned
+        if clamped(prop, self.value, out["after"]):
+            out.update(requested=self.value, clamped=True, min=num(prop.hard_min), max=num(prop.hard_max))
         owner_id = self.struct.id_data
         if owner_id is not None and owner_id != self.owner and getattr(owner_id, "users", 1) > 1:
             out["shared"] = f"{type(owner_id).__name__} {owner_id.name!r} has {owner_id.users} users: they all change"
@@ -486,10 +489,10 @@ def rename_items(call):
     if dry:
         out = [{"kind": k, "from": o, "to": n, "status": "unchanged" if o == n else "would_rename"}
                for k, _, o, n in plan]
-        return [text(json.dumps({"dry_run": True, "renames": out, "renamed": 0}, ensure_ascii=False))]
+        return tools.reply({"dry_run": True, "renames": out, "renamed": 0})
     if not any(o != n for _, _, o, n in plan):
         out = [{"kind": k, "from": o, "to": n, "status": "unchanged"} for k, _, o, n in plan]
-        return [text(json.dumps({"dry_run": False, "renames": out, "renamed": 0}, ensure_ascii=False))]
+        return tools.reply({"dry_run": False, "renames": out, "renamed": 0})
     need_object_mode()
     done_list = []
     try:
@@ -543,14 +546,8 @@ def socket_value(socket):
     return vec(value)[:3] if hasattr(value, "__len__") else num(value)
 
 
-def set_material(call):
-    a = call.arguments
-    need_object_mode()
-    scene = bpy.context.scene
-    name = a["material"]
-    mine = [m for m in bpy.data.materials if m.name == name and m.library is None]
-    linked = [m for m in bpy.data.materials if m.name == name and m.library is not None]
-    material = mine[0] if mine else (linked[0] if linked else None)
+def material_settings(a):
+    """B10: the Principled BSDF inputs set_material's arguments set, {argument: [r, g, b] linear or a number}."""
     settings = {}
     for key in SOCKETS:
         if key not in a:
@@ -566,16 +563,11 @@ def set_material(call):
                 settings["alpha"] = alpha
         else:
             settings[key] = float(a[key])
-    if settings and material is not None:
-        editable(material, f"material {name!r}")
-        node = principled(material)
-        if node is None:
-            raise invalid(f"material {name!r} has its own node setup (no Principled BSDF on its output): it can be "
-                          "assigned but not changed here")
-        linked_inputs = [SOCKETS[k] for k in settings if node.inputs[SOCKETS[k]].is_linked]
-        if linked_inputs:
-            raise invalid(f"material {name!r}: {', '.join(linked_inputs)} come from other nodes (a texture?): "
-                          "not changed")
+    return settings
+
+
+def material_slots(scene, a):
+    """B10: (object, slot) for each of set_material's objects; slot None adds a slot."""
     plan = []
     for i, obj_name in enumerate(a.get("objects", [])):
         obj = find_object(scene, obj_name)
@@ -601,6 +593,63 @@ def set_material(call):
                                for j, s in enumerate(obj.material_slots))
             raise invalid(f"objects[{i}]: {obj.name!r} has {slots} material slots ({listed}): give slot")
         plan.append((obj, slot))
+    return plan
+
+
+def change_inputs(material, settings, notes, undo):
+    """B10: set the Principled BSDF's inputs and the viewport display values; `undo` gets what takes each change
+    back. Returns {argument: {before, after}}."""
+    changed = {}
+    node = principled(material)
+    if "emission_color" in settings and "emission_strength" not in settings \
+            and node.inputs["Emission Strength"].default_value == 0.0:
+        settings["emission_strength"] = 1.0
+        notes.append("Emission Strength was 0, so it was set to 1 for the emission colour to show")
+    for key, value in settings.items():
+        socket = node.inputs[SOCKETS[key]]
+        before, old = socket_value(socket), socket.default_value
+        old = list(old) if hasattr(old, "__len__") else old
+        socket.default_value = value + [1.0] if isinstance(value, list) else value
+        undo.append(lambda s=socket, v=old: setattr(s, "default_value", v))
+        changed[key] = {"before": before, "after": socket_value(socket)}
+    # the Solid view shows the material's viewport display values: keep them in step
+    old_display = (list(material.diffuse_color), material.metallic, material.roughness)
+    undo.append(lambda m=material, d=old_display: (setattr(m, "diffuse_color", d[0]),
+                                                   setattr(m, "metallic", d[1]),
+                                                   setattr(m, "roughness", d[2])))
+    display = list(material.diffuse_color)
+    if "base_color" in settings:
+        display[:3] = settings["base_color"]
+    if "alpha" in settings:
+        display[3] = settings["alpha"]
+    material.diffuse_color = display
+    if "metallic" in settings:
+        material.metallic = settings["metallic"]
+    if "roughness" in settings:
+        material.roughness = settings["roughness"]
+    return changed
+
+
+def set_material(call):
+    a = call.arguments
+    need_object_mode()
+    scene = bpy.context.scene
+    name = a["material"]
+    mine = [m for m in bpy.data.materials if m.name == name and m.library is None]
+    linked = [m for m in bpy.data.materials if m.name == name and m.library is not None]
+    material = mine[0] if mine else (linked[0] if linked else None)
+    settings = material_settings(a)
+    if settings and material is not None:
+        editable(material, f"material {name!r}")
+        node = principled(material)
+        if node is None:
+            raise invalid(f"material {name!r} has its own node setup (no Principled BSDF on its output): it can be "
+                          "assigned but not changed here")
+        linked_inputs = [SOCKETS[k] for k in settings if node.inputs[SOCKETS[k]].is_linked]
+        if linked_inputs:
+            raise invalid(f"material {name!r}: {', '.join(linked_inputs)} come from other nodes (a texture?): "
+                          "not changed")
+    plan = material_slots(scene, a)
 
     created = material is None
     if created:
@@ -608,33 +657,7 @@ def set_material(call):
     changed, notes, undo = {}, [], []  # undo: what takes back each change if a later one fails
     try:
         if settings:
-            node = principled(material)
-            if "emission_color" in settings and "emission_strength" not in settings \
-                    and node.inputs["Emission Strength"].default_value == 0.0:
-                settings["emission_strength"] = 1.0
-                notes.append("Emission Strength was 0, so it was set to 1 for the emission colour to show")
-            for key, value in settings.items():
-                socket = node.inputs[SOCKETS[key]]
-                before, old = socket_value(socket), socket.default_value
-                old = list(old) if hasattr(old, "__len__") else old
-                socket.default_value = value + [1.0] if isinstance(value, list) else value
-                undo.append(lambda s=socket, v=old: setattr(s, "default_value", v))
-                changed[key] = {"before": before, "after": socket_value(socket)}
-            # the Solid view shows the material's viewport display values: keep them in step
-            old_display = (list(material.diffuse_color), material.metallic, material.roughness)
-            undo.append(lambda m=material, d=old_display: (setattr(m, "diffuse_color", d[0]),
-                                                           setattr(m, "metallic", d[1]),
-                                                           setattr(m, "roughness", d[2])))
-            display = list(material.diffuse_color)
-            if "base_color" in settings:
-                display[:3] = settings["base_color"]
-            if "alpha" in settings:
-                display[3] = settings["alpha"]
-            material.diffuse_color = display
-            if "metallic" in settings:
-                material.metallic = settings["metallic"]
-            if "roughness" in settings:
-                material.roughness = settings["roughness"]
+            changed = change_inputs(material, settings, notes, undo)
         assigned, shared = [], {}
         for obj, slot in plan:
             if slot is None:
@@ -694,7 +717,7 @@ def frame_camera(call):
     targets = [t for t in targets if t != cam]
     if not targets:
         raise invalid("nothing to frame: name objects, or select some in Blender")
-    points = [p for t in targets for p in corners(t)]
+    points = [p for t in targets for p in tools.corners(t)]
     low = mathutils.Vector([min(p[i] for p in points) for i in range(3)])
     high = mathutils.Vector([max(p[i] for p in points) for i in range(3)])
     mid = (low + high) / 2.0

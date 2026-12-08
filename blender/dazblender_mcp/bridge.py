@@ -12,22 +12,28 @@ extension's own code:
 - export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with its exporter: plan_export or
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
+
+Both need DazBlenderBridge 0.2.0 or later (Ferry 0.2.0 installs its Daz scripts and Blender extension together): its
+importer, exporter and errors are called as that version has them.
 """
 
 import importlib
-import inspect
 import json
 import os
+import re
 import sys
 import time
 
 import bpy
 
 from . import edit, tools
-from .dbmcp.mailbox import ToolError, text
+from .dbmcp.mailbox import ToolError
+
+invalid = tools.invalid
 
 UNDO_NAME = "DazBlenderMCP import_daz_package"
 BRIDGE_ID = "dbb_bridge"  # DazBlenderBridge's extension id (its module is bl_ext.<repository>.dbb_bridge)
+BRIDGE_MIN = (0, 2, 0)  # the oldest DazBlenderBridge (its exporter.PLUGIN_VERSION) these tools call
 MAX_ROWS = 50
 MAX_WARNINGS = 20
 # export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
@@ -35,8 +41,6 @@ MAP_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's bake.SIZES
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
                   "frame_end")
-# the exporter's options from DazBlenderBridge's plan item 10.2 (its commit b5fbaac) on, passed only when asked for
-EXPORT_ANIMATION_OPTIONS = ("animation", "frame_start", "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
@@ -44,30 +48,37 @@ AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its fil
 # Blender moves the end up to a start set past it, and the start down to an end set before it
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
                   ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))
-# the importer's options from exchange format 0.10 on, passed only to an importer that has them (an older one cannot
-# read a package with animation)
-ANIMATION_OPTIONS = ("animation", "set_timeline")
+IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline")  # the importer's, each default true
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 
 
-def invalid(message):
-    return ToolError("invalid_arguments", message)
+def version_of(text):
+    """'0.10' -> (0, 10, 0): a version's leading whole numbers, to compare as numbers; () when it has none."""
+    found = re.match(r"\d+(?:\.\d+)*", text) if isinstance(text, str) else None
+    if found is None:
+        return ()
+    parts = tuple(int(p) for p in found.group().split("."))
+    return parts + (0,) * (len(BRIDGE_MIN) - len(parts))
 
 
-def _parameters(func):
-    """The names a DazBlenderBridge function takes: its options grow from version to version."""
-    try:
-        return inspect.signature(func).parameters
-    except (TypeError, ValueError):
-        return {}
+def check_version(module):
+    """B13, B14: refuse a DazBlenderBridge older than BRIDGE_MIN, or one whose exporter has no version."""
+    version = getattr(getattr(module, "exporter", None), "PLUGIN_VERSION", None)
+    if version_of(version) < BRIDGE_MIN:
+        found = f"is version {version[:40]}" if isinstance(version, str) and version else "has no version"
+        raise ToolError("failed", f"DazBlenderBridge's Blender extension here {found}: import_daz_package and "
+                                  "export_to_daz need 0.2.0 or later. The user can install Ferry 0.2.0 or later, which "
+                                  "installs DazBlenderBridge's Daz scripts and Blender extension together, and try "
+                                  "again.")
 
 
 def bridge_module():
-    """DazBlenderBridge's extension module, which must be enabled in this Blender."""
+    """DazBlenderBridge's extension module, which must be enabled in this Blender, at BRIDGE_MIN or later."""
     for key in bpy.context.preferences.addons.keys():
         if key == BRIDGE_ID or key.endswith("." + BRIDGE_ID):
             module = sys.modules.get(key)
             if module is not None and hasattr(module, "importer"):
+                check_version(module)
                 return module
     raise ToolError("failed", "DazBlenderBridge is not enabled in this Blender: import_daz_package and export_to_daz "
                               "use its importer and exporter. "
@@ -77,11 +88,7 @@ def bridge_module():
 
 def package_folder(path):
     """B13: an absolute path of a package's manifest.json, or of the folder that holds it."""
-    if not os.path.isabs(path):
-        raise invalid(f"manifest must be an absolute path: {path!r}")
-    if ".." in path.replace("\\", "/").split("/"):
-        raise invalid("manifest must not contain '..'")
-    path = os.path.normpath(path)
+    path = tools.absolute(path, "manifest")
     if os.path.isdir(path):
         folder = path
     elif os.path.isfile(path):
@@ -213,10 +220,7 @@ def import_daz_package(call):
     manifest = read_manifest(folder, schema)
     edit.need_object_mode()
 
-    options = {"apply_daz_pose": a.get("apply_daz_pose", True), "subdivision": a.get("subdivision", True)}
-    known = _parameters(bridge.importer.import_package)
-    options.update((k, a.get(k, True)) for k in ANIMATION_OPTIONS if k in known)
-
+    options = {k: a.get(k, True) for k in IMPORT_OPTIONS}
     context = bpy.context
     snapshot = Snapshot(context)
     try:
@@ -253,19 +257,10 @@ def import_daz_package(call):
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return tools.reply(out)
 
 
 # ---------------------------------------------------------------- export_to_daz (rule B14)
-
-def absolute(path, what):
-    """An absolute path without '..', normalized."""
-    if not os.path.isabs(path):
-        raise invalid(f"{what} must be an absolute path: {path!r}")
-    if ".." in path.replace("\\", "/").split("/"):
-        raise invalid(f"{what} must not contain '..'")
-    return os.path.normpath(path)
-
 
 def inside(path, folder):
     try:
@@ -275,7 +270,7 @@ def inside(path, folder):
 
 
 def content_folder(path):
-    folder = absolute(path, "content_dir")
+    folder = tools.absolute(path, "content_dir")
     if not os.path.isdir(folder):
         raise invalid(f"the content directory {folder!r} does not exist")
     return folder
@@ -285,7 +280,7 @@ def package_target(spec, imported_from, name, content_dir):
     """B14: `folder`, a new folder in an existing one or an empty folder; by default to-daz/<name>-<time> in the
     package the figure was imported from. Never inside the content directory."""
     if spec is not None:
-        folder = absolute(spec, "folder")
+        folder = tools.absolute(spec, "folder")
         if os.path.lexists(folder):
             if not os.path.isdir(folder):
                 raise invalid(f"{folder!r} is a file, not a folder")
@@ -299,10 +294,7 @@ def package_target(spec, imported_from, name, content_dir):
                 f"the figure's import package {imported_from!r} is not there to put it in" if imported_from else
                 "the figure has no import package to put it next to (was it imported from Daz Studio?)"))
         clean = "".join(c if c.isalnum() or c in " ._-" else "_" for c in name).strip(" .")[:60] or "Figure"
-        base = os.path.join(imported_from, "to-daz", f"{clean}-{time.strftime('%Y%m%d-%H%M%S')}")
-        folder, n = base, 2
-        while os.path.lexists(folder):
-            folder, n = f"{base}-{n}", n + 1
+        folder = tools.numbered(os.path.join(imported_from, "to-daz", clean))
     if inside(folder, content_dir):
         raise invalid(f"the package folder {folder!r} is inside the content directory: Daz Studio would list it as "
                       "content; choose a folder outside it")
@@ -332,10 +324,10 @@ def pose_of(arm):
 
 
 def put_back(saved):
-    """B14: DazBlenderBridge's bake before its commit d3a0111 put the pose back through each bone's matrix, which
-    rounds the last digits of the channels it decomposes again (and of the shape keys they drive; measured 2026-12-06,
-    Blender 5.2.5 and 5.3.0); from d3a0111 on it keeps the channels themselves. Either way the channels go back exactly
-    as they were, whichever version the user has."""
+    """B14: every pose channel goes back exactly as it was after the exporter, a safety net for its bake: one that
+    puts the pose back through each bone's matrix rounds the last digits of the channels it decomposes again (and of
+    the shape keys they drive), as DazBlenderBridge's did before its commit d3a0111 (measured 2026-12-06, Blender
+    5.2.5 and 5.3.0)."""
     changed = False
     for pb, values in saved:
         for channel, value in zip(POSE_CHANNELS, values):
@@ -346,12 +338,9 @@ def put_back(saved):
         bpy.context.view_layer.update()
 
 
-def export_to_daz(call):
-    a = call.arguments
-    t0 = time.monotonic()
-    context = bpy.context
-    scene = context.scene
-    content_dir = content_folder(a["content_dir"])
+def export_kind(a):
+    """B14: True for clothing (`figure` given), False for a figure's changes; options of the other kind, and options
+    that do not go together, are refused."""
     wear = "figure" in a
     wrong = [k for k in (FIGURE_OPTIONS if wear else CLOTHING_OPTIONS) if k in a]
     if wrong:
@@ -364,6 +353,29 @@ def export_to_daz(call):
     if not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
         raise invalid("nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a "
                       "Blender-made mesh as clothing)")
+    return wear
+
+
+def asset_row(asset, content_dir):
+    """B14: one asset of the package as the result lists it."""
+    row = {"type": asset.get("type"), "name": asset.get("name"), "target": asset.get("target_label"),
+           "file": shown(asset.get("path", ""), content_dir)}
+    if asset.get("type") == "morph":
+        row["value"] = asset.get("value")
+    if asset.get("saved_path"):
+        row["saved_path"] = shown(asset["saved_path"], content_dir)
+    if asset.get("type") == "displacement":
+        row["material"] = asset.get("material")
+    return row
+
+
+def export_to_daz(call):
+    a = call.arguments
+    t0 = time.monotonic()
+    context = bpy.context
+    scene = context.scene
+    content_dir = content_folder(a["content_dir"])
+    wear = export_kind(a)
     if "object" in a:
         obj = tools.find_object(scene, a["object"])
     else:
@@ -378,9 +390,7 @@ def export_to_daz(call):
     edit.need_object_mode()  # the exporter would switch modes itself; the other tools refuse instead
 
     # what the exporter raises for what it refuses (anything else is a failure of its own)
-    expected: tuple[type[BaseException], ...] = tuple(
-        e for e in (getattr(exporter, "ExportError_", None), getattr(clothing, "ClothingError", None),
-                    getattr(dson, "DsonError", None)) if isinstance(e, type) and issubclass(e, BaseException))
+    expected = (exporter.ExportError_, clothing.ClothingError, dson.DsonError)
 
     def parts(o):
         try:
@@ -407,14 +417,7 @@ def export_to_daz(call):
             options = {"shape_keys": tuple(a.get("shape_keys", ())), "export_pose": bool(a.get("pose", False)),
                        "bake_detail": bool(a.get("bake_detail", False)), "map_size": a.get("map_size", 2048),
                        "report": report}
-            if "pose_name" in a:
-                options["pose_name"] = a["pose_name"]
-            if a.get("animation"):
-                if not set(EXPORT_ANIMATION_OPTIONS) <= set(_parameters(exporter.plan_export)):
-                    raise ToolError("failed", "animation needs DazBlenderBridge's plan item 10.2 (its commit b5fbaac) "
-                                              "or later: update its Blender extension and Daz scripts together; "
-                                              "nothing was written")
-                options.update((k, a[k]) for k in EXPORT_ANIMATION_OPTIONS if k in a)
+            options.update((k, a[k]) for k in ("pose_name", "animation", "frame_start", "frame_end") if k in a)
             files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
             warnings = []
             if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
@@ -452,17 +455,7 @@ def export_to_daz(call):
                                   f"{tools.clip(e, 1000)} (files it wrote may be in {folder} and in "
                                   f"{content_dir})") from None
 
-    rows = []
-    for asset in assets[:MAX_ROWS]:
-        row = {"type": asset.get("type"), "name": asset.get("name"), "target": asset.get("target_label"),
-               "file": shown(asset.get("path", ""), content_dir)}
-        if asset.get("type") == "morph":
-            row["value"] = asset.get("value")
-        if asset.get("saved_path"):
-            row["saved_path"] = shown(asset["saved_path"], content_dir)
-        if asset.get("type") == "displacement":
-            row["material"] = asset.get("material")
-        rows.append(row)
+    rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
     out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
            "content_dir": content_dir.replace("\\", "/"), "format_version": manifest.get("format_version"),
@@ -478,4 +471,4 @@ def export_to_daz(call):
         bake = report["bake"]
         out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),
                        "max_cm": round(float(bake.get("max_cm", 0.0)), 4), "seconds": bake.get("seconds")}
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return tools.reply(out)

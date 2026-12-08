@@ -690,7 +690,7 @@ class DazScriptTest(unittest.TestCase):
         # rule D11: DazBlenderBridge's own exporter writes the package, found through DBB_SCRIPTS or else in a content
         # directory; the folder is new or empty and outside the content directories; slider groups are matched by key;
         # the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history;
-        # animation needs an exporter of exchange format 0.10 or later and is passed on only when asked for
+        # animation is passed on (false unless asked for)
         tmp = self.folder()
         lib, scripts, out = tmp + "/lib", tmp + "/scripts", tmp + "/out"
         for d in (lib + "/Scripts/DazBlenderBridge", scripts, out, tmp + "/nolib", tmp + "/noscripts"):
@@ -708,7 +708,7 @@ class DazScriptTest(unittest.TestCase):
                                             "sliders": ["head/EXPRESSIONS"]}, **base)
         r = json.loads(got["out"]["content"][0]["text"])
         self.assertEqual((r["manifest"], r["folder"], r["format_version"], r["bridge_version"]),
-                         (out + "/pkg/manifest.json", out + "/pkg", "0.10", "0.1.0"))
+                         (out + "/pkg/manifest.json", out + "/pkg", "0.10", "0.2.0"))
         self.assertIsNone(r["animation"])
         self.assertEqual([(o["id"], o["type"], o["vertices"], o["shape_keys"], o["hd_level"]) for o in r["objects"]],
                          [("genesis9", "figure", 25182, 2, 0), ("shirt", "figure", 4000, 0, 1)])
@@ -724,7 +724,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((export["folder"], export["nodes"], export["morphs"], export["activeMorphs"], export["hd"],
                           export["sliders"], export["busyCursor"]),
                          (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
-        self.assertEqual(export["animation"], "absent")  # an exporter older than 0.10 gets the options it knows
+        self.assertIs(export["animation"], False)
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
 
         # animation: asked for, it is passed on and the exporter's summary comes back
@@ -764,17 +764,6 @@ class DazScriptTest(unittest.TestCase):
             self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], args)
             self.assertEqual((got["cursor"], got["undo"]), ([], []), args)
         self.assertEqual(os.listdir(tmp + "/docs/DazBlenderMCP/exports"), exports)
-        # an exporter older than exchange format 0.10 would ignore animation and write a still: refused the same way
-        for old in ("0.9", "0.1"):
-            got = self.run_tool("export_to_blender", {"folder": out + "/old", "animation": True},
-                                **dict(base, bridge=dict(bridge, format=old)))
-            self.assertEqual(got["out"]["error"]["code"], "failed", old)
-            self.assertIn("exchange format 0.10 or later; this one writes " + old, got["out"]["error"]["message"])
-            self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], old)
-            self.assertEqual((got["cursor"], got["undo"]), ([], []), old)
-        self.assertFalse(os.path.exists(out + "/old"))
-        self.assertEqual(self.text("export_to_blender", {"folder": out + "/old9", "animation": False},
-                                   **dict(base, bridge=dict(bridge, format="0.9")))["animation"], None)
         e = self.error("export_to_blender", {}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
         self.assertEqual(e["code"], "invalid_arguments")
         self.assertIn("nothing to export", e["message"])
@@ -907,8 +896,7 @@ class DazScriptTest(unittest.TestCase):
 
     def test_load_from_blender_animation(self):
         # rule D12: an animated package (DazBlenderBridge's plan item 10.2) sets Daz Studio's timeline; the result gives
-        # it and each pose's frames, keys and blocked channels; a failed load puts the timeline back too; a loader from
-        # before 10.2 (no "timeline" in its result) would load it as a still pose: cancelled and said
+        # it and each pose's frames, keys and blocked channels; a failed load puts the timeline back too
         tmp = self.folder()
         lib, content, pkg, still = tmp + "/lib", tmp + "/content", tmp + "/pkg", tmp + "/still"
         for d in (lib + "/Scripts/DazBlenderBridge", content, pkg, still):
@@ -950,14 +938,9 @@ class DazScriptTest(unittest.TestCase):
             self.assertIn("The scene was put back.", got["out"]["error"]["message"] + ".")
             self.assertEqual((got["timeline"], got["undo"]), (mine, ["hold", "cancel"]), load)
 
-        # a loader from before DazBlenderBridge's plan item 10.2: cancelled, said, the timeline put back
-        old = {k: v for k, v in result.items() if k != "timeline"}
-        old["poses"] = [{k: v for k, v in result["poses"][0].items() if k not in ("frames", "keys", "blocked")}]
-        got = self.run_tool("load_from_blender", {"manifest": pkg}, **dict(base, bridge={"load": {"result": old}}))
-        self.assertEqual(got["out"]["error"]["code"], "failed")
-        self.assertIn("load it as a still pose (they are from before its plan item 10.2)", got["out"]["error"]["message"])
-        self.assertEqual((got["timeline"], got["undo"]), (mine, ["hold", "cancel"]))
-        # the same loader with a still package, or with the pose left out, is fine; the result has no timeline
+        # a still package, or the pose left out: the loader sets no timeline (its result's is null), and so does the
+        # result
+        still_result = dict(result, timeline=None, poses=[])
         for args in ({"manifest": still}, {"manifest": pkg, "pose": False}):
             if "pose" in args:  # something besides the pose to load
                 with open(pkg + "/manifest.json", encoding="utf-8") as f:
@@ -966,8 +949,48 @@ class DazScriptTest(unittest.TestCase):
                                     "path": content + "/data/Belly.dsf"})
                 with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
                     json.dump(m, f)
-            r = self.text("load_from_blender", args, **dict(base, bridge={"load": {"result": dict(old, poses=[])}}))
-            self.assertIsNone(r["timeline"], args)
+            got = self.ok("load_from_blender", args, **dict(base, bridge={"load": {"result": still_result}}))
+            self.assertIsNone(json.loads(got["out"]["content"][0]["text"])["timeline"], args)
+            self.assertEqual(got["timeline"], mine, args)
+
+    def test_bridge_version(self):
+        # rules D11 and D12: DazBlenderBridge's Daz scripts older than 0.2.0 (their PLUGIN_VERSION compared as
+        # numbers, part by part), or without a version, are refused before anything is written or loaded, saying to
+        # install Ferry 0.2.0 or later
+        tmp = self.folder()
+        lib, out, pkg = tmp + "/lib", tmp + "/out", tmp + "/pkg"
+        for d in (lib + "/Scripts/DazBlenderBridge", out, pkg):
+            os.makedirs(d)
+        for name in ("dbb_export.js", "dbb_import.js"):
+            open(lib + "/Scripts/DazBlenderBridge/" + name, "w").close()
+        with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
+            json.dump({"format": "dazblender-exchange", "format_version": "0.10", "direction": "blender_to_daz",
+                       "assets": [{"type": "morph", "name": "Belly", "content_dir": tmp, "path": tmp + "/b.dsf"}]}, f)
+        calls = {"export_to_blender": "exportPackage", "load_from_blender": "readManifest"}
+        for tool, args in (("export_to_blender", {"folder": out + "/new"}), ("load_from_blender", {"manifest": pkg})):
+            module = lib + "/Scripts/DazBlenderBridge/" + ("dbb_export.js" if tool == "export_to_blender"
+                                                            else "dbb_import.js")
+            for version, words in (("0.1.9", "are version 0.1.9;"), ("0.1.10", "are version 0.1.10;"),
+                                   (None, "have no version;"), ("dev", "are version dev;")):
+                with self.subTest(tool=tool, version=version):
+                    got = self.run_tool(tool, args, content={"dirs": [lib], "loads": {}}, bridge={"version": version})
+                    self.assertFalse(got["out"]["ok"])
+                    self.assertEqual(got["out"]["error"]["code"], "failed")
+                    message = got["out"]["error"]["message"]
+                    self.assertIn("the DazBlenderBridge Daz scripts installed in Daz Studio (" + module + ") " + words,
+                                  message)
+                    self.assertIn("needs 0.2.0 or later. The user can install Ferry 0.2.0 or later, which installs "
+                                  "DazBlenderBridge's Daz scripts and Blender extension together", message)
+                    self.assertEqual([c["call"] for c in got["bridge"]], ["require"])
+                    self.assertEqual((got["cursor"], got["undo"]), ([], []))
+                    self.assertFalse(os.path.exists(out + "/new"))
+                shutil.rmtree(out + "/new", True)
+            # 0.10.0 is newer than 0.2.0 (a string comparison would say older)
+            for version in ("0.2.0", "0.2", "0.10.0", "0.3.0-dev", "1.0.0"):
+                with self.subTest(tool=tool, version=version):
+                    got = self.ok(tool, args, content={"dirs": [lib], "loads": {}}, bridge={"version": version})
+                    self.assertIn(calls[tool], [c["call"] for c in got["bridge"]])
+                shutil.rmtree(out + "/new", True)
 
     def test_set_environment(self):
         # rule D13: Iray's Environment Options node, made when the scene has none yet (inside the undo step); the mode

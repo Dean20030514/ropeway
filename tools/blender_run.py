@@ -47,6 +47,7 @@ def run_one(version, script, script_args):
         result_path = os.path.join(tmp, "result.json")
         env = dict(os.environ)
         env["BLENDER_USER_RESOURCES"] = os.path.join(profiles, version) if profiles else os.path.join(tmp, "user")
+        os.makedirs(env["BLENDER_USER_RESOURCES"], exist_ok=True)  # missing, Blender loads the real preferences
         env["DBB_MAILBOX"] = os.path.join(tmp, "mailbox")  # never the user's shared mailbox
         if profiles:
             env["DBB_TEST_INSTALLED"] = "1"

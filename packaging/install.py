@@ -99,7 +99,9 @@ class Env:
         one profile per version (as %APPDATA%\\Blender Foundation\\Blender does), so each version keeps its own."""
         environ = dict(self.environ)
         if self.sandbox and environ.get("BLENDER_USER_RESOURCES"):
-            environ["BLENDER_USER_RESOURCES"] = os.path.join(environ["BLENDER_USER_RESOURCES"], "%d.%d" % version)
+            folder = os.path.join(environ["BLENDER_USER_RESOURCES"], "%d.%d" % version)
+            os.makedirs(folder, exist_ok=True)  # while it is missing Blender loads the user's real preferences
+            environ["BLENDER_USER_RESOURCES"] = folder
         return environ
 
     def elevate(self, parameters):

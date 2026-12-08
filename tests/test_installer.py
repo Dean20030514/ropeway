@@ -67,6 +67,7 @@ class FakeEnv(inst.Env):
             os.makedirs(self.daz_plugins, exist_ok=True)
         self.running = set(running)
         self.commands = []
+        self.real_prefs_loaded = []  # Blender started with BLENDER_USER_RESOURCES missing reads the real preferences
 
     def registry(self):
         return {"ContentDir0": os.path.join(self.real, "My Library"),
@@ -81,6 +82,8 @@ class FakeEnv(inst.Env):
     def run(self, cmd, timeout=300, environ=None):
         self.commands.append(list(cmd))
         profile = (environ or self.environ).get("BLENDER_USER_RESOURCES") or os.path.join(self.real, "blender-profile")
+        if (environ or self.environ).get("BLENDER_USER_RESOURCES") and not os.path.isdir(profile):
+            self.real_prefs_loaded.append(profile)
         ext = os.path.join(profile, "extensions")
         prefs = os.path.join(profile, "prefs.json")
         enabled = []
@@ -236,6 +239,8 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(sorted(record["scripts"]["files"]), ["Send to Blender.dsa", "dbb_export.js"])
         self.assert_real_untouched(env)
         self.assertEqual(run(env, "status", self.pkg)[0], 0)
+        # 2026-12-08: Blender 5.2 and 5.3 load the user's real preferences while BLENDER_USER_RESOURCES is missing
+        self.assertEqual(env.real_prefs_loaded, [])
 
     def test_uninstall_leaves_other_files_and_extensions(self):
         env = self.env()

@@ -646,6 +646,12 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Everything is redirected into `work/release-runs/<time>/`: `install.cmd --data --content-dir --daz-plugins` and
   `BLENDER_USER_RESOURCES=<run>\blender`, which the installer's test mode splits into one profile per version
   (`<run>\blender\5.2`, `...\5.3`). The installer refuses a step whose location is not redirected.
+- `BLENDER_USER_RESOURCES` must name a folder that exists before Blender starts (measured 2026-12-08, Blender 5.2.5
+  and 5.3.0): while it is missing, Blender loads the user's real preferences (their enabled add-ons, here the real
+  profile's `dbb_bridge` and `dazblender_mcp`) although `user_resource()` and the `user_default` repository point
+  into the missing folder; installing and enabling there then fails on 5.3 ("Repo module ... not a sub-module!").
+  With an existing empty folder the preferences are the factory ones. The installer's test mode and
+  `tools/blender_run.py` create the folder first; `--factory-startup` also keeps the real preferences out.
 - Blender with the installed extension: `tools/blender_run.py` with `DBB_BLENDER_PROFILES=<run>\blender` uses that
   profile and starts without `--factory-startup` (the installer's preferences enable the extension), and sets
   `DBB_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the

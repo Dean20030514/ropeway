@@ -7,8 +7,9 @@ last import made: SHA-256 of the exact bytes (float32 as Blender stores them) of
 UVs, shape keys, vertex weights, drivers and custom properties, every armature's bones, pose and constraints. Writes
 perf-<label>-<version>.json into the run folder.
 With --before: the fingerprint must equal the earlier one part by part (plan item 15: "导入结果与改前逐值相同");
---accept 1 adds item 15's numbers (package under 1/3, reading at most 0.5 s, the whole import 40% faster; the Daz
-write time is checked from result.json: at most 2 s).
+--accept 1 adds item 15's numbers (the exchange data, manifest and objects/ without the textures Daz made, under 1/3:
+user decision 2026-12-08, plan.md "已答复" 19; reading at most 0.5 s, the whole import 40% faster; the Daz write time
+is checked from result.json: at most 2 s).
 """
 
 import ctypes
@@ -33,6 +34,11 @@ class _Memory(ctypes.Structure):
         (n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
                                        "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
                                        "PagefileUsage", "PeakPagefileUsage")]
+
+
+def exchange_size(folder):
+    """Bytes of a package's exchange data: manifest.json and objects/ (object and array files), not its textures."""
+    return os.path.getsize(os.path.join(folder, "manifest.json")) + folder_size(os.path.join(folder, "objects"))
 
 
 def memory_mb():
@@ -179,8 +185,9 @@ def main():
     daz = load(os.path.join(run, "result.json"))
     folder = os.path.join(run, "pkg-perf-1")
     checks, info = {}, {"blender": bpy.app.version_string, "label": label, "package": folder,
-                        "package_bytes": folder_size(folder), "daz": {k: {"timings": v["timings"], "bytes": v["bytes"]}
-                                                                    for k, v in daz["exports"].items() if v},
+                        "package_bytes": folder_size(folder), "exchange_bytes": exchange_size(folder),
+                        "daz": {k: {"timings": v["timings"], "bytes": v["bytes"]}
+                                for k, v in daz["exports"].items() if v},
                         "sliders": daz["info"].get("sliders")}
     checks["daz_run"] = bool(daz["ok"]) and not daz["errors"]
     info["imports"] = []
@@ -204,8 +211,10 @@ def main():
         prev = load(args["before"].format(version=version))["info"]
         diff = differences(prev["fingerprint"], info["fingerprint"])
         info["differences"] = diff[:40]
-        info["compared_to"] = {"package_bytes": prev["package_bytes"], "best_timings": prev["best_timings"],
-                               "size_ratio": info["package_bytes"] / prev["package_bytes"],
+        prev_exchange = prev.get("exchange_bytes") or exchange_size(prev["package"])
+        info["compared_to"] = {"package_bytes": prev["package_bytes"], "exchange_bytes": prev_exchange,
+                               "best_timings": prev["best_timings"],
+                               "size_ratio": info["exchange_bytes"] / prev_exchange,
                                "total_ratio": best["total"] / prev["best_timings"]["total"]}
         checks["same_result"] = not diff
         if args.get("accept") == "1":

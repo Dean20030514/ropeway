@@ -439,7 +439,8 @@ def cube_shirt(fig=None, grin=False):
              "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[12, 0.0, 0.0, 2.0], [13, 0.0, 0.0, 2.0]],
              "control": "ShirtFix:Value"},
         ] + ([{"name": "Grin", "label": "Grin", "group": TESTS + "/Face", "kind": "expression", "value": 0.0,
-               "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[8, -1.1, 0.0, 0.0], [9, 1.1, 0.0, 0.0]],
+               # float32 values, as array files store them (format/SPEC.md "Array files"), so they read back equal
+               "min": 0.0, "max": 1.0, "source_url": None, "deltas": [[8, -1.125, 0.0, 0.0], [9, 1.125, 0.0, 0.0]],
                "control": None}] if grin else []),
         "controls": [
             _ctl("ShirtFix:Value", "Shirt Fix", 0.0, 0.0, 1.0, True,

@@ -67,12 +67,12 @@ function prepareFolder(folder, keepFiles) {
     if (!new DzDir(objects).exists() && !dir.mkpath(objects)) {
         throw new Error("cannot create folder " + objects);
     }
-    // A package written earlier into the same folder: remove its object files so none are left over.
-    // Only when manifest.json says the folder is an exchange package, so no other files are ever touched.
+    // A package written earlier into the same folder: remove its object files (and their array files) so none are
+    // left over. Only when manifest.json says the folder is an exchange package, so no other files are ever touched.
     const old = readText(folder + "/manifest.json");
     if (old && old.indexOf(FORMAT) >= 0) {
         const od = new DzDir(objects);
-        const names = od.entryList(["*.json"], DzDir.Files);
+        const names = od.entryList(["*.json", "*" + ARRAY_SUFFIX], DzDir.Files);
         for (let i = 0; i < names.length; i++) {
             od.remove(names[i]);
         }
@@ -101,6 +101,112 @@ function prepareFolder(folder, keepFiles) {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------- array files
+
+// format/SPEC.md "Array files" (plan item 15.3): the large arrays of an Object go to objects/<id>.bin, and its JSON
+// file holds a Block ({ offset, count }) in their place. Typed arrays are little-endian on Windows.
+const ARRAY_SUFFIX = ".bin";
+
+function ArrayWriter() {
+    this.buffers = [];
+    this.size = 0;
+}
+
+ArrayWriter.prototype.block = function (count, parts) {
+    if (parts.length && parts[0] instanceof Float64Array && this.size % 8) {
+        const pad = 8 - this.size % 8;
+        this.buffers.push(new ArrayBuffer(pad));
+        this.size += pad;
+    }
+    const offset = this.size;
+    for (let i = 0; i < parts.length; i++) {
+        if (parts[i].byteLength) {
+            this.buffers.push(parts[i].buffer);
+            this.size += parts[i].byteLength;
+        }
+    }
+    return { offset: offset, count: count };
+};
+
+function cornerList(polys) {
+    // [corner counts (Uint32Array), every corner (Uint32Array)] of an array of polygons
+    const n = polys.length;
+    const sizes = new Uint32Array(n);
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+        sizes[i] = polys[i].length;
+        total += polys[i].length;
+    }
+    const flat = new Uint32Array(total);
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+        const p = polys[i];
+        for (let j = 0; j < p.length; j++) {
+            flat[k++] = p[j];
+        }
+    }
+    return [sizes, flat];
+}
+
+function copyOf(record) {
+    const out = {};
+    Object.keys(record).forEach(function (k) { out[k] = record[k]; });
+    return out;
+}
+
+function encodeArrays(record) {
+    // { record: a copy of the Object with Blocks in place of its large arrays, buffers: the array file's bytes }
+    const w = new ArrayWriter();
+    const rec = copyOf(record);
+    const mesh = rec.mesh = copyOf(record.mesh);
+    const nv = mesh.vertices.length;
+    const v = new Float64Array(nv * 3);
+    for (let i = 0; i < nv; i++) {
+        const p = mesh.vertices[i];
+        v[i * 3] = p[0]; v[i * 3 + 1] = p[1]; v[i * 3 + 2] = p[2];
+    }
+    mesh.vertices = w.block(nv, [v]);
+    mesh.faces = w.block(mesh.faces.length, cornerList(mesh.faces));
+    ["face_group_indices", "face_materials"].forEach(function (name) {
+        mesh[name] = w.block(mesh[name].length, [new Uint32Array(mesh[name])]);
+    });
+    mesh.uv_sets = mesh.uv_sets.map(function (uv) {
+        const out = copyOf(uv);
+        const n = uv.coords.length;
+        const c = new Float32Array(n * 2);
+        for (let i = 0; i < n; i++) {
+            c[i * 2] = uv.coords[i][0]; c[i * 2 + 1] = uv.coords[i][1];
+        }
+        out.coords = w.block(n, [c]);
+        out.face_indices = w.block(uv.face_indices.length, [cornerList(uv.face_indices)[1]]);
+        return out;
+    });
+    if (record.skin) {
+        const skin = rec.skin = copyOf(record.skin);
+        skin.weights = {};
+        Object.keys(record.skin.weights).forEach(function (bone) {
+            const list = record.skin.weights[bone];
+            const idx = new Uint32Array(list.length), wt = new Float32Array(list.length);
+            for (let i = 0; i < list.length; i++) {
+                idx[i] = list[i][0]; wt[i] = list[i][1];
+            }
+            skin.weights[bone] = w.block(list.length, [idx, wt]);
+        });
+    }
+    rec.morphs = record.morphs.map(function (m) {
+        const out = copyOf(m);
+        const d = m.deltas, n = d.length;
+        const idx = new Uint32Array(n), xyz = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+            const e = d[i];
+            idx[i] = e[0]; xyz[i * 3] = e[1]; xyz[i * 3 + 1] = e[2]; xyz[i * 3 + 2] = e[3];
+        }
+        out.deltas = w.block(n, [idx, xyz]);
+        return out;
+    });
+    return { record: rec, buffers: w.buffers };
 }
 
 // ---------------------------------------------------------------- textures
@@ -2468,6 +2574,9 @@ function exportPackageNow(opts) {
     const objectRecords = []; // manifest entries
     t = Date.now();
     timings.strands = 0;
+    // where the write phase goes (plan item 15): reading materials (and writing the textures Daz composites), the
+    // mesh, the skeleton and skin weights, then encoding and writing the object and array files
+    const parts = timings.write_parts = { materials: 0, mesh: 0, figure: 0, encode: 0, files: 0 };
     families.forEach(function (fam) {
         fam.forEach(function (f) {
             const e = f.entry;
@@ -2476,8 +2585,13 @@ function exportPackageNow(opts) {
             }
             const node = e.node;
             const nv = f.rest.length / 3;
+            let tp = Date.now();
             const mats = update ? { materials: [], groupToMaterial: {} }
                 : exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
+            parts.materials += Date.now() - tp;
+            tp = Date.now();
+            const mesh = e.strands || update ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial);
+            parts.mesh += Date.now() - tp;
             const toRef = e.conform && fam[0].entry.reference && nodeKey(e.conform) === nodeKey(fam[0].entry.node);
             // a slider update carries the expression morphs of the sliders it adds (and the clothing's that follow
             // them), for the mesh of nv vertices in Blender
@@ -2496,7 +2610,7 @@ function exportPackageNow(opts) {
                 // the frame of the node's own channels, for the way back (format/SPEC.md "Animation", plan item 10.2)
                 node: { center: vec3(node.getOrigin()), orientation: quatHamilton(node.getOrientation()),
                     rotation_order: String(node.getRotationOrder()) },
-                mesh: e.strands || update ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial),
+                mesh: mesh,
                 materials: mats.materials,
                 morphs: morphs,
             };
@@ -2531,7 +2645,9 @@ function exportPackageNow(opts) {
                 record.source.vertex_count = 0;
             }
             if (e.type === "figure") {
+                tp = Date.now();
                 const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, !!update);
+                parts.figure += Date.now() - tp;
                 const corr = corrOf[nodeKey(node)];
                 record.graft = null;
                 const graft = update ? null : exportGraft(node);
@@ -2560,7 +2676,14 @@ function exportPackageNow(opts) {
                 timings.caches = (timings.caches || 0) + Date.now() - tc;
             }
             objectRecords.push({ id: record.id, type: record.type, label: record.label });
-            writeText(folder + "/objects/" + e.id + ".json", asciiJson(record, false) + "\n");
+            tp = Date.now();
+            const encoded = encodeArrays(record);
+            const text = asciiJson(encoded.record, false) + "\n";
+            parts.encode += Date.now() - tp;
+            tp = Date.now();
+            writeBinary(folder + "/objects/" + e.id + ARRAY_SUFFIX, encoded.buffers);
+            writeText(folder + "/objects/" + e.id + ".json", text);
+            parts.files += Date.now() - tp;
             const done = { id: e.id, type: e.type, label: record.label, vertices: update ? 0 : nv,
                 morphs: morphs.length, hd: record.hd ? record.hd.level : 0 };
             if (update) {

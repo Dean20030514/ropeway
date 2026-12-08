@@ -50,7 +50,11 @@ def _hd_record(obj):
     if not folder or not oid or not os.path.isfile(path):
         raise BakeError(f"{obj.name}: the package its Daz HD shape came from ({folder or 'unknown'}) is gone; the "
                         "detail is measured from that shape, so import the figure again")
-    rec = package.load_json(path)
+    try:
+        rec = package.read_object(folder, oid)  # its faces are in the array file (format/SPEC.md "Array files")
+    except package.PackageError as e:
+        raise BakeError(f"{obj.name}: the package its Daz HD shape came from cannot be read any more ({e}); import "
+                        "the figure again") from None
     if rec.get("hd") is None:
         raise BakeError(f"{obj.name}: the package has no HD shape for it any more; import the figure again")
     return folder, rec

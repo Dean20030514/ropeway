@@ -15,6 +15,7 @@ A package is a folder:
 <name>/
   manifest.json          the Manifest record
   objects/<id>.json      one Object record per entry in manifest.objects
+  objects/<id>.bin       the large arrays of that Object (binary, see "Array files")
   textures/...           optional: images the writer created, referenced by MaterialValue.image
   strands/<id>.bin       optional: the strands of an Object with `strands` (binary, see "Strands")
   hd/<id>.bin            optional: the subdivided shape of an Object with `hd` (binary, see "HD shapes")
@@ -66,12 +67,42 @@ A package is a folder:
   (0.10 was not released yet), so a 0.10 reader that does not know one ignores it.
 - Changes in 0.11: pose updates (`Object.update` and `Object.update_of`, rule 26; see "Pose updates") and slider
   updates (`Object.update` `"sliders"`; see "Slider updates"). A 0.10 reader would take an update for a figure
-  without a mesh, so the version changes, and 0.11 readers do not read 0.10 packages (rule 1).
+  without a mesh, so the version changes, and 0.11 readers do not read 0.10 packages (rule 1). Array files
+  (`objects/<id>.bin`, the Block record, rule 27; see "Array files"; plan item 15.3) were added before 0.11 was
+  released: the vertices, faces, UVs, skin weights and morph deltas left the object files.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
   Windows. The messages are unchanged, but 0.1 and 0.2 programs must not share an inbox, so they do not read each
   other's messages.
+
+## Array files
+
+The arrays that make up most of a package (Genesis 9 with 398 sliders: 51.4 MB of JSON objects, 15.5 MB with array
+files) are kept in binary, one file per Object: `objects/<id>.bin` next to `objects/<id>.json`, little-endian, no
+header. In the object file each of these fields holds a Block (`{"offset": 0, "count": 27503}`): `offset` is where
+its bytes start in the array file, `count` the number of items of the array. Readers put the array in place of the
+Block before anything else, so the record tables, the rules and every program after reading see the arrays.
+
+| Field | Bytes at `offset` |
+|---|---|
+| `Mesh.vertices` | `count` × 3 float64 (x, y, z) |
+| `Mesh.faces` | `count` uint32 corner counts, then every corner's vertex index (uint32), face after face |
+| `Mesh.face_group_indices`, `Mesh.face_materials` | `count` uint32 |
+| `UVSet.coords` | `count` × 2 float32 (u, v) |
+| `UVSet.face_indices` | every corner's coordinate index (uint32), face after face, as `Mesh.faces` gives the corners; `count` is the number of faces |
+| `Skin.weights` (each bone) | `count` uint32 vertex indices, then `count` float32 weights |
+| `Morph.deltas` | `count` uint32 vertex indices, then `count` × 3 float32 offsets (dx, dy, dz) |
+
+- Each Block starts at a multiple of 4 bytes, the vertices' at a multiple of 8. Blocks may come in any order; bytes no
+  Block names are ignored.
+- The vertices are float64 because the rest shape is a sum the writer works out (the morphs at their values on the
+  base shape); measured on Genesis 9 (plan item 15.3, 2026-12-08), 10966 of its coordinates are not float32 values,
+  and storing them as float32 would move 721 coordinates of the meshes and 27503 of the shape keys in Blender by one
+  float32 step. Daz Studio keeps the UVs, weights and morph deltas it reads as float32; a delta the
+  writer adds up from several morphs (a shape morph that drives others) is rounded to float32 when it is written.
+- `src/dbb_format/arrays.py` reads and writes array files; `package.read_package` and `package.read_object` give the
+  Objects with their arrays in place.
 
 ## Space and units
 
@@ -831,12 +862,19 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `level` | integer | yes | | Subdivision level, 1 to 4 (Daz's View SubD Level while it was read). |
 | `vertex_count` | integer | yes | | Number of points: the vertex count of the mesh after `level` Catmull-Clark steps. |
 
+### Block
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `offset` | integer | yes | | Where the array starts in the object's array file, in bytes (see "Array files"). |
+| `count` | integer | yes | | Number of items of the array. |
+
 ### Mesh
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `vertex_count` | integer | yes | | Number of vertices. |
-| `vertices` | array<vec3> | yes | | Rest shape in object space (see "Shapes and morphs"). |
+| `vertices` | array<vec3> | yes | | Rest shape in object space (see "Shapes and morphs"). In an array file (see "Array files"), as `faces` to `face_materials`. |
 | `faces` | array<polygon> | yes | | Polygons as vertex indices, in Daz's winding order. |
 | `face_groups` | array<string> | yes | | Polygon group names (Daz face groups). |
 | `face_group_indices` | array<integer> | yes | | Per face, an index into `face_groups`. |
@@ -1099,6 +1137,11 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     which follows rule 25's checks of `fitted_to`. A pose update has no `morphs`. A slider update has `morphs` of kind
     `expression` only, whose vertex indices are below `Source.vertex_count` (at least 1), no `animation`, and, when its
     `conform_target` is null, at least one slider Control.
+27. Array files: every Object has `objects/<id>.bin`; in its object file each field "Array files" lists holds a Block
+    (an array there is refused); `offset` and `count` are not negative, `offset` is a multiple of 4 (8 for
+    `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
+    `Mesh.faces`. The numbers read are then checked as the tables and rules say (finite, weights from 0 to 1, indices
+    in range).
 
 ## DSON assets written by "Blender to Daz"
 

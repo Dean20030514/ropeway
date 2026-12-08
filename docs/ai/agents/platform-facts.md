@@ -728,3 +728,26 @@ the fastest of three imports into an empty scene:
   went from 0.43 to 0.55 s); numpy float64 arithmetic and one `astype(np.float32)` give the same float32 bits as
   Blender's conversion of a list of the same doubles (C cast, round to nearest) and took the phase to 0.27-0.30 s.
 - An integer beyond a float's range is valid JSON; `math.isfinite` raises `OverflowError` on it (fixed in 15.1).
+- Array files (15.3, format/SPEC.md "Array files"): the same export's objects 51.4 -> 15.5 MB (0.30; the 28.9 MB of
+  eye textures Daz composites are unchanged); reading 0.71-0.74 -> 0.45-0.47 s (the fastest of three; single imports
+  0.45-0.52 s), the whole import 1.54-1.57 -> 1.18-1.28 s (2.41-2.42 s before item 15: -47 to -51%); first import's
+  peak working set 688-695 -> 694-707 MB. Decoding into the record's lists takes 0.21-0.30 s with the cyclic garbage
+  collector on, 0.09 s with it off (Python 3.15 outside Blender): most of it is the collector passing over the million
+  new lists (morph deltas, weights); validation takes about 0.19 s.
+- Turning the collector off while reading (tried in 15.3, not kept): reading 0.44-0.47 -> 0.37 s, the whole import
+  1.22 -> 1.15 s, part of the work coming back in the next collections (Blender 5.3's Python 3.13 outside Blender, a
+  300000-object heap standing in for Blender's: 0.49 -> 0.38 s, then 0.05 s more in the next 200000 allocations).
+  It shifts when Python's later full collections fall: `tests/blender/test_ifacialmocap_synth.py` then dropped a
+  frame slot in its first recording (`first_recording_steady`, gap 0.8 instead of 0.4) in 3 of 5 runs on 5.3, against
+  0 of 6 runs of the code before 15.3 and 0 of 3 of 15.3 with the collector on. The live receiver places frames by
+  arrival time (`ifacialmocap.slots`), so a main-thread pause of a full collection on top of the test's simulated
+  stalls skips a slot.
+- Daz Studio 6.26 writing the same G9 package (`timings.write_parts`, run `20261208-042648-Perf`): encoding the arrays
+  and the JSON 0.15-0.19 s, writing the files 0.03 s (JSON text with the arrays: most of the 4.7 s write phase
+  before). The write phase is now 3.1-3.4 s: skeleton and skin weights 2.0-2.3 s (`DzWeightMap.getFloatWeight` per
+  vertex per bone binding; DAZ Script has no bulk read of a weight map: `getWeights()` is C++ only), the mesh 0.5-0.6 s,
+  materials 0.05 s (0.72 s in the session's first export, which composites the eye textures).
+- The same scene exported in two Daz sessions (runs `20261208-032913-Perf` and `20261208-042648-Perf`) lists some
+  morphs (G9 Eyebrow Cards) and the ERC inputs of many controls in a different order; every value is the same. Blender
+  then builds the same drivers with their terms in another order, so "the same result" is checked on one export
+  (`work/perf-15.3-same-data`: run `20261208-032913-Perf`'s package rewritten with array files).

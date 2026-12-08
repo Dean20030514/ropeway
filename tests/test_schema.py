@@ -85,8 +85,10 @@ class SampleTest(unittest.TestCase):
             self.assertEqual(validate(root), [], label)
 
     def test_samples_use_every_record(self):
+        # Block is the form of some arrays inside object files (format/SPEC.md "Array files"); readers replace it
+        # before validating, so tests/test_arrays.py checks it
         used = {record for _, _, _, record, _ in _instances()}
-        self.assertEqual(used, set(schema.RECORDS))
+        self.assertEqual(used, set(schema.RECORDS) - {"Block"})
 
 
 class FieldTest(unittest.TestCase):

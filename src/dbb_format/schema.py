@@ -161,6 +161,10 @@ RECORDS = {
         "vertex_count": F("integer"),
         "frame_count": F("integer"),
     },
+    "Block": {
+        "offset": F("integer"),
+        "count": F("integer"),
+    },
     "Mesh": {
         "vertex_count": F("integer"),
         "vertices": F("array<vec3>"),

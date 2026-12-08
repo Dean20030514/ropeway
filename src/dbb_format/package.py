@@ -4,7 +4,7 @@ import datetime
 import json
 import os
 
-from . import hd, pointcache, schema, strands
+from . import arrays, hd, pointcache, schema, strands
 
 
 class PackageError(Exception):
@@ -111,12 +111,44 @@ def write_package(folder, manifest, objects, strict=True):
         raise PackageError(f"refusing to write an invalid package to {folder}", errors)
     os.makedirs(os.path.join(folder, "objects"), exist_ok=True)
     for entry in manifest["objects"]:
-        dump_json(objects[entry["id"]], os.path.join(folder, *entry["file"].split("/")))
+        record, data = arrays.encode(objects[entry["id"]])
+        write_bytes(data, os.path.join(folder, *arrays.file_name(entry["id"]).split("/")))
+        dump_json(record, os.path.join(folder, *entry["file"].split("/")))
     dump_json(manifest, os.path.join(folder, "manifest.json"), pretty=True)
 
 
+def write_bytes(data, path):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def read_object(folder, object_id, errors=None, strict=False):
+    """The Object `object_id` of the package in `folder` with its arrays in place (format/SPEC.md "Array files"),
+    not validated. Problems with its array file go into `errors` (a list), or raise PackageError when it is None."""
+    path = os.path.join(folder, "objects", f"{object_id}.json")
+    bin_path = os.path.join(folder, *arrays.file_name(object_id).split("/"))
+    for p, name in ((path, f"objects/{object_id}.json"), (bin_path, arrays.file_name(object_id))):
+        if not os.path.isfile(p):
+            raise PackageError(f"{folder}: {name} is missing")
+    rec = load_json(path)
+    if not isinstance(rec, dict):
+        raise PackageError(f"{path}: expected an Object record")
+    with open(bin_path, "rb") as f:
+        data = f.read()
+    own = [] if errors is None else errors
+    arrays.decode(rec, data, f"objects/{object_id}", own, strict)
+    if errors is None and own:
+        raise PackageError(f"{folder}: invalid array file {arrays.file_name(object_id)}", own)
+    return rec
+
+
 def read_package(folder, strict=False):
-    """Read and validate a package. Unknown fields are allowed unless `strict`."""
+    """Read and validate a package. Unknown fields are allowed unless `strict`.
+
+    The cyclic garbage collector stays on: turning it off while reading saved 0.07 s on Genesis 9 but moved its
+    collections into whatever Blender ran next (docs/ai/agents/platform-facts.md "Package reading and import speed")."""
     manifest = load_json(os.path.join(folder, "manifest.json"))
     if not isinstance(manifest, dict) or manifest.get("format") != schema.FORMAT:
         raise PackageError(f"{folder}: not an exchange package (manifest.json has no format {schema.FORMAT!r})")
@@ -129,12 +161,10 @@ def read_package(folder, strict=False):
     if errors:
         raise PackageError(f"{folder}: invalid manifest", errors)
     objects = {}
+    errors = []
     for entry in manifest["objects"]:
-        path = os.path.join(folder, *entry["file"].split("/"))
-        if not os.path.isfile(path):
-            raise PackageError(f"{folder}: {entry['file']} is missing")
-        objects[entry["id"]] = load_json(path)
-    errors = schema.validate_package_data(manifest, objects, strict)
+        objects[entry["id"]] = read_object(folder, entry["id"], errors, strict)
+    errors += schema.validate_package_data(manifest, objects, strict)
     for oid, obj in objects.items():  # rule 18: the strand file is there with the size its record says
         rec = obj.get("strands")
         if rec is None:

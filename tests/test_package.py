@@ -25,7 +25,8 @@ class PackageTest(unittest.TestCase):
 
     def test_round_trip(self):
         manifest, objects = self.write_sample()
-        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "objects"))), ["CubeFigure.json", "Hat.json"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "objects"))),
+                         ["CubeFigure.bin", "CubeFigure.json", "Hat.bin", "Hat.json"])
         pkg = package.read_package(self.dir, strict=True)
         self.assertEqual(pkg.manifest, manifest)
         self.assertEqual(pkg.objects, objects)
@@ -138,8 +139,9 @@ class PackageTest(unittest.TestCase):
         path = os.path.join(self.dir, "objects", "Hat.json")
         with open(path, encoding="utf-8") as f:
             text = f.read()
+        self.assertIn('"world_matrix":[[1.0,', text)
         with open(path, "w", encoding="utf-8") as f:
-            f.write(text.replace('"vertices":[[-2.0', '"vertices":[[NaN', 1))
+            f.write(text.replace('"world_matrix":[[1.0,', '"world_matrix":[[NaN,', 1))
         with self.assertRaises(PackageError) as cm:
             package.read_package(self.dir)
         self.assertIn("NaN", str(cm.exception))

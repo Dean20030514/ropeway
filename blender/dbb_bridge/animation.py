@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Animation of a daz_to_blender package (format/SPEC.md "Animation", plan item 10.1).
 
 Keys, linear between whole frames: on the armature the bone channels as the user set them (Daz's values minus what

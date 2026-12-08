@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 8.4 acceptance, step 2 of 4: a top and a skirt made around Genesis 9 in Blender, exported as clothing.
 
 Run: python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py --

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Updates of figures already in the scene, without importing them again.
 
 Pose updates (format/SPEC.md "Pose updates", plan item 14.2): the pose, slider values, transform and animation Daz

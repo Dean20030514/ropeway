@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Small generated packages for tests: no Daz content involved.
 
 `cube_figure_package()` is a box "figure" (bones `lower`, `upper` and a driven `tip`) plus a prop; with the cap graft,

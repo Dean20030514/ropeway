@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 10.1 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear, and the G9
 // Base Shirt (read only), and keys over the play range 0-89 at 30 fps: random keys (fixed seed) on the rotations of
 // 14 bones and the hip's translation, the figure node's translation and rotation, a pose control slider (body_ctrl_WaistBend: formulas on the spine), an expression control (a viseme) and a shape morph; the keys'

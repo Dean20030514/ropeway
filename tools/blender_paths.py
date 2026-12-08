@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Where Blender 5.2 and 5.3 and their Python are, for tools/check.py, tools/blender_run.py and
 tools/build_blender_ext.py.
 

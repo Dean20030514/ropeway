@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Write the inputs of tests/daz/probe_clothing.dsa (plan item 8.4): a generated skirt (no Daz content) as a static
 prop `.duf` (dbb_format.dson.prop_duf), the same with bare materials, and as an OBJ, plus job.json.
 

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 10.2 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear (read only)
 // and loads the packages tests/blender/anim_to_daz_g9.py wrote (job.combos: its anim-combos files) with Load from
 // Blender's loader (dbb_import.js loadPackage, pose only), recording what Daz shows at every frame in

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 7 acceptance, Daz side: one-click send between this Daz and headless Blender 5.2 and 5.3
 // (tests/blender/link_g9.py) through a test mailbox under work/. Started by tests/link_g9.py, which also runs the
 // check (tests/daz/check_link_g9.py). Per Blender: Genesis 9 (read only), posed, goes out with Send to Blender (the

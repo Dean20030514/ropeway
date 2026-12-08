@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 8.3, second): probe_hd.dsa found that getCachedGeom() keeps the base resolution (25182 vertices on
 // Genesis 9) at High Resolution with View SubD Level 1-3 after forceCacheUpdate(node, false). This tries the other ways
 // to get Daz's subdivided mesh from DAZ Script and records the vertex and facet counts of each: forceCacheUpdate(node,

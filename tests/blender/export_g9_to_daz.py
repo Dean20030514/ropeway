@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 4 acceptance, Blender side: Genesis 9 from a tests/daz/export_g9.dsa package gets a sculpted shape key
 and a changed pose, both are exported for Daz, and what Daz must show is written to expected.json for
 tests/daz/load_g9.dsa and tests/daz/check_load_g9.py.

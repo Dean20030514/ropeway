@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Write DSON assets Daz Studio loads: `.dsf` morph assets and `.duf` pose presets.
 
 Field shapes follow format/SPEC.md "DSON assets written by Blender to Daz", taken from Genesis 9 morphs and pose

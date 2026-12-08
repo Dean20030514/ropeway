@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Check a tests/daz/undo_timeline.dsa run: one undo after loading an animated package gives back the frame rate,
 animation range, play range and current time from before; redo gives the loaded timeline again; Load from Blender is
 one undo step; with the loader from before the fix (the "old" case, if run) the undone play range is wrong.

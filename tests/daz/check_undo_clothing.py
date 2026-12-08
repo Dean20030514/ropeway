@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Check a tests/daz/undo_clothing.dsa run: undoing a load that fitted clothing leaves no unfitted prop behind, puts the
 figure's pose and everything else the enclosing hold recorded back, and leaves the fitted clothing (it is not undoable:
 format/SPEC.md "Clothing"); Load from Blender is one undo step; the fit is the loader's usual one.

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The PC2 file of a VertexCache record: an object's shape at every frame (format/SPEC.md "Vertex caches"; plan item
 10.3).
 

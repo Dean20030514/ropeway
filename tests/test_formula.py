@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Daz ERC formulas (src/dbb_format/formula.py): evaluation rules and the Blender expressions built from them.
 
 Keys and graphs here are made up; the rules themselves were measured on Genesis 9 (tests/daz/check_erc.py).

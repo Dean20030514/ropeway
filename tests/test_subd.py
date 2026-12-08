@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Daz Studio's subdivided vertex order (src/dbb_format/subd.py, format/SPEC.md "HD shapes").
 
 The order itself was measured on Genesis 9 (tests/daz/check_hd_order.py compares every facet Daz lists at levels 1-3);

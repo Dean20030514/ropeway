@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 15 (performance and package size), Blender side: import a tests/daz/perf_g9.dsa package and measure.
 
 Run: python -I tools/blender_run.py --version all tests/blender/check_perf_g9.py -- --run work/daz-runs/<time>-Perf

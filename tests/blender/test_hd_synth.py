@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """HD shapes on the generated cube (plan item 8.3): the cube gets a Multires modifier at the HD level instead of the
 Subdivision Surface one, Blender's subdivided faces are exactly Daz's (subd.faces_at) through subd.blender_order(), the
 top level is at the file's points (bump included) at rest, shape keys still pass the "Blender to Daz" mesh check (a

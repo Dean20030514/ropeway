@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """dbb_format.animation (plan item 10.1): what importers key for an animated package, checked against the cube figure's
 animation as synth models it (format/SPEC.md "Animation")."""
 

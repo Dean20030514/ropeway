@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it (without synth.py, the
 generated test data only tests and tools use).
 

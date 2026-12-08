@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """iFacialMocap live preview on a figure's ARKit names (plan item 9.3c; dbb_format.ifacialmocap).
 
 `start` opens a UDP socket on the app's port, sends the app's start message to the phone and polls the socket from a

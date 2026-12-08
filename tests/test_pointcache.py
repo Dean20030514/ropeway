@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The PC2 vertex cache (format/SPEC.md "Vertex caches", src/dbb_format/pointcache.py), rule 23 and the package
 checks (plan item 10.3)."""
 

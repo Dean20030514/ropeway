@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Undo after loading clothing (dbb_import.js loadClothing; reported by DazBlenderMCP 2026-12-06). Daz Studio 6.26's
 // Transfer Utility drops every undo item the enclosing hold recorded before it (tests/daz/probe_undo.dsa), so a load
 // wrapped in one hold used to undo into the unfitted prop back at the scene root and the figure in its rest pose.

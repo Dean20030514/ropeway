@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe for plan item 9: which of Genesis 9's user controls (expressions, FACS, visemes, body pose controls, shapes)
 // move bone pivots (centre point, end point, orientation) through formulas, and by how much. For every bone of
 // Genesis 9 and its followers it lists the origin, end and orientation properties that have controllers, with their

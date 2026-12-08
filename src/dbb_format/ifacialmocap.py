@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """iFacialMocap live frames as ARKit name values (plan item 9.3c; format/SPEC.md "ARKit names").
 
 The app's developer page (ifacialmocap.com/for-developer): the computer sends START (UDP) to the phone's port 49983;

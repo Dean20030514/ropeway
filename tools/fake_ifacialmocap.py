@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Play an iPhone running iFacialMocap on this computer, for plan item 9.3c (no phone needed).
 
 Waits on UDP --host:--port (default 127.0.0.1:49984: the real app listens on 49983, which the receiver holds on the

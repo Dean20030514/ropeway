@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe for plan item 10.3 (dForce simulation results to Blender). Loads Genesis 9 and the LVA Shirt of "dForce Leather
 // Viking Armor for Genesis 9" (read only), keys a 60-frame motion (30 fps), and reports: the shirt's modifiers
 // (class, properties), the simulation manager and its engines (methods, properties, the elements it simulates), every

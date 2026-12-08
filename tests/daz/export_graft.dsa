@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 8.1 acceptance, Daz side: loads Genesis 9 with the Genesis 9 Toon Eye Socket (a geograft on the body
 // that hides faces) and Toon Base Shorts (G9 Base Shorts with a geograft on the shorts), read only. Exports packages
 // with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses and records what Daz computes in

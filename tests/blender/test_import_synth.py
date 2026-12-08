@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Import the generated cube package with the installed extension and check what Blender builds.
 
 Run: python -I tools/blender_run.py tests/blender/test_import_synth.py

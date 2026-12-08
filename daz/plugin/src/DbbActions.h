@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // The plugin's menu items (plan item 11.1): "Send to Blender..." and "Load from Blender..." under File > Send To,
 // where Daz Studio's own bridges put theirs, the one-click "Send to Blender" (plan item 12.1: the same script with
 // {quick: true}, which sends with the settings saved last time) and "Send Pose to Blender" (plan item 14.2: {quick:

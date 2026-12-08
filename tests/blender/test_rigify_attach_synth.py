@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 14.1 on generated data: a shirt Daz sends without its figure is attached to a figure that Ferry's Rigify
 control rig poses (rigify_rig.add_rigify), and follows the controls exactly as a shirt imported together with the
 figure follows the same pose of the Daz bones: 3 poses of the controls (random rotations, IK and FK mixed). Its own

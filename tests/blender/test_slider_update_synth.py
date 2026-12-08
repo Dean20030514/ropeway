@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 14.3 on generated data: slider updates (format/SPEC.md "Slider updates") of figures already in the scene.
 
 - Top-ups: the cube figure with its shirt imported whole with the slider groups W, then a slider update adding the

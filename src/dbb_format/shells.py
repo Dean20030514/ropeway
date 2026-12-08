@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Geometry shells (format/SPEC.md "Shells"): which faces of its target a shell draws.
 
 Standard library only (bundled into the Blender extension).

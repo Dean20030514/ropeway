@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Ferry (extension id dbb_bridge): exchange packages between Daz Studio and Blender (format/SPEC.md).
 
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".

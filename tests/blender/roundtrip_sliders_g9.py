@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 9.2 acceptance, Blender side: slider values and poses set in Blender go back to Daz.
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (check_sliders_g9.Figure) and makes the combinations Daz

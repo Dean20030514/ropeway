@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 8.2): what DAZ Script sees of hair in DS 6.26. Loads Genesis 9 and the hair items the job lists
 // (paths under the Public library's People folder), then records per scene node: class, geometry (facets, polylines),
 // modifiers and their properties, materials, shell targets; for polyline geometry the strand counts and how long

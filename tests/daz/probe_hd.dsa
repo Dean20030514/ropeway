@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 8.3): what DAZ Script sees of SubD and HD morphs in DS 6.26. Loads Genesis 9 and records the shape's
 // SubD/LOD methods and properties and the morphs that carry HD (DzMorphDeltas.getHDUrl), then for SubD levels 1-3 at
 // High Resolution reads the cached geometry: counts, timings, how its first vertices relate to the base vertices, and how

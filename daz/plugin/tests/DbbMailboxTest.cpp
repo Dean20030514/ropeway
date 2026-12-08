@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Unit test of the plugin's mailbox core (daz/plugin/src/DbbMailbox.*), the same cases as tests/test_mailbox.py.
 // Run by tools/build_daz_plugin.py. With DBB_MAILBOX_SAMPLES set it also leaves one presence and one reply there,
 // which the build script checks with the Python validator (src/dbb_format/schema.py, SPEC.md rule 15).

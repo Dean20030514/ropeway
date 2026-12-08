@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Whether Ferry's Daz scripts are installed in the user's real content directories.
 
 An isolated Daz instance lists the real content directories, and Daz finds a script in the first one that holds it, so

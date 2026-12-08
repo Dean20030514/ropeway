@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 9.1 acceptance: compare what Blender evaluates for slider combinations with what Daz shows.
 
 Reads a tests/daz/sliders_g9.dsa run in mode "check" (job.json lists the combination files that

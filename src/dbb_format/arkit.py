@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """ARKit face-capture names on top of a figure's face sliders (format/SPEC.md "ARKit names", plan item 9.3).
 
 The 52 names are Apple's (ARFaceAnchor.BlendShapeLocation); Left and Right are the face's own sides, as in Genesis 9.

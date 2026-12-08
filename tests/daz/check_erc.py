@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 6: check the ERC rules of src/dbb_format/formula.py against Daz Studio.
 
 Reads a tests/daz/probe_erc.dsa run (work/daz-runs/<run>: erc_graph.json, samples.json), evaluates every property of

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 8.4 acceptance, step 3 of 4: for each Blender version's output of tests/blender/make_clothing_g9.py
 // (job.json: root, tags) loads Genesis 9 (read only), maps that output's temporary content directory for this session
 // only (addContentDirectory(dir, false)), and

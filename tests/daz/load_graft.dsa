@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 8.1 acceptance, Daz side of "a morph across the seam goes back to Daz": loads what
 // tests/daz/export_graft.dsa loads (Genesis 9 with the Toon Eye Socket, Toon Base Shorts with its graft; read only)
 // with every rotation channel at 0, then for each package that tests/blender/export_graft_to_daz.py wrote loads its

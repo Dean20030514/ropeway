@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Sculpted detail to displacement maps on the generated cube (plan item 8.3, Blender to Daz; bake.py).
 
 The cube is imported with its HD shape (a "Daz HD" Multires modifier); the test lays its faces out side by side in UV

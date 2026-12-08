@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // "Daz to Blender": exports the selected figures and props (with everything fitted to them) as an exchange package
 // that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.

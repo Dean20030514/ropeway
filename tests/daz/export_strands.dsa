@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 8.2 acceptance (strands), Daz side: loads, read only, Genesis 9 with G9 Base dForce Pixie Hair (job
 // "case" "pixie", the default) or the G8F Strand-Based Hair Mohawk, which brings Genesis 8 Female ("sbh"); exports
 // packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three random poses, and records the render

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 12.4 on generated data: a shirt Daz sends without its figure (Object.fitted_to) is attached to the figure
 already in the scene, and moves exactly as it does when both come in one package: at the package's pose, in a new
 pose, at rest, and when the figure was posed in Blender before the shirt came. What does not fit (no such figure,

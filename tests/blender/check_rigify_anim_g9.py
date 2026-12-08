@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.4 acceptance: bake an imported Daz animation onto the Rigify controls (rigify_rig.transfer_animation)
 and compare every frame with what the Daz bones' own keys showed.
 

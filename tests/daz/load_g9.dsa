@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 4 acceptance, Daz side: loads Genesis 9 (read only), then for each package written by
 // tests/blender/export_g9_to_daz.py loads its morph with daz/Scripts/DazBlenderBridge/dbb_import.js, measures the
 // morph at rest, runs "Load from Blender.dsa" without its dialog (the same morph again, now replaced in place, and

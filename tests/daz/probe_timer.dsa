@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 7 probe: can a DAZ Script keep polling after it returns? Starts DzTimers (a plain one and, if the
 // constructor takes one, one parented to the main window), checks that they fire inside the script's own
 // processEvents() loop, then returns. Ticks after the script ended are appended to ticks-<name>.txt; the first timer

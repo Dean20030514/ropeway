@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 12.1 acceptance 1, the menu part: the plugin's one-click item "Send to Blender" (DbbQuickSendToBlenderAction)
 // exists next to "Send to Blender..." and "Load from Blender..." and sits in File > Send To; plan item 14.2 acceptance 3:
 // so does "Send Pose to Blender" (DbbQuickSendPoseToBlenderAction). Records the four actions (text, group, default

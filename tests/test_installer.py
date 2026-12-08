@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The release installer, packaging/install.py (plan item 11.2, acceptance 2), against a fake package, a fake Blender
 and temporary folders standing in for the user's real content directory and Daz Studio. Nothing here starts Daz Studio
 or Blender or touches the real setup: Env's registry, process list, program runs and elevation are all replaced.

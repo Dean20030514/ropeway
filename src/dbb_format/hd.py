@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The binary file of an HD record: a subdivided shape (format/SPEC.md "HD shapes"; plan item 8.3).
 
 Layout, little-endian, no header: `vertex_count` x 3 float32 coordinates (Daz cm, Y up, object space), in Daz Studio's

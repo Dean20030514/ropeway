@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Sculpted detail to displacement maps (format/SPEC.md "Displacement maps", plan item 8.3, Blender to Daz).
 
 Detail sculpted on a Multires modifier above the base resolution cannot become a Daz morph (Daz's HD morphs, .dhdm,

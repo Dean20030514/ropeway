@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Blender to Daz on the generated cube figure: a shape key becomes a .dsf morph, the pose a .duf preset, and
 meshes that lost Daz's vertices are refused with the reason.
 

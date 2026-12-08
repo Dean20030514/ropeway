@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 7 probe: can a DAZ Script that never returns (a processEvents() loop) serve as Daz's end of a local
 // channel? Measures, for about 12 s: loop rate and timing gaps, how fast a request file written into a mailbox folder
 // is seen, whether a second script (DzScript.execute) and a built-in action run while the loop is going, and whether

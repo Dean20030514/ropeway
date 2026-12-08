@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Posed bone transforms from Daz rotation, translation and scale channels (format/SPEC.md "Space and units").
 
 A bone's posed transform maps rest-space points (figure space at the rest shape) to posed world positions:

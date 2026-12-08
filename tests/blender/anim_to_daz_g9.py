@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.2 acceptance, Blender side: animation made in Blender goes to Daz frame by frame.
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (check_sliders_g9.Figure; the run's dbb_export.js must

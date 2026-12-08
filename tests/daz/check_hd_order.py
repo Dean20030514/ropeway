@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Check dbb_format.subd's vertex order against the meshes Daz Studio subdivided in a probe_hd2.dsa run.
 
 Usage: python -I tests/daz/check_hd_order.py <run folder> [--negative]

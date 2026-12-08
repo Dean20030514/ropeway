@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Check src/dbb_format/rotation.py against a probe_api.dsa run (live Daz data; the data stays in work/).
 
 Usage: python -I tests/daz/check_probe.py <run folder>

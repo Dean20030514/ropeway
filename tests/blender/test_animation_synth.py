@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.1, Blender side: import the animated cube figure and check every frame against Daz's model.
 
 Run: python -I tools/blender_run.py tests/blender/test_animation_synth.py

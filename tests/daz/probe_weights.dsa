@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 15.4): reading skin weights is 2 s of the Genesis 9 export (DzWeightMap.getFloatWeight per vertex
 // per bone; DAZ Script has no bulk read). Can the scan stop once DzWeightMap.getNumAffected() non-zero weights are
 // found? Loads Genesis 9 (with the followers it loads with; read only) and, for every bone binding of every figure,

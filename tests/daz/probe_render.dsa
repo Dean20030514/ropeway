@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe for plan item 5: where Iray's tone mapping and environment settings live in DS 6.26, and what a scripted
 // render needs. Writes result.json with every property holder found and its property labels (no content loaded).
 // Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_render.dsa -Instance Probe

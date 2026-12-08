@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // The DazBlenderBridge plugin for Daz Studio 6: Daz Studio's listener on the one-click mailbox (format/SPEC.md
 // "Mailbox"). While Load from Blender.dsa can be found it announces itself in presence/, claims requests Blender
 // puts in to-daz/ (by their marker) and hands each one to that script ({claimed, mailbox}), which loads the package,

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Undo after loading an animated package (dbb_import.js setTimeline; reported by DazBlenderMCP 2026-12-07): one undo
 // must give back the frame rate, animation range, play range and current time from before the load. Daz keeps the
 // play range within the animation range also while undoing, so the order the loader sets them in matters.

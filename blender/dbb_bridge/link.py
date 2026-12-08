@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """One-click send through the mailbox (format/SPEC.md "Mailbox", dbb_format/mailbox.py).
 
 Listening: a persistent timer keeps Blender's presence fresh and imports every package Daz Studio's "Send to Blender"

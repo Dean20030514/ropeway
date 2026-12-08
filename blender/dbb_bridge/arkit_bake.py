@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """52 ARKit shape keys baked from a figure's ARKit names (plan item 9.3d; format/SPEC.md "ARKit names").
 
 For tools and engines that drive mesh shape keys by ARKit name (face capture apps, game engines through FBX): copies

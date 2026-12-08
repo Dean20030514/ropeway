@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 12.3 acceptance, Rigify part: "Add Rigify Control Rig (Daz)" enables Rigify when it is off.
 
 Run: python -I tools/blender_run.py --version all tests/blender/rigify_auto_g9.py -- --pkg <Genesis 9 package>

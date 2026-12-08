@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Hair strands on the generated cube (plan item 8.2): the hair curves have the file's strands and points at rest, the
 strands on the cube's top face move rigidly with the `upper` bone when posed and with the Stretch shape key, roots on
 a side face that bends stay on it, with the cube subdivided (the binding reads vertices from before subdivision);

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 # The DazBlenderBridge plugin for Daz Studio 6: listens on the one-click mailbox (format/SPEC.md "Mailbox").
 # Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core and its test are built.
 cmake_minimum_required(VERSION 3.28)

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Geometry shells on the generated cube (plan item 8.2): the paint shell draws the cube as it is deformed, pushed out
 along the vertex normals by its offset, without the faces of the hidden Cap material, with its own material; it
 follows a new pose and a shape key, and the cube's subdivision.

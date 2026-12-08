@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 8.3, Blender to Daz): what a displacement map needs on Genesis 9's materials in DS 6.26. Loads
 // Genesis 9 and records, for every material of its shape, the class and the properties about displacement, normal and
 // bump maps, SubD and UV tiling (name, label, class, value, range, map file and gamma); the methods of the image manager

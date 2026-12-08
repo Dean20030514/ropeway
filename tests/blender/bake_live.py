@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 8.3 acceptance, Blender to Daz: sculpted detail on Genesis 9 reaches Daz as a displacement map.
 
 Two steps around tests/daz/render_compare.dsa (job: python -I tests/daz/make_render_job.py <dir> --set bake):

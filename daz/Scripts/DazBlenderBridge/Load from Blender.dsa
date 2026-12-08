@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // "Blender to Daz": loads the morphs, the pose and the clothing that the DazBlenderBridge Blender add-on wrote
 // (File > Export > Daz Morph and Pose or Daz Clothing, or Send to Daz) into the current scene.
 // When Blender's Send to Daz left a package in the mailbox (format/SPEC.md "Mailbox"), it offers that one first;

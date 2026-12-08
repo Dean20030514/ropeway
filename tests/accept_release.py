@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 11 acceptances 3-5, live: the release zip installed, used and removed as docs/安装与使用.md says
 (unzip, install.cmd, install.cmd status, use, uninstall.cmd), with every location redirected into
 work/release-runs/<time>/ so nothing reaches the user's real Daz Studio content, plugins folder or Blender profiles.

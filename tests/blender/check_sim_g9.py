@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.3 acceptance, Blender side: import the package of a tests/daz/sim_g9.dsa run (Genesis 9 and the dForce
 LVA Shirt, 60 frames simulated in Daz) and compare with what Daz showed (truth/frame-<f>.json).
 

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 12.4): why priming does not project Genesis 9's body_cbs_thigh_x115n_z90n_r and
 // body_cbs_thigh_x115n_z90p_l onto the G9 Base Shirt at rest (they appear once a pose makes them non-zero). Loads
 // Genesis 9 and the shirt (read only) and tries, one after the other, with the values put back in between:

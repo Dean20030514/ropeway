@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Probe the Blender facts plan item 9.1's slider rig relies on (format/SPEC.md "Sliders").
 
 Run: python -I tools/blender_run.py --version all tests/blender/probe_slider_rig.py

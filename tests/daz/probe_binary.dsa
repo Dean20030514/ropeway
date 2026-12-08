@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe (plan item 8.2): can DAZ Script write binary files fast enough for hair strands (millions of float32 points)?
 // Records which typed-array classes exist, what DzFile.writeBytes accepts (ArrayBuffer, typed arrays, ByteArray), the
 // bytes written for a known Float32Array/Uint32Array, and how long filling and writing 3 x 3.3 million floats takes.

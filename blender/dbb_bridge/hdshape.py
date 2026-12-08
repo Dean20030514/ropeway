@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """HD shapes (format/SPEC.md "HD shapes", plan item 8.3): Daz Studio's subdivided shape on a Multires modifier.
 
 The mesh keeps Daz's base resolution (shape keys, weights and "Blender to Daz" morphs need it); a Multires modifier

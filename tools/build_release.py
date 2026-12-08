@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Build the release package (plan item 11.2): release/Ferry-<version>/, release/Ferry-<version>.zip and its .sha256.
 
 Usage: python -I tools/build_release.py [--no-blender-build]

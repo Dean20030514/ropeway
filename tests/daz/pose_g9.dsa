@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 14.2 acceptance (2), Daz side. Loads Genesis 9 (with the followers it loads with) and the G9 Base Shirt
 // (read only) and exports the family whole at rest with every slider group (pkg-whole). Then, as pose updates
 // (exportPackage poseOnly): three poses (random rotations of every bone, three sliders dialled; pose3 also moves the

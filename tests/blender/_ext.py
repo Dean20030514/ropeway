@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Shared setup for Blender test scripts: install the extension into the run's throwaway user profile.
 
 tools/blender_run.py gives every run a temporary BLENDER_USER_RESOURCES, so the "user_default" extension repository

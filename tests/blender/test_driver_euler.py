@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The Euler triple Blender's driver variables read: rotation.channels_near against Blender itself.
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_driver_euler.py

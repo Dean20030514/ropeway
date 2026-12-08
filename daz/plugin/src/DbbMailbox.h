@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Daz Studio's end of the DazBlenderBridge mailbox (format/SPEC.md "Mailbox"). The Python reference is
 // src/dbb_format/mailbox.py and the DAZ Script one daz/Scripts/DazBlenderBridge/dbb_link.js: all three follow the
 // same rules. Qt Core only, so it builds and is tested without the Daz Studio SDK.

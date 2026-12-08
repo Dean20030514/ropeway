@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """The array file of an Object: its large arrays in binary (format/SPEC.md "Array files"; plan item 15.3).
 
 `objects/<id>.bin` sits next to `objects/<id>.json`. In the JSON file each array listed in FIELDS holds a Block

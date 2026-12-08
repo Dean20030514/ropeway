@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Probe for plan item 4: how a morph asset (.dsf) written by dbb_format.dson gets into a scene where Genesis 9 is
 // already loaded, and what applying a pose preset (.duf) does to locked, limited and ERC-driven channels.
 // Inputs come from tests/daz/make_load_probe.py (a temporary content folder under work/; no content directory is

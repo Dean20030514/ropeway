@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Clothing made in Blender for a figure imported from Daz (format/SPEC.md "Clothing", plan item 8.4).
 
 The mesh as the viewport shows it is written as a static prop .duf into the package, in the figure's rest space; the

@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; the Python reference is
 // src/dbb_format/mailbox.py and follows the same rules).
 // CommonJS module: const link = require("./dbb_link.js");

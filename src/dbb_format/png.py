@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """16-bit greyscale PNG files (the displacement maps "Blender to Daz" writes; plan item 8.3).
 
 Standard library only: one IDAT stream, filter type 0 on every row, no interlacing. read_gray16() reads only files of

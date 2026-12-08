@@ -1,4 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 // Plan item 6 acceptance, Daz side. Loads Genesis 9 (and in mode "export" the G9 Base Shirt), read only.
 //   mode "export": every bone channel at 0, exports pkg-rest with daz/Scripts/DazBlenderBridge/dbb_export.js
 //                  (correctives, controls, driven channels; format 0.3).

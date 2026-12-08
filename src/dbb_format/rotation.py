@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Daz Studio rotation semantics in standard math (Hamilton quaternions [w, x, y, z], column vectors).
 
 Measured in Daz Studio 6.26 (docs/ai/agents/platform-facts.md "Daz Script", rotations):

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.2, Blender side: "Blender to Daz" writes the animation as a pose preset with a key per frame.
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_animation_export_synth.py

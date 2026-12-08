@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 10.2 acceptance: what Daz shows after loading Blender's animated packages, frame by frame, against what
 Blender evaluated (tests/blender/anim_to_daz_g9.py, tests/daz/anim_to_daz_g9.dsa).
 

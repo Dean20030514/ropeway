@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 9.3a, Blender side: ARKit names on top of the sliders, in Blender and back to Daz.
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_arkit_synth.py

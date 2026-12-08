@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
 """Plan item 14.2 on generated data: pose updates (format/SPEC.md "Pose updates") of figures already in the scene.
 
 - Poses: the cube figure with its sliders and shirt imported whole, then 3 pose updates one after the other; after each

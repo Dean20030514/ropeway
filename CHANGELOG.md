@@ -14,6 +14,7 @@
 - `export_to_blender` 加 `simulation`：和 `animation` 一起用时，把 dForce 布料模拟的结果当顶点缓存送到 Blender。
 - 只送衣服或头发、不带它穿在的人物时，`export_to_blender` 的结果列出它和对应的人物；送到已经导入了这个人物的 Blender 里，它会挂到那个人物的骨架上，`import_daz_package` 的结果里标出 `attached_to`。
 - 四个联动工具的结果都带 DazBlenderBridge 的版本；`send_to_blender`、`send_to_daz` 两边版本不同时会提醒用同一个 Ferry 发布包把两边一起装好。
+- Codex 0.173 起会让多个对话共用一个服务器进程；现在每个对话用 `use_instance` 选的实例、长调用的任务和覆盖/删除的确认令牌各管各的，不会串到别的对话。
 
 ## 0.2.0（未发布）
 

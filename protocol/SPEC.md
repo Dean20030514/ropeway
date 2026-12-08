@@ -149,7 +149,7 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker
   thread through the mailbox, and so do `search_content` (S15), `wait_for_job` (S17) and `send_to_blender` /
   `send_to_daz` (S18), so the server keeps reading requests and cancellations.
-- **S11 Instances.** App tools go to the program chosen with `use_instance`; without a choice, to the only fresh
+- **S11 Instances.** App tools go to the program chosen with `use_instance` (a Codex chat's own choice, S19); without a choice, to the only fresh
   presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13), or
   a program whose presence does not list the tool each give an `isError` result saying what to do.
 - **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9) and
@@ -214,6 +214,15 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
   both results name DazBlenderBridge's version (`bridge_version`) and the two differ, also `note`, telling the user to
   install both sides from one Ferry release. A call still running after 50 s becomes a job (S17).
+- **S19 Connection leases.** Codex (from 0.173) shares one server process between its chats once `server/discover`
+  settles on 2026-07-28. `server/discover`'s capabilities carry `extensions` with `codex/connection-lease` (an empty
+  object); Codex then sends `codex/connection/open` and `codex/connection/release` with `{"leaseId": <string>}` for
+  each chat, answered `{}` (a `leaseId` that is missing, empty or over 200 characters is -32602), and puts the chat's
+  lease in each `tools/call`'s `_meta["codex/connectionLease"]`. A call with a lease uses that lease's `use_instance`
+  choice (S11), fetches only that lease's jobs (S17: another lease's job is reported as unknown) and uses only that
+  lease's confirmation tokens (S16: another lease's token is invalid, and used up). A call without a lease has the
+  process-wide choice, and the jobs and tokens made without a lease. Releasing a lease forgets its choice, jobs and
+  tokens; at most 200 leases are kept, the oldest forgotten first, and an unknown lease starts with no choice.
 
 ## DAZ Studio side
 

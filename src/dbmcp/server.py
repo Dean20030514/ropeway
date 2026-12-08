@@ -37,6 +37,11 @@ CONFIRM_TTL_S = 300.0  # rule S16: a confirmation token is valid for 5 minutes
 MAX_TOKENS = 100
 CONFIRMED = "_confirmed"  # the argument that carries a preview's fingerprint to the app (S16)
 DETACH_S = 50.0  # rule S17: a call still running after this long is answered with a job (clients give a call 60 s)
+# rule S19: Codex (0.173 on) shares one 2026-07-28 server process between chats; a server that declares this extension
+# gets codex/connection/open and /release per chat and the chat's lease in each tools/call's _meta
+LEASE_CAPABILITY = "codex/connection-lease"
+LEASE_META = "codex/connectionLease"
+MAX_LEASES = 200
 PROGRESS_EVERY_S = 5.0  # S17: notifications/progress for a call that asked for them
 JOB_TTL_S = 1800.0  # S17: a finished job's result is kept this long
 MAX_JOBS = 50
@@ -66,10 +71,11 @@ class _Call:
     """A tools/call on a worker thread (rule S17): answered directly when it ends in time, else detached into a job
     whose result waits for wait_for_job. `finished` and `detached` change under the server's state lock only."""
 
-    def __init__(self, request_id, name, modern, cancel, token, started):
+    def __init__(self, request_id, name, modern, cancel, token, started, lease=None):
         self.request_id = request_id
         self.name = name
         self.modern = modern
+        self.lease = lease  # the Codex chat's connection lease (S19), or None
         self.cancel = cancel
         self.token = token  # the client's progressToken, or None
         self.started = started
@@ -96,7 +102,9 @@ class Server:
         self.order = [t["name"] for t in defs]
         self.claim_timeout = claim_timeout
         self.poll = poll
-        self.selected = None  # pid chosen with use_instance
+        self.selected = None  # pid chosen with use_instance by a client without a connection lease
+        self._leases = {}  # S19: lease id -> the pid its chat chose with use_instance (None: none chosen)
+        self._local = threading.local()  # .lease: the lease of the call this thread is serving (S19)
         self.legacy_version = None  # set by initialize
         self._write = write
         self._out_lock = threading.Lock()
@@ -176,6 +184,8 @@ class Server:
                 "server/discover": self._discover,
                 "tools/list": self._tools_list,
                 "tools/call": self._tools_call,
+                "codex/connection/open": self._lease_open,
+                "codex/connection/release": self._lease_release,
             }.get(method)
             if handler is None:
                 raise RpcError(METHOD_NOT_FOUND, f"Method not found: {method}")
@@ -241,10 +251,58 @@ class Server:
         self._result(request_id, {}, False)
 
     def _discover(self, request_id, params, modern):
-        result = {"supportedVersions": list(MODERN), "capabilities": self._capabilities(),
+        capabilities = dict(self._capabilities(), extensions={LEASE_CAPABILITY: {}})  # S19
+        result = {"supportedVersions": list(MODERN), "capabilities": capabilities,
                   "instructions": self._instructions(), "_meta": {META_SERVER_INFO: self._server_info()},
                   "ttlMs": LIST_TTL_MS, "cacheScope": "private"}
         self._result(request_id, result, True)
+
+    # ------------------------------------------------------------ connection leases (rule S19)
+
+    @staticmethod
+    def _lease_id(params):
+        lease = params.get("leaseId")
+        if not isinstance(lease, str) or not 0 < len(lease) <= 200:
+            raise RpcError(INVALID_PARAMS, "leaseId must be a non-empty string")
+        return lease
+
+    def _lease_open(self, request_id, params, modern):
+        lease = self._lease_id(params)
+        with self._state_lock:
+            self._leases.setdefault(lease, None)
+            while len(self._leases) > MAX_LEASES:  # a client that never releases: forget the oldest
+                self._leases.pop(next(iter(self._leases)))
+        self._result(request_id, {}, modern)
+
+    def _lease_release(self, request_id, params, modern):
+        """The chat ended: forget its choice of instance, its jobs and its confirmation tokens."""
+        lease = self._lease_id(params)
+        with self._state_lock:
+            self._leases.pop(lease, None)
+            self._jobs = {j: c for j, c in self._jobs.items() if c.lease != lease}
+            self._tokens = {t: e for t, e in self._tokens.items() if e.get("lease") != lease}
+        self._result(request_id, {}, modern)
+
+    def _lease(self):
+        """The lease of the call this thread serves, or None (a client without leases)."""
+        return getattr(self._local, "lease", None)
+
+    def _selected(self):
+        lease = self._lease()
+        if lease is None:
+            return self.selected
+        with self._state_lock:
+            return self._leases.get(lease)
+
+    def _select(self, pid):
+        lease = self._lease()
+        if lease is None:
+            self.selected = pid
+            return
+        with self._state_lock:
+            self._leases[lease] = pid
+            while len(self._leases) > MAX_LEASES:
+                self._leases.pop(next(iter(self._leases)))
 
     def _tools_list(self, request_id, params, modern):
         if params.get("cursor") is not None:
@@ -266,6 +324,10 @@ class Server:
         if problems:
             self._result(request_id, _failure("参数不对：" + "；".join(problems)), modern)
             return
+        meta = params.get("_meta")
+        lease = meta.get(LEASE_META) if isinstance(meta, dict) else None
+        lease = lease if isinstance(lease, str) and lease else None
+        self._local.lease = lease  # for a server tool answered on this thread (S19)
         if definition["_runs"] == "server":
             try:
                 content = getattr(self, "_tool_" + name)(arguments)
@@ -273,11 +335,10 @@ class Server:
             except ToolFailure as e:
                 self._result(request_id, _failure(str(e)), modern)
             return
-        meta = params.get("_meta")
         token = meta.get("progressToken") if isinstance(meta, dict) else None
         if isinstance(token, bool) or not isinstance(token, (str, int)):
             token = None
-        call = _Call(request_id, name, modern, threading.Event(), token, self.clock())
+        call = _Call(request_id, name, modern, threading.Event(), token, self.clock(), lease)
         with self._state_lock:
             self._inflight[_key(request_id)] = call.cancel
         worker = threading.Thread(target=self._run_tool, args=(call, definition, arguments),
@@ -293,9 +354,10 @@ class Server:
 
     def _tool_list_instances(self, arguments):
         live = mailbox.listeners(self.root, self.app)
+        selected = self._selected()
         rows = [{"pid": p["pid"], "app_version": p["program"]["app_version"],
                  "plugin_version": p["program"]["plugin_version"], "started": p["started"], "busy": p["busy"],
-                 "in_use": p["pid"] == self.selected or (self.selected is None and len(live) == 1)} for p in live]
+                 "in_use": p["pid"] == selected or (selected is None and len(live) == 1)} for p in live]
         if not rows:
             return [mailbox.text(f"没有正在监听的 {self.app_name}。（信箱：{self.root}）")]
         return [mailbox.text(json.dumps(rows, ensure_ascii=False))]
@@ -304,18 +366,19 @@ class Server:
         pid = arguments["pid"]
         if not mailbox.is_listening(self.root, self.app, pid):
             raise ToolFailure(f"没有在监听的 {self.app_name} 实例 pid {pid}，请先用 list_instances 查看。")
-        self.selected = pid
+        self._select(pid)
         return [mailbox.text(f"之后的工具都作用于 {self.app_name}（pid {pid}）。")]
 
     # ------------------------------------------------------------ app tools
 
     def _instance(self):
         live = mailbox.listeners(self.root, self.app)
-        if self.selected is not None:
+        selected = self._selected()
+        if selected is not None:
             for p in live:
-                if p["pid"] == self.selected:
+                if p["pid"] == selected:
                     return p
-            raise ToolFailure(f"选定的 {self.app_name}（pid {self.selected}）已不在监听，请用 list_instances 重新选择。")
+            raise ToolFailure(f"选定的 {self.app_name}（pid {selected}）已不在监听，请用 list_instances 重新选择。")
         if not live:
             raise ToolFailure(f"没有找到正在监听的 {self.app_name}：请打开 {self.app_name}，并确认 DazBlenderMCP 插件已启用。"
                               f"（信箱：{self.root}）")
@@ -329,6 +392,7 @@ class Server:
         result answers the call, or waits in its job when the call detached meanwhile (S17)."""
         cancel = call.cancel
         result = None
+        self._local.lease = call.lease  # this worker thread serves that chat (S19)
         try:
             if definition["_runs"] == "local":
                 result = getattr(self, "_tool_" + definition["name"])(arguments, cancel)
@@ -417,6 +481,8 @@ class Server:
         with self._state_lock:
             self._expire_jobs()
             call = self._jobs.get(job)
+        if call is not None and call.lease != self._lease():  # another chat's job (S19): as if there were none
+            call = None
         if call is None:
             raise ToolFailure(f"没有这个 job（{job:.64}）：可能已经取走、完成超过 {JOB_TTL_S / 60:g} 分钟，或者服务器重启过。"
                               "写文件的工具（如渲染）写下的文件仍在原来的路径。")
@@ -440,6 +506,8 @@ class Server:
             return self._call_app(definition, plain, cancel, preview_key=key)
         with self._state_lock:
             entry = self._tokens.pop(token, None)  # used up by any attempt
+        if entry is not None and entry.get("lease") != self._lease():  # another chat's token (S19)
+            entry = None
         if entry is None:
             raise ToolFailure("确认令牌无效或已经用过，没有执行。请先不带 confirm 调用一次，看过预览再确认。")
         if self.clock() > entry["expires"]:
@@ -466,7 +534,7 @@ class Server:
             while len(self._tokens) >= MAX_TOKENS:
                 self._tokens.pop(next(iter(self._tokens)))
             self._tokens[token] = {"tool": name, "key": key, "pid": pid, "fingerprint": data["fingerprint"],
-                                   "expires": now + CONFIRM_TTL_S}
+                                   "expires": now + CONFIRM_TTL_S, "lease": self._lease()}
         preview = {k: v for k, v in data.items() if k not in ("needs_confirmation", "fingerprint")}
         out = {"executed": False, "preview": preview, "confirm": token, "expires_in_s": int(CONFIRM_TTL_S),
                "next": "还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 "

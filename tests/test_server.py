@@ -161,10 +161,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.h.out, [])
 
     def test_discover(self):
-        # rule S4
+        # rule S4 (and S19: Codex's connection lease is declared here, not in initialize's capabilities)
         result = self.h.call("server/discover", modern=True)["result"]
         self.assertEqual(result["supportedVersions"], ["2026-07-28"])
-        self.assertEqual(result["capabilities"], {"tools": {"listChanged": False}})
+        self.assertEqual(result["capabilities"], {"tools": {"listChanged": False},
+                                                  "extensions": {srv.LEASE_CAPABILITY: {}}})
         self.assertEqual(result["_meta"][srv.META_SERVER_INFO]["name"], "dazblender-mcp-daz")
         self.assertEqual((result["ttlMs"], result["cacheScope"]), (srv.LIST_TTL_MS, "private"))
 
@@ -296,6 +297,68 @@ class ServerTest(unittest.TestCase):
         self.h.server.selected = 4242
         first.stop()
         self.assertIn("已不在监听", text_of(self.h.tool("get_app_info", rid=8)))
+
+    def leased(self, name, arguments, rid, lease=None):
+        """A 2026-07-28 tools/call from the Codex chat holding `lease` (rule S19), or from a client without leases."""
+        meta = dict(MODERN, **({srv.LEASE_META: lease} if lease else {}))
+        self.h.server.handle_message({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
+                                      "params": {"name": name, "arguments": arguments, "_meta": meta}})
+        return self.h.response(rid)
+
+    def test_connection_leases(self):
+        # rule S19: server/discover declares Codex's connection lease; each lease (a Codex chat sharing this server
+        # process) keeps its own use_instance choice, jobs and confirmation tokens; a call without a lease keeps the
+        # process-wide choice; release forgets the lease's
+        d = self.h.call("server/discover", rid=1, modern=True)
+        self.assertEqual(d["result"]["capabilities"]["extensions"], {srv.LEASE_CAPABILITY: {}})
+
+        def nap(call):
+            time.sleep(float(call.arguments["seconds"]))
+            return [mailbox.text("slept")]
+
+        def who(pid):
+            zap, _ = zapper()
+            return {"get_app_info": lambda call: [mailbox.text(json.dumps({"pid": pid}))], "zap": zap, "nap": nap}
+        self.h.app(pid=4242, tools=who(4242))
+        self.h.app(pid=5151, tools=who(5151))
+        for rid, lease in ((2, "chat-a"), (3, "chat-b")):
+            r = self.h.call("codex/connection/open", {"leaseId": lease}, rid=rid, modern=True)
+            self.assertNotIn("error", r)
+        r = self.h.call("codex/connection/open", {}, rid=4, modern=True)
+        self.assertEqual(r["error"]["code"], srv.INVALID_PARAMS)
+
+        self.leased("use_instance", {"pid": 4242}, 5, "chat-a")
+        self.leased("use_instance", {"pid": 5151}, 6, "chat-b")
+        self.assertEqual(json.loads(text_of(self.leased("get_app_info", {}, 7, "chat-a")))["pid"], 4242)
+        self.assertEqual(json.loads(text_of(self.leased("get_app_info", {}, 8, "chat-b")))["pid"], 5151)
+        self.assertIn("有 2 个 DAZ Studio 实例在监听", text_of(self.leased("get_app_info", {}, 9)))  # no lease, no choice
+        rows = json.loads(text_of(self.leased("list_instances", {}, 10, "chat-b")))
+        self.assertEqual([(x["pid"], x["in_use"]) for x in rows], [(4242, False), (5151, True)])
+        self.leased("use_instance", {"pid": 4242}, 11)  # the process-wide choice leaves the chats' alone
+        self.assertEqual(json.loads(text_of(self.leased("get_app_info", {}, 12, "chat-b")))["pid"], 5151)
+        self.assertEqual(json.loads(text_of(self.leased("get_app_info", {}, 13)))["pid"], 4242)
+
+        # a confirmation token works only in the chat that previewed
+        token = json.loads(text_of(self.leased("zap", {"target": "x"}, 14, "chat-b")))["confirm"]
+        r = self.leased("zap", {"target": "x", "confirm": token}, 15, "chat-a")
+        self.assertIn("确认令牌无效", text_of(r))
+        token = json.loads(text_of(self.leased("zap", {"target": "x"}, 16, "chat-b")))["confirm"]
+        self.assertEqual(json.loads(text_of(self.leased("zap", {"target": "x", "confirm": token}, 17, "chat-b"))),
+                         {"deleted": "x"})
+
+        # a job is fetched only by the chat whose call became it
+        self.h.server.detach_s = 0.2
+        job = json.loads(text_of(self.leased("nap", {"seconds": 0.6}, 18, "chat-b")))["job"]
+        self.assertIn("没有这个 job", text_of(self.leased("wait_for_job", {"job": job}, 19, "chat-a")))
+        self.assertIn("没有这个 job", text_of(self.leased("wait_for_job", {"job": job}, 20)))
+        r = self.leased("wait_for_job", {"job": job, "wait_s": 5}, 21, "chat-b")
+        self.assertFalse(r["result"]["isError"], text_of(r))
+
+        # released: chat-a's choice is gone, chat-b's stays
+        r = self.h.call("codex/connection/release", {"leaseId": "chat-a"}, rid=22, modern=True)
+        self.assertNotIn("error", r)
+        self.assertIn("请先用 use_instance 选定一个", text_of(self.leased("get_app_info", {}, 23, "chat-a")))
+        self.assertEqual(json.loads(text_of(self.leased("get_app_info", {}, 24, "chat-b")))["pid"], 5151)
 
     def test_busy_and_missing_tool(self):
         # rule S11 (with M13)

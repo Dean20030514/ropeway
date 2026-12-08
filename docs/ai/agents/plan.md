@@ -203,6 +203,10 @@
   - 服务器在能力的 `extensions` 里放 `"codex/connection-lease": {}`；Codex 自己也在客户端能力的 `extensions` 里声明它，没声明时测试服务器对这两个方法回 METHOD_NOT_FOUND。
   - `codex/connection/open`、`codex/connection/release` 的参数都是 `{"leaseId": "<uuid>"}`，回 `{}`；缺 `leaseId` 回参数错误。Codex 等 5 秒，open 超时就把这个连接移出共享池。release 前 Codex 先取消这个租约还没完成的请求。
   - 工具调用和资源读取的 `_meta` 带 `"codex/connectionLease": "<uuid>"`；`tools/list` 这类目录请求不带。
+- 进展（2026-12-08，本地部分完成）：
+  - 实现：规则 S19（`protocol/SPEC.md`，S11 指过去）。`server/discover` 的能力加 `extensions: {"codex/connection-lease": {}}`（`initialize` 的不加：Codex 只共用 2026-07-28 的连接）；服务器认 `codex/connection/open`、`release`，回 `{}`；调用的 `_meta` 带租约时，`use_instance` 的选择、`list_instances` 的“正在用”、`wait_for_job` 的任务、确认令牌都按租约分开；没有租约的照旧用进程级的那一份。租约记在线程本地变量里：同步的服务器工具在收到调用时设，后台工作线程开始时设。释放租约时清掉它的选择、任务和令牌；最多记 200 个租约。
+  - 测试：`tests/test_server.py` 新增 `test_connection_leases`：两个假 DAZ（各报自己的 pid），两个租约各选一个，互不串；没有租约的调用不受影响；别的租约拿令牌确认被拒；别的租约和没有租约的调用都取不到这个租约的任务；释放后这个租约的选择没了、另一个还在；缺 `leaseId` 回参数错误。`test_discover` 的期望加上扩展。负向对照 5 处（选择不按租约、任务不核对、令牌不核对、发现结果不声明、释放不清）各自让测试变红。`python -I tools/check.py` 三个 Python 各 143 项通过（1 项跳过）。
+  - 没实测：本机 Codex 是 0.160.0（npm 上最新稳定版 0.174.0），还不会共用进程。要不要升级再用真的 Codex 试，问用户。
 - 没选的：
   - 每个工具加可选的 `pid` 参数：Blender 的工具说明已用到 21,990 / 22,000 字符，放不下。
   - 只在《安装与使用》里写明：用多个 Codex 对话操作不同实例时，设 `mcp_connection_sharing = false`。

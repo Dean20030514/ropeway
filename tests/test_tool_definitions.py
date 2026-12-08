@@ -19,8 +19,9 @@ from dbmcp import catalog
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schemas.json")
 # compact JSON of tools/list for 2025-06-18 and later clients; plan item 8 cut it from 18,374 and 20,611 characters
 # (at least 20%, user decision 2026-12-07) to 14,032 and 16,255; plan item 9 allowed 18,000 and 19,000; for plan
-# items 11 to 13 the user raised it to 20,000 and 22,000 (2026-12-07: all four clients now load tools on demand)
-BUDGET = {"daz": 20000, "blender": 22000}
+# items 11 to 13 the user raised it to 20,000 and 22,000 (2026-12-07: all four clients now load tools on demand); for
+# plan items 19 to 22 to 23,000 and 24,000 (2026-12-07, plan answer K)
+BUDGET = {"daz": 23000, "blender": 24000}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
 # dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 # of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),

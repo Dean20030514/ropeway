@@ -9,6 +9,12 @@
 - 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 DazBlenderBridge 0.2.0 或更新。更旧的会直接拒绝并提示装 Ferry 0.2.0 或更新，它把 DAZ 脚本和 Blender 扩展一起装好。
 - 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
 
+### 新增
+
+- `export_to_blender` 加 `simulation`：和 `animation` 一起用时，把 dForce 布料模拟的结果当顶点缓存送到 Blender。
+- 只送衣服或头发、不带它穿在的人物时，`export_to_blender` 的结果列出它和对应的人物；送到已经导入了这个人物的 Blender 里，它会挂到那个人物的骨架上，`import_daz_package` 的结果里标出 `attached_to`。
+- 四个联动工具的结果都带 DazBlenderBridge 的版本；`send_to_blender`、`send_to_daz` 两边版本不同时会提醒用同一个 Ferry 发布包把两边一起装好。
+
 ## 0.2.0（未发布）
 
 第一个公开发布的版本。之前的 0.1.0 只在开发机上装过，没有发布。

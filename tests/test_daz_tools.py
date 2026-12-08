@@ -725,16 +725,28 @@ class DazScriptTest(unittest.TestCase):
                           export["sliders"], export["busyCursor"]),
                          (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
         self.assertIs(export["animation"], False)
+        self.assertIs(export["simulation"], False)
+        self.assertEqual(r["without_figure"], [])  # the figure went out with its shirt
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
 
-        # animation: asked for, it is passed on and the exporter's summary comes back
+        # animation: asked for, it is passed on and the exporter's summary comes back; simulation (with animation)
+        # is passed on too and the summary counts the vertex caches (DazBlenderBridge's plan item 10.3)
         anim = dict(bridge, result=dict(bridge["result"], animation={"fps": 30, "frames": 31, "objects": 2,
-                                                                     "extra": 1}))
-        got = self.ok("export_to_blender", {"folder": out + "/anim", "animation": True}, **dict(base, bridge=anim))
-        self.assertEqual([(c["call"], c.get("animation")) for c in got["bridge"]],
-                         [("require", None), ("exportPackage", True)])
+                                                                     "caches": 1, "extra": 1}))
+        got = self.ok("export_to_blender", {"folder": out + "/anim", "animation": True, "simulation": True},
+                      **dict(base, bridge=anim))
+        self.assertEqual([(c["call"], c.get("animation"), c.get("simulation")) for c in got["bridge"]],
+                         [("require", None, None), ("exportPackage", True, True)])
         self.assertEqual(json.loads(got["out"]["content"][0]["text"])["animation"],
-                         {"fps": 30, "frames": 31, "objects": 2})
+                         {"fps": 30, "frames": 31, "objects": 2, "caches": 1})
+
+        # clothing given without the figure it is fitted to goes alone: the result names that figure, and the next
+        # step says it attaches only to a figure already imported in Blender (DazBlenderBridge's plan item 12.4)
+        got = self.ok("export_to_blender", {"nodes": ["Shirt"], "folder": out + "/alone"}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(r["without_figure"], [{"node": "Shirt", "figure": "Genesis9"}])
+        self.assertIn("already imported", r["next"])
+        self.assertEqual(got["bridge"][-1]["nodes"], ["Shirt"])
 
         # defaults: the selected nodes, a new folder in Daz Studio's documents folder; DBB_SCRIPTS comes first
         env = {"DBB_SCRIPTS": scripts.replace("/", "\\") + "\\"}
@@ -757,7 +769,8 @@ class DazScriptTest(unittest.TestCase):
         for args, words in [({"folder": out + "/full"}, "is not empty"), ({"folder": out + "/file.txt"}, "is a file"),
                             ({"folder": out + "/missing/pkg"}, "does not exist"), ({"folder": "pkg"}, "absolute path"),
                             ({"folder": out + "/../pkg"}, "'..'"), ({"folder": lib + "/pkg"}, "content directory"),
-                            ({"nodes": ["Nope"]}, "no node"), ({"sliders": ["Face"]}, "Head/Expressions, Hands")]:
+                            ({"nodes": ["Nope"]}, "no node"), ({"sliders": ["Face"]}, "Head/Expressions, Hands"),
+                            ({"simulation": True}, "simulation needs animation")]:
             got = self.run_tool("export_to_blender", args, **base)
             self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
             self.assertIn(words, got["out"]["error"]["message"], args)
@@ -821,8 +834,8 @@ class DazScriptTest(unittest.TestCase):
 
         got = self.ok("load_from_blender", {"manifest": pkg + "/"}, **base)
         r = json.loads(got["out"]["content"][0]["text"])
-        self.assertEqual((r["manifest"], r["format_version"], r["undo"]),
-                         (pkg + "/manifest.json", "0.9", "DazBlenderMCP load_from_blender"))
+        self.assertEqual((r["manifest"], r["format_version"], r["bridge_version"], r["undo"]),
+                         (pkg + "/manifest.json", "0.9", "0.2.0", "DazBlenderMCP load_from_blender"))
         self.assertEqual(r["morphs"], [{"name": "Belly", "label": "Belly", "figure": "Genesis 9", "value": 0.5,
                                         "updated": False, "mapped": False}])
         self.assertEqual((r["poses"][0]["channels"], r["poses"][0]["sliders"], r["maps"][0]["material"],

@@ -490,7 +490,8 @@ const bridgeModule = withVersion({
     exportPackage: (opts) => {
         bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
                           morphs: opts.morphs, activeMorphs: opts.activeMorphs, hd: opts.hd, sliders: opts.sliders,
-                          animation: "animation" in opts ? opts.animation : "absent", busyCursor: busyCursor});
+                          animation: "animation" in opts ? opts.animation : "absent",
+                          simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor});
         if (bridgeSpec.throws) {
             throw new Error(bridgeSpec.throws);
         }

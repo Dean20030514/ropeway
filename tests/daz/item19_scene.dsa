@@ -1,0 +1,287 @@
+// DAZ Studio version 6 filetype DAZ Script
+// Plan item 19 acceptance, Daz side (tests/daz/accept_item19.py runs it through tools/daz_run.ps1): writes done.json
+// at once, then keeps running and answers tests/daz/check_item19.py with what Daz Studio itself reads or does, without
+// the tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
+//   {"op": "state"}  node count, roots, selection, undo caption
+//   {"op": "select", "ids": [...]}  exactly these nodes selected
+//   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one key
+//        ("owner:property" -> [[time, value, interpolation], ...]), the time, the play and animation ranges, the step
+//   {"op": "motion", "id": <figure>, "play_last": f, "current": f}  DazBlenderBridge's tests/daz/sim_g9.dsa motion:
+//        30 fps, the same gentle keys over frames 0-59 (animation range 0-59), the play range 0-play_last, the time
+//        `current`
+//   {"op": "simulate", "seconds": s}  dForce over the play range as sim_g9.dsa does ("Frames to Simulate" on the
+//        engine's property holder set to the play range, simulate(), wait while isSimulating() at most s seconds);
+//        the time is put back afterwards
+//   {"op": "cached", "id": <node>, "frames": [...], "tag": t}  the node's cached geometry (world space, cm) at each
+//        frame, written to <tag>-<frame>.json as [x, y, z, ...] (5 decimals); the resolution level is not touched
+//        (DazBlenderBridge platform-facts: the LVA Shirt's cached geometry has the base vertex count at either level);
+//        the time is put back afterwards
+// It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
+// stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
+// Keep this file ASCII. Adapted from item5a_scene.dsa and DazBlenderBridge's tests/daz/sim_g9.dsa.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    // every key in the literal: DS 6.26's Object.prototype carries accessors a later plain assignment can hit (AGENTS.md)
+    const out = { ok: false, served: 0, errors: [], stopped: null, needs_save_before_clear: null,
+        needs_save_after_clear: null, nodes_after_clear: null };
+
+    function ascii(s) {
+        return s.replace(/[^\x00-\x7e]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+    function writeText(name, text) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(text);
+        f.close();
+    }
+    function writeJson(name, value) {
+        writeText(name, ascii(JSON.stringify(value)));
+    }
+    function readJson(name) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.ReadOnly)) { return null; }
+        const text = f.read();
+        f.close();
+        return JSON.parse(text);
+    }
+    function exists(name) {
+        return new DzFileInfo(dir + "/" + name).exists();
+    }
+    function pathOf(n) {
+        const names = [];
+        for (let p = n; p; p = p.getNodeParent()) { names.unshift(p.getName()); }
+        return names.join("/");
+    }
+    function r6(x) {
+        return Math.round(x * 1e6) / 1e6;
+    }
+    function nodeById(id) {
+        const n = Scene.findNodeByElementID(id);
+        if (!n) { throw new Error("no node with element id " + id); }
+        return n;
+    }
+
+    function state() {
+        const nodes = Scene.getNodeList();
+        return {
+            node_count: nodes.length,
+            roots: nodes.filter(function (n) { return !n.getNodeParent(); }).map(function (n) {
+                return { id: n.elementID, path: pathOf(n), cls: n.className(), label: String(n.getLabel()) };
+            }),
+            selection: Scene.getSelectedNodeList().map(pathOf),
+            undo_caption: String(UndoStack.getUndoCaption()),
+            needs_save: Scene.needsSave(),
+            time: Scene.getTime(),
+        };
+    }
+
+    function select(cmd) {
+        Scene.selectAllNodes(false);
+        (cmd.ids || []).forEach(function (id) { nodeById(id).select(true); });
+        return Scene.getSelectedNodeList().map(pathOf);
+    }
+
+    function family(fig) {
+        return [fig].concat(Scene.getNodeList().filter(function (n) {
+            const t = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
+            return t && t.elementID === fig.elementID;
+        }));
+    }
+
+    function keys(cmd) {
+        const snap = Object.create(null);  // keys are property paths: never Object.prototype's accessors (AGENTS.md)
+        function add(owner, p) {
+            if (!p || !p.getNumKeys || p.getNumKeys() < 2) { return; }
+            const list = [];
+            for (let i = 0; i < p.getNumKeys(); i++) {
+                list.push([p.getKeyTime(i), r6(p.getKeyValue(i)), p.getKeyInterpolationType(i)]);
+            }
+            snap[owner + ":" + p.getName()] = list;
+        }
+        function element(label, el) {
+            const count = el && el.getNumProperties ? el.getNumProperties() : 0;
+            for (let i = 0; i < count; i++) { add(label, el.getProperty(i)); }
+        }
+        family(nodeById(cmd.id)).forEach(function (node) {
+            const name = String(node.getName());
+            element(name, node);
+            node.getAllBones().forEach(function (b) { element(name + "/" + b.getName(), b); });
+            const o = node.getObject();
+            for (let i = 0; o && i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                element(name + "#" + m.getName(), m);
+                if (m.getValueControl) { add(name + "#" + m.getName(), m.getValueControl()); }
+            }
+        });
+        const play = Scene.getPlayRange();
+        const anim = Scene.getAnimRange();
+        return { keyed: snap, count: Object.keys(snap).length, time: Scene.getTime(), play: [play.start, play.end],
+            anim: [anim.start, anim.end], step: Scene.getTimeStep() };
+    }
+
+    // ---- the simulation (DazBlenderBridge tests/daz/sim_g9.dsa, its plan item 10.3)
+    const STEP = 160; // 30 fps
+    const ANIM_LAST = 59;
+
+    function motion(cmd) {
+        // sim_g9.dsa's gentle motion, its keys unchanged (frames 0, 30, 59); the play range is its first play_last + 1
+        // frames. With the left arm keyed down to -50 degrees the shirt blew up (DazBlenderBridge run
+        // 20261207-032413-Sim): keep these values.
+        const fig = nodeById(cmd.id);
+        const T = function (f) { return f * STEP; };
+        const b = function (name) {
+            const bone = fig.findBone(name);
+            if (!bone) { throw new Error("no bone " + name); }
+            return bone;
+        };
+        Scene.setTimeStep(STEP);
+        // the play range stays within the animation range (DazBlenderBridge live-testing.md): that one first
+        Scene.setAnimRange(new DzTimeRange(T(0), T(ANIM_LAST)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(cmd.play_last)));
+        const keyed = [[b("l_upperarm").getZRotControl(), [[0, 0], [30, -20], [ANIM_LAST, 10]]],
+            [b("r_upperarm").getZRotControl(), [[0, 0], [30, 20], [ANIM_LAST, 0]]],
+            [b("spine2").getXRotControl(), [[0, 0], [30, 10], [ANIM_LAST, -5]]],
+            [b("pelvis").getYRotControl(), [[0, 0], [30, 10], [ANIM_LAST, -10]]],
+            [fig.getXPosControl(), [[0, 0], [ANIM_LAST, 30]]]];
+        let n = 0;
+        keyed.forEach(function (k) { k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); n++; }); });
+        Scene.setTime(T(cmd.current));
+        return { keys: n, step: Scene.getTimeStep(), anim: [0, ANIM_LAST], play: [0, cmd.play_last],
+            time: Scene.getTime() };
+    }
+
+    function framesToSimulate(sim) {
+        // "Frames to Simulate" among the properties (public and private) of the engines, their settings and the
+        // simulation elements (DazBlenderBridge tests/daz/probe_dforce.dsa: it is on the engine's property holder)
+        const holders = [];
+        for (let i = 0; i < sim.getNumSimulationEngines(); i++) {
+            const e = sim.getSimulationEngine(i);
+            holders.push(e);
+            try { holders.push(e.getGlobalSimulationSettings()); } catch (x) { /* none */ }
+            try { holders.push(e.getPropertyHolder()); } catch (x) { /* none */ }
+        }
+        sim.getSimulationElementObjects().forEach(function (el) { holders.push(el); });
+        for (let h = 0; h < holders.length; h++) {
+            const el = holders[h];
+            const lists = [["getNumProperties", "getProperty"], ["getNumPrivateProperties", "getPrivateProperty"]];
+            for (let k = 0; el && k < lists.length; k++) {
+                const n = el[lists[k][0]] ? el[lists[k][0]]() : 0;
+                for (let i = 0; i < n; i++) {
+                    const p = el[lists[k][1]](i);
+                    if (/frames\s*to\s*simulate/i.test(String(p.getName()) + " " + String(p.getLabel()))) { return p; }
+                }
+            }
+        }
+        return null;
+    }
+
+    function simulate(cmd) {
+        const sim = App.getSimulationMgr();
+        const setting = framesToSimulate(sim);
+        if (!setting) { throw new Error("no Frames to Simulate setting found"); }
+        // DS 6.26: Current Frame | Animated (Use Timeline Play Range) | Animated (Custom). By its text as sim_g9.dsa
+        // does; the index of the play range choice when the texts are translated (DAZ Chinese .qm)
+        const items = [];
+        let pick = -1;
+        for (let k = 0; k < setting.getNumItems(); k++) {
+            items.push(String(setting.getItem(k)));
+            if (pick < 0 && /play range/i.test(String(setting.getItem(k)))) { pick = k; }
+        }
+        const byText = pick >= 0;
+        if (pick < 0 && items.length === 3) { pick = 1; }
+        if (pick < 0) { throw new Error("no choice to simulate the play range: " + items.join(" | ")); }
+        setting.setValue(pick);
+        const now = Scene.getTime();
+        const limit = (cmd.seconds || 900) * 1000;
+        const t = Date.now();
+        const returned = String(sim.simulate());
+        while (sim.isSimulating() && Date.now() - t < limit) { processEvents(); sleep(200); }
+        const ms = Date.now() - t;
+        const finished = !sim.isSimulating();
+        Scene.setTime(now);
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        return { items: items, picked: String(setting.getItem(setting.getValue())), by_text: byText,
+            returned: returned, ms: ms, finished: finished, time: Scene.getTime() };
+    }
+
+    function cached(cmd) {
+        // what Daz shows: the cached geometry at each frame (auto-follow morphs are added from the event loop)
+        const node = nodeById(cmd.id);
+        const o = node.getObject();
+        const base = o.getCurrentShape().getGeometry().getNumVertices();
+        const step = Scene.getTimeStep();
+        const now = Scene.getTime();
+        const rows = [];
+        try {
+            cmd.frames.forEach(function (f) {
+                Scene.setTime(f * step);
+                processEvents();
+                o.forceCacheUpdate(node, false);
+                const g = o.getCachedGeom();
+                const n = g ? g.getNumVertices() : 0;
+                const row = { frame: f, file: null, vertices: n, base: base };
+                if (n === base) {
+                    const parts = new Array(n);
+                    for (let i = 0; i < n; i++) {
+                        const v = g.getVertex(i);
+                        parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+                    }
+                    const name = cmd.tag + "-" + f + ".json";
+                    writeText(name, "[" + parts.join(",") + "]");
+                    row.file = name;
+                }
+                rows.push(row);
+            });
+        } finally {
+            Scene.setTime(now);
+            for (let i = 0; i < 10; i++) { processEvents(); }
+        }
+        return { rows: rows, time: Scene.getTime() };
+    }
+
+    const job = readJson("job.json") || {};
+    writeJson("done.json", {});
+    const deadline = Date.now() + (job.serveSeconds || 900) * 1000;
+    let n = 1;
+    while (Date.now() < deadline && !exists("stop.json")) {
+        processEvents();
+        sleep(20);
+        if (!exists("cmd-" + n + ".json")) { continue; }
+        let cmd = null;
+        try {
+            cmd = readJson("cmd-" + n + ".json");
+        } catch (e) {
+            cmd = null;
+        }
+        if (!cmd) { continue; }  // just renamed into place and still held open by someone (seen once): next round
+        let ack;
+        try {
+            const value = cmd.op === "state" ? state() : cmd.op === "select" ? select(cmd)
+                : cmd.op === "keys" ? keys(cmd) : cmd.op === "motion" ? motion(cmd)
+                : cmd.op === "simulate" ? simulate(cmd) : cmd.op === "cached" ? cached(cmd)
+                : null;
+            if (value === null) { throw new Error("unknown op " + cmd.op); }
+            ack = { ok: true, value: value };
+        } catch (e) {
+            ack = { ok: false, error: String(e) + (e.lineNumber ? " (line " + e.lineNumber + ")" : "") };
+            out.errors.push(ack.error);
+        }
+        writeJson("ack-" + n + ".json", ack);
+        out.served = n;
+        n++;
+    }
+    out.stopped = exists("stop.json") ? "stop.json" : "serveSeconds";
+    try {
+        out.needs_save_before_clear = Scene.needsSave();
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+        out.needs_save_after_clear = Scene.needsSave();
+        out.nodes_after_clear = Scene.getNumNodes();
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length && out.stopped === "stop.json";
+    writeJson("result.json", out);
+})();

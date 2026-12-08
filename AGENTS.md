@@ -67,7 +67,7 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `python -I tools/build_release.py [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; refuses unless `CMakeLists.txt` has the server's version and `CHANGELOG.md` an entry for it; into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `python -I src/dbmcp_install.py install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused) |
 
-Re-running a finished plan item's live acceptance (items 2-13): the command and its isolation are in `docs/ai/agents/acceptance.md`.
+Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 
 - `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`tools/build_blender_ext.py`
   copies them into its `dbmcp/`): code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative imports only,

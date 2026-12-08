@@ -301,7 +301,7 @@ class Run(item3.Run):
                         name="accept_item5a")
         try:
             names = [t["name"] for t in client.call("tools/list")["result"]["tools"]]
-            self.check(f"{label}: tools/list gives the 15 Blender tools, import_daz_package among them (rule S9)",
+            self.check(f"{label}: tools/list gives the catalog's Blender tools, import_daz_package among them (rule S9)",
                        names == [t["name"] for t in catalog.tools("blender")] and "import_daz_package" in names, names)
             inst.trigger("allow-python")
             if not self.wait_until(lambda: os.path.exists(inst.file("allow-python.done")), 10):

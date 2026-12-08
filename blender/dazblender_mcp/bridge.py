@@ -195,9 +195,11 @@ class Snapshot:
 
 # ---------------------------------------------------------------- the tool
 
-def _row(obj, package_ids):
+def _row(obj, package_ids, attached):
     row = {"name": obj.name, "type": obj.type, "package_id": package_ids.get(obj.name),
            "parent": obj.parent.name if obj.parent else None}
+    if obj.name in attached:  # sent without its figure and attached to the one already here (Bridge plan item 12.4)
+        row["attached_to"] = attached[obj.name]
     if obj.type == "MESH":
         mesh = obj.data
         keys = mesh.shape_keys.key_blocks if mesh.shape_keys else []
@@ -243,12 +245,16 @@ def import_daz_package(call):
     generator = manifest.get("generator") if isinstance(manifest.get("generator"), dict) else {}
     objects = [b for b in made if isinstance(b, bpy.types.Object)]
     package_ids = {info["object"]: pid for pid, info in report.get("objects", {}).items()}
+    attached = {info["object"]: {"figure": info["attached_to"].get("figure"),
+                                 "armature": info["attached_to"].get("armature")}
+                for info in report.get("objects", {}).values() if isinstance(info.get("attached_to"), dict)}
     collections = [b.name for b in made if isinstance(b, bpy.types.Collection)
                    and b.name in context.scene.collection.children]
-    rows = [_row(o, package_ids) for o in objects[:MAX_ROWS]]
+    rows = [_row(o, package_ids, attached) for o in objects[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in report.get("warnings", [])]
     sliders = sum(s.get("sliders", 0) for s in report.get("sliders", {}).values() if isinstance(s, dict))
     out = {"folder": folder, "format_version": manifest.get("format_version"),
+           "bridge_version": bridge.exporter.PLUGIN_VERSION,
            "generator": {k: tools.clip(v) for k, v in generator.items()},
            "collections": collections, "objects": rows, "objects_total": len(objects),
            "materials": sum(isinstance(b, bpy.types.Material) for b in made),
@@ -459,7 +465,7 @@ def export_to_daz(call):
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
     out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
            "content_dir": content_dir.replace("\\", "/"), "format_version": manifest.get("format_version"),
-           "kind": "clothing" if wear else "figure", "object": obj.name, "figure": figure.name if figure is not None else None,
+           "bridge_version": bridge.exporter.PLUGIN_VERSION, "kind": "clothing" if wear else "figure", "object": obj.name, "figure": figure.name if figure is not None else None,
            "assets": rows, "assets_total": len(assets), "files_written": len(files),
            "replaced": [shown(p, content_dir) for p in existing[:20]], "replaced_total": len(existing),
            "sliders": report.get("sliders"),

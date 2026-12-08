@@ -595,7 +595,13 @@ class Server:
             import_data = json.loads(_text(loaded))
         except ValueError:
             import_data = _text(loaded)
-        return _json({"export": export_data, "import": import_data, pid_key: peer["pid"]})
+        out = {"export": export_data, "import": import_data, pid_key: peer["pid"]}
+        here = export_data.get("bridge_version")
+        there = import_data.get("bridge_version") if isinstance(import_data, dict) else None
+        if here and there and here != there:
+            out["note"] = (f"两边的 DazBlenderBridge 版本不同（{self.app_name} {here}，{other_name} {there}）："
+                           "请用同一个 Ferry 发布包把两边一起装好。")
+        return _json(out)
 
     # ------------------------------------------------------------ local tools (rule S15)
 

@@ -233,10 +233,12 @@ def _daz_tools():
              read_only=False, idempotent=False, timeout_s=RENDER_TIMEOUT_S),
         tool("export_to_blender", "Export Daz nodes for Blender",
              "Export nodes (default: selected) with their fitted clothing and hair as a DazBlenderBridge package for "
-             "the Blender server's import_daz_package. Returns its manifest path. Needs DazBlenderBridge's Daz "
+             "the Blender server's import_daz_package. Returns its manifest path. Needs DazBlenderBridge 0.2.0+ Daz "
              "scripts. Morphs are baked at their values; morphs (names or labels) and active_morphs (all not at 0) "
              "also become shape keys; hd adds the HD shape (large); sliders keeps pose control groups adjustable "
-             "('all', or e.g. 'Head/Expressions'); animation adds the play range per frame. folder: new or empty, "
+             "('all', or e.g. 'Head/Expressions'); animation adds the play range per frame, simulation (with "
+             "animation) its dForce results. Clothing given without its figure goes alone (without_figure) and "
+             "attaches in Blender to that figure if it was imported there. folder: new or empty, "
              "outside content directories (default: DazBlenderMCP/exports/<label>-<time> in the documents folder). "
              "The scene is unchanged. Takes 10-30 s. " + DATA_NOTE,
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
@@ -247,7 +249,8 @@ def _daz_tools():
               "hd": {"type": "boolean", "default": False},
               "sliders": {"type": "array", "minItems": 1, "maxItems": 100,
                           "items": {"type": "string", "minLength": 1, "maxLength": 200}},
-              "animation": {"type": "boolean", "default": False}},
+              "animation": {"type": "boolean", "default": False},
+              "simulation": {"type": "boolean", "default": False}},
              read_only=False, idempotent=False),
         tool("load_from_blender", "Load a package from Blender",
              "Load what the Blender server's export_to_daz sent into the open Daz Studio scene as one undo step. "
@@ -452,7 +455,8 @@ def _blender_tools():
              "one undo step. Figures with armature, shape keys and "
              "materials, clothing, hair, props. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision "
              "or Multires where Daz subdivided. animation keys the armature; set_timeline takes the package's frame "
-             "rate, range and frame (false re-times keys). Needs the DazBlenderBridge extension and Object Mode. "
+             "rate, range and frame (false re-times keys). Clothing sent alone attaches to its figure already here "
+             "(attached_to). Needs the DazBlenderBridge 0.2.0+ extension and Object Mode. "
              + DATA_NOTE,
              {"manifest": MANIFEST, **BLENDER_IMPORT_OPTIONS},
              required=("manifest",), read_only=False, idempotent=False),

@@ -458,6 +458,10 @@
     "animation": {
      "type": "boolean",
      "default": false
+    },
+    "simulation": {
+     "type": "boolean",
+     "default": false
     }
    },
    "additionalProperties": false

@@ -77,6 +77,7 @@ class SendTest(unittest.TestCase):
         self.assertNotIn("next", data["export"])  # the second step is done: no hint to do it by hand
         self.assertEqual(data["import"]["collection"], "G9")
         self.assertEqual(data["blender_pid"], BLENDER_PID)
+        self.assertNotIn("note", data)  # no versions to compare
         self.daz.tool("export_to_blender", args["export"], rid=2)
         self.blender.tool("import_daz_package", {"manifest": MANIFEST, "subdivision": False}, rid=3)
         self.assertEqual(len(sent), 2)
@@ -100,6 +101,33 @@ class SendTest(unittest.TestCase):
         self.daz.tool("load_from_blender", {"manifest": MANIFEST, "figure": "Genesis9"}, rid=3)
         self.assertTrue(same_request(sent[0], sent[1]), (sent[0], sent[1]))
         self.assertTrue(same_request(got[0], got[1]), (got[0], got[1]))
+
+    @staticmethod
+    def versioned(version, **data):
+        """A fake tool answering `data` with DazBlenderBridge's version `version`."""
+        return lambda call: [mailbox.text(json.dumps(dict(data, bridge_version=version)))]
+
+    def test_different_bridge_versions(self):
+        # rule S18: when both steps name DazBlenderBridge's version and they differ, the result tells the user to
+        # install both sides from one Ferry release
+        self.apps({"export_to_blender": self.versioned("0.2.0", manifest=MANIFEST)},
+                  {"import_daz_package": self.versioned("0.3.0", collection="G9")})
+        r = self.daz.tool("send_to_blender", {}, rid=1)
+        self.assertFalse(r["result"]["isError"], text_of(r))
+        data = json.loads(text_of(r))
+        self.assertIn("0.2.0", data["note"])
+        self.assertIn("0.3.0", data["note"])
+        self.assertIn("Ferry", data["note"])
+
+    def test_same_bridge_version_gives_no_note(self):
+        # rule S18: the same version on both sides adds nothing (the other way round, send_to_daz)
+        self.daz.app(pid=DAZ_PID, tools={"load_from_blender": self.versioned("0.2.0", morphs=[])})
+        self.blender.app(pid=BLENDER_PID, tools={"export_to_daz": self.versioned("0.2.0", manifest=MANIFEST)},
+                         app="blender")
+        r = self.blender.tool("send_to_daz", {"export": {"shape_keys": ["Smile"], "content_dir": "C:/Daz/Mine"}},
+                              rid=1)
+        self.assertFalse(r["result"]["isError"], text_of(r))
+        self.assertNotIn("note", json.loads(text_of(r)))
 
     def test_the_other_app_is_checked_before_exporting(self):
         # rule S18: no other app, several without a pid, a pid that is not listening, a busy one, one without the

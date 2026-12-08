@@ -29,7 +29,7 @@
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
-| `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画。 |
+| `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果；只给衣服时单独送，到 Blender 挂到已导入的人物上。 |
 | `load_from_blender` | 用 DazBlenderBridge 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
 | `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
 | `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |
@@ -53,7 +53,7 @@
 | `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
 | `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
-| `import_daz_package` | 用 DazBlenderBridge 导入 DAZ 导出的交换包，可带动画和时间轴。 |
+| `import_daz_package` | 用 DazBlenderBridge 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上。 |
 | `export_to_daz` | 用 DazBlenderBridge 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服的网格。 |
 | `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |
 | `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |

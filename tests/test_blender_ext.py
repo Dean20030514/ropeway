@@ -277,6 +277,24 @@ class BlenderExtensionTest(unittest.TestCase):
         old = bridge_stand_in("0.1.9")
         self.assertIs(bridge_lookup(unchecked, {BRIDGE_KEY: old})(), old)
 
+    def test_attached_rows(self):
+        """Rule B13: an object DazBlenderBridge attached to a figure already in the scene (its report's attached_to,
+        its plan item 12.4) carries attached_to in its row of import_daz_package's result; other objects do not."""
+        text = source("bridge.py")
+        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "_row"]
+        namespace: dict = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        row = namespace["_row"]
+        mesh = types.SimpleNamespace(vertices=[0] * 8, polygons=[0] * 6, shape_keys=None)
+        shirt = types.SimpleNamespace(name="Shirt", type="MESH", parent=None, data=mesh, modifiers=[])
+        rig = types.SimpleNamespace(name="Rig", type="ARMATURE", parent=None, data=types.SimpleNamespace(bones=[1]))
+        attached = {"Shirt": {"figure": "Genesis 9 Mesh", "armature": "Genesis 9"}}
+        got = row(shirt, {"Shirt": "shirt"}, attached)
+        self.assertEqual((got["package_id"], got["attached_to"], got["vertices"]),
+                         ("shirt", {"figure": "Genesis 9 Mesh", "armature": "Genesis 9"}, 8))
+        self.assertNotIn("attached_to", row(rig, {}, attached))
+        self.assertNotIn("attached_to", row(shirt, {}, {}))
+
     def test_bridge_lists_match(self):
         # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling
         # repository when it is there

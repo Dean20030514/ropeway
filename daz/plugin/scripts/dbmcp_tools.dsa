@@ -1496,8 +1496,20 @@
         if (!nodes.length) {
             fail("invalid_arguments", "nothing to export: give nodes, or select a figure or prop in Daz Studio");
         }
+        if (args.simulation && !args.animation) {
+            fail("invalid_arguments", "simulation needs animation: true (dForce results go out with the animation)");
+        }
         var folder = exportFolder(args.folder, nodes[0]);
         var bridge = bridgeScript("dbb_export.js");
+        // figures sent without the figure they are fitted to: DazBlenderBridge (its plan item 12.4) writes them so
+        // that Blender attaches them to that figure when it is already imported there
+        var alone = [];
+        nodes.forEach(function (n) {
+            var target = typeof n.getFollowTarget === "function" ? n.getFollowTarget() : null;
+            if (target && !nodes.some(function (x) { return x.elementID === target.elementID; })) {
+                alone.push(record({node: pathOf(n), figure: pathOf(target)}));
+            }
+        });
         var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge.sliderGroups(nodes)) : [];
         var parent = folder.replace(/\/[^\/]*$/, "");  // made only now that everything has been checked
         if (!new DzDir(parent).exists() && !new DzDir(parent).mkpath(parent)) {
@@ -1511,7 +1523,7 @@
         try {
             r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
                                       activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders,
-                                      animation: !!args.animation});
+                                      animation: !!args.animation, simulation: !!args.simulation});
         } catch (e) {
             fail("failed", "DazBlenderBridge's export failed: " + clip(messageOf(e), 1000) +
                  " (files it wrote may be left in " + clip(folder, 500) + ")");
@@ -1531,11 +1543,13 @@
                 return {id: clip(o.id), type: o.type, label: clip(o.label), vertices: o.vertices,
                         shape_keys: o.morphs, hd_level: o.hd || 0};
             }),
-            objects_total: objects.length, sliders: sliders,
-            animation: anim ? {fps: anim.fps, frames: anim.frames, objects: anim.objects} : null,
+            objects_total: objects.length, sliders: sliders, without_figure: alone.slice(0, 50),
+            animation: anim ? {fps: anim.fps, frames: anim.frames, objects: anim.objects, caches: anim.caches || 0}
+                            : null,
             warnings: someWarnings(warnings), warnings_total: warnings.length,
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
-            next: "Blender: import_daz_package with this manifest"}))];
+            next: "Blender: import_daz_package with this manifest" + (alone.length ? "; what without_figure lists " +
+                  "attaches to its figure only if that figure is already imported in that Blender" : "")}))];
     };
 
     // ---- load_from_blender (rule D12, plan item 5b)
@@ -1714,7 +1728,8 @@
         var warnings = (r.warnings || []).map(String);
         var t = r.timeline;
         return [text(record({
-            manifest: file, format_version: String(manifest.format_version), morphs: firstRows(r.morphs, morphRow),
+            manifest: file, format_version: String(manifest.format_version),
+            bridge_version: String(bridge.PLUGIN_VERSION), morphs: firstRows(r.morphs, morphRow),
             timeline: t ? {fps: t.fps, start_frame: t.start_frame, frame_count: t.frame_count,
                            current_frame: t.current_frame} : null,
             poses: firstRows(r.poses, poseRow), maps: firstRows(r.maps, mapRow),

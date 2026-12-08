@@ -211,8 +211,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   request a separate call would send (tool, arguments, timeout), so each is one undo step in its own program. A failed
   first step sends nothing to the other app; a failed second step gives an `isError` result with the package's
   manifest and how to retry the second tool alone. The result is one text block, a JSON object: `export` (the first
-  result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`). A call
-  still running after 50 s becomes a job (S17).
+  result without its `next`), `import` (the second result) and the other app's pid (`blender_pid`, `daz_pid`); when
+  both results name DazBlenderBridge's version (`bridge_version`) and the two differ, also `note`, telling the user to
+  install both sides from one Ferry release. A call still running after 50 s becomes a job (S17).
 
 ## DAZ Studio side
 
@@ -330,11 +331,14 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to install Ferry
   0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension together; both before anything is
   written. `nodes` (default: the selected nodes; none is `invalid_arguments`)
-  go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; `morphs`, `active_morphs` and `hd` are
+  go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; a figure given without the figure it
+  is fitted to goes alone (DazBlenderBridge's plan item 12.4: Blender attaches it to that figure when it is already
+  imported there, B13). `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
-  "Animation"). `folder`
+  "Animation"); `simulation` (default false, with `animation` only, else `invalid_arguments`) adds what dForce
+  simulated as vertex caches (DazBlenderBridge's plan item 10.3). `folder`
   must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
   directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
   package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
@@ -345,8 +349,9 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   to fitted items that lacked them (54 modifiers for Genesis 9 with a shirt; the same as DazBlenderBridge's own export
   adds, measured 2026-12-06). The result gives `manifest`, the path `import_daz_package` (B13) takes, the folder, the
   package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
-  level) and their total, the slider group keys, the animation (frame rate, frames, animated objects; null without
-  it), up to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in
+  level) and their total, the slider group keys, up to 50 of the nodes that went alone with the figure each is fitted
+  to (`without_figure`; the next step then says they attach only to a figure already imported in Blender), the
+  animation (frame rate, frames, animated objects, vertex caches; null without it), up to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in
   the exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
   `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
@@ -375,7 +380,7 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
   DazBlenderBridge (from its commit `1f405f8`) opens, fits and saves clothing with the undo stack locked; the user
   deletes the clothing if it is not wanted. The result gives
-  `manifest`, the format version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
+  `manifest`, the format version, DazBlenderBridge's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
   content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
   null without one), poses (figure, channels, sliders, changed, unlocked; for an animated preset its frames, keys, up
@@ -607,8 +612,10 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
   rate, the frame range and the current frame), the selection and the active object are put back, the call is `failed`
   with the importer's message, and no undo step is added. The result gives
-  the folder, format version and the manifest's generator, the new collections, up to 50 new objects (name, type,
-  package id, parent; meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
+  the folder, format version, DazBlenderBridge's version (its `exporter.PLUGIN_VERSION`) and the manifest's
+  generator, the new collections, up to 50 new objects (name, type, package id, parent; an object DazBlenderBridge
+  attached to a figure already in the scene, its plan item 12.4, its `attached_to`: that figure's mesh and armature;
+  meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
   animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the scene
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
@@ -641,7 +648,8 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as DazBlenderBridge's did
   before its commit `d3a0111`). An exception while writing is
   `failed` naming both folders, which may hold what was written. The result gives `manifest` (the path
-  `load_from_blender`, D12, takes), the folder, the content directory, the format version, the kind, object and
+  `load_from_blender`, D12, takes), the folder, the content directory, the format version, DazBlenderBridge's version,
+  the kind, object and
   figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved
   file, a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without

@@ -15,6 +15,7 @@ the update's, checked, and the figure's drivers made anew from them.
 import time
 
 import bpy
+import numpy as np
 from mathutils import Matrix
 
 from . import importer, rigify_rig
@@ -341,8 +342,9 @@ def _put_morphs(obj, rec):
     if obj.data.shape_keys is None:
         obj.shape_key_add(name="Basis", from_mix=False)
     ref = importer._key_points(obj.data.shape_keys.reference_key)
-    basis = [0.0] * (3 * len(ref))
+    basis = np.empty(3 * len(ref), dtype=np.float32)
     ref.foreach_get("co", basis)
+    basis = basis.astype(np.float64)
     meta = {str(m["name"]): (m.to_dict() if hasattr(m, "to_dict") else dict(m)) for m in obj.get("dbb_morphs", [])}
     added = 0
     for mo in rec["morphs"]:

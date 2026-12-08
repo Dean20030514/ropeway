@@ -713,3 +713,18 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   (check `success`), and returns 503 when Daz's main thread is busy for 10 s or more; long jobs go through
   `/execute/async` (from the plugin's README, not tested here). Authenticated calls need the user's token; tests do
   not read the token file. Plan item 7 does not use the server (user's decision, 2026-12-05).
+
+## Package reading and import speed (Blender 5.2.5 and 5.3.0, plan item 15, `tests/blender/check_perf_g9.py`)
+
+Measured on the G9 package of `tests/daz/perf_g9.dsa` (G9 alone, 398 sliders, 80.3 MB; run `20261208-032913-Perf`),
+the fastest of three imports into an empty scene:
+
+- Before item 15 (7f8ca83): reading 1.45 s of 2.41 s. Reading the JSON (`json` in Blender's Python 3.13) 0.54-0.57 s;
+  validating 0.96 s, nearly all of it `schema.check_type`'s call per array item (1.19 million calls, 2.3 million
+  `_is_number`). Building meshes and shape keys 0.43-0.47 s, drivers 0.39-0.42 s (1255 scripted drivers, 0.22 ms each
+  in Blender's API), the rest under 0.05 s. Peak working set about 690 MB.
+- `foreach_set` from a Python list converts item by item (617 shape keys: 0.145 s); from a float32 buffer it copies
+  (0.014 s). Building that buffer with `array("f", list)` costs more than Blender's own conversion (the meshes phase
+  went from 0.43 to 0.55 s); numpy float64 arithmetic and one `astype(np.float32)` give the same float32 bits as
+  Blender's conversion of a list of the same doubles (C cast, round to nearest) and took the phase to 0.27-0.30 s.
+- An integer beyond a float's range is valid JSON; `math.isfinite` raises `OverflowError` on it (fixed in 15.1).

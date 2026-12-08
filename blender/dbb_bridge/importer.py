@@ -7,9 +7,12 @@ floats (double precision); only finished matrices go to mathutils (single precis
 import json
 import math
 import time
+from array import array
 from collections import defaultdict
+from itertools import accumulate, chain
 
 import bpy
+import numpy as np
 from mathutils import Matrix
 
 from . import hair, hdshape, shading
@@ -176,17 +179,14 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     the UV maps its materials read (a shell's are its target's)."""
     m = rec["mesh"]
     verts = rest if rest is not None else m["vertices"]
-    flat = []
-    for v in verts:
-        flat.extend(axes.point_to_blender(v))
+    # plan item 15.2: foreach_set copies float32 and int32 buffers as they are (a list it converts item by item)
     me = bpy.data.meshes.new(name)
     me.vertices.add(m["vertex_count"])
-    me.vertices.foreach_set("co", flat)
+    me.vertices.foreach_set("co", array("f", axes.points_to_blender_flat(verts)))
     faces = m["faces"]
-    starts, loop_verts = [], []
-    for f in faces:
-        starts.append(len(loop_verts))
-        loop_verts.extend(f)
+    starts = array("i", accumulate(map(len, faces), initial=0))
+    starts.pop()
+    loop_verts = array("i", chain.from_iterable(faces))
     me.loops.add(len(loop_verts))
     me.loops.foreach_set("vertex_index", loop_verts)
     me.polygons.add(len(faces))
@@ -196,23 +196,20 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     for i, uvset in enumerate(m["uv_sets"]):
         layer = me.uv_layers.new(name=uvset["name"], do_init=False)
         coords = uvset["coords"]
-        uv = []
-        for fi in uvset["face_indices"]:
-            for k in fi:
-                uv.extend(coords[k])
-        layer.uv.foreach_set("vector", uv)
+        corners = chain.from_iterable(uvset["face_indices"])
+        layer.uv.foreach_set("vector", array("f", chain.from_iterable(coords[k] for k in corners)))
         if uvset["name"] == m["active_uv_set"]:
             me.uv_layers.active_index = i
             layer.active_render = True
 
     attr = me.attributes.new("daz_face_group", "INT", "FACE")
-    attr.data.foreach_set("value", m["face_group_indices"])
+    attr.data.foreach_set("value", array("i", m["face_group_indices"]))
 
     if uv_names is None:
         uv_names = [u["name"] for u in m["uv_sets"]]
     for mat in rec["materials"]:
         me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
-    me.polygons.foreach_set("material_index", m["face_materials"])
+    me.polygons.foreach_set("material_index", array("i", m["face_materials"]))
     me.shade_smooth()
     me.update()
 
@@ -241,22 +238,31 @@ def _key_points(kb):
     return getattr(kb, "points", None) or kb.data
 
 
+def key_coordinates(basis, deltas):
+    """Flat float32 coordinates of a shape key: `basis` (flat Blender coordinates, a float64 array) plus the Morph
+    deltas [vertex, dx, dy, dz] (Daz cm), each axes.vector_to_blender of the delta in metres. Plan item 15.2: the sums
+    are the doubles of adding point by point (a vertex appears once, rule 9), rounded to float32 once, as foreach_set
+    rounded a list of them; foreach_set copies a float32 array as it is."""
+    co = np.array(basis, dtype=np.float64).reshape(-1, 3)
+    d = np.array(deltas, dtype=np.float64).reshape(-1, 4)
+    if len(d):
+        i = d[:, 0].astype(np.intp)
+        s = axes.DAZ_TO_BLENDER_SCALE
+        co[i, 0] += d[:, 1] * s
+        co[i, 1] += -(d[:, 3] * s)
+        co[i, 2] += d[:, 2] * s
+    return co.astype(np.float32).ravel()
+
+
 def put_shape_key(obj, mo, basis):
     """The Morph record `mo` as the shape key of its name on `obj` (made when missing): `basis` (flat Blender
-    coordinates) plus its deltas. Returns (key, made) and the entry for obj["dbb_morphs"]."""
+    coordinates, float64 array) plus its deltas. Returns (key, made) and the entry for obj["dbb_morphs"]."""
     keys = obj.data.shape_keys
     kb = keys.key_blocks.get(mo["name"]) if keys else None
     made = kb is None
     if made:
         kb = obj.shape_key_add(name=mo["name"], from_mix=False)
-    co = list(basis)
-    s = axes.DAZ_TO_BLENDER_SCALE
-    for i, dx, dy, dz in mo["deltas"]:
-        bx, by, bz = axes.vector_to_blender((dx * s, dy * s, dz * s))
-        co[i * 3] += bx
-        co[i * 3 + 1] += by
-        co[i * 3 + 2] += bz
-    _key_points(kb).foreach_set("co", co)
+    _key_points(kb).foreach_set("co", key_coordinates(basis, mo["deltas"]))
     lo = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["min"])))
     hi = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["max"])))
     if hi <= lo:
@@ -275,10 +281,7 @@ def add_shape_keys(obj, rec, rest=None):
     morphs = rec["morphs"]
     if not morphs:
         return
-    verts = rest if rest is not None else rec["mesh"]["vertices"]
-    basis = []
-    for v in verts:
-        basis.extend(axes.point_to_blender(v))
+    basis = np.array(axes.points_to_blender_flat(rest if rest is not None else rec["mesh"]["vertices"]))
     obj.shape_key_add(name="Basis", from_mix=False)
     obj["dbb_morphs"] = [put_shape_key(obj, mo, basis)[2] for mo in morphs]
 

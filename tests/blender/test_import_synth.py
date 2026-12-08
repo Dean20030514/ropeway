@@ -161,7 +161,45 @@ def main():
     info["negative_bone_error_cm"] = err
     checks["negative_without_driven_channel_fails"] = err > 100 * TOL_CM
 
+    checks.update(shape_keys_exact(importer))
     _ext.finish(args, checks, info)
+
+
+def shape_keys_exact(importer):
+    """Plan item 15.2: importer.key_coordinates gives the float32 a shape key got before (a delta at a time through
+    axes.vector_to_blender, a list of doubles handed to foreach_set), bit for bit."""
+    from array import array
+    import random
+    from dbb_format import axes
+    rnd = random.Random(1502)
+    n = 3000
+    points = [[rnd.uniform(-90, 90), rnd.uniform(0, 180), rnd.uniform(-40, 40)] for _ in range(n)]
+    deltas = [[i, rnd.uniform(-2, 2), rnd.uniform(-2, 2), rnd.uniform(-2, 2)] for i in rnd.sample(range(n), 1200)]
+    deltas += [[i, 1e-7, -0.0, 3.0] for i in sorted(set(range(n)) - {d[0] for d in deltas})[:50]]
+    me = bpy.data.meshes.new("exact")
+    me.vertices.add(n)
+    obj = bpy.data.objects.new("exact", me)
+    basis = [c for p in points for c in axes.point_to_blender(p)]
+    old = list(basis)
+    s = axes.DAZ_TO_BLENDER_SCALE
+    for i, dx, dy, dz in deltas:  # importer.put_shape_key before plan item 15.2
+        bx, by, bz = axes.vector_to_blender((dx * s, dy * s, dz * s))
+        old[i * 3] += bx
+        old[i * 3 + 1] += by
+        old[i * 3 + 2] += bz
+    got = {}
+    for name, co in (("old", old), ("new", importer.key_coordinates(basis, deltas))):
+        kb = obj.shape_key_add(name=name, from_mix=False)
+        kb.data.foreach_set("co", co)
+        back = array("f", bytes(4 * 3 * n))
+        kb.data.foreach_get("co", back)
+        got[name] = back.tobytes()
+    nudged = list(deltas)
+    nudged[0] = [nudged[0][0], nudged[0][1] + 1e-4, nudged[0][2], nudged[0][3]]  # 1e-6 m: above float32's step
+    off = importer.key_coordinates(basis, nudged).tobytes()
+    bpy.data.objects.remove(obj)
+    return {"shape_keys_exact": got["old"] == got["new"],
+            "negative_shape_key_nudged_differs": off != got["new"]}
 
 
 main()

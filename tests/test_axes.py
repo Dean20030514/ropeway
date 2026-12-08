@@ -3,6 +3,7 @@
 import math
 import random
 import unittest
+from array import array
 
 import _support  # noqa: F401
 from dbb_format import axes
@@ -68,6 +69,15 @@ class AxesTest(unittest.TestCase):
         z = axes.vector_to_blender((0, 0, 1))
         cross = (x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0])
         self.assertClose(cross, z)
+
+    def test_flat_points_are_exact(self):
+        """Plan item 15.2: points_to_blender_flat gives the doubles of point_to_blender, bit for bit (the imported
+        vertices must not change)."""
+        rnd = random.Random(1502)
+        points = [[rnd.uniform(-200, 200) for _ in range(3)] for _ in range(2000)]
+        points += [[0.0, -0.0, 1e-30], [123456.789, -1e-7, 3.0]]
+        old = [c for p in points for c in axes.point_to_blender(p)]
+        self.assertEqual(array("d", axes.points_to_blender_flat(points)).tobytes(), array("d", old).tobytes())
 
 
 if __name__ == "__main__":

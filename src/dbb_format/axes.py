@@ -35,6 +35,12 @@ def point_to_daz(p):
     return (x * s, z * s, -y * s)
 
 
+def points_to_blender_flat(points):
+    """point_to_blender of every point, flattened: [x0, y0, z0, x1, ...] (the same doubles, one call in all)."""
+    s = DAZ_TO_BLENDER_SCALE
+    return [c for x, y, z in points for c in (x * s, -z * s, y * s)]
+
+
 def quat_to_blender(q):
     """Quaternion [w, x, y, z]: the rotation axis changes like a vector."""
     w, x, y, z = q

@@ -1,11 +1,13 @@
 """The mailbox (protocol/SPEC.md "Mailbox"), both ends: rules M1, M2, M4, M6 to M10, M11 to M16."""
 
+import ast
 import base64
 import json
 import os
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -378,6 +380,97 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(listener.tick(), 0)
         self.assertTrue(mailbox.listeners(self.root, "daz")[0]["busy"])
         self.assertTrue(os.path.exists(mailbox.request_path(self.root, "daz", 4242, request["id"])))
+
+    def test_presence_says_why_busy(self):
+        # rules M6 and M13: busy() may say why; the presence carries the reason, cut to its limits, and is rewritten
+        # when the reason changes while busy stays; True alone is busy without a reason; not busy, none
+        now = time.time()
+        state = [None]
+        listener = _support.listener(self.root, busy=lambda: state[0])
+        listener.start(now)
+
+        def read(pid=4242):
+            return {p["pid"]: p for p in mailbox.listeners(self.root, "daz", now + 1)}[pid]
+
+        self.assertIsNone(read()["busy_reason"])
+        request = send(self.root)
+        state[0] = {"kind": "dialog", "title": "Missing Files", "text": "x" * 900, "buttons": ["Yes", "No"],
+                    "class": "DzMessageBox"}
+        self.assertEqual(listener.tick(now + 0.1), 0)
+        self.assertEqual(read()["busy_reason"], {"kind": "dialog", "title": "Missing Files",
+                                                 "text": "x" * 499 + "…", "buttons": ["Yes", "No"]})
+        state[0] = dict(state[0], title="Replace File?")  # still busy, another dialog: written at once (M6)
+        listener.tick(now + 0.2)
+        self.assertEqual(read()["busy_reason"]["title"], "Replace File?")
+        state[0] = True
+        listener.tick(now + 0.3)
+        self.assertEqual((read()["busy"], read()["busy_reason"]), (True, None))
+        self.assertTrue(os.path.exists(mailbox.request_path(self.root, "daz", 4242, request["id"])))  # not claimed
+        state[0] = None
+        listener.tick(now + 0.4)
+        self.assertEqual((read()["busy"], read()["busy_reason"]), (False, None))
+        # a program from before busy_reason writes none; its presence is read all the same
+        old = {k: v for k, v in listener.presence(now).items() if k != "busy_reason"}
+        mailbox.write_message(mailbox.presence_path(self.root, "daz", 77), "Presence", dict(old, pid=77, busy=True))
+        self.assertTrue(read(77)["busy"])
+        self.assertNotIn("busy_reason", read(77))
+
+    def test_heartbeat_names_the_tool(self):
+        # rules B2 and M13: while a tool holds the main thread, the heartbeat's busy presence names that tool
+        seen = []
+
+        def slow(call):
+            for _ in range(8):
+                time.sleep(0.05)
+                seen.append(mailbox.read_message(mailbox.presence_path(self.root, "daz", 4242), "Presence"))
+            return [mailbox.text("done")]
+
+        listener = _support.listener(self.root, tools={"slow": slow}, heartbeat_s=0.1)
+        listener.start()
+        request = send(self.root, tool="slow")
+        self.assertEqual(listener.tick(), 1)
+        take(self, self.root, request["id"])
+        reasons = [p["busy_reason"] for p in seen if p["busy"]]
+        self.assertTrue(reasons)
+        self.assertEqual([r for r in reasons if r != {"kind": "tool", "tool": "slow"}], [])
+        self.assertIsNone(mailbox.read_message(mailbox.presence_path(self.root, "daz", 4242), "Presence")
+                          ["busy_reason"])
+
+    def test_blender_busy_reason(self):
+        # rule B2: the Blender extension's listen.busy(), run here with stand-ins for bpy, gives the running job, else
+        # the first modal operator that does not only watch a job, as a busy_reason
+        path = os.path.join(_support.ROOT, "blender", "dazblender_mcp", "listen.py")
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        wanted = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "busy") or (
+            isinstance(n, ast.Assign) and any(getattr(t, "id", None) in ("JOBS", "JOB_WATCHERS") for t in n.targets))]
+        self.assertEqual(len(wanted), 3)
+        jobs, windows = set(), []
+        manager = types.SimpleNamespace(windows=windows)
+        bpy = types.SimpleNamespace(app=types.SimpleNamespace(is_job_running=lambda job: job in jobs),
+                                    context=types.SimpleNamespace(window_manager=manager))
+        namespace = {"bpy": bpy}
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), path, "exec"), namespace)  # our own source
+        busy = namespace["busy"]
+
+        def window(*names):
+            return types.SimpleNamespace(modal_operators=[types.SimpleNamespace(bl_idname=n) for n in names])
+
+        self.assertIsNone(busy())
+        windows.append(window("RENDER_OT_render"))  # it only watches a render that ended
+        self.assertIsNone(busy())
+        windows.append(window("OBJECT_OT_bake", "WM_OT_open_mainfile", "TRANSFORM_OT_translate"))
+        self.assertEqual(busy(), {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"})
+        jobs.add("OBJECT_BAKE")
+        self.assertEqual(busy(), {"kind": "bake"})
+        jobs.add("RENDER")
+        self.assertEqual(busy(), {"kind": "render"})
+        listener = _support.listener(self.root, app="blender", busy=busy)
+        listener.start()
+        jobs.clear()
+        listener.tick()
+        self.assertEqual(mailbox.listeners(self.root, "blender")[0]["busy_reason"],
+                         {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"})
 
     def test_tool_that_leaves_the_program_busy(self):
         # rule M13: a tool that started something long (a render) shows as busy before its reply is written

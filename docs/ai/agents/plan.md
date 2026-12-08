@@ -228,6 +228,12 @@
   - 本地：服务器把 presence 里的弹窗信息带进“正忙”的结果，长文字截断；插件的 C++ 单元测试覆盖从弹窗取文字。
   - 实测：独立 DAZ 实例里跑第 2 项的 `modal` 一轮，弹出消息框时调工具，结果里有它的标题和按钮，关掉后能正常调用。Blender 5.3.1 开着文件浏览器时调工具，结果里有算子名。
   - 负向对照：去掉取弹窗信息后测试变红。
+- 进展（2026-12-08，代码和单元测试完成，实测待做）：子代理编写，本会话核对、编译、跑测试。
+  - presence 加可选字段 `busy_reason`（新记录 BusyReason：`kind`，弹窗的 `title`、`text`、`buttons`，Blender 的 `operator`，正在跑的 `tool`），写入方截断（标题 200、正文 500、按钮最多 10 个各 60 字符），读取方宽松（不认识的种类和更长的文字照收），所以信箱格式版本不变（M3 写明）。规则 M3、M6、M13、D2、B2、S11 和记录表已改。
+  - DAZ 插件：新的 `DbmcpBusy.{h,cpp}` 只读弹窗（`QMessageBox` 的 text 和 informativeText，否则可见的 `QLabel`；可见、可用按钮的文字去掉 `&`），有 `DzProgress` 时只认 `QMessageBox`（照 daz-script-server）；原因按 弹窗、工具、弹出菜单、渲染、载入、进度、光标 的顺序取。不点、不关弹窗。`toolNames()` 加了第 22 项的 `find_properties`、`set_surface`。
+  - Blender：`listen.busy()` 给出 `render`、`bake` 或 `modal_operator`（带 `bl_idname`）。服务器回“正忙”时用中文带上原因，弹窗的文字注明是读来的数据、要用户自己在程序里处理；没有这个字段的旧 presence 照旧给笼统的“正忙”；`list_instances` 也列出原因；没人认领的请求超时时再读一次 presence 报原因。
+  - 测试：Python 侧 `test_records`、`test_mailbox`、`test_server`、`test_send` 新增若干项，10 处负向对照都变红；C++ 侧新 `DbmcpBusyTest`（真实 Qt 控件，离屏平台）7 项、`DbmcpMailboxTest` 14 项都过，样本 presence 过 Python 的严格校验（`python -I tools/build_daz_plugin.py`）。
+  - 实测脚本已改：DAZ `tests/daz/item2_scene.dsa`/`check_item2.py` 的 `modal` 一轮弹出带两行标签和两个按钮的对话框并核对原因；Blender `tests/blender/accept_item3.py` 的模态一轮核对 `operator`。
 
 ### 22. 第三批工具（用户选了 a–d 四个都做，预算 DAZ ≤ 23,000、Blender ≤ 24,000 字符）
 
@@ -242,6 +248,12 @@
     - 网格有形态键或数据被共用时拒绝并说明：DAZ 来的人物都有形态键，`modifier_apply` 会失败。
   - d. Blender 着色节点编辑：参考 djeada 的补丁式编辑，先在副本上试，失败不改。工作量最大，起草时建议留到下一轮，用户选了本轮就做。
 - 预算：原来 DAZ 已用 19,379 / 20,000、Blender 21,990 / 22,000 字符；用户选择提到 DAZ ≤ 23,000、Blender ≤ 24,000。Blender 要加 c、d 两个工具，可能放不下；放不下时带着实际字数再问用户。
+- 进展（2026-12-08，代码和单元测试完成，实测待做）：DAZ 两个工具和 Blender 两个工具由两个子代理并行编写，本会话核对、写 SPEC、更新参数快照、跑测试。
+  - DAZ `find_properties`（D18）、`set_surface`（D19）。形变旋钮的写法定为 `<修改器名>/<属性名>`（如 `body_bs_Smile/Value`），和 `get_node_details` 给的 owner 加 name 一致；`set_properties`、`set_keyframes` 的查找顺序改为：精确名字 → 这种写法 → 忽略大小写 → 标签，精确名字优先，原来能找到的照旧找到（D8、D17 已改）。顺手修了一处已有缺陷：`set_keyframes` 原来按 `getName()` 判断“同一属性写了两次”，两个不同的形变旋钮（都叫 `Value`）会被误拒。
+  - Blender `set_modifiers`（B20）、`edit_shader`（B21）。`set_modifiers` 只有含 `apply` 的调用走预览加令牌（S16），其他调用直接执行，工具不带 `requiresUserInteraction`：用户 2026-12-08 在对话里选“只有应用要令牌”，改了 2026-12-07 的决定（见“已答复”第三组补充）。`apply` 遇到形态键、数据共用、链接库时拒绝。`edit_shader` 先在材质副本上试全部操作，都成功才改真材质；节点类型限 45 种；共用材质要 `allow_shared`；输出没接 Surface 时警告。
+  - 说明总长：DAZ 21,748 / 23,000，Blender 23,977 / 24,000（为放进上限，Blender 两个工具的参数定义省掉了部分 `required`、长度限制，改由扩展自己检查）。参数快照只增加这 4 个工具，已有工具的参数定义没有变化。
+  - 测试：`test_daz_tools` 33 项（4 处负向对照变红），`test_blender_ext` 20 项（3 处负向对照变红，另有测试内的对照）。`python -I tools/check.py` 三个 Python 各 169 项通过（1 项跳过）。
+  - 新插件（第 21、22 项）编译通过、C++ 测试全过；用户在对话里选“装，本轮可重装”后提权复制进 plugins 文件夹，用户点了 UAC，装好的和编出的逐字节相同（SHA-256 `0d91f968…`）；原来的第 13 项版本（`e8214090…`）备份在 `work/dll-backup/dsp_DazBlenderMCP-installed-20261208-0159.dll`。
 - 验收：
   - 每个新工具经 MCP 调用的结果和 DAZ、Blender 里直接读的一致；改场景的撤销一步复原；拒绝路径都有负向对照。
   - 独立 DAZ 实例（随本项重编插件）和 Blender 5.2.5、5.3.1 临时配置各实测一遍。
@@ -288,6 +300,11 @@
 - I. 第 20 项（Codex 共用服务器进程）：做，按 Codex 的连接租约分开记选定的实例。没选的：只在《安装与使用》里写明怎么关掉共用；不做。
 - J. 兼容旧版 DazBlenderBridge 的分支：第 18 项删掉，一般性的保护留着。没选的：都留着。
 - K. 第三批工具：a `find_properties`、b `set_surface`、c `set_modifiers`、d 着色节点编辑四个都做（起草时建议 d 留到下一轮）；预算提到 DAZ ≤ 23,000、Blender ≤ 24,000 字符。没选的：守住原来的上限。
+- 补充（2026-12-08，第 19、20、22 项做的时候问的）：
+  - 第 19 项给 `export_to_blender` 加 `simulation`（用户选“加”）。没选的：不加。
+  - 第 20 项升级本机 Codex（0.160.0 → 0.174.0）并实测（用户选“升级并实测”）。没选的：不升级，只做本地测试。
+  - 第 21、22 项新编的 DAZ 插件装进 plugins 文件夹，本轮验收内重装不再问（每次仍由用户点 UAC）（用户选“装，本轮可重装”）。没选的：只装这一次；先别装。
+  - `set_modifiers` 只有“应用”要预览加令牌，不加 Claude Code 每次都问的标记（用户选“只有应用要令牌”），改了 2026-12-07“预览 + 一次性令牌，加 requiresUserInteraction”在这个工具上的做法。原因：多数调用只是加、改修改器，每次都问太烦。代价：Claude Code 自动模式下模型能自己预览并确认一次“应用”（应用可一步撤销）。没选的：按原决定每次都问；把“应用”拆成单独的 `apply_modifiers`（要再提约 600 字符预算）。
 
 ## 待答问题
 

@@ -1,11 +1,13 @@
 // The DazBlenderMCP plugin for Daz Studio 6: Daz Studio's listener on the MCP mailbox (protocol/SPEC.md "Mailbox").
 // It announces itself in presence/, claims requests the MCP server puts into its inbox (by their marker, M7), runs
 // each tool as DAZ Script on the main thread (daz/plugin/scripts/dbmcp_tools.dsa, built into this DLL) and writes
-// the reply. It claims nothing while Daz Studio is busy (M13): a dialog, a render, a scene loading, a running tool.
+// the reply. It claims nothing while Daz Studio is busy (M13): a dialog, a render, a scene loading, a running tool;
+// its presence says why, for a dialog with its title, text and buttons (read only: the plugin never clicks one).
 //
 // Environment (tests and sibling repositories): DBMCP_MAILBOX moves the mailbox (M1); DBMCP_LISTEN=0 keeps the plugin
 // from listening at all (no presence, no claims); DBMCP_SCRIPTS names a folder whose dbmcp_tools.dsa is run in place
 // of the built-in one (live tests of the repository's script without reinstalling the DLL).
+#include "DbmcpBusy.h"
 #include "DbmcpMailbox.h"
 #include "DbmcpScriptsAction.h"
 
@@ -47,14 +49,21 @@ const QStringList &toolNames()
     // The tools dbmcp_tools.dsa answers; search_content runs in the MCP server itself (SPEC.md S15)
     static const QStringList names{QStringLiteral("capture_viewport"), QStringLiteral("create_node"),
                                    QStringLiteral("delete_nodes"),     QStringLiteral("export_file"),
-                                   QStringLiteral("export_to_blender"),
+                                   QStringLiteral("export_to_blender"), QStringLiteral("find_properties"),
                                    QStringLiteral("frame_camera"),     QStringLiteral("get_app_info"),
                                    QStringLiteral("get_node_details"), QStringLiteral("get_scene_summary"),
                                    QStringLiteral("load_content"),     QStringLiteral("load_from_blender"),
                                    QStringLiteral("render_image"),     QString::fromLatin1(kRawTool),
                                    QStringLiteral("save_scene"),       QStringLiteral("set_environment"),
-                                   QStringLiteral("set_keyframes"),    QStringLiteral("set_properties")};
+                                   QStringLiteral("set_keyframes"),    QStringLiteral("set_properties"),
+                                   QStringLiteral("set_surface")};
     return names;
+}
+
+// M13: a busy_reason of the given kind without details
+QJsonObject reasonOf(const char *kind)
+{
+    return QJsonObject{{QStringLiteral("kind"), QString::fromLatin1(kind)}};
 }
 
 // Daz Studio buffers its log; the plugin's few lines go to disk at once, so they are there even after a crash
@@ -107,8 +116,9 @@ QJsonArray checkContent(const QJsonValue &value, const QString &resultsDir, QStr
 
 // Writes the presence from a thread of its own (M6, D2), so a tool that keeps Daz Studio's main thread for longer than
 // a presence lives (loading a big scene, a render that pumps no events) does not look like a program that ended. The
-// main thread only says whether it is busy. A main thread that hangs for good shows as requests nobody claims (M9) or
-// replies that never come (M10); a Daz Studio that ends without shutdown leaves a presence that goes stale.
+// main thread only hands it why Daz Studio is busy (a copy of the busy_reason; empty: not busy). A main thread that
+// hangs for good shows as requests nobody claims (M9) or replies that never come (M10); a Daz Studio that ends
+// without shutdown leaves a presence that goes stale.
 class Heartbeat
 {
 public:
@@ -120,21 +130,30 @@ public:
 
     ~Heartbeat() { stop(); }
 
-    void setBusy(bool busy)
+    // M13: busy for `reason` (a busy_reason), or not busy when it is empty; the presence is rewritten when it changes
+    void setReason(const QJsonObject &reason)
     {
-        if (m_busy.exchange(busy) != busy) {
+        bool changed = false;
+        {
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            if (reason != m_reason) {
+                m_reason = reason;
+                changed = true;
+            }
+        }
+        if (changed) {
             m_wake.notify_one();
         }
     }
 
-    // setBusy, then wait (at most 1 s) until the presence on disk says so: a reply written after this cannot reach a
+    // setReason, then wait (at most 1 s) until the presence on disk says so: a reply written after this cannot reach a
     // client before the presence does, so the client's next call is not refused as busy because of the last one (D2)
-    void settle(bool busy)
+    void settle(const QJsonObject &reason)
     {
-        setBusy(busy);
+        setReason(reason);
         std::unique_lock<std::mutex> lock(m_mutex);
         m_shownChanged.wait_for(lock, std::chrono::milliseconds(1000),
-                                [&] { return m_stopped || (!m_writing && m_shown == busy); });
+                                [&] { return m_stopped || (!m_writing && m_shown == reason); });
     }
 
     // stop writing, then remove the presence and the empty inbox
@@ -169,23 +188,24 @@ private:
     void run()
     {
         bool written = false;
-        bool last = false;
+        QJsonObject last;
         QElapsedTimer refreshed;
         std::unique_lock<std::mutex> lock(m_mutex);
         while (!m_stopped) {
-            const bool busy = m_busy.load();
-            if (!written || busy != last || refreshed.elapsed() >= dbmcp::kRefreshMs - kTickMs) {
+            const QJsonObject reason = m_reason;  // this thread's own copy, taken under the lock
+            if (!written || reason != last || refreshed.elapsed() >= dbmcp::kRefreshMs - kTickMs) {
                 m_writing = true;  // settle() must not take the presence for written while this write is under way
                 lock.unlock();
-                written = m_mailbox.writePresence(QDateTime::currentDateTimeUtc(), busy, toolNames());
+                written = m_mailbox.writePresence(QDateTime::currentDateTimeUtc(), !reason.isEmpty(), toolNames(),
+                                                  reason);
                 const QString error = written ? QString() : m_mailbox.lastError();
                 lock.lock();
                 m_writing = false;
                 refreshed.start();
-                last = busy;
+                last = reason;
                 if (written) {
                     m_written.store(true);
-                    m_shown = busy;
+                    m_shown = reason;
                 } else if (error != m_lastError) {
                     m_error = error;
                 }
@@ -197,14 +217,14 @@ private:
     }
 
     dbmcp::Mailbox m_mailbox;  // this thread's own: Mailbox is not shared between threads
-    std::atomic<bool> m_busy{false};
     std::atomic<bool> m_written{false};
-    std::mutex m_mutex;  // guards m_stopped, m_writing, m_shown, m_error, m_lastError
+    std::mutex m_mutex;  // guards m_reason, m_stopped, m_writing, m_shown, m_error, m_lastError
     std::condition_variable m_wake;
     std::condition_variable m_shownChanged;
+    QJsonObject m_reason;    // set by the main thread (setReason); empty: not busy
     bool m_stopped = false;
     bool m_writing = false;  // a presence write is under way
-    bool m_shown = false;    // `busy` of the last presence written
+    QJsonObject m_shown;     // the reason of the last presence written
     QString m_error;
     QString m_lastError;
     std::thread m_thread;
@@ -285,9 +305,9 @@ private:
         logHeartbeat();
         // during a tool's own run this tick comes from a nested event loop (a render's progress, a dialog): stay
         // busy, never start a second script (re-entering DzScript::execute deadlocks)
-        const bool busy = m_running || uiBusy();
-        m_heartbeat->setBusy(busy);
-        if (busy || !m_heartbeat->written()) {
+        const QJsonObject reason = m_running ? runningReason() : uiBusy();
+        m_heartbeat->setReason(reason);
+        if (!reason.isEmpty() || !m_heartbeat->written()) {
             return;  // requests wait in the inbox; the server withdraws those nobody claims (M9, M13)
         }
         for (const QString &request : m_mailbox->pending()) {
@@ -311,19 +331,49 @@ private:
         }
     }
 
-    // Busy: a dialog or popup is open, the busy cursor or a progress bar shows (loading, saving, a script), a render
-    // runs, or the scene is loading or clearing.
-    static bool uiBusy()
+    // Busy (D2, M13): why Daz Studio cannot run a tool now, as a busy_reason; empty when it can. In this order: a
+    // modal dialog (with its title, text and buttons), a popup, a render, the scene loading or clearing, a progress
+    // bar or progress window (loading, saving, a script), the busy cursor. The dialog's details are read only while
+    // one shows, and only read: nothing here clicks, closes or changes a widget.
+    static QJsonObject uiBusy()
     {
-        if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || QApplication::overrideCursor()
-            || DzProgress::isActive()) {
-            return true;
+        const bool progress = DzProgress::isActive();
+        const QJsonObject dialog = dbmcp::modalDialogReason(progress);
+        if (!dialog.isEmpty()) {
+            return dialog;
+        }
+        if (QApplication::activePopupWidget()) {
+            return reasonOf("popup");
         }
         DzRenderMgr *render = dzApp->getRenderMgr();
         if (render && render->isRendering()) {
-            return true;
+            return reasonOf("render");
         }
-        return dzScene && (dzScene->isLoading() || dzScene->isClearing());
+        if (dzScene && (dzScene->isLoading() || dzScene->isClearing())) {
+            return reasonOf("loading");
+        }
+        if (progress || QApplication::activeModalWidget()) {  // the modal widget: a progress window
+            return reasonOf("progress");
+        }
+        if (QApplication::overrideCursor()) {
+            return reasonOf("cursor");
+        }
+        return QJsonObject();
+    }
+
+    // D2: while one of the plugin's tools runs (this tick comes from a nested event loop): a dialog that came up
+    // meanwhile (the user must answer it before the tool can go on), else the tool itself
+    QJsonObject runningReason() const
+    {
+        const QJsonObject dialog = dbmcp::modalDialogReason(DzProgress::isActive());
+        if (!dialog.isEmpty()) {
+            return dialog;
+        }
+        QJsonObject reason = reasonOf("tool");
+        if (!m_tool.isEmpty()) {
+            reason.insert(QStringLiteral("tool"), m_tool);
+        }
+        return reason;
     }
 
     static QString scriptSource()
@@ -338,7 +388,8 @@ private:
     void handle(const QString &path)
     {
         m_running = true;
-        m_heartbeat->setBusy(true);  // at once: the tool may keep the main thread from ticking for a long time
+        m_tool.clear();
+        m_heartbeat->setReason(runningReason());  // at once: the tool may keep the main thread from ticking for long
         struct Done {
             bool &running;
             ~Done() { running = false; }  // also when something below throws: never stay busy for good
@@ -365,9 +416,12 @@ private:
                               QStringLiteral("Running DAZ Script is off. The user can turn it on in Daz Studio: "
                                              "Connect > DazBlenderMCP > Allow AI Scripts (This Session)."));
         } else {
+            m_tool = request.tool;
+            m_heartbeat->setReason(runningReason());
             runTool(request, &content, &error);
         }
         m_running = false;
+        m_tool.clear();
         m_heartbeat->settle(uiBusy());  // the presence first, then the reply (D2, M13)
         if (reply && !m_mailbox->writeReply(id, content, error, clock.elapsed() / 1000.0,
                                             QDateTime::currentDateTimeUtc())) {
@@ -468,6 +522,7 @@ private:
     QDateTime m_started;
     bool m_listening = false;
     bool m_running = false;
+    QString m_tool;  // the tool that runs, for its busy_reason (M13)
 };
 
 }  // namespace

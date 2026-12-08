@@ -25,6 +25,10 @@ from mcp_client import Client, data_of, jpeg_size, png_size, text_of  # noqa: E4
 
 SENDER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"}
 DAZ_TOOLS = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
+# the dialog of mode modal (tests/daz/item2_scene.dsa): what its busy_reason must say (rules D2, M13)
+MODAL_TITLE = "DazBlenderMCP modal test"
+MODAL_LINES = ["Line one of the test dialog.", "Waiting for nobody: it closes itself."]
+MODAL_BUTTONS = ["Keep Waiting", "Close Now"]
 
 
 def expected_kind(row):
@@ -407,14 +411,31 @@ var ok = rm.doRender(opts);
             return
         busy = self.wait_until(lambda: (q := self.presence()) and q["busy"] and q, 120)
         ours = os.path.exists(os.path.join(self.run, "done.json"))
-        self.record["modal"] = {"busy_seen": bool(busy), "our_dialog": ours}
+        self.record["modal"] = {"busy_seen": bool(busy), "our_dialog": ours,
+                                "first_reason": (busy or {}).get("busy_reason")}
         if not self.check("busy while a modal dialog is open (rule D2)", busy,
                           "the test's own dialog" if ours else "a dialog before the test's (not answered)"):
             return
+        if ours:
+            # rules D2 and M13: the presence names the dialog (another one, such as Daz Studio's welcome, would show
+            # under its own title in the record)
+            mine = self.wait_until(lambda: (q := self.presence()) and (q.get("busy_reason") or {}).get("title")
+                                   == MODAL_TITLE and q, 30)
+            reason = (mine or self.presence() or {}).get("busy_reason") or {}
+            self.record["modal"]["busy_reason"] = reason
+            self.check("the presence says which dialog waits: title, text, buttons (rules D2 and M13)",
+                       reason.get("kind") == "dialog" and reason.get("title") == MODAL_TITLE
+                       and all(line in reason.get("text", "").split("\n") for line in MODAL_LINES)
+                       and all(b in reason.get("buttons", []) for b in MODAL_BUTTONS), reason)
         self.start_client()
         r, seconds = self.client.tool("get_app_info")
         self.check("a call during the dialog is refused at once (rule M13)",
                    r["isError"] and "正忙" in text_of(r) and seconds < 3, f"{text_of(r)} ({seconds} s)")
+        if ours:
+            t = text_of(r)
+            self.check("the refusal quotes the dialog and says the user answers it in Daz Studio (rule M13)",
+                       f'"{MODAL_TITLE}"' in t and all(f'"{b}"' in t for b in MODAL_BUTTONS)
+                       and "在 DAZ Studio 里自己处理" in t, t)
         request = mailbox.send(self.root, "daz", self.pid, "get_app_info", {}, SENDER, 30)
         time.sleep(3)
         claimed = mailbox.is_claimed(self.root, "daz", self.pid, request["id"])

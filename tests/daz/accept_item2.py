@@ -9,7 +9,8 @@ and tests/daz/check_item2.py:
   tools  every read tool through MCP against what Daz reads itself; raw script refused while off
   raw    the switch on: value, print, errors, undo step, an Iray render with a second call meanwhile
   off    DBMCP_LISTEN=0: no presence, nothing claimed
-  modal  without -noPrompt, a modal dialog: busy, refused, nothing claimed, working again afterwards
+  modal  without -noPrompt, a modal dialog: busy, its title, text and buttons in the presence and the refusal (plan
+         item 21), nothing claimed, working again afterwards
   cursor another script pumps events, then holds the busy cursor: a call comes back, then busy, nothing claimed
 After each run, with Daz closed: its presence and inbox are gone (rule D2) and an MCP call fails clearly within
 seconds; the real profile and DazScriptServer's settings and token file are unchanged; the instance folder and key

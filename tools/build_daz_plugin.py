@@ -1,10 +1,11 @@
-"""Build the Daz Studio plugin (daz/plugin, dsp_DazBlenderMCP.dll) and run its mailbox test.
+"""Build the Daz Studio plugin (daz/plugin, dsp_DazBlenderMCP.dll) and run its tests: the mailbox core's and the
+dialog reader's (on Qt's offscreen platform, so no window shows).
 
 Usage: python -I tools/build_daz_plugin.py [--qt <dir>] [--sdk <dir>] [--out <dir>]
   --qt   Qt 6.10 msvc2022_64 devkit (default: $DBMCP_QT_DIR, else the first of %USERPROFILE%/Qt/6.10.3/msvc2022_64
          and %USERPROFILE%/Dev/Qt/6.10.3/msvc2022_64 that exists)
   --sdk  Daz Studio 6 SDK folder (default: $DAZ_SDK_DIR, else the DS 6.26 SDK where Daz Install Manager puts it);
-         without one only the mailbox core and its test are built
+         without one only the mailbox core, the dialog reader and their tests are built
   --out  build folder (default: build/daz-plugin)
 Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH). Heavy: a native build, 4 workers.
 The test leaves a presence and two replies in a temporary folder; they must pass the Python validator (records.py).
@@ -70,6 +71,8 @@ def check_samples(folder):
             with open(path, encoding="utf-8") as f:
                 message = json.load(f)
             errors += [f"{os.path.basename(path)}: {e}" for e in validate(message, record)]
+            if record == "Presence" and not isinstance(message.get("busy_reason"), dict):
+                errors.append(f"{os.path.basename(path)}: no busy_reason (the test writes one at every limit, M13)")
     leftovers = glob.glob(os.path.join(folder, "**", "*.tmp"), recursive=True)
     errors += [f"left behind: {p}" for p in leftovers]
     return errors
@@ -105,20 +108,22 @@ def main(argv):
             return 1
         print("plugin:", dll)
 
-    test = os.path.join(out, "Release", "dbmcp_mailbox_test.exe")
     with tempfile.TemporaryDirectory(prefix="dbmcp-plugin-test-") as tmp:
         samples = os.path.join(tmp, "samples")
         env = dict(os.environ, PATH=os.path.join(qt, "bin") + os.pathsep + os.environ.get("PATH", ""),
                    DBMCP_MAILBOX=os.path.join(tmp, "mailbox"),  # never the user's mailbox
-                   DBMCP_MAILBOX_SAMPLES=samples)
-        log = os.path.join(tmp, "test.txt")  # QtTest's own output to a pipe gets lost: log to a file
-        print(">", test, flush=True)
-        failed = subprocess.run([test, "-o", f"{log},txt"], env=env).returncode
-        if os.path.isfile(log):
-            with open(log, encoding="utf-8", errors="replace") as f:
-                print(f.read(), end="")
-        if failed:
-            return 1
+                   DBMCP_MAILBOX_SAMPLES=samples,
+                   QT_QPA_PLATFORM="offscreen", QT_PLUGIN_PATH=os.path.join(qt, "plugins"))  # widgets, no window
+        for name in ("dbmcp_mailbox_test", "dbmcp_busy_test"):
+            test = os.path.join(out, "Release", name + ".exe")
+            log = os.path.join(tmp, name + ".txt")  # QtTest's own output to a pipe gets lost: log to a file
+            print(">", test, flush=True)
+            failed = subprocess.run([test, "-o", f"{log},txt"], env=env).returncode
+            if os.path.isfile(log):
+                with open(log, encoding="utf-8", errors="replace") as f:
+                    print(f.read(), end="")
+            if failed:
+                return 1
         errors = check_samples(samples)
         if os.path.exists(os.path.join(tmp, "mailbox")):
             errors.append("the test wrote into $DBMCP_MAILBOX")

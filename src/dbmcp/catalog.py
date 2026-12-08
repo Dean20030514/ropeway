@@ -147,6 +147,18 @@ def _daz_tools():
                          "description": "Only properties whose name, label, group or owner contains this."},
               "max_properties": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}},
              required=("node",)),
+        tool("find_properties", "Find Daz properties",
+             "Find number properties of Daz Studio figures (morph dials, pose controls, transforms) whose label, name "
+             "or group path holds every word of query. Default: every figure and what is fitted or parented to it "
+             "(not bones); node searches one node. property is what set_properties and set_keyframes take "
+             "('<modifier>/Value' for a morph dial). Results give node, label, group, value, default, limits, hidden; "
+             "same labels are all listed, not guessed. " + DATA_NOTE,
+             {"query": {"type": "string", "minLength": 1, "maxLength": 200},
+              "node": NODE,
+              "include_hidden": {"type": "boolean", "default": False},
+              "only_changed": {"type": "boolean", "default": False, "description": "Not at default, or keyed."},
+              "max_results": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
+             required=("query",)),
         tool("capture_viewport", "Capture the Daz viewport",
              "Screenshot Daz Studio's active 3D viewport as drawn now (not an Iray render), with its size, camera and "
              "draw style. Use it to check the scene.",
@@ -178,8 +190,9 @@ def _daz_tools():
               "target": dict(NODE, description="Node to fit or apply to.")},
              required=("path",), read_only=False, idempotent=False),
         tool("set_properties", "Set Daz node properties",
-             "Set Daz Studio node properties as one undo step, by name from get_node_details (labels may be "
-             "translated). It sets morphs, expressions, bone rotations for posing (XRotate/YRotate/ZRotate in degrees on a "
+             "Set Daz Studio node properties as one undo step, by name from get_node_details or find_properties "
+             "(labels may be translated). A modifier's property is '<owner>/<name>'. It sets morphs, expressions, "
+             "bone rotations for posing (XRotate/YRotate/ZRotate in degrees on a "
              "bone such as 'Genesis 9/l_upperarm'), XTranslate... in cm, scale, and light, camera, environment and "
              "tone mapping settings. Booleans true/false, enums an item index, colours [r, g, b] 0-255. All are "
              "checked first: if one is invalid nothing changes. Returns before and after; limits apply and are "
@@ -198,6 +211,17 @@ def _daz_tools():
              keyframe_properties({"node": NODE, "property": PROPERTY}, ("node", "property"), {"type": "number"},
                                  ("tcb", "linear", "constant"), {"play_range": FRAMES}),
              read_only=False),
+        tool("set_surface", "Set Daz surfaces",
+             "List or change a Daz Studio node's surfaces (materials: Iray Uber and others) by property name. Without "
+             "properties it changes nothing and lists each surface's properties with value and map. properties maps "
+             "a name to a number, boolean, enum index, linear colour [r, g, b] 0-1 or {\"map\": absolute image path "
+             "or null}, set on each surface (default: all) as one undo step. All are checked first, map files too: "
+             "if one is invalid nothing changes. Returns before and after. " + DATA_NOTE,
+             {"node": NODE,
+              "surfaces": {"type": "array", "minItems": 1, "maxItems": 100,
+                           "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+              "properties": {"type": "object"}},
+             required=("node",), read_only=False),
         tool("create_node", "Add a Daz camera, light or null",
              "Add a camera, light or null (empty node, to group or pivot others) to the Daz Studio scene as one undo "
              "step. A distant_light is like the sun: only rotation matters. Spot and point lights are photometric, "
@@ -322,6 +346,20 @@ DAZ_LOAD_OPTIONS = {"figure": NODE,  # load_from_blender's, but manifest
                     "morphs": {"type": "boolean", "default": True}, "pose": {"type": "boolean", "default": True},
                     "maps": {"type": "boolean", "default": True}, "clothing": {"type": "boolean", "default": True},
                     "replace": {"type": "boolean", "default": False}}
+# The Blender extension keeps its own copies of these (tests/test_blender_ext.py compares them)
+MODIFIER_OPS = ("add", "set", "remove", "move", "apply")  # set_modifiers (rule B20)
+MAX_MODIFIER_CHANGES = 32
+SHADER_OPS = ("add", "remove", "set_input", "set_property", "link", "unlink")  # edit_shader (rule B21)
+MAX_SHADER_OPS = 64
+TEXT = {"type": "string"}  # names the extension checks itself: within the budget of rule S9's tools/list
+PLUG = {"type": "array", "items": TEXT, "description": "[node, socket]"}
+
+
+def token_for_apply(definition):
+    """set_modifiers (rule B20): a confirming tool (S16) of which only the calls that apply need the preview and the
+    token; the others run at once, so Claude Code is not asked before every call (no requiresUserInteraction)."""
+    definition.pop("_meta")
+    return definition
 
 
 def _blender_tools():
@@ -392,6 +430,18 @@ def _blender_tools():
                                  ("path",), {"type": ["number", "boolean", "string", "array"]},
                                  ("bezier", "linear", "constant"), {}),
              read_only=False),
+        token_for_apply(tool(
+            "set_modifiers", "Set Blender modifiers",
+            "Add, set, move, remove or apply modifiers of one Blender object as one undo step. add: a type like "
+            "SUBSURF; settings: its properties, objects by name. If one fails nothing changes. Apply previews, needs "
+            "confirm, refuses shape keys and shared meshes.",
+            {"object": OBJECT,
+             "changes": {"type": "array", "maxItems": MAX_MODIFIER_CHANGES,
+                         "items": {"type": "object", "additionalProperties": False,
+                                   "properties": {"op": {"type": "string", "enum": list(MODIFIER_OPS)},
+                                                  "modifier": TEXT, "type": TEXT, "settings": {"type": "object"},
+                                                  "index": {"type": "integer"}}}}},
+            required=("object", "changes"), confirm=True)),
         tool("rename_items", "Rename Blender data",
              "Rename Blender objects, their data, materials, collections and other data-blocks as one undo step. "
              "Names in use, linked items and repeats are refused, and then nothing changes. dry_run "
@@ -415,6 +465,19 @@ def _blender_tools():
               "base_color": COLOR, "metallic": UNIT, "roughness": UNIT, "alpha": UNIT, "emission_color": COLOR,
               "emission_strength": {"type": "number", "minimum": 0, "maximum": 1000000}},
              required=("material",), read_only=False),
+        tool("edit_shader", "Edit Blender shaders",
+             "Read or patch a material's shader nodes as one undo step. No ops: lists nodes and links. add: a "
+             "ShaderNode type; image: a file path. If one op fails nothing changes. Shared materials need "
+             "allow_shared.",
+             {"material": TEXT,
+              "ops": {"type": "array", "maxItems": MAX_SHADER_OPS,
+                      "items": {"type": "object", "additionalProperties": False,
+                                "properties": {"op": {"type": "string", "enum": list(SHADER_OPS)}, "node": TEXT,
+                                               "type": TEXT, "socket": TEXT, "property": TEXT, "value": {},
+                                               "from": PLUG,
+                                               "to": {"type": "array", "items": TEXT}}}},
+              "allow_shared": {"type": "boolean"}},
+             required=("material",), read_only=False, idempotent=False),
         tool("frame_camera", "Frame a Blender camera",
              "Point a Blender camera at objects (default: selected) as one undo step. frame (default for cameras) "
              "turns and moves it to fill its view at the render's aspect ratio; aim only turns it (lights, empties "

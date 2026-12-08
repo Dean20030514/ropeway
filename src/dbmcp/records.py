@@ -12,6 +12,12 @@ ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 FILE_PATTERN = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
+# M13: what a presence's busy_reason may say. Writers use only these kinds and stay within the limits (characters);
+# readers accept any kind and longer texts, so a newer program's presence stays readable (M3).
+BUSY_KINDS = ("dialog", "popup", "cursor", "progress", "render", "loading", "tool", "modal_operator", "bake")
+BUSY_LIMITS = {"title": 200, "text": 500, "operator": 100, "tool": 100}
+MAX_BUTTONS = 10
+MAX_BUTTON_CHARS = 60
 
 
 class F:
@@ -42,7 +48,16 @@ RECORDS = {
         "started": F("time"),
         "updated": F("time"),
         "busy": F("boolean"),
+        "busy_reason": F("BusyReason|null", "no"),
         "tools": F("array<string>"),
+    },
+    "BusyReason": {
+        "kind": F("string"),
+        "title": F("string", "no"),
+        "text": F("string", "no"),
+        "buttons": F("array<string>", "no"),
+        "operator": F("string", "no"),
+        "tool": F("string", "no"),
     },
     "Request": {
         **_header(),
@@ -125,6 +140,7 @@ def _check_record(value, record, where, errors, strict):
     if not isinstance(value, dict):
         errors.append(f"{where}: expected a {record} object")
         return
+    before = len(errors)
     fields = RECORDS[record]
     for name, field in fields.items():
         path = f"{where}.{name}" if where else name
@@ -141,6 +157,22 @@ def _check_record(value, record, where, errors, strict):
                 errors.append(f"{where}.{name}: unknown field" if where else f"{name}: unknown field")
     if record == "Content" and not errors:
         _check_content(value, where, errors)
+    if record == "BusyReason" and strict and len(errors) == before:
+        _check_busy_reason(value, where, errors)
+
+
+def _check_busy_reason(value, where, errors):
+    # M13, writers only: a known kind and texts within their limits
+    if value["kind"] not in BUSY_KINDS:
+        errors.append(f"{where}.kind: {value['kind']!r:.80} is not one of {', '.join(BUSY_KINDS)}")
+    for name, limit in BUSY_LIMITS.items():
+        if name in value and len(value[name]) > limit:
+            errors.append(f"{where}.{name}: longer than {limit} characters")
+    buttons = value.get("buttons", [])
+    if len(buttons) > MAX_BUTTONS:
+        errors.append(f"{where}.buttons: more than {MAX_BUTTONS}")
+    if any(len(b) > MAX_BUTTON_CHARS for b in buttons):
+        errors.append(f"{where}.buttons: a button longer than {MAX_BUTTON_CHARS} characters")
 
 
 def _check_content(value, where, errors):

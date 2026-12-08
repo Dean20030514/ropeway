@@ -1,0 +1,189 @@
+// Unit test of what the plugin reads from a modal dialog for the presence's busy_reason (daz/plugin/src/DbmcpBusy.*,
+// protocol/SPEC.md rules D2 and M13), on real Qt widgets. Run by tools/build_daz_plugin.py on the offscreen platform.
+#include "DbmcpBusy.h"
+#include "DbmcpMailbox.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QtTest>
+
+using namespace dbmcp;
+
+namespace {
+
+QStringList strings(const QJsonValue &value)
+{
+    QStringList out;
+    for (const QJsonValue &v : value.toArray()) {
+        out.append(v.toString());
+    }
+    return out;
+}
+
+}  // namespace
+
+// A window that only shows progress, named like Daz Studio's own (not a QProgressDialog)
+class FakeProgressWindow : public QDialog
+{
+    Q_OBJECT
+};
+
+class DbmcpBusyTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    // rules D2, M13: a message box gives its title, text and informative text as plain text, and its buttons
+    void messageBox()
+    {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Missing Files"),
+                        QStringLiteral("<b>3</b> files are missing &amp; cannot load"),
+                        QMessageBox::Yes | QMessageBox::No);
+        box.setInformativeText(QStringLiteral("Skip them?"));
+        box.addButton(QStringLiteral("&Retry"), QMessageBox::AcceptRole);
+        box.show();
+        const QJsonObject r = dialogReason(&box);
+        QCOMPARE(r.value("kind").toString(), QStringLiteral("dialog"));
+        QCOMPARE(r.value("title").toString(), QStringLiteral("Missing Files"));
+        QCOMPARE(r.value("text").toString(), QStringLiteral("3 files are missing & cannot load\nSkip them?"));
+        QStringList buttons = strings(r.value("buttons"));
+        buttons.sort();
+        QCOMPARE(buttons, (QStringList{"No", "Retry", "Yes"}));  // standard "&Yes" and "&No" without their markers
+        QVERIFY(box.isVisible());  // only read
+        QVERIFY(box.clickedButton() == nullptr);
+    }
+
+    // rules D2, M13: another dialog gives its visible labels, one per line, and its visible, enabled buttons in
+    // widget order; reading clicks nothing
+    void plainDialog()
+    {
+        QDialog dlg;
+        dlg.setWindowTitle(QStringLiteral("Load Options[*]"));
+        auto *layout = new QVBoxLayout(&dlg);
+        layout->addWidget(new QLabel(QStringLiteral("  Line one  "), &dlg));
+        layout->addWidget(new QLabel(QStringLiteral("Waiting for <b>you</b> &amp; me"), &dlg));
+        auto *hiddenLabel = new QLabel(QStringLiteral("not shown"), &dlg);
+        layout->addWidget(hiddenLabel);
+        hiddenLabel->hide();
+        auto *nameLabel = new QLabel(QStringLiteral("&Name:"), &dlg);
+        auto *name = new QLineEdit(&dlg);
+        nameLabel->setBuddy(name);
+        layout->addWidget(nameLabel);
+        layout->addWidget(name);
+        layout->addWidget(new QLabel(QStringLiteral("Fish & Chips (no buddy)"), &dlg));
+        int clicks = 0;
+        QList<QAbstractButton *> all;  // made one by one: widget order is the order they were made in
+        all.append(new QPushButton(QStringLiteral("&Accept"), &dlg));
+        all.append(new QPushButton(QStringLiteral("Fish && Chips"), &dlg));
+        all.append(new QPushButton(QStringLiteral("Disabled"), &dlg));
+        all.append(new QPushButton(QStringLiteral("Hidden"), &dlg));
+        all.append(new QToolButton(&dlg));  // an icon only: no text, left out
+        all.append(new QCheckBox(QStringLiteral("&Remember"), &dlg));
+        for (QAbstractButton *b : all) {
+            layout->addWidget(b);
+            connect(b, &QAbstractButton::clicked, this, [&clicks] { ++clicks; });
+        }
+        all[2]->setEnabled(false);
+        all[3]->hide();
+        dlg.show();
+        const QJsonObject r = dialogReason(&dlg);
+        QCOMPARE(r.value("title").toString(), QStringLiteral("Load Options"));
+        QCOMPARE(r.value("text").toString(),
+                 QStringLiteral("Line one\nWaiting for you & me\nName:\nFish & Chips (no buddy)"));
+        QCOMPARE(strings(r.value("buttons")), (QStringList{"Accept", "Fish & Chips", "Remember"}));
+        QCOMPARE(clicks, 0);
+        QVERIFY(dlg.isVisible());
+        QCOMPARE(dlg.result(), 0);
+    }
+
+    // rule M13: title 200, text 500, at most 10 buttons of 60 characters; longer ones end with an ellipsis
+    void limits()
+    {
+        QDialog dlg;
+        dlg.setWindowTitle(QString(300, QLatin1Char('t')));
+        auto *layout = new QVBoxLayout(&dlg);
+        for (int i = 0; i < 40; ++i) {
+            layout->addWidget(new QLabel(QString(50, QLatin1Char('a' + i % 26)), &dlg));
+        }
+        layout->addWidget(new QPushButton(QString(100, QLatin1Char('b')), &dlg));
+        for (int i = 0; i < 14; ++i) {
+            layout->addWidget(new QPushButton(QStringLiteral("Button %1").arg(i), &dlg));
+        }
+        dlg.show();
+        const QJsonObject r = dialogReason(&dlg);
+        const QString title = r.value("title").toString();
+        const QString text = r.value("text").toString();
+        const QStringList buttons = strings(r.value("buttons"));
+        QCOMPARE(title.size(), kReasonTitleMax);
+        QVERIFY(title.endsWith(QChar(0x2026)));
+        QCOMPARE(text.size(), kReasonTextMax);
+        QVERIFY(text.endsWith(QChar(0x2026)));
+        QVERIFY(text.startsWith(QString(50, QLatin1Char('a')) + QLatin1Char('\n')));
+        QCOMPARE(buttons.size(), kReasonButtonsMax);
+        QCOMPARE(buttons[0], QString(kReasonButtonMax - 1, QLatin1Char('b')) + QChar(0x2026));
+        QCOMPARE(buttons[1], QStringLiteral("Button 0"));
+    }
+
+    // rule D2: the active modal widget is read, unless it only shows progress; nothing modal, nothing read; while
+    // Daz Studio's progress shows, only a message box counts as a dialog
+    void modalAndProgress()
+    {
+        QCOMPARE(modalDialogReason(false), QJsonObject());
+        QDialog dlg;
+        dlg.setWindowTitle(QStringLiteral("Question"));
+        dlg.setWindowModality(Qt::ApplicationModal);
+        dlg.show();
+        QVERIFY(QApplication::activeModalWidget() == &dlg);
+        QCOMPARE(modalDialogReason(false).value("title").toString(), QStringLiteral("Question"));
+        QCOMPARE(modalDialogReason(true), QJsonObject());  // taken for the progress window
+
+        QProgressDialog progress(QStringLiteral("Loading..."), QStringLiteral("Cancel"), 0, 100);
+        progress.setWindowModality(Qt::ApplicationModal);
+        progress.show();
+        QVERIFY(QApplication::activeModalWidget() == &progress);
+        QVERIFY(isProgressWindow(&progress));
+        QCOMPARE(modalDialogReason(false), QJsonObject());
+        progress.hide();
+
+        FakeProgressWindow named;
+        named.setWindowModality(Qt::ApplicationModal);
+        named.show();
+        QVERIFY(isProgressWindow(&named));
+        QCOMPARE(modalDialogReason(false), QJsonObject());
+        named.hide();
+
+        QMessageBox box(QMessageBox::Question, QStringLiteral("Replace?"), QStringLiteral("Replace the file?"),
+                        QMessageBox::Yes | QMessageBox::No);
+        box.setWindowModality(Qt::ApplicationModal);
+        box.show();
+        QVERIFY(QApplication::activeModalWidget() == &box);
+        QCOMPARE(modalDialogReason(true).value("title").toString(), QStringLiteral("Replace?"));  // a question
+        box.hide();
+
+        QCOMPARE(modalDialogReason(false).value("title").toString(), QStringLiteral("Question"));
+        QVERIFY(!isProgressWindow(&dlg));
+        dlg.hide();
+        QCOMPARE(modalDialogReason(false), QJsonObject());
+    }
+
+    void plainTextOfRichText()
+    {
+        QCOMPARE(plainText(QStringLiteral("a <i>b</i>"), Qt::AutoText), QStringLiteral("a b"));
+        QCOMPARE(plainText(QStringLiteral("a <i>b</i>"), Qt::PlainText), QStringLiteral("a <i>b</i>"));
+        QCOMPARE(plainText(QStringLiteral("x &lt; y"), Qt::RichText), QStringLiteral("x < y"));
+        QCOMPARE(plainText(QStringLiteral("x < y"), Qt::AutoText), QStringLiteral("x < y"));
+    }
+};
+
+QTEST_MAIN(DbmcpBusyTest)
+#include "DbmcpBusyTest.moc"

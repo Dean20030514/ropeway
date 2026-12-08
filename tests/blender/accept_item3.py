@@ -331,6 +331,7 @@ class Run:
         inst.trigger("modal")
         started = self.wait_until(lambda: os.path.exists(inst.file("modal.started")), 10)
         busy = self.wait_until(lambda: (inst.presence() or {}).get("busy"), 3, 0.05)
+        reason = (inst.presence() or {}).get("busy_reason")
         r, _ = client.tool("get_app_info")
         refused = r.get("isError") and "正忙" in text_of(r)
         idle = self.wait_until(lambda: (inst.presence() or {}).get("busy") is False, 10, 0.1)
@@ -338,6 +339,13 @@ class Run:
         self.check(f"Blender {v}: a modal operator makes Blender busy, and it answers again afterwards (rules B2 and "
                    "M13)", started and busy and refused and idle and not r2.get("isError"),
                    f"started {bool(started)}, busy {bool(busy)}, refused {bool(refused)}, idle {bool(idle)}")
+        # plan item 21: the presence and the refusal name the operator (item3_scene.py's dbmcp_test.hold; Blender
+        # gives a running operator's bl_idname in its C form)
+        names = ("DBMCP_TEST_OT_hold", "dbmcp_test.hold")
+        self.check(f"Blender {v}: the presence and the refusal name the modal operator (rules B2 and M13)",
+                   isinstance(reason, dict) and reason.get("kind") == "modal_operator"
+                   and reason.get("operator") in names and f'"{reason.get("operator")}"' in text_of(r),
+                   f"{reason}; {text_of(r)[:300]}")
 
         self.python_checks(client, inst, truth)
 

@@ -1,19 +1,27 @@
-"""The Blender extension without Blender: what it is built from, its manifest, and that its tools match the server's
-catalog (rules B1, B5 to B12, with S9 and S11). What needs Blender itself is checked live (tests/blender/)."""
+"""The Blender extension without Blender: what it is built from, its manifest, that its tools match the server's
+catalog (rules B1, B5 to B12, with S9 and S11), and set_modifiers and edit_shader (rules B20 and B21) run on
+stand-ins for Blender's objects. What needs Blender itself is checked live (tests/blender/)."""
 
 import ast
+import contextlib
+import copy
+import hashlib
+import itertools
+import json
+import math
 import os
 import py_compile
 import re
 import shutil
 import sys
 import tempfile
+import time
 import tomllib
 import types
 import unittest
 
 import _support
-from dbmcp import __version__, catalog
+from dbmcp import __version__, catalog, mailbox, pyrun
 from dbmcp import server as srv
 from dbmcp.mailbox import ToolError
 
@@ -28,10 +36,13 @@ def source(name):
         return f.read()
 
 
-CONFIRMED = {"export_file", "save_file", "delete_objects"}  # B16 to B18: overwrite or delete after a preview (S16)
+# B16 to B18 and B20: overwrite, delete or apply after a preview (S16)
+CONFIRMED = {"export_file", "save_file", "delete_objects", "set_modifiers"}
+TOKEN_WHEN_APPLYING = {"set_modifiers"}  # B20: only its calls that apply need the token; Claude Code is not asked each time
 CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", "set_material", "frame_camera",
-            "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz"} | CONFIRMED
-ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz"} | CONFIRMED  # not idempotent
+            "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz", "edit_shader"} | CONFIRMED
+ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz",
+          "edit_shader"} | CONFIRMED  # not idempotent
 DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
 BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "DazBlenderBridge")
 
@@ -121,16 +132,18 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 23)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
+        self.assertEqual(len(tools), 25)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
             self.assertEqual((a["readOnlyHint"], a["destructiveHint"], a["idempotentHint"], a["openWorldHint"]),
                              (not raw and name not in CHANGING, name in DESTRUCTIVE, not raw and name not in ADDING,
                               False), name)
-            # rule S16: the tools that overwrite or delete take a confirm token and ask Claude Code's user each time
-            self.assertEqual((t["_confirm"], "confirm" in t["inputSchema"]["properties"], "_meta" in t),
-                             (name in CONFIRMED,) * 3, name)
+            # rule S16: the tools that overwrite or delete take a confirm token and ask Claude Code's user each time;
+            # rule B20: set_modifiers takes one for the calls that apply, and runs the others at once without asking
+            self.assertEqual((t["_confirm"], "confirm" in t["inputSchema"]["properties"]), (name in CONFIRMED,) * 2,
+                             name)
+            self.assertEqual("_meta" in t, name in CONFIRMED - TOKEN_WHEN_APPLYING, name)
         self.assertTrue(tools["check_scene"]["annotations"]["readOnlyHint"])
         # the size of the tool definitions has its budget in test_tool_definitions.py
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
@@ -183,6 +196,23 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(files["CONFIRMED"], srv.CONFIRMED)
         self.assertLessEqual({"filepath", "check_existing", "export_use_gltfpack", "overwrite_textures", "batch_mode",
                               "use_selection", "export_selected_objects", "selected_objects_only"}, files["FIXED"])
+        # rules B20 and B21: the ops of set_modifiers and edit_shader, their limits, and the keys an op may have are
+        # the ones the schema offers (the server refuses other keys before Blender sees them, S10)
+        mods, shader = constants("modifiers.py"), constants("shader.py")
+        for tool, key, module, ops, limit in (("set_modifiers", "changes", mods, catalog.MODIFIER_OPS,
+                                               catalog.MAX_MODIFIER_CHANGES),
+                                              ("edit_shader", "ops", shader, catalog.SHADER_OPS, catalog.MAX_SHADER_OPS)):
+            schema = props[tool][key]
+            self.assertEqual((module["OPS"], module.get("MAX_CHANGES", module.get("MAX_OPS"))), (ops, limit), tool)
+            self.assertEqual((schema["items"]["properties"]["op"]["enum"], schema["maxItems"]), (list(ops), limit))
+            self.assertEqual(set(module["KEYS"]), set(ops))
+            self.assertEqual(set(schema["items"]["properties"]), {"op"}.union(*module["KEYS"].values()), tool)
+            self.assertTrue(all(set(module["REQUIRED"][op]) <= set(module["KEYS"][op]) for op in ops), tool)
+        # negative control: a key the extension takes and the schema lacks shows up
+        more = constants("shader.py", source("shader.py").replace('"add": ("node", "type")',
+                                                                  '"add": ("node", "type", "x")'))
+        self.assertNotEqual(set(props["edit_shader"]["ops"]["items"]["properties"]),
+                            {"op"}.union(*more["KEYS"].values()))
 
     def test_import_undo(self):
         # rule B13: the importer is called directly and one undo step is pushed after it; no operator wraps it (one
@@ -332,6 +362,26 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertNotEqual(check(changes, {"changes": []}), [])
         self.assertNotEqual(check(schemas["check_scene"], {"checks": ["everything"]}), [])
         self.assertNotEqual(check(schemas["render_image"], {"max_seconds": catalog.MAX_RENDER_SECONDS + 1}), [])
+        # rules B20 and B21: unknown ops and keys stop at the server; what one op takes is the extension's check
+        modifiers, shader = schemas["set_modifiers"], schemas["edit_shader"]
+        self.assertEqual(check(modifiers, {"object": "Cube", "confirm": "ab12", "changes": [
+            {"op": "add", "type": "SUBSURF", "modifier": "Sub", "settings": {"levels": 2}, "index": 0},
+            {"op": "apply", "modifier": "Sub"}]}), [])
+        self.assertEqual(check(shader, {"material": "Skin"}), [])
+        self.assertEqual(check(shader, {"material": "Skin", "allow_shared": True, "ops": [
+            {"op": "add", "node": "M", "type": "ShaderNodeMath"}, {"op": "set_input", "node": "M", "socket": "Value",
+                                                                     "value": 0.5},
+            {"op": "set_property", "node": "Image Texture", "property": "image", "value": "C:/t.png"},
+            {"op": "link", "from": ["M", "Value"], "to": ["Principled BSDF", "Roughness"]}]}), [])
+        for schema, bad in ((modifiers, {"object": "Cube"}),
+                            (modifiers, {"object": "Cube", "changes": [{"op": "rename", "modifier": "Sub"}]}),
+                            (modifiers, {"object": "Cube", "changes": [{"op": "remove", "name": "Sub"}]}),
+                            (modifiers, {"object": "Cube", "changes": [{"op": "apply"}] * 33}),
+                            (shader, {"material": "Skin", "ops": [{"op": "copy", "node": "M"}]}),
+                            (shader, {"material": "Skin", "ops": [{"op": "add", "node": "M", "location": [0, 0]}]}),
+                            (shader, {"material": "Skin", "ops": [{"op": "remove", "node": "M"}] * 65}),
+                            (shader, {"ops": []})):
+            self.assertNotEqual(check(schema, bad), [], bad)
 
     def test_assembly(self):
         # rule B1: the extension carries copies of the bpy-free modules it imports, imported relatively
@@ -360,6 +410,693 @@ class BlenderExtensionTest(unittest.TestCase):
                     if folder.endswith("dbmcp") and isinstance(node, (ast.Import, ast.ImportFrom)):
                         names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
                         self.assertFalse(any(n.split(".")[0] == "bpy" for n in names), f"{path} imports bpy")
+
+
+# ---------------------------------------------------------------- stand-ins for Blender (rules B20 and B21)
+
+UIDS = itertools.count(1)
+
+
+class Prop:
+    """A bpy.types.Property."""
+
+    def __init__(self, identifier, kind, readonly=False, low=-1e9, high=1e9, flag=False, array=False, points_at=None):
+        self.identifier, self.type, self.is_readonly, self.is_deprecated = identifier, kind, readonly, False
+        self.hard_min, self.hard_max, self.is_enum_flag, self.is_array = low, high, flag, array
+        self.subtype, self.length_max = "NONE", 64 if kind == "STRING" else 0
+        self.fixed_type = types.SimpleNamespace(identifier=points_at) if points_at else None
+
+
+class Props(list):
+    def get(self, name):
+        return next((p for p in self if p.identifier == name), None)
+
+
+class FakeStruct:
+    """bpy.types.bpy_struct: its RNA properties are PROPS."""
+    PROPS = Props()
+
+    @property
+    def bl_rna(self):
+        return types.SimpleNamespace(properties=self.PROPS)
+
+    def is_property_readonly(self, name):
+        return False
+
+    def as_pointer(self):
+        return id(self)
+
+
+class FakeID(FakeStruct):
+    """bpy.types.ID"""
+
+
+class FakeImage(FakeID):
+    def __init__(self, path):
+        self.name, self.filepath, self.users = os.path.basename(path), path, 0
+
+
+class Blocks(list):
+    """bpy.data.objects and the like: `in` takes a name too; what is removed is kept in `removed`."""
+
+    def __init__(self, items=()):
+        super().__init__(items)
+        self.removed = []
+
+    def __contains__(self, item):
+        return any(b is item or getattr(b, "name", None) == item for b in self)
+
+    def remove(self, block, **_):
+        self.removed.append(block)
+        del self[next(i for i, b in enumerate(self) if b is block)]
+
+    def load(self, path, check_existing=False):  # bpy.data.images
+        found = next((i for i in self if i.filepath == path), None) if check_existing else None
+        if found is None:
+            found = FakeImage(path)
+            self.append(found)
+        return found
+
+
+MODIFIER_NAMES = {"SUBSURF": "Subdivision Surface", "MIRROR": "Mirror", "DISPLACE": "Displace", "OCEAN": "Ocean",
+                  "DATA_TRANSFER": "Data Transfer", "PARTICLE_SYSTEM": "Particle System"}
+COMMON = [Prop("name", "STRING"), Prop("type", "ENUM", readonly=True), Prop("show_viewport", "BOOLEAN"),
+          Prop("show_render", "BOOLEAN"), Prop("show_expanded", "BOOLEAN"),
+          Prop("execution_time", "FLOAT", readonly=True)]
+MODIFIER_PROPS = {  # the settings of the types a stand-in object takes; OCEAN is refused by modifiers.new
+    "SUBSURF": ([Prop("levels", "INT", low=0, high=11)], {"levels": 1}),
+    "MIRROR": ([Prop("use_axis", "BOOLEAN", array=True), Prop("mirror_object", "POINTER", points_at="Object")],
+               {"use_axis": [True, False, False], "mirror_object": None}),
+    "DISPLACE": ([Prop("strength", "FLOAT"), Prop("texture", "POINTER", points_at="Texture")],
+                 {"strength": 1.0, "texture": None}),
+    "DATA_TRANSFER": ([Prop("data_types_verts", "ENUM", flag=True)], {"data_types_verts": set()}),
+}
+
+
+class FakeModifier(FakeStruct):
+    def __init__(self, name, kind):
+        self.name, self.type, self.show_viewport, self.show_render = name, kind, True, True
+        self.show_expanded, self.execution_time = True, 0.25
+        props, values = MODIFIER_PROPS[kind]
+        self.PROPS = Props(COMMON + props)
+        for key, value in values.items():
+            setattr(self, key, copy.copy(value))
+
+
+class FakeModifiers(list):
+    def __init__(self, items):
+        super().__init__(items)
+        self.active = items[0] if items else None
+
+    def get(self, name):
+        return next((m for m in self if m.name == name), None)
+
+    def new(self, name, type):
+        if type not in MODIFIER_PROPS:
+            raise RuntimeError(f"Error: modifier type {type} cannot be added to this object")
+        md = FakeModifier(name if self.get(name) is None else name + ".001", type)
+        self.append(md)
+        self.active = md
+        return md
+
+    def remove(self, md):
+        del self[next(i for i, m in enumerate(self) if m is md)]
+
+    def move(self, start, target):
+        self.insert(target, self.pop(start))
+
+
+class FakeMesh(FakeID):
+    def __init__(self, world, name, shape_keys=0):
+        self.world, self.name, self.session_uid = world, name, next(UIDS)
+        self.vertices, self.edges, self.polygons = [0] * 8, [0] * 12, [0] * 6
+        self.shape_keys = types.SimpleNamespace(key_blocks=[0] * shape_keys) if shape_keys else None
+        self.library = self.override_library = None
+        self.users, self.use_fake_user = 1, False
+
+    def copy(self):
+        twin = FakeMesh(self.world, self.name + ".001")
+        twin.vertices, twin.edges, twin.polygons = list(self.vertices), list(self.edges), list(self.polygons)
+        twin.users = 0
+        self.world.data.meshes.append(twin)
+        return twin
+
+    def user_remap(self, other):
+        for obj in self.world.data.objects:
+            if obj.data is self:
+                obj.data = other
+
+
+class FakeObject(FakeID):
+    def __init__(self, name, kind, data, modifiers=()):
+        self.name, self.type, self.data, self.library, self.session_uid = name, kind, data, None, next(UIDS)
+        self.modifiers = FakeModifiers([FakeModifier(n, k) for n, k in modifiers])
+        self.material_slots = []
+
+
+SOCKETS = {"VALUE": ("FLOAT", False), "RGBA": ("FLOAT", True), "VECTOR": ("FLOAT", True), "SHADER": (None, False)}
+
+
+class FakeSocket(FakeStruct):
+    def __init__(self, node, name, kind, value, identifier=None):
+        self.node, self.name, self.type, self.identifier = node, name, kind, identifier or name
+        self.default_value, self.enabled = copy.copy(value), True
+        prop, array = SOCKETS[kind]
+        self.PROPS = Props([Prop("default_value", prop, array=array)] if prop else [])
+
+    @property
+    def links(self):
+        return [k for k in self.node.tree.links if k.to_socket is self or k.from_socket is self]
+
+    @property
+    def is_linked(self):
+        return bool(self.links)
+
+
+class Sockets(list):
+    def get(self, name):
+        return next((s for s in self if s.name == name), None)
+
+
+NODE_KINDS = {  # bl_idname: (default name, inputs, outputs, own properties and their values)
+    "ShaderNodeBsdfPrincipled": ("Principled BSDF", [("Base Color", "RGBA", [0.8, 0.8, 0.8, 1.0]),
+                                                     ("Roughness", "VALUE", 0.5), ("Metallic", "VALUE", 0.0)],
+                                 [("BSDF", "SHADER", None)], {}),
+    "ShaderNodeOutputMaterial": ("Material Output", [("Surface", "SHADER", None), ("Volume", "SHADER", None)], [],
+                                 {}),
+    "ShaderNodeMath": ("Math", [("Value", "VALUE", 0.5), ("Value", "VALUE", 0.5, "Value_001"),
+                                ("Value", "VALUE", 0.5, "Value_002")], [("Value", "VALUE", 0.0)],
+                       {"operation": (Prop("operation", "ENUM"), "ADD")}),
+    "ShaderNodeTexImage": ("Image Texture", [("Vector", "VECTOR", [0.0, 0.0, 0.0])],
+                           [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0]), ("Alpha", "VALUE", 1.0)],
+                           {"image": (Prop("image", "POINTER", points_at="Image"), None)}),
+    "ShaderNodeScript": ("Script", [], [("Color", "RGBA", [0.0, 0.0, 0.0, 1.0])],
+                         {"bytecode": (Prop("bytecode", "STRING"), "")}),
+}
+NODE_COMMON = [Prop("name", "STRING"), Prop("label", "STRING"), Prop("location", "FLOAT", array=True)]
+
+
+class FakeNode(FakeStruct):
+    def __init__(self, tree, idname, name):
+        _, inputs, outputs, own = NODE_KINDS[idname]
+        self.tree, self.bl_idname, self.name, self.label = tree, idname, name, ""
+        self.location, self.is_active_output = [0.0, 0.0], True
+        self.inputs = Sockets(FakeSocket(self, *spec) for spec in inputs)
+        self.outputs = Sockets(FakeSocket(self, *spec) for spec in outputs)
+        self.PROPS = Props(NODE_COMMON + [prop for prop, _ in own.values()])
+        for key, (_, value) in own.items():
+            setattr(self, key, value)
+
+
+class FakeLink:
+    def __init__(self, out, into):
+        self.from_socket, self.to_socket, self.from_node, self.to_node = out, into, out.node, into.node
+        self.is_muted, self.is_valid = False, True
+
+
+class FakeNodes(list):
+    def __init__(self, tree):
+        super().__init__()
+        self.tree = tree
+
+    def new(self, idname):
+        if idname not in NODE_KINDS:
+            raise RuntimeError(f"Node type {idname} undefined")
+        base = name = NODE_KINDS[idname][0]
+        n = 1
+        while any(x.name == name for x in self):
+            name, n = f"{base}.{n:03d}", n + 1
+        node = FakeNode(self.tree, idname, name)
+        self.append(node)
+        self.tree.log.append(("new", idname))
+        return node
+
+    def remove(self, node):
+        for link in [k for k in self.tree.links if k.from_node is node or k.to_node is node]:
+            self.tree.links.remove(link)
+        del self[next(i for i, n in enumerate(self) if n is node)]
+        self.tree.log.append(("remove", node.name))
+
+
+class FakeLinks(list):
+    def __init__(self, tree):
+        super().__init__()
+        self.tree = tree
+
+    def new(self, out, into):
+        link = FakeLink(out, into)
+        self.append(link)
+        self.tree.log.append(("link", out.node.name, into.node.name))
+        return link
+
+    def remove(self, link):
+        del self[next(i for i, k in enumerate(self) if k is link)]
+        self.tree.log.append(("unlink", link.from_node.name, link.to_node.name))
+
+
+class FakeTree:
+    """A node tree; `log` lists every change made to it."""
+
+    def __init__(self):
+        self.log, self.nodes, self.links = [], FakeNodes(self), FakeLinks(self)
+
+
+class FakeMaterial(FakeID):
+    def __init__(self, world, name, tree):
+        self.world, self.name, self.node_tree = world, name, tree
+        self.library = self.override_library = None
+
+    def copy(self):  # Material.copy(): the node tree with its names; images are shared, not copied
+        tree = copy.deepcopy(self.node_tree, {id(i): i for i in self.world.data.images})
+        tree.log = []
+        twin = FakeMaterial(self.world, self.name + ".001", tree)
+        self.world.data.materials.append(twin)
+        return twin
+
+
+def run_module(name, namespace, texts):
+    """An extension module run without Blender: its imports left out, the modules it uses given in `namespace`;
+    `texts` may replace its source (negative controls)."""
+    tree = ast.parse(texts.get(name) or source(name))
+    body = [n for n in tree.body if not isinstance(n, (ast.Import, ast.ImportFrom))]
+    exec(compile(ast.Module(body=body, type_ignores=[]), name, "exec"), namespace)  # our own source
+    return types.SimpleNamespace(**{k: v for k, v in namespace.items() if not k.startswith("__")})
+
+
+class World:
+    """Stand-ins for Blender (bpy, a scene, objects, materials) with the extension's tools, edit, files, modifiers
+    and shader modules run on them, so that set_modifiers and edit_shader can be called without Blender."""
+
+    def __init__(self, texts=None):
+        self.current, self.failing = None, set()  # the object of temp_override; modifiers modifier_apply refuses
+        self.data = types.SimpleNamespace(objects=Blocks(), materials=Blocks(), images=Blocks(), meshes=Blocks(),
+                                          filepath="")
+        self.scene = types.SimpleNamespace(name="Scene", objects=Blocks())
+        self.layer = types.SimpleNamespace(name="ViewLayer", objects=Blocks(), update=lambda: None)
+        enum = [types.SimpleNamespace(identifier=k, name=n) for k, n in MODIFIER_NAMES.items()]
+        rna = types.SimpleNamespace
+        self.bpy = types.SimpleNamespace(
+            types=rna(ID=FakeID, bpy_struct=FakeStruct, Image=FakeImage,
+                      Node=rna(bl_rna=rna(properties=Props(NODE_COMMON))),
+                      Modifier=rna(bl_rna=rna(properties={"type": rna(enum_items=enum)}))),
+            data=self.data, app=rna(background=True), path=rna(abspath=lambda p: p),
+            context=rna(mode="OBJECT", scene=self.scene, view_layer=self.layer, temp_override=self.override,
+                        window_manager=rna(windows=[])),
+            ops=rna(object=rna(modifier_apply=self.modifier_apply, modifier_copy=self.modifier_copy)))
+        base = {"bpy": self.bpy, "ToolError": ToolError, "os": os, "re": re, "json": json, "time": time, "math": math,
+                "hashlib": hashlib, "contextlib": contextlib, "shutil": shutil, "tempfile": tempfile}
+        texts = texts or {}
+        self.tools = run_module("tools.py", dict(base, pyrun=pyrun, image=mailbox.image, text=mailbox.text), texts)
+        self.edit = run_module("edit.py", dict(base, tools=self.tools), texts)
+        self.files = run_module("files.py", dict(base, tools=self.tools, edit=self.edit), texts)
+        self.modifiers = run_module("modifiers.py", dict(base, tools=self.tools, edit=self.edit, files=self.files),
+                                    texts)
+        self.shader = run_module("shader.py", dict(base, tools=self.tools, edit=self.edit, modifiers=self.modifiers),
+                                 texts)
+
+    def override(self, **kw):
+        self.current = kw.get("object")
+        return contextlib.nullcontext()
+
+    def modifier_apply(self, modifier):
+        obj = self.current
+        md = obj.modifiers.get(modifier)
+        if md is None or modifier in self.failing:
+            raise RuntimeError("Error: Modifier returned error, skipping apply")
+        mesh = obj.data
+        mesh.vertices, mesh.polygons = mesh.vertices * 4, mesh.polygons * 4
+        obj.modifiers.remove(md)
+        return {"FINISHED"}
+
+    def modifier_copy(self, modifier):
+        obj = self.current
+        md = obj.modifiers.get(modifier)
+        twin = FakeModifier(md.name + ".001", md.type)
+        twin.__dict__.update({k: copy.copy(v) for k, v in md.__dict__.items() if k != "name"})
+        obj.modifiers.insert(next(i for i, m in enumerate(obj.modifiers) if m is md) + 1, twin)
+        obj.modifiers.active = twin
+        return {"FINISHED"}
+
+    def add(self, obj):
+        for blocks in (self.data.objects, self.scene.objects, self.layer.objects):
+            blocks.append(obj)
+        return obj
+
+    def cube(self, shape_keys=0):
+        """Cube (a mesh with Subdivision and Mirror), and an Empty."""
+        mesh = FakeMesh(self, "Cube", shape_keys)
+        self.data.meshes.append(mesh)
+        self.add(FakeObject("Empty", "EMPTY", None))
+        return self.add(FakeObject("Cube", "MESH", mesh, [("Subdivision", "SUBSURF"), ("Mirror", "MIRROR")]))
+
+    def material(self, name="Skin", users=1):
+        """A material whose Principled BSDF feeds its Material Output, in a slot of `users` objects."""
+        tree = FakeTree()
+        bsdf = tree.nodes.new("ShaderNodeBsdfPrincipled")
+        output = tree.nodes.new("ShaderNodeOutputMaterial")
+        tree.links.new(bsdf.outputs.get("BSDF"), output.inputs.get("Surface"))
+        tree.log.clear()
+        material = FakeMaterial(self, name, tree)
+        self.data.materials.append(material)
+        for i in range(users):
+            self.add(FakeObject(f"Body{i}", "MESH", None)).material_slots = [types.SimpleNamespace(material=material)]
+        return material
+
+
+def reply(blocks):
+    return json.loads(blocks[0]["text"])
+
+
+def stack(obj):
+    return [(m.name, m.type, m.show_viewport, m.show_render) for m in obj.modifiers]
+
+
+MODIFIERS_APPLY_CHECK = '''    if mesh.shape_keys is not None:
+        raise invalid(f"mesh {mesh.name!r} of {obj.name!r} has {len(mesh.shape_keys.key_blocks)} shape keys (figures "
+                      "from Daz Studio always do): Blender cannot apply modifiers to a mesh with shape keys, so "
+                      "nothing was changed")
+'''
+SHADER_TRIAL = "            Patch(trial.node_tree, images).run(ops)\n"
+
+
+class ModifierToolTest(unittest.TestCase):
+    """Rule B20: set_modifiers on stand-ins for Blender's objects. Blender itself (modifier_apply, modifier_copy,
+    user_remap and undo) is checked live."""
+
+    def call(self, world, changes, **extra):
+        return reply(world.modifiers.set_modifiers(types.SimpleNamespace(
+            arguments=dict({"object": "Cube", "changes": changes}, **extra))))
+
+    def refused(self, world, changes, says, code="invalid_arguments", **extra):
+        cube = next(o for o in world.data.objects if o.name == "Cube")
+        before = stack(cube)
+        with self.assertRaises(ToolError, msg=changes) as caught:
+            self.call(world, changes, **extra)
+        self.assertEqual(caught.exception.code, code, caught.exception.message)
+        self.assertIn(says, caught.exception.message)
+        self.assertEqual(stack(cube), before, changes)
+        return caught.exception
+
+    def test_changes_are_checked_first(self):
+        # rule B20: an unknown op or key, a missing key, an unknown type or modifier, a name in use, an index past
+        # the end and a setting Blender would refuse are refused before anything changes
+        world = World()
+        cube = world.cube()
+        for changes, says in (
+                ([{"op": "rename", "modifier": "Mirror"}], "op must be one of add, set, remove, move, apply"),
+                ([{"op": "remove", "modifier": "Mirror", "index": 0}], "remove does not take index"),
+                ([{"op": "move", "modifier": "Mirror"}], "move needs index"),
+                ([{"op": "add", "type": "TORUS"}], "unknown modifier type 'TORUS'; types: DATA_TRANSFER, DISPLACE"),
+                ([{"op": "add", "type": "PARTICLE_SYSTEM"}], "Particles tab"),
+                ([{"op": "add", "type": "SUBSURF", "modifier": "Mirror"}], "already has a modifier named 'Mirror'"),
+                ([{"op": "remove", "modifier": "Mirror"}, {"op": "add", "type": "MIRROR", "modifier": "Mirror"}],
+                 "'Mirror' is removed earlier in this call"),
+                ([{"op": "set", "modifier": "Bevel", "settings": {"width": 1}}], "has no modifier named 'Bevel'"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {}}], "(at least one)"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {"levels": 99}}], "must be from 0 to 11"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {"levels": 1.5}}], "takes a whole number"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {"lvls": 2}}], "has no property 'lvls'"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {"execution_time": 1.0}}], "is read-only"),
+                ([{"op": "set", "modifier": "Subdivision", "settings": {"name": "Sub"}}], "the name is how"),
+                ([{"op": "set", "modifier": "Mirror", "settings": {"use_axis": [True]}}], "takes a list of 3"),
+                ([{"op": "set", "modifier": "Mirror", "settings": {"mirror_object": "Cube"}}], "'Cube' itself"),
+                ([{"op": "set", "modifier": "Mirror", "settings": {"mirror_object": "Nobody"}}], "no object named"),
+                ([{"op": "move", "modifier": "Mirror", "index": 2}], "index 2 is past the end (2 modifiers"),
+                ([{"op": "apply", "modifier": "Mirror"}, {"op": "set", "modifier": "Mirror",
+                                                          "settings": {"use_axis": [1, 0, 0]}}],
+                 "(removed or applied earlier in this call)")):
+            self.refused(world, changes, says)
+        self.assertEqual(world.data.meshes, [cube.data])  # no copy left behind
+
+    def test_changes_in_order(self):
+        # rule B20: changes run in order, each seeing the stack the ones before it left; settings report before and
+        # after, an object pointer takes a name; no apply, so no confirmation is needed and nothing is asked
+        world = World()
+        cube = world.cube()
+        out = self.call(world, [
+            {"op": "set", "modifier": "Subdivision", "settings": {"levels": 2}},
+            {"op": "add", "type": "MIRROR", "modifier": "M2", "index": 0,
+             "settings": {"mirror_object": "Empty", "use_axis": [False, True, False]}},
+            {"op": "move", "modifier": "Subdivision", "index": 2},
+            {"op": "remove", "modifier": "Mirror"},
+            {"op": "add", "type": "DATA_TRANSFER", "settings": {"data_types_verts": ["VGROUP_WEIGHTS"]}}])
+        self.assertNotIn("needs_confirmation", out)
+        self.assertEqual([r["name"] for r in out["before"]], ["Subdivision", "Mirror"])
+        self.assertEqual([r["name"] for r in out["after"]], ["M2", "Subdivision", "Data Transfer"])
+        self.assertEqual([m.name for m in cube.modifiers], ["M2", "Subdivision", "Data Transfer"])
+        self.assertEqual(out["changes"][0]["settings"], {"levels": {"before": 1, "after": 2}})
+        self.assertEqual(out["changes"][1]["settings"], {"mirror_object": "Empty", "use_axis": [False, True, False]})
+        self.assertEqual((out["changes"][2]["from"], out["changes"][2]["to"]), (1, 2))
+        self.assertEqual(cube.modifiers.get("Data Transfer").data_types_verts, {"VGROUP_WEIGHTS"})
+
+    def test_a_failure_puts_everything_back(self):
+        # rule B20: a change Blender refuses part-way takes back the ones before it, in reverse: settings, a
+        # removed modifier switched off, a move, an added modifier
+        for last in ({"op": "add", "type": "DISPLACE", "settings": {"texture": "Tex"}},  # a pointer to a texture
+                     {"op": "add", "type": "OCEAN"}):  # a type Blender has that this object cannot take
+            world = World()
+            cube = world.cube()
+            before = stack(cube)
+            error = self.refused(world, [{"op": "set", "modifier": "Subdivision", "settings": {"levels": 3}},
+                                         {"op": "add", "type": "SUBSURF", "modifier": "Sub2", "index": 0},
+                                         {"op": "move", "modifier": "Mirror", "index": 0},
+                                         {"op": "remove", "modifier": "Subdivision"}, last],
+                                 "only objects" if last["type"] == "DISPLACE" else "Blender cannot add")
+            self.assertIn("changes[4]", error.message)
+            self.assertEqual((stack(cube), cube.modifiers.get("Subdivision").levels), (before, 1))
+
+    def test_apply_needs_confirmation(self):
+        # rule B20 with S16: a call that applies answers a preview with a fingerprint and changes nothing; the same
+        # call with that fingerprint applies; a scene that changed since is refused
+        world = World()
+        cube = world.cube()
+        changes = [{"op": "apply", "modifier": "Subdivision"}]
+        preview = self.call(world, changes)
+        self.assertEqual((preview["needs_confirmation"], preview["tool"], preview["vertices"]), (True, "set_modifiers", 8))
+        self.assertEqual(preview["will_apply"], [{"modifier": "Subdivision", "type": "SUBSURF", "first": True}])
+        self.assertEqual((len(cube.modifiers), len(cube.data.vertices)), (2, 8))
+        cube.modifiers.get("Subdivision").levels = 2  # the user changes it after the preview
+        self.refused(world, changes, "changed since the preview", "failed", _confirmed=preview["fingerprint"])
+        cube.modifiers.get("Subdivision").show_expanded = False  # the panel's own state is not part of it
+        preview = self.call(world, changes)
+        cube.modifiers.get("Subdivision").show_expanded = True
+        out = self.call(world, changes, _confirmed=preview["fingerprint"])
+        self.assertEqual(out["changes"], [{"op": "apply", "modifier": "Subdivision", "type": "SUBSURF",
+                                           "vertices": [8, 32], "faces": [6, 24]}])
+        self.assertEqual(([m.name for m in cube.modifiers], out["mesh"]["vertices"]), (["Mirror"], [8, 32]))
+        # an apply that is not first says so; a call without apply after one with it needs no confirmation
+        preview = self.call(world, [{"op": "add", "type": "SUBSURF", "index": 0}, {"op": "apply", "modifier": "Mirror"}])
+        self.assertEqual(preview["will_apply"], [{"modifier": "Mirror", "type": "MIRROR", "first": False}])
+        self.assertNotIn("needs_confirmation", self.call(world, [{"op": "remove", "modifier": "Mirror"}]))
+
+    def test_apply_refusals(self):
+        # rule B20: shape keys (every figure from Daz Studio has them), a mesh shared with another object or linked
+        # from a library, and an object that is not a mesh are refused before any preview, saying why
+        world = World()
+        world.cube(shape_keys=3)
+        self.refused(world, [{"op": "apply", "modifier": "Mirror"}], "has 3 shape keys (figures from Daz Studio")
+        world = World()
+        cube = world.cube()
+        world.add(FakeObject("Twin", "MESH", cube.data))
+        self.refused(world, [{"op": "apply", "modifier": "Mirror"}], "is shared with Twin")
+        world = World()
+        cube = world.cube()
+        cube.data.library = types.SimpleNamespace(filepath="C:/lib.blend")
+        self.refused(world, [{"op": "apply", "modifier": "Mirror"}], "is linked from C:/lib.blend")
+        world = World()
+        cube = world.cube()
+        cube.type = "CURVE"
+        self.refused(world, [{"op": "apply", "modifier": "Mirror"}], "is a curve: apply works on meshes here")
+        # negative control: without the shape-key check the call goes on to its preview
+        text = source("modifiers.py")
+        self.assertIn(MODIFIERS_APPLY_CHECK, text)
+        world = World({"modifiers.py": text.replace(MODIFIERS_APPLY_CHECK, "")})
+        world.cube(shape_keys=3)
+        self.assertTrue(self.call(world, [{"op": "apply", "modifier": "Mirror"}])["needs_confirmation"])
+
+    def test_a_failure_after_an_apply_puts_the_mesh_back(self):
+        # rule B20: an apply that other changes follow keeps a copy of the mesh and of the modifier; when a later
+        # change fails, both come back under their names, and the applied mesh goes
+        for changes in ([{"op": "apply", "modifier": "Subdivision"},
+                         {"op": "add", "type": "DISPLACE", "settings": {"texture": "Tex"}}],
+                        [{"op": "apply", "modifier": "Subdivision"}, {"op": "apply", "modifier": "Mirror"}]):
+            world = World()
+            cube = world.cube()
+            mesh, before = cube.data, stack(cube)
+            world.failing = {"Mirror"}
+            preview = self.call(world, changes)
+            self.refused(world, changes, "changes[1]", "invalid_arguments" if changes[1]["op"] == "add" else "failed",
+                         _confirmed=preview["fingerprint"])
+            self.assertEqual((stack(cube), cube.data.name, len(cube.data.vertices)), (before, "Cube", 8))
+            self.assertIn(mesh, world.data.meshes.removed)  # the applied one
+            self.assertEqual([m.name for m in world.data.meshes], ["Cube"])
+        # both applied: the copies go, and so does the mesh kept for a failure
+        world = World()
+        cube = world.cube()
+        changes = [{"op": "apply", "modifier": "Subdivision"}, {"op": "apply", "modifier": "Mirror"}]
+        out = self.call(world, changes, _confirmed=self.call(world, changes)["fingerprint"])
+        self.assertEqual((stack(cube), out["mesh"]["vertices"], [m.name for m in world.data.meshes]),
+                         ([], [8, 128], ["Cube"]))
+
+
+class ShaderToolTest(unittest.TestCase):
+    """Rule B21: edit_shader on stand-ins for a material's node tree. Blender itself (Material.copy, the nodes'
+    sockets and undo) is checked live."""
+
+    def call(self, world, ops=None, material="Skin", **extra):
+        args = dict({"material": material}, **extra)
+        if ops is not None:
+            args["ops"] = ops
+        return reply(world.shader.edit_shader(types.SimpleNamespace(arguments=args)))
+
+    def refused(self, world, ops, says, code="invalid_arguments", **extra):
+        with self.assertRaises(ToolError, msg=ops) as caught:
+            self.call(world, ops, **extra)
+        self.assertEqual(caught.exception.code, code, caught.exception.message)
+        self.assertIn(says, caught.exception.message)
+        return caught.exception
+
+    def test_allow_list(self):
+        # rule B21: add makes only common shader nodes (about 40): no node groups, scripts (OSL), IES files or the
+        # outputs of worlds, lights and AOVs
+        nodes = constants("shader.py")["NODES"]
+        self.assertTrue(40 <= len(nodes) <= 50 and len(set(nodes)) == len(nodes), len(nodes))
+        self.assertTrue(all(n.startswith("ShaderNode") for n in nodes))
+        self.assertLessEqual({"ShaderNodeBsdfPrincipled", "ShaderNodeTexImage", "ShaderNodeMath", "ShaderNodeMix",
+                              "ShaderNodeVectorMath", "ShaderNodeMapping", "ShaderNodeTexCoord", "ShaderNodeNormalMap",
+                              "ShaderNodeOutputMaterial", "ShaderNodeMixShader", "ShaderNodeEmission"}, set(nodes))
+        self.assertFalse({"ShaderNodeScript", "ShaderNodeGroup", "ShaderNodeTexIES", "ShaderNodeOutputWorld",
+                          "ShaderNodeOutputLight", "ShaderNodeOutputAOV"} & set(nodes))
+        # each is in the Add menu of the Blender 5.2 and 5.3 installed here (their own scripts, read only)
+        menus = [os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Blender Foundation",
+                              f"Blender {v}", v, "scripts", "startup", "bl_ui", "node_add_menu_shader.py")
+                 for v in ("5.2", "5.3")]
+        menus = [m for m in menus if os.path.isfile(m)]
+        if not menus:
+            self.skipTest("Blender 5.2 and 5.3 are not installed here")
+        for menu in menus:
+            with open(menu, encoding="utf-8") as f:
+                offered = set(re.findall(r'"(ShaderNode\w+)"', f.read()))
+            self.assertEqual(sorted(set(nodes) - offered), [], menu)
+
+    def test_ops_are_checked_first(self):
+        # rule B21: an unknown op or key, a missing key, a node add may not make, a [node, socket] that is not one
+        # and an image that is no file are refused before anything is tried
+        world = World()
+        world.material()
+        folder = tempfile.mkdtemp(prefix="dbmcp-shader-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        for ops, says in (
+                ([{"op": "copy", "node": "Math"}], "op must be one of add, remove, set_input"),
+                ([{"op": "add", "node": "M", "type": "ShaderNodeMath", "location": [0, 0]}], "add does not take location"),
+                ([{"op": "set_input", "node": "Math", "socket": "Value"}], "set_input needs value"),
+                ([{"op": "unlink"}], "unlink needs from, to or both"),
+                ([{"op": "add", "node": "S", "type": "ShaderNodeScript"}],
+                 "'ShaderNodeScript' is not a node this tool adds; it adds: ShaderNodeBsdfPrincipled"),
+                ([{"op": "add", "node": "x" * 64, "type": "ShaderNodeMath"}], "at most 63 bytes"),
+                ([{"op": "link", "from": ["Math"], "to": ["Principled BSDF", "Roughness"]}], "from is [node, socket]"),
+                ([{"op": "set_property", "node": "Image Texture", "property": "image", "value": "t.png"}],
+                 "must be an absolute path"),
+                ([{"op": "set_property", "node": "Image Texture", "property": "image",
+                   "value": os.path.join(folder, "none.png")}], "no file")):
+            self.refused(world, ops, says)
+        self.assertEqual((world.data.materials.removed, world.data.materials[0].node_tree.log), ([], []))
+
+    def test_ops_are_tried_on_a_copy_first(self):
+        # rule B21: a failing op leaves the material's own tree untouched (not even changed and put back): the ops
+        # ran on a copy, which is removed
+        world = World()
+        skin = world.material()
+        ops = [{"op": "add", "node": "M", "type": "ShaderNodeMath"},
+               {"op": "link", "from": ["M", "Value"], "to": ["Principled BSDF", "Roughness"]},
+               {"op": "set_input", "node": "M", "socket": "Factor", "value": 1}]
+        self.refused(world, ops, "ops[2]: 'M' has no input 'Factor'; its inputs: Value, Value_001, Value_002")
+        self.assertEqual(skin.node_tree.log, [])
+        self.assertEqual([m.name for m in world.data.materials.removed], ["Skin.001"])
+        self.assertEqual([m.name for m in world.data.materials], ["Skin"])
+        # negative control: without the run on the copy the material's tree is changed (and put back)
+        text = source("shader.py")
+        self.assertIn(SHADER_TRIAL, text)
+        world = World({"shader.py": text.replace(SHADER_TRIAL, "            pass\n")})
+        skin = world.material()
+        self.refused(world, ops, "worked on a copy of the material but not on it", "failed")
+        self.assertNotEqual(skin.node_tree.log, [])
+        self.assertEqual([n.name for n in skin.node_tree.nodes], ["Principled BSDF", "Material Output"])
+
+    def test_patch(self):
+        # rule B21: ops made on the material after the copy took them: nodes added and named, inputs and properties
+        # set (before and after), links replaced, an image loaded once; a material output left without a surface
+        # is a warning, not a refusal
+        world = World()
+        skin = world.material()
+        folder = tempfile.mkdtemp(prefix="dbmcp-shader-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        texture = os.path.join(folder, "skin.png")
+        with open(texture, "wb") as f:
+            f.write(b"png")
+        out = self.call(world, [
+            {"op": "add", "node": "M", "type": "ShaderNodeMath"},
+            {"op": "set_property", "node": "M", "property": "operation", "value": "MULTIPLY"},
+            {"op": "set_input", "node": "M", "socket": "Value_001", "value": 0.25},
+            {"op": "link", "from": ["M", "Value"], "to": ["Principled BSDF", "Roughness"]},
+            {"op": "set_input", "node": "Principled BSDF", "socket": "Base Color", "value": "#ff0000"},
+            {"op": "add", "node": "Tex", "type": "ShaderNodeTexImage"},
+            {"op": "set_property", "node": "Tex", "property": "image", "value": texture},
+            {"op": "link", "from": ["Tex", "Alpha"], "to": ["M", "Value"]}])
+        rows = out["ops"]
+        self.assertEqual(rows[0], {"op": "add", "node": "M", "type": "ShaderNodeMath"})
+        self.assertEqual((rows[1]["before"], rows[1]["after"]), ("ADD", "MULTIPLY"))
+        self.assertEqual((rows[2]["socket"], rows[2]["before"], rows[2]["after"]), ("Value_001", 0.5, 0.25))
+        self.assertEqual(rows[4]["after"], [1.0, 0.0, 0.0, 1.0])
+        self.assertEqual(rows[6]["after"], {"image": "skin.png", "file": texture})
+        self.assertNotIn("notes", out)
+        tree = skin.node_tree
+        self.assertEqual([n.name for n in tree.nodes], ["Principled BSDF", "Material Output", "M", "Tex"])
+        self.assertEqual(sorted((k.from_node.name, k.to_node.name) for k in tree.links),
+                         [("M", "Principled BSDF"), ("Principled BSDF", "Material Output"), ("Tex", "M")])
+        self.assertEqual(len(world.data.images), 1)
+        # a socket the node's settings switch off, a shader output into a value and a loop are refused
+        tree.nodes[2].inputs[2].enabled = False
+        self.refused(world, [{"op": "set_input", "node": "M", "socket": "Value_002", "value": 1}],
+                     "input 'Value_002' of 'M' is not available with the node's settings")
+        self.refused(world, [{"op": "link", "from": ["Principled BSDF", "BSDF"], "to": ["M", "Value_001"]}],
+                     "is a shader output")
+        self.refused(world, [{"op": "link", "from": ["M", "Value"], "to": ["Tex", "Vector"]}], "would make a loop")
+        # an OSL script node already in the material keeps its code
+        tree.nodes.new("ShaderNodeScript")
+        self.refused(world, [{"op": "set_property", "node": "Script", "property": "bytecode", "value": "shader x"}],
+                     "'Script' is a ShaderNodeScript: its settings are not set here")
+        guard = "        if node.bl_idname in NO_PROPERTIES:\n"
+        self.assertIn(guard, source("shader.py"))  # negative control: without the guard the code is set
+        unguarded = World({"shader.py": source("shader.py").replace(guard, "        if False:\n")})
+        unguarded.material().node_tree.nodes.new("ShaderNodeScript")
+        self.call(unguarded, [{"op": "set_property", "node": "Script", "property": "bytecode", "value": "shader x"}])
+        self.assertEqual(unguarded.data.materials[0].node_tree.nodes[2].bytecode, "shader x")
+        out = self.call(world, [{"op": "remove", "node": "Principled BSDF"}])
+        self.assertEqual(out["ops"], [{"op": "remove", "node": "Principled BSDF", "links_removed": 2}])
+        self.assertEqual(out["notes"], ["nothing is linked to Surface of 'Material Output': the material renders black"])
+        self.assertNotIn("Principled BSDF", [n.name for n in tree.nodes])
+
+    def test_shared_and_linked_materials(self):
+        # rule B21: a material of several objects changes only with allow_shared; one linked from a library never;
+        # either can be read
+        world = World()
+        skin = world.material(users=2)
+        ops = [{"op": "set_input", "node": "Principled BSDF", "socket": "Metallic", "value": 1}]
+        self.refused(world, ops, "is used by 2 objects (Body0, Body1): give allow_shared true")
+        out = self.call(world, ops, allow_shared=True)
+        self.assertEqual(out["notes"], ["used by 2 objects, which all changed: Body0, Body1"])
+        listed = self.call(world)
+        self.assertEqual((listed["users"], listed["nodes_total"], listed["links_total"]), (["Body0", "Body1"], 2, 1))
+        bsdf = listed["nodes"][0]
+        self.assertEqual((bsdf["name"], bsdf["type"], bsdf["inputs"]),
+                         ("Principled BSDF", "ShaderNodeBsdfPrincipled",
+                          {"Base Color": [0.8, 0.8, 0.8, 1.0], "Roughness": 0.5, "Metallic": 1.0}))
+        self.assertEqual(listed["links"], [{"from": ["Principled BSDF", "BSDF"], "to": ["Material Output", "Surface"]}])
+        skin.library = types.SimpleNamespace(filepath="C:/lib.blend")
+        self.refused(world, ops, "is linked from C:/lib.blend", allow_shared=True)
+        self.assertEqual(self.call(world)["library"], "C:/lib.blend")
+        self.refused(world, ops, "no material named 'Hair'", material="Hair")
 
 
 if __name__ == "__main__":

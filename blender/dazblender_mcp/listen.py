@@ -18,7 +18,7 @@ from .dbmcp import mailbox
 
 TICK_S = 0.1  # B2: how often the timer looks at the inbox
 SERVE_SLEEP_S = 0.05
-JOBS = ("RENDER", "OBJECT_BAKE")  # B2: Blender is busy while one of these runs
+JOBS = {"RENDER": "render", "OBJECT_BAKE": "bake"}  # B2: Blender is busy while one of these runs (M13 busy_reason)
 # B2: modal operators that only watch one of JOBS. They end at the next input event after the job, so with no mouse
 # moving a finished render would look busy for good (measured on 5.2 and 5.3, 2026-12-05); the job check covers them.
 JOB_WATCHERS = frozenset({"RENDER_OT_render", "OBJECT_OT_bake", "OBJECT_OT_bake_image"})
@@ -39,11 +39,16 @@ def note(text):
 
 
 def busy():
-    """B2: a render or bake job runs, or a modal operator (a transform, a file browser) runs in some window."""
-    if any(bpy.app.is_job_running(job) for job in JOBS):
-        return True
-    return any(op.bl_idname not in JOB_WATCHERS
-               for window in bpy.context.window_manager.windows for op in window.modal_operators)
+    """B2: a render or bake job runs, or a modal operator (a transform, a file browser) runs in some window. Returns
+    the presence's busy_reason (M13), or None when Blender is free."""
+    for job, kind in JOBS.items():
+        if bpy.app.is_job_running(job):
+            return {"kind": kind}
+    for window in bpy.context.window_manager.windows:
+        for op in window.modal_operators:
+            if op.bl_idname not in JOB_WATCHERS:
+                return {"kind": "modal_operator", "operator": op.bl_idname}  # an identifier, never run or obeyed
+    return None
 
 
 def is_listening():

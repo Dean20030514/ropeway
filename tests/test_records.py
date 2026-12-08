@@ -1,7 +1,8 @@
-"""Mailbox records (protocol/SPEC.md "Records"): rules M3, M5, M11, M12."""
+"""Mailbox records (protocol/SPEC.md "Records"): rules M3, M5, M11, M12, M13."""
 
 import copy
 import unittest
+from unittest import mock
 
 import _support
 from dbmcp import mailbox, records
@@ -89,6 +90,52 @@ class RecordsTest(unittest.TestCase):
             r = reply()
             r["content"] = [block]
             self.assertTrue(records.validate(r, "Reply"), block)
+
+    def test_busy_reason(self):
+        # rule M13: why a program is busy; writers keep to the kinds and limits, readers accept more (M3)
+        dialog = {"kind": "dialog", "title": "t" * 200, "text": "x" * 500, "buttons": ["b" * 60] * 10}
+        for reason in (dialog, {"kind": "modal_operator", "operator": "TRANSFORM_OT_translate"},
+                       {"kind": "tool", "tool": "render_image"}, {"kind": "cursor"}, None):
+            p = presence()
+            p.update(busy=reason is not None, busy_reason=reason)
+            self.assertEqual(records.validate(p, "Presence"), [], reason)
+        too_much = [{"kind": "weird"}, dict(dialog, title="t" * 201), dict(dialog, text="x" * 501),
+                    dict(dialog, buttons=["b"] * 11), dict(dialog, buttons=["b" * 61]),
+                    {"kind": "modal_operator", "operator": "o" * 101}, dict(dialog, extra=1)]
+        for reason in too_much:
+            p = dict(presence(), busy=True, busy_reason=reason)
+            self.assertTrue(records.validate(p, "Presence"), reason)  # a writer must not write it
+            self.assertEqual(records.validate(p, "Presence", strict=False), [], reason)  # a reader still reads it
+        for broken in ({"title": "no kind"}, "a dialog", {"kind": 3}, dict(dialog, buttons="OK")):
+            p = dict(presence(), busy=True, busy_reason=broken)
+            self.assertTrue(records.validate(p, "Presence", strict=False), broken)
+
+    def test_busy_reason_needs_no_new_version(self):
+        # rule M3: an older reader, whose Presence has no busy_reason, reads a newer program's presence; a newer
+        # reader reads an older program's presence, which has none
+        newer = dict(presence(), busy=True, busy_reason={"kind": "dialog", "title": "Missing Files"})
+        older_fields = {k: v for k, v in records.RECORDS["Presence"].items() if k != "busy_reason"}
+        with mock.patch.dict(records.RECORDS, {"Presence": older_fields}):
+            self.assertEqual(records.validate(newer, "Presence", strict=False), [])
+            self.assertTrue(records.validate(newer, "Presence", strict=True))  # it would not write the field itself
+        self.assertNotIn("busy_reason", presence())
+        self.assertEqual(records.validate(presence(), "Presence"), [])
+
+    def test_clipping_a_busy_reason(self):
+        # rule M13: texts cut to their limits with an ellipsis, at most 10 buttons, only the known details
+        reason = mailbox.busy_reason({"kind": "dialog", "title": "t" * 300, "text": "x" * 2000,
+                                      "buttons": ["b" * 80] + [f"B{i}" for i in range(14)] + [3],
+                                      "class": "DzMessageBox", "operator": None})
+        self.assertEqual(reason["title"], "t" * 199 + "…")
+        self.assertEqual(reason["text"], "x" * 499 + "…")
+        self.assertEqual(len(reason["buttons"]), 10)
+        self.assertEqual(reason["buttons"][:2], ["b" * 59 + "…", "B0"])
+        self.assertEqual(set(reason), {"kind", "title", "text", "buttons"})
+        self.assertEqual(records.validate(dict(presence(), busy=True, busy_reason=reason), "Presence"), [])
+        self.assertEqual(mailbox.busy_reason({"kind": "cursor"}), {"kind": "cursor"})
+        self.assertEqual(mailbox.busy_reason({"kind": "dialog", "title": "x" * 200})["title"], "x" * 200)
+        for nothing in (None, True, "rendering", {}, {"kind": ""}, {"kind": 1}, {"title": "no kind"}):
+            self.assertIsNone(mailbox.busy_reason(nothing), nothing)
 
     def test_base_types(self):
         p = presence()

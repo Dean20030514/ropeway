@@ -438,13 +438,15 @@ def push_undo(message):
 
 
 def handlers():
-    from . import anim, bridge, check, edit, files, render, world  # they import this module
+    from . import anim, bridge, check, edit, files, modifiers, render, shader, world  # they import this module
     return {"get_app_info": get_app_info, "get_scene_summary": in_context(get_scene_summary),
             "get_object_details": in_context(get_object_details), "capture_viewport": capture_viewport,
             "run_blender_python": in_context(run_blender_python),
             "create_object": in_context(edit.create_object), "set_properties": in_context(edit.set_properties),
             "set_keyframes": in_context(anim.set_keyframes),
+            "set_modifiers": in_context(modifiers.set_modifiers),
             "rename_items": in_context(edit.rename_items), "set_material": in_context(edit.set_material),
+            "edit_shader": in_context(shader.edit_shader),
             "frame_camera": in_context(edit.frame_camera), "render_image": render.render_image,
             "check_scene": in_context(check.check_scene),
             "import_daz_package": in_context(bridge.import_daz_package),

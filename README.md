@@ -6,7 +6,7 @@
 
 ## 状态
 
-0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
+0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过。还没公开发布。正在做的 0.3.0 两边各加两个工具（表里标着 0.3.0），还在实测。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
 
 ## 工具
 
@@ -26,6 +26,8 @@
 | `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
 | `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
 | `set_keyframes` | 给数字属性（形变、骨骼旋转、位移等）在指定帧打关键帧，或删掉一段帧里的关键帧；可一起设帧率、动画范围和当前帧，插值默认 TCB，可选线性、常量。 |
+| `find_properties` | 按词找属性（标签、内部名、分组、形变所在的修改器名），给出能交给 `set_properties`、`set_keyframes` 的写法。（0.3.0） |
+| `set_surface` | 查看、修改材质表面的数值、颜色和贴图，一步撤销。（0.3.0） |
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
@@ -50,6 +52,8 @@
 | `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
 | `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
 | `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
+| `edit_shader` | 查看或补丁式修改材质的着色节点，先在副本上试，全部成功才改。（0.3.0） |
+| `set_modifiers` | 加、改、删、排序修改器，或应用一个修改器（先预览，再确认）。（0.3.0） |
 | `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
 | `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |

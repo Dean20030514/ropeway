@@ -17,13 +17,14 @@ from dbmcp import catalog
 SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.dsa")
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
 NODE = shutil.which("node") or ""
-DAZ_TOOLS = ["get_scene_summary", "get_node_details", "capture_viewport", "run_daz_script", "search_content",
-             "load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
-             "export_to_blender", "load_from_blender", "set_environment", "export_file", "save_scene", "delete_nodes",
-             "send_to_blender"]
+DAZ_TOOLS = ["get_scene_summary", "get_node_details", "find_properties", "capture_viewport", "run_daz_script",
+             "search_content", "load_content", "set_properties", "set_keyframes", "set_surface", "create_node",
+             "frame_camera", "render_image", "export_to_blender", "load_from_blender", "set_environment", "export_file",
+             "save_scene", "delete_nodes", "send_to_blender"]
 CONFIRMED = {"export_file", "save_scene", "delete_nodes"}  # S16, D14 to D16
-CHANGING = {"load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
-            "export_to_blender", "load_from_blender", "set_environment", "send_to_blender"} | CONFIRMED  # S9, D6 to D17, S18
+CHANGING = {"load_content", "set_properties", "set_keyframes", "set_surface", "create_node", "frame_camera",
+            "render_image", "export_to_blender", "load_from_blender", "set_environment",
+            "send_to_blender"} | CONFIRMED  # S9, D6 to D19, S18
 # D5; D12 overwrites saved clothing with replace
 DESTRUCTIVE = {"run_daz_script", "load_from_blender"} | CONFIRMED
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
@@ -58,6 +59,64 @@ def scene():
             {"name": "Sub", "id": 64, "cls": "DzGroupNode", "children": [{"name": "Cube", "id": 62, "object": {}}]}]},
         {"name": "Manip", "id": 70, "editor": True},
     ]}
+
+
+EXPRESSIONS = "Pose Controls/Head/Expressions"
+
+
+def dial(modifier, label, group, value=0, **kw):
+    """A morph dial as Genesis 9 has them: a modifier named after the morph, whose one property is named "Value"."""
+    return {"name": modifier, "props": [{"name": "Value", "label": label, "path": group, "value": value, **kw}]}
+
+
+def morph_scene():
+    """Genesis 9 with morph dials (all named "Value", one hidden with a label another has, one labelled in Chinese
+    as DAZ汉化 shows it), a bone, a hat parented to a bone, a shirt fitted (parented) to the figure with an
+    auto-follow copy of a dial, and a chair that is not a figure."""
+    return [
+        {"name": "Genesis9", "label": "Genesis 9", "id": 10, "cls": "DzFigure",
+         "props": [{"name": "XTranslate", "label": "X Translate", "path": "General/Transforms/Translation",
+                    "value": 12.5, "min": -10000, "max": 10000},
+                   {"name": "Visible", "cls": "DzBoolProperty", "value": 1, "def": 1, "path": "General/Display"},
+                   {"name": "Note", "label": "Smile note", "cls": "DzStringProperty", "value": "x"}],
+         "object": {"modifiers": [dial("body_bs_Smile", "Smile", EXPRESSIONS, 0.5, max=1, clamped=True),
+                                  dial("body_bs_SmileOpen", "Smile Open", EXPRESSIONS),
+                                  dial("head_bs_Smile_HD", "Smile", EXPRESSIONS, hidden=True),
+                                  dial("body_ctrl_Hunch", "\u9a7c\u80cc", "Actor/Body", 0.2)]},
+         "children": [bone("hip", bone("head", {"name": "Hat", "id": 30,
+                                                "object": {"modifiers": [dial("Brim", "Brim Width", "Morphs")]}}),
+                           id=11, props=[{"name": "XRotate", "label": "Bend", "path": "General/Transforms/Rotation",
+                                          "min": -45, "max": 45, "clamped": True}]),
+                      {"name": "Shirt", "label": "Shirt", "id": 20, "cls": "DzFigure", "follow": "Genesis9",
+                       "object": {"modifiers": [dial("body_bs_Smile", "Smile", EXPRESSIONS)]},
+                       "children": [bone("hip", id=21)]}]},
+        {"name": "Chair", "id": 40, "object": {"modifiers": [dial("body_bs_Smile", "Smile", EXPRESSIONS)]}},
+    ]
+
+
+def surface_scene():
+    """A figure with two Iray Uber surfaces (Head's labels in Chinese, as DAZ汉化 shows them) and a prop without
+    surfaces. Iray's colours are float colours (linear); Line Preview Color is an 8-bit one (sRGB)."""
+    body = [{"name": "Diffuse Color", "label": "Base Color", "cls": "DzFloatColorProperty", "fcolor": [0.5, 0.4, 0.3],
+             "map": "C:/tex/body.png"},
+            {"name": "Glossy Roughness", "value": 0.5, "min": 0, "max": 1, "clamped": True, "map": None},
+            {"name": "Base Mixing", "cls": "DzEnumProperty", "value": 0,
+             "items": ["PBR Metallicity/Roughness", "PBR Specular/Glossiness", "Weighted"]},
+            {"name": "Thin Walled", "cls": "DzBoolProperty", "value": 0},
+            {"name": "SubD Displacement Level", "cls": "DzIntProperty", "value": 0, "min": 0, "max": 12,
+             "clamped": True},
+            {"name": "Line Preview Color", "cls": "DzColorProperty", "color": [255, 0, 0]},
+            {"name": "Normal Map", "value": 1, "max": 10, "map": None},
+            {"name": "Overlay", "cls": "DzImageProperty"},
+            {"name": "Glossy Color", "cls": "DzFloatColorProperty", "fcolor": [1, 1, 1], "hidden": True},
+            {"name": "Fixed", "value": 0, "locked": True},
+            {"name": "Tags", "cls": "DzStringProperty", "value": "skin"}]
+    head = [{"name": "Diffuse Color", "label": "\u57fa\u672c\u989c\u8272", "cls": "DzFloatColorProperty",
+             "fcolor": [0.5, 0.4, 0.3]},
+            {"name": "Glossy Roughness", "value": 0.6, "min": 0, "max": 1, "clamped": True}]
+    return [{"name": "Genesis9", "id": 10, "cls": "DzFigure",
+             "object": {"surfaces": [{"name": "Body", "props": body}, {"name": "Head", "label": "\u5934", "props": head}]}},
+            {"name": "Cube", "id": 20, "object": {}}]
 
 
 @unittest.skipUnless(NODE, "node not found")
@@ -380,10 +439,11 @@ class DazScriptTest(unittest.TestCase):
         got = self.ok("set_properties", {"changes": changes}, nodes=nodes)
         rows = json.loads(got["out"]["content"][0]["text"])["changed"]
         self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_properties"])
+        # rule D18: a modifier's property is reported as its address, "<modifier>/<name>"
         self.assertEqual([(r["property"], r["before"], r["after"]) for r in rows],
                          [("Mode", 0, 3), ("On", False, True), ("Tint", [255, 255, 255], [10, 20, 30]),
-                          ("Count", 3, 9), ("Bend", 0, -20), ("Free", 0, 3), ("body_bs_Smile", 0.25, 0.75),
-                          ("Dial", 0, 0.4), ("Count", 9, 5)])
+                          ("Count", 3, 9), ("Bend", 0, -20), ("Free", 0, 3), ("m/body_bs_Smile", 0.25, 0.75),
+                          ("m/Dial", 0, 0.4), ("Count", 9, 5)])
         self.assertEqual((rows[0]["item"], rows[4]["label"], rows[6]["raw"]), ("Scene Only", "弯曲", 0.5))
         self.assertEqual((rows[3]["requested"], rows[3]["clamped"], rows[3]["min"], rows[3]["max"]), (12, True, 1, 9))
         self.assertNotIn("clamped", rows[5])
@@ -1304,6 +1364,261 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(got["out"]["error"]["code"], "failed")
         self.assertIn("did not delete Genesis9; nothing was deleted", got["out"]["error"]["message"])
         self.assertEqual(got["undo"], ["hold", "cancel"])
+
+    def find(self, arguments, nodes=None):
+        return self.text("find_properties", arguments, nodes=morph_scene() if nodes is None else nodes)
+
+    def test_find_properties(self):
+        # rule D18: every word in the label, name or group path; a morph dial ("Value") by its modifier's name; by
+        # default every figure with what is parented or fitted to it, bones and other nodes left out
+        r = self.find({"query": "smile"})
+        self.assertEqual((r["found"], r["searched"], r["truncated"]), (3, 3, False))  # Genesis9, its hat, the shirt
+        self.assertEqual([(x["node"], x["property"], x["label"]) for x in r["results"]],
+                         [("Genesis9", "body_bs_Smile/Value", "Smile"), ("Genesis9", "body_bs_SmileOpen/Value", "Smile Open"),
+                          ("Genesis9/Shirt", "body_bs_Smile/Value", "Smile")])
+        first = r["results"][0]
+        self.assertEqual((first["group"], first["type"], first["value"], first["default"], first["min"], first["max"]),
+                         (EXPRESSIONS, "float", 0.5, 0, 0, 1))
+        self.assertNotIn("min", r["results"][1])  # limits only when they apply
+        self.assertNotIn("hidden", first)
+        self.assertNotIn("note", r)
+        # hidden ones on request; the same label on several properties: all listed, never one guessed
+        r = self.find({"query": "smile", "include_hidden": True})
+        smiles = [(x["node"], x["property"]) for x in r["results"] if x["label"] == "Smile"]
+        self.assertEqual(smiles, [("Genesis9", "body_bs_Smile/Value"), ("Genesis9", "head_bs_Smile_HD/Value"),
+                                  ("Genesis9/Shirt", "body_bs_Smile/Value")])
+        self.assertTrue(r["results"][2]["hidden"])
+        # words across label and group; a label in Chinese found by its modifier's name; an own property by name
+        r = self.find({"query": "Expressions OPEN"})
+        self.assertEqual([x["property"] for x in r["results"]], ["body_bs_SmileOpen/Value"])
+        r = self.find({"query": "hunch"})
+        self.assertEqual([(x["property"], x["label"]) for x in r["results"]], [("body_ctrl_Hunch/Value", "\u9a7c\u80cc")])
+        r = self.find({"query": "x translation"})
+        self.assertEqual([(x["property"], x["value"]) for x in r["results"]], [("XTranslate", 12.5)])
+        r = self.find({"query": "brim"})  # a prop parented to a bone of the figure
+        self.assertEqual([(x["node"], x["property"]) for x in r["results"]], [("Genesis9/hip/head/Hat", "Brim/Value")])
+        self.assertEqual(self.find({"query": "note"})["found"], 0)  # numbers only
+        # only_changed: not at the default (the property's own value, D3)
+        r = self.find({"query": "smile", "only_changed": True})
+        self.assertEqual([(x["node"], x["property"]) for x in r["results"]], [("Genesis9", "body_bs_Smile/Value")])
+        # max_results: the total found, and that the list was cut
+        r = self.find({"query": "smile", "max_results": 1})
+        self.assertEqual((r["found"], len(r["results"]), r["truncated"]), (3, 1, True))
+        self.assertIn("showing 1 of 3", r["note"])
+        # node: that node only, bones and other nodes too
+        r = self.find({"query": "smile", "node": "Chair"})
+        self.assertEqual((r["searched"], [(x["node"], x["property"]) for x in r["results"]]),
+                         (1, [("Chair", "body_bs_Smile/Value")]))
+        r = self.find({"query": "bend", "node": "Genesis9/hip"})
+        self.assertEqual([(x["node"], x["property"], x["min"], x["max"]) for x in r["results"]],
+                         [("Genesis9/hip", "XRotate", -45, 45)])
+        r = self.find({"query": "zzz"})
+        self.assertEqual((r["found"], r["results"]), (0, []))
+        self.assertIn("include_hidden", r["note"])
+        for args, words in [({"query": "  "}, "no words"), ({"query": "smile", "node": "Nope"}, "no node")]:
+            e = self.error("find_properties", args, nodes=morph_scene())
+            self.assertEqual(e["code"], "invalid_arguments")
+            self.assertIn(words, e["message"])
+        # two figures with one path (two roots of one name): given by id, as D3 takes it
+        twins = [{"name": "Genesis9", "id": 10, "cls": "DzFigure", "object": {"modifiers": [dial("body_bs_Smile", "Smile", "")]}},
+                 {"name": "Genesis9", "id": 90, "cls": "DzFigure", "object": {"modifiers": [dial("body_bs_Smile", "Smile", "")]}}]
+        r = self.find({"query": "smile"}, nodes=twins)
+        self.assertEqual([x["node"] for x in r["results"]], ["#10", "#90"])
+        # reading only
+        got = self.ok("find_properties", {"query": "smile"}, nodes=morph_scene())
+        self.assertEqual(got["undo"], [])
+
+    def test_property_address(self):
+        # rules D8, D17 and D18: what find_properties gives goes back into set_properties and set_keyframes; the old
+        # ways of naming a property keep working; an exact name wins over an address; a name or label several
+        # properties have is refused, never guessed
+        r = self.find({"query": "smile open"})
+        found = r["results"][0]
+        got = self.ok("set_properties", {"changes": [{"node": found["node"], "property": found["property"], "value": 0.8},
+                                                     {"node": "Genesis9", "property": "body_ctrl_Hunch/Value", "value": 1}]},
+                      nodes=morph_scene())
+        rows = json.loads(got["out"]["content"][0]["text"])["changed"]
+        self.assertEqual([(x["property"], x["before"], x["after"]) for x in rows],
+                         [("body_bs_SmileOpen/Value", 0, 0.8), ("body_ctrl_Hunch/Value", 0.2, 1)])
+        mods = got["state"][0]["mods"]
+        self.assertEqual((mods["body_bs_SmileOpen/Value"], mods["body_ctrl_Hunch/Value"], mods["body_bs_Smile/Value"],
+                          mods["head_bs_Smile_HD/Value"]), (0.8, 1, 0.5, 0))
+        shirt = {n["path"]: n for n in got["state"]}["Genesis9/Shirt"]
+        self.assertEqual(shirt["mods"]["body_bs_Smile/Value"], 0)  # another node's dial of the same name
+        # the old forms: a name, a name ignoring case, a unique label
+        got = self.ok("set_properties", {"changes": [{"node": "Genesis9", "property": "xtranslate", "value": 1},
+                                                     {"node": "Genesis9", "property": "Smile Open", "value": 0.3}]},
+                      nodes=morph_scene())
+        self.assertEqual((got["state"][0]["props"]["XTranslate"], got["state"][0]["mods"]["body_bs_SmileOpen/Value"]),
+                         (1, 0.3))
+        # an exact name wins over the same text as an address
+        named = morph_scene()
+        named[0]["props"].append({"name": "body_bs_SmileOpen/Value", "value": 0, "max": 9})
+        got = self.ok("set_properties", {"changes": [{"node": "Genesis9", "property": "body_bs_SmileOpen/Value",
+                                                      "value": 2}]}, nodes=named)
+        self.assertEqual((got["state"][0]["props"]["body_bs_SmileOpen/Value"],
+                          got["state"][0]["mods"]["body_bs_SmileOpen/Value"]), (2, 0))
+        # "Value" alone, or a label two dials share: refused with how to name one
+        for spec, words in [("Value", "4 properties of Genesis9 match \"Value\": name a modifier's as <modifier>/<name>, "
+                                      "e.g. \"body_bs_Smile/Value\""),
+                            ("Smile", "2 properties of Genesis9 match \"Smile\""),
+                            ("smil", "names that contain it: Note, body_bs_Smile/Value, body_bs_SmileOpen/Value, "
+                                     "head_bs_Smile_HD/Value"),  # by address or label
+                            ("body_bs_Smile/value", "no property")]:
+            got = self.run_tool("set_properties", {"changes": [{"node": "Genesis9", "property": spec, "value": 1}]},
+                                nodes=morph_scene())
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", spec)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual(got["undo"], [], spec)
+        # set_keyframes: two dials both named "Value" are two properties; the same address twice is one
+        dials = [{"node": "Genesis9", "property": "body_bs_Smile/Value", "frames": [10], "values": [1]},
+                 {"node": "Genesis9", "property": "body_bs_SmileOpen/Value", "frames": [10], "values": [0.5]}]
+        got = self.ok("set_keyframes", {"keys": dials}, nodes=morph_scene())
+        out = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual([x["property"] for x in out["keys"]], ["body_bs_Smile/Value", "body_bs_SmileOpen/Value"])
+        keys = got["state"][0]["keys"]
+        self.assertEqual((keys["body_bs_Smile/Value"], keys["body_bs_SmileOpen/Value"]),
+                         ([[0, 0.5, 2], [1600, 1, 2]], [[0, 0, 2], [1600, 0.5, 2]]))
+        e = self.error("set_keyframes", {"keys": [dials[0], dict(dials[0], frames=[20])]}, nodes=morph_scene())
+        self.assertIn("keys[1]: the same property as keys[0]", e["message"])
+
+    def surface(self, arguments, nodes=None, **kw):
+        return self.run_tool("set_surface", arguments, nodes=surface_scene() if nodes is None else nodes, **kw)
+
+    def test_set_surface_lists(self):
+        # rule D19: without properties, the surfaces (by getName(); labels may be translated) with their shown
+        # properties, values (colours linear 0-1) and maps; nothing changes and there is no undo step
+        got = self.surface({"node": "Genesis9"})
+        self.assertTrue(got["out"]["ok"], got["out"])
+        self.assertEqual((got["undo"], got["maps"]), ([], []))
+        r = json.loads(got["out"]["content"][0]["text"])
+        body, head = r["surfaces"]
+        self.assertEqual((r["node"], body["name"], body["shader"], body["hidden"], head["name"], head["label"]),
+                         ("Genesis9", "Body", "Iray Uber", 1, "Head", "\u5934"))
+        self.assertNotIn("label", body)
+        self.assertEqual(body["properties"], [
+            {"name": "Diffuse Color", "label": "Base Color", "value": [0.5, 0.4, 0.3], "map": "C:/tex/body.png"},
+            {"name": "Glossy Roughness", "value": 0.5},
+            {"name": "Base Mixing", "value": 0, "item": "PBR Metallicity/Roughness"},
+            {"name": "Thin Walled", "value": False},
+            {"name": "SubD Displacement Level", "value": 0},
+            {"name": "Line Preview Color", "value": [1, 0, 0]},  # 8-bit sRGB, given linear
+            {"name": "Normal Map", "value": 1},
+            {"name": "Overlay", "image": True},
+            {"name": "Fixed", "value": 0, "locked": True}])  # the hidden colour and the text are not listed
+        self.assertEqual(head["properties"][0]["label"], "\u57fa\u672c\u989c\u8272")
+        self.assertNotIn("note", r)
+        r = json.loads(self.surface({"node": "Genesis9", "surfaces": ["Head"]})["out"]["content"][0]["text"])
+        self.assertEqual([s["name"] for s in r["surfaces"]], ["Head"])
+        # a listing larger than the room for it: the first surface whole, the rest counted
+        many = [{"name": "Genesis9", "id": 10, "cls": "DzFigure", "object": {"surfaces": [
+            {"name": s, "props": [{"name": "Property number %d" % i, "value": 0.25} for i in range(600)]}
+            for s in ("A", "B", "C")]}}]
+        r = json.loads(self.surface({"node": "Genesis9"}, nodes=many)["out"]["content"][0]["text"])
+        self.assertEqual([(len(s.get("properties", [])), s.get("properties_total")) for s in r["surfaces"]],
+                         [(600, None), (0, 600), (0, 600)])
+        self.assertIn("2 surfaces give only properties_total", r["note"])
+        for args, words in [({"node": "Cube"}, "Cube has no surfaces"),
+                            ({"node": "Genesis9", "surfaces": ["Body", "Nope"]}, "no surface \"Nope\" on Genesis9; its "
+                                                                                 "surfaces: Body, Head")]:
+            got = self.surface(args)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"])
+
+    def test_set_surface_changes(self):
+        # rules D6 and D19: values by type (limits as D8, colours linear 0-1 also on 8-bit ones), maps from files
+        # that exist, on the given surfaces or all, as one undo step; before and after per surface and property
+        png = self.folder() + "/skin normal.png"
+        open(png, "w").close()
+        properties = {"Glossy Roughness": 1.5, "Diffuse Color": [1, 0, 0], "Thin Walled": True, "Base Mixing": 2,
+                      "SubD Displacement Level": 2, "Line Preview Color": [0.5, 0.5, 0.5],
+                      "Normal Map": {"map": png.replace("/", "\\")}, "Overlay": {"map": png}}
+        got = self.surface({"node": "Genesis9", "surfaces": ["Body"], "properties": properties})
+        self.assertTrue(got["out"]["ok"], got["out"])
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_surface"])
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((r["node"], r["undo"]), ("Genesis9", "DazBlenderMCP set_surface"))
+        rows = {x["property"]: x for x in r["changed"]}
+        self.assertEqual({x["surface"] for x in r["changed"]}, {"Body"})
+        self.assertEqual((rows["Glossy Roughness"]["before"], rows["Glossy Roughness"]["after"],
+                          rows["Glossy Roughness"]["requested"], rows["Glossy Roughness"]["min"],
+                          rows["Glossy Roughness"]["max"]), (0.5, 1, 1.5, 0, 1))
+        self.assertEqual([(rows[k]["before"], rows[k]["after"]) for k in ("Diffuse Color", "Thin Walled", "Base Mixing",
+                                                                         "SubD Displacement Level")],
+                         [([0.5, 0.4, 0.3], [1, 0, 0]), (False, True), (0, 2), (0, 2)])
+        self.assertAlmostEqual(rows["Line Preview Color"]["after"][0], 0.5, delta=0.01)
+        self.assertEqual((rows["Normal Map"]["map_before"], rows["Normal Map"]["map_after"]), (None, png))
+        self.assertEqual((rows["Overlay"]["map_before"], rows["Overlay"]["map_after"]), (None, png))
+        self.assertNotIn("keyed_frame", rows["Glossy Roughness"])
+        body = got["state"][0]["surfaces"]["Body"]
+        self.assertEqual((body["Diffuse Color"]["value"], body["Glossy Roughness"]["value"], body["Thin Walled"],
+                          body["Base Mixing"], body["Line Preview Color"], body["Normal Map"]["map"]),
+                         ([1, 0, 0], 1, 1, 2, [188, 188, 188], png))
+        self.assertEqual(got["state"][0]["surfaces"]["Head"]["Glossy Roughness"], 0.6)  # not given: unchanged
+        self.assertEqual(got["maps"], [{"property": "Normal Map", "file": png}, {"property": "Overlay", "file": png}])
+        # default: every surface; a map removed with null
+        got = self.surface({"node": "Genesis9", "properties": {"Glossy Roughness": 0.2}})
+        rows = json.loads(got["out"]["content"][0]["text"])["changed"]
+        self.assertEqual([(x["surface"], x["before"], x["after"]) for x in rows], [("Body", 0.5, 0.2), ("Head", 0.6, 0.2)])
+        got = self.surface({"node": "Genesis9", "surfaces": ["Body"], "properties": {"Diffuse Color": {"map": None}}})
+        row = json.loads(got["out"]["content"][0]["text"])["changed"][0]
+        self.assertEqual((row["map_before"], row["map_after"]), ("C:/tex/body.png", None))
+        self.assertEqual(got["state"][0]["surfaces"]["Body"]["Diffuse Color"]["map"], None)
+        # at a frame other than 0 Daz Studio keys the current frame, as D8 says
+        got = self.surface({"node": "Genesis9", "surfaces": ["Body"], "properties": {"Glossy Roughness": 0.3}},
+                           timeline={"time": 480})
+        self.assertEqual(json.loads(got["out"]["content"][0]["text"])["changed"][0]["keyed_frame"], 3)
+
+    def test_set_surface_refusals(self):
+        # rule D19: everything is checked before anything changes; a map file that does not exist is refused before
+        # setMap is called (Daz Studio would show a modal message)
+        tmp = self.folder()
+        png = tmp + "/a.png"
+        for f in (png, tmp + "/notes.txt"):
+            open(f, "w").close()
+        os.mkdir(tmp + "/dir.png")
+        before = self.surface({"node": "Genesis9"})["state"][0]["surfaces"]
+        bad = [({"Nope": 1}, "no property \"Nope\" on surface Body; set_surface without properties lists them"),
+               ({"glossy": 1}, "names that contain it: Glossy Roughness, Glossy Color"),
+               ({"Diffuse Color": [1, 0]}, "Body/Diffuse Color: takes a colour [r, g, b], each 0 to 1"),
+               ({"Diffuse Color": [255, 0, 0]}, "each 0 to 1"),
+               ({"Thin Walled": 1}, "Body/Thin Walled: takes true or false"),
+               ({"Base Mixing": 3}, "takes an item index: 0 PBR Metallicity/Roughness, 1 PBR Specular/Glossiness"),
+               ({"SubD Displacement Level": 2.5}, "takes a whole number"),
+               ({"Normal Map": "1"}, "the value must be a number"),
+               ({"Overlay": 1}, "Body/Overlay: an image property"),
+               ({"Thin Walled": {"map": png}}, "Body/Thin Walled: takes no map"),
+               ({"Normal Map": {"map": png, "gamma": 1}}, "an object value is {\"map\""),
+               ({"Normal Map": {"map": 5}}, "map takes an absolute image path, or null"),
+               ({"Normal Map": {"map": "a.png"}}, "absolute path"),
+               ({"Normal Map": {"map": tmp + "/../a.png"}}, "'..'"),
+               ({"Normal Map": {"map": tmp + "/notes.txt"}}, "must be an image file"),
+               ({"Normal Map": {"map": tmp + "/missing.png"}}, "no file"),
+               ({"Normal Map": {"map": tmp + "/dir.png"}}, "no file"),
+               ({"Fixed": 1}, "Body/Fixed: locked"),
+               ({"Tags": 1}, "a DzStringProperty, which set_surface cannot set")]
+        for props, words in bad:
+            props = dict({"Glossy Roughness": 0.1}, **props)  # a good change first: it is not made either
+            got = self.surface({"node": "Genesis9", "surfaces": ["Body"], "properties": props})
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", props)
+            self.assertIn(words, got["out"]["error"]["message"])
+            self.assertEqual((got["undo"], got["maps"], got["state"][0]["surfaces"]), ([], [], before), props)
+        # every given surface must have every given property: Head has no Thin Walled
+        got = self.surface({"node": "Genesis9", "properties": {"Glossy Roughness": 0.1, "Thin Walled": True}})
+        self.assertIn("no property \"Thin Walled\" on surface Head", got["out"]["error"]["message"])
+        self.assertEqual((got["undo"], got["state"][0]["surfaces"]), ([], before))
+        for args in ({"node": "Genesis9", "properties": {}}, {"node": "Genesis9", "properties": [1]}):
+            self.assertIn("properties takes 1 to 100", self.surface(args)["out"]["error"]["message"])
+        # Daz Studio does not take a colour or a map: the step is cancelled, which takes back what it did
+        for prop, value in [({"name": "Tint", "cls": "DzFloatColorProperty", "fcolor": [0, 0, 0], "ignores": True},
+                             [1, 1, 1]),
+                            ({"name": "Bump", "value": 0, "map": None, "refuses": True}, {"map": png})]:
+            nodes = [{"name": "Box", "id": 1, "object": {"surfaces": [{"name": "Default", "props": [
+                {"name": "Glossy Roughness", "value": 0.5}, prop]}]}}]
+            got = self.surface({"node": "Box", "properties": {"Glossy Roughness": 0.1, prop["name"]: value}},
+                               nodes=nodes)
+            self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", ["hold", "cancel"]), prop)
+            self.assertIn("Default/" + prop["name"] + ": Daz Studio did not take", got["out"]["error"]["message"])
 
 
 class CatalogTest(unittest.TestCase):

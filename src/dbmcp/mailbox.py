@@ -78,6 +78,27 @@ def new_id():
     return time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + secrets.token_hex(6)
 
 
+def clip(value, limit):
+    """`value` as text of at most `limit` characters; a longer one ends with an ellipsis (M13)."""
+    value = str(value)
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+def busy_reason(value):
+    """A presence's `busy_reason` (M13) made safe to write or show: the kind and the known details, texts cut to
+    their limits, at most MAX_BUTTONS buttons. None when `value` is not an object with a text `kind`."""
+    if not isinstance(value, dict) or not isinstance(value.get("kind"), str) or not value["kind"]:
+        return None
+    out = {"kind": clip(value["kind"], 40)}
+    for name, limit in records.BUSY_LIMITS.items():
+        if isinstance(value.get(name), str):
+            out[name] = clip(value[name], limit)
+    if isinstance(value.get("buttons"), list):
+        out["buttons"] = [clip(b, records.MAX_BUTTON_CHARS) for b in value["buttons"]
+                          if isinstance(b, str)][: records.MAX_BUTTONS]
+    return out
+
+
 def _check_app(app):
     if app not in APPS:
         raise ValueError(f"app must be one of {tuple(APPS)}, not {app!r}")
@@ -430,11 +451,14 @@ class Listener:
     """A program's end of the mailbox: keeps its presence fresh and answers requests in its inbox.
 
     `tools` maps a tool name to a handler `f(call) -> list of Content blocks`; a handler raises ToolError for an
-    expected failure. `busy()` returns True while the program cannot run tools (a modal dialog, a render): requests
-    then stay unclaimed. Call `start()`, then `tick()` from the program's main loop, and `stop()` at the end.
-    While a handler runs, a thread of ours rewrites the presence, marked busy, whenever `heartbeat_s` passed since the
-    last write (B2): a tool that holds the main thread longer than a presence lives (a render) does not look like a
-    program that ended. The thread only writes the presence file; it never calls into the host program.
+    expected failure. `busy()` returns something true while the program cannot run tools (a modal dialog, a render):
+    requests then stay unclaimed. When it returns a dict, that is the presence's `busy_reason` (M13: `kind` and its
+    details, cut to their limits here); any other true value means busy without a reason. Call `start()`, then
+    `tick()` from the program's main loop, and `stop()` at the end.
+    While a handler runs, a thread of ours rewrites the presence, marked busy with the reason `tool`, whenever
+    `heartbeat_s` passed since the last write (B2): a tool that holds the main thread longer than a presence lives (a
+    render) does not look like a program that ended. The thread only writes the presence file; it never calls into
+    the host program.
     """
 
     def __init__(self, root, app, program, tools, pid=None, busy=None, max_per_tick=1, heartbeat_s=REFRESH_S):
@@ -450,12 +474,14 @@ class Listener:
         self.started = None
         self._written = 0.0
         self._busy = False
+        self._reason = None  # M13: the presence's busy_reason while busy
         self._lock = threading.Lock()  # the presence is written by the main loop and by the heartbeat thread
 
     def presence(self, now):
         return {
             "format": records.FORMAT, "format_version": records.VERSION, "program": self.program, "pid": self.pid,
-            "started": self.started, "updated": utc(now), "busy": self._busy, "tools": sorted(self.tools),
+            "started": self.started, "updated": utc(now), "busy": self._busy,
+            "busy_reason": self._reason if self._busy else None, "tools": sorted(self.tools),
         }
 
     def _write_presence(self, now):
@@ -463,8 +489,8 @@ class Listener:
             write_message(presence_path(self.root, self.app, self.pid), "Presence", self.presence(now))
             self._written = now
 
-    def _heartbeat(self):
-        """Start the heartbeat for one handler run (B2); returns the function that stops it."""
+    def _heartbeat(self, tool):
+        """Start the heartbeat for one run of `tool` (B2); returns the function that stops it."""
         if not self.heartbeat_s:
             return lambda: None
         done = threading.Event()
@@ -474,6 +500,7 @@ class Listener:
                 now = time.time()
                 if now - self._written >= self.heartbeat_s:
                     self._busy = True  # a tool runs: no other request can start (M13)
+                    self._reason = busy_reason({"kind": "tool", "tool": tool})
                     try:
                         self._write_presence(now)
                     except (OSError, MailboxError):
@@ -524,10 +551,13 @@ class Listener:
         return [p for _, _, p in found]
 
     def _refresh(self, now):
-        """Rewrite the presence when `busy` changed or it is due (M6, M13). Returns whether the program is busy."""
-        busy = bool(self.busy()) if self.busy is not None else False
-        if busy != self._busy or now - self._written >= REFRESH_S:
-            self._busy = busy
+        """Rewrite the presence when `busy` or its reason changed, or it is due (M6, M13). Returns whether the program
+        is busy."""
+        state = self.busy() if self.busy is not None else False
+        busy = bool(state)
+        reason = busy_reason(state) if busy else None
+        if busy != self._busy or reason != self._reason or now - self._written >= REFRESH_S:
+            self._busy, self._reason = busy, reason
             self._write_presence(now)
         return busy
 
@@ -584,7 +614,7 @@ class Listener:
             if handler is None:
                 self._reply(rid, t0, error=("unknown_tool", f"unknown tool {request['tool']!r:.80}"))
                 return
-            stop_heartbeat = self._heartbeat()
+            stop_heartbeat = self._heartbeat(request["tool"])
             try:
                 try:
                     content = handler(Call(self.root, request))

@@ -169,6 +169,19 @@ class SendTest(unittest.TestCase):
         self.assertTrue(r["result"]["isError"])
         self.assertEqual(sent, [])
 
+    def test_busy_other_app_says_why(self):
+        # rule S18 (with M13): the other app's busy_reason is in the refusal, and nothing is exported
+        export, sent = recorder(exported)
+        reason = {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"}
+        self.apps({"export_to_blender": export}, {"import_daz_package": imported}, busy=lambda: reason)
+        end = time.monotonic() + 3
+        while not all(p["busy"] for p in mailbox.listeners(self.daz.root, "blender")) and time.monotonic() < end:
+            time.sleep(0.01)
+        t = text_of(self.daz.tool("send_to_blender", {"export": {}}, rid=1))
+        for words in ("Blender（pid 5252） 正忙", '"WM_OT_open_mainfile"', "在 Blender 里完成或取消", "没有导出"):
+            self.assertIn(words, t)
+        self.assertEqual(sent, [])
+
     def test_arguments_are_checked_against_the_tools(self):
         # rule S18 (with S10): each group by its own tool's schema, named export.<key> / import.<key>; nothing sent
         export, sent = recorder(exported)

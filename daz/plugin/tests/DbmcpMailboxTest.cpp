@@ -123,6 +123,7 @@ private slots:
         QCOMPARE(p.value("started").toString(), utc(start));
         QCOMPARE(p.value("updated").toString(), utc(start.addMSecs(5000)));
         QCOMPARE(p.value("busy").toBool(false), true);
+        QVERIFY(p.contains("busy_reason") && p.value("busy_reason").isNull());  // busy for no reason it can tell
         QCOMPARE(p.value("tools").toArray(), (QJsonArray{"get_app_info", "get_scene_summary"}));
         QCOMPARE(p.value("program").toObject(), kProgram);
         QCOMPARE(QDir(dir.path() + "/presence").entryList(QDir::Files), QStringList{"daz-4242.json"});  // no .tmp left
@@ -135,6 +136,64 @@ private slots:
         writeFile(mb.inboxPath() + "/20261205T000001-a1b2.json", "{}");
         mb.removePresence();
         QVERIFY(QFile::exists(mb.inboxPath() + "/20261205T000001-a1b2.json"));
+    }
+
+    // rules M6, M13: the presence carries why the program is busy, cut to its limits, and null when it is not busy
+    void presenceReason()
+    {
+        QTemporaryDir dir;
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        Mailbox mb(dir.path(), kProgram, 4242, now);
+        const QJsonObject dialog{{"kind", "dialog"}, {"title", "Missing Files"},
+                                 {"text", QString(600, QLatin1Char('x'))}, {"buttons", QJsonArray{"Yes", "No"}},
+                                 {"class", "DzMessageBox"}};
+        QVERIFY(mb.writePresence(now, true, {"get_app_info"}, dialog));
+        QJsonObject p = readJson(mb.presencePath());
+        const QJsonObject r = p.value("busy_reason").toObject();
+        QCOMPARE(r.value("kind").toString(), QStringLiteral("dialog"));
+        QCOMPARE(r.value("title").toString(), QStringLiteral("Missing Files"));
+        QCOMPARE(r.value("text").toString(), QString(kReasonTextMax - 1, QLatin1Char('x')) + QChar(0x2026));
+        QCOMPARE(r.value("buttons").toArray(), (QJsonArray{"Yes", "No"}));
+        QVERIFY(!r.contains("class"));  // only the fields SPEC.md names
+        QVERIFY(mb.writePresence(now, false, {"get_app_info"}, dialog));  // not busy: no reason
+        p = readJson(mb.presencePath());
+        QCOMPARE(p.value("busy").toBool(true), false);
+        QVERIFY(p.contains("busy_reason") && p.value("busy_reason").isNull());
+        QVERIFY(mb.writePresence(now, true, {"get_app_info"}, {{"kind", "tool"}, {"tool", "render_image"}}));
+        QCOMPARE(readJson(mb.presencePath()).value("busy_reason").toObject(),
+                 (QJsonObject{{"kind", "tool"}, {"tool", "render_image"}}));
+    }
+
+    // rule M13: the texts of a busy_reason
+    void reasonTexts()
+    {
+        QCOMPARE(clipText("abc", 3), QStringLiteral("abc"));
+        QCOMPARE(clipText("abcd", 3), QStringLiteral("ab") + QChar(0x2026));
+        // never half a character: a pair of surrogates at the cut goes whole
+        const QString emoji = QStringLiteral("\U0001F600");
+        QCOMPARE(emoji.size(), 2);
+        QCOMPARE(clipText("ab" + emoji + "cd", 4), QStringLiteral("ab") + QChar(0x2026));
+        QCOMPARE(clipText("a" + emoji + "cd", 4), QStringLiteral("a") + emoji + QChar(0x2026));
+        QCOMPARE(withoutMnemonics("&Save"), QStringLiteral("Save"));
+        QCOMPARE(withoutMnemonics("Fish && Chips"), QStringLiteral("Fish & Chips"));
+        QCOMPARE(withoutMnemonics("Save (&S)"), QStringLiteral("Save"));
+        QCOMPARE(withoutMnemonics("Yes to &All"), QStringLiteral("Yes to All"));
+        QCOMPARE(withoutMnemonics("Tom (&&Jerry)"), QStringLiteral("Tom (&Jerry)"));
+        QCOMPARE(withoutMnemonics("end&"), QStringLiteral("end"));
+        QJsonArray many;
+        for (int i = 0; i < 12; ++i) {
+            many.append(i == 0 ? QString(70, QLatin1Char('b')) : QStringLiteral("B%1").arg(i));
+        }
+        many.append(3);  // not a text: left out
+        const QJsonObject r = clipReason({{"kind", "dialog"}, {"title", QString(250, QLatin1Char('t'))},
+                                          {"buttons", many}, {"operator", "X"}});
+        QCOMPARE(r.value("title").toString().size(), kReasonTitleMax);
+        const QJsonArray buttons = r.value("buttons").toArray();
+        QCOMPARE(buttons.size(), kReasonButtonsMax);
+        QCOMPARE(buttons.at(0).toString(), QString(kReasonButtonMax - 1, QLatin1Char('b')) + QChar(0x2026));
+        QVERIFY(!r.contains("operator"));  // Blender's, not written by this plugin
+        QCOMPARE(clipReason({{"title", "no kind"}}), QJsonObject());
+        QCOMPARE(clipReason({}), QJsonObject());
     }
 
     // rule M7
@@ -282,7 +341,17 @@ private slots:
         }
         const QDateTime now = QDateTime::currentDateTimeUtc();
         Mailbox mb(out, kProgram, QCoreApplication::applicationPid(), now);
-        QVERIFY(mb.writePresence(now, true, {"get_app_info", "run_daz_script"}));
+        // a reason at every limit, with a pair of surrogates at the cut: Python's validator counts characters (M13)
+        QJsonArray buttons;
+        for (int i = 0; i < 12; ++i) {
+            buttons.append(QString(59, QLatin1Char('b')) + QStringLiteral("\U0001F600"));
+        }
+        const QString chinese = QString(QChar(0x4E2D)) + QChar(0x6587);  // two CJK characters, written as codes
+        const QJsonObject reason{{"kind", "dialog"},
+                                 {"title", QString(198, QLatin1Char('t')) + QStringLiteral("\U0001F600t")},
+                                 {"text", QString(498, QLatin1Char('x')) + QStringLiteral("\U0001F600 ") + chinese},
+                                 {"buttons", buttons}};
+        QVERIFY(mb.writePresence(now, true, {"get_app_info", "run_daz_script"}, reason));
         const QJsonArray content{QJsonObject{{"type", "image"}, {"file", "viewport.jpg"}, {"mime_type", "image/jpeg"}},
                                  QJsonObject{{"type", "text"}, {"text", QStringLiteral("Genesis 9 \u00e4\u4e2d")}}};
         QVERIFY(mb.writeReply("20261205T000001-aaaa", content, {}, 1.5, now));

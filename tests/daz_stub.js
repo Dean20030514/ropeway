@@ -8,13 +8,15 @@
 //          content: {dirs: [...], loads: {<absolute path>: <load>}}, settings: {key: value}, documents,
 //          render: {renderer, maxTime, options: {...}, fail}}
 //   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object}
+//   object: {vertices, materials (a count), modifiers: [{name, props}], surfaces: [{name, label, cls, shader, props}]}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
-//            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated)}
+//            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated),
+//            fcolor (a DzFloatColorProperty's linear [r, g, b]), ignores (colour setters do nothing)}
 //   <load>: {ok, nodes: [<node>], parent: "selection" (fitted to the primary selection), apply: {prop: value},
 //            remove: [names of nodes the load removes]}
 // Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
 //         "state": <the scene afterwards>, "settings": {...}, "loads": [...], "renders": [...], "events": n,
-//         "viewportCamera": name, "maxTime": n}.
+//         "viewportCamera": name, "maxTime": n, "maps": [<setMap and image setValue calls>]}.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -37,7 +39,9 @@ const ANCESTORS = {
     DzColorProperty: ["DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzFloatColorProperty: ["DzColorProperty", "DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzStringProperty: ["DzProperty"], DzNumericNodeProperty: ["DzNumericProperty", "DzProperty"],
-    DzNodeProperty: ["DzProperty"], DzEnvironmentNode: ["DzNode"],
+    DzNodeProperty: ["DzProperty"], DzEnvironmentNode: ["DzNode"], DzImageProperty: ["DzProperty"],
+    // surfaces: Genesis 9's are all "Iray Uber" (DzUberIrayMaterial, DazBlenderBridge's platform-facts.md)
+    DzMaterial: [], DzUberIrayMaterial: ["DzMaterial"], DzDefaultMaterial: ["DzMaterial"],
 };
 
 function inheritsFrom(cls, name) {
@@ -87,6 +91,38 @@ function makeBox(min, max, valid) {
 // frame 0 and 50 at 12, read at 12; 0 was its default and its first key's value alike); here the default.
 const INTERP = {InterpLinear: 0, InterpConstant: 1, InterpTCB: 2};
 const allProps = [];
+const mapCalls = [];  // setMap() and DzImageProperty.setValue() in order: {property, file}
+
+// DzFloatColor, a value: getFloatColorValue() gives a copy, setValue(r, g, b[, a]) changes it. There is no
+// DzFloatColor constructor here: the script must not need one (`new DzVec3(x, y, z)` is broken in DS 6.26, AGENTS.md).
+class FloatColor {
+    constructor(rgb) {
+        Object.assign(this, {red: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1});
+    }
+    setValue(r, g, b, a) {
+        if (![r, g, b].every((x) => typeof x === "number")) {
+            throw new Error("stub: DzFloatColor.setValue(r, g, b[, a])");
+        }
+        Object.assign(this, {red: r, green: g, blue: b, alpha: a === undefined ? 1 : a});
+    }
+}
+
+function srgb255(x) {  // measured (DazBlenderBridge): a float colour's getColorValue() is its linear value as sRGB
+    const s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+    return Math.round(Math.min(1, Math.max(0, s)) * 255);
+}
+
+// a missing image makes Daz Studio show a modal message (D13): the script must check before it sets one
+function takeMap(p, file) {
+    if (file !== null && typeof file !== "string") {
+        throw new Error("stub: a map is a path or null");
+    }
+    mapCalls.push({property: p.name, file: file});
+    if (file && !fs.existsSync(file)) {
+        throw new Error("stub: Daz Studio shows a modal message for the missing image " + file);
+    }
+    return file && !p.refuses ? file : null;
+}
 // Daz Studio's timeline in ticks (spec.timeline; a new scene's: 30 fps, frames 0-30, time 0)
 const timeline = Object.assign({step: 160, anim: [0, 4800], play: [0, 4800], time: 0}, spec.timeline || {});
 const timelineCalls = [];  // setAnimRange and setPlayRange in order, to check what one undo would take back
@@ -94,7 +130,7 @@ const timelineCalls = [];  // setAnimRange and setPlayRange in order, to check w
 function makeProp(p) {
     const cls = p.cls || "DzFloatProperty";
     const state = {raw: p.raw === undefined ? (p.value === undefined ? 0 : p.value) : p.raw,
-                   color: p.color ? p.color.slice() : null, map: p.map || null,
+                   color: p.color ? p.color.slice() : null, map: p.map || null, fcolor: p.fcolor ? p.fcolor.slice() : null,
                    keys: p.keys ? p.keys.map((k) => ({time: k[0], value: k[1], interp: k[2] === undefined ? 2 : k[2]}))
                        : null,
                    interp: 2};  // the interpolation of the one key a property without animation has
@@ -143,8 +179,9 @@ function makeProp(p) {
         _spec: p, _state: state, _sync: () => { if (state.keys) { state.raw = valueAt(timeline.time); } },
         className: () => cls, inherits: (c) => inheritsFrom(cls, c),
         getName: () => p.name, getLabel: () => (p.label === undefined ? p.name : p.label), getPath: () => p.path || "",
-        getValue: (t) => (cls === "DzNodeProperty" ? prop.getNode() : typeof state.raw !== "number" ? state.raw
-                          : shown(valueAt(t))),
+        getValue: (t) => (cls === "DzNodeProperty" ? prop.getNode()
+                          : cls === "DzImageProperty" ? (state.map ? {getFilename: () => state.map} : null)  // a DzTexture
+                          : typeof state.raw !== "number" ? state.raw : shown(valueAt(t))),
         getRawValue: (t) => valueAt(t),
         canAnimate: () => !p.fixed,
         getNumKeys: () => (state.keys ? state.keys.length : 1),
@@ -180,20 +217,21 @@ function makeProp(p) {
         getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
         getStringValue: () => (p.items || [])[state.raw], getBoolValue: () => !!state.raw,
         getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
-        getColorValue: () => ({red: state.color[0], green: state.color[1], blue: state.color[2]}),
+        getColorValue: () => (state.fcolor ? {red: srgb255(state.fcolor[0]), green: srgb255(state.fcolor[1]),
+                                               blue: srgb255(state.fcolor[2])}
+            : {red: state.color[0], green: state.color[1], blue: state.color[2]}),
         isMappable: () => p.map !== undefined,
         getMapValue: () => (state.map ? {getFilename: () => state.map} : null),
         // measured: setMap(null) and setMap("") remove the map; `refuses` stands for an image Daz Studio cannot read
-        setMap: (file) => {
-            if (file !== null && typeof file !== "string") {
-                throw new Error("stub: setMap takes a path or null");
-            }
-            state.map = file && !p.refuses ? file : null;
-        },
+        setMap: (file) => { state.map = takeMap(p, file); },
         // a node property's node (`target`: its name), as DzNodeProperty.getValue() and DzNumericNodeProperty.getNode()
         getNode: () => (p.target ? all.find((n) => n.getName() === p.target) || null : null),
         isHidden: () => !!p.hidden, isLocked: () => !!p.locked, isAlias: () => !!p.alias,
         setValue: (a, b) => {
+            if (cls === "DzImageProperty") {  // setValue(imgFile) (SDK), a path or null here
+                state.map = takeMap(p, a);
+                return true;
+            }
             const [time, v] = b === undefined ? [timeline.time, a] : [a, b];
             if (p.broken) {
                 throw new Error("stub: this property fails when set");
@@ -217,19 +255,35 @@ function makeProp(p) {
             if (!c || c._color !== true) {
                 throw new Error("stub: setColorValue takes a Color");
             }
-            state.color = [c.red, c.green, c.blue];
+            if (!p.ignores) {
+                state.color = [c.red, c.green, c.blue];
+            }
         },
     };
+    if (inheritsFrom(cls, "DzFloatColorProperty")) {
+        prop.getFloatColorValue = () => new FloatColor(state.fcolor || [0, 0, 0]);
+        prop.setFloatColorValue = (c) => {
+            if (!(c instanceof FloatColor)) {
+                throw new Error("stub: setFloatColorValue takes a DzFloatColor");
+            }
+            if (!p.ignores) {
+                state.fcolor = [c.red, c.green, c.blue];
+            }
+        };
+    }
     Object.assign(prop, INTERP);
     allProps.push(prop);
     return prop;
 }
 
 function propValue(prop) {
+    if (prop._state.fcolor) {
+        return prop._state.fcolor;
+    }
     if (prop.inherits("DzColorProperty")) {
         return prop._state.color;
     }
-    return prop._state.raw;
+    return prop.inherits("DzImageProperty") ? prop._state.map : prop._state.raw;
 }
 
 // A transform channel: a property named like Daz Studio's own
@@ -256,10 +310,20 @@ function makeNode(s, parent) {
             const mprops = (m.props || []).map(makeProp);
             return {getName: () => m.name, getPropertyList: () => mprops.slice()};
         });
+        // surfaces: the shape's materials, named after their face groups; getMaterialName() is the shader
+        const surfaces = (o.surfaces || []).map((m) => {
+            const sprops = (m.props || []).map(makeProp);
+            const mcls = m.cls || "DzUberIrayMaterial";
+            return {_spec: m, _props: sprops, className: () => mcls, inherits: (c) => inheritsFrom(mcls, c),
+                    getName: () => m.name, getLabel: () => (m.label === undefined ? m.name : m.label),
+                    getMaterialName: () => m.shader || "Iray Uber", getPropertyList: () => sprops.slice()};
+        });
         object = {
+            _surfaces: surfaces,
             getNumShapes: () => 1, getNumModifiers: () => modifiers.length, getModifier: (i) => modifiers[i],
             getCurrentShape: () => ({
-                getNumMaterials: () => o.materials || 0,
+                getNumMaterials: () => (o.surfaces ? surfaces.length : o.materials || 0),
+                getMaterial: (i) => surfaces[i] || null,
                 getGeometry: () => ({getNumVertices: () => o.vertices || 0}),
             }),
         };
@@ -878,20 +942,34 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
         props[p.getName()] = propValue(p);
     }
     const object = n.getObject();
+    const mods = {};  // modifier properties by "<modifier>/<name>" (Genesis 9's morph dials are all "Value")
+    const keys = {};
     for (let i = 0; object && i < object.getNumModifiers(); i++) {
+        const owner = object.getModifier(i).getName();
         for (const p of object.getModifier(i).getPropertyList()) {
             props[p.getName()] = propValue(p);
+            mods[owner + "/" + p.getName()] = propValue(p);
+            if (p._state.keys) {
+                keys[owner + "/" + p.getName()] = p._state.keys.map((k) => [k.time, k.value, k.interp]);
+            }
         }
     }
     const maps = {};
     for (const p of n._props.filter((x) => x._spec.map !== undefined)) {
         maps[p.getName()] = p._state.map;
     }
-    const keys = {};
     for (const p of n._props.concat(...(object ? [...Array(object.getNumModifiers()).keys()].map(
         (i) => object.getModifier(i).getPropertyList()) : []))) {
         if (p._state.keys) {
             keys[p.getName()] = p._state.keys.map((k) => [k.time, k.value, k.interp]);
+        }
+    }
+    const surfaces = {};  // surface: {property: value (a map: its file)}
+    for (const m of object ? object._surfaces : []) {
+        surfaces[m.getName()] = {};
+        for (const p of m._props) {
+            surfaces[m.getName()][p.getName()] = p._spec.map !== undefined || p.inherits("DzImageProperty")
+                ? {value: propValue(p), map: p._state.map} : propValue(p);
         }
     }
     const row = {id: n.elementID, path: pathOf(n), label: n.getLabel(), cls: n.className(), selected: n.isSelected(),
@@ -907,6 +985,12 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
     if (Object.keys(keys).length) {
         row.keys = keys;
     }
+    if (Object.keys(mods).length) {
+        row.mods = mods;
+    }
+    if (Object.keys(surfaces).length) {
+        row.surfaces = surfaces;
+    }
     return row;
 });
 process.stdout.write(JSON.stringify({
@@ -914,4 +998,5 @@ process.stdout.write(JSON.stringify({
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
     optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
+    maps: mapCalls,
 }));

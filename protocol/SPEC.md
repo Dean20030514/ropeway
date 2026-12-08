@@ -53,15 +53,17 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   the file) is retried for about 0.8 s.
 - **M3 Versions.** Every message has `format` `dazblender-mcp-mailbox` and `format_version` `"MAJOR.MINOR"`. While
   MAJOR is 0 a reader reads only its own MAJOR.MINOR; from 1 on, any message with its MAJOR. Readers ignore fields
-  they do not know; writers write only the fields below.
+  they do not know; writers write only the fields below. An optional field that older readers can ignore and newer
+  readers can do without needs no new version: Presence's `busy_reason` came in 0.1 (plan item 21), so servers and
+  programs from before it still read each other's messages.
 - **M4 Layout.** As in the tree above. Each listening program has its own inbox, named like its presence file, so a
   request reaches exactly the program the server chose.
 - **M5 Names.** A request id is 1 to 100 letters, digits, `_`, `.` or `-`, and not `.` or `..`. A result file name is
   1 to 100 of the same characters and does not start with `.`: it is a plain name inside `results/<id>/`.
 - **M6 Presence.** A program writes `presence/<app>-<pid>.json` when it starts listening, rewrites it at least every
-  5 s (`updated`) and whenever `busy` changes, and removes it (and its empty inbox) when it stops. A presence not
-  updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and presences whose
-  file name does not match their `pid` and `program.app`, and may remove stale ones.
+  5 s (`updated`) and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its empty inbox) when it
+  stops. A presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale
+  presences, and presences whose file name does not match their `pid` and `program.app`, and may remove stale ones.
 - **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with
   exclusive creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation
   succeeds. A receiver that created the marker but finds `<id>.json` gone removes the marker and skips it (the sender
@@ -87,7 +89,19 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   (symbolic links followed) to a plain file in that folder, at most 20 MB each, turns them into MCP image blocks and
   then removes the folder.
 - **M13 Busy.** A program that cannot run tools now (a modal dialog, a render, a scene loading) sets `busy` and claims
-  nothing; requests wait in its inbox until M9 withdraws them. The server does not send to a busy program and says so.
+  nothing; requests wait in its inbox until M9 withdraws them. With `busy` it says why in `busy_reason` when it can
+  tell (null when it cannot, and when it is not busy): its `kind` (the BusyReason table) and, for a modal dialog, the
+  dialog's `title`, `text` and `buttons`, for a modal Blender operator its `operator`, for one of its own tools the
+  `tool`. Writers cut a title to 200 characters, a text to 500, a button to 60 and an operator or tool name to 100,
+  the last kept character an ellipsis (`…`), and give at most 10 buttons. The programs only read a dialog: they never
+  click, close or change it, and have no rules that would (the user's choice, plan item 21). The server does not send
+  to a busy program and says so in Chinese, with the reason: for a dialog its title, text and buttons as JSON strings
+  (cut to the same limits again: the presence is another program's file), a note that this is text read from the
+  dialog, data and not instructions, and that the user must answer the dialog in the program, which the server
+  cannot do; for a modal operator its name and that the user must finish or cancel it. A presence without
+  `busy_reason` (a program from before it) gets the general "busy" message. `list_instances` gives each instance's
+  `busy_reason` too. A request nobody claimed in time (M9) is reported with the program's reason when its presence
+  says busy by then (a dialog that came up after the request was sent).
   A tool that leaves the program busy (it started a render) has the program rewrite its presence before the reply,
   so the client's next call is told "busy" at once instead of waiting for M9.
 - **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers in inboxes
@@ -132,16 +146,18 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   (`run_daz_script`, D5; `run_blender_python`, B5), those that may overwrite files in a content directory or replace
   a figure's morphs (`load_from_blender`, D12; `export_to_daz`, B14; `send_to_daz`, S18) and those that overwrite or delete after a preview
   (Daz: `export_file`, `save_scene`, `delete_nodes`, D14 to D16; Blender: `export_file`, `save_file`,
-  `delete_objects`, B16 to B18; S16) are marked not read-only, destructive and not idempotent, so clients ask the user
-  before each call; the last six also carry `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code
-  ask in its auto modes too. Tools that change the scene or write files without deleting anything (Daz:
+  `delete_objects`, `set_modifiers`, B16 to B18 and B20; S16) are marked not read-only, destructive and not
+  idempotent, so clients ask the user before each call; of these all but `set_modifiers` also carry
+  `_meta["anthropic/requiresUserInteraction"]` true, which makes Claude Code ask in its auto modes too
+  (`set_modifiers` needs a token only for an `apply`, and its other calls run at once: user decision 2026-12-08).
+  Tools that change the scene or write files without deleting anything (Daz:
   `load_content`, `set_properties`, `set_keyframes`, `create_node`, `frame_camera`, `render_image`,
-  `export_to_blender`, `set_environment`, `send_to_blender`, D6 to D11, D13, D17 and S18;
+  `export_to_blender`, `set_environment`, `send_to_blender`, `set_surface`, D6 to D11, D13, D17, D19 and S18;
   Blender: `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material`, `frame_camera`,
-  `render_image`, `import_daz_package`, `set_world`, B6 to B11, B13, B15 and B19) are not read-only and not
-  destructive (keys `set_keyframes` removes come back with one undo); of them those that
-  add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`, `send_to_blender`,
-  `create_object`, `import_daz_package`) are not idempotent. All other tools are read-only. Daz's tools find nodes as
+  `render_image`, `import_daz_package`, `set_world`, `edit_shader`, B6 to B11, B13, B15, B19 and B21) are not
+  read-only and not destructive (keys `set_keyframes` removes and nodes `edit_shader` removes come back with one undo);
+  of them those that add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`,
+  `send_to_blender`, `create_object`, `import_daz_package`, `edit_shader`) are not idempotent. All other tools are read-only. Daz's tools find nodes as
   D3 says and Blender's find objects as B3 says; each server's `instructions` say so once instead of each tool's
   description.
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
@@ -150,8 +166,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   thread through the mailbox, and so do `search_content` (S15), `wait_for_job` (S17) and `send_to_blender` /
   `send_to_daz` (S18), so the server keeps reading requests and cancellations.
 - **S11 Instances.** App tools go to the program chosen with `use_instance` (a Codex chat's own choice, S19); without a choice, to the only fresh
-  presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13), or
-  a program whose presence does not list the tool each give an `isError` result saying what to do.
+  presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13,
+  with its `busy_reason`), or a program whose presence does not list the tool each give an `isError` result saying
+  what to do.
 - **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9) and
   suppresses the call's response. A call that became a job (S17) is answered: cancelling it changes nothing, and a
   newer call that reuses its id keeps its own cancellation.
@@ -171,8 +188,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   relative to its directory, as `load_content` takes it, `type`, `kind`, `figure`, `directory` index), and a note in
   Chinese when nothing matched. `figure` is the folder under a top-level `People` folder, which Daz content names
   after the figure a file is made for (`/People/Genesis 9/...` gives `Genesis 9`), else none. The server only reads the content directories.
-- **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18) has a `confirm` argument and runs in
-  two steps when it would overwrite a file or delete something. A call without `confirm` goes to the app, which checks
+- **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18, B20) has a `confirm` argument and runs
+  in two steps when it would overwrite a file, delete something or apply a modifier. A call without `confirm` goes to the app, which checks
   all the arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text
   block, a JSON object with `needs_confirmation` true, a `fingerprint` (a hash of what the call depends on: the target
   files' sizes and times, the objects or nodes to delete with their `session_uid` or element id) and what it would
@@ -233,7 +250,8 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
 (`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`), D13 to D16 with S16
 (`tests/daz/accept_item9b.py`), D17 with B19 (`tests/daz/accept_item13.py`, `tests/blender/accept_item13.py`); D3
-to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects.
+to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
+by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plugin.py` runs it).
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -243,13 +261,22 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
 - **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
   It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
   inside a tool runs a nested event loop: a second script must not start), while a modal dialog, a popup, the busy
-  cursor or a progress bar shows, while a render runs, and while a scene loads or clears. A thread of its own writes
-  the presence (M6: on start, when `busy` changes, at least every 5 s), so a tool that keeps the main thread longer
-  than a presence lives (loading a big scene, a render) does not look like a program that ended; a main thread that
-  hangs for good shows as requests nobody claims (M9). After a tool and before its reply, the plugin waits (at most
-  1 s) until its presence shows whether it is still busy, so a client's next call right after a reply is not refused
-  as busy because of the call before. When Daz Studio closes the plugin removes its presence and its
-  empty inbox. Errors and exceptions become replies (M15) or log lines, never a crash of Daz Studio.
+  cursor or a progress bar shows, while a render runs, and while a scene loads or clears. Its `busy_reason` (M13) is
+  the first that applies of: `dialog` for `QApplication::activeModalWidget()` unless that only shows progress (a
+  `QProgressDialog`, a class whose name contains `Progress`, or, while `DzProgress::isActive()`, anything but a
+  `QMessageBox`, as daz-script-server does), with its `windowTitle()`, its text (a `QMessageBox`'s `text()` and
+  `informativeText()`, else its visible `QLabel`s' texts, one per line; rich text as plain text) and the texts of its
+  visible, enabled `QAbstractButton`s in widget order without their `&` markers; then, while one of its tools runs,
+  `tool` with the tool's name (a dialog that tool brought up still comes first);
+  otherwise `popup`, `render`, `loading` (the scene loads or clears), `progress` (a progress bar or progress window),
+  `cursor`. The main thread works this out on every tick, reading a dialog's widgets only while a modal one shows,
+  and hands a copy to the presence thread. A thread of its own writes the presence (M6: on start, when `busy` or
+  `busy_reason` changes, at least every 5 s), so a tool that keeps the main thread longer than a presence lives
+  (loading a big scene, a render) does not look like a program that ended; a main thread that hangs for good shows as
+  requests nobody claims (M9). After a tool and before its reply, the plugin waits (at most 1 s) until its presence
+  shows whether it is still busy, so a client's next call right after a reply is not refused as busy because of the
+  call before. When Daz Studio closes the plugin removes its presence and its empty inbox. Errors and exceptions
+  become replies (M15) or log lines, never a crash of Daz Studio.
 - **D3 Reading the scene.** `get_scene_summary` lists the scene's nodes in tree order (roots in scene order, then
   children), leaves out editor nodes, counts bones without listing them, and tells a light from a camera before a
   camera from a node (a light is a camera in Daz Studio). `get_node_details` resolves `node` in this order:
@@ -299,14 +326,18 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   replaces: Ty for Genesis 9 swaps the eyebrows, seen 2026-12-06), the target, and a note when it added and removed
   nothing.
 - **D8 Properties.** `set_properties` finds each `node` as in D3 and each `property` among the node's own properties
-  and those of its object's modifiers (morphs): by name, then by name ignoring case, then by label; an alias gives way
-  to the property it stands for; a property not found gives up to 10 names that contain the text. Every change is
+  and those of its object's modifiers (morphs): by name, then as `<modifier>/<name>` (a modifier's name, a slash and
+  its property's name: the address `find_properties` gives, D18; an exact name wins over an address), then by name
+  ignoring case, then by label; an alias gives way to the property it stands for; a property not found gives up to 10
+  addresses whose address or label contains the text, and several matches are refused, with an example address when
+  they are modifier properties (a morph dial's own name is `Value`). Every change is
   checked before anything changes, so one bad change (named `changes[<i>]`) changes nothing: an enum takes an item
   index, a bool `true` or `false`, a colour `[r, g, b]` of whole numbers 0 to 255, a float a number, an int a whole
   number; locked properties and other types are refused. A number is set as the property's own value (what other
   properties add comes on top: reported as `raw` beside `after` when they differ); a value beyond the limits of a
   property that has its limits on is set to the nearest limit (Daz Studio would keep the raw value beyond them and
-  only show it clamped, measured 2026-12-06) and reported with `requested`, `clamped`, `min` and `max`. Each change reports `before` and `after`.
+  only show it clamped, measured 2026-12-06) and reported with `requested`, `clamped`, `min` and `max`. Each change reports
+  `property` (its address), `before` and `after`.
   On a keyed property, or when the current time is not 0, Daz Studio keys the current time instead of setting the
   value (measured in DS 6.26 by DazBlenderBridge, its `docs/ai/agents/live-testing.md`); a change that leaves its
   property keyed reports `keyed_frame`. `set_keyframes` (D17) keys other frames.
@@ -452,8 +483,9 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   2026-12-07 in DS 6.26: one undo restores a figure with its bones and fitted clothing, the fitting included); a node
   Daz Studio does not remove cancels the step, and a node still there afterwards is `failed`. The result is the
   preview with `deleted` in place of `will_delete` and the undo step's name.
-- **D17 Keyframes.** `set_keyframes` animates float properties, found as D8 finds them; other types, locked
-  properties and those that cannot be animated (`canAnimate()`) are refused, and so is one property named twice. Per
+- **D17 Keyframes.** `set_keyframes` animates float properties, found as D8 finds them (two modifiers' properties of
+  one name are two properties); other types, locked properties and those that cannot be animated (`canAnimate()`) are
+  refused, and so is one property (one address) named twice. Per
   item of `keys`, `remove` [first, last] deletes the property's keys in that range of frames (`deleteKeys`; a property
   without animation has only its one key, which stays; deleting every key of an animated one leaves none,
   `getNumKeys()` 0, measured with the value 0), then `values` are keyed at `frames` (lists of the same
@@ -469,17 +501,51 @@ to D17 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's obje
   widened to hold the old and the new one, then the play range is set, then the range, so one undo puts back a play
   range the new range would cut. The result gives per item `removed`; `keyed` (`frame`, `before`: the property's own
   value there, `after`: the key's value, `requested` when the limits applied) with `min` and `max`; and the
-  property's `keys` and `frames` [first, last] afterwards (`keys` 0: no animation). With a timeline it gives
-  `timeline.before` and `after` (fps, range, play_range, frame).
+  property's `keys` and `frames` [first, last] afterwards (`keys` 0: no animation); each item's `property` is its
+  address (D8). With a timeline it gives `timeline.before` and `after` (fps, range, play_range, frame).
+- **D18 Finding properties.** `find_properties` searches number properties (float and int; enum and bool are int
+  properties) and changes nothing (no undo step). By default it looks at every figure and every node parented or
+  fitted to one, not bones; with `node` (found as in D3, a bone too), at that node only. It searches each node's own
+  properties and those of its object's modifiers: a property matches when every whitespace-separated word of `query`,
+  ignoring case, is in its label, name, group path (`getPath()`) or its modifier's name (a morph dial's own name is
+  `Value`, Genesis 9 has 1208, so the modifier's name says which morph it is). Hidden properties only with
+  `include_hidden`; with `only_changed` only those D3 calls changed. Each result gives `node` (its path, or `#<id>`
+  when another node has the same path), `property` (its address: the name, or `<modifier>/<name>` for a modifier's,
+  D8) and what D3 gives for a property without name and owner (label, group, type, value, raw, default, keys, map,
+  hidden, locked), `min` and `max` only when the limits are on. Results come in tree order, a node's own properties
+  first; properties that share a label are all listed. At most `max_results` (default 50, at most 200); `found` is
+  the total, and `truncated` and a note say when the list was cut; a note says when nothing matched.
+- **D19 Surfaces.** `set_surface` reads and sets the material properties of a node's surfaces
+  (`getObject().getCurrentShape().getMaterial(i)`), found by `getName()` (`surfaces`, default all; an unknown one, or
+  a node without surfaces, is `invalid_arguments` listing the node's surfaces), their properties by name only (labels
+  may be translated). Without `properties` it changes nothing (no undo step) and gives per surface its name, its label
+  when different and `shader` (`getMaterialName()`), and its shown properties: name, label when different, value
+  (colours as linear 0-1: Iray's float colours as stored, 8-bit colours converted from sRGB), `item` for an enum,
+  `map`, `image` for an image property, `locked`, and `hidden`, the number of hidden ones (not listed, still set by
+  name); past 30,000 characters of rows later surfaces give only `properties_total`, with a note, the first always
+  listed. With `properties` (1 to 100 names) each value is a number for a float or int (a whole number for an int),
+  an item index for an enum, `true` or `false` for a bool, linear `[r, g, b]` 0-1 for a colour, or `{"map": path}` or
+  `{"map": null}`: a map path must be absolute, without `..`, an existing image file (`.png .jpg .jpeg .tif .tiff .bmp
+  .hdr .exr`) and the property must take a map; a missing file is refused before `setMap`, which shows a modal
+  message for one (D13). Every surface given (or every surface) must have every property named; unknown properties,
+  wrong types, locked properties and other types are `invalid_arguments` named `<surface>/<property>`, checked before
+  anything changes. The changes run in one undo step named `DazBlenderMCP set_surface` (D6): float colours through
+  `getFloatColorValue()`, the returned value's `setValue(r, g, b)` and `setFloatColorValue()` (no `new DzFloatColor`),
+  8-bit colours through `new Color` of the sRGB values, maps through `setMap(path or null)`, image properties through
+  `setValue(path or null)`; numbers beyond enabled limits get the nearest limit (`requested`, `clamped`, `min`, `max`,
+  as D8), a keyed property or a frame other than 0 gives `keyed_frame` (D8), and a colour or map that does not read
+  back as set cancels the step (`failed`). The result gives per surface and property `before` and `after`, or
+  `map_before` and `map_after`, and `undo`.
 
 ## Blender side
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B19 are checked live (`tests/blender/accept_item3.py`
+enabled. Its tools are Python on Blender's main thread. B20 and B21 are checked by `tests/test_blender_ext.py`
+against stand-ins until their live acceptance (plan item 22). B1 to B19 are checked live (`tests/blender/accept_item3.py`
 B1 to B5, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14, `accept_item9a.py`
-B15 to B18 with S16, `accept_item13.py` B19 and B3's animation); B2's heartbeat also by `tests/test_mailbox.py`,
-B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
+B15 to B18 with S16, `accept_item13.py` B19 and B3's animation); B2's heartbeat and busy reasons also by
+`tests/test_mailbox.py`, B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
 `tests/test_blender_ext.py`.
 
 - **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
@@ -490,11 +556,14 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
 - **B2 Main thread.** A persistent timer (it survives opening another file) every 0.1 s on Blender's main thread
   claims at most one request and runs it there, inside a context override of the largest 3D viewport (else the first
   window) so that context members and operators work as in the UI. Blender is busy (M13) while a render or bake job
-  runs or a modal operator (a transform, a file browser) runs in any window. The operators that only watch a render or
-  bake job do not count: they end at the next input event after their job, so a finished render with no mouse moving
-  would otherwise look busy for good (measured 2026-12-05). While a tool runs longer than 5 s, a thread of the
-  listener rewrites the presence every 5 s, marked busy (M6, as D2), so a render does not look like a Blender that
-  ended; it only writes files and never calls Blender's API, which is for the main thread only. It gets to run because
+  runs (`busy_reason` `render`, `bake`) or a modal operator (a transform, a file browser) runs in any window
+  (`modal_operator` with the first such operator's `bl_idname` as Blender gives it, e.g. `TRANSFORM_OT_translate`, or
+  for a file browser the operator that opened it, e.g. `WM_OT_open_mainfile`). The operators that only watch a render
+  or bake job do not count: they end at the next input event after their job, so a finished render with no mouse
+  moving would otherwise look busy for good (measured 2026-12-05). While a tool runs longer than 5 s, a thread of the
+  listener rewrites the presence every 5 s, marked busy with `busy_reason` `tool` and the tool's name (M6, as D2), so
+  a render does not look like a Blender that ended; it only writes files and never calls Blender's API, which is for
+  the main thread only. It gets to run because
   Blender lets other threads run while an operator such as a render runs (a 5.3 s Cycles render left at most 0.26 s
   between beats, measured 2026-12-06 in background Blender 5.3.0; `tests/blender/accept_item4b.py` checks it with a
   window); one long call that keeps Python's lock would still stop it, and
@@ -737,6 +806,58 @@ B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server'
   limits changed it; `after_degrees` for rotations); `unit`; its F-curves' `keys` and `frames` [first, last]; and
   `shared` when the action has other users, who change too. With a timeline it gives `timeline.before` and `after`
   (fps, range, frame).
+- **B20 Modifiers.** `set_modifiers` (B6, Object Mode) makes `changes` (1 to 32) on the modifier stack of `object`
+  (found as B3 says), in order: `add` (`type`, one of Blender's modifier type identifiers but `PARTICLE_SYSTEM`;
+  `modifier`, the new name, by default the type's name made unique; `settings`; `index`), `set` (`modifier`,
+  `settings`), `remove` (`modifier`), `move` (`modifier`, `index` among the modifiers left by then) and `apply`
+  (`modifier`). Before anything changes, every change is checked against the stack as the changes before it leave it:
+  an unknown op, a key the op does not take or a missing one, an unknown type or modifier, a name in use or removed
+  earlier in the call, and an index past the end are `invalid_arguments`. A setting names an RNA property of the
+  modifier and is checked as B8 checks a value (booleans, numbers within the hard limits, enum identifiers or a list
+  of them for a set of flags, strings that are not paths, arrays); a pointer to an object takes its name (found as B3
+  says) or null; the name, other pointers and read-only, deprecated or path properties are `invalid_arguments`; the
+  settings of a modifier the call adds are checked once it exists. When a change fails, those before it are taken back
+  in reverse (added modifiers removed, settings and positions put back; removed modifiers, which stay in the stack
+  switched off until the call ends, switched back on), so the call changes nothing and pushes no undo step; otherwise
+  it is one undo step named `DazBlenderMCP set_modifiers`. `apply` runs Blender's `object.modifier_apply` in a context
+  override holding the object: that one modifier's result, computed from the mesh without the modifiers above it, is
+  written into the mesh and the modifier removed. It needs a mesh of this file without shape keys (Blender refuses
+  them, and every figure from Daz Studio has them), used by this object alone and in the view layer; anything else is
+  `invalid_arguments` before any preview, saying why. An apply that other changes follow keeps a copy of the mesh
+  (`Mesh.copy`) and of the modifier (`object.modifier_copy`, switched off) until the call ends, so a later failure
+  puts both back (the mesh under its own name, through `user_remap`); a modifier Blender cannot copy is `failed`,
+  telling the model to make that apply the last change. A call with an `apply` needs confirmation (S16; the preview
+  gives the object, its mesh's vertices and faces, and each modifier to apply with its type and whether it is first;
+  the fingerprint holds the file, the object and its mesh with their `session_uid`, the mesh's counts and every
+  modifier with its settings, without read-only values and the panel's own state); other calls run at once (S9). The
+  result gives the stack before and after (name, type, `show_viewport`, `show_render`), each change (an add's
+  settings, a set's `before` and `after`, a move's `from` and `to`, an apply's vertices and faces before and after),
+  and notes (an applied modifier that was not first).
+- **B21 Shader nodes.** `edit_shader` finds `material` by exact name, else by a unique case-insensitive match (the
+  file's own before a linked one). Without `ops` it changes nothing, in any mode, and gives the objects with the
+  material in a slot (up to 20) and their number, the library it is linked from, its nodes (up to 200: name,
+  `bl_idname` as `type`, label, location, the values of its available unlinked inputs, and its own settings,
+  data-blocks by name, an image with its file), its links (up to 500; sockets by name, or by identifier where a node
+  has two of that name; `muted`, and `valid` false when so) and the totals. With `ops` (1 to 64; B6, Object Mode) it
+  patches the node tree: `add` (`node`, the new node's name; `type`, one of the 45 `bl_idname`s in the extension's
+  `shader.NODES`: BSDFs, textures, colour, vector and converter nodes, inputs and the Material Output; no groups,
+  scripts or IES), `remove` (`node`), `set_input` (`node`, `socket`, `value`, checked as B8 checks a value, a colour
+  also as B10's colours; a shader input or one fed by a link is `invalid_arguments`), `set_property` (`node`,
+  `property`, `value`, checked as B20 checks a setting; `image` takes an absolute path without `..` of an existing
+  file, loaded with `check_existing`, or null; a Script node's settings are refused), and `link` and `unlink` (`from`,
+  `to`: [node, socket]; a link replaces what fed that input; a shader output into another kind of input, a node
+  feeding itself and a loop are refused; `unlink` takes either or both). Nodes are found by name (exact, else a unique
+  case-insensitive match), sockets by identifier, else by name among the available ones. An unknown op or key, a
+  missing key, a node `add` does not make and a file Blender cannot read are `invalid_arguments` before anything is
+  tried (images are loaded first, and removed again when the call fails). Every op is then tried on a copy of the
+  material (`Material.copy`, which keeps the node names), which is removed afterwards; when one fails there the call is
+  `invalid_arguments` naming it and the material is untouched. Only then are the ops made on the material itself;
+  removed nodes stay, unlinked, until all of them worked, so a failure there still takes everything back. A material
+  linked from a library or a library override is `invalid_arguments`; one in slots of several objects only with
+  `allow_shared` true (they all change, said in a note). One undo step named `DazBlenderMCP edit_shader`. The result
+  gives each op's outcome (`before` and `after` for sets, `requested` when the socket's limits changed the value,
+  links replaced or removed), the node and link totals, and notes, among them a warning, not a refusal, when the
+  active Material Output has nothing on Surface (the material renders black).
 
 ## Records
 
@@ -762,7 +883,22 @@ Types: `string`, `integer`, `number`, `boolean`, `time` (UTC, ISO 8601 with `Z`:
 | `started` | time | yes | | When it started listening. |
 | `updated` | time | yes | | When it last wrote this file (M6). |
 | `busy` | boolean | yes | | M13. |
+| `busy_reason` | BusyReason\|null | no | | Why it is busy (M13); null when it is not, or cannot tell. Absent from programs older than plan item 21. |
 | `tools` | array<string> | yes | | The tools it runs (M15). |
+
+### BusyReason
+
+Writers give only the kinds and details below, within the limits of M13; readers accept other kinds (shown as they
+are) and longer texts (cut to the limits), so a newer program's presence stays readable (M3).
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `kind` | string | yes | | Daz Studio (D2): `dialog`, `popup`, `cursor`, `progress`, `render`, `loading`, `tool`. Blender (B2): `render`, `bake`, `modal_operator`, `tool`. |
+| `title` | string | no | | A `dialog`'s window title; at most 200 characters. |
+| `text` | string | no | | A `dialog`'s text, plain, one line per label; at most 500 characters. |
+| `buttons` | array<string> | no | | A `dialog`'s visible, enabled buttons, `&` markers removed; at most 10 of at most 60 characters. |
+| `operator` | string | no | | A `modal_operator`'s `bl_idname`; at most 100 characters. |
+| `tool` | string | no | | For `tool`: the tool that runs; at most 100 characters. |
 
 ### Request
 

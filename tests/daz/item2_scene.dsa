@@ -5,7 +5,8 @@
 //   tools  nothing more (the raw-script switch stays off)
 //   raw    turns on Connect > DazBlenderMCP > Allow AI Scripts (This Session) by triggering its action
 //   off    nothing more (the instance runs with DBMCP_LISTEN=0)
-//   modal  writes done.json first, then shows a modal dialog that closes itself after job.modalSeconds
+//   modal  writes done.json first, then shows a modal dialog that closes itself after job.modalSeconds: two labels
+//          (one rich text) and named buttons with '&' markers, which the plugin reports (rule D2, plan item 21)
 //   cursor writes done.json first, then pumps events for job.pumpSeconds plain and as long with the busy cursor set,
 //          saying which in phase.json (a busy cursor belongs to its script: only a running script can hold it)
 // Writes result.json ({"ok": ...}) and done.json into its run folder. Keep this file ASCII.
@@ -45,6 +46,15 @@
         step("modal", function () {
             const dlg = new DzBasicDialog();
             dlg.caption = "DazBlenderMCP modal test";
+            // what the presence must report (tests/daz/check_item2.py MODAL_*): never answered by the plugin
+            const first = new DzLabel(dlg);
+            first.text = "Line one of the test dialog.";
+            dlg.addWidget(first);
+            const second = new DzLabel(dlg);
+            second.text = "Waiting for <b>nobody</b>: it closes itself.";
+            dlg.addWidget(second);
+            dlg.setAcceptButtonText("&Keep Waiting");
+            dlg.setCancelButtonText("Close &Now");
             const timer = new DzTimer();
             timer.singleShot = true;
             timer.timeout.connect(function () { dlg.close(); });

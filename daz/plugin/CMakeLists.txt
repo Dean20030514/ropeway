@@ -1,5 +1,6 @@
 # The DazBlenderMCP plugin for Daz Studio 6: listens on the MCP mailbox (protocol/SPEC.md "Mailbox").
-# Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core and its test are built.
+# Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core, the dialog reader and their tests
+# are built.
 # Adapted from DazBlenderBridge daz/plugin/CMakeLists.txt (same author, GPL-3.0-or-later).
 cmake_minimum_required(VERSION 3.28)
 project(DazBlenderMCPPlugin VERSION 0.2.0 LANGUAGES CXX)
@@ -9,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Daz Studio and its Qt are release builds: always the release C runtime
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
-find_package(Qt6 REQUIRED COMPONENTS Core Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Test Widgets)
 # Daz Studio 6.26 ships Qt 6.10.3: build against the same minor version
 if(NOT Qt6_VERSION VERSION_GREATER_EQUAL 6.10 OR Qt6_VERSION VERSION_GREATER_EQUAL 6.11)
     message(FATAL_ERROR "Qt ${Qt6_VERSION} found; Daz Studio 6.26 needs Qt 6.10")
@@ -22,6 +23,14 @@ target_link_libraries(dbmcp_mailbox PUBLIC Qt6::Core)
 add_executable(dbmcp_mailbox_test tests/DbmcpMailboxTest.cpp)
 set_target_properties(dbmcp_mailbox_test PROPERTIES AUTOMOC ON)
 target_link_libraries(dbmcp_mailbox_test PRIVATE dbmcp_mailbox Qt6::Test)
+
+# what a modal dialog says, for the presence's busy_reason (SPEC.md D2, M13): Qt Widgets only, tested on real widgets
+add_library(dbmcp_busy STATIC src/DbmcpBusy.cpp src/DbmcpBusy.h)
+target_link_libraries(dbmcp_busy PUBLIC dbmcp_mailbox Qt6::Widgets)
+
+add_executable(dbmcp_busy_test tests/DbmcpBusyTest.cpp)
+set_target_properties(dbmcp_busy_test PROPERTIES AUTOMOC ON)
+target_link_libraries(dbmcp_busy_test PRIVATE dbmcp_busy Qt6::Test)
 
 # The plugin itself needs the Daz Studio 6 SDK (kept outside this repository: it is Daz's licensed code).
 # Only its headers and import libraries are used, not its CMakeLists (that one wants Qt modules the plugin never uses).
@@ -48,7 +57,7 @@ if(DAZ_SDK_DIR)
         src/dbmcp.qrc src/DazBlenderMCP.def "${DAZ_SDK_DIR}/include/dzsdkmemorydefines.cpp")
     set_target_properties(dbmcp_plugin PROPERTIES AUTOMOC ON AUTORCC ON OUTPUT_NAME dsp_DazBlenderMCP)
     set_property(SOURCE src/dbmcp.qrc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/dbmcp_tools.dsa")
-    target_link_libraries(dbmcp_plugin PRIVATE dbmcp_mailbox dzcore dzsdkmemory
+    target_link_libraries(dbmcp_plugin PRIVATE dbmcp_mailbox dbmcp_busy dzcore dzsdkmemory
         Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::Widgets Qt6::Qml)
     # the SDK's own build settings: its headers still carry Qt 5 migration code (DZ_QT_MIGRATION), and a std::mutex
     # built by a newer compiler crashes on the older MSVC runtime Daz Studio may load (_DISABLE_CONSTEXPR_...)

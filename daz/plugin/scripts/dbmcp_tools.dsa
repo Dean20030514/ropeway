@@ -697,33 +697,44 @@
 
     // ---- set_properties (rule D8)
 
-    // By name (exact, then ignoring case), then by label; aliases give way to the property they stand for.
-    function findProperty(node, spec) {
-        var all = nodeProperties(node).map(function (pair) { return pair[0]; });
+    // How tools name a property: its name, or "<modifier>/<name>" for a property of one of the object's modifiers
+    // (rule D18: Genesis 9's 1208 morph dials are all named "Value"; a modifier is named after its morph).
+    function addressOf(prop, owner) {
+        return owner === null ? prop.getName() : owner + "/" + prop.getName();
+    }
+
+    // [property, its modifier's name or null]: by name, then as "<modifier>/<name>", then by name ignoring case, then
+    // by label; aliases give way to the property they stand for. An exact name wins over an address.
+    function findPropertyEntry(node, spec) {
+        var all = nodeProperties(node);
         var lower = spec.toLowerCase();
-        var tests = [function (p) { return p.getName() === spec; },
-                     function (p) { return p.getName().toLowerCase() === lower; },
-                     function (p) { return String(p.getLabel()) === spec; }];
+        var tests = [function (e) { return e[0].getName() === spec; },
+                     function (e) { return e[1] !== null && addressOf(e[0], e[1]) === spec; },
+                     function (e) { return e[0].getName().toLowerCase() === lower; },
+                     function (e) { return String(e[0].getLabel()) === spec; }];
         for (var t = 0; t < tests.length; t++) {
             var hits = all.filter(tests[t]);
             if (hits.length > 1) {
-                var real = hits.filter(function (p) { return !p.isAlias(); });
+                var real = hits.filter(function (e) { return !e[0].isAlias(); });
                 hits = real.length ? real : hits;
             }
             if (hits.length === 1) {
                 return hits[0];
             }
             if (hits.length > 1) {
+                var owned = hits.filter(function (e) { return e[1] !== null; });
                 fail("invalid_arguments", hits.length + " properties of " + pathOf(node) + " match " +
-                     JSON.stringify(clip(spec)));
+                     JSON.stringify(clip(spec)) + (owned.length ? ": name a modifier's as <modifier>/<name>, e.g. " +
+                     JSON.stringify(clip(addressOf(owned[0][0], owned[0][1]))) + " (find_properties gives them)" : ""));
             }
         }
-        var near = all.filter(function (p) {
-            return p.getName().toLowerCase().indexOf(lower) >= 0 || String(p.getLabel()).toLowerCase().indexOf(lower) >= 0;
-        }).slice(0, 10).map(function (p) { return p.getName(); });
+        var near = all.filter(function (e) {
+            return addressOf(e[0], e[1]).toLowerCase().indexOf(lower) >= 0 ||
+                   String(e[0].getLabel()).toLowerCase().indexOf(lower) >= 0;
+        }).slice(0, 10).map(function (e) { return clip(addressOf(e[0], e[1])); });
         fail("invalid_arguments", "no property " + JSON.stringify(clip(spec)) + " on " + pathOf(node) +
              (near.length ? "; names that contain it: " + near.join(", ")
-                          : "; get_node_details with properties 'all' lists them"));
+                          : "; get_node_details with properties 'all' lists them, find_properties searches words"));
     }
 
     // what `body` returns; a ToolError it throws gets "<where>: " before its message
@@ -741,7 +752,8 @@
     function planChange(change, index) {
         return prefixed("changes[" + index + "]", function () {
             var node = findNode(change.node);
-            var prop = findProperty(node, String(change.property));
+            var entry = findPropertyEntry(node, String(change.property));
+            var prop = entry[0];
             var value = change.value;
             var kind;
             if (prop.isLocked()) {
@@ -779,7 +791,7 @@
                 fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ", which set_properties " +
                      "cannot set");
             }
-            return {node: node, prop: prop, kind: kind, value: value};
+            return {node: node, prop: prop, address: addressOf(prop, entry[1]), kind: kind, value: value};
         });
     }
 
@@ -803,7 +815,7 @@
 
     function applyChange(plan) {
         var p = plan.prop;
-        var row = record({node: pathOf(plan.node), property: p.getName(), label: clip(p.getLabel()),
+        var row = record({node: pathOf(plan.node), property: plan.address, label: clip(p.getLabel()),
                           before: valueOf(plan)});
         var numeric = plan.kind === "float" || plan.kind === "int";
         var value = numeric ? withinLimits(p, plan.value) : plan.value;
@@ -884,7 +896,8 @@
     function planKeys(item, index) {
         return prefixed("keys[" + index + "]", function () {
             var node = findNode(item.node);
-            var prop = findProperty(node, String(item.property));
+            var entry = findPropertyEntry(node, String(item.property));
+            var prop = entry[0];
             if (!prop.inherits("DzFloatProperty")) {
                 fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ": set_keyframes keys " +
                      "number (float) properties");
@@ -914,7 +927,7 @@
                 seen[f] = true;
                 finite(values[i], "values[" + i + "]");
             });
-            return {node: node, prop: prop, frames: frames, values: values,
+            return {node: node, prop: prop, address: addressOf(prop, entry[1]), frames: frames, values: values,
                     remove: item.remove === undefined ? null : framePair(item.remove, "remove")};
         });
     }
@@ -984,7 +997,7 @@
     function applyKeys(plan, interpolation) {
         var p = plan.prop;
         var step = Scene.getTimeStep();
-        var row = record({node: pathOf(plan.node), property: p.getName(), label: clip(p.getLabel())});
+        var row = record({node: pathOf(plan.node), property: plan.address, label: clip(p.getLabel())});
         if (plan.remove) {
             var first = plan.remove[0] * step;
             var last = plan.remove[1] * step;
@@ -1054,7 +1067,7 @@
         }
         var seen = Object.create(null);
         plans.forEach(function (plan, i) {
-            var id = plan.node.elementID + "/" + plan.prop.getName();
+            var id = plan.node.elementID + "/" + plan.address;  // two morph dials both named "Value" are two (D18)
             if (seen[id] !== undefined) {
                 fail("invalid_arguments", "keys[" + i + "]: the same property as keys[" + seen[id] + "]");
             }
@@ -2241,6 +2254,414 @@
         delete out.will_delete;
         out.undo = "DazBlenderMCP delete_nodes";
         return [text(out)];
+    };
+
+    // ------------------------------------------------------------------ third batch (plan item 22)
+
+    // ---- find_properties (rule D18)
+
+    // every figure with what is parented or fitted to it (fitted clothing is parented to its figure), bones left out
+    function figureNodes() {
+        return allNodes().filter(function (n) {
+            if (n.inherits("DzBone")) {
+                return false;
+            }
+            for (var p = n; p; p = p.getNodeParent()) {
+                if (p.inherits("DzSkeleton")) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    // a D3 row as find_properties gives it: node and address first, limits only when they apply
+    function foundRow(where, prop, owner, row) {
+        var out = record({node: where, property: addressOf(prop, owner)});
+        var limited = prop.isClamped();
+        Object.keys(row).forEach(function (k) {
+            if (k !== "name" && k !== "owner" && (limited || (k !== "min" && k !== "max"))) {
+                out[k] = row[k];
+            }
+        });
+        return out;
+    }
+
+    tools.find_properties = function (args) {
+        var words = String(args.query === undefined ? "" : args.query).toLowerCase().split(/\s+/)
+            .filter(function (w) { return w.length > 0; });
+        if (!words.length) {
+            fail("invalid_arguments", "query has no words");
+        }
+        var limit = args.max_results || 50;
+        var nodes = args.node !== undefined ? [findNode(args.node)] : figureNodes();
+        // a path two nodes share (two figures of one name) is given as #<id> instead, which D3 always resolves
+        var paths = record({});
+        allNodes().forEach(function (n) {
+            var p = pathOf(n);
+            paths[p] = (paths[p] || 0) + 1;
+        });
+        var rows = [];
+        var found = 0;
+        nodes.forEach(function (node) {
+            var where = paths[pathOf(node)] > 1 ? "#" + node.elementID : pathOf(node);
+            nodeProperties(node).forEach(function (entry) {
+                var p = entry[0];
+                if (!p.inherits("DzFloatProperty") && !p.inherits("DzIntProperty")) {
+                    return;  // numbers only (enum, bool and colour are int properties)
+                }
+                // a morph dial's own name is "Value": its modifier's name says which morph it is
+                var hay = [p.getName(), p.getLabel(), p.getPath(), entry[1] || ""].join("\n").toLowerCase();
+                if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) {
+                    return;
+                }
+                if (!args.include_hidden && p.isHidden()) {
+                    return;
+                }
+                var r = null;
+                if (args.only_changed || rows.length < limit) {
+                    try {
+                        r = propertyRow(p, entry[1]);
+                    } catch (e) {  // as get_node_details does: the row says what went wrong
+                        r = {row: record({name: p.getName(), error: clip(e)}), changed: false};
+                    }
+                }
+                if (args.only_changed && !r.changed) {
+                    return;
+                }
+                found++;
+                if (rows.length < limit) {
+                    rows.push(foundRow(where, p, entry[1], r.row));
+                }
+            });
+        });
+        var out = record({query: clip(args.query), searched: nodes.length, found: found, truncated: found > rows.length,
+                          results: rows});
+        if (found > rows.length) {
+            out.note = "showing " + rows.length + " of " + found + ": add words, name a node, or raise max_results " +
+                       "(at most 200)";
+        } else if (!found) {
+            out.note = "no property has every word" + (args.include_hidden ? "" : "; include_hidden searches hidden " +
+                                                       "ones too");
+        }
+        return [text(out)];
+    };
+
+    // ---- set_surface (rule D19)
+
+    var MAP_FILES = [".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".hdr", ".exr"];
+    var LIST_CHARS = 30000;  // property rows of a listing; S13 cuts a result at 40,000 characters
+    var MAX_SURFACE_PROPERTIES = 100;
+
+    function surfacesOf(node) {
+        var object = node.getObject();
+        var shape = object ? object.getCurrentShape() : null;
+        var out = [];
+        for (var i = 0; shape && i < shape.getNumMaterials(); i++) {
+            out.push(shape.getMaterial(i));
+        }
+        return out;
+    }
+
+    // `names` (default: all) among the node's surfaces, found by getName(): labels may be translated
+    function pickSurfaces(node, names) {
+        var all = surfacesOf(node);
+        if (!all.length) {
+            fail("invalid_arguments", pathOf(node) + " has no surfaces");
+        }
+        if (names === undefined) {
+            return all;
+        }
+        var wanted = record({});
+        names.forEach(function (name) {
+            if (!all.some(function (m) { return m.getName() === name; })) {
+                fail("invalid_arguments", "no surface " + JSON.stringify(clip(name)) + " on " + pathOf(node) + "; its " +
+                     "surfaces: " + all.slice(0, 50).map(function (m) { return clip(m.getName()); }).join(", "));
+            }
+            wanted[name] = true;
+        });
+        return all.filter(function (m) { return wanted[m.getName()] === true; });
+    }
+
+    // what set_surface reads and sets on a surface property, or null for other types
+    function surfaceKind(p) {
+        if (p.inherits("DzImageProperty")) {
+            return "image";
+        }
+        if (p.inherits("DzFloatColorProperty")) {
+            return "float_color";
+        }
+        if (p.inherits("DzColorProperty")) {  // before int: a colour property is an int property
+            return "color";
+        }
+        if (p.inherits("DzEnumProperty")) {
+            return "enum";
+        }
+        if (p.inherits("DzBoolProperty")) {
+            return "bool";
+        }
+        if (p.inherits("DzFloatProperty")) {
+            return "float";
+        }
+        return p.inherits("DzIntProperty") ? "int" : null;
+    }
+
+    function linear(c255) {  // an 8-bit sRGB channel as a linear 0-1 value
+        var s = c255 / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    }
+
+    function srgb255(x) {  // a linear 0-1 value as an 8-bit sRGB channel
+        var s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+        return Math.round(Math.min(1, Math.max(0, s)) * 255);
+    }
+
+    // a colour as linear [r, g, b] 0-1: Iray's float colours hold that, 8-bit colours hold sRGB (DazBlenderBridge's
+    // platform-facts.md, measured in DS 6.26)
+    function surfaceValue(p, kind) {
+        if (kind === "float_color") {
+            var f = p.getFloatColorValue();
+            return [f.red, f.green, f.blue].map(round);
+        }
+        if (kind === "color") {
+            var c = p.getColorValue();
+            return [c.red, c.green, c.blue].map(function (v) { return round(linear(v)); });
+        }
+        if (kind === "bool") {
+            return p.getBoolValue();
+        }
+        return kind === "float" ? round(p.getValue()) : p.getValue();
+    }
+
+    function mapOf(p, kind) {
+        try {
+            var map = kind === "image" ? p.getValue() : p.isMappable() ? p.getMapValue() : null;
+            return map ? clip(slashes(map.getFilename()), 500) : null;
+        } catch (e) {
+            return "(unreadable)";
+        }
+    }
+
+    function surfaceRow(p, kind) {
+        var row = record({name: p.getName()});
+        var label = clip(p.getLabel());
+        if (label !== row.name) {
+            row.label = label;
+        }
+        if (kind === "image") {
+            row.image = true;
+        } else {
+            row.value = surfaceValue(p, kind);
+        }
+        if (kind === "enum") {
+            row.item = clip(p.getStringValue());
+        }
+        var map = mapOf(p, kind);
+        if (map) {
+            row.map = map;
+        }
+        if (p.isLocked()) {
+            row.locked = true;
+        }
+        return row;
+    }
+
+    // Each surface with its shader and its shown properties; a surface whose rows would pass LIST_CHARS gives only
+    // their number (the first is always listed)
+    function listSurfaces(node, picked) {
+        var used = 0;
+        var left = 0;
+        var rows = picked.map(function (m, i) {
+            var row = record({name: m.getName()});
+            var label = clip(m.getLabel());
+            if (label !== row.name) {
+                row.label = label;
+            }
+            row.shader = clip(m.getMaterialName());
+            var props = [];
+            var hidden = 0;
+            m.getPropertyList().forEach(function (p) {
+                var kind = surfaceKind(p);
+                if (kind && p.isHidden()) {
+                    hidden++;
+                } else if (kind) {
+                    props.push(surfaceRow(p, kind));
+                }
+            });
+            var size = JSON.stringify(props).length;
+            if (i === 0 || used + size <= LIST_CHARS) {
+                row.properties = props;
+                used += size;
+            } else {
+                row.properties_total = props.length;
+                left++;
+            }
+            if (hidden) {
+                row.hidden = hidden;  // not listed; they can still be set by name
+            }
+            return row;
+        });
+        var out = record({node: pathOf(node), surfaces: rows});
+        if (left) {
+            out.note = left + " surfaces give only properties_total, for size: name them in surfaces to list them";
+        }
+        return out;
+    }
+
+    function mapFile(spec) {
+        if (spec === null) {
+            return null;
+        }
+        if (typeof spec !== "string") {
+            fail("invalid_arguments", "map takes an absolute image path, or null to remove the map");
+        }
+        var file = absolutePath(spec, "map", false, ", or null to remove the map");
+        if (MAP_FILES.indexOf(extensionOf(file)) < 0) {
+            fail("invalid_arguments", "map must be an image file: " + MAP_FILES.join(" "));
+        }
+        // Daz Studio shows a modal message for a missing image (D13): checked before anything changes
+        if (!exists(file) || new DzDir(file).exists()) {
+            fail("invalid_arguments", "no file " + JSON.stringify(clip(file, 500)));
+        }
+        return file;
+    }
+
+    function planSurface(m, p, value) {
+        return prefixed(clip(m.getName()) + "/" + clip(p.getName()), function () {
+            var kind = surfaceKind(p);
+            if (!kind) {
+                fail("invalid_arguments", "a " + p.className() + ", which set_surface cannot set");
+            }
+            if (p.isLocked()) {
+                fail("invalid_arguments", "locked");
+            }
+            var plan = {surface: m.getName(), prop: p, kind: kind};
+            if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+                if (Object.keys(value).join() !== "map") {
+                    fail("invalid_arguments", "an object value is {\"map\": an absolute image path or null}");
+                }
+                if (kind !== "image" && !p.isMappable()) {
+                    fail("invalid_arguments", "takes no map");
+                }
+                plan.map = mapFile(value.map);
+                return plan;
+            }
+            if (kind === "image") {
+                fail("invalid_arguments", "an image property: give {\"map\": an absolute image path or null}");
+            } else if (kind === "float_color" || kind === "color") {
+                if (!Array.isArray(value) || value.length !== 3 || !value.every(function (c) {
+                    return typeof c === "number" && c >= 0 && c <= 1;
+                })) {
+                    fail("invalid_arguments", "takes a colour [r, g, b], each 0 to 1 (linear)");
+                }
+            } else if (kind === "bool") {
+                if (typeof value !== "boolean") {
+                    fail("invalid_arguments", "takes true or false");
+                }
+            } else if (kind === "enum") {
+                var n = p.getNumItems();
+                if (typeof value !== "number" || value % 1 !== 0 || value < 0 || value >= n) {
+                    var items = [];
+                    for (var i = 0; i < n && i < 30; i++) {
+                        items.push(i + " " + clip(p.getItem(i), 40));
+                    }
+                    fail("invalid_arguments", "takes an item index: " + items.join(", "));
+                }
+            } else {
+                finite(value, "the value");
+                if (kind === "int" && value % 1 !== 0) {
+                    fail("invalid_arguments", "takes a whole number");
+                }
+            }
+            plan.value = value;
+            return plan;
+        });
+    }
+
+    function applySurface(plan) {
+        var p = plan.prop;
+        var where = plan.surface + "/" + p.getName();
+        var row = record({surface: plan.surface, property: p.getName()});
+        if (plan.map !== undefined) {
+            row.map_before = mapOf(p, plan.kind);
+            if (plan.kind === "image") {
+                p.setValue(plan.map);
+            } else {
+                p.setMap(plan.map);  // a path, or null to remove (D13; setValue(path) breaks a float property)
+            }
+            row.map_after = mapOf(p, plan.kind);
+            if ((plan.map === null) !== (row.map_after === null)) {
+                fail("failed", where + ": Daz Studio did not take " +
+                     (plan.map === null ? "the removal" : JSON.stringify(clip(plan.map, 500))));
+            }
+            return row;
+        }
+        row.before = surfaceValue(p, plan.kind);
+        var value = plan.value;
+        if (plan.kind === "float_color") {
+            var f = p.getFloatColorValue();  // changed in place: new DzFloatColor(r, g, b) is not used (AGENTS.md)
+            f.setValue(value[0], value[1], value[2]);
+            p.setFloatColorValue(f);
+        } else if (plan.kind === "color") {
+            p.setColorValue(new Color(srgb255(value[0]), srgb255(value[1]), srgb255(value[2])));
+        } else if (plan.kind === "bool") {
+            p.setBoolValue(value);
+        } else {
+            value = plan.kind === "enum" ? value : withinLimits(p, value);  // the nearest limit, as D8
+            p.setValue(value);
+            if (value !== plan.value) {
+                row.requested = plan.value;
+                row.clamped = true;
+                row.min = round(p.getMin());
+                row.max = round(p.getMax());
+            }
+        }
+        row.after = surfaceValue(p, plan.kind);
+        if (Array.isArray(value) && value.some(function (c, i) { return Math.abs(c - row.after[i]) > 0.01; })) {
+            fail("failed", where + ": Daz Studio did not take the colour " + JSON.stringify(value));
+        }
+        if (keysOf(p)) {  // Daz Studio keyed the current frame (D8)
+            row.keyed_frame = toFrames(Scene.getTime(), Scene.getTimeStep());
+        }
+        return row;
+    }
+
+    tools.set_surface = function (args) {
+        var node = findNode(args.node);
+        var picked = pickSurfaces(node, args.surfaces);
+        if (args.properties === undefined) {
+            return [text(listSurfaces(node, picked))];  // reading only: no undo step
+        }
+        var given = args.properties;
+        var names = given !== null && typeof given === "object" && !Array.isArray(given) ? Object.keys(given) : null;
+        if (!names || !names.length || names.length > MAX_SURFACE_PROPERTIES) {
+            fail("invalid_arguments", "properties takes 1 to " + MAX_SURFACE_PROPERTIES + " names with values; leave " +
+                 "it out to list the surfaces");
+        }
+        var plans = [];  // everything is checked before anything changes
+        names.forEach(function (name) {
+            var lacking = [];
+            picked.forEach(function (m) {
+                var p = namedProperty(m.getPropertyList(), name);  // by name only: labels may be translated
+                if (p) {
+                    plans.push(planSurface(m, p, given[name]));
+                } else {
+                    lacking.push(m);
+                }
+            });
+            if (lacking.length) {
+                var lower = name.toLowerCase();
+                var near = lacking[0].getPropertyList().filter(function (p) {
+                    return p.getName().toLowerCase().indexOf(lower) >= 0;
+                }).slice(0, 10).map(function (p) { return clip(p.getName()); });
+                fail("invalid_arguments", "no property " + JSON.stringify(clip(name)) + " on surface " +
+                     lacking.slice(0, 20).map(function (m) { return clip(m.getName()); }).join(", ") +
+                     (near.length ? "; names that contain it: " + near.join(", ")
+                                  : "; set_surface without properties lists them"));
+            }
+        });
+        var rows = withUndo("set_surface", function () { return plans.map(applySurface); });
+        return [text({node: pathOf(node), changed: rows, undo: "DazBlenderMCP set_surface"})];
     };
 
     tools.run_daz_script = function (args) {

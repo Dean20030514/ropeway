@@ -15,6 +15,15 @@
 - 只送衣服或头发、不带它穿在的人物时，`export_to_blender` 的结果列出它和对应的人物；送到已经导入了这个人物的 Blender 里，它会挂到那个人物的骨架上，`import_daz_package` 的结果里标出 `attached_to`。
 - 四个联动工具的结果都带 DazBlenderBridge 的版本；`send_to_blender`、`send_to_daz` 两边版本不同时会提醒用同一个 Ferry 发布包把两边一起装好。
 - Codex 0.173 起会让多个对话共用一个服务器进程；现在每个对话用 `use_instance` 选的实例、长调用的任务和覆盖/删除的确认令牌各管各的，不会串到别的对话。
+- DAZ Studio 或 Blender 正忙时，回复里说明原因：DAZ 弹出对话框时给出它的标题、文字和按钮（要你自己在 DAZ 里处理，工具不会替你点），Blender 有模态操作（如文件浏览器）时给出操作名。
+- DAZ 新工具 `find_properties`：按词找属性，能找到形变旋钮（它们内部都叫 `Value`，按所在修改器区分），给出能直接交给 `set_properties`、`set_keyframes` 的写法 `修改器名/Value`。
+- DAZ 新工具 `set_surface`：查看、修改材质表面的数值、颜色和贴图，一步撤销；贴图文件不存在时直接拒绝，不让 DAZ 弹框。
+- Blender 新工具 `set_modifiers`：加、改、删、排序修改器，或“应用”一个修改器（先预览，再带一次性令牌确认；网格有形态键或被共用时拒绝）。
+- Blender 新工具 `edit_shader`：查看或补丁式修改材质的着色节点（加删节点、改输入和设置、连线断线），先在副本上试，全部成功才改，一步撤销。
+
+### 修正
+
+- `set_keyframes` 一次给两个不同的形变旋钮打键时，不再误报“同一属性写了两次”。
 
 ## 0.2.0（未发布）
 

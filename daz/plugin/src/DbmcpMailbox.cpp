@@ -82,6 +82,79 @@ QString utc(const QDateTime &time)
     return time.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss.zzz'Z'"));
 }
 
+QString clipText(const QString &text, int max)
+{
+    if (text.size() <= max) {
+        return text;
+    }
+    qsizetype keep = max - 1;
+    if (keep > 0 && text.at(keep - 1).isHighSurrogate()) {
+        --keep;  // never half a character
+    }
+    return text.left(keep) + QChar(0x2026);
+}
+
+QString withoutMnemonics(const QString &text)
+{
+    // as QPlatformTheme::removeMnemonics: "&&" is a literal "&", another "&" marks the next letter, and the "(&S)"
+    // after a translated label (Chinese UI texts put the letter there) goes with the spaces before it
+    QString out;
+    out.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (c == QLatin1Char('(') && i + 3 < text.size() && text.at(i + 1) == QLatin1Char('&')
+            && text.at(i + 2) != QLatin1Char('&') && text.at(i + 3) == QLatin1Char(')')) {
+            while (!out.isEmpty() && out.back().isSpace()) {
+                out.chop(1);
+            }
+            i += 3;
+            continue;
+        }
+        if (c == QLatin1Char('&')) {
+            if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('&')) {
+                out.append(c);
+                ++i;
+            }
+            continue;
+        }
+        out.append(c);
+    }
+    return out;
+}
+
+QJsonObject clipReason(const QJsonObject &reason)
+{
+    const QString kind = reason.value(QStringLiteral("kind")).toString();
+    if (kind.isEmpty()) {
+        return QJsonObject();
+    }
+    QJsonObject out{{QStringLiteral("kind"), kind}};
+    const struct {
+        const char *key;
+        int max;
+    } texts[] = {{"title", kReasonTitleMax}, {"text", kReasonTextMax}, {"tool", kReasonNameMax}};
+    for (const auto &t : texts) {
+        const QJsonValue value = reason.value(QString::fromLatin1(t.key));
+        if (value.isString()) {
+            out.insert(QString::fromLatin1(t.key), clipText(value.toString(), t.max));
+        }
+    }
+    const QJsonValue buttons = reason.value(QStringLiteral("buttons"));
+    if (buttons.isArray()) {
+        QJsonArray kept;
+        for (const QJsonValue &b : buttons.toArray()) {
+            if (kept.size() >= kReasonButtonsMax) {
+                break;
+            }
+            if (b.isString()) {
+                kept.append(clipText(b.toString(), kReasonButtonMax));
+            }
+        }
+        out.insert(QStringLiteral("buttons"), kept);
+    }
+    return out;
+}
+
 QString defaultRoot()
 {
     const QString env = qEnvironmentVariable(kEnv);
@@ -218,7 +291,7 @@ QString Mailbox::resultsDir(const QString &id) const
     return m_root + QStringLiteral("/results/") + id;
 }
 
-bool Mailbox::writePresence(const QDateTime &now, bool busy, const QStringList &tools)
+bool Mailbox::writePresence(const QDateTime &now, bool busy, const QStringList &tools, const QJsonObject &reason)
 {
     if (!QDir().mkpath(inboxPath())) {
         m_error = QStringLiteral("cannot create folder %1").arg(inboxPath());
@@ -234,6 +307,8 @@ bool Mailbox::writePresence(const QDateTime &now, bool busy, const QStringList &
     o.insert(QStringLiteral("started"), m_started);
     o.insert(QStringLiteral("updated"), utc(now));
     o.insert(QStringLiteral("busy"), busy);
+    const QJsonObject why = busy ? clipReason(reason) : QJsonObject();
+    o.insert(QStringLiteral("busy_reason"), why.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(why));
     o.insert(QStringLiteral("tools"), QJsonArray::fromStringList(sorted));
     return writeJson(presencePath(), o);
 }

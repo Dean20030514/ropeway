@@ -910,6 +910,6 @@ module.exports = {
     channelOf: channelOf,
     transfer: transfer, // for tests: the same Transfer Utility settings on another mesh
     projectionTemplate: projectionTemplate,
-    PLUGIN_VERSION: "0.2.0",
+    PLUGIN_VERSION: "0.3.0",
     FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (DazBlenderMCP checks it)
 };

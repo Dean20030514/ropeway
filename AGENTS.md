@@ -149,7 +149,11 @@ Python tools use the standard library only; run them with `python -I` from the r
   interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd` (scripts into Daz's first content
   directory, the DLL into `plugins`, the extension into every Blender 5.2+); the plugin adds the menu items under
   `&File/Send To`; no DIM package; Blender extension through GitHub Releases only; GPLv3 section 7 linking exception
-  for Daz Studio and its SDK, the release ships the prebuilt DLL; first version 0.1.0.
+  for Daz Studio and its SDK, the release ships the prebuilt DLL.
+- 2026-12-08 (plan item 16, plan.md "已答复" 20): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only
+  installed locally); the GitHub repository is `ferry-3d`; commits carry the GitHub noreply address (history rewritten
+  before the first push); immutable releases are on, so a Release is created as a draft, its files attached, then
+  published; no code signing (the docs say Smart App Control blocks the plugin); no announcement posts for now.
 
 ## Read on demand
 

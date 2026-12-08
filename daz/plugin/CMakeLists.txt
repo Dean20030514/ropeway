@@ -1,7 +1,7 @@
 # The DazBlenderBridge plugin for Daz Studio 6: listens on the one-click mailbox (format/SPEC.md "Mailbox").
 # Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core and its test are built.
 cmake_minimum_required(VERSION 3.28)
-project(DazBlenderBridgePlugin VERSION 0.2.0 LANGUAGES CXX)
+project(DazBlenderBridgePlugin VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

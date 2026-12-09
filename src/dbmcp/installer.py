@@ -133,7 +133,7 @@ class Env:
 
     def elevate(self, parameters):
         """Run cmd.exe with `parameters` as administrator (the user answers the UAC prompt). Returns its exit code,
-        or None when the user said no."""
+        or None when the user said no; OSError (its winerror) when Windows could not ask."""
         import ctypes
         from ctypes import wintypes
 
@@ -145,7 +145,7 @@ class Env:
                         ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
                         ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
 
-        shell32, kernel32 = ctypes.WinDLL("shell32"), ctypes.WinDLL("kernel32")
+        shell32, kernel32 = ctypes.WinDLL("shell32", use_last_error=True), ctypes.WinDLL("kernel32")
         shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(Info)]
         kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
@@ -154,7 +154,10 @@ class Env:
         info = Info(cbSize=ctypes.sizeof(Info), fMask=0x40, lpVerb="runas", lpFile=cmd,  # SEE_MASK_NOCLOSEPROCESS
                     lpParameters=parameters, nShow=0)
         if not shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
-            return None
+            error = ctypes.get_last_error()
+            if error == 1223:  # ERROR_CANCELLED: the user said no
+                return None
+            raise ctypes.WinError(error)
         kernel32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
         code = wintypes.DWORD()
         kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
@@ -811,6 +814,15 @@ def daz_guard(env):
         raise Skipped("DAZ Studio 正开着（它锁住了插件文件夹里的 DLL）：关掉所有 DAZ Studio 后再运行一次")
 
 
+def elevated(env, parameters):
+    """env.elevate, with Windows' refusal to ask (not the user's no) told as such."""
+    try:
+        return env.elevate(parameters)
+    except OSError as e:
+        raise Refused(f"没能弹出 UAC 请求管理员权限（Windows 错误 {e.winerror}：{e.strerror}）；"
+                      "在资源管理器里双击发布包的 install.cmd 再试") from None
+
+
 def install_daz(env, package, plugins):
     src = os.path.join(package, "daz", DLL)
     if not os.path.isfile(src):
@@ -822,8 +834,7 @@ def install_daz(env, package, plugins):
     try:
         shutil.copyfile(src, dst)
     except PermissionError:
-        code = env.elevate(f'/c copy /y "{src}" "{dst}"')
-        if code is None:
+        if elevated(env, f'/c copy /y "{src}" "{dst}"') is None:
             raise Refused("没有得到管理员权限（UAC 被拒绝），插件没有装上") from None
     if not os.path.isfile(dst) or sha256(dst) != sha256(src):
         raise Refused(f"插件没有复制到 {dst}")
@@ -838,7 +849,7 @@ def uninstall_daz(env, plugins):
     try:
         os.remove(dst)
     except PermissionError:
-        if env.elevate(f'/c del /f /q "{dst}"') is None:
+        if elevated(env, f'/c del /f /q "{dst}"') is None:
             raise Refused("没有得到管理员权限（UAC 被拒绝），插件没有删掉") from None
     if os.path.isfile(dst):
         raise Refused(f"{dst} 没有删掉")
@@ -953,7 +964,8 @@ def install(env, args, package):
     blenders = find_blenders(env, args.blender or ()) if "blender" not in skip else []
     print(f"DazBlenderMCP {__version__} 安装")
     print(f"  服务器装到 {env.server_dir}，用 {python}（Python {version[0]}.{version[1]}）运行")
-    print("  登记到：" + ("、".join(c.label for c in clients if c.detect(env)) or "（没检测到客户端）"))
+    if "clients" not in skip:  # skipped: said in the step list, not as "none found"
+        print("  登记到：" + ("、".join(c.label for c in clients if c.detect(env)) or "（没检测到客户端）"))
     if "blender" not in skip:
         print("  Blender 扩展装到：" + ("、".join(f"{v[0]}.{v[1]}" for v, _ in blenders) or "（没找到 Blender 5.2+）"))
     if "daz" not in skip:

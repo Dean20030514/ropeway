@@ -275,6 +275,30 @@ class TestGuards(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(home, ins.DLL)))
         self.assertEqual(ins.uninstall_daz(env, home), [os.path.join(home, ins.DLL)])
 
+    def test_elevation_failures_say_which(self):
+        # the real install of 2026-12-09 said "UAC 被拒绝" for any failure to elevate: a no and Windows' refusal
+        # to ask are told apart
+        home, package = temp_dir(self), temp_dir(self)
+        os.makedirs(os.path.join(package, "daz"))
+        with open(os.path.join(package, "daz", ins.DLL), "wb") as f:
+            f.write(b"new plugin")
+        env = StubEnv(home=home, daz_plugins=home)
+
+        def cannot_ask(parameters):
+            raise OSError(None, "Access is denied.", None, 5)
+        with mock.patch.object(ins.shutil, "copyfile", side_effect=PermissionError):
+            for elevate, words in ((lambda parameters: None, "UAC 被拒绝"), (cannot_ask, "Windows 错误 5")):
+                env.elevate = elevate
+                with self.assertRaises(ins.Refused) as caught:
+                    ins.install_daz(env, package, home)
+                self.assertIn(words, str(caught.exception))
+            with open(os.path.join(home, ins.DLL), "wb") as f:
+                f.write(b"old plugin")
+            with mock.patch.object(ins.os, "remove", side_effect=PermissionError):
+                with self.assertRaises(ins.Refused) as caught:
+                    ins.uninstall_daz(env, home)
+                self.assertIn("Windows 错误 5", str(caught.exception))
+
     def test_stdin_from_nul_is_nobody_to_ask(self):
         # Windows calls NUL a tty: the installer asked "继续吗" there and died on EOF (item 6 acceptance, 2026-12-07)
         code = "import sys; from dbmcp import installer; print(sys.stdin.isatty(), installer.interactive())"
@@ -372,6 +396,11 @@ class TestInstallAndUninstall(unittest.TestCase):
 
     def test_install_registers_everywhere_and_uninstall_takes_it_away(self):
         self.assertEqual(self.run_action("install"), 0)
+        self.assertIn("  登记到：Claude Code", self.out)
+        # --skip clients: no line saying no client was found (the real plugin-only install of 2026-12-09 said so)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            ins.install(self.env, ins.parse(["install", "--yes", "--skip", "clients,blender,daz"]), self.package)
+        self.assertNotIn("登记到", out.getvalue())
         server = os.path.join(self.home, ".dazblendermcp", "server")
         self.assertTrue(os.path.isfile(os.path.join(server, ins.SERVER_SCRIPT)))
         self.assertIn("项目 E:/game 的本地登记 daz 会盖住这次的登记", self.out)

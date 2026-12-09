@@ -68,6 +68,12 @@ class ToolFailure(Exception):
     """A tool call that fails in a way the model should see (`isError` result), with a message for the user."""
 
 
+def self_check():
+    """Where to look next when nothing is listening: the installer's read-only self-check (plan item 26)."""
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dbmcp_install.py")
+    return f"仍不行时运行发布包里的 status.cmd 自检，或在命令行运行 \"{sys.executable}\" -I \"{script}\" status。"
+
+
 def _key(request_id):
     return (type(request_id).__name__, request_id)
 
@@ -388,7 +394,7 @@ class Server:
             raise ToolFailure(f"选定的 {self.app_name}（pid {selected}）已不在监听，请用 list_instances 重新选择。")
         if not live:
             raise ToolFailure(f"没有找到正在监听的 {self.app_name}：请打开 {self.app_name}，并确认 DazBlenderMCP 插件已启用。"
-                              f"（信箱：{self.root}）")
+                              f"{self_check()}（信箱：{self.root}）")
         if len(live) > 1:
             pids = "、".join(str(p["pid"]) for p in live)
             raise ToolFailure(f"有 {len(live)} 个 {self.app_name} 实例在监听（pid {pids}），请先用 use_instance 选定一个。")
@@ -617,7 +623,7 @@ class Server:
                 raise ToolFailure(f"pid {pid} 的 {name} 没有在监听，没有导出。请用 {name} 服务器的 list_instances 查看。")
             instance = found[0]
         elif not live:
-            raise ToolFailure(f"没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。没有导出。")
+            raise ToolFailure(f"没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。没有导出。{self_check()}")
         elif len(live) > 1:
             pids = "、".join(str(p["pid"]) for p in live)
             raise ToolFailure(f"有 {len(live)} 个 {name} 实例在监听（pid {pids}），请用 {key} 指定一个。没有导出。")

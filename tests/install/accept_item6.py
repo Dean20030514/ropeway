@@ -15,7 +15,8 @@ install.cmd and uninstall.cmd as a user runs them:
   refusals   Python too old; config files that do not parse; --home without the other locations redirected
   blender on a running Blender makes the Blender step skip, installing nothing
   install    all four clients registered, old `daz` replaced, other entries kept, backups made, the Claude Code
-             project-local `daz` reported; `claude mcp list` connects; status; Blender 5.2 and 5.3 have the extension
+             project-local `daz` reported; `claude mcp list` connects; Blender 5.2 and 5.3 have the extension;
+             status.cmd, the self-check, finds nothing wrong (plan item 26)
   use        each client's registered command reaches a background Blender 5.2 and 5.3 (`--command dbmcp`, which the
              installed extension provides) and an isolated Daz Studio (tools/daz_run.ps1) that loads the installed
              plugin, the same file as the release's; get_app_info answers with that program's pid. While Daz runs,
@@ -363,12 +364,15 @@ class Run:
         self.check("`claude mcp list` connects to daz and blender",
                    all(re.search(rf"^{app}: .*Connected", listed, re.M) for app in ins.NAMES), listed[-1500:])
 
-        code, out = run_script(p, "install.cmd", ["status", *p.sandbox_args()], p.environ(), timeout=600)
+        code, out = run_script(p, "status.cmd", p.sandbox_args(), p.environ(), timeout=600)
         self.output("status", code, out)
-        wanted = ["Claude Code：daz = 本项目，blender = 本项目", "Codex：daz = 本项目，blender = 本项目",
-                  "Cursor（Grok Build）：daz = 本项目，blender = 本项目", "dsh：daz = 本项目，blender = 本项目",
-                  "与发布包里的相同", *(f"Blender {v[0]}.{v[1]}：已安装并启用" for v, _ in blenders)]
-        self.check("install.cmd status shows all of it", code == 0 and all(w in out for w in wanted),
+        wanted = ["✓ Claude Code：daz 和 blender 已登记", "✓ Codex：daz 和 blender 已登记",
+                  "✓ Cursor（Grok Build）：daz 和 blender 已登记", "✓ dsh（", "与发布包里的相同", "✓ DAZ Studio 插件：已安装",
+                  *(f"✓ Blender {v[0]}.{v[1]}：扩展 {ins.__version__} 已安装并启用" for v, _ in blenders),
+                  "! 项目 ", "没有发现问题。"]
+        self.check("status.cmd, the self-check, finds nothing wrong: the server, each client, each Blender and the plugin "
+                   "pass, the Claude Code project-local daz is noted (plan item 26)",
+                   code == 0 and "✗" not in out and all(w in out for w in wanted),
                    [w for w in wanted if w not in out] or out[-1500:])
         return reg
 

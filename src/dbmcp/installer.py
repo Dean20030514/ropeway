@@ -34,7 +34,7 @@ import sys
 import time
 import tomllib
 
-from . import __version__
+from . import __version__, mailbox
 
 NAMES = ("daz", "blender")  # the registered server names, one per app (`--app`)
 SERVER_SCRIPT = "dbmcp_server.py"
@@ -46,6 +46,9 @@ TOOL_TIMEOUT_S = 120  # the server answers a call within about 50 s; longer ones
 BEGIN = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd"
 END = "# <<< DazBlenderMCP"
 STEPS = ("clients", "blender", "daz")
+FERRY_LEAST, FERRY_UPDATES = (0, 2, 0), (0, 3, 0)  # Ferry for the link tools; for send_to_blender's `update`
+FERRY_SCRIPT = os.path.join("Scripts", "DazBlenderBridge", "dbb_export.js")  # in a Daz content directory
+SAC_KEY = r"SYSTEM\CurrentControlSet\Control\CI\Policy"  # Smart App Control's state (HKLM)
 
 
 class Refused(Exception):
@@ -59,14 +62,41 @@ class Skipped(Exception):
 class Env:
     """Where things are and how programs run: tests redirect the parts that reach outside."""
 
-    def __init__(self, home=None, environ=None, program_files=None, daz_plugins=None, mailbox=None):
+    def __init__(self, home=None, environ=None, program_files=None, daz_plugins=None, mailbox=None,
+                 content_dirs=None):
         self.sandbox = home is not None
         self.environ = dict(os.environ if environ is None else environ)
         self.home = os.path.abspath(home) if home else os.path.expanduser("~")
         self.program_files = program_files or self.environ.get("ProgramFiles", r"C:\Program Files")
         self.daz_plugins = os.path.abspath(daz_plugins) if daz_plugins else None
         self.mailbox = os.path.abspath(mailbox) if mailbox else None
+        self.content_dirs = content_dirs
         self.today = time.strftime("%Y%m%d")
+
+    @property
+    def mailbox_root(self):
+        """The mailbox the registered servers use: --mailbox (tests), else as the server finds it (rule M1)."""
+        return self.mailbox or self.environ.get(mailbox.ENV) or os.path.join(self.data, "mailbox")
+
+    def daz_content_dirs(self):
+        """Daz Studio's content directories as Ferry's installer finds them: ContentDir0, 1, ... in
+        HKCU\\Software\\DAZ\\Studio6, else its two default libraries. Read only; tests give their own (none by
+        default)."""
+        if self.content_dirs is not None or self.sandbox:
+            return list(self.content_dirs or ())
+        values = registry_values(r"Software\DAZ\Studio6")
+        dirs = [os.path.normpath(values[k]) for k in sorted(values, key=lambda k: int(k[10:]))
+                if re.fullmatch(r"ContentDir\d+", k) and isinstance(values[k], str) and values[k]]
+        return dirs or [os.path.join(self.home, "Documents", "DAZ 3D", "Studio", "My Library"),
+                        os.path.join(self.environ.get("PUBLIC", r"C:\Users\Public"), "Documents", "My DAZ 3D Library")]
+
+    def smart_app_control(self):
+        """Smart App Control's state, 0 off, 1 on, 2 evaluation (VerifiedAndReputablePolicyState, as Microsoft's
+        "Test your app with Smart App Control" names it), or None. Read only; never in tests."""
+        if self.sandbox:
+            return None
+        value = registry_values(SAC_KEY, hive="HKLM").get("VerifiedAndReputablePolicyState")
+        return value if isinstance(value, int) else None
 
     @property
     def data(self):
@@ -130,6 +160,20 @@ class Env:
         kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
         kernel32.CloseHandle(info.hProcess)
         return code.value
+
+
+def registry_values(key, hive="HKCU"):
+    """{value name: value} of a registry key, read only; {} when it cannot be read."""
+    try:
+        import winreg
+        out = {}
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER if hive == "HKCU" else winreg.HKEY_LOCAL_MACHINE, key) as k:
+            for i in range(winreg.QueryInfoKey(k)[1]):
+                name, value, _ = winreg.EnumValue(k, i)
+                out[name] = value
+        return out
+    except (ImportError, OSError):
+        return {}
 
 
 def short_path(path):
@@ -415,8 +459,8 @@ class Client:
     def uninstall(self, env):
         raise NotImplementedError
 
-    def status(self, env):
-        """{name: "ours" | "other: <command>" | None}, plus notes."""
+    def registered(self, env):
+        """[(configuration file, {name: its entry})], plus notes for the self-check."""
         raise NotImplementedError
 
 
@@ -461,17 +505,12 @@ class FileClient(Client):
             notes.append(path)
         return notes
 
-    def status(self, env):
-        state: dict = {n: None for n in NAMES}
-        notes = []
+    def registered(self, env):
+        found = []
         for path in self.paths(env, create=False):
             text, _ = read_text(path)
-            servers = self.read_servers(text) if text else {}
-            for name in NAMES:
-                if name in servers:
-                    state[name] = "ours" if is_ours(servers[name]) else f"other: {servers[name].get('command')}"
-            notes.append(path)
-        return state, notes
+            found.append((path, self.read_servers(text) if text else {}))
+        return found, []
 
 
 class Codex(FileClient):
@@ -635,11 +674,9 @@ class ClaudeCode(Client):
             raise Refused("移除后 Claude Code 里还有本项目的登记")
         return notes
 
-    def status(self, env):
-        servers = self.read(env).get("mcpServers") or {}
-        state = {n: (None if n not in servers else "ours" if is_ours(servers[n])
-                     else f"other: {servers[n].get('command')}") for n in NAMES}
-        return state, [self.config(env), *self.shadows(env)]
+    def registered(self, env):
+        data = self.read(env)
+        return [(self.config(env), data.get("mcpServers") or {})], self.shadows(env, data)
 
 
 CLIENTS = (ClaudeCode(), Codex(), Cursor(), Dsh())
@@ -647,10 +684,30 @@ CLIENTS = (ClaudeCode(), Codex(), Cursor(), Dsh())
 
 # ---- Blender ---------------------------------------------------------------------------------------------------------
 
-BLENDER_STATE = ("import bpy, json, os; d = bpy.utils.user_resource('EXTENSIONS', path='user_default'); "
-                 "print('DBMCP-STATE ' + json.dumps({'enabled': 'bl_ext.user_default." + EXT_ID + "' in "
-                 "bpy.context.preferences.addons, 'installed': os.path.isfile(os.path.join(d, '" + EXT_ID +
-                 "', 'blender_manifest.toml')), 'folder': d}))")
+# What a Blender's profile holds: our extension (installed, enabled, its version) and Ferry's (`ferry`: its exporter's
+# PLUGIN_VERSION, or its manifest's version, when enabled; `ferry_installed` when it is in user_default or enabled)
+BLENDER_STATE = "exec(" + repr(f"""
+import bpy, json, os, sys, tomllib
+d = bpy.utils.user_resource('EXTENSIONS', path='user_default')
+def version(folder):
+    try:
+        with open(os.path.join(folder, 'blender_manifest.toml'), 'rb') as f:
+            return str(tomllib.load(f).get('version'))
+    except (OSError, ValueError):
+        return None
+addons = bpy.context.preferences.addons.keys()
+ferry = [k for k in addons if k == 'dbb_bridge' or k.endswith('.dbb_bridge')]
+module = sys.modules.get(ferry[0]) if ferry else None
+ferry_version = None
+if module is not None:
+    ferry_version = getattr(getattr(module, 'exporter', None), 'PLUGIN_VERSION', None) or version(
+        os.path.dirname(getattr(module, '__file__', '') or ''))
+print('DBMCP-STATE ' + json.dumps({{
+    'enabled': 'bl_ext.user_default.{EXT_ID}' in addons,
+    'installed': os.path.isfile(os.path.join(d, '{EXT_ID}', 'blender_manifest.toml')),
+    'version': version(os.path.join(d, '{EXT_ID}')), 'folder': d,
+    'ferry': ferry_version, 'ferry_installed': bool(ferry) or os.path.isdir(os.path.join(d, 'dbb_bridge'))}}))
+""") + ")"
 
 
 def blender_version(exe):
@@ -822,9 +879,10 @@ def read_record(env):
         return {}
 
 
-def installed_version(env):
+def server_version(folder):
+    """The version of the server in `folder` (a release's or the installed `server`), or None."""
     try:
-        with open(os.path.join(env.server_dir, "dbmcp", "__init__.py"), encoding="utf-8") as f:
+        with open(os.path.join(folder, "dbmcp", "__init__.py"), encoding="utf-8") as f:
             found = re.search(r'__version__ = "([^"]+)"', f.read())
     except OSError:
         return None
@@ -834,7 +892,7 @@ def installed_version(env):
 # ---- the commands ----------------------------------------------------------------------------------------------------
 
 class Report:
-    MARKS = {"ok": "✓", "skip": "–", "fail": "✗", "info": " "}
+    MARKS = {"ok": "✓", "skip": "–", "fail": "✗", "info": " ", "note": "!"}
 
     def __init__(self):
         self.lines = []
@@ -957,40 +1015,215 @@ def remove_data(env):
     return [env.data]
 
 
-def status(env, args, package=None):
-    record = read_record(env)
-    v = installed_version(env)
-    print(f"服务器：{'没有安装' if v is None else f'{v}，{env.server_dir}'}"
-          + (f"，Python {record['python']}" if record.get("python") else ""))
-    for client in CLIENTS:
-        if not client.detect(env):
-            print(f"{client.label}：没检测到")
-            continue
-        try:
-            state, notes = client.status(env)
-        except Refused as e:
-            print(f"{client.label}：{e}")
-            continue
-        shown = "，".join(f"{n} = {'本项目' if s == 'ours' else '没有' if s is None else s}" for n, s in state.items())
-        print(f"{client.label}：{shown}")
-        for note in notes:
-            print(f"    {note}")
-    for ver, exe in find_blenders(env, args.blender or record.get("blenders") or ()):
-        try:
-            s = blender_state(env, ver, exe)
-            text = "已安装并启用" if s["installed"] and s["enabled"] else "已安装、没启用" if s["installed"] else "没有安装"
-        except Refused as e:
-            text = str(e)
-        print(f"Blender {ver[0]}.{ver[1]}：{text}")
+# ---- the self-check (plan item 26) -----------------------------------------------------------------------------------
+
+def same_files(package_dir, installed_dir):
+    """Whether `installed_dir` holds each file of `package_dir` with the same bytes (Python caches left out)."""
+    for root, dirs, files in os.walk(package_dir):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in files:
+            if name.endswith(".pyc"):
+                continue
+            src = os.path.join(root, name)
+            dst = os.path.join(installed_dir, os.path.relpath(src, package_dir))
+            if not os.path.isfile(dst) or sha256(src) != sha256(dst):
+                return False
+    return True
+
+
+def version_tuple(text):
+    """'0.3.0-dev' -> (0, 3, 0); () when it does not start with a number."""
+    found = re.match(r"\d+(?:\.\d+)*", text) if isinstance(text, str) else None
+    return tuple(int(p) for p in found.group().split(".")) + (0, 0, 0) if found else ()
+
+
+def same_path(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def registration_problem(env, server, name, pythons):
+    """(what is wrong, how to fix it) with one client's entry `name`, or None when it starts the installed server
+    with a Python 3.13+. `pythons` caches each command's version."""
+    if not isinstance(server, dict):
+        return "没有登记", "运行 install.cmd"
+    command = str(server.get("command") or "")
+    args = [str(a) for a in server.get("args") or ()]
+    if not is_ours(server):
+        return f"登记的是别的程序（{command[:200]}）", "运行 install.cmd，会换成本项目的"
+    if not os.path.isfile(command):
+        return f"登记的 Python 不存在：{command}", "运行 install.cmd（会改用它找到的 Python）"
+    script = next(a for a in args if a.endswith(SERVER_SCRIPT))
+    if not os.path.isfile(script):
+        return f"登记的服务器不存在：{script}", "运行 install.cmd"
+    want = entry(env, command, name)["args"]
+    if not same_path(script, want[1]):
+        return f"登记的是另一份服务器：{script}", f"运行 install.cmd，改成装着的这份（{want[1]}）"
+    if len(args) != len(want) or any(a != w and not same_path(a, w) for a, w in zip(args, want)):
+        return f"参数不对：{' '.join(args)[:300]}", "运行 install.cmd"
+    if command not in pythons:
+        pythons[command] = python_version(env, command)
+    version = pythons[command]
+    if version is None or version < MIN_PYTHON:
+        return (f"登记的 Python 是 {'.'.join(map(str, version or ())) or '?'}，需要 3.13 或更新的版本",
+                "装好 Python 3.13 或更新的版本后运行 install.cmd，或用 --python 指定")
+    return None
+
+
+def check_server(env, report, package, record):
+    version = server_version(env.server_dir)
+    if version is None:
+        report.add("fail", f"服务器：没有安装（{env.server_dir}）", ["修法：运行 install.cmd"])
+        return None
+    shipped = os.path.join(package, "server") if package else ""
+    if shipped and os.path.isfile(os.path.join(shipped, SERVER_SCRIPT)):
+        if same_files(shipped, env.server_dir):
+            report.add("ok", f"服务器 {version}：与发布包里的相同（{env.server_dir}）")
+        else:
+            report.add("fail", f"服务器 {version}：和这个发布包（{server_version(shipped)}）里的不同（{env.server_dir}）",
+                       ["修法：运行这个发布包的 install.cmd"])
+    else:
+        report.add("ok", f"服务器 {version}（{env.server_dir}）")
+    python = record.get("python")
+    if python:
+        found = python_version(env, python) if os.path.isfile(python) else None
+        if found is None:
+            report.add("fail", f"安装时用的 Python 不在了：{python}", ["修法：运行 install.cmd（会改用它找到的 Python）"])
+        elif found < MIN_PYTHON:
+            report.add("fail", f"安装时用的 Python 是 {found[0]}.{found[1]}，需要 3.13 或更新的版本：{python}",
+                       ["修法：装好 Python 3.13 或更新的版本后运行 install.cmd，或用 --python 指定"])
+        else:
+            report.add("ok", f"Python {found[0]}.{found[1]}（{python}）")
+    return version
+
+
+def check_client(env, report, client, pythons):
+    if not client.detect(env):
+        report.add("skip", f"{client.label}：没检测到，跳过")
+        return
     try:
-        dst = os.path.join(daz_plugins(env, args.daz_dir), DLL)
-        same = package and os.path.isfile(os.path.join(package, "daz", DLL)) and os.path.isfile(dst) \
-            and sha256(dst) == sha256(os.path.join(package, "daz", DLL))
-        print(f"DAZ Studio 插件：{'没有安装' if not os.path.isfile(dst) else '已安装'}（{dst}）"
-              + ("，与发布包里的相同" if same else ""))
+        found, notes = client.registered(env)
+    except Refused as e:
+        report.add("fail", f"{client.label}：{e}", ["修法：改好这个文件后运行 install.cmd"])
+        return
+    if not found:
+        report.add("fail", f"{client.label}：没有配置文件，没有登记", ["修法：运行 install.cmd"])
+    for path, servers in found:
+        where = f"{client.label}（{path}）" if len(found) > 1 else client.label
+        problems = {n: registration_problem(env, servers.get(n), n, pythons) for n in NAMES}
+        for name, problem in problems.items():
+            if problem:
+                report.add("fail", f"{where}：{name} {problem[0]}", [f"修法：{problem[1]}"])
+        if not any(problems.values()):
+            report.add("ok", f"{where}：daz 和 blender 已登记" + ("" if len(found) > 1 else f"（{path}）"))
+    for note in notes:
+        report.add("note", note)
+
+
+def check_ferry(report, where, version, fix):
+    """Ferry (DazBlenderBridge) on one side: needed by the link tools only."""
+    if version is None:
+        report.add("skip", f"{where}：没有 Ferry（DazBlenderBridge）。DAZ 和 Blender 之间互传（send_to_blender 等）要它，"
+                           "不互传就不用装")
+    elif version_tuple(version) < FERRY_LEAST:
+        report.add("fail", f"{where}：Ferry {version} 太旧，互传要 0.2.0 起", [f"修法：{fix}"])
+    elif version_tuple(version) < FERRY_UPDATES:
+        report.add("note", f"{where}：Ferry {version}。互传能用；只送姿势或滑杆（update）要 0.3.0 起")
+    else:
+        report.add("ok", f"{where}：Ferry {version}")
+
+
+def check_blender(env, report, blenders, version):
+    for v, exe in blenders:
+        label = f"Blender {v[0]}.{v[1]}"
+        try:
+            s = blender_state(env, v, exe)
+        except Refused as e:
+            report.add("fail", f"{label}：{e}", ["修法：确认这个 Blender 能正常打开，再运行一次"])
+            continue
+        if not s["installed"]:
+            report.add("fail", f"{label}：没装扩展", ["修法：运行 install.cmd（装了新版本的 Blender 后要再运行一次）"])
+        elif not s["enabled"]:
+            report.add("fail", f"{label}：扩展装了但没启用",
+                       ["修法：在 Blender 的 编辑 > 偏好设置 > 扩展 里启用 DazBlenderMCP，或运行 install.cmd"])
+        elif version and s.get("version") != version:
+            report.add("fail", f"{label}：扩展是 {s.get('version')}，服务器是 {version}", ["修法：关掉 Blender 后运行 install.cmd"])
+        else:
+            report.add("ok", f"{label}：扩展 {s.get('version')} 已安装并启用")
+        if s.get("ferry_installed") and not s.get("ferry"):
+            report.add("note", f"{label}：Ferry 的扩展装了但没启用，互传用不了；要用时在偏好设置 > 扩展 里启用")
+        else:
+            check_ferry(report, label, s.get("ferry"), "在这个 Blender 里装 Ferry 0.3.0 或更新的版本")
+
+
+def ferry_in_daz(env):
+    """(version, file) of Ferry's Daz scripts in the first content directory that has them, or (None, None)."""
+    for folder in env.daz_content_dirs():
+        path = os.path.join(folder, FERRY_SCRIPT)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                found = re.search(r'PLUGIN_VERSION\s*=\s*"([^"]+)"', f.read())
+        except OSError:
+            continue
+        return (found.group(1) if found else "?"), path
+    return None, None
+
+
+def check_daz(env, report, package, daz_dir):
+    try:
+        dst = os.path.join(daz_plugins(env, daz_dir), DLL)
     except (Refused, Skipped) as e:
-        print(f"DAZ Studio 插件：{e}")
-    return 0
+        report.add("skip", f"DAZ Studio：{e}")
+        return
+    src = os.path.join(package, "daz", DLL) if package else ""
+    if not os.path.isfile(dst):
+        report.add("fail", f"DAZ Studio 插件：没有安装（{dst}）", ["修法：关掉 DAZ Studio 后运行 install.cmd"])
+    elif src and os.path.isfile(src) and sha256(src) != sha256(dst):
+        report.add("fail", f"DAZ Studio 插件：和这个发布包里的不同（{dst}）", ["修法：关掉 DAZ Studio 后运行这个发布包的 install.cmd"])
+    else:
+        report.add("ok", f"DAZ Studio 插件：已安装（{dst}）" + ("，与发布包里的相同" if src and os.path.isfile(src) else ""))
+    version, path = ferry_in_daz(env)
+    check_ferry(report, "DAZ Studio" + (f"（{path}）" if path else ""), version,
+                "装 Ferry 0.3.0 或更新的版本（它把 DAZ 脚本和 Blender 扩展一起装好）")
+
+
+def check_running(env, report, version):
+    root = env.mailbox_root
+    for app in NAMES:
+        label = mailbox.APPS[app]
+        live = mailbox.listeners(root, app, clean=False)
+        if not live:
+            report.add("skip", f"{label}：现在没有在监听（用的时候打开它就行）")
+        for p in live:
+            plugin = p["program"].get("plugin_version")
+            if version and plugin != version:
+                report.add("note", f"{label}（pid {p['pid']}）在监听，但插件是 {plugin}，服务器是 {version}：重开 {label} "
+                                   "才会用上新装的")
+            else:
+                report.add("ok", f"{label}（pid {p['pid']}）在监听")
+
+
+def status(env, args, package=None):
+    """The self-check: read only, one ✓ or ✗ per item and a fix after each ✗ (! only worth knowing, – not there or
+    not needed). 1 when it found a problem."""
+    record = read_record(env)
+    report = Report()
+    print(f"DazBlenderMCP {__version__} 自检：只读，不改任何东西。")
+    version = check_server(env, report, package, record)
+    pythons = {}
+    for client in CLIENTS:
+        check_client(env, report, client, pythons)
+    blenders = dict(find_blenders(env, args.blender or ()))
+    if not args.blender:  # also the ones installed into earlier, wherever they are
+        blenders.update(find_blenders(env, record.get("blenders") or ()))
+    check_blender(env, report, sorted(blenders.items()), version)
+    check_daz(env, report, package, args.daz_dir)
+    check_running(env, report, version)
+    if env.smart_app_control() == 1:
+        report.add("note", "Windows 的智能应用控制开着：它会拦下没有签名的 DLL，DAZ Studio 可能载入不了本项目的插件。"
+                           "Blender 扩展是纯 Python，不受影响")
+    problems = report.count("fail")
+    print(f"发现 {problems} 个问题，修法见上面每个 ✗ 下面；修好后再运行一次自检。" if problems else "没有发现问题。")
+    return 1 if problems else 0
 
 
 def finish(report, what):

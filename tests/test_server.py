@@ -10,6 +10,7 @@ import gzip
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -292,6 +293,9 @@ class ServerTest(unittest.TestCase):
         r = self.h.tool("get_app_info", rid=1)
         self.assertTrue(r["result"]["isError"])
         self.assertIn("没有找到正在监听的 DAZ Studio", text_of(r))
+        # plan item 26: it says how to run the installer's self-check, with a script that is there
+        found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" -I "([^"]+)" status', text_of(r))
+        self.assertTrue(found and all(os.path.isfile(f) for f in found.groups()), text_of(r))
         first = self.h.app(pid=4242)
         r = self.h.tool("get_app_info", rid=2)
         self.assertFalse(r["result"]["isError"])

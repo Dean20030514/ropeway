@@ -69,7 +69,7 @@
 
 ## 安装
 
-下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
+下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。连不上时双击 `status.cmd` 自检，它只读，逐项说哪里不对、怎么修。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
 
 在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.3.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。
 

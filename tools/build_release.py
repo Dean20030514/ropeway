@@ -38,6 +38,7 @@ CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 TOP_FILES = {  # package path: repository path
     "install.cmd": "packaging/install.cmd",
     "uninstall.cmd": "packaging/uninstall.cmd",
+    "status.cmd": "packaging/status.cmd",
     "install.py": "packaging/install.py",
     "安装与使用.md": "docs/安装与使用.md",
     "CHANGELOG.md": "CHANGELOG.md",

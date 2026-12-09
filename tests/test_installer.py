@@ -20,6 +20,7 @@ from unittest import mock
 
 import _support
 from dbmcp import installer as ins
+from dbmcp import mailbox
 
 PY = r"C:\Program Files\Py 3\python.exe"
 SERVER = r"C:\Users\张 三\.dazblendermcp\server"
@@ -408,6 +409,239 @@ class TestInstallAndUninstall(unittest.TestCase):
         self.assertIn("mcp.json 不是标准 JSON", self.out)
         self.assertEqual(read(bad), '{ // comment\n}')
         self.assertFalse(os.path.exists(bad + f".bak-{self.env.today}-dbmcp"))
+
+
+class StatusEnv(StubEnv):
+    """A StubEnv whose Blenders answer BLENDER_STATE with `self.blender`, and with Smart App Control's state."""
+
+    def __init__(self, *args, blender=None, sac=None, **kw):
+        super().__init__(*args, **kw)
+        self.blender, self.sac = blender, sac
+
+    def run(self, cmd, timeout=300, environ=None):
+        if cmd[0].endswith("blender.exe"):
+            self.calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "DBMCP-STATE " + json.dumps(self.blender), "")
+        return super().run(cmd, timeout, environ)
+
+    def smart_app_control(self):
+        return self.sac
+
+
+class Setup:
+    """A whole installation in temporary folders, as the self-check (status) expects it: the server and the four
+    clients' registrations by install(), a Blender 5.3 with the extension and Ferry 0.3.0, the Daz plugin and Ferry's
+    Daz scripts. Each attribute is a path the tests break things in."""
+
+    def __init__(self, testcase):
+        self.home = temp_dir(testcase)
+        self.claude = os.path.join(self.home, "claude-config")
+        for folder in (self.claude, os.path.join(self.home, ".codex"), os.path.join(self.home, ".cursor"),
+                       os.path.join(self.home, ".dsh", "profiles", "desktop")):
+            os.makedirs(folder)
+        with open(os.path.join(self.home, ".dsh", "profiles", "desktop", "cordis.yml"), "w") as f:
+            f.write("[]\n")
+        self.package = make_package(temp_dir(testcase, "dbmcp-pkg "))
+        os.makedirs(os.path.join(self.package, "daz"))
+        with open(os.path.join(self.package, "daz", ins.DLL), "wb") as f:
+            f.write(b"the plugin")
+        pf = temp_dir(testcase)
+        os.makedirs(os.path.join(pf, "Blender Foundation", "Blender 5.3", "5.3"))
+        open(os.path.join(pf, "Blender Foundation", "Blender 5.3", "blender.exe"), "w").close()
+        self.plugins = temp_dir(testcase)
+        shutil.copyfile(os.path.join(self.package, "daz", ins.DLL), os.path.join(self.plugins, ins.DLL))
+        content = temp_dir(testcase)
+        self.ferry_script = os.path.join(content, ins.FERRY_SCRIPT)
+        os.makedirs(os.path.dirname(self.ferry_script))
+        self.ferry_daz("0.3.0")
+        self.mailbox = temp_dir(testcase)
+        environ = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "DSH_HOME", "DBMCP_MAILBOX")}
+        self.env = StatusEnv(home=self.home, environ=dict(environ, CLAUDE_CONFIG_DIR=self.claude,
+                                                          BLENDER_USER_RESOURCES=self.home),
+                             program_files=pf, daz_plugins=self.plugins, mailbox=self.mailbox, content_dirs=[content],
+                             blender={"installed": True, "enabled": True, "version": ins.__version__, "folder": "x",
+                                      "ferry": "0.3.0", "ferry_installed": True})
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = ins.install(self.env, ins.parse(["install", "--yes", "--skip", "blender,daz"]), self.package)
+        testcase.assertEqual(code, 0)
+        self.listeners = []
+        testcase.addCleanup(lambda: [x.stop() for x in self.listeners])
+
+    def ferry_daz(self, version):
+        with open(self.ferry_script, "w", encoding="utf-8") as f:
+            f.write(f'// Ferry\nconst PLUGIN_VERSION = "{version}";\n')
+
+    def path(self, client):
+        return {"codex": os.path.join(self.home, ".codex", "config.toml"),
+                "cursor": os.path.join(self.home, ".cursor", "mcp.json"),
+                "dsh": os.path.join(self.home, ".dsh", "profiles", "desktop", "cordis.patch.yml"),
+                "claude": os.path.join(self.claude, ".claude.json")}[client]
+
+    def edit_json(self, client, change):
+        with open(self.path(client), encoding="utf-8") as f:
+            data = json.load(f)
+        change(data["mcpServers"])
+        with open(self.path(client), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def replace(self, path, old, new):
+        text = read(path)
+        assert old in text, (old, text)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text.replace(old, new))
+
+    def listen(self, plugin_version):
+        listener = mailbox.Listener(self.mailbox, "daz", dict(_support.DAZ, plugin_version=plugin_version), {},
+                                    pid=4242)
+        listener.start()
+        self.listeners.append(listener)
+
+    def status(self):
+        """(exit code, lines printed) of the self-check."""
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = ins.status(self.env, ins.parse(["status"]), self.package)
+        return code, out.getvalue().splitlines()
+
+
+def missing(s):
+    return os.path.join(s.home, "gone", "python.exe")
+
+
+def old_python(s):
+    """A python.exe other than this one, which StatusEnv answers as Python 3.12."""
+    exe = os.path.join(s.home, "py312", "python.exe")
+    os.makedirs(os.path.dirname(exe))
+    open(exe, "w").close()
+    s.env.python_version = "3 12"
+    return exe
+
+
+def other_server(s):
+    script = os.path.join(s.home, "checkout", ins.SERVER_SCRIPT)
+    os.makedirs(os.path.dirname(script))
+    shutil.copyfile(os.path.join(_support.SRC, ins.SERVER_SCRIPT), script)
+    return script
+
+
+def set_args(client, name, change):
+    return lambda s: s.edit_json(client, lambda servers: servers[name].update(args=change(s, servers[name]["args"])))
+
+
+# (what is broken, how, the ✗ line says, its fix says); each on a fresh setup (plan item 26)
+PROBLEMS = [
+    ("the installed server differs from the package's",
+     lambda s: s.replace(os.path.join(s.env.server_dir, "dbmcp", "server.py"), "import", "import  "),
+     "和这个发布包", "运行这个发布包的 install.cmd"),
+    ("no server installed", lambda s: shutil.rmtree(s.env.server_dir), "服务器：没有安装", "运行 install.cmd"),
+    ("the Python install used is gone",
+     lambda s: s.replace(ins.record_path(s.env), json.dumps(sys.executable)[1:-1], json.dumps(missing(s))[1:-1]),
+     "安装时用的 Python 不在了", "会改用它找到的 Python"),
+    ("Codex has no registration",
+     lambda s: s.replace(s.path("codex"), read(s.path("codex")), ins.codex_text(read(s.path("codex")), {})),
+     "Codex：daz 没有登记", "运行 install.cmd"),
+    ("Cursor's daz is another program",
+     lambda s: s.edit_json("cursor", lambda v: v.update(daz={"command": "uvx", "args": ["daz-mcp-server"]})),
+     "Cursor（Grok Build）：daz 登记的是别的程序（uvx）", "会换成本项目的"),
+    ("dsh's Python is gone", lambda s: s.replace(s.path("dsh"), sys.executable, missing(s)),
+     "dsh：daz 登记的 Python 不存在", "会改用它找到的 Python"),
+    ("Claude Code's daz starts the other app", set_args("claude", "daz", lambda s, a: a[:3] + ["blender", *a[4:]]),
+     "Claude Code：daz 参数不对", "运行 install.cmd"),
+    ("Claude Code's blender starts another copy of the server", set_args("claude", "blender",
+                                                                         lambda s, a: [a[0], other_server(s), *a[2:]]),
+     "Claude Code：blender 登记的是另一份服务器", "改成装着的这份"),
+    ("Cursor's blender names a server that is gone",
+     set_args("cursor", "blender", lambda s, a: [a[0], os.path.join(s.home, "x", ins.SERVER_SCRIPT), *a[2:]]),
+     "Cursor（Grok Build）：blender 登记的服务器不存在", "运行 install.cmd"),
+    ("Claude Code's daz runs Python 3.12",
+     lambda s: s.edit_json("claude", lambda v: v["daz"].update(command=old_python(s))),
+     "Claude Code：daz 登记的 Python 是 3.12，需要 3.13", "用 --python 指定"),
+    ("Blender 5.3 has no extension", lambda s: s.env.blender.update(installed=False, enabled=False),
+     "Blender 5.3：没装扩展", "装了新版本的 Blender 后要再运行一次"),
+    ("Blender 5.3's extension is off", lambda s: s.env.blender.update(enabled=False),
+     "Blender 5.3：扩展装了但没启用", "启用 DazBlenderMCP"),
+    ("Blender 5.3 has an older extension", lambda s: s.env.blender.update(version="0.1.0"),
+     f"Blender 5.3：扩展是 0.1.0，服务器是 {ins.__version__}", "关掉 Blender 后运行 install.cmd"),
+    ("Blender 5.3 has a Ferry too old", lambda s: s.env.blender.update(ferry="0.1.5"),
+     "Blender 5.3：Ferry 0.1.5 太旧，互传要 0.2.0 起", "在这个 Blender 里装 Ferry 0.3.0"),
+    ("the Daz plugin is not there", lambda s: os.remove(os.path.join(s.plugins, ins.DLL)),
+     "DAZ Studio 插件：没有安装", "关掉 DAZ Studio 后运行 install.cmd"),
+    ("the Daz plugin differs", lambda s: s.replace(os.path.join(s.plugins, ins.DLL), "the", "an old"),
+     "DAZ Studio 插件：和这个发布包里的不同", "关掉 DAZ Studio 后运行这个发布包的 install.cmd"),
+    ("Ferry's Daz scripts are too old", lambda s: s.ferry_daz("0.1.0"), "Ferry 0.1.0 太旧", "它把 DAZ 脚本和 Blender 扩展一起装好"),
+]
+
+# (what, how, the line that is printed): worth knowing, not a problem (exit 0)
+NOTES = [
+    ("Ferry 0.2 in Daz", lambda s: s.ferry_daz("0.2.1"), "! DAZ Studio（", "Ferry 0.2.1。互传能用；只送姿势或滑杆（update）要 0.3.0 起"),
+    ("Ferry's extension off", lambda s: s.env.blender.update(ferry=None), "! Blender 5.3：Ferry 的扩展装了但没启用", ""),
+    ("no Ferry anywhere", lambda s: (s.env.blender.update(ferry=None, ferry_installed=False), os.remove(s.ferry_script)),
+     "– Blender 5.3：没有 Ferry（DazBlenderBridge）", ""),
+    ("a Daz with an older plugin listens", lambda s: s.listen("0.1.0"),
+     "! DAZ Studio（pid 4242）在监听，但插件是 0.1.0", f"服务器是 {ins.__version__}：重开 DAZ Studio"),
+    ("Smart App Control on", lambda s: setattr(s.env, "sac", 1), "! Windows 的智能应用控制开着", "DAZ Studio 可能载入不了"),
+    ("a Claude Code project registers its own daz",
+     lambda s: s.replace(s.path("claude"), '"mcpServers"', '"projects": {"E:/game": {"mcpServers": {"daz": {}}}}, '
+                                                           '"mcpServers"'),
+     "! 项目 E:/game 的本地登记 daz 会盖住这次的登记", "claude mcp remove daz -s local"),
+]
+
+
+class TestStatus(unittest.TestCase):
+    """install.cmd status (status.cmd) as a self-check (plan item 26): read only, ✓ or ✗ per item with a fix after
+    each ✗, exit 1 and the number of problems when there are any."""
+
+    def test_all_fine(self):
+        s = Setup(self)
+        s.listen(ins.__version__)
+        before = {p: read(p) for p in map(s.path, ("codex", "cursor", "dsh", "claude"))}
+        code, lines = s.status()
+        self.assertEqual(code, 0, "\n".join(lines))
+        self.assertEqual(lines[-1], "没有发现问题。")
+        self.assertFalse([x for x in lines if x.startswith(("✗", "!"))], "\n".join(lines))
+        for start in ("✓ 服务器 ", "✓ Python ", "✓ Claude Code：daz 和 blender 已登记", "✓ Codex：daz 和 blender 已登记",
+                      "✓ Cursor（Grok Build）：daz 和 blender 已登记", "✓ dsh：daz 和 blender 已登记",
+                      f"✓ Blender 5.3：扩展 {ins.__version__} 已安装并启用", "✓ Blender 5.3：Ferry 0.3.0",
+                      "✓ DAZ Studio 插件：已安装", "✓ DAZ Studio（", "✓ DAZ Studio（pid 4242）在监听", "– Blender：现在没有在监听"):
+            self.assertTrue(any(x.startswith(start) for x in lines), (start, lines))
+        self.assertIn("与发布包里的相同", "\n".join(lines))
+        self.assertEqual({p: read(p) for p in before}, before)  # read only
+
+    def test_each_problem_is_reported_with_its_fix(self):
+        for what, breaks, says, fix in PROBLEMS:
+            with self.subTest(what):
+                s = Setup(self)
+                breaks(s)
+                code, lines = s.status()
+                shown = "\n".join(lines)
+                found = [i for i, x in enumerate(lines) if x.startswith("✗ ") and says in x]
+                self.assertTrue(found, shown)
+                self.assertTrue(lines[found[0] + 1].startswith("    修法：") and fix in lines[found[0] + 1], shown)
+                self.assertEqual(code, 1, shown)
+                problems = sum(x.startswith("✗ ") for x in lines)
+                self.assertEqual(lines[-1], f"发现 {problems} 个问题，修法见上面每个 ✗ 下面；修好后再运行一次自检。")
+
+    def test_what_is_only_worth_knowing(self):
+        for what, change, start, says in NOTES:
+            with self.subTest(what):
+                s = Setup(self)
+                change(s)
+                code, lines = s.status()
+                shown = "\n".join(lines)
+                self.assertTrue(any(x.startswith(start) and says in x for x in lines), shown)
+                self.assertEqual((code, lines[-1]), (0, "没有发现问题。"), shown)
+
+    def test_smart_app_control_state(self):
+        # Microsoft's "Test your app with Smart App Control": 0 off, 1 on (enforcement), 2 evaluation (blocks nothing)
+        for state, shown in ((0, False), (1, True), (2, False), (None, False)):
+            s = Setup(self)
+            s.env.sac = state
+            _, lines = s.status()
+            self.assertEqual(any("智能应用控制" in x for x in lines), shown, (state, lines))
+
+    def test_real_registry_is_not_read_in_tests(self):
+        env = ins.Env(home=temp_dir(self))
+        self.assertIsNone(env.smart_app_control())
+        self.assertEqual(env.daz_content_dirs(), [])
 
 
 if __name__ == "__main__":

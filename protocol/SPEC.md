@@ -485,16 +485,22 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   "Environment Options"; the first, said in a note, when there are several) inside one undo step named
   `DazBlenderMCP set_environment` (D6). A scene without one (Daz Studio adds it at the first Iray render, D10) gets one
   made with `new DzEnvironmentNode()` and `Scene.addNode` inside the step, so undo removes it again (measured
-  2026-12-07 in DS 6.26); a Daz Studio whose scripts lack the class is `failed`. `mode` sets Environment Mode by item
+  2026-12-07 in DS 6.26); a Daz Studio whose scripts lack the class is `failed`. A scene without Iray's Tonemapper
+  Options node (`DzTonemapperNode`, also added at the first Iray render) gets one with its defaults in the same step:
+  without it DazBlenderBridge's export carries no tone mapping (D11; measured 2026-12-09). Those defaults are the
+  values of the node Daz Studio makes at a new scene's first Iray render, all 13 the same (DS 6.26, measured
+  2026-12-09, `tests/daz/probe_tonemapper.dsa`), so a later render in Daz Studio looks as it would have. A Daz Studio
+  whose scripts lack that class still gets the environment set, with a note. `mode` sets Environment Mode by item
   index (`dome_and_scene`, `dome_only`, `sun_sky_only`, `scene_only`), `hdri` the Environment Map with `setMap` (a
   float property with a map: `setValue` with a path breaks it, measured) from an absolute path without `..` of an
   existing image file (`.hdr`, `.exr`, `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`), or `''` to remove the map,
   `intensity` Environment Intensity (0 or more), `rotation_degrees` Dome Rotation (0 to 360) and `draw_dome` Draw
   Dome. Every argument is checked before anything changes: none at all, and an image file that does not exist (Daz
   Studio would show a message), are `invalid_arguments`. A map Daz Studio does not take cancels the step (`failed`).
-  The result gives the node, its id, whether it was made, the settings before (null for a new node) and after (mode
-  with its label, map, intensity, rotation, dome drawn), the undo step's name and notes (several environment nodes; an
-  active renderer other than Iray, whose settings these are not).
+  The result gives the node, its id, whether it was made and whether a Tonemapper Options node was, the settings
+  before (null for a new node) and after (mode with its label, map, intensity, rotation, dome drawn), the undo step's
+  name and notes (no Tonemapper class; several environment nodes; an active renderer other than Iray, whose settings
+  these are not).
 - **D14 Exporting.** `export_file` writes `nodes` (found as D3 does; default: the selected nodes, a selected bone
   standing for its figure; none, or a named bone, is `invalid_arguments`) to `file`, an absolute path without `..` in
   an existing folder outside the content directories, whose extension picks Daz Studio's exporter: `.fbx`

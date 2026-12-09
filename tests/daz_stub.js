@@ -45,6 +45,7 @@ const ANCESTORS = {
     DzFloatColorProperty: ["DzColorProperty", "DzIntProperty", "DzNumericProperty", "DzProperty"],
     DzStringProperty: ["DzProperty"], DzNumericNodeProperty: ["DzNumericProperty", "DzProperty"],
     DzNodeProperty: ["DzProperty"], DzEnvironmentNode: ["DzNode"], DzImageProperty: ["DzProperty"],
+    DzTonemapperNode: ["DzNode"],
     // surfaces: Genesis 9's are all "Iray Uber" (DzUberIrayMaterial, DazBlenderBridge's platform-facts.md)
     DzMaterial: [], DzUberIrayMaterial: ["DzMaterial"], DzDefaultMaterial: ["DzMaterial"],
 };
@@ -739,6 +740,9 @@ function created(cls) {
     if (cls === "DzEnvironmentNode") {
         return makeNode({cls: cls, name: "Environment Options", props: environmentProps(spec.environment || {})}, null);
     }
+    if (cls === "DzTonemapperNode") {
+        return makeNode({cls: cls, name: "Tonemapper Options", props: []}, null);
+    }
     // photometric lights: measured property names (DS 6.26)
     const props = cls === "DzSpotLight" || cls === "DzPointLight"
         ? [{name: "Photometric Mode", cls: "DzBoolProperty", value: 0}, {name: "Flux", value: 1500, max: 1e9}]
@@ -788,6 +792,8 @@ const sandbox = {
     DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size,
     // `environment.noClass`: a Daz Studio whose scripts cannot make the node
     DzEnvironmentNode: (spec.environment || {}).noClass ? undefined : function () { return created("DzEnvironmentNode"); },
+    // `tonemapper.noClass`: a Daz Studio whose scripts cannot make Iray's Tonemapper Options node
+    DzTonemapperNode: (spec.tonemapper || {}).noClass ? undefined : function () { return created("DzTonemapperNode"); },
     DzNode: function () { return created("DzNode"); },
     DzBasicCamera: function () { return created("DzBasicCamera"); },
     DzSpotLight: function () { return created("DzSpotLight"); },

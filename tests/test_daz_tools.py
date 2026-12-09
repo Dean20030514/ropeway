@@ -1254,6 +1254,9 @@ class DazScriptTest(unittest.TestCase):
         env = {n["path"]: n for n in got["state"]}["Environment Options"]
         self.assertEqual((r["node"], r["id"], r["created"], r["before"], r["undo"]),
                          ("Environment Options", env["id"], True, None, "DazBlenderMCP set_environment"))
+        # and Iray's Tonemapper Options, in the same step: without it an export carries no tone mapping
+        self.assertIs(r["tonemapper_created"], True)
+        self.assertEqual([n["cls"] for n in got["state"]].count("DzTonemapperNode"), 1)
         self.assertEqual(r["after"], {"mode": "dome_only", "mode_label": "Dome Only", "hdri": hdr, "intensity": 2.5,
                                       "rotation_degrees": 90, "draw_dome": True})
         self.assertEqual((env["props"]["Environment Mode"], env["props"]["Draw Dome"], env["maps"]),
@@ -1273,6 +1276,19 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(r["notes"], ["the scene has 2 environment nodes; the first was set",
                                       "the active renderer is 3Delight: these are Iray's settings"])
         self.assertEqual({n["id"]: n["maps"] for n in got["state"]}[80], {"Environment Map": None})
+        # a scene with its Tonemapper Options keeps that one
+        tone = {"name": "Tonemapper Options", "id": 82, "cls": "DzTonemapperNode"}
+        got = self.ok("set_environment", {"intensity": 3}, nodes=[old, tone])
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertIs(r["tonemapper_created"], False)
+        self.assertEqual([n["id"] for n in got["state"] if n["cls"] == "DzTonemapperNode"], [82])
+        # a Daz Studio whose scripts cannot make it: the environment is set, and the note says what that means
+        got = self.ok("set_environment", {"intensity": 3}, nodes=[old], tonemapper={"noClass": True})
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertIs(r["tonemapper_created"], False)
+        self.assertNotIn("DzTonemapperNode", [n["cls"] for n in got["state"]])
+        self.assertIn("cannot make Iray's Tonemapper Options node (no DzTonemapperNode): an export carries no tone "
+                      "mapping", r["notes"][0])
 
         for args, words in [({}, "nothing to set"), ({"mode": "dome"}, "mode must be one of dome_and_scene, dome_only"),
                             ({"hdri": "sky.hdr"}, "absolute path"), ({"hdri": tmp + "/../sky.hdr"}, "'..'"),
@@ -1286,6 +1302,7 @@ class DazScriptTest(unittest.TestCase):
             self.assertIn(words, got["out"]["error"]["message"], args)
             self.assertEqual(got["undo"], [], args)
             self.assertNotIn("Environment Options", [n["path"] for n in got["state"]], args)
+            self.assertNotIn("DzTonemapperNode", [n["cls"] for n in got["state"]], args)
         # Daz Studio does not take the image: the step (with the node it made) is cancelled
         got = self.run_tool("set_environment", {"hdri": hdr}, environment={"refuses": True})
         self.assertEqual((got["out"]["error"]["code"], got["undo"]), ("failed", ["hold", "cancel"]))

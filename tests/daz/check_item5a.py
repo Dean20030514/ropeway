@@ -22,7 +22,7 @@ check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailb
       were), a camera given as a node goes alone, the refusals (nothing selected without all_cameras, all_cameras
       with update) write nothing, and the default folder is named Cameras-<time> (removed afterwards). With job
       "lights" (DazBlenderBridge 32484a5) a point light too, which all_cameras leaves out, and the same for
-      all_lights (its package also carries the Iray environment set_environment set; the default folder
+      all_lights (its package also carries the Iray environment and tone mapping set_environment made; the default folder
       Lights-<time>).
 Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
 Rules: protocol/SPEC.md D11 (named in each check), with S9.
@@ -331,10 +331,12 @@ class Check:
             self.must(f"create_node: {kind} {label}", d, d or text)
         self.exports_all("all_cameras", "cameras", ["Cam A", "Cam B"], "Cameras")
         if self.job.get("lights"):
-            # Iray's Environment Options node: Daz Studio makes it at a scene's first Iray render (rule D10), and
-            # without it DazBlenderBridge writes no environment (measured 2026-12-09: null, no warning)
+            # Iray's Environment and Tonemapper Options nodes: Daz Studio makes them at a scene's first Iray render
+            # (rule D10), and without them DazBlenderBridge writes no environment and no tone mapping (measured
+            # 2026-12-09: null, no warning); set_environment makes both (rule D13)
             _, d, text, _ = self.tool("set_environment", {"mode": "dome_only", "intensity": 2.5, "draw_dome": False})
-            self.must("set_environment: the Environment Options node", d, d or text)
+            self.must("set_environment: the Environment and Tonemapper Options nodes",
+                      d and d.get("tonemapper_created") is True, d or text)
             self.exports_all("all_lights", "lights", ["Lamp"], "Lights")
 
     def exports_all(self, option, kind, labels, prefix):
@@ -358,12 +360,13 @@ class Check:
                    and not d.get(other) and sorted(c["label"] for c in manifest.get(kind, [])) == labels
                    and not manifest.get("objects") and not manifest.get(other),
                    {"result": d or text, "manifest": {k: manifest.get(k) for k in ("cameras", "lights")}})
-        if kind == "lights":  # the tone mapper is recorded only: this scene has had no Iray render
-            env = manifest.get("environment") or {}
+        if kind == "lights":
+            env, tone = manifest.get("environment") or {}, manifest.get("tone_mapping") or {}
             self.record["lights"]["package"] = {k: manifest.get(k) for k in ("environment", "tone_mapping")}
-            self.check("the package carries Iray's environment as set_environment set it (DazBlenderBridge 32484a5)",
-                       env.get("mode") == "dome_only" and env.get("intensity") == 2.5 and env.get("draw_dome") is False,
-                       self.record["lights"]["package"])
+            self.check("the package carries Iray's environment as set_environment set it, and the tone mapping of the "
+                       "Tonemapper Options node it made (DazBlenderBridge 32484a5; rule D13)",
+                       env.get("mode") == "dome_only" and env.get("intensity") == 2.5 and env.get("draw_dome") is False
+                       and tone.get("enabled") is True and tone.get("film_iso", 0) > 0, self.record["lights"]["package"])
         diff = fingerprint_diff(fp0["values"], fp1["values"])
         self.check("the scene is as it was and nothing went into the undo history (rule D11)",
                    not diff["changed"] and not diff["removed"] and not diff["added"]

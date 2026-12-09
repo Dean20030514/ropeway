@@ -50,6 +50,17 @@
         }
         return null;
     }
+    // Iray's Tonemapper Options node: its id and the values DazBlenderBridge exports (plan item 25)
+    function tonemapper(n) {
+        const out = { id: n.elementID, name: n.getName() };
+        ["Tone Mapping Enable", "Film ISO", "Shutter Speed", "Aperture", "cm2 Factor", "Burn Highlights",
+         "Crush Blacks", "Saturation", "Vignetting", "Gamma"].forEach(function (name) {
+            const p = own(n, name);
+            out[name] = p ? p.getValue() : null;
+        });
+        return out;
+    }
+
     function environment(n) {
         const mode = own(n, "Environment Mode");
         const map = own(n, "Environment Map");
@@ -90,6 +101,7 @@
             file: String(Scene.getFilename() || "").replace(/\\/g, "/"),
             needs_save: Scene.needsSave(),
             environments: nodes.filter(function (n) { return n.inherits("DzEnvironmentNode"); }).map(environment),
+            tonemappers: nodes.filter(function (n) { return n.inherits("DzTonemapperNode"); }).map(tonemapper),
             renderer: App.getRenderMgr().getActiveRenderer() ? App.getRenderMgr().getActiveRenderer().className() : null,
             nodes: ids,
         };

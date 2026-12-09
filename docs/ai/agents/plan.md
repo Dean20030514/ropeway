@@ -414,7 +414,10 @@
       - SunSky 加可选的 `sun_disk_intensity`：本项目不读 SunSky。
       - 圆柱灯导入成发光的管状网格，仍列在它的 `lights` 结果里：我们的灯光行照样带包内 id；`get_object_details` 和场景概要只在类型为 LIGHT 时读灯光数据，不受影响。
       - 带形状的测光聚光灯改成面光；“Sun-Sky”世界改成两个天空纹理加混合节点：我们的 `set_world` 只改简单结构的世界，其他结构的世界保留原样（加假用户），给场景新建一个世界（规格 B15），不受影响。
-      - 它建议 `set_environment` 顺便建 `DzTonemapperNode`，让导出带上色调映射：要不要加待用户决定。DS6 SDK 的 DAZ Script 文档里没有这个类（`DzEnvironmentNode` 也没有，我们按 `typeof` 判断后使用），它在隔离实例里实测 `Scene.addNode(new DzTonemapperNode())` 可用。
+      - 它建议 `set_environment` 顺便建 `DzTonemapperNode`，让导出带上色调映射。用户选“现在就加”（2026-12-09），已加，见下一条。DS6 SDK 的 DAZ Script 文档里没有这个类（`DzEnvironmentNode` 也没有，我们按 `typeof` 判断后使用），它在隔离实例里实测 `Scene.addNode(new DzTonemapperNode())` 可用。
+    - `set_environment` 建色调映射节点（2026-12-09，用户选“现在就加”；规划外的小改动，起因是 Ferry `ede25bd` 的建议）：场景没有 Iray 的 Tonemapper Options 节点时，和环境节点在同一个撤销步骤里一并建好，用类的默认值；结果加 `tonemapper_created`；DAZ 的脚本里没有这个类时照样设置环境，并在 notes 里说明导出不带色调映射。工具说明改写后反而短了 3 个字符（DAZ 端 19,946，可见 16,496），预算不动。
+      - 测试：`test_set_environment` 加新建、已有节点不重建、没有类时的说明，参数被拒时不建节点；负向对照（去掉建节点、已有节点照建、不查类、去掉说明、结果写死）各自变红。
+      - 实测：`tests/daz/probe_tonemapper.dsa`（隔离实例 McTone，run `20261209-083859-Tone`）对比脚本新建的节点和新场景第一次 Iray 渲染时 DAZ 自己建的节点，13 个值完全相同（Burn Highlights 1、Crush Blacks 0、ISO 100、快门 128、光圈 8、Gamma 2.2 等），所以之后在 DAZ 里渲染观感不变。DAZ 界面的“新建色调映射节点”动作没测：它弹出起名对话框，`-noPrompt` 的 DAZ 随即自己退出（run `20261209-083821-Tone`，驱动照常清理，真实配置未变）。9b 复跑 43 项通过（run `item9b-20261209-083344`）：两个节点同一步建好，一次撤销都撤掉。5a 相机和灯光那一轮用 Ferry `ede25bd`（`--bridge work\bridge-ede25bd`）27 项通过（`item5a-20261209-083939`），包里的 `tone_mapping` 从 null（改动前 `item5a-20261209-072148`）变成完整的色调映射。
 
 ### 26. 安装自检和排错
 

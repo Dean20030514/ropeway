@@ -2070,6 +2070,10 @@
         if (!found.length && typeof DzEnvironmentNode !== "function") {
             fail("failed", "this Daz Studio cannot make Iray's Environment Options node (no DzEnvironmentNode)");
         }
+        // Iray's Tonemapper Options node, which Daz Studio also adds at a scene's first Iray render: without it an
+        // export carries no tone mapping (DazBlenderBridge 32484a5, measured 2026-12-09), so it is made here too
+        var toneMapped = Scene.getNodeList().filter(function (n) { return n.inherits("DzTonemapperNode"); }).length > 0;
+        var makeTone = !toneMapped && typeof DzTonemapperNode === "function";
         var before = found.length ? environmentNow(found[0]) : null;
         var node = withUndo("set_environment", function () {
             var env = found[0];
@@ -2077,6 +2081,9 @@
                 // Daz Studio adds this node at a scene's first Iray render (D10); made here, it goes with the undo
                 env = new DzEnvironmentNode();
                 Scene.addNode(env);
+            }
+            if (makeTone) {
+                Scene.addNode(new DzTonemapperNode());
             }
             if (mode >= 0) {
                 ownProperty(env, "Environment Mode").setValue(mode);
@@ -2099,9 +2106,13 @@
             }
             return env;
         });
-        var out = record({node: pathOf(node), id: node.elementID, created: !before, before: before,
-                          after: environmentNow(node), undo: "DazBlenderMCP set_environment"});
+        var out = record({node: pathOf(node), id: node.elementID, created: !before, tonemapper_created: makeTone,
+                          before: before, after: environmentNow(node), undo: "DazBlenderMCP set_environment"});
         var notes = [];
+        if (!toneMapped && !makeTone) {
+            notes.push("this Daz Studio cannot make Iray's Tonemapper Options node (no DzTonemapperNode): an export " +
+                       "carries no tone mapping until the scene's first Iray render");
+        }
         if (found.length > 1) {
             notes.push("the scene has " + found.length + " environment nodes; the first was set");
         }

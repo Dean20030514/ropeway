@@ -297,7 +297,7 @@ def _daz_tools():
              required=("manifest",), read_only=False, destructive=True, idempotent=False),
         tool("set_environment", "Set the Daz environment",
              "Set Daz Studio's Iray environment: mode, HDRI map ('' removes it), intensity, dome rotation, whether "
-             "the dome is drawn. Uses the Environment Options node (made if missing).",
+             "the dome is drawn. Adds Environment and Tonemapper nodes if missing.",
              {"mode": {"type": "string", "enum": list(DAZ_ENV_MODES)},
               "hdri": {"type": "string", "maxLength": 500},
               "intensity": {"type": "number", "minimum": 0, "maximum": 10000},

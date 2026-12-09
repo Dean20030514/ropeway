@@ -1,0 +1,116 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Measures Iray's Tonemapper Options node as two sources make it in a new scene (rule D13, plan item 25):
+// `new DzTonemapperNode()` (what set_environment does) and the scene's first Iray render (rule D10), so that
+// set_environment's node can be compared with the one Daz Studio would have made. Daz Studio's own "New Tonemapper
+// Options Node" action (DzNewTonemapperNodeAction) is left out: it opens a dialog asking for a name, and a Daz started
+// with -noPrompt exited by itself when it did (measured 2026-12-09). No Daz content: the render is of an empty scene through a new
+// camera, 5 s at most. Run it with
+//   pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_tonemapper.dsa -Instance Tone -NoListen
+// It writes result.json into its run folder: each source's values by property name (labels are localized), then
+// done.json. Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, errors: [] };
+    const NAMES = ["Tone Mapping Enable", "Film ISO", "Shutter Speed", "Aperture", "cm2 Factor", "Burn Highlights",
+                   "Crush Blacks", "Saturation", "Vignetting", "Gamma", "White Point", "White Point Scale",
+                   "Exposure Value"];
+
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(JSON.stringify(value, null, 1).replace(/[^\x00-\x7e]/g, "?"));
+        f.close();
+    }
+    function nodes(cls) {
+        return Scene.getNodeList().filter(function (n) { return n.inherits(cls); });
+    }
+    function values(n) {
+        const row = { name: String(n.getName()) };
+        const list = n.getPropertyList();
+        NAMES.forEach(function (name) {
+            for (let i = 0; i < list.length; i++) {
+                const p = list[i];
+                if (String(p.getName()) !== name) { continue; }
+                if (p.inherits("DzColorProperty")) {
+                    const c = p.getColorValue();
+                    row[name] = [c.red, c.green, c.blue];
+                } else {
+                    row[name] = p.getValue();
+                }
+                return;
+            }
+            row[name] = null;
+        });
+        return row;
+    }
+    function step(name, fn) {
+        try {
+            out[name] = fn();
+        } catch (e) {
+            out.errors.push(name + ": " + e + (e.lineNumber ? " (line " + e.lineNumber + ")" : ""));
+        }
+    }
+    function drop(cls) {
+        nodes(cls).forEach(function (n) { Scene.removeNode(n); });
+    }
+    function setNamed(holder, name, value, log) {
+        const list = holder.getPropertyList();
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i].getName()) === name) {
+                list[i].setValue(value);
+                log[name] = list[i].getValue();
+                return;
+            }
+        }
+        log[name] = "missing";
+    }
+
+    step("start", function () {
+        return { tonemappers: nodes("DzTonemapperNode").length, environments: nodes("DzEnvironmentNode").length };
+    });
+    step("script", function () {
+        const tm = new DzTonemapperNode();
+        Scene.addNode(tm);
+        const row = values(tm);
+        drop("DzTonemapperNode");
+        return row;
+    });
+    step("render", function () {
+        const log = {};
+        const rm = App.getRenderMgr();
+        const iray = rm.findRenderer("DzIrayRenderer");
+        if (!iray) { return "no DzIrayRenderer"; }
+        rm.setActiveRenderer(iray);
+        setNamed(iray.getPropertyHolder(), "Max Time", 5, log);
+        setNamed(iray.getPropertyHolder(), "Max Samples", 8, log);
+        const cam = new DzBasicCamera();
+        Scene.addNode(cam);
+        const opts = rm.getRenderOptions();
+        opts.renderImgToId = DzRenderOptions.DirectToFile;
+        opts.renderImgFilename = dir + "/tone.png";
+        opts.renderViewport = false;
+        MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam);
+        opts.camera = cam;
+        log.before = { tonemappers: nodes("DzTonemapperNode").length, environments: nodes("DzEnvironmentNode").length };
+        const t = Date.now();
+        log.doRender = String(rm.doRender(opts));
+        log.seconds = (Date.now() - t) / 1000;
+        log.written = new DzFileInfo(dir + "/tone.png").exists();
+        log.tonemappers = nodes("DzTonemapperNode").map(values);
+        log.environments = nodes("DzEnvironmentNode").length;
+        return log;
+    });
+    try {
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length;
+    writeJson("result.json", out);
+    writeJson("done.json", { ok: out.ok });
+})();

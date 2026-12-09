@@ -188,10 +188,12 @@ class Check:
                    marked == {n: ({"anthropic/requiresUserInteraction": True}, True, True) for n in CONFIRMED},
                    marked)
         s0 = self.state()
-        self.record["start"] = {k: s0[k] for k in ("node_count", "file", "needs_save", "environments", "renderer")}
+        self.record["start"] = {k: s0[k] for k in ("node_count", "file", "needs_save", "environments", "tonemappers",
+                                                   "renderer")}
         self.must("Daz starts with NVIDIA Iray", s0["renderer"] == "DzIrayRenderer", self.record["start"])
-        self.check("a new scene has no Environment Options node before its first render (rule D13's premise)",
-                   s0["environments"] == [], s0["environments"])
+        self.check("a new scene has no Environment or Tonemapper Options node before its first render (rule D13's "
+                   "premise)", s0["environments"] == [] and s0["tonemappers"] == [],
+                   {k: s0[k] for k in ("environments", "tonemappers")})
         _, info, text = self.tool("get_app_info")
         self.dirs = [d.replace("\\", "/") for d in (info or {}).get("content_directories") or []]
         self.must("get_app_info lists the content directories (rule S15)", self.dirs, text)
@@ -205,24 +207,33 @@ class Check:
         s = self.state()
         env = s["environments"]
         e = env[0] if env else {}
-        self.record["environment"] = {"result": d or text, "daz": env}
+        self.record["environment"] = {"result": d or text, "daz": env, "tonemappers": s["tonemappers"]}
         self.must("set_environment makes Environment Options and sets mode, map, intensity, rotation and dome as one "
                   "undo step (rule D13)",
                   d.get("created") is True and len(env) == 1 and e["mode"] == 1 and same_path(e["map"], hdr)
                   and abs(e["intensity"] - 2) < 1e-6 and abs(e["rotation"] - 45) < 1e-6 and e["draw_dome"] is False
                   and s["undo_caption"] == ours("set_environment") and d["after"]["mode"] == "dome_only"
                   and same_path(d["after"]["hdri"], hdr), self.record["environment"])
+        tone = s["tonemappers"]
+        self.check("set_environment also makes Iray's Tonemapper Options node, in the same step, Tone Mapping on "
+                   "(rule D13; without it an export carries no tone mapping)",
+                   d.get("tonemapper_created") is True and len(tone) == 1 and tone[0]["Tone Mapping Enable"]
+                   and s["undo_caption"] == ours("set_environment"), {"result": d or text, "daz": tone})
         undone = self.daz("undo")
-        self.check("one undo removes the node set_environment made (rule D13)", self.state()["environments"] == [],
-                   undone)
+        s = self.state()
+        self.check("one undo removes both nodes set_environment made (rule D13)",
+                   s["environments"] == [] and s["tonemappers"] == [], {"undo": undone, "environments":
+                                                                       s["environments"], "tonemappers": s["tonemappers"]})
         _, d, text = self.tool("set_environment", {"hdri": hdr})
         _, d2, text2 = self.tool("set_environment", {"hdri": ""})
         s = self.state()
         env = s["environments"]
-        self.check("set_environment uses the scene's node and '' removes the map (rule D13)",
+        self.check("set_environment uses the scene's nodes and '' removes the map (rule D13)",
                    d.get("created") is True and d2.get("created") is False and len(env) == 1
+                   and d.get("tonemapper_created") is True and d2.get("tonemapper_created") is False
+                   and len(s["tonemappers"]) == 1
                    and env[0]["map"] is None and same_path(d2["before"]["hdri"], hdr) and d2["after"]["hdri"] is None,
-                   {"first": d or text, "second": d2 or text2, "daz": env})
+                   {"first": d or text, "second": d2 or text2, "daz": env, "tonemappers": s["tonemappers"]})
         self.daz("undo")
         env = self.state()["environments"]
         self.check("one undo puts the map back (rule D13)", len(env) == 1 and same_path(env[0]["map"], hdr), env)

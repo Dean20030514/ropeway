@@ -86,11 +86,19 @@ def channels_from_matrix(r, rotation_order):
         raise ValueError(f"unknown rotation order {rotation_order!r}")
     i, j, k = ("XYZ".index(a) for a in rotation_order)
     e = 1.0 if (j - i) % 3 == 1 else -1.0  # +1 for cyclic orders (XYZ, YZX, ZXY)
-    s = max(-1.0, min(1.0, -e * r[k][i]))
-    b = math.asin(s)
-    if abs(s) < 1.0 - 1e-12:
+    s = -e * r[k][i]
+    # Near +-90 degrees a matrix's float noise must not grow (plan item 17.4's 9.1 rerun: l_upperarm at 89.88 degrees
+    # came to Daz 0.005 degrees off; test_rotation). So the middle angle is atan2 with cos(b) from the same row, not
+    # asin(s), which multiplies the noise by 1/cos(b); and the last angle comes from full-size elements given the
+    # first (Eigen's EulerAngles), not from elements scaled by cos(b) like the first, so it takes up the first one's
+    # noise instead of adding its own. Gimbal lock is told by cos(b), not by s: noise takes s past 1 at 89.99 degrees,
+    # and the branch below assumes b is +-90 (an error about cos(b), here at most 1e-6, as Blender's 16 FLT_EPSILON).
+    cy = math.hypot(r[k][j], r[k][k])
+    b = math.atan2(s, cy)
+    if cy > 1e-6:
         a = math.atan2(e * r[k][j], r[k][k])
-        c = math.atan2(e * r[j][i], r[i][i])
+        sa, ca = math.sin(a), math.cos(a)
+        c = math.atan2(sa * r[i][k] - e * ca * r[i][j], ca * r[j][j] - e * sa * r[j][k])
     else:
         a = math.atan2(-e * r[j][k], r[j][j])
         c = 0.0

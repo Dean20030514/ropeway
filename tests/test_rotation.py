@@ -79,6 +79,24 @@ class RotationTest(unittest.TestCase):
                     self.assertVec(a[i][:3], b[i][:3], 1e-6)
                 self.assertEqual(got["XYZ".index(order[2])], 0.0)
 
+    def test_channels_from_matrix_near_gimbal_lock_keeps_the_noise_small(self):
+        # A matrix read from a pose carries float noise (Blender evaluates in single precision). Near a middle angle
+        # of +-90 degrees the channels must still rebuild it to about the size of that noise: plan item 17.4's 9.1
+        # rerun, rigify-14, l_upperarm at 89.88 degrees, came to Daz 0.005 degrees off when the middle angle was
+        # asin(s), which multiplies the noise by 1/cos(b) (about 500 there).
+        import random
+        rng = random.Random(17)
+        worst = 0.0
+        for order in R.ORDERS:
+            for mid in (89.9, -89.878, 89.99):
+                for _ in range(10):
+                    ch = {order[0]: rng.uniform(-40, 40), order[1]: mid, order[2]: rng.uniform(-40, 40)}
+                    m = self._matrix(tuple(ch[a] for a in "XYZ"), order)
+                    m = [[m[r][c] + rng.uniform(-1e-7, 1e-7) for c in range(3)] for r in range(3)]
+                    back = self._matrix(R.channels_from_matrix(m, order), order)
+                    worst = max(worst, max(abs(back[r][c] - m[r][c]) for r in range(3) for c in range(3)))
+        self.assertLess(worst, 1e-6)
+
     def test_channels_from_matrix_wrong_order_does_not_round_trip(self):
         # negative control: decomposing with another order gives other channels
         m = self._matrix((10.0, -20.0, 35.0), "YZX")

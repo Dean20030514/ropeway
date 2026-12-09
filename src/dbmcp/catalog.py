@@ -270,8 +270,8 @@ def _daz_tools():
              "and attaches to that figure in Blender. folder: new or empty, outside content directories (default: "
              "under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values "
              "and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it "
-             "(DazBlenderBridge 0.3.0+). Cameras among the nodes go too (0.4.0+). Takes 10-30 s. Needs "
-             "DazBlenderBridge 0.2.0+.",
+             "(DazBlenderBridge 0.3.0+). Cameras among the nodes go too, all_cameras adds every scene camera "
+             "(0.4.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
               "folder": FILE,
               "morphs": {"type": "array", "maxItems": 500, "items": {"type": "string", "minLength": 1,
@@ -282,7 +282,8 @@ def _daz_tools():
                           "items": {"type": "string", "minLength": 1, "maxLength": 200}},
               "animation": {"type": "boolean", "default": False},
               "simulation": {"type": "boolean", "default": False},
-              "update": {"type": "string", "enum": ["pose", "sliders"]}},
+              "update": {"type": "string", "enum": ["pose", "sliders"]},
+              "all_cameras": {"type": "boolean", "default": False}},
              read_only=False, idempotent=False),
         tool("load_from_blender", "Load a package from Blender",
              "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their "

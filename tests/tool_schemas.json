@@ -529,6 +529,10 @@
       "pose",
       "sliders"
      ]
+    },
+    "all_cameras": {
+     "type": "boolean",
+     "default": false
     }
    },
    "additionalProperties": false

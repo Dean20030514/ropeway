@@ -4,7 +4,7 @@
 
 """Plan item 5a acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9).
 
-usage: python -I tests/daz/accept_item5a.py [--only main,missing] [--bridge <repo>] [--repo-scripts]
+usage: python -I tests/daz/accept_item5a.py [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
@@ -15,6 +15,9 @@ copy. Each run goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa an
   missing (instance McItem5aNone): DBB_SCRIPTS is a folder without them; export_to_blender says so. Then the same
       scene goes through DazBlenderBridge's exportPackage directly: what that adds to the scene is what the main run's
       export may add.
+  cameras (instance McItem5aCams): DBB_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given as
+      nodes (DazBlenderBridge 0.4.0, its plan item 19.1). Skipped, saying so, when --bridge's dbb_export.js has no
+      sceneCameras (it came with allCameras).
 Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
 (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
@@ -35,7 +38,8 @@ from accept_item2 import BUILT, DRIVER, INSTALLED, ROOT, digest  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "daz", "item5a_scene.dsa")
 CHECK = os.path.join(ROOT, "tests", "daz", "check_item5a.py")
-RUNS = {"main": "Item5a", "missing": "Item5aNone"}
+RUNS = {"main": "Item5a", "missing": "Item5aNone", "cameras": "Item5aCams"}
+WITH_BRIDGE = ("main", "cameras")  # the runs that give Daz DazBlenderBridge's scripts
 
 
 def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None, job_extra=None, tool_scripts=None):
@@ -51,7 +55,7 @@ def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None,
                        "bridgeScripts": scripts.replace("\\", "/"), **(job_extra or {})}, f)
         cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", instance or RUNS[mode], "-Job",
                job, "-TimeoutSec", "300", "-Then", check_script, "-ThenTimeoutSec", "1200"]
-        cmd += ["-BridgeScripts", scripts] if mode == "main" else []
+        cmd += ["-BridgeScripts", scripts] if mode in WITH_BRIDGE else []
         cmd += ["-RepoScripts"] if repo_scripts else []
         cmd += ["-ScriptsFolder", tool_scripts] if tool_scripts else []
         print(">", " ".join(cmd), flush=True)
@@ -78,7 +82,7 @@ def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None,
     except OSError:
         check(os.path.basename(check_script) + " ran", False, summary.get("thenExit"))
     check("DBB_SCRIPTS was what this run is about", summary.get("dbbScripts", "").endswith(
-        "DazBlenderBridge" if mode == "main" else "no-dbb-scripts"), summary.get("dbbScripts"))
+        "DazBlenderBridge" if mode in WITH_BRIDGE else "no-dbb-scripts"), summary.get("dbbScripts"))
     try:
         result = json.load(open(os.path.join(run, "result.json"), encoding="utf-8"))
     except (OSError, ValueError):
@@ -126,6 +130,12 @@ def main(argv):
     started = time.strftime("%Y%m%d-%H%M%S")
     record = {"started": started, "repo_scripts": repo_scripts, "plugin_sha256": digest(BUILT), "bridge": bridge,
               "checks": []}
+    with open(os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge", "dbb_export.js"), encoding="utf-8") as f:
+        has_cameras = "sceneCameras" in f.read()
+    if "cameras" in only and not has_cameras:
+        only.remove("cameras")
+        record["cameras_skipped"] = f"{bridge}'s Daz scripts have no sceneCameras (before DazBlenderBridge 0.4.0)"
+        print("cameras run skipped:", record["cameras_skipped"], flush=True)
     for mode in only:
         if drive(mode, bridge, repo_scripts, record) == 3:
             return 3

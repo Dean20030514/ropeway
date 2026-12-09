@@ -1556,7 +1556,8 @@
         var folder;
         if (spec === undefined) {
             var parent = slashes(App.getDocumentsPath()) + "/DazBlenderMCP/exports";
-            var name = String(node.getLabel()).replace(/[\\\/:*?"<>|]+/g, "_").trim().slice(0, 60) || "Scene";
+            var label = node ? String(node.getLabel()) : "Cameras";  // no node: all_cameras alone
+            var name = label.replace(/[\\\/:*?"<>|]+/g, "_").trim().slice(0, 60) || "Scene";
             folder = freeName(parent + "/" + name + (update ? "-" + update : "") + "-" + stamp(), "");
         } else {
             folder = absolutePath(spec, "folder", true);
@@ -1605,9 +1606,9 @@
 
     tools.export_to_blender = function (args) {
         var nodes = args.nodes !== undefined ? args.nodes.map(findNode) : Scene.getSelectedNodeList();
-        if (!nodes.length) {
-            fail("invalid_arguments", "nothing to export: give nodes, or select a figure, prop or camera in Daz " +
-                 "Studio");
+        if (!nodes.length && !args.all_cameras) {
+            fail("invalid_arguments", "nothing to export: give nodes, select a figure, prop or camera in Daz Studio, " +
+                 "or set all_cameras");
         }
         if (args.simulation && !args.animation) {
             fail("invalid_arguments", "simulation needs animation: true (dForce results go out with the animation)");
@@ -1625,12 +1626,23 @@
         if (update === "sliders" && args.animation) {
             fail("invalid_arguments", "update \"sliders\" sends no animation: send it with update \"pose\"");
         }
+        if (update !== undefined && args.all_cameras) {  // the exporter would ignore it without a word
+            fail("invalid_arguments", "an update sends no cameras: all_cameras does not apply to it");
+        }
         var folder = exportFolder(args.folder, nodes[0], update);
         var bridge = bridgeScript("dbb_export.js");
         if (update !== undefined && !versionAtLeast(String(bridge.PLUGIN_VERSION), BRIDGE_UPDATES)) {
             fail("failed", "update needs DazBlenderBridge " + BRIDGE_UPDATES + " or later; its Daz scripts installed " +
                  "in Daz Studio are version " + clip(String(bridge.PLUGIN_VERSION)) + ". The user can install Ferry " +
                  BRIDGE_UPDATES + " or later, which installs DazBlenderBridge's Daz scripts and Blender extension " +
+                 "together, and try again.");
+        }
+        // every camera in the scene: DazBlenderBridge's allCameras, which came with its sceneCameras (its plan item
+        // 19.1; its PLUGIN_VERSION did not change with it); an older exporter would ignore it
+        if (args.all_cameras && typeof bridge.sceneCameras !== "function") {
+            fail("failed", "all_cameras needs DazBlenderBridge 0.4.0 or later; its Daz scripts installed in Daz " +
+                 "Studio (version " + clip(String(bridge.PLUGIN_VERSION)) + ") export no cameras. The user can " +
+                 "install Ferry 0.4.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension " +
                  "together, and try again.");
         }
         // figures sent without the figure they are fitted to: DazBlenderBridge (its plan item 12.4) writes them so
@@ -1656,7 +1668,8 @@
             r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
                                       activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders,
                                       animation: !!args.animation, simulation: !!args.simulation,
-                                      poseOnly: update === "pose", slidersOnly: update === "sliders"});
+                                      poseOnly: update === "pose", slidersOnly: update === "sliders",
+                                      allCameras: !!args.all_cameras});
         } catch (e) {
             fail("failed", "DazBlenderBridge's export failed: " + clip(messageOf(e), 1000) +
                  " (files it wrote may be left in " + clip(folder, 500) + ")");

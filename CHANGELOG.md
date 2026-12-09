@@ -24,7 +24,7 @@
 - DAZ 新工具 `find_properties`：按词找属性，能找到形变旋钮（它们内部都叫 `Value`，按所在修改器区分），给出能直接交给 `set_properties`、`set_keyframes` 的写法 `修改器名/Value`。
 - DAZ 新工具 `set_surface`：查看、修改材质表面的数值、颜色和贴图，一步撤销；贴图文件不存在时直接拒绝，不让 DAZ 弹框。
 - Blender 新工具 `set_modifiers`：加、改、删、排序修改器，或“应用”一个修改器（先预览，再带一次性令牌确认；网格有形态键或被共用时拒绝）。
-- 跟上 Ferry 0.4.0 的相机（DazBlenderBridge 第 19.1 项）：`export_to_blender` 会把选中或指定的相机一起送出，结果用 `cameras` 列出；`import_daz_package`（以及 `send_to_blender` 的 `import`）加 `set_camera`，默认把包里的活动相机设为场景相机、渲染尺寸跟着它，结果里相机行带包里的编号。旧版 Ferry 不送相机，也不会收到这个参数。导入失败时，场景相机、渲染尺寸和像素宽高比也会放回去。
+- 跟上 Ferry 0.4.0 的相机（DazBlenderBridge 第 19.1 项）：`export_to_blender` 会把选中或指定的相机一起送出，结果用 `cameras` 列出；`import_daz_package`（以及 `send_to_blender` 的 `import`）加 `set_camera`，默认把包里的活动相机设为场景相机、渲染尺寸跟着它，结果里相机行带包里的编号。`export_to_blender` 加 `all_cameras`：场景里的相机全部一起送出，什么都不选也行。旧版 Ferry 不送相机，也不会收到 `set_camera`；`all_cameras` 遇到旧版会直接拒绝并提示装 Ferry 0.4.0。导入失败时，场景相机、渲染尺寸和像素宽高比也会放回去。
 - Blender 新工具 `edit_shader`：查看或补丁式修改材质的着色节点（加删节点、改输入和设置、连线断线），先在副本上试，全部成功才改，一步撤销。
 
 ### 修正

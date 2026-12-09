@@ -399,8 +399,13 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   is fitted to goes alone (DazBlenderBridge's plan item 12.4: Blender attaches it to that figure when it is already
   imported there, B13). Cameras among the nodes go into the package as cameras with Daz scripts of DazBlenderBridge
   0.4.0 or later (its plan item 19.1; a package may hold cameras alone), which leave them out of updates with a
-  warning; older ones export no cameras. With no nodes given and none selected the message says to select a figure,
-  a prop or a camera. `morphs`, `active_morphs` and `hd` are
+  warning; older ones export no cameras. `all_cameras` (default false) adds every camera in the scene (the
+  exporter's `allCameras`, DazBlenderBridge's commit f9856ed), also with no nodes given or selected (the default
+  folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends no cameras), and with Daz
+  scripts without `sceneCameras` (which came with `allCameras`; their `PLUGIN_VERSION` did not change) the call is
+  `failed`, telling the user to install Ferry 0.4.0 or later, both before anything is written. With no nodes given,
+  none selected and no `all_cameras` the message says to select a figure, a prop or a camera, or to set
+  `all_cameras`. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its

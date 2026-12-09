@@ -17,6 +17,10 @@ check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailb
   mode "missing" (DBB_SCRIPTS = a folder without them): export_to_blender says DazBlenderBridge is not installed and
       writes nothing (the main run, where it is there, is the negative control). Then, as a control for the main run,
       DazBlenderBridge's exportPackage called directly on the same scene, recording what it adds to the scene.
+  mode "cameras" (DBB_SCRIPTS as in main, DazBlenderBridge 0.4.0): two cameras made with create_node, no content;
+      all_cameras with nothing selected exports both (result, manifest, validator; the scene and undo list as they
+      were), a camera given as a node goes alone, the refusals (nothing selected without all_cameras, all_cameras
+      with update) write nothing, and the default folder is named Cameras-<time> (removed afterwards).
 Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
 Rules: protocol/SPEC.md D11 (named in each check), with S9.
 """
@@ -315,6 +319,62 @@ class Check:
             self.check("the package written to the documents folder is removed again", not os.path.exists(folder),
                        folder)
 
+    def cameras(self):
+        for label, position in (("Cam A", [0, 150, 400]), ("Cam B", [300, 150, 300])):
+            _, d, text, _ = self.tool("create_node", {"kind": "camera", "label": label, "position": position})
+            self.must(f"create_node: camera {label}", d, d or text)
+        self.daz("select", ids=[])
+        s0, fp0 = self.daz("state"), self.daz("fingerprint")
+        folder = os.path.join(self.run, "pkg-cams").replace("\\", "/")
+        _, d, text, seconds = self.tool("export_to_blender", {"all_cameras": True, "folder": folder}, timeout=120)
+        s1, fp1 = self.daz("state"), self.daz("fingerprint")
+        self.record["cameras"] = {"result": d or text, "seconds": seconds}
+        manifest = {}
+        if d and os.path.isfile(folder + "/manifest.json"):
+            with open(folder + "/manifest.json", encoding="utf-8") as f:
+                manifest = json.load(f)
+        both = ["Cam A", "Cam B"]
+        self.check("all_cameras with nothing selected exports every camera in the scene: the result lists them, the "
+                   "manifest holds them and no object (rule D11)",
+                   d and sorted(c["label"] for c in d.get("cameras", [])) == both and d["objects_total"] == 0
+                   and sorted(c["label"] for c in manifest.get("cameras", [])) == both and not manifest.get("objects"),
+                   d or text)
+        diff = fingerprint_diff(fp0["values"], fp1["values"])
+        self.check("the scene is as it was and nothing went into the undo history (rule D11)",
+                   not diff["changed"] and not diff["removed"] and not diff["added"]
+                   and s0["selection"] == s1["selection"] == [] and s0["undo_caption"] == s1["undo_caption"],
+                   {"changed": diff["changed"][:10], "removed": diff["removed"][:10], "added": added_summary(diff)})
+        validate = os.path.join(self.job["bridgeRepo"], "tools", "validate.py")
+        v = subprocess.run([sys.executable, "-I", validate, folder, "--strict"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300)
+        self.check("DazBlenderBridge's validator accepts the cameras package (--strict)", v.returncode == 0,
+                   (v.stdout + v.stderr)[-800:])
+        one = os.path.join(self.run, "pkg-cam-a").replace("\\", "/")
+        _, d, text, _ = self.tool("export_to_blender", {"nodes": ["Cam A"], "folder": one}, timeout=120)
+        self.check("a camera given as a node goes alone (rule D11)",
+                   d and [c["label"] for c in d.get("cameras", [])] == ["Cam A"], d or text)
+        refused = os.path.join(self.run, "pkg-refused").replace("\\", "/")
+        cases = [({"folder": refused}, "set all_cameras"),
+                 ({"folder": refused, "all_cameras": True, "update": "pose"}, "sends no cameras")]
+        wrong = [[args, text[:300]] for args, words in cases for ok, text in [self.refused(args, words)] if not ok]
+        self.check("refused, writing nothing: nothing selected without all_cameras, all_cameras with update "
+                   "(rule D11)", not wrong and not os.path.exists(refused), wrong)
+        _, d, text, _ = self.tool("export_to_blender", {"all_cameras": True}, timeout=120)
+        default = (d or {}).get("folder", "")
+        parent = os.path.dirname(default)
+        ok = bool(d) and parent.replace("\\", "/").endswith("/DazBlenderMCP/exports") \
+            and os.path.basename(default).startswith("Cameras-") and os.path.isfile(os.path.join(default,
+                                                                                                  "manifest.json"))
+        self.check("with no node the default folder is DazBlenderMCP/exports/Cameras-<time> in Daz Studio's "
+                   "documents folder (rule D11)", ok, default or text)
+        if ok:  # what this run wrote there, and the exports and DazBlenderMCP folders when nothing else is in them
+            shutil.rmtree(default)
+            for empty in (parent, os.path.dirname(parent)):
+                if not os.listdir(empty):
+                    os.rmdir(empty)
+            self.check("the package written to the documents folder is removed again", not os.path.exists(default),
+                       default)
+
     def missing(self):
         before = self.daz("state")
         folder = os.path.join(self.run, "pkg-none").replace("\\", "/")
@@ -354,6 +414,8 @@ class Check:
                 self.g9 = d["added"][0]["id"]
                 self.missing()
                 self.bridge_alone()
+            elif self.job.get("mode") == "cameras":
+                self.cameras()
             else:
                 for step in (self.load, self.export, self.refusals, self.default_folder):
                     step()

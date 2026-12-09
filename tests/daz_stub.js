@@ -563,7 +563,8 @@ const bridgeModule = withVersion({
                           animation: "animation" in opts ? opts.animation : "absent",
                           simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor,
                           poseOnly: "poseOnly" in opts ? opts.poseOnly : "absent",
-                          slidersOnly: "slidersOnly" in opts ? opts.slidersOnly : "absent"});
+                          slidersOnly: "slidersOnly" in opts ? opts.slidersOnly : "absent",
+                          allCameras: "allCameras" in opts ? opts.allCameras : "absent"});
         if (bridgeSpec.throws) {
             throw new Error(bridgeSpec.throws);
         }
@@ -581,7 +582,12 @@ const bridgeModule = withVersion({
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
                 ...(r.cameras ? {cameras: r.cameras} : {})};  // Ferry 0.4.0 (DazBlenderBridge's plan item 19.1)
     },
+    // Ferry 0.4.0 (DazBlenderBridge's commit f9856ed, with allCameras); `bridge.cameras: false` leaves it out
+    sceneCameras: () => [],
 });
+if (bridgeSpec.cameras === false) {
+    delete bridgeModule.sceneCameras;
+}
 
 // DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage

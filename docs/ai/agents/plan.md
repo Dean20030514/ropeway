@@ -392,8 +392,10 @@
     - 工具说明因此超出第 24 项定的预算（DAZ `tools/list` 19,740/19,700；Blender 22,405/22,300，模型读到的 18,822/18,700）。用户选“调高预算”（2026-12-09）：DAZ 19,750，Blender 22,420、模型读到的 18,830，别的工具说明不动。
     - 本地测试：`test_importer_options`、`test_camera_rows`、`test_import_undo` 加断言，`test_export_to_blender` 加相机和提示文字；五处负向对照（去掉旧版判断、相机编号、还原清单、结果里的相机、提示文字）都变红。`tools/check.py` 三个 Python 各 186 项通过。
     - 实测（5a 验收加了“相机”一组：用 `--bridge` 那份 Ferry 自己的 `dbb_format` 写一个只含两台相机的包）：用 Ferry `9d8794b`（`git archive` 导出到 `work\bridge-9d8794b`）跑，相机这组在 Blender 5.2.5、5.3.1 上 6 项都过，负向对照（把还原清单换回旧的）确实留下了改过的分辨率（`work/blender-runs/item5a-20261209-045556`）。同一次另有 6 项失败，都因为 5a 用的 DAZ 包是 12-08 用 Ferry 0.3.0 导出的格式 0.11，新 Ferry 只读 0.12，和这次改动无关。用 Ferry 0.3.0（`work\bridge-758cf5e`）重跑整套：31 项全过，相机组跳过，说明旧版收不到 `set_camera`（`item5a-20261209-045640`）。
-    - 没做：DAZ 端没有实测导出相机（要用 Ferry 0.4.0 的 DAZ 脚本加 `-RepoScripts`；结果形状已对照它 `dbb_export.js` 的 `cameras: [{id, label, animated}]`）；也没有用 0.4.0 重新导出 5a 的 DAZ 包、跑完整的 5a。真实环境装着的服务器、插件和扩展都还是这些改动之前的构建，装上 Ferry 0.4.0 之前没有影响。
-    - 待跟进（Ferry `f9856ed`，同日它的会话告知）：`exportPackage` 加了 `allCameras`（场景里的相机全部一起导出，不选也行）。本项目的 `export_to_blender` 还没开放这个选项，要不要加待用户决定。
+    - 没做：没有用 0.4.0 重新导出 5a 的 DAZ 包、跑完整的 5a；DAZ 导出的相机包没有再导进 Blender（Blender 端用 Ferry 自己造的相机包验过）。真实环境装着的服务器、插件和扩展都还是这些改动之前的构建，装上 Ferry 0.4.0 之前没有影响。
+    - `all_cameras`（Ferry `f9856ed` 给 `exportPackage` 加的 `allCameras`，同日它的会话告知）：用户决定“现在就加”（2026-12-09）。`export_to_blender` 加 `all_cameras`（默认 false）：场景里的相机全部并进去，不给节点、不选也行（默认文件夹名退回 `Cameras`）；和 `update` 一起给时拒绝（Ferry 会悄悄忽略）；DAZ 脚本没有 `sceneCameras` 时拒绝（`failed`，提示装 Ferry 0.4.0）。按功能探测而不按版本号：Ferry `9d8794b` 的 DAZ 脚本 `PLUGIN_VERSION` 仍是 0.3.0。规格 D11、更新日志同步。DAZ 端长度又超 76 个字符（19,826/19,750，模型读到的 16,376/16,300），用户选“再调高预算”：19,830、16,380。
+    - 本地测试：新测试 `test_export_to_blender_all_cameras`，`test_export_to_blender_update` 加一条拒绝；五处负向对照（旧版判断、`allCameras` 传递、更新时拒绝、不选也能导、默认文件夹名）都变红。`tools/check.py` 三个 Python 各 187 项通过。
+    - 实测（DAZ 端 5a 验收加 `cameras` 运行，实例 `McItem5aCams`，不载入内容，`--bridge work\bridge-9d8794b --repo-scripts`，装着的插件 `82AA0238` 与 `build` 相同）：17 项全过（`work/daz-runs/item5a-20261209-051049.json`）。用 `create_node` 建两台相机、不选，`all_cameras` 导出两台，结果、清单和 Ferry 的校验器（`--strict`）都对，场景和撤销记录没变；只给一台相机时只导这一台；两种拒绝都不写文件；默认文件夹 `Cameras-<时间>` 在文档文件夹里，测完删掉；实例文件夹和注册表项已清理。
 
 ### 26. 安装自检和排错
 

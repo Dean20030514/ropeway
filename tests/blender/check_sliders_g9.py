@@ -10,9 +10,12 @@ the combinations Daz is asked to reproduce:
   - native: random slider values (an expression preset, a viseme, the tongue, a body control and others; negative
     values; one combination with every slider set), half of them with bones the sliders drive posed by hand through
     keyframes (rotations, and translations where the sliders move the channel);
+  - limits (plan item 17.3): the head, an upper arm and a finger turned 20 degrees past the limits Daz exported and
+    sliders that drive an eyelid to its limit; once with the limits on in Blender and Daz, once off in both;
   - Rigify, after "Add Rigify Control Rig" (IK Stretch off, as the command leaves it; checked): random control poses
     and IK/FK switches with body sliders in every combination, half of them with face bones posed by hand; one
     combination at rest without sliders.
+Blender's limits are off except in the limits combinations, as Daz's are (tests/daz/sliders_g9.dsa "unlimit").
 For each it writes the sliders' own values, the user's own part of every Daz bone's channels (what Daz is given: read
 with the slider constraints muted; a rotation with slider offsets as Blender's drivers read it, minus their part), and
 what Blender evaluates: the vertices of every object (float32 files), the
@@ -20,7 +23,8 @@ posed rest centre and end of every Daz bone, the values of the root's corrective
 driven rotation channels. Negative controls, compared with the record of the combination they vary: the largest
 joint-centre move without the centre constraints, and body sliders with the Rigify copy in world space (the design
 before plan item 9, where a parent's slider part does not carry its children); and, with its own Daz record, IK
-Stretch on with the hand and foot targets beyond reach (scaled limbs: Daz's skinning blends scale differently).
+Stretch on with the hand and foot targets beyond reach (scaled limbs: Daz's skinning blends scale differently); and
+Blender without its limits compared with Daz's record with them.
 Also records import times, package and .blend sizes and the playback frame rate of slider and bone animation.
 
 Run: python -I tools/blender_run.py tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
@@ -51,6 +55,9 @@ SEED = 20261206
 SKIP_PREFIXES = ("ORG-", "MCH-", "DEF-", "DBB-", "DBL-", "VIS_")
 HEAD = "/Pose Controls/Head"
 SLIDER = "DBB Slider"  # importer.SLIDER_CONSTRAINT: the slider constraints' names start with it
+LIMITS = "DBB Limits"  # importer.LIMITS_CONSTRAINT
+LIMIT_POSES = (("head", "y"), ("l_upperarm", "z"), ("l_index2", "z"))  # plan item 17.3: bone, Daz axis
+LIMIT_MARGIN = 20.0  # degrees past the upper limit
 FPS_FRAMES = 60
 
 
@@ -93,6 +100,8 @@ class Figure:
         self.root = next(r for r in recs if not r["conform_target"])
         self.recs = [self.root] + sorted((r for r in recs if r is not self.root), key=lambda r: r["id"])
         self.arm = bpy.data.objects[self.report["armatures"][self.root["id"]]]
+        # Daz's limits are off in these checks (sliders_g9.dsa "unlimit"); plan item 17.3's combinations turn them on
+        self.limited = self.importer.set_limits(self.arm, False)
         self.objects = [(r["id"], bpy.data.objects[self.report["objects"][r["id"]]["object"]])
                         for r in self.recs if r["id"] in self.report["objects"]]
         for _, o in self.objects:  # base resolution, as Daz's cached geometry is read
@@ -183,12 +192,17 @@ class Figure:
         unwrapped sum its correctives read while Blender's drivers read it wrapped: a bone a constraint turns (Rigify)
         has no own channels to keep the reading near (plan item 9.3a rerun after 10.4, rigify-20: l_thigh X -136.3 with
         Knees Up Left adding -44.8, -181.1 in Daz and 178.9 in Blender)."""
-        total = self.channels()
-        cons = self.muted(SLIDER)
+        limits = self.muted(LIMITS)  # Daz is given the own values and clamps them itself (plan item 17.3)
         try:
-            out = self.channels()
+            total = self.channels()
+            cons = self.muted(SLIDER)
+            try:
+                out = self.channels()
+            finally:
+                for c in cons:
+                    c.mute = False
         finally:
-            for c in cons:
+            for c in limits:
                 c.mute = False
             bpy.context.view_layer.update()
         ev = self.arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -224,6 +238,7 @@ class Figure:
             head, _, end = posed_bone_points(self.arm, name, b["end"])
             points[key] = list(head) + list(end)
         entry = {"label": label, "mode": mode, "daz": daz or label, "expect": expect, "package": self.name,
+                 "limits": bool(self.importer.limits_state(self.arm)),
                  "sliders": {s["id"]: float(self.arm[s["prop"]]) for s in self.sliders},
                  "posed": posed or {}, "channels": self.user_channels(), "values": self.values(), "bones": points,
                  "vertex_file": os.path.join(os.path.basename(out_dir), label + ".f32")}
@@ -297,6 +312,80 @@ class Figure:
             else:
                 values[s["id"]] = rng.uniform(lo, hi)
         return values
+
+    def past_limit(self, name, axis, margin):
+        """Turns bone `name` about Daz `axis` to `margin` degrees past the upper limit its record gives (the own value
+        set so that the total, with what the sliders add, is there). Returns {axis, bound, total, own}."""
+        key, b = self.bones[name]
+        _lo, hi = b["rotation_limits"][axis]
+        cons = self.muted(LIMITS)
+        try:
+            now = self.channels()[key]["rotation"]["xyz".index(axis)]
+        finally:
+            for c in cons:
+                c.mute = False
+        pb = self.arm.pose.bones[name]
+        idx, sign = self.importer.channel_map(b)[axis]
+        own = sign * math.degrees(pb.rotation_euler[idx]) + hi + margin - now
+        pb.rotation_euler[idx] = sign * math.radians(own)
+        return {"axis": axis, "bound": hi, "total": hi + margin, "own": own}
+
+    def eyelid_past_limit(self, most=6):
+        """Head sliders that drive an eyelid's rotation to its limit (the eyelids' rotations are channels only
+        formulas drive, clamped to their limits): each slider at either end on its own, then the ones pushing one
+        eyelid channel furthest toward a limit together (at most `most`). Returns {sliders, control, value, bound} or
+        None; the sliders are left at 0."""
+        controls = {c["id"]: c for r in self.recs for c in r.get("controls", [])}
+        lids = []
+        for key, axis, cid in self.driven_rotations:
+            bone = key.split("/", 1)[1]
+            c = controls.get(cid)
+            if "eyelid" in bone and c and c["clamped"]:
+                idx, sign = self.importer.channel_map(self.bones[bone][1])[axis]
+                lids.append((bone, idx, sign, cid, float(c["min"]), float(c["max"])))
+
+        def read():
+            bpy.context.view_layer.update()
+            ev = self.arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            return [sign * math.degrees(ev.pose.bones[bone].rotation_euler[idx]) for bone, idx, sign, *_ in lids]
+
+        def at_bound(values):
+            for (_b, _i, _s, cid, lo, hi), v in zip(lids, values):
+                for bound in (lo, hi):
+                    if abs(v - bound) < 1e-6:
+                        return cid, v, bound
+            return None
+
+        self.set_sliders({})
+        base = read()
+        moves = []  # (slider id, value, change of each eyelid channel)
+        for s in self.sliders:
+            if not s["key"].startswith(HEAD) or s["id"] not in self.ranges:
+                continue
+            for v in self.ranges[s["id"]]:
+                if v == 0.0:
+                    continue
+                self.set_sliders({s["id"]: v})
+                got = read()
+                hit = at_bound(got)
+                if hit:
+                    self.set_sliders({})
+                    return {"sliders": {s["id"]: v}, "control": hit[0], "value": hit[1], "bound": hit[2]}
+                moves.append((s["id"], v, [g - b for g, b in zip(got, base)]))
+        for k, (_b, _i, _s, cid, lo, hi) in enumerate(lids):
+            for direction in (1.0, -1.0):
+                chosen = {}
+                for sid, v, d in sorted(moves, key=lambda m: -direction * m[2][k]):
+                    if direction * d[k] <= 0.0 or sid in chosen or len(chosen) >= most:
+                        continue
+                    chosen[sid] = v
+                    self.set_sliders(chosen)
+                    hit = at_bound(read())
+                    if hit:
+                        self.set_sliders({})
+                        return {"sliders": chosen, "control": hit[0], "value": hit[1], "bound": hit[2]}
+        self.set_sliders({})
+        return None
 
     def find_slider(self, *needles):
         for needle in needles:
@@ -401,6 +490,36 @@ def main():
     for c in cons:
         c.mute = False
     info["native"] = {"combinations": NATIVE, "posed_by_hand": native_posed, "pivot_slider": pivot_slider["id"]}
+
+    # ---- plan item 17.3: bones past Daz's limits, the limits on in Blender and Daz, then off in both
+    fig.reset_pose()
+    have = all(axis in (fig.bones[n][1].get("rotation_limits") or {}) for n, axis in LIMIT_POSES if n in fig.bones)
+    checks["limits_in_package"] = have and fig.limited >= 138 and all(n in fig.bones for n, _ in LIMIT_POSES)
+    info["limited_bones"] = fig.limited
+    if checks["limits_in_package"]:
+        eyelid = fig.eyelid_past_limit()
+        info["limits_eyelid"] = eyelid
+        checks["limits_eyelid_at_limit"] = eyelid is not None
+        fig.set_sliders(eyelid["sliders"] if eyelid else {})
+        past = {n: fig.past_limit(n, axis, LIMIT_MARGIN) for n, axis in LIMIT_POSES}
+        posed = {fig.bones[n][0]: {"rotation": {p["axis"]: p["own"]}, "translation": [0.0, 0.0, 0.0]}
+                 for n, p in past.items()}
+        fig.importer.set_limits(fig.arm, True)
+        shown = fig.channels()
+        for n, p in past.items():
+            p["blender"] = shown[fig.bones[n][0]]["rotation"]["xyz".index(p["axis"])]
+        info["limits_posed"] = past
+        checks["limits_clamp_in_blender"] = all(abs(p["blender"] - p["bound"]) < 1e-3 for p in past.values())
+        e, _ = fig.snapshot(out_dir, "limits-on", "limits", posed=posed)
+        entries.append(e)
+        fig.importer.set_limits(fig.arm, False)
+        e, _ = fig.snapshot(out_dir, "limits-off", "limits", posed=posed)
+        entries.append(e)
+        # negative control: Blender without its limits against Daz with them
+        e, _ = fig.snapshot(out_dir, "limits-off-vs-daz-on", "limits", daz="limits-on", expect="fail", posed=posed)
+        entries.append(e)
+    fig.reset_pose()
+    fig.set_sliders({})
 
     # ---- Rigify
     fig.reset_pose()

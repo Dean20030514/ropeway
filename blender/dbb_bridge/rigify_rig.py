@@ -406,7 +406,9 @@ def stretch_off(rig):
 
 def add_rigify(context, daz_rig):
     """Metarig, generated rig and constraints for an imported Genesis 9 armature (Rigify enabled first when off).
-    Returns a summary dict; "rigify_enabled" says this call enabled Rigify."""
+    The Daz bones' limits are turned off (plan item 17.3): Rigify's controls have none, and a Daz bone held at its limit
+    would leave the mesh behind the control that poses it (the sidebar turns them on again). Returns a summary dict;
+    "rigify_enabled" says this call enabled Rigify, "daz_limits_off" how many bones had their limits turned off."""
     enabled = ensure_rigify() if daz_rig is not None and daz_rig.type == "ARMATURE" else False
     problems = check(daz_rig)
     if problems:
@@ -419,10 +421,12 @@ def add_rigify(context, daz_rig):
     rig.matrix_world = meta.matrix_world.copy()
     switches = stretch_off(rig)
     count = attach(context, daz_rig, rig)
+    from . import importer  # imported here, as _Matcher does
+    limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
     meta.hide_set(True)
     _activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
-            "rigify_enabled": enabled}
+            "rigify_enabled": enabled, "daz_limits_off": limits_off}
 
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)

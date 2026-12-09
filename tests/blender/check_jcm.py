@@ -9,7 +9,8 @@ to apply in Daz: native poses (Daz channels set on the Daz bones: random poses, 
 bone, at the key with the largest value) and Rigify poses (random rotations of the controls, random IK/FK and IK
 targets, after "Add Rigify Control Rig"). For each pose it writes the Daz channels of every figure bone (from the
 evaluated armature, constraints and drivers included) and the value of every exported root control: the shape key
-of each corrective, the channel of each driven channel.
+of each corrective, the channel of each driven channel. Blender's limits are off, as jcm_g9.dsa turns Daz's off on the
+channels it sets (plan item 17.3 adds them to the import).
 
 Run: python -I tools/blender_run.py tests/blender/check_jcm.py -- --run work/daz-runs/<export run>
 Writes jcm-poses-<Blender version>.json into the run folder.
@@ -58,6 +59,8 @@ def main():
     rec = next(o for o in package.read_package(folder).object_list()
                if o["type"] == "figure" and not o["conform_target"])
     report = importer.import_package(folder, bpy.context)
+    # jcm_g9.dsa turns Daz's limits off on the channels it sets; Blender's too (plan item 17.3)
+    info["limits_off"] = importer.set_limits(bpy.data.objects[report["armatures"][rec["id"]]], False)
     info["drivers"] = report["objects"][rec["id"]].get("drivers")
     info["warnings"] = report["warnings"][:40]
     info["timings"] = report["timings"]

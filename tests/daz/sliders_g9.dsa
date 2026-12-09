@@ -13,6 +13,8 @@
 //                  each combination's slider own values and bone channels (offset channels: the user's own value;
 //                  driven channels: left to their formulas, limits kept; the others: the whole channel, limits and
 //                  locks off, as Blender has neither) and records what Daz shows in ds-<combination file>/<label>.json.
+//                  A combination with "limits" (plan item 17.3) has the limits turned on again once its values are
+//                  set, and off after its record.
 //                  Also the files of tests/blender/check_arkit_g9.py (plan item 9.3a), whose sign combinations name
 //                  more ids to record (field "record").
 //   mode "roundtrip" (plan item 9.2): for each combination file written by tests/blender/roundtrip_sliders_g9.py,
@@ -229,6 +231,20 @@
     (job.combos || []).forEach(function (path) {
         readJson(path).driven.forEach(function (d) { drivenOnly[d.join("/")] = true; });
     });
+    const unclampedProps = [];
+    function setLimits(on) {
+        // setIsClamped() alone leaves the bones' evaluated transforms as they were: a pose evaluated with the limits
+        // on stayed clamped once they were off again, until a value changed (plan item 17.3, run
+        // 20261208-230113-Sliders); changing each value and back makes Daz evaluate them again (done while the limits
+        // are off, so that the own value is stored as it is)
+        unclampedProps.forEach(function (p) {
+            if (!on) { p.setIsClamped(false); }
+            const v = p.getRawValue();
+            p.setValue(v + 1);
+            p.setValue(v);
+            if (on) { p.setIsClamped(true); }
+        });
+    }
     step("unlimit", function () {
         let unclamped = 0, unlocked = 0;
         Object.keys(bones).forEach(function (key) {
@@ -236,7 +252,11 @@
                 GETTERS[kind].concat(kind === "scale" ? ["getScaleControl"] : []).forEach(function (g, i) {
                     const p = bones[key][g]();
                     const kept = i < 3 && drivenOnly[key + "/" + kind + "/" + "xyz"[i]];
-                    if (!kept && p.isClamped && p.isClamped()) { p.setIsClamped(false); unclamped++; }
+                    if (!kept && p.isClamped && p.isClamped()) {
+                        p.setIsClamped(false);
+                        unclampedProps.push(p);
+                        unclamped++;
+                    }
                     if (p.isLocked && p.isLocked()) { p.lock(false); unlocked++; }
                 });
             });
@@ -320,7 +340,7 @@
             data.offsets.forEach(function (o) { offsets[o.join("/")] = true; });
             data.driven.forEach(function (d) { driven[d.join("/")] = true; });
             const props = {}, missingSliders = {}, missingBones = {};
-            let records = 0;
+            let records = 0, limited = 0;
             data.combos.forEach(function (c) {
                 if (c.daz !== c.label) { return; } // a variant of another combination: compared with that one's record
                 Object.keys(c.sliders).forEach(function (id) {
@@ -344,10 +364,17 @@
                 // plan item 9.3a: the ids the direction evidence reads (tests/blender/check_arkit_g9.py)
                 const ids = Object.keys(c.values);
                 (c.record || []).forEach(function (id) { ids.push(id); });
-                dbb.writeText(folder + "/" + c.label + ".json", record(c.label, ids));
+                // plan item 17.3: Daz clamps the values just set (own values past the limits)
+                if (c.limits) { setLimits(true); }
+                try {
+                    dbb.writeText(folder + "/" + c.label + ".json", record(c.label, ids));
+                } finally {
+                    if (c.limits) { setLimits(false); }
+                }
                 records++;
+                if (c.limits) { limited++; }
             });
-            out.info[base] = { records: records, missingSliders: Object.keys(missingSliders),
+            out.info[base] = { records: records, limited: limited, missingSliders: Object.keys(missingSliders),
                 missingBones: Object.keys(missingBones) };
         });
     });

@@ -14,6 +14,8 @@ export run, truth-export.json and the packages. For every combination of every c
     max(1, |value|) degrees (as in plan item 6);
   - negative controls (expect "fail") off by more than 10 times the tolerance.
 "plain" and "export" (the regression at the export values) are compared with truth-export.json.
+Plan item 17.3: "limits-on" (bones past Daz's limits, the limits on in Blender and Daz) and "limits-off" (off in both)
+pass; Blender without its limits fails against Daz's "limits-on".
 
 Plan item 9.2: a run in mode "roundtrip" lists the combination files of tests/blender/roundtrip_sliders_g9.py
 ("kind" "roundtrip"); each combination was loaded in Daz from its own package by Load from Blender's loader. Besides
@@ -135,7 +137,8 @@ def main():
 
         def leg(folder, key, prefix):
             """Rows comparing Daz's records in `folder` with Blender, expectation entry[key]."""
-            rows, worst = [], {"native": [0.0, None], "rigify": [0.0, None], "regression": [0.0, None]}
+            rows, worst = [], {"native": [0.0, None], "rigify": [0.0, None], "regression": [0.0, None],
+                               "limits": [0.0, None]}
             for entry in data["combos"]:
                 daz_path = os.path.join(run, folder, entry["daz"] + ".json")
                 expect = entry.get(key, entry["expect"])
@@ -177,11 +180,15 @@ def main():
             "all_pass": not failed and not problems,
             "native_20_half_posed": len(native) >= 20 and sum(1 for r in native if r["posed_bones"]) >= 10,
             "rigify_20_half_posed": len(rigify) >= 20 and sum(1 for r in rigify if r["posed_bones"]) >= 10,
-            "negatives_fail": (sum(1 for r in rows if r["expect"] == "fail") == (2 if roundtrip else 3)
+            "negatives_fail": (sum(1 for r in rows if r["expect"] == "fail") == (2 if roundtrip else 4)
                                and all(r["passed"] for r in rows if r["expect"] == "fail")),
         }
         if not roundtrip:
             checks["regression"] = all(r["passed"] for r in rows if r["label"] in ("plain", "export"))
+            # plan item 17.3
+            checks["limits_on_and_off"] = sorted(r["label"] for r in rows if r["label"].startswith("limits")
+                                                 and r["expect"] == "pass" and r["passed"]) == ["limits-off",
+                                                                                                "limits-on"]
         direct_failed = [r["label"] for r in direct if not r["passed"]]
         if roundtrip:
             checks["direct_all_pass"] = len(direct) == len(rows) and not direct_failed

@@ -649,6 +649,24 @@ class RuleTest(unittest.TestCase):
         m["assets"][1]["shown"] = {twist: [-15.0, -14.0]}  # no timeline: one value
         self.assertTrue(any("expected 1 values, got 2" in e for e in schema.validate_manifest(m)))
 
+    def test_29_rotation_limits(self):
+        # plan item 17.3: the rotation channels Daz limits, axis -> [min, max]
+        self.root["objects"]["CubeFigure"]["skeleton"][0]["rotation_limits"] = {"x": [-30.0, 60.0], "z": [0, 0]}
+        self.assertEqual(_support.validate_root(self.root), [])
+        cases = [
+            (lambda b: b.__setitem__("rotation_limits", {"w": [0.0, 1.0]}), "not an axis"),
+            (lambda b: b.__setitem__("rotation_limits", {"x": [0.0]}), "expected [min, max]"),
+            (lambda b: b.__setitem__("rotation_limits", {"x": [0.0, 1.0, 2.0]}), "expected [min, max]"),
+            (lambda b: b.__setitem__("rotation_limits", {"y": [10.0, -10.0]}), "min 10.0 is above max -10.0"),
+            (lambda b: b.__setitem__("rotation_limits", {"x": ["a", 1.0]}), "expected number"),
+            (lambda b: b.__setitem__("rotation_limits", [[0.0, 1.0]]), "expected map"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                mutate(self.root["objects"]["CubeFigure"]["skeleton"][0])
+                self.assertReported(text)
+
     def test_24_content_dirs(self):
         # plan item 12.2: Daz Studio's content directories, for "Blender to Daz" to save into without asking
         cases = [

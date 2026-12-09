@@ -19,7 +19,8 @@ keys. "Add Rigify Control Rig" runs at the last frame, where the figure has move
   3. each control channel has one key or one per frame, on whole frames; the followed bones' own F-curves are muted,
      the other bones' are not; the IK/FK switches are at FK;
   4. negative controls, each off by more than 10 times its tolerance: one frame off, an FK control's keys muted (at
-     FK), the IK controls' keys muted (at IK, joints).
+     FK), the IK controls' keys muted (at IK, joints);
+  5. plan item 17.3: the import put Daz's limits on and "Add Rigify Control Rig" turned them off.
 The transfer's time and its own error report are recorded. Writes rigify-anim-check-<version>.json into the run
 folder.
 """
@@ -105,8 +106,13 @@ def main():
     # --- Rigify and the transfer
     addon_utils.enable("rigify", default_set=True)  # Rigify registers only as a listed add-on (temporary profile)
     rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
+    limited = importer.limits_state(arm)
     added = rigify_rig.add_rigify(bpy.context, arm)
     rig = bpy.data.objects[added["rig"]]
+    # plan item 17.3: the import put Daz's limits on (a package exported since), Rigify turns them off
+    info["daz_limits"] = [limited, added["daz_limits_off"], importer.limits_state(arm)]
+    checks["rigify_turns_daz_limits_off"] = (limited is True and added["daz_limits_off"] >= 138
+                                             and importer.limits_state(arm) is False)
     switches = [pb for pb in rig.pose.bones if SWITCH in pb]
     info["switches_before"] = {pb.name: pb[SWITCH] for pb in switches}
     t = time.monotonic()

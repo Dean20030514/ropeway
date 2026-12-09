@@ -1707,7 +1707,7 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
     }
     bones.forEach(function (b) {
         const p = b.getNodeParent();
-        skeleton.push({
+        const bone = {
             name: String(b.getName()),
             label: String(b.getLabel()),
             parent: p && p.inherits("DzBone") ? String(p.getName()) : null,
@@ -1716,7 +1716,18 @@ function exportFigureData(node, nv, warnings, sliders, noWeights) {
             orientation: quatHamilton(b.getOrientation()),
             rotation_order: String(b.getRotationOrder()),
             inherits_scale: !!b.inheritsScale(),
+        };
+        // the rotation channels limited on this instance ("Limits On" is the scene's, not the asset's; plan item 17.3)
+        const limits = {};
+        [["x", b.getXRotControl()], ["y", b.getYRotControl()], ["z", b.getZRotControl()]].forEach(function (a) {
+            if (a[1].isClamped()) {
+                limits[a[0]] = [a[1].getMin(), a[1].getMax()];
+            }
         });
+        if (Object.keys(limits).length) {
+            bone.rotation_limits = limits;
+        }
+        skeleton.push(bone);
         pose.push({
             bone: String(b.getName()),
             rotation: [b.getXRotControl().getValue(), b.getYRotControl().getValue(), b.getZRotControl().getValue()],

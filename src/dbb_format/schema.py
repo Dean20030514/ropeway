@@ -204,6 +204,7 @@ RECORDS = {
         "orientation": F("quat"),
         "rotation_order": F("string", values=ROTATION_ORDERS),
         "inherits_scale": F("boolean"),
+        "rotation_limits": F("map<array<number>>", "no"),
     },
     "Skin": {
         "method": F("string", values=("linear", "dual_quaternion", "blended")),
@@ -596,6 +597,14 @@ def _object_rules(obj, path, errors):
             if bone["parent"] is not None and bone["parent"] not in bones:
                 errors.append(f"{path}.skeleton[{i}]: parent {bone['parent']!r} is not an earlier bone")
             bones.add(bone["name"])
+            for axis, lim in (bone.get("rotation_limits") or {}).items():  # rule 29
+                where = f"{path}.skeleton[{i}].rotation_limits[{axis!r}]"
+                if axis not in ("x", "y", "z"):
+                    errors.append(f"{where}: not an axis (x, y or z)")
+                elif len(lim) != 2 or not all(_is_number(v) for v in lim):
+                    errors.append(f"{where}: expected [min, max]")
+                elif lim[0] > lim[1]:
+                    errors.append(f"{where}: min {lim[0]} is above max {lim[1]}")
         for bone, weights in obj["skin"]["weights"].items():
             if bone not in bones:
                 errors.append(f"{path}.skin.weights[{bone!r}]: not a bone")

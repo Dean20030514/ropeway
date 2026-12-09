@@ -99,10 +99,12 @@ def _set_sliders(rig, family, report):
 def _pose(rig, mesh_obj, rec, family, objects, report):
     """The figure's bones and the bones the figures fitted to it add take the update's pose, as an import poses them
     (importer.apply_pose, then the user's part on bones with slider parts); the driven channels are driven anew, as
-    their controls hold the user's own part (Genesis 9's twist bones, eyelids, pectorals). Returns how many bones."""
+    their controls hold the user's own part (Genesis 9's twist bones, eyelids, pectorals); the limits are Daz's now
+    (importer.add_limits). Returns how many bones."""
     world = {p["bone"]: p["world_matrix"] for p in rec["pose"]}
     order = [b["name"] for b in rec["skeleton"]]
     centers = {}
+    own = {}  # fitted figure -> the bones only it has
     for frec in family[1:]:  # bones only a fitted figure has (a skirt's, the tongue of Genesis 9 Mouth)
         posed = {p["bone"]: p["world_matrix"] for p in frec["pose"]}
         for b in frec["skeleton"]:
@@ -110,6 +112,7 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
                 world[b["name"]] = posed[b["name"]]
                 order.append(b["name"])
                 centers[b["name"]] = b["center"]
+                own.setdefault(frec["id"], set()).add(b["name"])
     bones = rig.data.bones
     lost = [n for n in order if n not in bones]
     # a fitted figure's own bone must still be the one the armature has (the figure's own were matched already);
@@ -122,6 +125,9 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
         report.warn(f"{rec['label']}: {len(moved)} bones of clothing have other joint centres in {rig.name}, left "
                     f"out (send the clothing whole again): {_shown(moved)}")
     keep = [n for n in order if n in bones and n not in moved]
+    importer.add_limits(rig, rec)  # the limits as Daz has them now (plan item 17.3)
+    for frec in family[1:]:
+        importer.add_limits(rig, frec, own.get(frec["id"], set()) - set(moved))
     importer.apply_pose(rig, rec, world, keep)
     for frec in family:
         try:

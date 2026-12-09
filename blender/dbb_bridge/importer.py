@@ -964,6 +964,93 @@ SLIDER_CONSTRAINT = "DBB Slider"  # name prefix of the constraints that add the 
 
 helper_name = sliders.helper_name  # the helper bone that carries a bone's slider parts
 
+LIMITS_CONSTRAINT = "DBB Limits"  # the Limit Rotation constraint with a bone's Daz limits (plan item 17.3)
+# Ferry's constraints at the end of a Daz bone's stack (after Rigify's), in this order: the slider parts, then the
+# limits (Daz clamps what the user dialled plus what formulas add), then the moved joint centre (a clamp after it
+# would keep the translation of the unclamped turn about the moved centre)
+FERRY_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", LIMITS_CONSTRAINT,
+               f"{SLIDER_CONSTRAINT} Centre", f"{SLIDER_CONSTRAINT} Centre Back")
+
+
+def order_constraints(pb):
+    """Ferry's constraints of a pose bone last, in FERRY_ORDER."""
+    for name in FERRY_ORDER:
+        i = pb.constraints.find(name)
+        if i >= 0:
+            pb.constraints.move(i, len(pb.constraints) - 1)
+
+
+def add_limits(rig, rec, names=None):
+    """A Limit Rotation constraint on each bone of `rec` (those in `names`, else all) with its Daz limits
+    (format/SPEC.md "Limits", plan item 17.3): local space, the bone's Euler order, the legacy behaviour (it clamps
+    each Euler angle as a number, as Daz clamps a channel; the newer one clamps to the nearest limit around the
+    circle). Drivers read the bones after it, so correctives see the clamped angle as Daz's do. A bone whose limits
+    are gone loses its constraint. Rigify's controls get none. Turned off when the armature's limits are off
+    (`set_limits`). Returns how many bones have limits."""
+    off = limits_state(rig) is False
+    count = 0
+    for b in rec["skeleton"]:
+        if names is not None and b["name"] not in names:
+            continue
+        pb = rig.pose.bones.get(b["name"])
+        if pb is None:
+            continue
+        lim = b.get("rotation_limits") or {}
+        c = pb.constraints.get(LIMITS_CONSTRAINT)
+        if not lim:
+            if c is not None:
+                pb.constraints.remove(c)
+            continue
+        if c is None:
+            c = pb.constraints.new("LIMIT_ROTATION")
+            c.name = LIMITS_CONSTRAINT
+        c.owner_space = "LOCAL"
+        c.use_legacy_behavior = True
+        c.use_transform_limit = False
+        c.euler_order = pb.rotation_mode if len(pb.rotation_mode) == 3 else "AUTO"
+        cmap = channel_map(b)
+        for a in "xyz":
+            setattr(c, f"use_limit_{a}", False)
+        for axis, (lo, hi) in lim.items():
+            idx, sign = cmap[axis]
+            a = "xyz"[idx]
+            lo, hi = (lo, hi) if sign > 0 else (-hi, -lo)
+            setattr(c, f"use_limit_{a}", True)
+            setattr(c, f"min_{a}", lo / DEG)
+            setattr(c, f"max_{a}", hi / DEG)
+        c.mute = off
+        order_constraints(pb)
+        count += 1
+    return count
+
+
+def limits_state(rig):
+    """True when the armature's Daz limits are on, False when off, None when it has none."""
+    found = [c for pb in rig.pose.bones for c in pb.constraints if c.name == LIMITS_CONSTRAINT]
+    return None if not found else any(not c.mute for c in found)
+
+
+def limits_rig(obj):
+    """The Daz armature whose limits `obj` shows (itself, the armature its meshes are parented to, or the Daz armature
+    a Rigify rig poses), or None when it has no limits."""
+    if obj is not None and obj.get("dbb_figure"):
+        obj = bpy.data.objects.get(obj["dbb_figure"])
+    for o in (obj, getattr(obj, "parent", None)):
+        if o is not None and o.type == "ARMATURE" and limits_state(o) is not None:
+            return o
+    return None
+
+
+def set_limits(rig, on):
+    """Turn the armature's Daz limits on or off (their constraints muted). Returns how many bones have them."""
+    n = 0
+    for pb in rig.pose.bones:
+        c = pb.constraints.get(LIMITS_CONSTRAINT)
+        if c is not None:
+            c.mute = not on
+            n += 1
+    return n
+
 
 def slider_rig(obj):
     """The armature whose sliders `obj` shows: itself, the armature its meshes are parented to, or the Daz armature a
@@ -1114,8 +1201,7 @@ def add_slider_helpers(context, rig, recs):
             c.owner_space = c.target_space = "LOCAL"
             for k, v in settings.items():
                 setattr(c, k, v)
-        for _kind, _role, label, _settings in wanted:  # last, in this order, whatever order they came in
-            pb.constraints.move(pb.constraints.find(f"{SLIDER_CONSTRAINT} {label}"), len(pb.constraints) - 1)
+        order_constraints(pb)  # last, in this order, whatever order they came in
     return len(names)
 
 
@@ -1407,6 +1493,10 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         report.sliders[rec["id"]] = {"sliders": add_sliders(rigs[rec["id"]], family[rec["id"]]),
                                      "helper_bones": add_slider_helpers(context, rigs[rec["id"]], family[rec["id"]]),
                                      "arkit": add_arkit(rigs[rec["id"]], rec, family[rec["id"]], report)}
+        add_limits(rigs[rec["id"]], rec)
+    for rec in followers:  # the bones a fitted figure brings (Genesis 9 Mouth's tongue)
+        root = _figure_root(rec, objects)
+        add_limits(rigs[root["id"]], rec, {n for n, f in extra_bones[root["id"]].items() if f is rec})
     report.timings["armatures"] = round(time.monotonic() - t, 3)
 
     t = time.monotonic()

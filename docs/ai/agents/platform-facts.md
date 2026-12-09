@@ -244,6 +244,34 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   loading 160-210 ms (the first 1.6 s). 9.1 re-checked with the tongue fix: run 20261206-055322-Sliders, worst
   0.00039 cm.
 
+## Joint limits in Daz and Blender (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 17.3)
+
+- Daz: "Limits On" is the scene instance's (`isClamped()` on the bone's `getXRotControl()` etc.), `getMin()`/`getMax()`
+  the range. Genesis 9 limits all 414 rotation channels of its 138 bones (export run 20261208-225902-Sliders):
+  head Y -22..22, `l_upperarm` X -95..80, Y -110..40, Z -40..90, `l_index2` Z -105..12 (X, Y 0..0), `l_thigh`
+  X -115..35, Y -75..75, Z -24..90, `l_eyelidlower` X -10..20; its fitted figures carry limits on their own bones
+  too (Mouth 43 bones, Eyes 13); in Blender 143 bones get a constraint (Mouth adds its own).
+- Blender's Limit Rotation (`LIMIT_ROTATION`) decomposes the owner's matrix into Euler angles in `euler_order`, clamps
+  them and puts the matrix back together. `use_legacy_behavior` clamps each angle as a number, as Daz clamps a
+  channel; the default since 4.2 clamps to the limit nearest around the circle: on the cube of
+  `test_limits_synth.py` a turn of 170 degrees with limits -95..50 goes to 50 (legacy, Daz) or -95 (default), 18.9 cm
+  apart. A constraint that clamps nothing leaves the matrix bit for bit (0.0 cm on the cube).
+- Order on a Daz bone: slider rotation and location, the limits, then the joint-centre pair. With the limits after the
+  centre pair a clamped turn keeps the translation of the unclamped turn about the moved centre (0.41 cm on the cube).
+- Drivers read bones as TRANSFORMS in local space after the constraints, so a corrective reads the clamped angle (the
+  cube's Bend Fix 0.658 at the 50 degree limit, 0.888 unclamped at 70), and "Blender to Daz" (which measures the bones
+  after their constraints) writes the clamped value.
+- A channel only formulas drive (Genesis 9's eyelids) is clamped by its driver to its control's limits (the control is
+  the channel); the Limit Rotation on it changes nothing. `facs_bs_EyeLookDownRight` at 1 drives `r_eyelidlower` X to
+  its -10 limit.
+- `setIsClamped()` alone does not make Daz evaluate the bones again: a pose evaluated with the limits on stayed clamped
+  after `setIsClamped(false)` and setting the same own values (no value changed), 20.15 cm off (run
+  20261208-230113-Sliders). Changing each value and back after toggling makes Daz evaluate them
+  (`sliders_g9.dsa` `setLimits`). Values set with the limits off and then clamped on are evaluated clamped.
+- 9.1 check (runs 20261208-225902-Sliders, 20261208-230358-Sliders; 5.2.5, 5.3.1): the head 20 degrees past Y 22, the
+  left upper arm past Z 90, `l_index2` past Z 12 and `r_eyelidlower` driven to -10, limits on in both 0.00019 cm,
+  off in both 0.00017 cm; Blender without its limits against Daz with them 20.15 cm.
+
 ## Daz: geografts and fitted figures (DS 6.26, plan item 8.1, `tests/daz/probe_graft*.dsa`)
 
 - Graft API on the graft figure: `isGraftFollowing()`, `getNumWeldPoints()`, `getFollowerWeldIndex(i)` (own vertex),

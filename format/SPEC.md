@@ -1,4 +1,4 @@
-# Exchange package format 0.11
+# Exchange package format 0.12
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
 writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
@@ -75,7 +75,8 @@ A package is a folder:
   give once more: twist bones twice, Genesis 9's eyes at -6 and +6); `AssetEntry.shown` (rule 28) gives the loader
   what Daz should show. A channel formula that is the same in every pose and for every slider value but adds
   something (Genesis 9's eyes) is an offset channel with a constant control. A 0.11 loader would take the own values
-  for what Daz shows, so the version changes.
+  for what Daz shows, so the version changes. Also in 0.12 (plan item 17.3): `Bone.rotation_limits` (rule 29, see
+  "Limits").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -507,9 +508,9 @@ as in Daz). Everything a slider drives is exported live:
 - Measured with every slider's own value at 0: `Mesh.vertices`, the `shape` Morphs' deltas, `Bone.center` and
   `Bone.end`. `BonePose`, `Object.world_matrix` and the sliders' `value` are what Daz shows: an importer gives each
   offset channel the BonePose value minus its control's value as the user's own part.
-- Not modelled: Daz clamps a channel's sum to its limits (Genesis 9 limits every rotation) and multiplies the whole
-  sum by `multiply` inputs; importers add the control's value to the user's own part without either. A clamped
-  channel is exact while the sum stays within its limits.
+- Daz clamps a channel's sum to its limits (Genesis 9 limits every rotation): since 0.12 importers clamp the rotation
+  channels after the offsets ("Limits"); translation limits are not modelled. Not modelled either: Daz multiplies the
+  whole sum by `multiply` inputs; importers add the control's value to the user's own part without it.
 - Fitted figures have offset channels and driven pivots only on bones their `conform_target` does not have (Genesis 9
   Mouth's tongue); their other bones follow the target's. A fitted figure's property with neither a formula nor a
   follow link, named like a slider of the figure it is fitted to, reads as that slider: Daz evaluates the fitted
@@ -524,6 +525,28 @@ as in Daz). Everything a slider drives is exported live:
   neither is not written (a warning). Its bone channels are own values: what Blender shows, measured about the joint
   centres where the sliders moved them, less what the figure's formulas add, so that Daz, once the sliders are set,
   shows the same pose (see "DSON assets written by Blender to Daz").
+
+## Limits
+
+Daz clamps a channel's value (the user's own value plus what formulas add, see "Controls") to the channel's `min` and
+`max` while its limits are on; "Limits On" is set on the figure in the scene (`isClamped()`), not in its asset, and a
+scene can turn one channel's off (plan item 17.3).
+
+- "Daz to Blender" writes each bone's rotation channels whose limits are on as `Bone.rotation_limits` (axis to
+  `[min, max]`, degrees, Daz's axes). Translation and scale limits are not written.
+- The Blender importer gives such a bone a Limit Rotation constraint ("DBB Limits") in local space with the bone's
+  Euler order and the legacy behaviour (`use_legacy_behavior`: each Euler angle clamped as a number, as Daz clamps a
+  channel; since Blender 4.2 the default clamps to the limit nearest around the circle, which Daz does not do). It
+  comes after the constraints that add the slider parts (Daz clamps their sum with the user's value) and before the
+  ones that move the joint centre ("Sliders"). Drivers read the bones in local space after their constraints, so
+  correctives and driven channels see the clamped angle, as Daz's formulas read the clamped value. Blender decomposes
+  the bone's rotation into Euler angles to clamp them; where Daz's channels hold an equivalent set of angles (the sum
+  of the limit ranges past 270 degrees: Genesis 9's thighs and upper arms) the two can differ, as the drivers already
+  can. A pose update brings the limits Daz has then. The import can leave them off, and they can be turned off and on
+  per armature; a channel only formulas drive stays clamped to its control's limits as exported (its driver clamps
+  it, see "Controls"). Rigify's controls have none, and adding Ferry's Rigify rig turns the Daz bones' limits off
+  (a Daz bone held at its limit would leave the mesh behind its control).
+- "Blender to Daz" measures the bones after their constraints, so a pose preset holds the clamped values.
 
 ## ARKit names
 
@@ -719,7 +742,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
 | `format` | string | yes | `dazblender-exchange` | Identifies the file. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.11`. |
+| `format_version` | string | yes | | `"MAJOR.MINOR"`; this document is `0.12`. |
 | `direction` | string | yes | `daz_to_blender`, `blender_to_daz` | Who wrote the package for whom. |
 | `created` | string | yes | | UTC time, ISO 8601 with `Z` (`2026-12-04T10:00:00Z`). |
 | `generator` | Generator | yes | | The program that wrote the package. |
@@ -932,6 +955,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `orientation` | quat | yes | | Rest orientation of the bone's local axes. |
 | `rotation_order` | string | yes | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | Daz rotation order (DSON `rotation_order`). |
 | `inherits_scale` | boolean | yes | | Daz `inherits_scale`. |
+| `rotation_limits` | map<array<number>> | no | | Keys `x`, `y`, `z`: the rotation channels Daz limits on the figure in the scene (the channel's `isClamped()`, "Limits On"): axis to `[min, max]` in degrees; an axis not listed is not limited (plan item 17.3, see "Limits"). |
 
 ### Skin
 
@@ -1159,6 +1183,8 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 28. Shown values: only a `pose` asset has `shown`; each key is a preset URL of a bone's or the figure node's channel
     (`name://@selection[/<bone>]:?<channel>/<axis>/value`, `<channel>` `rotation`, `translation` or `scale`, or
     `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
+29. Rotation limits: a Bone's `rotation_limits` keys are `x`, `y` or `z`, each value two numbers `[min, max]` with
+    min not above max.
 
 ## DSON assets written by "Blender to Daz"
 

@@ -145,6 +145,15 @@ TRANSLATIONS = {
         ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
         ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
         ("*", "Reset Daz Sliders"): "Daz 滑块归零",
+        ("*", "Use Daz Limits"): "使用 Daz 限位",
+        ("*", "Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)"):
+            "在 Daz 开着限位的地方限制骨骼的转动（Daz 面板里可一键开关）",
+        ("Operator", "Toggle Daz Limits"): "开关 Daz 限位",
+        ("*", "Toggle Daz Limits"): "开关 Daz 限位",
+        ("*", "Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"):
+            "关闭或打开人物骨骼的 Daz 关节限位（Rigify 控制器没有限位）",
+        ("*", "Daz Limits On"): "Daz 限位：开",
+        ("*", "Daz Limits Off"): "Daz 限位：关",
         ("*", "Set every Daz slider and ARKit name of the figure to 0"): "把人物的所有 Daz 滑块和 ARKit 名字设为 0",
         ("*", "No slider matches"): "没有符合的滑块",
         ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
@@ -285,6 +294,9 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Use Daz Frame Rate", default=True,
         description="Give the scene the package's frame rate, frame range and current frame (else the animation is "
                     "re-timed to the scene's frame rate)")
+    use_daz_limits: BoolProperty(
+        name="Use Daz Limits", default=True,
+        description="Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)")
 
     def execute(self, context):
         path = self.filepath
@@ -296,6 +308,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         except Exception as e:  # report every failure in the UI instead of a traceback
             self.report({"ERROR"}, f"{type(e).__name__}: {e}")
             return {"CANCELLED"}
+        if not self.use_daz_limits:  # plan item 17.3: the import adds them on
+            for name in result.get("armatures", {}).values():
+                if name in bpy.data.objects:
+                    importer.set_limits(bpy.data.objects[name], False)
         for w in result["warnings"][:20]:
             self.report({"WARNING"}, w)
         done = {"pose": "Posed", "sliders": "Added sliders to"}.get(result.get("update"), "Imported")
@@ -585,6 +601,11 @@ class DBB_PT_link(bpy.types.Panel):
         if sent:  # the last send to Daz: waiting (static text, translated), then Daz's answer
             layout.label(text=sent[0], icon=sent[1])
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
+        rig = importer.limits_rig(context.active_object)
+        if rig is not None:  # plan item 17.3
+            on = bool(importer.limits_state(rig))
+            layout.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
+                            icon="CON_ROTLIMIT", depress=on)
         if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
             layout.label(text=link.last_message())
 
@@ -604,6 +625,24 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
         rig = importer.slider_rig(context.active_object)
         for s in slider_items(rig):
             rig[s["prop"]] = 0.0
+        rig.update_tag()
+        return {"FINISHED"}
+
+
+class DBB_OT_toggle_limits(bpy.types.Operator):
+    """Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"""
+
+    bl_idname = "object.dbb_toggle_limits"
+    bl_label = "Toggle Daz Limits"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return importer.limits_rig(context.active_object) is not None
+
+    def execute(self, context):
+        rig = importer.limits_rig(context.active_object)
+        importer.set_limits(rig, not importer.limits_state(rig))
         rig.update_tag()
         return {"FINISHED"}
 
@@ -935,7 +974,8 @@ def menu_func_export(self, context):
 
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
+           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_toggle_limits,
+           DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 
 

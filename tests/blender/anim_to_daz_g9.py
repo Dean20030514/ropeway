@@ -13,7 +13,7 @@ write the figure node, format 0.10) and exports each scenario as an animated pac
     figure moves); then the same through the Export operator with "Send to Daz Studio" into a test mailbox where no
     Daz listens (the request waits);
   - limits (30 fps, frames 1-12): only the head, its Daz Y rotation held at 0 to frame 5, then linearly to 120 degrees
-    at frame 12 (past Genesis 9's limit);
+    at frame 12 (past Genesis 9's limit; Blender's limits are off, Figure turns them off as plan item 17.3 adds them);
   - driver-rig (30 fps, frames 5-18): another armature, keyed, turns body bones through Copy Rotation (local to local)
     and moves the hip through Copy Location; the sliders constant;
   - rigify (24 fps, frames 0-13), after "Add Rigify Control Rig": keys on every control (IK targets moved), the IK/FK

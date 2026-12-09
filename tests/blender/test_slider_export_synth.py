@@ -176,7 +176,8 @@ def main():
         finally:
             exporter.own_channels = saved
         record("negative_shown_values", urls_shown, expect_ok=False)
-        checks["shown_values_differ"] = abs(urls_shown[TIP_X] - urls[TIP_X]) > 1.0 and             abs(urls_shown[LOWER_Y] - urls[LOWER_Y] - synth.CONSTANT_Y) < 1e-6
+        checks["shown_values_differ"] = (abs(urls_shown[TIP_X] - urls[TIP_X]) > 1.0
+                                         and abs(urls_shown[LOWER_Y] - urls[LOWER_Y] - synth.CONSTANT_Y) < 1e-6)
 
     _ext.finish(args, checks, info)
 

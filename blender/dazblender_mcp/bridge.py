@@ -51,13 +51,16 @@ AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its fil
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
 # scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
 # Blender moves the end up to a start set past it, and the start down to an end set before it. The scene camera and
-# render size: set_camera (DazBlenderBridge 0.4.0, its plan item 19.1, cameras.set_scene_camera)
+# render size: set_camera (DazBlenderBridge 0.4.0, its plan item 19.1, cameras.set_scene_camera). The world and
+# exposure: set_world (0.4.0, its plan item 19.2, lighting.set_world; Snapshot also puts back the fake user it gives
+# the world it replaced)
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
                   ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"),
                   ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"),
-                  ("render", "pixel_aspect_y"))
-# the importer's, each default true; set_camera only DazBlenderBridge 0.4.0 and later take (importer_options)
-IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera")
+                  ("render", "pixel_aspect_y"), ("", "world"), ("view_settings", "exposure"))
+# the importer's, each default true; NEWER_OPTIONS only DazBlenderBridge 0.4.0 and later take (importer_options)
+IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world")
+NEWER_OPTIONS = ("set_camera", "set_world")  # its plan items 19.1 and 19.2
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 
 
@@ -196,6 +199,8 @@ class Snapshot:
             struct = getattr(scene, owner, None) if owner else scene
             if struct is not None and hasattr(struct, name):
                 self.settings.append((struct, name, getattr(struct, name)))
+        # set_world gives the world it replaces a fake user when nothing else uses it (DazBlenderBridge dbdaea3)
+        self.world = (scene.world, scene.world.use_fake_user) if scene.world is not None else None
         layer = context.view_layer
         self.layer = layer
         self.active = layer.objects.active.name if layer.objects.active else None
@@ -228,6 +233,11 @@ class Snapshot:
                 setattr(struct, name, value)
             except Exception as e:
                 problems.append(f"{name}: {e}")
+        if self.world is not None:
+            try:
+                self.world[0].use_fake_user = self.world[1]
+            except Exception as e:
+                problems.append(f"world fake user: {e}")
         objects = self.layer.objects
         for obj in objects:
             obj.select_set(obj.name in self.selected)
@@ -256,12 +266,11 @@ def _row(obj, package_ids, attached):
 
 
 def importer_options(arguments, import_package):
-    """The importer's options from the call, each default true. set_camera goes only to an importer that takes it:
-    before DazBlenderBridge 0.4.0 (its plan item 19.1) the importer makes no cameras and refuses the keyword."""
-    options = {k: arguments.get(k, True) for k in IMPORT_OPTIONS}
-    if "set_camera" not in inspect.signature(import_package).parameters:
-        del options["set_camera"]
-    return options
+    """The importer's options from the call, each default true. set_camera and set_world go only to an importer that
+    takes them: before DazBlenderBridge 0.4.0 (its plan items 19.1, 19.2) it makes no cameras, lights or world and
+    refuses the keywords."""
+    takes = inspect.signature(import_package).parameters
+    return {k: arguments.get(k, True) for k in IMPORT_OPTIONS if k in takes or k not in NEWER_OPTIONS}
 
 
 def import_daz_package(call):
@@ -299,8 +308,9 @@ def import_daz_package(call):
     made = snapshot.new_ids()
     generator = manifest.get("generator") if isinstance(manifest.get("generator"), dict) else {}
     objects = [b for b in made if isinstance(b, bpy.types.Object)]
-    package_ids = {info["object"]: pid for kind in ("objects", "cameras")  # cameras: DazBlenderBridge 0.4.0+
-                   for pid, info in report.get(kind, {}).items()}
+    package_ids = {name: pid for kind in ("objects", "cameras", "lights")  # cameras, lights: DazBlenderBridge 0.4.0+
+                   for pid, info in report.get(kind, {}).items()
+                   for name in (info["objects"] if kind == "lights" else [info["object"]])}  # two-sided: two lights
     attached = {info["object"]: {"figure": info["attached_to"].get("figure"),
                                  "armature": info["attached_to"].get("armature")}
                 for info in report.get("objects", {}).values() if isinstance(info.get("attached_to"), dict)}

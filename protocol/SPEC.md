@@ -404,8 +404,16 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   folder is then named `Cameras`); with `update` it is `invalid_arguments` (an update sends no cameras), and with Daz
   scripts without `sceneCameras` (which came with `allCameras`; their `PLUGIN_VERSION` did not change) the call is
   `failed`, telling the user to install Ferry 0.4.0 or later, both before anything is written. With no nodes given,
-  none selected and no `all_cameras` the message says to select a figure, a prop or a camera, or to set
-  `all_cameras`. `morphs`, `active_morphs` and `hd` are
+  none selected and no `all_cameras` or `all_lights` the message says to select a figure, a prop, a camera or a
+  light, or to set `all_cameras` or `all_lights`. Lights among the nodes likewise go as lights with DazBlenderBridge
+  0.4.0 (its plan item 19.2: point, spot and distant lights; other kinds are left out with a warning), which also
+  writes Iray's environment and tone mapper into every package but one of updates. `all_lights` (default false) adds
+  every such light in the scene (the exporter's `allLights`, its commit 32484a5), also with no nodes (the default
+  folder is then named `Lights`, `Cameras` when `all_cameras` is set too); with `update` it is `invalid_arguments`
+  (an update sends no lights), and with Daz scripts without `sceneLights` (which came with `allLights`) the call is
+  `failed`, telling the user to install Ferry 0.4.0 or later, both before anything is written. A light is a camera in
+  Daz Studio: DazBlenderBridge before 32484a5 took lights among the nodes, and with `all_cameras` every light, as
+  cameras. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
@@ -433,7 +441,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   level) and their total, the slider group keys, up to 50 of the nodes that went alone with the figure each is fitted
   to (`without_figure`; the next step then says they attach only to a figure already imported in Blender), the
   animation (frame rate, frames, animated objects, vertex caches; null without it), the cameras the exporter wrote
-  (`cameras`: id, label, whether animated; up to 50, only when there are some), up to 20 warnings (300 characters
+  (`cameras`: id, label, whether animated; up to 50, only when there are some), the lights it wrote (`lights`: id,
+  label; up to 50, only when there are some), up to 20 warnings (300 characters
   each) and their total, the package's size in MB and seconds. An exception in
   the exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
@@ -737,19 +746,23 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `set_timeline` (the scene takes the package's frame rate, frame range and current frame; false re-times the keys to
   the scene's frame rate) are the importer's options, each default true, and so is `set_camera` (DazBlenderBridge
   0.4.0, its plan item 19.1: the package's active camera, else its first, becomes the scene camera and its render
-  size the scene's), given only to an importer that takes it (an older one makes no cameras and refuses it). The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
+  size the scene's), and `set_world` (0.4.0, its plan item 19.2: the package's Iray environment becomes the scene's
+  world, a new `Daz Environment`, and its tone mapper the view exposure; the world it replaces gets a fake user when
+  nothing else uses it, its commit dbdaea3), each given only to an importer that takes it (an older one makes no
+  cameras, lights or world and refuses them). The package's lights come in always. The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
   sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
-  rate, the frame range and the current frame, the scene camera, the render size and pixel aspect), the selection and
-  the active object are put back, the call is `failed`
+  rate, the frame range and the current frame, the scene camera, the render size and pixel aspect, the world and its
+  fake user, the view exposure), the selection and the active object are put back, the call is `failed`
   with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
   the figures already in the scene, which the importer finds and checks before changing anything (its `ImportError_`);
   when it fails with another error, the message says the figures it updates may be partly changed instead of that
   nothing was changed. The result gives
   the folder, format version, DazBlenderBridge's version (its `exporter.PLUGIN_VERSION`) and the manifest's
-  generator, the new collections, up to 50 new objects (name, type, package id, parent; a camera's package id is its
-  camera record's, DazBlenderBridge 0.4.0; an object DazBlenderBridge
+  generator, the new collections, up to 50 new objects (name, type, package id, parent; a camera's or light's package
+  id is its camera or light record's, DazBlenderBridge 0.4.0, both objects of a two-sided light having its id; an
+  object DazBlenderBridge
   attached to a figure already in the scene, its plan item 12.4, its `attached_to`: that figure's mesh and armature;
   meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the

@@ -270,8 +270,8 @@ def _daz_tools():
              "and attaches to that figure in Blender. folder: new or empty, outside content directories (default: "
              "under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values "
              "and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it "
-             "(DazBlenderBridge 0.3.0+). Cameras among the nodes go too, all_cameras adds every scene camera "
-             "(0.4.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
+             "(DazBlenderBridge 0.3.0+). Cameras and lights among the nodes go too, all_cameras and all_lights add "
+             "every one in the scene (0.4.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
               "folder": FILE,
               "morphs": {"type": "array", "maxItems": 500, "items": {"type": "string", "minLength": 1,
@@ -283,7 +283,8 @@ def _daz_tools():
               "animation": {"type": "boolean", "default": False},
               "simulation": {"type": "boolean", "default": False},
               "update": {"type": "string", "enum": ["pose", "sliders"]},
-              "all_cameras": {"type": "boolean", "default": False}},
+              "all_cameras": {"type": "boolean", "default": False},
+              "all_lights": {"type": "boolean", "default": False}},
              read_only=False, idempotent=False),
         tool("load_from_blender", "Load a package from Blender",
              "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their "
@@ -346,7 +347,8 @@ BLENDER_IMPORT_OPTIONS = {"apply_daz_pose": {"type": "boolean", "default": True}
                           "subdivision": {"type": "boolean", "default": True},
                           "animation": {"type": "boolean", "default": True},
                           "set_timeline": {"type": "boolean", "default": True},
-                          "set_camera": {"type": "boolean", "default": True}}
+                          "set_camera": {"type": "boolean", "default": True},
+                          "set_world": {"type": "boolean", "default": True}}
 DAZ_LOAD_OPTIONS = {"figure": NODE,  # load_from_blender's, but manifest
                     "morphs": {"type": "boolean", "default": True}, "pose": {"type": "boolean", "default": True},
                     "maps": {"type": "boolean", "default": True}, "clothing": {"type": "boolean", "default": True},
@@ -515,8 +517,9 @@ def _blender_tools():
              "Import a DazBlenderBridge package (from the Daz server's export_to_blender) into a new Blender "
              "collection. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision or Multires where Daz "
              "subdivided; animation keys the armature; set_timeline takes the package's frame rate, range and frame "
-             "(false re-times keys); set_camera makes its active camera the scene's, at its render size "
-             "(DazBlenderBridge 0.4.0+). Clothing sent alone and updates go to their figure already here. Needs the "
+             "(false re-times keys); set_camera makes its active camera the scene's, at its render size; "
+             "set_world makes its Iray environment the world, its tone mapping the exposure (both DazBlenderBridge "
+             "0.4.0+). Clothing sent alone and updates go to their figure already here. Needs the "
              "DazBlenderBridge 0.2.0+ extension and Object Mode.",
              {"manifest": MANIFEST, **BLENDER_IMPORT_OPTIONS},
              required=("manifest",), read_only=False, idempotent=False),

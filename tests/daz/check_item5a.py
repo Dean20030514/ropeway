@@ -20,7 +20,10 @@ check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailb
   mode "cameras" (DBB_SCRIPTS as in main, DazBlenderBridge 0.4.0): two cameras made with create_node, no content;
       all_cameras with nothing selected exports both (result, manifest, validator; the scene and undo list as they
       were), a camera given as a node goes alone, the refusals (nothing selected without all_cameras, all_cameras
-      with update) write nothing, and the default folder is named Cameras-<time> (removed afterwards).
+      with update) write nothing, and the default folder is named Cameras-<time> (removed afterwards). With job
+      "lights" (DazBlenderBridge 32484a5) a point light too, which all_cameras leaves out, and the same for
+      all_lights (its package also carries the Iray environment set_environment set; the default folder
+      Lights-<time>).
 Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
 Rules: protocol/SPEC.md D11 (named in each check), with S9.
 """
@@ -320,25 +323,47 @@ class Check:
                        folder)
 
     def cameras(self):
-        for label, position in (("Cam A", [0, 150, 400]), ("Cam B", [300, 150, 300])):
-            _, d, text, _ = self.tool("create_node", {"kind": "camera", "label": label, "position": position})
-            self.must(f"create_node: camera {label}", d, d or text)
+        made = [("camera", "Cam A", [0, 150, 400]), ("camera", "Cam B", [300, 150, 300])]
+        if self.job.get("lights"):  # DazBlenderBridge 32484a5 on: a light is no longer taken as a camera
+            made.append(("point_light", "Lamp", [0, 200, 200]))
+        for kind, label, position in made:
+            _, d, text, _ = self.tool("create_node", {"kind": kind, "label": label, "position": position})
+            self.must(f"create_node: {kind} {label}", d, d or text)
+        self.exports_all("all_cameras", "cameras", ["Cam A", "Cam B"], "Cameras")
+        if self.job.get("lights"):
+            # Iray's Environment Options node: Daz Studio makes it at a scene's first Iray render (rule D10), and
+            # without it DazBlenderBridge writes no environment (measured 2026-12-09: null, no warning)
+            _, d, text, _ = self.tool("set_environment", {"mode": "dome_only", "intensity": 2.5, "draw_dome": False})
+            self.must("set_environment: the Environment Options node", d, d or text)
+            self.exports_all("all_lights", "lights", ["Lamp"], "Lights")
+
+    def exports_all(self, option, kind, labels, prefix):
+        """export_to_blender with `option` and nothing selected: every one of `kind` in the scene (by label) and
+        nothing else; the scene and undo list as they were; the validator; one given as a node goes alone; the
+        refusals write nothing; the default folder <prefix>-<time> (removed afterwards)."""
+        other = {"cameras": "lights", "lights": "cameras"}[kind]
         self.daz("select", ids=[])
         s0, fp0 = self.daz("state"), self.daz("fingerprint")
-        folder = os.path.join(self.run, "pkg-cams").replace("\\", "/")
-        _, d, text, seconds = self.tool("export_to_blender", {"all_cameras": True, "folder": folder}, timeout=120)
+        folder = os.path.join(self.run, "pkg-" + kind).replace("\\", "/")
+        _, d, text, seconds = self.tool("export_to_blender", {option: True, "folder": folder}, timeout=120)
         s1, fp1 = self.daz("state"), self.daz("fingerprint")
-        self.record["cameras"] = {"result": d or text, "seconds": seconds}
+        self.record[kind] = {"result": d or text, "seconds": seconds}
         manifest = {}
         if d and os.path.isfile(folder + "/manifest.json"):
             with open(folder + "/manifest.json", encoding="utf-8") as f:
                 manifest = json.load(f)
-        both = ["Cam A", "Cam B"]
-        self.check("all_cameras with nothing selected exports every camera in the scene: the result lists them, the "
-                   "manifest holds them and no object (rule D11)",
-                   d and sorted(c["label"] for c in d.get("cameras", [])) == both and d["objects_total"] == 0
-                   and sorted(c["label"] for c in manifest.get("cameras", [])) == both and not manifest.get("objects"),
-                   d or text)
+        self.check(f"{option} with nothing selected exports every one of the scene's {kind} and nothing else: the "
+                   "result lists them, the manifest holds them, no object and none of the other kind (rule D11)",
+                   d and sorted(c["label"] for c in d.get(kind, [])) == labels and d["objects_total"] == 0
+                   and not d.get(other) and sorted(c["label"] for c in manifest.get(kind, [])) == labels
+                   and not manifest.get("objects") and not manifest.get(other),
+                   {"result": d or text, "manifest": {k: manifest.get(k) for k in ("cameras", "lights")}})
+        if kind == "lights":  # the tone mapper is recorded only: this scene has had no Iray render
+            env = manifest.get("environment") or {}
+            self.record["lights"]["package"] = {k: manifest.get(k) for k in ("environment", "tone_mapping")}
+            self.check("the package carries Iray's environment as set_environment set it (DazBlenderBridge 32484a5)",
+                       env.get("mode") == "dome_only" and env.get("intensity") == 2.5 and env.get("draw_dome") is False,
+                       self.record["lights"]["package"])
         diff = fingerprint_diff(fp0["values"], fp1["values"])
         self.check("the scene is as it was and nothing went into the undo history (rule D11)",
                    not diff["changed"] and not diff["removed"] and not diff["added"]
@@ -347,25 +372,25 @@ class Check:
         validate = os.path.join(self.job["bridgeRepo"], "tools", "validate.py")
         v = subprocess.run([sys.executable, "-I", validate, folder, "--strict"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=300)
-        self.check("DazBlenderBridge's validator accepts the cameras package (--strict)", v.returncode == 0,
+        self.check(f"DazBlenderBridge's validator accepts the {kind} package (--strict)", v.returncode == 0,
                    (v.stdout + v.stderr)[-800:])
-        one = os.path.join(self.run, "pkg-cam-a").replace("\\", "/")
-        _, d, text, _ = self.tool("export_to_blender", {"nodes": ["Cam A"], "folder": one}, timeout=120)
-        self.check("a camera given as a node goes alone (rule D11)",
-                   d and [c["label"] for c in d.get("cameras", [])] == ["Cam A"], d or text)
-        refused = os.path.join(self.run, "pkg-refused").replace("\\", "/")
-        cases = [({"folder": refused}, "set all_cameras"),
-                 ({"folder": refused, "all_cameras": True, "update": "pose"}, "sends no cameras")]
+        one = os.path.join(self.run, f"pkg-{kind}-one").replace("\\", "/")
+        _, d, text, _ = self.tool("export_to_blender", {"nodes": [labels[0]], "folder": one}, timeout=120)
+        self.check(f"one of the {kind} given as a node goes alone (rule D11)",
+                   d and [c["label"] for c in d.get(kind, [])] == labels[:1] and not d.get(other), d or text)
+        refused = os.path.join(self.run, f"pkg-{kind}-refused").replace("\\", "/")
+        cases = [({"folder": refused}, "set all_cameras or all_lights"),
+                 ({"folder": refused, option: True, "update": "pose"}, "sends no " + kind)]
         wrong = [[args, text[:300]] for args, words in cases for ok, text in [self.refused(args, words)] if not ok]
-        self.check("refused, writing nothing: nothing selected without all_cameras, all_cameras with update "
-                   "(rule D11)", not wrong and not os.path.exists(refused), wrong)
-        _, d, text, _ = self.tool("export_to_blender", {"all_cameras": True}, timeout=120)
+        self.check(f"refused, writing nothing: nothing selected without all_cameras or all_lights, {option} with "
+                   "update (rule D11)", not wrong and not os.path.exists(refused), wrong)
+        _, d, text, _ = self.tool("export_to_blender", {option: True}, timeout=120)
         default = (d or {}).get("folder", "")
         parent = os.path.dirname(default)
         ok = bool(d) and parent.replace("\\", "/").endswith("/DazBlenderMCP/exports") \
-            and os.path.basename(default).startswith("Cameras-") and os.path.isfile(os.path.join(default,
-                                                                                                  "manifest.json"))
-        self.check("with no node the default folder is DazBlenderMCP/exports/Cameras-<time> in Daz Studio's "
+            and os.path.basename(default).startswith(prefix + "-") \
+            and os.path.isfile(os.path.join(default, "manifest.json"))
+        self.check(f"with no node the default folder is DazBlenderMCP/exports/{prefix}-<time> in Daz Studio's "
                    "documents folder (rule D11)", ok, default or text)
         if ok:  # what this run wrote there, and the exports and DazBlenderMCP folders when nothing else is in them
             shutil.rmtree(default)

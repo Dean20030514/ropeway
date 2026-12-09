@@ -564,7 +564,8 @@ const bridgeModule = withVersion({
                           simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor,
                           poseOnly: "poseOnly" in opts ? opts.poseOnly : "absent",
                           slidersOnly: "slidersOnly" in opts ? opts.slidersOnly : "absent",
-                          allCameras: "allCameras" in opts ? opts.allCameras : "absent"});
+                          allCameras: "allCameras" in opts ? opts.allCameras : "absent",
+                          allLights: "allLights" in opts ? opts.allLights : "absent"});
         if (bridgeSpec.throws) {
             throw new Error(bridgeSpec.throws);
         }
@@ -580,13 +581,18 @@ const bridgeModule = withVersion({
             const {bytes, ...row} = o;
             return row;
         }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
-                ...(r.cameras ? {cameras: r.cameras} : {})};  // Ferry 0.4.0 (DazBlenderBridge's plan item 19.1)
+                ...(r.cameras ? {cameras: r.cameras} : {}),  // Ferry 0.4.0 (DazBlenderBridge's plan item 19.1)
+                ...(r.lights ? {lights: r.lights} : {})};  // and 19.2
     },
     // Ferry 0.4.0 (DazBlenderBridge's commit f9856ed, with allCameras); `bridge.cameras: false` leaves it out
     sceneCameras: () => [],
+    sceneLights: () => [],  // with allLights (DazBlenderBridge's commit 32484a5); `bridge.lights: false` leaves it out
 });
 if (bridgeSpec.cameras === false) {
     delete bridgeModule.sceneCameras;
+}
+if (bridgeSpec.lights === false) {
+    delete bridgeModule.sceneLights;
 }
 
 // DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,

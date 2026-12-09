@@ -533,6 +533,10 @@
     "all_cameras": {
      "type": "boolean",
      "default": false
+    },
+    "all_lights": {
+     "type": "boolean",
+     "default": false
     }
    },
    "additionalProperties": false
@@ -707,6 +711,10 @@
        "default": true
       },
       "set_camera": {
+       "type": "boolean",
+       "default": true
+      },
+      "set_world": {
        "type": "boolean",
        "default": true
       }
@@ -1440,6 +1448,10 @@
      "default": true
     },
     "set_camera": {
+     "type": "boolean",
+     "default": true
+    },
+    "set_world": {
      "type": "boolean",
      "default": true
     }

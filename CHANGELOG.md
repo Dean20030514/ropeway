@@ -25,6 +25,7 @@
 - DAZ 新工具 `set_surface`：查看、修改材质表面的数值、颜色和贴图，一步撤销；贴图文件不存在时直接拒绝，不让 DAZ 弹框。
 - Blender 新工具 `set_modifiers`：加、改、删、排序修改器，或“应用”一个修改器（先预览，再带一次性令牌确认；网格有形态键或被共用时拒绝）。
 - 跟上 Ferry 0.4.0 的相机（DazBlenderBridge 第 19.1 项）：`export_to_blender` 会把选中或指定的相机一起送出，结果用 `cameras` 列出；`import_daz_package`（以及 `send_to_blender` 的 `import`）加 `set_camera`，默认把包里的活动相机设为场景相机、渲染尺寸跟着它，结果里相机行带包里的编号。`export_to_blender` 加 `all_cameras`：场景里的相机全部一起送出，什么都不选也行。旧版 Ferry 不送相机，也不会收到 `set_camera`；`all_cameras` 遇到旧版会直接拒绝并提示装 Ferry 0.4.0。导入失败时，场景相机、渲染尺寸和像素宽高比也会放回去。
+- 跟上 Ferry 0.4.0 的灯光和环境（DazBlenderBridge 第 19.2 项）：`export_to_blender` 会把选中或指定的点光、聚光、平行光一起送出，结果用 `lights` 列出；加 `all_lights`，场景里这几种灯光全部一起送出，什么都不选也行，遇到旧版 Ferry 会直接拒绝并提示装 Ferry 0.4.0。`import_daz_package`（以及 `send_to_blender` 的 `import`）加 `set_world`，默认把包里的 Iray 环境设为场景的世界环境（新建的“Daz Environment”）、按 Iray 色调映射设置曝光；关掉它就不动场景原来的世界环境和曝光。结果里灯光行带包里的编号。导入失败时，场景原来的世界环境、曝光也会放回去，Ferry 给被换下的世界环境加的假用户也会撤掉。
 - Blender 新工具 `edit_shader`：查看或补丁式修改材质的着色节点（加删节点、改输入和设置、连线断线），先在副本上试，全部成功才改，一步撤销。
 
 ### 修正

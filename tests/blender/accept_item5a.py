@@ -16,7 +16,13 @@ DazBlenderBridge's importer does with its defaults, and one undo takes all of it
 --bridge): a package of two cameras, written with --bridge's own dbb_format, makes camera rows with their package ids,
 the active one the scene camera at its render size (set_camera false leaves the scene camera alone), one undo takes it
 back, and an importer that fails after setting the scene camera leaves the scene camera, render size and pixel aspect
-as they were (negative control: with the scene settings list as it was before, they stay changed). What happened is
+as they were (negative control: with the scene settings list as it was before, they stay changed). Lights and world
+(DazBlenderBridge 0.4.0, its plan item 19.2 and commit dbdaea3; skipped with an older --bridge): its cube figure with
+four lights, Iray's environment and tone mapper; light rows with their package ids, set_world (default true) makes a
+new world the scene's and sets the exposure, the world it replaced keeping a fake user, set_world false leaves both,
+one undo takes it back, and an importer that fails after setting the world leaves the world, its fake user and the
+exposure as they were (negative control: with the scene settings list as it was before, the scene loses its world).
+What happened is
 read back with run_blender_python (switched on by the scene
 script's test timer, as the user would). Heavy: one Blender at a time, never in a subagent. Every Blender gets
 --factory-startup, a temporary BLENDER_USER_RESOURCES, its own TEMP/TMP and DBB_MAILBOX inside the run folder, and the
@@ -62,6 +68,7 @@ def _state():
            "selected": sorted(o.name for o in L.objects if o.select_get()), "objects": {},
            "collections": sorted(c.name for c in s.collection.children_recursive),
            "settings": [s.cycles.transparent_max_bounces, s.eevee.use_raytracing],
+           "world": [s.world.name if s.world else None, round(s.view_settings.exposure, 4)],
            "data": {p.identifier: len(getattr(D, p.identifier)) for p in D.bl_rna.properties
                     if p.type == "COLLECTION" and p.identifier not in skip}}
     for o in s.objects:
@@ -83,6 +90,13 @@ CAMERA = ("[C.scene.camera.name if C.scene.camera else None, C.scene.render.reso
 # bridge.py's SCENE_SETTINGS before the cameras: the negative control puts it back for one failed import
 OLD_SETTINGS = ('(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), '
                 '("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))')
+# the scene's world, view exposure and the worlds with a fake user, which set_world changes (DazBlenderBridge's
+# lighting.set_world)
+WORLD = ("[C.scene.world.name if C.scene.world else None, round(C.scene.view_settings.exposure, 4), "
+         "sorted(w.name for w in D.worlds if w.use_fake_user)]")
+# bridge.py's SCENE_SETTINGS with the cameras, before the lights: the lights' negative control
+CAMERA_SETTINGS = OLD_SETTINGS[:-1] + (', ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), '
+                                       '("render", "pixel_aspect_x"), ("render", "pixel_aspect_y"))')
 
 
 def package_objects(folder):
@@ -255,10 +269,16 @@ class Tester:
                    and d["objects_total"] == len(new) and sorted(r["name"] for r in d["objects"]) == new
                    and after["collections"] == sorted(s0["collections"] + d["collections"]),
                    {"collections": d["collections"], "armatures": [a["name"] for a in armatures], "new": new[:20]})
-        where = {"cycles_transparent_max_bounces": 0, "eevee_use_raytracing": 1}  # in STATE's "settings"
+        # where STATE has them; the world and exposure: set_world (DazBlenderBridge 0.4.0, a package with Iray's
+        # environment and tone mapper)
+        where = {"cycles_transparent_max_bounces": ("settings", 0), "eevee_use_raytracing": ("settings", 1),
+                 "world": ("world", 0), "exposure": ("world", 1)}
         changes = d["scene_changes"]
+
+        def rounded(pair):
+            return [round(x, 4) if isinstance(x, float) else x for x in pair]
         settings_ok = set(changes) <= set(where) and all(
-            [s0["settings"][where[k]], after["settings"][where[k]]] == v for k, v in changes.items() if k in where)
+            [s0[where[k][0]][where[k][1]], after[where[k][0]][where[k][1]]] == rounded(v) for k, v in changes.items())
         self.check("the result gives the package's format version, its size, the scene settings changed as they were "
                    "before and after, and the undo step's name (rule B13)",
                    d["format_version"] == manifest["format_version"] and d["size_mb"] > 0 and settings_ok
@@ -364,6 +384,85 @@ class Tester:
                     f"_r.resolution_x, _r.resolution_y = {cam0[1]}, {cam0[2]}\n"
                     f"_r.pixel_aspect_x, _r.pixel_aspect_y = 1.0, 1.0\n{CAMERA}")
 
+    # ------------------------------------------------------------ lights and world (DazBlenderBridge 0.4.0)
+
+    def light_package(self, folder):
+        """The cube figure with DazBlenderBridge's four test lights, Iray's environment and tone mapper, written with
+        --bridge's dbb_format; False when it predates lights."""
+        src = os.path.join(self.run.bridge, "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from dbb_format import package, synth
+        if not hasattr(synth, "add_cube_lights"):
+            return False
+        manifest, objects = synth.add_cube_lights(*synth.cube_figure_package())
+        package.write_package(folder, manifest, objects)
+        return True
+
+    def light_import(self, arguments):
+        """(result, [state, world] after the import, the same after one undo), read in one call."""
+        r = self.tool("import_daz_package", arguments)
+        if r.get("isError"):
+            raise Problem(f"import_daz_package: {text_of(r)[:800]}")
+        after, back = self.py(STATE + f"\n_a = [_state(), {WORLD}]\nbpy.ops.ed.undo()\n[_a, [_state(), {WORLD}]]")
+        return data_of(r), after, back
+
+    def lights(self):
+        folder = os.path.join(self.inst.folder, "lights")
+        if not self.light_package(folder):
+            self.run.record[self.label + " lights"] = f"skipped: {self.run.bridge} predates lights (its plan item 19.2)"
+            print(f"{self.label}: lights skipped, DazBlenderBridge at {self.run.bridge} has none", flush=True)
+            return
+        w0, s0 = self.py(WORLD), self.state()
+        d, (s1, w1), (back, w_back) = self.light_import({"manifest": folder})
+        self.run.record[self.label + " lights"] = {"result": d, "before": w0, "after": w1}
+        ids = {row["name"]: row["package_id"] for row in d["objects"] if row["type"] == "LIGHT"}
+        self.check("the package's lights come in, each row with its light record's package id, both lights of a "
+                   "two-sided one (rule B13)",
+                   ids == {"Key": "Key", "Panel": "Panel", "Panel (back)": "Panel", "Bulb": "Bulb", "Sun": "Sun"}, ids)
+        changes = d["scene_changes"]
+        self.check("set_world (default true) makes a new Daz Environment world the scene's and sets the exposure, the "
+                   "result giving both before and after; the world it replaced keeps a fake user (rule B13)",
+                   w1[0] == "Daz Environment" and changes.get("world") == [w0[0], "Daz Environment"]
+                   and bool(changes.get("exposure")) and round(changes["exposure"][1], 4) == w1[1]
+                   and w1[2] == sorted(set(w0[2]) | {w0[0]}), {"world": w1, "scene_changes": changes})
+        self.check("one undo takes the lights, the world and the exposure back (rule B13)",
+                   back == s0 and w_back == w0, [w_back, diff(s0, back)[:6]])
+        d, (s2, w2), (back, w_back) = self.light_import({"manifest": folder, "set_world": False})
+        self.check("set_world false brings the lights and leaves the world and exposure alone (rule B13)",
+                   w2 == w0 and not {"world", "exposure"} & set(d["scene_changes"])
+                   and sum(r["type"] == "LIGHT" for r in d["objects"]) == 5 and back == s0 and w_back == w0,
+                   {"world": w2, "scene_changes": d["scene_changes"]})
+
+        # planted: the importer fails right after it set the world
+        self.py(f"import sys\n_l = sys.modules['{BRIDGE}.lighting']\n_l._dbmcp_saved = _l.set_world\n"
+                f"def _boom(*a, **k):\n    m = sys.modules['{BRIDGE}.lighting']\n    m._dbmcp_saved(*a, **k)\n"
+                "    raise RuntimeError('planted after the world')\n_l.set_world = _boom\nTrue")
+        try:
+            s3 = self.state()
+            failed = self.refused({"manifest": folder}, "planted after the world", "nothing was changed",
+                                  code="failed")
+            s4, w4 = self.py(STATE + f"\n[_state(), {WORLD}]")
+            self.check("an importer that fails after setting the world leaves the world, its fake user and the "
+                       "exposure as they were, and no light (rule B13)",
+                       failed[0] and s4 == s3 and w4 == w0, [failed[1], w4, diff(s3, s4)[:6]])
+            # negative control: with bridge.py's scene settings as they were before the lights, the world is lost
+            ours = "next(m for n, m in sys.modules.items() if n.endswith('.dazblender_mcp.bridge'))"
+            self.py(f"import sys\n_m = {ours}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n"
+                    f"_m.SCENE_SETTINGS = {CAMERA_SETTINGS}\nTrue")
+            try:
+                failed = self.refused({"manifest": folder}, "planted after the world", code="failed")
+                w5 = self.py(WORLD)
+            finally:
+                self.py(f"import sys\n_m = {ours}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue")
+            self.check("negative control: with the scene settings list as it was before, that failure leaves the "
+                       "scene without its world", failed[0] and w5[0] != w0[0], [failed[1], w5])
+        finally:
+            self.py(f"import sys\n_l = sys.modules['{BRIDGE}.lighting']\n_l.set_world = _l._dbmcp_saved\n"
+                    f"del _l._dbmcp_saved\nC.scene.world = D.worlds.get({w0[0]!r})\n"
+                    f"C.scene.view_settings.exposure = {w0[1]!r}\n"
+                    f"for _w in D.worlds:\n    _w.use_fake_user = _w.name in {w0[2]!r}\n{WORLD}")
+
 
 class Run(item3.Run):
     def __init__(self, bridge):  # noqa: the parent's would name the folder item3
@@ -410,6 +509,7 @@ class Run(item3.Run):
             t.group("refusals and failures", t.refusals)
             t.group("import", t.imports)
             t.group("cameras", t.cameras)
+            t.group("lights", t.lights)
             t.group("DazBlenderBridge disabled", t.bridge_off)
             inst.trigger("stop")
             try:

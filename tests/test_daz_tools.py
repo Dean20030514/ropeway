@@ -813,9 +813,11 @@ class DazScriptTest(unittest.TestCase):
                          (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
         self.assertIs(export["animation"], False)
         self.assertIs(export["simulation"], False)
-        self.assertEqual((export["poseOnly"], export["slidersOnly"], export["allCameras"]), (False, False, False))
+        self.assertEqual((export["poseOnly"], export["slidersOnly"], export["allCameras"], export["allLights"]),
+                         (False, False, False, False))
         self.assertNotIn("update", r)
         self.assertNotIn("cameras", r)  # none went out
+        self.assertNotIn("lights", r)
         self.assertEqual(r["without_figure"], [])  # the figure went out with its shirt
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
 
@@ -876,8 +878,8 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(os.listdir(tmp + "/docs/DazBlenderMCP/exports"), exports)
         e = self.error("export_to_blender", {}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
         self.assertEqual(e["code"], "invalid_arguments")
-        self.assertIn("nothing to export: give nodes, select a figure, prop or camera in Daz Studio, or set "
-                      "all_cameras", e["message"])
+        self.assertIn("nothing to export: give nodes, select a figure, prop, camera or light in Daz Studio, or set "
+                      "all_cameras or all_lights", e["message"])
 
         # DazBlenderBridge missing: from the content directories, and from a DBB_SCRIPTS without it
         for extra in ({"content": {"dirs": [tmp + "/nolib"], "loads": {}}}, {"env": {"DBB_SCRIPTS": tmp + "/noscripts"}}):
@@ -939,7 +941,8 @@ class DazScriptTest(unittest.TestCase):
                             ({"update": "sliders", "sliders": ["all"], "animation": True}, "sends no animation"),
                             ({"update": "pose", "hd": True}, "sends no geometry"),
                             ({"update": "pose", "animation": True, "simulation": True}, "sends no geometry"),
-                            ({"update": "pose", "all_cameras": True}, "sends no cameras")]:
+                            ({"update": "pose", "all_cameras": True}, "sends no cameras"),
+                            ({"update": "pose", "all_lights": True}, "sends no lights")]:
             got = self.run_tool("export_to_blender", dict(args, folder=out + "/refused"), **base)
             self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
             self.assertIn(words, got["out"]["error"]["message"], args)
@@ -992,6 +995,45 @@ class DazScriptTest(unittest.TestCase):
         self.assertIn("set all_cameras", self.error("export_to_blender", {}, nodes=unselected, **base)["message"])
         got = self.ok("export_to_blender", {"folder": out + "/plain"}, **dict(base, bridge=dict(bridge, cameras=False)))
         self.assertEqual(got["bridge"][-1]["allCameras"], False)
+
+    def test_export_to_blender_all_lights(self):
+        # rule D11: all_lights has DazBlenderBridge's exporter add every point, spot and distant light in the scene (its
+        # allLights, commit 32484a5), also with no node given or selected; the result lists the lights; an exporter
+        # without it (no sceneLights) is refused before anything is written, as it would export no lights
+        tmp = self.folder()
+        lib, out = tmp + "/lib", tmp + "/out"
+        for d in (lib + "/Scripts/DazBlenderBridge", out):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_export.js", "w").close()
+        lights = [{"id": "Spot_1", "label": "Spot 1"}, {"id": "Sun", "label": "Sun"}]
+        bridge = {"result": {"ok": True, "objects": [], "lights": lights, "warnings": []}}
+        base: dict[str, Any] = {"documents": tmp + "/docs", "content": {"dirs": [lib], "loads": {}}, "bridge": bridge}
+        unselected = [{"name": "Cube", "id": 1, "object": {}}]
+        got = self.ok("export_to_blender", {"all_lights": True}, nodes=unselected, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        export = got["bridge"][-1]
+        self.assertEqual((export["nodes"], export["allLights"], export["allCameras"]), ([], True, False))
+        self.assertRegex(r["folder"], r"/docs/DazBlenderMCP/exports/Lights-\d{8}-\d{6}$")
+        self.assertEqual((r["lights"], r["objects_total"]), (lights, 0))
+        self.assertNotIn("cameras", r)
+        # both: the folder is named for the cameras
+        got = self.ok("export_to_blender", {"all_lights": True, "all_cameras": True}, nodes=unselected, **base)
+        self.assertEqual((got["bridge"][-1]["allLights"], got["bridge"][-1]["allCameras"]), (True, True))
+        self.assertRegex(json.loads(got["out"]["content"][0]["text"])["folder"], r"/Cameras-\d{8}-\d{6}$")
+        got = self.ok("export_to_blender", {"nodes": ["Genesis9"], "all_lights": True, "folder": out + "/both"}, **base)
+        self.assertEqual((got["bridge"][-1]["nodes"], got["bridge"][-1]["allLights"]), (["Genesis9"], True))
+        # an exporter without sceneLights (before DazBlenderBridge 32484a5) would ignore it: refused, nothing written
+        got = self.run_tool("export_to_blender", {"all_lights": True, "folder": out + "/old"},
+                            **dict(base, bridge=dict(bridge, lights=False)))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertIn("all_lights needs DazBlenderBridge 0.4.0 or later; its Daz scripts installed in Daz Studio "
+                      "(version 0.3.0) export no lights. The user can install Ferry 0.4.0 or later",
+                      got["out"]["error"]["message"])
+        self.assertEqual([c["call"] for c in got["bridge"]], ["require"])
+        self.assertFalse(os.path.exists(out + "/old"))
+        # with the old exporter a whole export works, without allLights
+        got = self.ok("export_to_blender", {"folder": out + "/plain"}, **dict(base, bridge=dict(bridge, lights=False)))
+        self.assertEqual(got["bridge"][-1]["allLights"], False)
 
     def test_load_from_blender(self):
         # rule D12: DazBlenderBridge's own loader loads the package as one undo step under a busy cursor; the manifest

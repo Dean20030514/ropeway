@@ -17,7 +17,7 @@ copy. Each run goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa an
       export may add.
   cameras (instance McItem5aCams): DBB_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given as
       nodes (DazBlenderBridge 0.4.0, its plan item 19.1). Skipped, saying so, when --bridge's dbb_export.js has no
-      sceneCameras (it came with allCameras).
+      sceneCameras (it came with allCameras). With sceneLights (its plan item 19.2) a point light and all_lights too.
 Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
 (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
@@ -131,13 +131,18 @@ def main(argv):
     record = {"started": started, "repo_scripts": repo_scripts, "plugin_sha256": digest(BUILT), "bridge": bridge,
               "checks": []}
     with open(os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge", "dbb_export.js"), encoding="utf-8") as f:
-        has_cameras = "sceneCameras" in f.read()
+        exporter = f.read()
+    has_cameras, has_lights = "sceneCameras" in exporter, "sceneLights" in exporter
+    if "cameras" in only and has_cameras and not has_lights:
+        record["lights_skipped"] = f"{bridge}'s Daz scripts have no sceneLights (before DazBlenderBridge 32484a5)"
+        print("lights skipped:", record["lights_skipped"], flush=True)
     if "cameras" in only and not has_cameras:
         only.remove("cameras")
         record["cameras_skipped"] = f"{bridge}'s Daz scripts have no sceneCameras (before DazBlenderBridge 0.4.0)"
         print("cameras run skipped:", record["cameras_skipped"], flush=True)
     for mode in only:
-        if drive(mode, bridge, repo_scripts, record) == 3:
+        extra = {"lights": has_lights} if mode == "cameras" else None
+        if drive(mode, bridge, repo_scripts, record, job_extra=extra) == 3:
             return 3
     ours = record.get("main", {}).get("record", {}).get("export", {}).get("scene_added_keys")
     theirs = record.get("missing", {}).get("record", {}).get("direct", {}).get("scene_added_keys")

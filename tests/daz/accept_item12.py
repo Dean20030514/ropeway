@@ -3,15 +3,15 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 12 acceptance: send_to_blender and send_to_daz with both programs open (heavy: one Daz run with Genesis 9,
-and Blender 5.3 started from its check).
+and Blender 5.3, or 5.2 with --blender 5.2, started from its check).
 
-usage: python -I tests/daz/accept_item12.py [--bridge <repo>]
+usage: python -I tests/daz/accept_item12.py [--bridge <repo>] [--blender 5.2|5.3]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll in
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins): it refuses to run against another copy. Item 12 changes only the
 server, so the installed plugin is what it checks. The run goes through tools/daz_run.ps1 (instance McItem12, removed
 afterwards) with tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default
-..\\DazBlenderBridge) and tests/daz/check_item12.py, which starts Blender 5.3 in a throwaway profile on the run's
+..\\DazBlenderBridge) and tests/daz/check_item12.py, which starts that Blender in a throwaway profile on the run's
 mailbox. Content is read from the user's content library, never written there; packages and the content directory the
 morph goes to are in the run folder. Afterwards, with Daz closed: the scene script cleared the scene, the real profile and
 DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone. Writes
@@ -29,23 +29,28 @@ from accept_item2 import BUILT, INSTALLED, ROOT, digest  # noqa: E402
 from accept_item5a import drive  # noqa: E402
 
 CHECK = os.path.join(ROOT, "tests", "daz", "check_item12.py")
-BLENDER = os.path.join(os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation"), "Blender 5.3",
-                       "blender.exe")  # tests/blender/accept_item3.py blender_exe
+BLENDERS = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")  # accept_item3 blender_exe
 
 
 def main(argv):
     bridge = os.path.join(os.path.dirname(ROOT), "DazBlenderBridge")
-    if argv[:1] == ["--bridge"] and len(argv) == 2:
-        bridge = os.path.abspath(argv[1])
-    elif argv:
-        print(__doc__)
-        return 2
+    version = "5.3"
+    while argv:
+        if argv[0] == "--bridge" and len(argv) >= 2:
+            bridge = os.path.abspath(argv[1])
+        elif argv[0] == "--blender" and argv[1:2] in (["5.2"], ["5.3"]):
+            version = argv[1]
+        else:
+            print(__doc__)
+            return 2
+        argv = argv[2:]
+    blender = os.path.join(BLENDERS, "Blender " + version, "blender.exe")
     if not os.path.isfile(os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge", "dbb_export.js")) \
             or not os.path.isfile(os.path.join(bridge, "tools", "build_blender_ext.py")):
         print(f"DazBlenderBridge not found at {bridge}: give --bridge <repository>")
         return 2
-    if not os.path.isfile(BLENDER):
-        print(f"Blender 5.3 not found: {BLENDER}")
+    if not os.path.isfile(blender):
+        print(f"Blender {version} not found: {blender}")
         return 2
     if not os.path.isfile(BUILT):
         print("build the plugin first: python -I tools/build_daz_plugin.py")
@@ -54,8 +59,8 @@ def main(argv):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")
         return 2
     started = time.strftime("%Y%m%d-%H%M%S")
-    record = {"started": started, "plugin_sha256": digest(BUILT), "bridge": bridge, "checks": []}
-    if drive("main", bridge, False, record, check_script=CHECK, instance="Item12") == 3:
+    record = {"started": started, "plugin_sha256": digest(BUILT), "bridge": bridge, "blender": version, "checks": []}
+    if drive("main", bridge, False, record, check_script=CHECK, instance="Item12", job_extra={"blender": version}) == 3:
         return 3
     for c in record["checks"]:
         print(("ok   " if c["ok"] else "FAIL ") + c["check"] + ("" if c["ok"] else f": {c['detail']}"), flush=True)

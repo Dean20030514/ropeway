@@ -39,7 +39,6 @@ import accept_item5b as item5b  # noqa: E402
 from accept_item4b import diff, stat_or_none  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
-VERSION = "5.3"
 FIGURE_NODE = "Genesis9"
 JOB_WAITS = 12  # wait_for_job calls at most for one call answered 'running' (rule S17), 45 s each
 # accept_item5b.py's shape key without its pose: the front of the belly out, up to 0.4 cm, at 0.7
@@ -80,6 +79,7 @@ class Check(base.Check):
     def __init__(self, run):
         super().__init__(run)
         self.blender = Blender(os.path.join(run, "blender"), self.job["bridgeRepo"], self.check)
+        self.version = self.job.get("blender", "5.3")  # accept_item12.py --blender
         self.inst = self.bclient = self.b = None
         self.before = {"profile": item3.profile_snapshot(), "quit": stat_or_none(item5a.SYSTEM_QUIT),
                        "blenders": item3.blender_pids()}
@@ -118,7 +118,7 @@ class Check(base.Check):
         self.client = Client(self.root, open(os.path.join(self.run, "server-stderr.txt"), "ab"))
         names = [t["name"] for t in self.client.call("tools/list")["result"]["tools"]]
         self.check("the daz server offers send_to_blender (rule S9)", "send_to_blender" in names, names)
-        self.inst = self.blender.launch(VERSION, "window", self.root)
+        self.inst = self.blender.launch(self.version, "window", self.root)
         if not self.blender.ready(self.inst):
             raise Stop("Blender did not start")
         self.bclient = Client(self.root, open(os.path.join(self.run, "server-blender-stderr.txt"), "ab"),
@@ -128,7 +128,7 @@ class Check(base.Check):
         self.inst.trigger("allow-python")
         self.must("the sidebar switch turns Python on in Blender for the checks",
                   self.wait_until(lambda: os.path.exists(self.inst.file("allow-python.done")), 10))
-        self.b = item5a.Tester(self.blender, self.bclient, self.inst, f"Blender {VERSION}", self.run)
+        self.b = item5a.Tester(self.blender, self.bclient, self.inst, f"Blender {self.version}", self.run)
 
     def two_steps(self):
         self.daz("select", ids=[self.g9])
@@ -220,7 +220,7 @@ class Check(base.Check):
             code = self.inst.proc.wait(60)
         except subprocess.TimeoutExpired:
             code = None
-        self.check(f"Blender {VERSION} quits; its quit.blend is in the run's temp folder and its presence is gone",
+        self.check(f"Blender {self.version} quits; its quit.blend is in the run's temp folder and its presence is gone",
                    code is not None and os.path.isfile(os.path.join(self.inst.folder, "temp", "quit.blend"))
                    and self.inst.presence() is None, f"exit {code}")
 

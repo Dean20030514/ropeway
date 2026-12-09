@@ -38,15 +38,16 @@ CHECK = os.path.join(ROOT, "tests", "daz", "check_item5a.py")
 RUNS = {"main": "Item5a", "missing": "Item5aNone"}
 
 
-def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None):
+def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None, job_extra=None):
     """One Daz run; its checks go into record["checks"]. Returns the driver's exit code. check_script and instance:
-    another item's check (tests/daz/accept_item5c.py)."""
+    another item's check (tests/daz/accept_item5c.py); job_extra: more for that check's job.json (the check runs
+    outside the MSIX package and does not see this process's environment)."""
     scripts = os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge")
     with tempfile.TemporaryDirectory(prefix="dbmcp-item5a-") as tmp:
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": 1200, "mode": mode, "bridgeRepo": bridge.replace("\\", "/"),
-                       "bridgeScripts": scripts.replace("\\", "/")}, f)
+                       "bridgeScripts": scripts.replace("\\", "/"), **(job_extra or {})}, f)
         cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", instance or RUNS[mode], "-Job",
                job, "-TimeoutSec", "300", "-Then", check_script, "-ThenTimeoutSec", "1200"]
         cmd += ["-BridgeScripts", scripts] if mode == "main" else []

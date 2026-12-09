@@ -59,8 +59,12 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   `setValue()` sets that. Genesis 9 loads with `l_eye`/`r_eye` Y rotation at -3/+3 from ERC: `setValue(0)` does not
   remove it, and eyelid correctives driven by it stay on (about 0.17 mm on 624 vertices). Pose-driven test: follow
   `getController(i).getProperty()`, `getLinkProperty()` and `getFollowProperty()` to a node transform channel.
-- Colours: `getFloatColorValue()` is linear 0–1, `getColorValue()` 0–255 sRGB. `getMaterialName()` gives the type,
-  e.g. `Iray Uber`, `PBRSkin`.
+- Colours: `getFloatColorValue()` is linear 0–1, `getColorValue()` 0–255. Daz converts between the two with gamma
+  2.2, not the sRGB curve (sibling DazBlenderMCP, DS 6.26, 2026-12-08, on the Environment Options node's float
+  colours: linear (0.5, 0.2, 0.1) reads 186, 123, 90; 186 reads 0.4995, 128 0.2195, 26 0.0066; the curves differ by up
+  to 0.0085, at 191). `setFloatColorValue` clamps components above 1. To set one from a script, change the value
+  `getFloatColorValue()` returns (`f.setValue(r, g, b)`) and set it back. `getMaterialName()` gives the type, e.g.
+  `Iray Uber`, `PBRSkin`.
 - Skin enums: `getBindingMode()` General 0, Local 1, Blended 2; `getGeneralMapMode()` Linear 0, DualQuat 1. Genesis 9
   is General with DualQuat.
 - Genesis 9 loads as a family: the figure plus fitted `Genesis9Eyelashes`, `Genesis9Tear`, `Genesis9Eyes`,

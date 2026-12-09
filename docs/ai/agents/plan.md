@@ -399,6 +399,7 @@
     - 待跟进（Ferry `32484a5`，它的规划 19.2 灯光和环境，2026-12-09 它的会话告知，在它本地未推送）：要不要跟进待用户决定。真实环境装的是 Ferry 0.3.0，装上 0.4.0 之前没有影响。核对它的提交后，对本项目的影响：
       - Blender 端 `import_package` 加了 `set_world=True`（默认开）。除更新包外，它导出的每个包都带 Iray 环境和色调映射，所以装上 0.4.0 后 `import_daz_package` 每次导入都会把场景的世界换成新建的“Daz Environment”，并改 `view_settings.exposure`；工具没有关掉它的选项。
       - 导入失败时（按代码推断，未实测）：`Snapshot.restore` 删掉新建的世界后场景的 `world` 是空的，原来的世界不在 `SCENE_SETTINGS` 里，不会放回，曝光也不恢复。
+      - 我们回报后 Ferry 修了一处（`dbdaea3`，同日）：换掉的世界没有别的使用者时，Blender 5.2、5.3 保存再打开会丢掉它（它实测复现），现在给它加假用户；导入结果不变，`scene["world"]` 仍是 [原名, 新名]。跟进时，失败恢复除了放回场景的世界，还要撤掉这个假用户（`use_fake_user` 是世界自己的属性，`Snapshot` 现在不记）。
       - 导入结果：灯光对象出现在 `objects` 里（`type` 为 LIGHT），`package_id` 为空（它的 `lights` 结果给的是 `objects` 列表，不是 `object`），不会出错。
       - DAZ 端：`allLights`、`sceneLights()` 没开放，结果里的 `lights[]` 被忽略。只选中一盏灯调用 `export_to_blender` 时 Ferry 会把它当灯光导出，我们的结果里却既没有对象也没有灯光。
       - 它修了 19.1 的错误：灯光（DzLight 也是 DzCamera）以前会被 `allCameras` 当成相机。本项目 `all_cameras` 的实测场景里没有灯光，结论不变。

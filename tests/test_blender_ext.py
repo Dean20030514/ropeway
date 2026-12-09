@@ -329,6 +329,45 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertNotIn("attached_to", row(rig, {}, attached))
         self.assertNotIn("attached_to", row(shirt, {}, {}))
 
+    def test_update_report(self):
+        """Rule B13 (plan item 25): a package of pose or slider updates (DazBlenderBridge 0.3.0) adds `update` and, per
+        figure it updated, the importer's `updated` to import_daz_package's result, bounded; a whole package adds
+        neither. `updates` tells an update package by its first object file."""
+        text = source("bridge.py")
+        names = {"updates", "bounded", "updated"}
+        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
+        self.assertEqual({n.name for n in body}, names)
+        namespace: dict = {"os": os, "json": json, "MAX_ROWS": 50,
+                           "tools": types.SimpleNamespace(clip=lambda s, n=200: s if len(s) <= n else s[:n] + "...")}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        updated, updates = namespace["updated"], namespace["updates"]
+
+        pose = {"update": "pose", "objects": {
+            "genesis9": {"object": "Genesis 9 Mesh", "updated": {"figure": "Genesis 9 Mesh", "armature": "Genesis 9",
+                                                                 "set_aside": ["Genesis 9 Action"], "sliders": 3,
+                                                                 "bones": 120, "rigify": {"frames": 30}}},
+            "shirt": {"object": "Shirt"}}}
+        self.assertEqual(updated(pose), {"update": "pose", "updated": [
+            {"package_id": "genesis9", "figure": "Genesis 9 Mesh", "armature": "Genesis 9",
+             "set_aside": ["Genesis 9 Action"], "sliders": 3, "bones": 120, "rigify": {"frames": 30}}]})
+        many = {"update": "sliders", "objects": {"g9": {"updated": {
+            "sliders": [f"s{i}" for i in range(80)], "note": "x" * 300, "deep": {"a": {"b": {"c": 1}}}}}}}
+        row = updated(many)["updated"][0]
+        self.assertEqual((len(row["sliders"]), row["note"], row["deep"]), (50, "x" * 200 + "...", {"a": {"b": "..."}}))
+        self.assertEqual(updated({"objects": {"g9": {"object": "Genesis 9 Mesh"}}}), {})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "objects"))
+            manifest = {"objects": [{"id": "g9", "file": "objects/g9.json"}]}
+            self.assertFalse(updates(tmp, manifest))  # no object file: not known to be one
+            for record, expected in (({"id": "g9", "update": "pose"}, True), ({"id": "g9", "update": None}, False),
+                                     ({"id": "g9"}, False)):
+                with open(os.path.join(tmp, "objects", "g9.json"), "w", encoding="utf-8") as f:
+                    json.dump(record, f)
+                self.assertIs(updates(tmp, manifest), expected, record)
+            self.assertFalse(updates(tmp, {"objects": []}))
+            self.assertFalse(updates(tmp, {}))
+
     def test_bridge_lists_match(self):
         # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling
         # repository when it is there

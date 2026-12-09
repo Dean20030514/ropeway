@@ -32,7 +32,9 @@ CHECK = os.path.join(ROOT, "tests", "daz", "check_item12.py")
 BLENDERS = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")  # accept_item3 blender_exe
 
 
-def main(argv):
+def main(argv, check=CHECK, item="12"):
+    """check: the check script Daz runs it with; item: the plan item, in the instance's and the record's names
+    (accept_item25.py)."""
     bridge = os.path.join(os.path.dirname(ROOT), "DazBlenderBridge")
     version = "5.3"
     while argv:
@@ -60,17 +62,18 @@ def main(argv):
         return 2
     started = time.strftime("%Y%m%d-%H%M%S")
     record = {"started": started, "plugin_sha256": digest(BUILT), "bridge": bridge, "blender": version, "checks": []}
-    if drive("main", bridge, False, record, check_script=CHECK, instance="Item12", job_extra={"blender": version}) == 3:
+    if drive("main", bridge, False, record, check_script=check, instance="Item" + item,
+             job_extra={"blender": version}) == 3:
         return 3
     for c in record["checks"]:
         print(("ok   " if c["ok"] else "FAIL ") + c["check"] + ("" if c["ok"] else f": {c['detail']}"), flush=True)
-    path = os.path.join(ROOT, "work", "daz-runs", f"item12-{started}.json")
+    path = os.path.join(ROOT, "work", "daz-runs", f"item{item}-{started}.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=1, default=str)
     ok = bool(record["checks"]) and all(c["ok"] for c in record["checks"])
     print("record:", path)
-    print("item 12 acceptance:", "PASS" if ok else "FAIL")
+    print(f"item {item} acceptance:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
 

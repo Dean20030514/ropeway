@@ -14,6 +14,7 @@
 ### 新增
 
 - `export_to_blender` 加 `simulation`：和 `animation` 一起用时，把 dForce 布料模拟的结果当顶点缓存送到 Blender。
+- `export_to_blender`（以及 `send_to_blender` 的 `export`）加 `update`：`"pose"` 只送姿势、滑杆值和动画，`"sliders"` 只给人物补上 `sliders` 指定的滑杆组，都更新 Blender 里已经导入的同一个人物，不再整个重送。要 Ferry 0.3.0 或更新，更旧的会拒绝并提示。`import_daz_package` 的结果用 `updated` 列出更新了哪个人物、改了什么。
 - 只送衣服或头发、不带它穿在的人物时，`export_to_blender` 的结果列出它和对应的人物；送到已经导入了这个人物的 Blender 里，它会挂到那个人物的骨架上，`import_daz_package` 的结果里标出 `attached_to`。
 - 四个联动工具的结果都带 DazBlenderBridge 的版本；`send_to_blender`、`send_to_daz` 两边版本不同时会提醒用同一个 Ferry 发布包把两边一起装好。
 - Codex 0.173 起会让多个对话共用一个服务器进程；现在每个对话用 `use_instance` 选的实例、长调用的任务和覆盖/删除的确认令牌各管各的，不会串到别的对话。

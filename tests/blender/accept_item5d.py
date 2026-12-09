@@ -27,6 +27,7 @@ handoff.json (the packages of the last version, for tests/daz/accept_item5d.py).
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,13 @@ POSE_ANIM, POSE_RANGE, POSE_STILL = "McAnim", "McAnimRange", "McStill"
 PACKAGE = [30, 1.0, 0, 29, 12]  # the 5c package's timeline as the import sets it: fps, fps_base, start, end, current
 FPS, FIRST, COUNT, CURRENT = 30, 0, 30, 12
 RANGE = (5, 14)
+
+
+def bridge_format(repo):
+    """The exchange format version DazBlenderBridge's Blender side writes (its dbb_format), not one pinned here."""
+    with open(os.path.join(repo, "src", "dbb_format", "schema.py"), encoding="utf-8") as f:
+        return re.search(r'^FORMAT_VERSION = "([^"]*)"$', f.read(), re.M).group(1)
+
 
 # accept_item5b.py's state with the timeline and every action's keys (a count and a digest of frame=value per curve)
 STATE5D = item5b.STATE + r'''
@@ -140,11 +148,11 @@ class Tester(item5b.Tester):
         timeline = {"fps": FPS, "start_frame": FIRST, "frame_count": COUNT, "current_frame": CURRENT}
         self.check("export_to_daz with animation sends the pose preset keyed at every frame, and the result and the "
                    "manifest give the timeline: 30 fps, frames 0-29, frame 12, the figure's own movement included "
-                   "(rule B14; exchange format 0.10)",
+                   "(rule B14; the exchange format DazBlenderBridge writes)",
                    d["kind"] == "figure" and [a["type"] for a in d["assets"]] == ["pose"] and d["files_written"] == 1
                    and str(d["assets"][0]["file"]).endswith(f"/Poses/DazBlenderBridge/{POSE_ANIM}.duf")
                    and d["animation"] == dict(timeline, figure=True) and manifest.get("timeline") == timeline
-                   and manifest["format_version"] == d["format_version"] == "0.10",
+                   and manifest["format_version"] == d["format_version"] == bridge_format(self.run.bridge),
                    {k: d.get(k) for k in ("assets", "animation", "format_version", "warnings")}
                    | {"timeline": manifest.get("timeline")})
         series = self.series = preset_series(pose["path"], FPS, FIRST, COUNT)

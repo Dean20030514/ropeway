@@ -127,6 +127,39 @@ def read_manifest(folder, schema):
     return manifest
 
 
+def updates(folder, manifest):
+    """Whether the package updates figures already in the scene (exchange format 0.11's Object.update: every object
+    of the package has it, or none)."""
+    try:
+        with open(os.path.join(folder, manifest["objects"][0]["file"]), encoding="utf-8") as f:
+            return bool(json.load(f).get("update"))
+    except (OSError, UnicodeDecodeError, ValueError, LookupError, TypeError, AttributeError):
+        return False
+
+
+def bounded(value, depth=0):
+    """A value of DazBlenderBridge's report made fit for a result: text clipped, lists and dicts at most MAX_ROWS
+    items, three levels deep."""
+    if isinstance(value, str):
+        return tools.clip(value)
+    if isinstance(value, dict):
+        return {str(k): bounded(v, depth + 1) for k, v in list(value.items())[:MAX_ROWS]} if depth < 3 else "..."
+    if isinstance(value, (list, tuple)):
+        return [bounded(v, depth + 1) for v in value[:MAX_ROWS]] if depth < 3 else "..."
+    return value if value is None or isinstance(value, (bool, int, float)) else tools.clip(repr(value))
+
+
+def updated(report):
+    """B13: what an update package (DazBlenderBridge 0.3.0's pose and slider updates, its plan items 14.2 and 14.3)
+    changed: its kind and, per figure it updated, the report's `updated` (figure, armature, and what it set or added)."""
+    kind = report.get("update")
+    if kind is None:
+        return {}
+    rows = [{"package_id": pid, **bounded(info["updated"])} for pid, info in report.get("objects", {}).items()
+            if isinstance(info, dict) and isinstance(info.get("updated"), dict)]
+    return {"update": tools.clip(str(kind)), "updated": rows[:MAX_ROWS]}
+
+
 def folder_megabytes(folder):
     total = 0
     for root, _, files in os.walk(folder):
@@ -240,6 +273,10 @@ def import_daz_package(call):
         message = "DazBlenderBridge could not import the package: " + why
         if problems:
             message += "; could not put back: " + "; ".join(problems)
+        elif updates(folder, manifest) and not isinstance(error, getattr(bridge.importer, "ImportError_", ())):
+            # its checks (ImportError_) run before an update changes anything; anything else may come after
+            message += ("; new data-blocks and the scene settings were put back, but the figures it updates may be "
+                        "partly changed")
         else:
             message += "; nothing was changed"
         raise ToolError("failed", message)
@@ -267,6 +304,7 @@ def import_daz_package(call):
            "scene_changes": report.get("scene", {}), "warnings": warnings[:MAX_WARNINGS],
            "warnings_total": len(warnings), "size_mb": folder_megabytes(folder),
            "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else UNDO_NAME}
+    out.update(updated(report))
     return tools.reply(out)
 
 

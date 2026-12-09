@@ -31,7 +31,7 @@
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
-| `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果；只给衣服时单独送，到 Blender 挂到已导入的人物上。 |
+| `export_to_blender` | 用 DazBlenderBridge 把人物连同衣服、头发导出成交换包，可带动画和 dForce 模拟结果；只给衣服时单独送，到 Blender 挂到已导入的人物上；`update` 只送姿势或补滑杆组，更新 Blender 里已有的同一人物。 |
 | `load_from_blender` | 用 DazBlenderBridge 载入 Blender 送回的交换包：形变、姿势（可带动画）、置换贴图、衣服。 |
 | `set_environment` | 设 Iray 环境：模式、HDRI 文件、强度、穹顶旋转、是否画出穹顶；场景还没有环境节点时新建一个。 |
 | `export_file` | 用 DAZ 自己的导出器把节点导出成 FBX 或 OBJ，不弹选项框，列出写下的文件。 |

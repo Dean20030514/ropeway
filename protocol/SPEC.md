@@ -383,7 +383,16 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
   "Animation"); `simulation` (default false, with `animation` only, else `invalid_arguments`) adds what dForce
-  simulated as vertex caches (DazBlenderBridge's plan item 10.3). `folder`
+  simulated as vertex caches (DazBlenderBridge's plan item 10.3). `update` (plan item 25) has the exporter write
+  updates of figures already imported in Blender (exchange format 0.11, its "Pose updates" and "Slider updates";
+  DazBlenderBridge's plan items 14.2 and 14.3), for the nodes' figures (a fitted item's own figure) and what is fitted
+  to them: `pose` (`poseOnly`) their pose, slider values, transform and, with `animation`, animation; `sliders`
+  (`slidersOnly`) the slider groups `sliders` names, added to them. Blender finds each figure by its rest shape (B13).
+  Before anything is written, `update` with `hd` or `simulation` (an update sends no geometry), and `sliders` without
+  `sliders` or with `animation`, are `invalid_arguments`; with Daz scripts older than DazBlenderBridge 0.3.0 the call
+  is `failed`, telling the user to install Ferry 0.3.0 or later. An update names no `without_figure`, its default
+  folder is `<label>-<update>-<yyyymmdd-hhmmss>`, and its result adds `update` and a next step saying it updates the
+  same figures already imported in Blender. `folder`
   must be an absolute path without `..` of a new folder in an existing one, or of an empty folder, outside the content
   directories: a file or a folder with anything in it is refused, so nothing is overwritten. Without `folder` the
   package goes to `DazBlenderMCP/exports/<label>-<yyyymmdd-hhmmss>` in Daz Studio's documents folder (the first node's
@@ -694,7 +703,10 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
   rate, the frame range and the current frame), the selection and the active object are put back, the call is `failed`
-  with the importer's message, and no undo step is added. The result gives
+  with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
+  the figures already in the scene, which the importer finds and checks before changing anything (its `ImportError_`);
+  when it fails with another error, the message says the figures it updates may be partly changed instead of that
+  nothing was changed. The result gives
   the folder, format version, DazBlenderBridge's version (its `exporter.PLUGIN_VERSION`) and the manifest's
   generator, the new collections, up to 50 new objects (name, type, package id, parent; an object DazBlenderBridge
   attached to a figure already in the scene, its plan item 12.4, its `attached_to`: that figure's mesh and armature;
@@ -702,7 +714,9 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the
   animation the importer keyed (its report: frame rate, frames, first and last frame, keys; null without it), the scene
   settings the import changed (before and after), up to 20 warnings and their total, the package's size in MB, seconds
-  and the undo step's name (none in background mode, which has no undo history).
+  and the undo step's name (none in background mode, which has no undo history); for a package of updates also
+  `update` (`pose` or `sliders`) and `updated`: per figure updated, its package id and what the importer reports of it
+  (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.
 - **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the
   exporter of the enabled DazBlenderBridge extension, as its Send to Daz does; without the extension, or with one older
   than 0.2.0 (B13), the call is `failed`, saying so. `content_dir` (required, no default) is an absolute path without `..` of an existing Daz content

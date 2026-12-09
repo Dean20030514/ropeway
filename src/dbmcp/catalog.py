@@ -267,7 +267,9 @@ def _daz_tools():
              "shape (large); sliders keeps pose control groups adjustable ('all', 'Head/Expressions'); animation "
              "adds the play range per frame, simulation its dForce results. Clothing without its figure goes alone "
              "and attaches to that figure in Blender. folder: new or empty, outside content directories (default: "
-             "under DazBlenderMCP/exports in the documents folder). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
+             "under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values "
+             "and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it "
+             "(DazBlenderBridge 0.3.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
               "folder": FILE,
               "morphs": {"type": "array", "maxItems": 500, "items": {"type": "string", "minLength": 1,
@@ -277,7 +279,8 @@ def _daz_tools():
               "sliders": {"type": "array", "minItems": 1, "maxItems": 100,
                           "items": {"type": "string", "minLength": 1, "maxLength": 200}},
               "animation": {"type": "boolean", "default": False},
-              "simulation": {"type": "boolean", "default": False}},
+              "simulation": {"type": "boolean", "default": False},
+              "update": {"type": "string", "enum": ["pose", "sliders"]}},
              read_only=False, idempotent=False),
         tool("load_from_blender", "Load a package from Blender",
              "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their "
@@ -508,7 +511,7 @@ def _blender_tools():
              "Import a DazBlenderBridge package (from the Daz server's export_to_blender) into a new Blender "
              "collection. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision or Multires where Daz "
              "subdivided; animation keys the armature; set_timeline takes the package's frame rate, range and frame "
-             "(false re-times keys). Clothing sent alone attaches to its figure already here. Needs the "
+             "(false re-times keys). Clothing sent alone and updates go to their figure already here. Needs the "
              "DazBlenderBridge 0.2.0+ extension and Object Mode.",
              {"manifest": MANIFEST, **BLENDER_IMPORT_OPTIONS},
              required=("manifest",), read_only=False, idempotent=False),

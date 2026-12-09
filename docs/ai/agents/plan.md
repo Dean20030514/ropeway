@@ -355,6 +355,12 @@
   - 本地测试：两种更新、旧版 Ferry 被拒、参数冲突被拒、导入结果的 `updated`；去掉版本检查时测试变红（负向对照）。
   - 实测（重编、重装插件后）：隔离 DAZ 里把 G9 整个送进 Blender（5.2.5、5.3.1 各一次）→ 在 DAZ 里改姿势 → `send_to_blender` 带 `update: "pose"` → Blender 里骨架姿势和 DAZ 一致、没有新网格、一步撤销复原；`"sliders"` 同样走一遍。用 Ferry 0.3.0（`99e3900` 或更新）重跑第 5a、5b、5c、5d、12 项验收。
   - SPEC（D11、B13、S18）同步，参数快照更新，预算按第 24 项定的新值。
+- 进展（2026-12-08，代码部分完成，实测待重编、重装插件后跑）：
+  - `export_to_blender` 加 `update`（`"pose"`、`"sliders"`），对应 Ferry 的 `poseOnly`、`slidersOnly`；`send_to_blender` 的 `export` 照 `export_to_blender` 的参数检查，不用另加。DAZ 脚本早于 0.3.0 时拒绝（`failed`，提示装 Ferry 0.3.0 或更新）；`"sliders"` 不给 `sliders`、或带 `animation` 时拒绝；另外 `hd`、`simulation` 和 `update` 一起给时也拒绝（更新包不带几何，Ferry 会悄悄忽略它们）。更新包不列 `without_figure`，默认文件夹名带 `-pose`/`-sliders`，`next` 说明是更新 Blender 里已有的同一人物。
+  - `import_daz_package` 的结果对更新包加 `update` 和 `updated`（每个被更新的人物：包里的 id 和 Ferry 报告的内容，文字截断、列表最多 50 项、最多三层）；缺的骨骼、滑杆和搁置的动作在 Ferry 的警告里，照旧进 `warnings`。更新包导入失败时，若不是 Ferry 改动前的检查（`ImportError_`）报的错，错误里说人物可能已部分改动，不再说“没有改动”。
+  - 测试里写死的格式号：`daz_stub.js` 改成模拟 Ferry 0.3.0（格式 0.11），`test_daz_tools.py` 跟着改；`check_item5c.py`、`accept_item5d.py` 改为从所用的 Bridge 读格式号。Bridge 的工作区正在改格式 0.12（未提交，另一个会话），实测用已提交的 Bridge。
+  - 本地测试：`test_export_to_blender_update`（两种更新、各项拒绝、旧版 Ferry），负向对照：去掉版本检查、`sliders` 检查、几何检查、`poseOnly` 传递或 `without_figure` 跳过，测试都变红；`test_update_report`（`updated`、`updates`）。
+  - 参数快照更新；尺寸 DAZ `tools/list` 19,607、模型读到 16,157，Blender 22,264、18,681，都在第 24 项定的预算内。
 
 ### 26. 安装自检和排错
 

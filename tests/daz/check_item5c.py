@@ -19,6 +19,7 @@ Rules: protocol/SPEC.md D11 (named in each check).
 
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -27,6 +28,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_item5a as base  # noqa: E402
 
 LAST, CURRENT = 29, 12  # the play range is frames 0-LAST, the time frame CURRENT
+
+
+def bridge_format(repo):
+    """The exchange format version DazBlenderBridge's Daz exporter writes (its dbb_export.js), not one pinned here."""
+    with open(os.path.join(repo, "daz", "Scripts", "DazBlenderBridge", "dbb_export.js"), encoding="utf-8") as f:
+        return re.search(r'^const FORMAT_VERSION = "([^"]*)";$', f.read(), re.M).group(1)
 
 
 def manifest_of(folder):
@@ -73,9 +80,10 @@ class Check(base.Check):
         self.record["export_anim"]["timeline"] = timeline
         self.record["export_anim"]["animated"] = animated
         self.check("the manifest has the play range as its timeline: 30 fps, frames 0-29, the current frame 12 "
-                   "(rule D11; exchange format 0.10)",
+                   "(rule D11; the exchange format DazBlenderBridge's exporter writes)",
                    timeline == {"fps": 30, "start_frame": 0, "frame_count": LAST + 1, "current_frame": CURRENT}
-                   and manifest["format_version"] == d["format_version"] == "0.10", timeline)
+                   and manifest["format_version"] == d["format_version"] == bridge_format(self.job["bridgeRepo"]),
+                   timeline)
         self.check("the figure's record has its animation, and the result gives the frame rate, frames, animated "
                    "objects and vertex caches, none without simulation (rule D11)",
                    "Genesis9" in animated and d["animation"] == {"fps": 30, "frames": LAST + 1,

@@ -1384,6 +1384,8 @@
     // the oldest DazBlenderBridge whose Daz scripts are used (D11, D12); Ferry of the same version installs them and
     // DazBlenderBridge's Blender extension together
     var BRIDGE_LEAST = "0.2.0";
+    // the oldest one with pose and slider updates (`update`; DazBlenderBridge's plan items 14.2 and 14.3)
+    var BRIDGE_UPDATES = "0.3.0";
 
     function environment(name) {
         // DzProcess.systemEnvironment() gives "NAME=value" strings (a static slot; DazBlenderBridge reads it the same way)
@@ -1464,12 +1466,13 @@
         return total;
     }
 
-    function exportFolder(spec, node) {
+    // update: "pose" or "sliders" for an update's default folder
+    function exportFolder(spec, node, update) {
         var folder;
         if (spec === undefined) {
             var parent = slashes(App.getDocumentsPath()) + "/DazBlenderMCP/exports";
             var name = String(node.getLabel()).replace(/[\\\/:*?"<>|]+/g, "_").trim().slice(0, 60) || "Scene";
-            folder = freeName(parent + "/" + name + "-" + stamp(), "");
+            folder = freeName(parent + "/" + name + (update ? "-" + update : "") + "-" + stamp(), "");
         } else {
             folder = absolutePath(spec, "folder", true);
             if (exists(folder)) {
@@ -1523,14 +1526,33 @@
         if (args.simulation && !args.animation) {
             fail("invalid_arguments", "simulation needs animation: true (dForce results go out with the animation)");
         }
-        var folder = exportFolder(args.folder, nodes[0]);
+        // update: the figures of the nodes (a fitted item's own figure) and what is fitted to them, as updates of the
+        // same figures already in Blender, which finds them by their rest shape (exchange format 0.11)
+        var update = args.update;
+        if (update !== undefined && (args.hd || args.simulation)) {
+            fail("invalid_arguments", "an update sends no geometry: hd and simulation do not apply to it");
+        }
+        if (update === "sliders" && args.sliders === undefined) {
+            fail("invalid_arguments", "update \"sliders\" needs sliders: the slider groups to add to the figure in " +
+                 "Blender");
+        }
+        if (update === "sliders" && args.animation) {
+            fail("invalid_arguments", "update \"sliders\" sends no animation: send it with update \"pose\"");
+        }
+        var folder = exportFolder(args.folder, nodes[0], update);
         var bridge = bridgeScript("dbb_export.js");
+        if (update !== undefined && !versionAtLeast(String(bridge.PLUGIN_VERSION), BRIDGE_UPDATES)) {
+            fail("failed", "update needs DazBlenderBridge " + BRIDGE_UPDATES + " or later; its Daz scripts installed " +
+                 "in Daz Studio are version " + clip(String(bridge.PLUGIN_VERSION)) + ". The user can install Ferry " +
+                 BRIDGE_UPDATES + " or later, which installs DazBlenderBridge's Daz scripts and Blender extension " +
+                 "together, and try again.");
+        }
         // figures sent without the figure they are fitted to: DazBlenderBridge (its plan item 12.4) writes them so
-        // that Blender attaches them to that figure when it is already imported there
+        // that Blender attaches them to that figure when it is already imported there (an update sends that figure)
         var alone = [];
         nodes.forEach(function (n) {
             var target = followTarget(n);
-            if (target && !sameNode(nodes, target)) {
+            if (update === undefined && target && !sameNode(nodes, target)) {
                 alone.push(record({node: pathOf(n), figure: pathOf(target)}));
             }
         });
@@ -1547,7 +1569,8 @@
         try {
             r = bridge.exportPackage({folder: folder, nodes: nodes, morphs: args.morphs || [],
                                       activeMorphs: !!args.active_morphs, hd: !!args.hd, sliders: sliders,
-                                      animation: !!args.animation, simulation: !!args.simulation});
+                                      animation: !!args.animation, simulation: !!args.simulation,
+                                      poseOnly: update === "pose", slidersOnly: update === "sliders"});
         } catch (e) {
             fail("failed", "DazBlenderBridge's export failed: " + clip(messageOf(e), 1000) +
                  " (files it wrote may be left in " + clip(folder, 500) + ")");
@@ -1560,7 +1583,7 @@
         }
         var objects = r.objects || [];
         var anim = r.animation;
-        return [text(record({
+        var out = record({
             manifest: folder + "/manifest.json", folder: folder,
             format_version: String(bridge.FORMAT_VERSION), bridge_version: String(bridge.PLUGIN_VERSION),
             objects: objects.slice(0, 50).map(function (o) {
@@ -1573,7 +1596,13 @@
             warnings: someWarnings(warnings), warnings_total: warnings.length,
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
             next: "Blender: import_daz_package with this manifest" + (alone.length ? "; what without_figure lists " +
-                  "attaches to its figure only if that figure is already imported in that Blender" : "")}))];
+                  "attaches to its figure only if that figure is already imported in that Blender" : "")});
+        if (update !== undefined) {
+            out.update = update;
+            out.next = "Blender: import_daz_package with this manifest " + (update === "pose" ? "poses" :
+                "adds the sliders to") + " the same figures already imported in that Blender (sent whole before)";
+        }
+        return [text(out)];
     };
 
     // ---- load_from_blender (rule D12, plan item 5b)

@@ -224,10 +224,14 @@ class Check(base.Check):
                    code is not None and os.path.isfile(os.path.join(self.inst.folder, "temp", "quit.blend"))
                    and self.inst.presence() is None, f"exit {code}")
 
+    def steps(self):
+        """What runs after start(), in order (check_item25.py has its own)."""
+        return self.load, self.two_steps, self.to_blender, self.to_daz, self.quit_blender
+
     def main(self):
         try:
             self.start()
-            for step in (self.load, self.two_steps, self.to_blender, self.to_daz, self.quit_blender):
+            for step in self.steps():
                 step()
             p = self.wait_until(lambda: (q := self.presence()) and not q["busy"] and q, 30)
             self.check("Daz Studio is not left busy", p, p)

@@ -522,6 +522,13 @@
     "simulation": {
      "type": "boolean",
      "default": false
+    },
+    "update": {
+     "type": "string",
+     "enum": [
+      "pose",
+      "sliders"
+     ]
     }
    },
    "additionalProperties": false

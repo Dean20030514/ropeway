@@ -534,23 +534,24 @@ class DzDir {
 Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 
 // DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], result:
-// {ok, objects, warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.2.0", null: none)}.
+// {ok, objects, warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.3.0", null: none)}.
 // exportPackage writes a manifest and one object file per object.
 const bridgeSpec = spec.bridge || {};
 const bridgeCalls = [];
 const finds = [];
 const cursor = [];
 let busyCursor = false;
-// DazBlenderBridge 0.2.0's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08)
+// DazBlenderBridge's modules both have PLUGIN_VERSION (dbb_export.js and dbb_import.js, read 2026-12-08); Ferry
+// 0.3.0's write and read exchange format 0.11
 function withVersion(module) {
-    const version = "version" in bridgeSpec ? bridgeSpec.version : "0.2.0";
+    const version = "version" in bridgeSpec ? bridgeSpec.version : "0.3.0";
     if (version !== null) {
         module.PLUGIN_VERSION = version;
     }
     return module;
 }
 const bridgeModule = withVersion({
-    FORMAT_VERSION: "0.10",
+    FORMAT_VERSION: "0.11",
     sliderGroups: (nodes) => {
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
@@ -559,7 +560,9 @@ const bridgeModule = withVersion({
         bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
                           morphs: opts.morphs, activeMorphs: opts.activeMorphs, hd: opts.hd, sliders: opts.sliders,
                           animation: "animation" in opts ? opts.animation : "absent",
-                          simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor});
+                          simulation: "simulation" in opts ? opts.simulation : "absent", busyCursor: busyCursor,
+                          poseOnly: "poseOnly" in opts ? opts.poseOnly : "absent",
+                          slidersOnly: "slidersOnly" in opts ? opts.slidersOnly : "absent"});
         if (bridgeSpec.throws) {
             throw new Error(bridgeSpec.throws);
         }
@@ -591,7 +594,7 @@ class DzTimeRange {
     }
 }
 const importModule = withVersion({
-    FORMAT_VERSION: "0.10",
+    FORMAT_VERSION: "0.11",
     readManifest: (file) => {
         bridgeCalls.push({call: "readManifest", file: file});
         if (loadSpec.readError) {

@@ -775,7 +775,7 @@ class DazScriptTest(unittest.TestCase):
                                             "sliders": ["head/EXPRESSIONS"]}, **base)
         r = json.loads(got["out"]["content"][0]["text"])
         self.assertEqual((r["manifest"], r["folder"], r["format_version"], r["bridge_version"]),
-                         (out + "/pkg/manifest.json", out + "/pkg", "0.10", "0.2.0"))
+                         (out + "/pkg/manifest.json", out + "/pkg", "0.11", "0.3.0"))
         self.assertIsNone(r["animation"])
         self.assertEqual([(o["id"], o["type"], o["vertices"], o["shape_keys"], o["hd_level"]) for o in r["objects"]],
                          [("genesis9", "figure", 25182, 2, 0), ("shirt", "figure", 4000, 0, 1)])
@@ -793,6 +793,8 @@ class DazScriptTest(unittest.TestCase):
                          (out + "/pkg", ["Genesis9"], ["Smile"], False, False, ["/Pose Controls/Head/Expressions"], True))
         self.assertIs(export["animation"], False)
         self.assertIs(export["simulation"], False)
+        self.assertEqual((export["poseOnly"], export["slidersOnly"]), (False, False))
+        self.assertNotIn("update", r)
         self.assertEqual(r["without_figure"], [])  # the figure went out with its shirt
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
 
@@ -867,6 +869,65 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(e["code"], "failed")
         self.assertIn("nothing was exported: no figure", e["message"])
 
+    def test_export_to_blender_update(self):
+        # rule D11 (plan item 25): update "pose" or "sliders" has DazBlenderBridge 0.3.0's exporter write pose or slider
+        # updates of the same figures already in Blender (poseOnly, slidersOnly); what does not fit an update is
+        # refused before anything is exported, and so is an older DazBlenderBridge
+        tmp = self.folder()
+        lib, out = tmp + "/lib", tmp + "/out"
+        for d in (lib + "/Scripts/DazBlenderBridge", out):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_export.js", "w").close()
+        groups = [{"key": "/Pose Controls/Head/Expressions", "count": 40}]
+        objects = [{"id": "genesis9", "type": "figure", "label": "Genesis 9", "vertices": 0, "morphs": 0, "hd": 0,
+                    "update": "pose"}]
+        bridge = {"groups": groups, "result": {"ok": True, "objects": objects, "warnings": []}}
+        base: dict[str, Any] = {"documents": tmp + "/docs", "content": {"dirs": [lib], "loads": {}}, "bridge": bridge}
+
+        # a pose update of the shirt's figure: the shirt is not reported as sent without its figure, the default
+        # folder says what the package is, the next step says it updates the figure already in Blender
+        got = self.ok("export_to_blender", {"nodes": ["Shirt"], "update": "pose", "animation": True}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        export = got["bridge"][-1]
+        self.assertEqual((export["poseOnly"], export["slidersOnly"], export["animation"], export["nodes"]),
+                         (True, False, True, ["Shirt"]))
+        self.assertEqual((r["update"], r["without_figure"]), ("pose", []))
+        self.assertRegex(r["folder"], r"/docs/DazBlenderMCP/exports/Shirt-pose-\d{8}-\d{6}$")
+        self.assertIn("poses the same figures already imported", r["next"])
+        self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
+        # a slider update adds the groups sliders names
+        got = self.ok("export_to_blender", {"folder": out + "/sliders", "update": "sliders",
+                                            "sliders": ["Head/Expressions"]}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        export = got["bridge"][-1]
+        self.assertEqual((export["poseOnly"], export["slidersOnly"], export["sliders"]),
+                         (False, True, ["/Pose Controls/Head/Expressions"]))
+        self.assertEqual(r["update"], "sliders")
+        self.assertIn("adds the sliders to the same figures", r["next"])
+
+        # refused before anything is exported or written
+        for args, words in [({"update": "sliders"}, "needs sliders"),
+                            ({"update": "sliders", "sliders": ["all"], "animation": True}, "sends no animation"),
+                            ({"update": "pose", "hd": True}, "sends no geometry"),
+                            ({"update": "pose", "animation": True, "simulation": True}, "sends no geometry")]:
+            got = self.run_tool("export_to_blender", dict(args, folder=out + "/refused"), **base)
+            self.assertEqual(got["out"]["error"]["code"], "invalid_arguments", args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertEqual((got["bridge"], got["cursor"]), ([], []), args)
+        # DazBlenderBridge older than 0.3.0 has no updates (it would ignore poseOnly and export the whole figure);
+        # a whole export still works with it
+        for version in ("0.2.0", "0.2.9"):
+            got = self.run_tool("export_to_blender", {"folder": out + "/refused", "update": "pose"},
+                                **dict(base, bridge=dict(bridge, version=version)))
+            self.assertEqual(got["out"]["error"]["code"], "failed", version)
+            self.assertIn("update needs DazBlenderBridge 0.3.0 or later; its Daz scripts installed in Daz Studio are "
+                          "version " + version + ". The user can install Ferry 0.3.0 or later",
+                          got["out"]["error"]["message"])
+            self.assertEqual([c["call"] for c in got["bridge"]], ["require"])
+        self.assertFalse(os.path.exists(out + "/refused"))
+        got = self.ok("export_to_blender", {"folder": out + "/whole"}, **dict(base, bridge=dict(bridge, version="0.2.0")))
+        self.assertEqual((got["bridge"][-1]["poseOnly"], got["bridge"][-1]["slidersOnly"]), (False, False))
+
     def test_load_from_blender(self):
         # rule D12: DazBlenderBridge's own loader loads the package as one undo step under a busy cursor; the manifest
         # is checked first; saved clothing is overwritten only with replace; a failed load is cancelled
@@ -902,7 +963,7 @@ class DazScriptTest(unittest.TestCase):
         got = self.ok("load_from_blender", {"manifest": pkg + "/"}, **base)
         r = json.loads(got["out"]["content"][0]["text"])
         self.assertEqual((r["manifest"], r["format_version"], r["bridge_version"], r["undo"]),
-                         (pkg + "/manifest.json", "0.9", "0.2.0", "DazBlenderMCP load_from_blender"))
+                         (pkg + "/manifest.json", "0.9", "0.3.0", "DazBlenderMCP load_from_blender"))
         self.assertEqual(r["morphs"], [{"name": "Belly", "label": "Belly", "figure": "Genesis 9", "value": 0.5,
                                         "updated": False, "mapped": False}])
         self.assertEqual((r["poses"][0]["channels"], r["poses"][0]["sliders"], r["maps"][0]["material"],
@@ -986,7 +1047,7 @@ class DazScriptTest(unittest.TestCase):
         for folder, extra in ((pkg, {"timeline": {"fps": 30, "start_frame": 0, "frame_count": 30, "current_frame": 12}}),
                               (still, {})):
             with open(folder + "/manifest.json", "w", encoding="utf-8") as f:
-                json.dump(dict({"format": "dazblender-exchange", "format_version": "0.10",
+                json.dump(dict({"format": "dazblender-exchange", "format_version": "0.11",
                                 "direction": "blender_to_daz", "assets": [pose]}, **extra), f)
         blocked = [{"channel": "/head:?rotation/y/value", "frame": 7 + i, "frames": 6, "value": 22.0000001,
                     "target": 25.123456, "limited": True} for i in range(12)]
@@ -1044,7 +1105,7 @@ class DazScriptTest(unittest.TestCase):
         for name in ("dbb_export.js", "dbb_import.js"):
             open(lib + "/Scripts/DazBlenderBridge/" + name, "w").close()
         with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
-            json.dump({"format": "dazblender-exchange", "format_version": "0.10", "direction": "blender_to_daz",
+            json.dump({"format": "dazblender-exchange", "format_version": "0.11", "direction": "blender_to_daz",
                        "assets": [{"type": "morph", "name": "Belly", "content_dir": tmp, "path": tmp + "/b.dsf"}]}, f)
         calls = {"export_to_blender": "exportPackage", "load_from_blender": "readManifest"}
         for tool, args in (("export_to_blender", {"folder": out + "/new"}), ("load_from_blender", {"manifest": pkg})):

@@ -37,7 +37,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   loading the deltas of all 1207 installed morphs 5.7 s.
 - Modules: `require(<absolute or relative path>)` loads a CommonJS file (`module.exports`); `include()` is broken in
   6.26 ("Legacy Include"). `DzScript.execute(args)` runs another script, which reads `getArguments()`.
-- Plain objects (sibling DazBlenderMCP, DS 6.26.2026.30901, 2026-12-05, its commit 29c0a32): `Object.prototype`
+- Plain objects (sibling DazBlenderMCP, DS 6.26.2026.30901, 2026-12-05, its commit 7af401c): `Object.prototype`
   carries getter-only accessors named after the Qt signals of the registered widget classes. Most have the signature
   in the name (`clicked(int)`), `selected` is bare, and the set changes with the classes and plugins loaded
   (`Object.getOwnPropertyNames(Object.prototype)` lists them). Outside strict mode `obj.selected = true` on a plain

@@ -20,6 +20,7 @@ Afterwards Blender quits and the same checks as item 12's run (profile, quit.ble
 into the run folder. Exit code 0 = every check passed.
 """
 
+import json
 import os
 import re
 import sys
@@ -35,13 +36,17 @@ POSE = [{"node": "Genesis9/l_forearm", "property": "YRotate", "value": 20},
         {"node": FIGURE_NODE, "property": "XTranslate", "value": 30}]
 MOVED = ("l_forearm", "head")
 ROT, MOVE = 1e-3, 1e-3  # matrix entries: the rotation part, the translation part (metres)
-# a Blender armature's world matrix, its bones' pose matrices (armature space) and its sliders
+# a Blender armature's world matrix, its bones' pose matrices (armature space) and its sliders, written into a file:
+# Genesis 9's bones are more than run_blender_python's value may hold (20,000 characters, rule B5)
 READ = r'''
-def _pose(name):
+import json as _json
+def _pose(name, out):
     r = D.objects[name]
     flat = lambda m: [round(x, 6) for row in m for x in row]
-    return {"world": flat(r.matrix_world), "bones": {b.name: flat(b.matrix) for b in r.pose.bones},
-            "sliders": len(r.get("dbb_sliders", []))}
+    with open(out, "w", encoding="utf-8") as f:
+        _json.dump({"world": flat(r.matrix_world), "bones": {b.name: flat(b.matrix) for b in r.pose.bones},
+                    "sliders": len(r.get("dbb_sliders", []))}, f)
+    return out
 '''
 
 
@@ -78,8 +83,16 @@ class Check(item12.Check):
         mesh = next((r["name"] for r in rows if r.get("type") == "MESH" and r.get("package_id") in ids), None)
         return mesh, (self.b.py(rig_of(mesh)) if mesh else None)
 
+    def undo_send(self, reads):
+        """(state, state after undoing the last send): each run_blender_python call since the send (eads) is an
+        undo step of its own (rule B5) and is undone first."""
+        return self.b.after_undo(reads + 1)
+
     def pose(self, rig):
-        return self.b.py(READ + f"_pose({rig!r})")
+        self.poses = getattr(self, "poses", 0) + 1
+        out = os.path.join(self.run, f"pose-{self.poses}.json").replace("\\", "/")
+        with open(self.b.py(READ + f"_pose({rig!r}, {out!r})"), encoding="utf-8") as f:
+            return json.load(f)
 
     def whole(self):
         self.daz("select", ids=[self.g9])
@@ -115,7 +128,7 @@ class Check(item12.Check):
         world = largest(self.pose0["world"], p1["world"])[1]
         self.check("the forearm and the head turned and the armature moved about 30 cm, as in Daz Studio",
                    all(v > 0.1 for v in moved.values()) and 0.25 < world < 0.35, {"bones": moved, "world": world})
-        after, back = self.b.after_undo(1)
+        after, back = self.undo_send(2)  # state, pose
         p_back = self.pose(self.rig)
         rot, move, odd = compare(p_back, self.pose0)
         self.check("one undo in Blender puts the pose and the armature back (rule B13)",
@@ -141,7 +154,7 @@ class Check(item12.Check):
         self.check("the updated figure's bones and armature match the posed figure sent whole (DazBlenderBridge's "
                    "'Pose updates')", rig and rot < ROT and move < MOVE and not odd,
                    {"rig": rig, "rot": rot, "move": move, "odd": (odd or [])[:5]})
-        _, back = self.b.after_undo(1)
+        _, back = self.undo_send(2)  # rig_of, pose
         self.check("one undo takes the whole one back", back == self.state1, diff(self.state1, back)[:10])
 
     def sliders_update(self):
@@ -170,7 +183,7 @@ class Check(item12.Check):
         self.check("Blender: the same objects, the armature has more sliders and the mesh more shape keys",
                    sorted(s1["objects"]) == sorted(s0["objects"]) and p1["sliders"] > p0["sliders"]
                    and keys1 > keys0, {"sliders": [p0["sliders"], p1["sliders"]], "shape_keys": [keys0, keys1]})
-        _, back = self.b.after_undo(1)
+        _, back = self.undo_send(2)  # state, pose
         self.check("one undo takes the sliders back (rule B13)",
                    back == s0 and self.pose(self.rig)["sliders"] == p0["sliders"], diff(s0, back)[:10])
 

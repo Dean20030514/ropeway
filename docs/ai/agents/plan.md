@@ -367,6 +367,9 @@
   - 测试里写死的格式号：`daz_stub.js` 改成模拟 Ferry 0.3.0（格式 0.11），`test_daz_tools.py` 跟着改；`check_item5c.py`、`accept_item5d.py` 改为从所用的 Bridge 读格式号。Bridge 的工作区正在改格式 0.12（未提交，另一个会话），实测用已提交的 Bridge。
   - 本地测试：`test_export_to_blender_update`（两种更新、各项拒绝、旧版 Ferry），负向对照：去掉版本检查、`sliders` 检查、几何检查、`poseOnly` 传递或 `without_figure` 跳过，测试都变红；`test_update_report`（`updated`、`updates`）。
   - 参数快照更新；尺寸 DAZ `tools/list` 19,607、模型读到 16,157，Blender 22,264、18,681，都在第 24 项定的预算内。
+- 实测（2026-12-08，`tests/daz/accept_item25.py`，插件 `114bb79f`，Bridge `758cf5e` 的 `git archive`）：Blender 5.3.1 和 5.2.5 各 35 项全过（`work/daz-runs/item25-20261208-230235.json`、`item25-20261208-230514.json`）。整个送一次 → 摆姿势后带 `update: "pose"` 送（约 1.6 秒）：骨架姿势和 DAZ 一致、没有新物体、一步撤销复原，`import_daz_package` 再导一次同样；整个送一次摆好姿势的人物，骨骼和骨架变换与更新的那个一致；`update: "sliders"` 加一组表情滑杆（约 4 秒）：同样的物体、骨架多了滑杆、网格多了形态键，一步撤销复原。
+  - 前两次没跑通是检查脚本的问题，不是工具的：读骨骼姿势的结果超过 `run_blender_python` 的 20,000 字符上限（改成写进文件）；每次 `run_blender_python` 本身也是一步撤销，导入后读了两三次再“撤销一步”只撤掉了一次读（改成连读的几步一起撤）。第 12 项的检查是导入后马上撤销，所以没碰到。
+  - 还没做：用 Ferry 0.3.0 重跑第 5a、5b、5c、5d、12 项验收。
 
 ### 26. 安装自检和排错
 

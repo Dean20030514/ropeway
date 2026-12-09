@@ -154,6 +154,9 @@ Python tools use the standard library only; run them with `python -I` from the r
   installed locally); the GitHub repository is `ferry-3d`; commits carry the GitHub noreply address (history rewritten
   before the first push); immutable releases are on, so a Release is created as a draft, its files attached, then
   published; no code signing (the docs say Smart App Control blocks the plugin); no announcement posts for now.
+- 2026-12-08 (plan items 17-21, plan.md "已答复" 24): body shape (`/Actor`) controls may become adjustable sliders in
+  stages (item 21), reversing the "shape controls stay baked" part of 2026-12-06; this round's format changes go into
+  one bump to 0.12 (plugins 0.4.0), since 0.3.0 ships format 0.11.
 
 ## Read on demand
 

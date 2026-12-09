@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 19.1 acceptance 3, Blender side: listen on a test mailbox, import the camera tests/daz/link_camera.dsa
-sends alone with the one-click Send to Blender, reply, and check what came in: one camera and nothing else, the scene's
-camera at the render size Daz had, with Daz's focal length and frame.
+"""Plan item 19.1 acceptance 3, Blender side: listen on a test mailbox, import the cameras tests/daz/link_camera.dsa
+sends alone with the one-click Send to Blender, reply, and check what came in: the package's cameras and nothing else
+(one camera from Blender 5.2's round, two from 5.3's, which tests/daz/link_camera.dsa checks in the package), the
+active one (else the first) the scene's camera at the render size Daz had, Daz's focal length and frame.
 
 Started by tests/link_camera.py, not on its own:
     python -I tools/blender_run.py --version all tests/blender/link_camera.py -- --mailbox <run>/mailbox --out <run>
@@ -52,20 +53,24 @@ def main():
         link.stop()  # one request per Blender; the Daz test waits for the next Blender's presence
     info["waited_s"] = round(time.monotonic() - t0, 1)
     info["reply"] = reply
-    checks["imported_and_replied"] = reply is not None and reply["ok"] and "imported 1 cameras" in reply["message"]
-    cams = [o for o in bpy.data.objects if o.type == "CAMERA"]
+    manifests = sorted(glob.glob(os.path.join(out_root, "quick-*", "*", "manifest.json")), key=os.path.getmtime)
+    recs = json.load(open(manifests[-1], encoding="utf-8"))["cameras"] if manifests else []
+    info["records"] = [{k: r[k] for k in ("name", "label", "focal_length", "frame_width", "render_size", "active")}
+                       for r in recs]
+    checks["imported_and_replied"] = bool(recs) and reply is not None and reply["ok"] \
+        and f"imported {len(recs)} cameras" in reply["message"]
+    cams = {o.get("dbb_camera"): o for o in bpy.data.objects if o.type == "CAMERA"}
     others = [o.name for o in bpy.data.objects if o.type != "CAMERA"]
     info["others"] = others
-    checks["one_camera_only"] = len(cams) == 1 and cams[0].get("dbb_camera") == "dbb_link_cam" and not others
-    if cams:
-        cam, scene = cams[0], bpy.context.scene
-        manifests = sorted(glob.glob(os.path.join(out_root, "quick-*", "*", "manifest.json")), key=os.path.getmtime)
-        rec = json.load(open(manifests[-1], encoding="utf-8"))["cameras"][0]
-        info["record"] = {k: rec[k] for k in ("label", "focal_length", "frame_width", "render_size", "active")}
+    checks["package_cameras_only"] = bool(recs) and sorted(cams) == sorted(r["name"] for r in recs) and not others
+    if checks["package_cameras_only"]:
+        scene = bpy.context.scene
+        rec = next((r for r in recs if r["active"]), recs[0])
         info["scene"] = {"camera": scene.camera.name if scene.camera else None,
                          "resolution": [scene.render.resolution_x, scene.render.resolution_y]}
-        checks["scene_camera"] = scene.camera == cam and \
+        checks["scene_camera"] = scene.camera == cams[rec["name"]] and \
             [scene.render.resolution_x, scene.render.resolution_y] == rec["render_size"]
+        cam = cams["dbb_link_cam"]
         checks["camera_values"] = abs(cam.data.lens - 85.0) < 1e-4 and cam.data.sensor_fit == "VERTICAL" and \
             abs(cam.data.sensor_height - 24.0) < 1e-4
     _ext.write_result(args["result"], {"ok": bool(checks) and all(checks.values()), "checks": checks, "info": info})

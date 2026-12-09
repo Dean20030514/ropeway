@@ -3,14 +3,16 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures, props and cameras.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
-//                       simulation: false, poseOnly: false, slidersOnly: false })
+//                       simulation: false, poseOnly: false, slidersOnly: false, allCameras: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
-// animation: { fps, frames, objects, caches } or null }. animation: the play range frame by frame (format/SPEC.md
-// "Animation"); simulation (with animation): the shape of every simulated object at every frame ("Vertex caches").
+// animation: { fps, frames, objects, caches } or null, cameras: [{ id, label, animated }] }. animation: the play range
+// frame by frame (format/SPEC.md "Animation"); simulation (with animation): the shape of every simulated object at
+// every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, format/SPEC.md "Cameras");
+// allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected.
 // poseOnly (plan item 14.2, format/SPEC.md "Pose updates"): the figures of the selection (a selected follower's own
 // figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
 // and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
@@ -2281,6 +2283,19 @@ function cameraFrame(cam) {
     return { world: cameraMatrix(cam), values: CAMERA_ANIMATED.map(function (n) { return cameraValue(cam, n, 0); }) };
 }
 
+function sceneCameras() {
+    // every camera in the scene; the viewports' own views (Perspective, Top, ...) are not scene nodes
+    // (probe_cameras.dsa)
+    const out = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (isCamera(n)) {
+            out.push(n);
+        }
+    }
+    return out;
+}
+
 function viewportCamera() {
     try {
         return MainWindow.getViewportMgr().getActiveViewport().get3DViewport().getCamera();
@@ -2649,7 +2664,8 @@ function exportPackageNow(opts) {
     // the morphs a slider update measures: no shape keys of its own
     const morphOpts = slidersOnly ? { morphs: [], activeMorphs: false } : opts;
     let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
-    // cameras (plan item 19.1): the ones given or selected, in the manifest; a package with updates holds none
+    // cameras (plan item 19.1): the ones given or selected, and with opts.allCameras every camera in the scene, in the
+    // manifest; a package with updates holds none (opts.allCameras is not for updates: no warning)
     const cameraNodes = [];
     const others = [];
     for (let i = 0; i < roots.length; i++) {
@@ -2659,6 +2675,16 @@ function exportPackageNow(opts) {
     if (update && cameraNodes.length) {
         warnings.push(what + ": cameras are not part of an update (" + cameraNodes.length + " left out)");
         cameraNodes.length = 0;
+    }
+    if (opts.allCameras && !update) {
+        const had = {};
+        cameraNodes.forEach(function (n) { had[nodeKey(n)] = true; });
+        sceneCameras().forEach(function (n) {
+            if (!had[nodeKey(n)]) {
+                had[nodeKey(n)] = true;
+                cameraNodes.push(n);
+            }
+        });
     }
     const cameraEntries = cameraNodes.map(function (n) { return { node: n, camera: true }; });
     if (update) {
@@ -3044,6 +3070,7 @@ module.exports = {
     FORMAT_VERSION: FORMAT_VERSION,
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
+    sceneCameras: sceneCameras,
     contentDirs: contentDirs,
     asciiJson: asciiJson,
     writeText: writeText,

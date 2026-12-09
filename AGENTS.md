@@ -51,9 +51,9 @@ starting work; the index at the end lists what else to read and when.
   stable, or say so in the report so the siblings follow.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
   Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
-  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly, slidersOnly, contentDirs})` and its result (`ok`, `folder`,
+  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly, slidersOnly, allCameras, contentDirs})` and its result (`ok`, `folder`,
   `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`, `label`, `animated`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
-  `sliderGroups(nodes)` (`[{key, count}]`); `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
+  `sliderGroups(nodes)` (`[{key, count}]`), `sceneCameras()`; `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
   result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
   apply_daz_pose, subdivision, animation, set_timeline, set_camera)` and its result keys (`objects[]` with `object`, `vertices`,
   `faces`, `morphs`, `attached_to` when attached to a figure already in Blender, `updated` for a pose or slider update; `warnings`, `timings`, `scene`, `materials`, `animation`,

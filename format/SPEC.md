@@ -655,7 +655,7 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
 ## Cameras
 
 Plan item 19.1: a `daz_to_blender` package can carry Daz Studio's cameras (`Manifest.cameras`), those selected or given
-to the exporter; a package may hold cameras only.
+to the exporter, and with its option `allCameras` every camera in the scene; a package may hold cameras only.
 
 - `world_matrix` is the camera node's `getWSTransform()` (not moved by the node's origin, unlike
   `Object.world_matrix`): the camera sits at its translation and looks down its local -Z axis with +Y up, as Blender's

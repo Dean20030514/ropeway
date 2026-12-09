@@ -2,8 +2,9 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 19.1 acceptance 3, live: a camera alone goes from Daz Studio to Blender 5.2 and 5.3 with the one-click
-Send to Blender, through a test mailbox.
+"""Plan item 19.1 acceptance 3, live: cameras alone go from Daz Studio to Blender 5.2 and 5.3 with the one-click
+Send to Blender, through a test mailbox: to 5.2 the one camera selected (the scene's other camera stays), to 5.3 with
+nothing selected and "every camera" on, both cameras.
 
 Run: python -I tests/link_camera.py   (heavy: an isolated Daz instance plus headless Blender; nothing else heavy
 meanwhile; about a minute)
@@ -41,7 +42,9 @@ def check_log(started):
     if os.path.isfile(path):
         with open(path, encoding="utf-8", errors="replace") as f:
             log = [ln.strip() for ln in f]
-    lines = [ln for ln in log if "Send to Blender: Blender imported 1 cameras: Link Camera" in ln]
+    lines = [ln for ln in log if "Send to Blender: Blender imported 1 cameras: Link Camera (" in ln]
+    lines += [ln for ln in log if "Send to Blender: Blender imported 2 cameras: " in ln
+              and "Link Camera" in ln and "Other Camera" in ln]
     boxes = [ln for ln in log if "MessageBox::" in ln and ":: Send to Blender :" in ln]
     windows = [ln for ln in log if "displayed while -noPrompt is used" in ln]
     checks = {"quiet_sends_logged": len(lines) == 2, "no_report_box": not boxes, "no_dialog_window": not windows}

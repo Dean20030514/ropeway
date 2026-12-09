@@ -1,6 +1,6 @@
 # 规划
 
-> 状态：第 1–14 项已完成（2026-12-05 至 12-07）。第 15–22 项 2026-12-07 已确认；到 2026-12-08：第 15、17–22 项完成（第 17 项换装了 Blender 5.3.1）；第 23 项代码部分完成，实测放到第 25 项之后；第 16 项推送日之前的部分完成（12-08 补了许可声明头，做完了发布预备），推送日（12-10）的步骤待做；第 23–26 项和第 16 项的“发布预备”2026-12-08 起草，同日已确认。各批规划的确认经过见文末的“已答复”。
+> 状态：第 1–14 项已完成（2026-12-05 至 12-07）。第 15–22 项 2026-12-07 已确认；到 2026-12-08：第 15、17–22 项完成（第 17 项换装了 Blender 5.3.1）；到 2026-12-09：第 23 项完成（实测已合并重跑；审阅发现的缺陷 B 已实测，怎么改待用户决定），第 24、25 项完成，第 26 项完成到本地验收（在用户真实环境只读自检一次，待用户同意）；第 16 项推送日之前的部分完成（12-08 补了许可声明头，做完了发布预备），推送日（12-10）的步骤待做；第 23–26 项和第 16 项的“发布预备”2026-12-08 起草，同日已确认。各批规划的确认经过见文末的“已答复”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -324,8 +324,15 @@
 - 进展（2026-12-08，代码部分完成，提交 `9a70d95`；实测按上面放到第 25 项之后）：
   - 只读子代理逐文件审阅：没有死代码，找到 5 处重复和 4 个缺陷（A–D）。合并：`installer.py` 的 `without_block`、`block_text` 并成一次扫描的 `split_block`；DAZ 工具脚本的 HDRI 和贴图文件检查并成 `imageFile`，`planChange`、`planSurface` 共用 `checkValue`（枚举、布尔、数值），`properties`、`find_properties` 共用 `rowOf`，两处内联写法换成 `followTarget`、`sameNode`；Blender 的 `set_modifiers`、`edit_shader` 共用 `tools.op_of` 查每个操作的形状；`catalog.py` 两个渲染文件参数共用 `IMAGE_FILE`；服务器清理旧租约的两段循环并成 `_keep_lease`。
   - 修了 A、C、D（各加测试，负向对照都会变红）：A，`set_modifiers` 在后面还有改动的 apply 之后加修改器时，自动起的名字可能撞上 apply 留着的副本（`Mirror.001`），Blender 改名后整次调用失败；现在规划时按 Blender 的起名规则预留副本的名字（5.2.5、5.3.1 实测：`X` 得 `X.001`，`X.003` 得 `X.004`），明确起这个名字的拒绝（SPEC B20）。C，`tools/call` 的 `_meta` 里的租约不限长度和类型；现在和 `codex/connection/open` 一样要 1–200 字符的字符串，否则 -32602（SPEC S19）。D，`get_node_details` 的属性贴图路径原样给出 DAZ 的反斜杠；现在和 `set_surface`、`set_environment` 一样用正斜杠。B 照“已答复”补充留到第 25 项后的 DAZ 实测。
+  - 实测（2026-12-08 至 09，第 24、25 项之后合并重跑，插件 `114bb79f`，Blender 5.2.5、5.3.1）：全过。DAZ 端第 4a 项 `work/daz-runs/item4a-20261208-235728.json`、9b `item9b-20261208-232752.json`、13 `item13-20261208-233827.json`、21（`accept_item2.py --only modal`，11 项）`item2-20261209-000400.json`、22 `item22-20261208-233006.json`；Blender 端第 3 项 `work/blender-runs/item3-20261209-000123`（55 项）、4b `item4b-20261208-233346`（102）、9a `item9a-20261208-233530`（117）、13 `item13-20261208-233714`（42）、22 `item22-20261208-234059`（114，另有 4 条别的会话的 Blender 来去的提示）。第一遍有两处不过，都是第 24 项改格式时检查脚本没跟上，不是工具的问题：第 3 项后台模式那段还拿旧格式比场景摘要（改成和窗口模式共用 `summary_rows`）；第 4a 项要基础人物的 `type` 是 `figure`，实际是 `character`，由此修正了第 24 项保留 `type` 的规则（见第 24 项“修正”）。
   - 对照：`test_daz_tools.py` 全部 33 个测试的 326 次调用，在改前、改后的工具脚本上各跑一遍，比较完整的桩输出（临时路径、时间戳、文件修改时间和由它算出的指纹先统一）：只有新加的 Bump 行不同，即 D 的修正；改前的脚本在这一项上失败，就是 D 的负向对照。测试的替身改成按 Blender 的规则给修改器和副本起名；没删测试，没改断言。
   - 行数/字节数（改前 → 改后）：`dbmcp_tools.dsa` 2,777/123,542 → 2,760/122,459；`shader.py` 512/24,353 → 502/23,879；Blender `tools.py` 459/21,397 → 476/22,081；`modifiers.py` 569/28,141 → 569/28,455（加了 A 的修法）；`installer.py` 1,049/44,786 → 1,038/44,518；`catalog.py` 682/50,171 → 683/50,081；`server.py` 835/43,552 → 839/43,737（加了 C 的检查）。重复本来就不多，省得少。
+- B 的实测（2026-12-08，隔离 DAZ `McProbeB`，探测脚本不进仓库）：场景里放 Genesis 9（连同它的修改器）、聚光灯、平行光、点光源、相机和 Iray 的 Environment Options 节点，列出全部 339 个颜色属性。
+  - 节点上的浮点颜色（`DzFloatColorProperty`）只在 Environment Options 上，共 9 个：Environment Tint、SS Night Color、SS Ground Color、Ground Reflectivity、两个 Matte Fog 色调等。灯光的 Color、Shadow Color 和相机的颜色都是 8 位的 `DzColorProperty`；Genesis 9 和它的修改器上没有浮点颜色。
+  - 同一个浮点颜色两种读法对得上：`getFloatColorValue()` 给线性 0–1，`getColorValue()` 给它按 gamma 2.2 换成的 0–255（线性 0.5 → 186、0.1 → 90、0.2 → 123）。用 `setColorValue` 写 8 位，读回的线性值就是 gamma 2.2 的反换算（186 → 0.4995、128 → 0.2195、26 → 0.0066）。用 `setFloatColorValue` 写大于 1 的分量，读回 1。
+  - 所以节点工具自己是一致的：`get_node_details` 用 8 位读，`set_properties` 用 8 位写，Environment Tint 照它给的值写回去还是原样。代价是精度只有 1/255，`type` 只写 `color`，看不出这是浮点颜色。`set_surface` 对浮点颜色读写线性值，和节点工具的数字不同，但两边各自一致。
+  - 另外看到：`set_surface` 对 8 位颜色用 sRGB 曲线换算线性值，DAZ 自己在 8 位和浮点之间用 gamma 2.2；中间调最多差约 0.009（186 按 sRGB 是 0.491，按 DAZ 是 0.4995）。
+  - 怎么改等用户决定（这一轮先不改代码）。
 
 ### 24. 再省 token
 
@@ -348,6 +355,7 @@
   - 验收（`tests/daz/accept_item24.py`，新插件 `114bb79f`，Bridge 用 `758cf5e` 的 `git archive`，Blender 5.3.1）：同一场景（G9 加 G9 Base Shirt、Eirgrid Hair，摆了姿势；送到 Blender 后）上，22 个读调用各用改前（`c524579` 的服务器、DAZ 脚本和 Blender 模块）和改后各答一次。合计 124,907 → 47,945 字符（−61.6%）：DAZ 22,429 → 17,494（−22.0%），Blender 102,478 → 30,451（−70.3%）。逐个核对改后没有丢掉改前给出的名字、路径、标签、`修改器名/Value` 写法、数字和非默认的开关（规则允许省的除外），46 项全过（`work/daz-runs/item24-20261208-225305.json`）。第一次跑只短了 8.3%（Blender −5.3%），找到上面的缺陷修掉后重跑。
   - 测试：`test_pyrun.py`（`lean`）、`test_daz_tools.py`、`test_content.py`、`test_server.py`、`test_blender_ext.py`（自定义属性）按新格式改；DAZ 端 8 项负向对照（逐个去掉精简，测试都变红），自定义属性的截断和 1,000 字符上限各一项负向对照。实测脚本（2、4a、13、22 项 DAZ 端，3、4b、13 项 Blender 端）改成按新格式读。
   - 实测脚本的驱动 `tools/daz_run.ps1` 加 `-ScriptsFolder`：插件每次调用都重新读 `DBMCP_SCRIPTS` 里的脚本，验收在同一个 DAZ 里逐次换脚本。
+  - 修正（2026-12-09，第 23 项实测时发现）：`search_content` 对 character 类不再给 `type`。原来保留它是以为基础人物写 `figure`、角色预设写 `character`；第 4a 项实测时 Genesis 9.duf 读到的是 `character`，查本机内容库 People 下 Genesis 到 Genesis 9 的所有基础人物，也都是 `character`，没有一个 `figure`，所以这个字段分不出两者，路径能分（`/People/Genesis 9/Genesis 9.duf` 和 `.../Characters/...`）。现在只在种类是 other 或文件没写类型时给 `type`。SPEC S15、`content.py`、`test_content.py`、`check_item4a.py` 和更新日志跟着改；负向对照：把 character 加回去，`test_content.py` 变红。第 4a 项实测原来那条检查要的就是 `figure`，是检查写错了。
 
 ### 25. 跟进 Ferry 0.3.0（交换格式 0.11）
 
@@ -369,7 +377,8 @@
   - 参数快照更新；尺寸 DAZ `tools/list` 19,607、模型读到 16,157，Blender 22,264、18,681，都在第 24 项定的预算内。
 - 实测（2026-12-08，`tests/daz/accept_item25.py`，插件 `114bb79f`，Bridge `758cf5e` 的 `git archive`）：Blender 5.3.1 和 5.2.5 各 35 项全过（`work/daz-runs/item25-20261208-230235.json`、`item25-20261208-230514.json`）。整个送一次 → 摆姿势后带 `update: "pose"` 送（约 1.6 秒）：骨架姿势和 DAZ 一致、没有新物体、一步撤销复原，`import_daz_package` 再导一次同样；整个送一次摆好姿势的人物，骨骼和骨架变换与更新的那个一致；`update: "sliders"` 加一组表情滑杆（约 4 秒）：同样的物体、骨架多了滑杆、网格多了形态键，一步撤销复原。
   - 前两次没跑通是检查脚本的问题，不是工具的：读骨骼姿势的结果超过 `run_blender_python` 的 20,000 字符上限（改成写进文件）；每次 `run_blender_python` 本身也是一步撤销，导入后读了两三次再“撤销一步”只撤掉了一次读（改成连读的几步一起撤）。第 12 项的检查是导入后马上撤销，所以没碰到。
-  - 还没做：用 Ferry 0.3.0 重跑第 5a、5b、5c、5d、12 项验收。
+  - 用 Ferry 0.3.0 重跑（2026-12-08，Bridge `758cf5e` 的 `git archive`，插件 `114bb79f`，Blender 5.2.5、5.3.1）：第 5a、5b、5c、5d、12 项全过。DAZ 端 `work/daz-runs/item5a-20261208-234453.json`、`item5b-20261208-234949.json`、`item5c-20261208-235105.json`、`item5d-20261208-235301.json`、`item12-20261208-235349.json`；Blender 端 `work/blender-runs/item5a-20261208-234842`（31 项）、`item5b-20261208-234906`（47）、`item5c-20261208-235155`（31）、`item5d-20261208-235234`（31）。第 25 项完成。
+  - 待跟进（Ferry 本地提交 `6aeb0bd`，第 17.3 项，格式仍 0.12，2026-12-08 由它的会话告知）：骨骼带 `rotation_limits`，Blender 导入时给有限制的骨骼加 “DBB Limits” 旋转限制约束（默认开）。改用这一版 Ferry 实测时，在 Blender 里摆出超出 DAZ 限制的姿势会被夹住，`export_to_daz` 写回的是夹住后的值；有验收故意摆过界并和关掉限制的 DAZ 比较时，导入后调 `importer.set_limits(arm, False)`。限制以内的姿势不变。现在实测用的 `758cf5e`（0.3.0）没有这项。
 
 ### 26. 安装自检和排错
 

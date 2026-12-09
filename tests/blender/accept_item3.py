@@ -55,6 +55,12 @@ def profile_snapshot():
     return found
 
 
+def summary_rows(truth):
+    """get_scene_summary's objects as the scene script read them: rule S20 gives the data's name only when it is not
+    the object's, and leaves out what lean() leaves out."""
+    return [pyrun.lean(dict(o, data=None if o["data"] == o["name"] else o["data"])) for o in truth["objects"]]
+
+
 def blender_pids():
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq blender.exe", "/FO", "CSV", "/NH"],
                          capture_output=True, text=True).stdout
@@ -301,8 +307,7 @@ class Run:
 
         r, _ = client.tool("get_scene_summary")
         s = data_of(r) if not r.get("isError") else {}
-        # rule S20: the data's name only when it is not the object's, and what lean() leaves out
-        rows = [pyrun.lean(dict(o, data=None if o["data"] == o["name"] else o["data"])) for o in truth["objects"]]
+        rows = summary_rows(truth)
         self.check(f"Blender {v}: scene summary lists the objects in tree order as Blender reads them (rules B3 and "
                    "S20)", s.get("objects") == rows, text_of(r)[:600] if s.get("objects") != rows else
                    f"{len(truth['objects'])} objects")
@@ -423,8 +428,8 @@ class Run:
                        "line (rules B1 and B5)", info.get("background") is True and info.get("raw_script") is True,
                        info)
             r, _ = client.tool("get_scene_summary")
-            self.check(f"background Blender {version}: scene summary as Blender reads it (rule B3)",
-                       not r.get("isError") and data_of(r)["objects"] == truth["objects"])
+            self.check(f"background Blender {version}: scene summary as Blender reads it (rules B3 and S20)",
+                       not r.get("isError") and data_of(r)["objects"] == summary_rows(truth), text_of(r)[:600])
             r, _ = client.tool("capture_viewport")
             self.check(f"background Blender {version}: capture_viewport fails clearly (rule B4)",
                        r.get("isError") and "background" in text_of(r), text_of(r)[:300])

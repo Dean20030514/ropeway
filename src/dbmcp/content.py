@@ -126,11 +126,12 @@ class Index:
             asset_type = self.asset_type(path)
             if kind is not None and kind_of(asset_type) != kind:
                 continue
-            # rule S20: the asset type only when the kind does not say what loading it does (a base figure and a
-            # character preset are both kind character; load_content applies a preset to its target), the
-            # directory only when there are several (the folder under People names the figure: the path says it)
+            # rule S20: the asset type only when the kind does not name it (a base figure and a character preset
+            # are both kind character and, in the files, both type character from Genesis to Genesis 9, measured
+            # 2026-12-08: the path tells them apart), the directory only when there are several (the folder under
+            # People names the figure: the path says it)
             row = {"path": rel, "kind": kind_of(asset_type)}
-            if row["kind"] in (None, "other", "character"):
+            if row["kind"] in (None, "other"):
                 row["type"] = asset_type
             if len(directories) > 1:
                 row["directory"] = i

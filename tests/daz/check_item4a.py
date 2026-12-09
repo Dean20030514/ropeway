@@ -157,13 +157,14 @@ class Check:
         self.record["search"] = {"first_s": t1, "again_s": t2, "files_indexed": (d1 or {}).get("files_indexed"),
                                  "first": paths[:5]}
         first = (d1 or {}).get("results") or [{}]
-        self.check("search_content finds the base figure first, its type said (rules S15 and S20)",
-                   paths[:1] == [FIGURE] and first[0].get("type") == "figure", self.record["search"] if d1 else text)
+        self.check("search_content finds the base figure first, kind character without its type (rules S15 and "
+                   "S20)", paths[:1] == [FIGURE] and first[0].get("kind") == "character" and "type" not in first[0],
+                   self.record["search"] if d1 else text)
         self.check("search_content again comes from its index (rule S15)", d2 and t2 < 3 and t2 <= t1 + 0.5,
                    (t1, t2))
         _, d, text, _ = self.tool("search_content", {"query": "genesis 9 characters", "kind": "character",
                                                      "max_results": 50})
-        self.characters = [x["path"] for x in (d or {}).get("results", []) if x.get("type") == "character"]
+        self.characters = [x["path"] for x in (d or {}).get("results", []) if x.get("kind") == "character"]
         _, d, _, _ = self.tool("search_content", {"query": "g9 base shirt", "kind": "wearable"})
         shirts = [x["path"] for x in (d or {}).get("results", [])]
         self.check("search_content by kind: a wearable (rule S15)", SHIRT in shirts, shirts[:5])

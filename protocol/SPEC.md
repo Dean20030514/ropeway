@@ -187,9 +187,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
   `kind` (the table in `src/dbmcp/content.py`; `other` for the rest, none when the file names no type); a call opens at
   most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path` relative to
-  its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `character` (it
-  tells a base figure, `figure`, from a `character` preset: `load_content` applies a preset to its target), `other`
-  or none, and the
+  its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
+  (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
   `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. The figure
   a file is made for is in its path: Daz content puts it in the folder under a top-level `People` folder
   (`/People/Genesis 9/...`). The server only reads the content directories.

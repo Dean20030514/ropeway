@@ -76,9 +76,9 @@ class ContentTest(unittest.TestCase):
         chairs = index.search([self.root, other], "sit", kind="prop")
         self.assertEqual(chairs["results"], [{"path": "/Props/Chair Sit.duf", "kind": "prop", "directory": 1}])
         self.assertEqual(index.search([other], "chair")["results"], [{"path": "/Props/Chair Sit.duf", "kind": "prop"}])
-        # a base figure and a character preset: the kind is the same, loading them is not
+        # rule S20: no type for kind character: real base figures and character presets both say character
         self.assertEqual(index.search([self.root], "genesis", kind="character")["results"],
-                         [{"path": "/People/Genesis 9/Genesis 9.duf", "kind": "character", "type": "figure"}])
+                         [{"path": "/People/Genesis 9/Genesis 9.duf", "kind": "character"}])
         self.put("Props/Chair Odd.duf", duf("something_new"), base=other)
         self.put("Props/Chair None.duf", duf(None), base=other)
         self.assertEqual(content.Index().search([other], "chair odd")["results"],  # a new index: the list is kept

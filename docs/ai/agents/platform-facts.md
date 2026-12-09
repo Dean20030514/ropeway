@@ -602,14 +602,32 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the knee by up to about 6e-5 m, differently each round of alignment (not converging): the check allows 0.01 cm at
   IK joints (user decision 2026-12-07).
 - G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
-- Not every pose of the hand can be put on Ferry's controls (measured 2026-12-08 on the stick person of
-  `test_pose_update_synth.py`, a 30 degree turn of each bone about each axis, then random poses; plan item 14.2):
-  Rigify's finger aims the first segment's ORG bone along its MCH chain, so that segment loses its twist (Daz X alone
-  2.1 cm off at the fingertip; bend and spread together 0.03-0.37 cm), and Rigify's thumb hangs from the palm where
-  Genesis 9's hangs from the hand (the thumb's first segment, or a metacarpal, turned: 0.5-1.5 cm off). Other bones
-  match within 1e-4 cm. The synthetic checks leave those bones at rest; a Daz pose that turns them lands off by that
-  much on a Rigify figure. 10.4's G9 animation keyed no hand bones, so it did not show there.
+- Hands (plan item 14.2 found it, 17.4 fixed it; `tests/blender/test_rigify_hands_synth.py`): Rigify's
+  `super_finger` makes the first segment's ORG bone copy the transforms of its stretch bone `MCH-<f>.01`, which hangs
+  from the palm's ORG bone, copies location and scale of the control `<f>.01` and then aims at `<f>.02` (Stretch To,
+  swing Y): it drops the control's twist. Segments 2 and 3 have stretch bones under their own controls and keep it.
+  In the stretch bone's own space the control's rotation is a pure Y twist, so a Copy Rotation of Y alone (Euler
+  YXZ, Replace, custom space `MCH-<f>.01`) after the first constraint gives it back exactly: Ferry adds it ("DBB
+  finger twist") to the ten first segments. Without it a 30 degree twist with bends lands 0.25 cm off at the index
+  and pinky tips, 0.15 cm at the thumb; 14.2's G9 pose 1 was 0.31 cm off, 0.0003 cm with it.
+- Rigify's human metarig hangs `thumb.01` from `palm.01`; Genesis 9's thumb hangs from the hand, so Ferry's metarig
+  puts it under `hand` (`super_palm` lists only siblings without a rig type: the palms are unchanged). Daz poses come
+  out the same either way, because Ferry places the controls by world matrix, parents first; the parent shows in
+  poses made in Blender: the index palm control turned 30 degrees moves the thumb tip 3.92 cm with the thumb under
+  the palm, 0 under the hand (the index tip 9.32 cm).
+- With both, every hand bone turned 30 degrees about each axis (240 poses) matches the figure without Rigify within
+  8.3e-5 cm; 20 random poses and a 5-frame animation within 1.43e-4 and 1.67e-4 cm. That is float32 piling up at the
+  end of the deepest chain (about 1.4e-4 cm at 1.6 m, the same with the fingers at rest and every bone angle equal),
+  so those use 2e-4 cm. A rig generated before 0.4.0 (no `dbb_rigify_version` 2) keeps the old hands: generate again.
+- Euler channels near gimbal lock (plan item 17.4's 9.1 rerun, rigify-14): `rotation.channels_from_matrix` took the
+  middle angle as asin(s) and the outer two from elements scaled by cos(b), multiplying the noise of Blender's
+  single-precision pose by about 1/cos(b). l_upperarm at a middle angle of 89.88 degrees (24 of its own plus 65.9 from
+  Arms Front-Back) came to Daz 0.005 degrees off in twist, the hand 0.0025 cm. Now atan2 with cos(b) from the same row
+  and the last angle from full-size elements given the first (as Eigen): 0.00046 cm. Blender's drivers still split
+  the first and last angle by that noise (`mat3_normalized_to_eulO`): the twist bones' values stay 0.004 degrees
+  apart there, within tolerance.
 - Runs: `check_rigify_anim_g9.py` on 20261207-012608-Anim (10.1's package); results `rigify-anim-check-*.json` there.
+  17.4: 14.2 on 20261208-231119-Pose, 9.1's Daz check 20261209-000017-Sliders, 10.2's 20261209-000219-AnimToDaz.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 

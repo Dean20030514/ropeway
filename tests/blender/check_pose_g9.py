@@ -15,11 +15,12 @@ Checks (tolerance 0.01 mm = 0.001 cm):
   - pkg-anim (pose only, 30 frames) onto Genesis 9 imported whole at rest: a new action, and at 5 frames every vertex
     within 0.001 cm of Daz;
   - pkg-pose-changed (a body morph dialled in Daz since pkg-whole) is refused, and the scene is left as it was;
+  - pkg-pose1 onto Genesis 9 given Ferry's Rigify rig: the pose goes onto the controls and every vertex is within
+    0.001 cm of Daz (the random pose turns every bone, the fingers' first segments, thumbs and metacarpals included:
+    plan item 17.4; before it this was only reported, 0.31 cm);
   - negative controls, each off by more than 10 times the tolerance: Genesis 9 at rest against pose1; the animation
     at one frame against the truth of another.
-Reported, not checked: the update import times; pkg-pose1 onto Genesis 9 given Ferry's Rigify rig (the pose goes onto
-the controls; the random pose turns every bone, the fingers' first segments, thumbs and metacarpals included, which
-Rigify cannot match: see docs/ai/agents/platform-facts.md). Writes pose-check-<version>.json into the run folder.
+Reported, not checked: the update import times. Writes pose-check-<version>.json into the run folder.
 """
 
 import json
@@ -205,17 +206,20 @@ def main():
     info["negative_animation_frame_off"] = off
     checks["negative_animation_frame_off"] = off > NEGATIVE
 
-    # --- reported only: pose1 onto Genesis 9 given Ferry's Rigify rig
+    # --- pose1 onto Genesis 9 given Ferry's Rigify rig: the pose goes onto the controls (plan item 17.4: the hands
+    # too; reported only before it)
     rigify_rig = sys.modules[_ext.MODULE + ".rigify_rig"]
     importer = fresh(rigify=True)
     importer.import_package(os.path.join(run, "pkg-whole"), bpy.context, subdivision=False)
     (arm,) = armatures()
-    control = rigify_rig.add_rigify(bpy.context, arm)["rig"]
+    added = rigify_rig.add_rigify(bpy.context, arm)
     r = importer.import_package(os.path.join(run, "pkg-pose1"), bpy.context, subdivision=False)
     e = compare(truth["pose1"])
-    info["rigify_pose1"] = {"control": control, "error_cm": e["error_cm"], "where": e["where"],
-                            "objects": e["objects"], "updated": next(iter(r["objects"].values())).get("updated"),
+    upd = next(iter(r["objects"].values())).get("updated") or {}
+    info["rigify_pose1"] = {"control": added["rig"], "finger_twist": added.get("finger_twist"),
+                            "error_cm": e["error_cm"], "where": e["where"], "objects": e["objects"], "updated": upd,
                             "warnings": r["warnings"][:12]}
+    checks["rigify_pose1_as_daz"] = e["error_cm"] <= TOL_CM and not e["absent"] and upd.get("rigify") is not None
 
     _ext.finish(args, checks, info, os.path.join(run, f"pose-check-{version}.json"))
 

@@ -20,8 +20,8 @@
 - Ferry's Rigify rig: the stick person with its shirt and Rigify controls takes 3 random poses and an animation as
   whole imports without Rigify show them (1e-4 cm, float32 at human size, as in test_rigify_attach_synth.py); the
   pose goes onto the controls (match_pose), the animation is baked onto them (transfer_animation) into a new action.
-  The random poses leave out what the controls cannot take (person_rotations). Negative control: the pose put on the
-  Daz bones only does not show.
+  The random poses leave the hands' metacarpals, thumbs and first segments at rest (person_rotations;
+  test_rigify_hands_synth.py turns them). Negative control: the pose put on the Daz bones only does not show.
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_pose_update_synth.py
 No Daz content involved (dbb_format.synth).
@@ -42,7 +42,9 @@ from _checks import evaluated_vertices, max_error, pose_matrices  # noqa: E402
 from dbb_format import animation, package, sliders, synth  # noqa: E402
 
 TOL_CM = 1e-5
-RIGIFY_TOL_CM = 1e-4  # see test_rigify_attach_synth.py: float32 at 1.4 m
+# float32 at the end of the deepest chain (test_rigify_hands_synth.py RANDOM_TOL_CM): plan item 17.4's finger twist
+# constraints add steps there, and the animation went from 9.54e-5 to 1.07e-4 cm (Blender 5.3.1; the hands at rest)
+RIGIFY_TOL_CM = 2e-4
 POSE_FRAMES = (2, 9, 12)  # cube_frame() poses sent one after the other
 CHECK_FRAMES = (0, 3, 6, 9, 12)
 CUBE_BONES = [b["name"] for b in synth.cube_figure()["skeleton"]]
@@ -108,11 +110,9 @@ def frames_error(a, b):
 
 
 def person_rotations(seed, amplitude):
-    """Random Daz rotations of every bone but the hip, within what Ferry's Rigify controls can take (measured
-    2026-12-08, a 30 degree turn of each bone about each axis and these random poses): the first segment of a finger
-    loses its twist under Rigify (Daz X alone 2.1 cm off at the tip, bend and spread together 0.03-0.37 cm), and
-    Rigify's thumb hangs from the palm where Genesis 9's hangs from the hand (the thumb's first segment, or a
-    metacarpal, 0.5-1.5 cm off): those are left at rest."""
+    """Random Daz rotations of every bone but the hip and the hands' metacarpals, thumbs and first segments (left at
+    rest here: before plan item 17.4 Ferry's Rigify rig could not take their poses; test_rigify_hands_synth.py turns
+    every hand bone now)."""
     rng = random.Random(seed)
     return {n: [rng.uniform(-amplitude, amplitude) for _ in range(3)] for n in PERSON_BONES
             if n != "hip" and not n.endswith(("thumb1", "metacarpal", "index1", "mid1", "ring1", "pinky1"))}

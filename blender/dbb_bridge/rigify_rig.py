@@ -14,7 +14,9 @@ the meshes and the correctives keep reading them, so the correctives behave as i
 controls make; the sliders' parts are added after the Rigify pose (importer.add_slider_helpers) and carry the
 children as in Daz. The limbs start without IK stretch (`stretch_off`). The wrist's twist turns the Daz forearm (as
 Rigify's own forearm deform bones do), and a twist control on each forearm (forearm_twist.L/.R, at rest by default)
-turns it further, so the Daz forearm can twist apart from the hand as in Daz.
+turns it further, so the Daz forearm can twist apart from the hand as in Daz. The hands are Genesis 9's (plan item
+17.4): the thumbs hang from the hand (THUMB_PARENT), and the fingers' and thumbs' first segments keep their controls'
+twist (`finger_twist`), which Rigify's finger drops.
 
 `transfer_animation` (plan item 10.4) bakes the Daz bones' own keys (an imported Daz animation) onto the controls:
 FK controls frame by frame, the forearm twist controls, the IK controls snapped with Rigify's own IK->FK snap;
@@ -40,6 +42,13 @@ TWIST_CONSTRAINT = "DBB forearm twist"
 SIDES = (("l_", ".L"), ("r_", ".R"))
 FINGERS = (("index", "f_index"), ("mid", "f_middle"), ("ring", "f_ring"), ("pinky", "f_pinky"))
 HAND_PARTS = ("palm.", "thumb.", "f_")
+# the metarig bone the thumb hangs from: Genesis 9's thumb hangs from the hand, Rigify's human metarig puts it under
+# palm.01 (the index metacarpal), so turning that metacarpal turned the thumb (plan item 17.4; "palm.01" before it)
+THUMB_PARENT = "hand"
+FINGER_TWIST = "DBB finger twist"
+# the rigs add_rigify makes: 2 since plan item 17.4 (thumbs from the hand, the first segments' twist, `finger_twist`);
+# a rig without it was made before and is left as it is
+RIG_VERSION = 2
 
 
 class RigifyError(Exception):
@@ -181,6 +190,8 @@ def build_metarig(context, daz_rig, collection):
         ebs["spine.005"].parent = torso
         for s in (".L", ".R"):
             ebs["shoulder" + s].parent = torso
+            ebs["thumb.01" + s].use_connect = False  # where it is: only its parent changes
+            ebs["thumb.01" + s].parent = ebs[THUMB_PARENT + s]
         for eb in list(ebs):  # face, breasts, pelvis controls: no Genesis 9 counterpart here
             if eb.name not in layout:
                 ebs.remove(eb)
@@ -357,6 +368,32 @@ def attach(context, daz_rig, rig):
     return len(follow)
 
 
+def finger_twist(rig):
+    """A Copy Rotation on the first segment of each finger and thumb (ORG-f_*.01, ORG-thumb.01; plan item 17.4).
+    Rigify's finger aims that segment along its stretch bone (MCH-<segment>, hung from the palm and stretched to the
+    second control), which turns by the shortest arc and drops the twist of the segment's own control. In the stretch
+    bone's space the control's rotation is that twist about Y alone, so taking Y (YXZ, the twist applied first) puts
+    the segment where its control is. Returns how many segments have it."""
+    count = 0
+    for _, s in SIDES:
+        for meta in [m for _, m in FINGERS] + ["thumb"]:
+            name = f"{meta}.01{s}"
+            org = rig.pose.bones.get("ORG-" + name)
+            if org is None or name not in rig.pose.bones or "MCH-" + name not in rig.pose.bones:
+                continue
+            con = org.constraints.get(FINGER_TWIST) or org.constraints.new("COPY_ROTATION")
+            con.name = FINGER_TWIST
+            con.target, con.subtarget = rig, name
+            con.use_x = con.use_z = False
+            con.use_y = True
+            con.euler_order = "YXZ"
+            con.mix_mode = "REPLACE"
+            con.owner_space = con.target_space = "CUSTOM"
+            con.space_object, con.space_subtarget = rig, "MCH-" + name
+            count += 1
+    return count
+
+
 def stretch_off(rig):
     """Start the limbs without IK stretch (user decision 2026-12-06): Daz deforms a vertex that blends bones of
     different scale its own way (dual-quaternion skinning; up to 0.51 cm at the shoulders when Rigify stretched the
@@ -407,8 +444,10 @@ def stretch_off(rig):
 def add_rigify(context, daz_rig):
     """Metarig, generated rig and constraints for an imported Genesis 9 armature (Rigify enabled first when off).
     The Daz bones' limits are turned off (plan item 17.3): Rigify's controls have none, and a Daz bone held at its limit
-    would leave the mesh behind the control that poses it (the sidebar turns them on again). Returns a summary dict;
-    "rigify_enabled" says this call enabled Rigify, "daz_limits_off" how many bones had their limits turned off."""
+    would leave the mesh behind the control that poses it (the sidebar turns them on again). The rig's thumbs hang from
+    the hand and its fingers' first segments keep their controls' twist (plan item 17.4, `finger_twist`; the rig's
+    "dbb_rigify_version" is RIG_VERSION). Returns a summary dict; "rigify_enabled" says this call enabled Rigify,
+    "daz_limits_off" how many bones had their limits turned off, "finger_twist" how many segments got the twist."""
     enabled = ensure_rigify() if daz_rig is not None and daz_rig.type == "ARMATURE" else False
     problems = check(daz_rig)
     if problems:
@@ -420,13 +459,15 @@ def add_rigify(context, daz_rig):
     # put the rig where the metarig, and so the figure, is (a figure away from the origin, or moved by its animation)
     rig.matrix_world = meta.matrix_world.copy()
     switches = stretch_off(rig)
+    twisted = finger_twist(rig)
+    rig["dbb_rigify_version"] = RIG_VERSION
     count = attach(context, daz_rig, rig)
     from . import importer  # imported here, as _Matcher does
     limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
     meta.hide_set(True)
     _activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
-            "rigify_enabled": enabled, "daz_limits_off": limits_off}
+            "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted}
 
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)

@@ -14,7 +14,8 @@ Checks:
   - the shirt sent after a body morph was dialled on Genesis 9 (pkg-shirt-changed) comes in on its own with a warning;
   - plan item 14.1: Genesis 9 at rest given Ferry's Rigify rig, then the shirt alone: it attaches to the Daz armature,
     and in 3 random poses of the controls its vertices equal, within 0.001 cm, those of the shirt attached without
-    Rigify when the Daz bones the rig poses are given the same pose.
+    Rigify when the Daz bones the rig poses are given the same pose, with the Daz limits off as the rig turns them
+    off (plan item 17.3; negative control: with them on the random poses get clamped, more than 0.01 cm off).
 For comparison (reported, not checked): the whole family imported in each pose, against Daz and against the attached
 objects. Writes attach-check-<version>.json into the run folder.
 """
@@ -159,15 +160,27 @@ def main():
         posed.append((pose_matrices(arm, follow), evaluated_vertices(shirt)))
     info["rigify"]["shirt_moved_cm"] = [max_error(v, at_rest) for _, v in posed]
     checks["rigify_controls_move_shirt"] = min(info["rigify"]["shirt_moved_cm"]) > 1.0
+    info["rigify"]["daz_limits_off"] = importer.limits_state(arm) is False
     importer = fresh()
     importer.import_package(os.path.join(run, "pkg-figure-rest"), bpy.context, subdivision=False)
     (arm,) = armatures()
     shirt_ref, _ = only_object(importer.import_package(os.path.join(run, "pkg-shirt"), bpy.context, subdivision=False))
-    for k, (matrices, want) in enumerate(posed):
-        copied = set_pose_matrices(arm, matrices)
-        err = error(evaluated_vertices(shirt_ref), want)
-        info["rigify"][f"pose{k}"] = {"shirt_cm": err, "bone_copy_m": copied}
-        checks[f"rigify_pose{k}_as_without_rigify"] = err <= TOL_CM and copied < 1e-5
+    # the Rigify rig turns the Daz bones' limits off (plan item 17.3), so the same pose of the Daz bones is compared
+    # with them off; with them on (negative control) the random control poses get clamped
+    clamped = []
+    for on in (True, False):
+        importer.set_limits(arm, on)
+        for k, (matrices, want) in enumerate(posed):
+            copied = set_pose_matrices(arm, matrices)
+            err = error(evaluated_vertices(shirt_ref), want)
+            if on:
+                clamped.append(err)
+                continue
+            info["rigify"][f"pose{k}"] = {"shirt_cm": err, "bone_copy_m": copied}
+            checks[f"rigify_pose{k}_as_without_rigify"] = err <= TOL_CM and copied < 1e-5
+    info["rigify"]["negative_limits_on_cm"] = clamped
+    checks["rigify_limits_off_like_the_reference"] = info["rigify"]["daz_limits_off"]
+    checks["negative_rigify_reference_with_limits"] = max(clamped) > 10 * TOL_CM
 
     version = ".".join(str(n) for n in bpy.app.version)
     _ext.finish(args, checks, info, os.path.join(run, f"attach-check-{version}.json"))

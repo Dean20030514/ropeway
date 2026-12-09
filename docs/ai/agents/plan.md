@@ -409,6 +409,12 @@
     - 本地测试：新测试 `test_export_to_blender_all_lights`、`test_camera_and_light_rows`（原 `test_camera_rows`），扩充 `test_importer_options`、`test_import_undo`、`test_export_to_blender_update`。11 处负向对照都变红；其中一处对照起初写错（往 `NEWER_OPTIONS` 加 `subdivision` 检验不出东西），改成从选项表拿掉 `set_world` 后变红。`tools/check.py` 三个 Python 各 188 项通过。
     - 实测，DAZ 端（`--bridge work\bridge-dbdaea3 --repo-scripts`，装着的插件 `82AA0238` 与 `build` 相同；cameras 轮加一盏点光，再测 `all_lights`）：main、missing 两轮全过，main 用 Ferry 0.12 导出了新的 Genesis 9 包（`work/daz-runs/20261209-071839-Item5a/pkg-mcp`）。cameras 轮第一次有一项失败：只放灯光的包里环境和色调映射都是 null。原因是新场景还没用 Iray 渲染过，没有 Environment Options 节点（规格 D10），这时 Ferry 导出 null、不给警告；是检查的前提写错了。改成先用 `set_environment` 建环境节点后重跑 27 项全过（`work/daz-runs/item5a-20261209-072148.json`）：`all_cameras` 不再把灯光当相机，`all_lights` 只导灯光，包里的环境和设的一致，校验器（`--strict`）、单给一盏灯、两种拒绝、默认文件夹 `Lights-<时间>` 都对。色调映射仍是 null，只记录。隔离实例的文件夹和注册表项都已清理。
     - 实测，Blender 端（上面的新包，`--bridge work\bridge-dbdaea3`，5.2.5 和 5.3.1）：55 项全过（`work/blender-runs/item5a-20261209-072228`）；相机那次没做的“用 0.4.0 导出的包跑完整 5a”由此补上。灯光组用 Ferry 的方块人加四盏测试灯、环境和色调映射：五个灯光对象带包内 id（含双面灯背面）；默认 `set_world` 换上“Daz Environment”，曝光 0 变 1.4265，原来的“World”带上假用户；一次撤销全部回去；`set_world` false 不动世界和曝光；植入在 `set_world` 之后的失败，世界、假用户、曝光都放回，没有留下灯光；负向对照（换回只含相机设置的旧表）场景失去世界。
+    - Ferry `ede25bd`（同日它的会话告知，在它本地未推送）核对后本项目不用改代码。我们用到的接口没变：`import_package` 签名，`allLights`、`lights` 结果、`sceneLights`。逐条核对：
+      - 我们回报的“没渲染过的场景导出环境和色调映射为 null、没有警告”：它保持这个行为，只改了注释。加警告会让新场景的每次一键发送都弹报告，所以不加。
+      - SunSky 加可选的 `sun_disk_intensity`：本项目不读 SunSky。
+      - 圆柱灯导入成发光的管状网格，仍列在它的 `lights` 结果里：我们的灯光行照样带包内 id；`get_object_details` 和场景概要只在类型为 LIGHT 时读灯光数据，不受影响。
+      - 带形状的测光聚光灯改成面光；“Sun-Sky”世界改成两个天空纹理加混合节点：我们的 `set_world` 只改简单结构的世界，其他结构的世界保留原样（加假用户），给场景新建一个世界（规格 B15），不受影响。
+      - 它建议 `set_environment` 顺便建 `DzTonemapperNode`，让导出带上色调映射：要不要加待用户决定。DS6 SDK 的 DAZ Script 文档里没有这个类（`DzEnvironmentNode` 也没有，我们按 `typeof` 判断后使用），它在隔离实例里实测 `Scene.addNode(new DzTonemapperNode())` 可用。
 
 ### 26. 安装自检和排错
 

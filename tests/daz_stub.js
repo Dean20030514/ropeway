@@ -15,7 +15,8 @@
 //   object: {vertices, materials (a count), modifiers: [{name, props}], surfaces: [{name, label, cls, shader, props}]}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
 //            broken (setValue throws), keys ([[ticks, value, interpolation]]), fixed (cannot be animated),
-//            fcolor (a DzFloatColorProperty's linear [r, g, b]), ignores (colour setters do nothing)}
+//            fcolor (a DzFloatColorProperty's linear [r, g, b]), fdef (its default, [0, 0, 0] when not given),
+//            ignores (colour setters do nothing)}
 //   <load>: {ok, nodes: [<node>], parent: "selection" (fitted to the primary selection), apply: {prop: value},
 //            remove: [names of nodes the load removes]}
 // Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
@@ -111,9 +112,8 @@ class FloatColor {
     }
 }
 
-function srgb255(x) {  // measured (DazBlenderBridge): a float colour's getColorValue() is its linear value as sRGB
-    const s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
-    return Math.round(Math.min(1, Math.max(0, s)) * 255);
+function gamma255(x) {  // measured 2026-12-08: a float colour's getColorValue() is its linear value with gamma 2.2
+    return Math.round(Math.pow(Math.min(1, Math.max(0, x)), 1 / 2.2) * 255);
 }
 
 // a missing image makes Daz Studio show a modal message (D13): the script must check before it sets one
@@ -221,8 +221,8 @@ function makeProp(p) {
         getDefaultValue: () => p.def || 0, getMin: min, getMax: max, isClamped: () => !!p.clamped,
         getStringValue: () => (p.items || [])[state.raw], getBoolValue: () => !!state.raw,
         getNumItems: () => (p.items || []).length, getItem: (i) => (p.items || [])[i],
-        getColorValue: () => (state.fcolor ? {red: srgb255(state.fcolor[0]), green: srgb255(state.fcolor[1]),
-                                               blue: srgb255(state.fcolor[2])}
+        getColorValue: () => (state.fcolor ? {red: gamma255(state.fcolor[0]), green: gamma255(state.fcolor[1]),
+                                               blue: gamma255(state.fcolor[2])}
             : {red: state.color[0], green: state.color[1], blue: state.color[2]}),
         isMappable: () => p.map !== undefined,
         getMapValue: () => (state.map ? {getFilename: () => state.map} : null),
@@ -266,6 +266,7 @@ function makeProp(p) {
     };
     if (inheritsFrom(cls, "DzFloatColorProperty")) {
         prop.getFloatColorValue = () => new FloatColor(state.fcolor || [0, 0, 0]);
+        prop.getDefaultFloatColorValue = () => new FloatColor(p.fdef || [0, 0, 0]);
         prop.setFloatColorValue = (c) => {
             if (!(c instanceof FloatColor)) {
                 throw new Error("stub: setFloatColorValue takes a DzFloatColor");

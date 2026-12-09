@@ -50,7 +50,7 @@ FIGURE_NODE = "Genesis9"
 BONE = "Genesis9/l_forearm"
 WORD = "smile"
 HIDDEN_WORDS = ("smile", "corrective", "jcm", "cbs")  # the first with hidden matches shows include_hidden at work
-NUMERIC = ("float", "int", "enum", "bool", "color")  # what find_properties searches: enum, bool, colour are ints
+NUMERIC = ("float", "int", "enum", "bool", "color", "float_color")  # what find_properties searches: ints
 PER_NODE = 100  # max_results of exact comparisons: rows of about 200 characters stay under S13's 40,000
 DEFAULT_MAX = 50  # find_properties' default max_results
 FRAME = 6
@@ -78,13 +78,12 @@ def close3(a, b, tol):
 
 
 def linear(c255):
-    """An 8-bit sRGB channel as a linear 0-1 value."""
-    s = c255 / 255
-    return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+    """An 8-bit channel as a linear 0-1 value: gamma 2.2, Daz Studio's own conversion (measured 2026-12-08)."""
+    return (c255 / 255) ** 2.2
 
 
 def colour_of(row):
-    """A surface colour as Daz Studio holds it, as linear 0-1 (an 8-bit colour holds sRGB)."""
+    """A surface colour as Daz Studio holds it, as linear 0-1 (an 8-bit colour converted with gamma 2.2)."""
     if row.get("color255") is not None:
         return [linear(c) for c in row["color255"]]
     return row.get("value")

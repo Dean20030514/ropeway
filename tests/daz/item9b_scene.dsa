@@ -56,10 +56,12 @@
         const texture = map ? map.getMapValue() : null;
         const value = function (name) { const p = own(n, name); return p ? p.getValue() : null; };
         const dome = own(n, "Draw Dome");
+        const tint = own(n, "Environment Tint");  // a DzFloatColorProperty: its linear value as stored
+        const f = tint && tint.inherits("DzFloatColorProperty") ? tint.getFloatColorValue() : null;
         return { id: n.elementID, name: n.getName(), mode: mode ? mode.getValue() : null,
                  map: texture ? String(texture.getFilename()).replace(/\\/g, "/") : null,
                  intensity: value("Environment Intensity"), rotation: value("Dome Rotation"),
-                 draw_dome: dome ? dome.getBoolValue() : null };
+                 draw_dome: dome ? dome.getBoolValue() : null, tint: f ? [f.red, f.green, f.blue] : null };
     }
 
     function state(cmd) {

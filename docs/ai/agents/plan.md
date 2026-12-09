@@ -333,6 +333,9 @@
   - 所以节点工具自己是一致的：`get_node_details` 用 8 位读，`set_properties` 用 8 位写，Environment Tint 照它给的值写回去还是原样。代价是精度只有 1/255，`type` 只写 `color`，看不出这是浮点颜色。`set_surface` 对浮点颜色读写线性值，和节点工具的数字不同，但两边各自一致。
   - 另外看到：`set_surface` 对 8 位颜色用 sRGB 曲线换算线性值，DAZ 自己在 8 位和浮点之间用 gamma 2.2；中间调最多差约 0.009（186 按 sRGB 是 0.491，按 DAZ 是 0.4995）。
   - 怎么改等用户决定（这一轮先不改代码）。
+- B 的修法（2026-12-09，用户选“按建议改”）：节点工具对浮点颜色按线性 0–1 读写，类型写 `float_color`（`get_node_details`、`find_properties` 的行，`set_properties` 要每项 0 到 1 的 `[r, g, b]`，给 0–255 的数拒绝），和 `set_surface` 共用 `floatColor`、`setFloatColor`；“改过”按 `getDefaultFloatColorValue()` 比较。`set_surface` 换算 8 位颜色改用 gamma 2.2（`linear`、`gamma255`）。SPEC D3、D8、D19，`set_properties` 的说明（多 26 个字符，DAZ `tools/list` 现在 19,652，预算 19,700），更新日志跟着改；测试的替身按实测改成 gamma 2.2、加浮点颜色的默认值。测试：`test_daz_tools.py` 加 D3 的浮点颜色行（改过和没改过各一个）、D8 的写入和两种拒绝，D19 的 8 位颜色改按 gamma 2.2（0.5 → 186，读回 0.4995）；负向对照 7 项（去掉行的分支、“改过”恒为否、写入时当 8 位检查、前后值按 8 位读、按 8 位写、写或读用回 sRGB 曲线），测试都变红。实测：第 9b 项的检查加 Environment Tint 一段（DAZ 自己读的线性值和 `get_node_details` 一致、`set_properties` 写入后 DAZ 读回一致、一步撤销复原、8 位的数被拒），第 22 项的检查按 `float_color` 和 gamma 2.2 改。
+  - 实测（隔离 DAZ，`--repo-scripts` 用仓库里改后的工具脚本，装着的插件仍是 `114bb79f`）：第 9b 项全过，新加 4 项都过（`work/daz-runs/item9b-20261209-003859.json`）；第 22 项全过，52 项（`item22-20261209-003211.json`）。负向对照：把工具脚本换回改前的版本跑第 9b 项，新加的 4 项都不过（改前的脚本把 Environment Tint 报成 `color`、拒绝线性值，还把 8 位的 `[128, 64, 25]` 写了进去）。第一次负向对照时检查脚本在写入被拒后照样撤销一步，撤掉了 set_environment 建的节点、后面的步骤没跑；改成只在写入成功后撤销，两次都重跑。
+  - 插件重编（`build_daz_plugin.py`，C++ 测试全过，DLL SHA256 `82AA0238…`），还没装进真实的 DAZ；发布包用它重建。
 
 ### 24. 再省 token
 

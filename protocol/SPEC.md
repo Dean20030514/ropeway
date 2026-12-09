@@ -307,7 +307,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   properties add) differs from the default, and those with keys (more than the one key every property has): they give
   `keys` and `frames` [first, last], and their value is the one at the current frame. Besides what S20 leaves out: a
   node row's `type` (its class) when it is a figure's usual `DzFigure`; a property's `type` when it is `float` (the
-  others say `int`, `enum`, `bool`, `color`, `string` or their class), its `default` when it equals its value, and
+  others say `int`, `enum`, `bool`, `color` (8-bit `[r, g, b]` 0-255), `float_color` (Iray's
+  `DzFloatColorProperty`, linear `[r, g, b]` 0-1 as stored), `string` or their class), its `default` when it equals its value, and
   its `min` and `max` unless its limits are on (`isClamped()`); `get_node_details`' channels at rest (translation and
   rotation 0, scale 1), and `properties_matched` unless more matched than are listed; `get_scene_summary` gives no
   `shown` count (it is the number of nodes listed).
@@ -354,7 +355,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   addresses whose address or label contains the text, and several matches are refused, with an example address when
   they are modifier properties (a morph dial's own name is `Value`). Every change is
   checked before anything changes, so one bad change (named `changes[<i>]`) changes nothing: an enum takes an item
-  index, a bool `true` or `false`, a colour `[r, g, b]` of whole numbers 0 to 255, a float a number, an int a whole
+  index, a bool `true` or `false`, a `color` `[r, g, b]` of whole numbers 0 to 255, a `float_color` linear `[r, g, b]` each 0 to 1
+  (set through `getFloatColorValue()`, `setValue(r, g, b)` and `setFloatColorValue()`, as D19), a float a number, an int a whole
   number; locked properties and other types are refused. A number is set as the property's own value (what other
   properties add comes on top: reported as `raw` beside `after` when they differ); a value beyond the limits of a
   property that has its limits on is set to the nearest limit (Daz Studio would keep the raw value beyond them and
@@ -551,7 +553,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   a node without surfaces, is `invalid_arguments` listing the node's surfaces), their properties by name only (labels
   may be translated). Without `properties` it changes nothing (no undo step) and gives per surface its name, its label
   when different and `shader` (`getMaterialName()`), and its shown properties: name, label when different, value
-  (colours as linear 0-1: Iray's float colours as stored, 8-bit colours converted from sRGB), `item` for an enum,
+  (colours as linear 0-1: Iray's float colours as stored, 8-bit colours converted with gamma 2.2, which is
+  Daz Studio's own conversion between the two, measured 2026-12-08), `item` for an enum,
   `map`, `image` for an image property, `locked`, and `hidden`, the number of hidden ones (not listed, still set by
   name); past 30,000 characters of rows later surfaces give only `properties_total`, with a note, the first always
   listed. With `properties` (1 to 100 names) each value is a number for a float or int (a whole number for an int),
@@ -562,7 +565,7 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   wrong types, locked properties and other types are `invalid_arguments` named `<surface>/<property>`, checked before
   anything changes. The changes run in one undo step named `DazBlenderMCP set_surface` (D6): float colours through
   `getFloatColorValue()`, the returned value's `setValue(r, g, b)` and `setFloatColorValue()` (no `new DzFloatColor`),
-  8-bit colours through `new Color` of the sRGB values, maps through `setMap(path or null)`, image properties through
+  8-bit colours through `new Color` of the gamma 2.2 values, maps through `setMap(path or null)`, image properties through
   `setValue(path or null)`; numbers beyond enabled limits get the nearest limit (`requested`, `clamped`, `min`, `max`,
   as D8), a keyed property or a frame other than 0 gives `keyed_frame` (D8), and a colour or map that does not read
   back as set cancels the step (`failed`). The result gives per surface and property `before` and `after`, or

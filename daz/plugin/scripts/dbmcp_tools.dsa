@@ -261,6 +261,17 @@
 
     // ------------------------------------------------------------------ properties
 
+    function floatColor(p) {  // a DzFloatColorProperty's linear [r, g, b], as stored
+        var f = p.getFloatColorValue();
+        return [f.red, f.green, f.blue].map(round);
+    }
+
+    function setFloatColor(p, rgb) {
+        var f = p.getFloatColorValue();  // changed in place: new DzFloatColor(r, g, b) is not used (AGENTS.md)
+        f.setValue(rgb[0], rgb[1], rgb[2]);
+        p.setFloatColorValue(f);
+    }
+
     function propertyRow(prop, owner) {
         var row = record({name: prop.getName(), label: clip(prop.getLabel())});
         var changed = false;
@@ -280,6 +291,11 @@
             row.type = "bool";
             row.value = prop.getBoolValue();
             changed = prop.getValue() !== prop.getDefaultValue();
+        } else if (prop.inherits("DzFloatColorProperty")) {  // before color: Iray's colours, linear 0-1
+            var d = prop.getDefaultFloatColorValue();
+            row.type = "float_color";
+            row.value = floatColor(prop);
+            changed = [d.red, d.green, d.blue].some(function (x, i) { return Math.abs(x - row.value[i]) > 1e-4; });
         } else if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property (ARGB)
             var c = prop.getColorValue();
             row.type = "color";
@@ -843,7 +859,14 @@
             if (prop.isLocked()) {
                 fail("invalid_arguments", prop.getName() + " is locked");
             }
-            if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property
+            if (prop.inherits("DzFloatColorProperty")) {  // before color: a float colour is a colour property
+                kind = "float_color";
+                if (!Array.isArray(value) || value.length !== 3 || !value.every(function (c) {
+                    return typeof c === "number" && c >= 0 && c <= 1;
+                })) {
+                    fail("invalid_arguments", prop.getName() + " takes a linear colour [r, g, b], each 0 to 1");
+                }
+            } else if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property
                 kind = "color";
                 if (!Array.isArray(value) || value.length !== 3 || !value.every(function (c) {
                     return typeof c === "number" && c % 1 === 0 && c >= 0 && c <= 255;
@@ -865,6 +888,9 @@
 
     function valueOf(plan) {
         var p = plan.prop;
+        if (plan.kind === "float_color") {
+            return floatColor(p);
+        }
         if (plan.kind === "color") {
             var c = p.getColorValue();
             return [c.red, c.green, c.blue];
@@ -887,7 +913,9 @@
                           before: valueOf(plan)});
         var numeric = plan.kind === "float" || plan.kind === "int";
         var value = numeric ? withinLimits(p, plan.value) : plan.value;
-        if (plan.kind === "color") {
+        if (plan.kind === "float_color") {
+            setFloatColor(p, plan.value);
+        } else if (plan.kind === "color") {
             p.setColorValue(new Color(plan.value[0], plan.value[1], plan.value[2]));
         } else if (plan.kind === "bool") {
             p.setBoolValue(plan.value);
@@ -2509,22 +2537,20 @@
         return p.inherits("DzIntProperty") ? "int" : null;
     }
 
-    function linear(c255) {  // an 8-bit sRGB channel as a linear 0-1 value
-        var s = c255 / 255;
-        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    // Daz Studio converts between 8-bit and linear colours with gamma 2.2, not the sRGB curve (measured 2026-12-08
+    // on DzFloatColorProperty: linear 0.5, 0.2, 0.1 read 186, 123, 90; 186, 128, 26 set 0.4995, 0.2195, 0.0066)
+    function linear(c255) {  // an 8-bit channel as a linear 0-1 value
+        return Math.pow(c255 / 255, 2.2);
     }
 
-    function srgb255(x) {  // a linear 0-1 value as an 8-bit sRGB channel
-        var s = x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
-        return Math.round(Math.min(1, Math.max(0, s)) * 255);
+    function gamma255(x) {  // a linear 0-1 value as an 8-bit channel
+        return Math.round(Math.pow(Math.min(1, Math.max(0, x)), 1 / 2.2) * 255);
     }
 
-    // a colour as linear [r, g, b] 0-1: Iray's float colours hold that, 8-bit colours hold sRGB (DazBlenderBridge's
-    // platform-facts.md, measured in DS 6.26)
+    // a colour as linear [r, g, b] 0-1: Iray's float colours hold that, 8-bit colours are converted
     function surfaceValue(p, kind) {
         if (kind === "float_color") {
-            var f = p.getFloatColorValue();
-            return [f.red, f.green, f.blue].map(round);
+            return floatColor(p);
         }
         if (kind === "color") {
             var c = p.getColorValue();
@@ -2678,11 +2704,9 @@
         row.before = surfaceValue(p, plan.kind);
         var value = plan.value;
         if (plan.kind === "float_color") {
-            var f = p.getFloatColorValue();  // changed in place: new DzFloatColor(r, g, b) is not used (AGENTS.md)
-            f.setValue(value[0], value[1], value[2]);
-            p.setFloatColorValue(f);
+            setFloatColor(p, value);
         } else if (plan.kind === "color") {
-            p.setColorValue(new Color(srgb255(value[0]), srgb255(value[1]), srgb255(value[2])));
+            p.setColorValue(new Color(gamma255(value[0]), gamma255(value[1]), gamma255(value[2])));
         } else if (plan.kind === "bool") {
             p.setBoolValue(value);
         } else {

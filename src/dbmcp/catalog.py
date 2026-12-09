@@ -205,7 +205,7 @@ def _daz_tools():
              "tone mapping settings. Give the name (not the label) from get_node_details or find_properties; a "
              "modifier's is '<owner>/<name>'. Posing: XRotate/YRotate/ZRotate in degrees on a bone such as "
              "'Genesis 9/l_upperarm'; XTranslate... in cm. Booleans true/false, enums an item index, colours [r, g, "
-             "b] 0-255. Returns before and after, limits applied. On a keyed property, or at a frame other than 0, "
+             "b] 0-255 (float_color: linear 0-1). Returns before and after, limits applied. On a keyed property, or at a frame other than 0, "
              "the current frame is keyed.",
              {"changes": {"type": "array", "minItems": 1, "maxItems": 100,
                           "items": {"type": "object", "additionalProperties": False,

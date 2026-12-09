@@ -20,7 +20,7 @@
 //        hidden and keys [[ticks, value]]; the undo caption, time and time step
 //   {"op": "surfaces", "id": <node>, "read": [{"surface": s, "property": p}]}  the node's surfaces in order (name,
 //        label, shader, class) and the properties named: class, value (a float colour as stored: linear 0-1),
-//        color255 (an 8-bit colour: sRGB), map file, mappable; and the undo caption
+//        color255 (an 8-bit colour, 0-255), map file, mappable; and the undo caption
 // It pumps events meanwhile, so the plugin answers MCP calls as usual (measured in plan item 2, mode cursor).
 // stop.json (or job.serveSeconds) ends it: it clears the scene, so closing Daz asks nothing, and writes result.json.
 // Keep this file ASCII. Adapted from item4a_scene.dsa and item19_scene.dsa.
@@ -91,6 +91,7 @@
     function typeOf(p) {
         if (p.inherits("DzEnumProperty")) { return "enum"; }
         if (p.inherits("DzBoolProperty")) { return "bool"; }
+        if (p.inherits("DzFloatColorProperty")) { return "float_color"; }  // before color, which it inherits
         if (p.inherits("DzColorProperty")) { return "color"; }
         if (p.inherits("DzFloatProperty")) { return "float"; }
         return p.inherits("DzIntProperty") ? "int" : null;

@@ -100,7 +100,7 @@ def morph_scene():
 
 def surface_scene():
     """A figure with two Iray Uber surfaces (Head's labels in Chinese, as DAZ汉化 shows them) and a prop without
-    surfaces. Iray's colours are float colours (linear); Line Preview Color is an 8-bit one (sRGB)."""
+    surfaces. Iray's colours are float colours (linear); Line Preview Color is an 8-bit one (gamma 2.2)."""
     body = [{"name": "Diffuse Color", "label": "Base Color", "cls": "DzFloatColorProperty", "fcolor": [0.5, 0.4, 0.3],
              "map": "C:/tex/body.png"},
             {"name": "Glossy Roughness", "value": 0.5, "min": 0, "max": 1, "clamped": True, "map": None},
@@ -270,11 +270,13 @@ class DazScriptTest(unittest.TestCase):
         self.assertNotIn("properties", shirt)
 
     def test_property_kinds(self):
-        # rule D3: enum, bool and color are int properties in Daz Studio; each is reported as itself
+        # rule D3: enum, bool and color are int properties in Daz Studio; each is reported as itself. A float colour
+        # (Iray's) is a color property: it gives its linear value as stored, not the 8-bit one
         props = [{"name": "Mode", "cls": "DzEnumProperty", "value": 2, "def": 0, "items": ["a", "b", "c"]},
                  {"name": "On", "cls": "DzBoolProperty", "value": 0, "def": 1},
                  {"name": "Tint", "cls": "DzColorProperty", "value": 255, "raw": 255, "def": 255, "color": [0, 0, 255]},
-                 {"name": "Glow", "cls": "DzFloatColorProperty", "value": 1, "raw": 9, "def": 1, "color": [9, 9, 9]},
+                 {"name": "Glow", "cls": "DzFloatColorProperty", "fcolor": [0.5, 0.25, 1], "fdef": [1, 1, 1]},
+                 {"name": "Fog", "cls": "DzFloatColorProperty", "fcolor": [1, 1, 1], "fdef": [1, 1, 1]},
                  {"name": "Count", "cls": "DzIntProperty", "value": 3, "def": 3, "min": 1, "max": 9, "clamped": True},
                  {"name": "Free", "value": 2, "def": 1, "min": 0, "max": 9},
                  {"name": "Note", "cls": "DzStringProperty", "value": "x" * 300},
@@ -287,6 +289,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((rows["Mode"]["type"], rows["Mode"]["value"], rows["Mode"]["item"]), ("enum", 2, "c"))
         self.assertEqual((rows["On"]["type"], rows["On"]["value"]), ("bool", False))
         self.assertEqual((rows["Tint"]["type"], rows["Tint"]["value"]), ("color", [0, 0, 255]))
+        self.assertEqual((rows["Glow"]["type"], rows["Glow"]["value"]), ("float_color", [0.5, 0.25, 1]))
         self.assertEqual((rows["Count"]["type"], rows["Count"]["min"], rows["Count"]["max"]), ("int", 1, 9))
         # rule S20: the default only when it differs from the value, the limits only when they apply
         self.assertNotIn("default", rows["Count"])
@@ -435,6 +438,7 @@ class DazScriptTest(unittest.TestCase):
                   "items": ["Dome and Scene", "Dome Only", "Sun-Sky Only", "Scene Only"]},
                  {"name": "On", "cls": "DzBoolProperty", "value": 0},
                  {"name": "Tint", "cls": "DzColorProperty", "value": 0, "color": [255, 255, 255]},
+                 {"name": "Sky", "cls": "DzFloatColorProperty", "fcolor": [1, 1, 1]},
                  {"name": "Count", "cls": "DzIntProperty", "value": 3, "min": 1, "max": 9, "clamped": True},
                  {"name": "Bend", "label": "弯曲", "value": 0, "min": -135, "max": 20, "clamped": True},
                  {"name": "Free", "value": 0, "min": 0, "max": 1},
@@ -454,7 +458,8 @@ class DazScriptTest(unittest.TestCase):
                    {"node": "N", "property": "Free", "value": 3},  # not clamped: kept as given
                    {"node": "N", "property": "body_bs_Smile", "value": 0.5},  # a morph on the figure's object
                    {"node": "N", "property": "Dial", "value": 0.4},  # the alias gives way
-                   {"node": "#1", "property": "Count", "value": 5}]
+                   {"node": "#1", "property": "Count", "value": 5},
+                   {"node": "N", "property": "Sky", "value": [0.5, 0.25, 0]}]  # a float colour: linear
         got = self.ok("set_properties", {"changes": changes}, nodes=nodes)
         rows = json.loads(got["out"]["content"][0]["text"])["changed"]
         self.assertEqual(got["undo"], ["hold", "DazBlenderMCP set_properties"])
@@ -462,13 +467,14 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual([(r["property"], r["before"], r["after"]) for r in rows],
                          [("Mode", 0, 3), ("On", False, True), ("Tint", [255, 255, 255], [10, 20, 30]),
                           ("Count", 3, 9), ("Bend", 0, -20), ("Free", 0, 3), ("m/body_bs_Smile", 0.25, 0.75),
-                          ("m/Dial", 0, 0.4), ("Count", 9, 5)])
+                          ("m/Dial", 0, 0.4), ("Count", 9, 5), ("Sky", [1, 1, 1], [0.5, 0.25, 0])])
         self.assertEqual((rows[0]["item"], rows[4]["label"], rows[6]["raw"]), ("Scene Only", "弯曲", 0.5))
         self.assertEqual((rows[3]["requested"], rows[3]["clamped"], rows[3]["min"], rows[3]["max"]), (12, True, 1, 9))
         self.assertNotIn("clamped", rows[5])
         state = got["state"][0]["props"]
         self.assertEqual((state["Mode"], state["On"], state["Tint"], state["Count"], state["Bend"],
-                          state["body_bs_Smile"], state["Dial"]), (3, 1, [10, 20, 30], 5, -20, 0.5, 0.4))
+                          state["body_bs_Smile"], state["Dial"], state["Sky"]),
+                         (3, 1, [10, 20, 30], 5, -20, 0.5, 0.4, [0.5, 0.25, 0]))
         # a float beyond its limits: Daz Studio would keep the raw value it is given (measured), so the limit is set
         got = self.ok("set_properties", {"changes": [{"node": "N", "property": "Bend", "value": -200}]}, nodes=nodes)
         row = json.loads(got["out"]["content"][0]["text"])["changed"][0]
@@ -482,6 +488,8 @@ class DazScriptTest(unittest.TestCase):
                ({"node": "N", "property": "On", "value": 1}, "true or false"),
                ({"node": "N", "property": "Tint", "value": [1, 2]}, "[r, g, b]"),
                ({"node": "N", "property": "Tint", "value": [1, 2, 256]}, "[r, g, b]"),
+               ({"node": "N", "property": "Sky", "value": [10, 20, 30]}, "linear colour [r, g, b], each 0 to 1"),
+               ({"node": "N", "property": "Sky", "value": [0.5, 0.5]}, "linear colour"),
                ({"node": "N", "property": "Count", "value": 2.5}, "whole number"),
                ({"node": "N", "property": "Bend", "value": True}, "must be a number"),
                ({"node": "N", "property": "Note", "value": 1}, "DzStringProperty"),
@@ -1591,7 +1599,7 @@ class DazScriptTest(unittest.TestCase):
             {"name": "Base Mixing", "value": 0, "item": "PBR Metallicity/Roughness"},
             {"name": "Thin Walled", "value": False},
             {"name": "SubD Displacement Level", "value": 0},
-            {"name": "Line Preview Color", "value": [1, 0, 0]},  # 8-bit sRGB, given linear
+            {"name": "Line Preview Color", "value": [1, 0, 0]},  # 8-bit, given linear
             {"name": "Normal Map", "value": 1},
             {"name": "Overlay", "image": True},
             {"name": "Fixed", "value": 0, "locked": True}])  # the hidden colour and the text are not listed
@@ -1635,14 +1643,15 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual([(rows[k]["before"], rows[k]["after"]) for k in ("Diffuse Color", "Thin Walled", "Base Mixing",
                                                                          "SubD Displacement Level")],
                          [([0.5, 0.4, 0.3], [1, 0, 0]), (False, True), (0, 2), (0, 2)])
-        self.assertAlmostEqual(rows["Line Preview Color"]["after"][0], 0.5, delta=0.01)
+        # Daz Studio's own conversion, gamma 2.2: linear 0.5 is 186 (the sRGB curve would give 188), read as 0.4995
+        self.assertEqual(rows["Line Preview Color"]["after"], [0.4995] * 3)
         self.assertEqual((rows["Normal Map"]["map_before"], rows["Normal Map"]["map_after"]), (None, png))
         self.assertEqual((rows["Overlay"]["map_before"], rows["Overlay"]["map_after"]), (None, png))
         self.assertNotIn("keyed_frame", rows["Glossy Roughness"])
         body = got["state"][0]["surfaces"]["Body"]
         self.assertEqual((body["Diffuse Color"]["value"], body["Glossy Roughness"]["value"], body["Thin Walled"],
                           body["Base Mixing"], body["Line Preview Color"], body["Normal Map"]["map"]),
-                         ([1, 0, 0], 1, 1, 2, [188, 188, 188], png))
+                         ([1, 0, 0], 1, 1, 2, [186, 186, 186], png))
         self.assertEqual(got["state"][0]["surfaces"]["Head"]["Glossy Roughness"], 0.6)  # not given: unchanged
         self.assertEqual(got["maps"], [{"property": "Normal Map", "file": png}, {"property": "Overlay", "file": png}])
         # default: every surface; a map removed with null

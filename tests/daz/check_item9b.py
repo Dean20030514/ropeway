@@ -237,6 +237,36 @@ class Check:
         self.check("set_environment refuses a missing or non-image file before Daz Studio sees it, changing nothing "
                    "(rule D13)", not wrong and s["undo_caption"] == caption and same_path(s["environments"][0]["map"], hdr),
                    wrong)
+        self.float_colour(s["environments"][0])
+
+    def float_colour(self, env):
+        """Environment Tint, a float colour (Iray's DzFloatColorProperty), is read and set as linear 0-1, as Daz
+        Studio holds it (rules D3 and D8; plan item 23, defect B)."""
+        node, tint, want = f"#{env['id']}", env["tint"], [0.5, 0.25, 0.1]
+        _, g, text = self.tool("get_node_details", {"node": node, "properties": "all", "filter": "Environment Tint"})
+        rows = [r for r in (g or {}).get("properties", []) if r.get("name") == "Environment Tint"]
+        row = rows[0] if rows else {}
+        self.check("get_node_details gives Environment Tint as float_color, linear as Daz Studio holds it (rule D3)",
+                   tint is not None and row.get("type") == "float_color"
+                   and all(abs(a - b) < 1e-4 for a, b in zip(row.get("value") or [], tint)), {"row": row or text,
+                                                                                               "daz": tint})
+        _, d, text = self.tool("set_properties", {"changes": [{"node": node, "property": "Environment Tint",
+                                                                "value": want}]})
+        changed = (d or {}).get("changed") or [{}]
+        now = self.state()["environments"][0]["tint"]
+        self.check("set_properties sets a float colour as linear 0-1, read back by Daz Studio as given (rule D8)",
+                   changed[0].get("after") == want and changed[0].get("before") == row.get("value")
+                   and all(abs(a - b) < 1e-4 for a, b in zip(now or [], want)), {"result": d or text, "daz": now})
+        if d:  # a refused change made no undo step: an undo would take back set_environment's
+            self.daz("undo")
+        envs = self.state()["environments"]
+        back = envs[0]["tint"] if envs else None
+        self.check("one undo puts the tint back (rules D6 and D8)",
+                   bool(d) and all(abs(a - b) < 1e-6 for a, b in zip(back or [], tint or [None])),
+                   {"before": tint, "after": back})
+        ok, text = self.refused("set_properties", {"changes": [{"node": node, "property": "Environment Tint",
+                                                                 "value": [128, 64, 25]}]}, "linear colour")
+        self.check("set_properties refuses 8-bit numbers for a float colour (rule D8)", ok, text)
 
     def load(self):
         _, d, text = self.tool("load_content", {"path": FIGURE})

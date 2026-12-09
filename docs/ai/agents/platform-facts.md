@@ -351,6 +351,24 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   5.2.3 and 5.3.0 the same). `render_compare.py` keeps the old shading as a negative control. Blender 5.2 and 5.3
   start with EEVEE's ray tracing off and its method at "SCREEN".
 
+## Daz: UV sets (DS 6.26, plan item 17.1, `tests/daz/probe_uvsets.dsa`, `tests/daz/export_uvsets.dsa`)
+
+- Each surface reads the UV set its "UV Set" property names (`DzMaterial.getUVSetControl()`, a DzEnumProperty whose
+  items are the geometry's set labels); `getActiveUVSet(shape)` returns that set, also right after `setValue`. A
+  character preset switches every surface: after Genevieve 7's, all 17 Genesis 3 Female surfaces read "Genevieve 7".
+- `DzGeometry.getUVs()` is the geometry's default set whatever the surfaces read ("Base Female" on Genesis 3 Female,
+  "Base Multi UDIM" on Genesis 9, "Default UVs" on its followers), the same script object as `getUVSet(0)`, and the
+  facets' `uvwIdx*` index it (68000 of 68000 corners). `getNumUVSets()`/`getUVSet(i)` list all of them: Genesis 3
+  Female with Genevieve 7 has 6, each 19008 values for 17418 vertices (1569 discontinuous).
+- `DzUVSet.getMapIndex(vertex, facet)` gives a corner's value index in that set; with `getPnt2Vec` it reproduces the
+  library's DSON uv_set corner by corner (max 2.4e-7; checked for "Base Female" and "Genevieve 7"). Sets do not share
+  the default set's indices: Victoria 7's differ from the facets' at 2473 corners. About 80–110 ms a set over Genesis 3
+  Female's 17000 facets. DS 6.26 has no
+  `DzUVSet.getAssetUri` (the checks find the DSON file by label under the libraries' "UV Sets" folders).
+- The default set is a different layout, not a near copy: on Genevieve 7, 16210 of 17000 faces differ, by up to 0.017
+  (71 px on a 4K map). Genesis 9 with Laura G9's materials reads the default set on every surface.
+- Labels are what the "UV Set" property shows and the exporter's UV set names (`Mesh.uv_sets[].name`).
+
 ## Daz: HD shapes (DS 6.26, plan item 8.3, `tests/daz/probe_hd*.dsa`, `tests/daz/export_hd.dsa`)
 
 - Genesis 9 loads with two HD morphs on: `body_bs_Navel_HD3` and `head_bs_MouthRealism_HD3` (value 1,

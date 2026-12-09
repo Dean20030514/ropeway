@@ -1524,7 +1524,38 @@ function exportMaterials(shape, mesh, warnings, store) {
     return { materials: materials, groupToMaterial: groupToMaterial };
 }
 
-function exportMesh(geo, rest, groupToMaterial) {
+function materialUVSets(shape) {
+    // the UV set each material reads (its "UV Set" property, getActiveUVSet), or null; plan item 17.1
+    const sets = [];
+    for (let i = 0; shape && i < shape.getNumMaterials(); i++) {
+        let uv = null;
+        try {
+            const mat = shape.getMaterial(i);
+            uv = mat.getActiveUVSet ? mat.getActiveUVSet(shape) : null;
+        } catch (e) {
+            uv = null;
+        }
+        sets.push(uv || null);
+    }
+    return sets;
+}
+
+function uvCoords(uv) {
+    const n = uv.getNumValues();
+    const coords = new Array(n);
+    const point = uv.getPnt2Vec;
+    for (let i = 0; i < n; i++) {
+        const p = point.call(uv, i);
+        coords[i] = [p.x, p.y];
+    }
+    return coords;
+}
+
+function uvSetName(uv) {
+    return String(uv.getLabel() || uv.getName() || "UV");
+}
+
+function exportMesh(geo, rest, groupToMaterial, warnings) {
     const mesh = geo.mesh;
     const nv = mesh.getNumVertices();
     const vertices = new Array(nv);
@@ -1558,15 +1589,48 @@ function exportMesh(geo, rest, groupToMaterial) {
         }
     }
     const uvSets = [];
+    let activeUV = null;
     if (hasUV) {
-        const n = uvs.getNumValues();
-        const coords = new Array(n);
-        const point = uvs.getPnt2Vec;
-        for (let i = 0; i < n; i++) {
-            const p = point.call(uvs, i);
-            coords[i] = [p.x, p.y];
+        // the geometry's default set first (the facets' uvwIdx index it), then the others the materials read, each
+        // corner's value through getMapIndex (measured on Genesis 3 Female: tests/daz/probe_uvsets.dsa)
+        uvSets.push({ name: uvSetName(uvs), coords: uvCoords(uvs), face_indices: fuv, set: uvs });
+        const byMaterial = materialUVSets(geo.shape).map(function (uv) {
+            if (!uv || uv === uvs) {
+                return uvSets[0].name;
+            }
+            const name = uvSetName(uv);
+            const known = uvSets.find(function (s) { return s.name === name; });
+            if (known) {
+                if (known.set !== uv && !known.warned) {
+                    known.warned = true;
+                    warnings.push(mesh.getName() + ": two UV sets named " + name + "; materials read the first");
+                }
+                return name;
+            }
+            const mapIndex = uv.getMapIndex;
+            const corners = new Array(nf);
+            for (let i = 0; i < nf; i++) {
+                corners[i] = faces[i].map(function (v) { return mapIndex.call(uv, v, i); });
+            }
+            uvSets.push({ name: name, coords: uvCoords(uv), face_indices: corners, set: uv });
+            return name;
+        });
+        // the active set is the one most faces read (the default on a tie): what Blender shows and bakes by default
+        const faceCount = {};
+        for (let i = 0; i < nf; i++) {
+            const name = fmi[i] < byMaterial.length ? byMaterial[fmi[i]] : uvSets[0].name;
+            faceCount[name] = (faceCount[name] || 0) + 1;
         }
-        uvSets.push({ name: String(uvs.getLabel() || uvs.getName() || "UV"), coords: coords, face_indices: fuv });
+        activeUV = uvSets[0].name;
+        uvSets.forEach(function (s) {
+            if ((faceCount[s.name] || 0) > (faceCount[activeUV] || 0)) {
+                activeUV = s.name;
+            }
+        });
+        uvSets.forEach(function (s) {
+            delete s.set;
+            delete s.warned;
+        });
     }
     let subdView = 0, subdRender = 0;
     try {
@@ -1588,7 +1652,7 @@ function exportMesh(geo, rest, groupToMaterial) {
         face_group_indices: fgi,
         face_materials: fmi,
         uv_sets: uvSets,
-        active_uv_set: uvSets.length ? uvSets[0].name : null,
+        active_uv_set: activeUV,
         subd_viewport_level: subdView,
         subd_render_level: subdRender,
     };
@@ -2642,7 +2706,7 @@ function exportPackageNow(opts) {
                 : exportMaterials(f.geo.shape, f.geo.mesh, warnings, store);
             parts.materials += Date.now() - tp;
             tp = Date.now();
-            const mesh = e.strands || update ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial);
+            const mesh = e.strands || update ? emptyMesh() : exportMesh(f.geo, f.rest, mats.groupToMaterial, warnings);
             parts.mesh += Date.now() - tp;
             const toRef = e.conform && fam[0].entry.reference && nodeKey(e.conform) === nodeKey(fam[0].entry.node);
             // a slider update carries the expression morphs of the sliders it adds (and the clothing's that follow

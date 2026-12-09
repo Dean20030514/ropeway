@@ -42,6 +42,7 @@ class Builder:
         self.images = images
         self.folder = folder
         self.uv_names = set(uv_names)
+        self.missing_uv = set()
         self.vector = {}
         self.cache = {}
         self.y = 0
@@ -70,6 +71,12 @@ class Builder:
             n = self.node("ShaderNodeUVMap", 6, "UV")
             n.uv_map = uv["set"]
             out = n.outputs["UV"]
+        elif uv["set"] and self.uv_names and uv["set"] not in self.missing_uv:
+            # plan item 17.1: the material reads a UV set the mesh does not have (a shell's that its target lacks, or
+            # one past Blender's 8 UV maps); its textures fall back to the active render UV map
+            self.missing_uv.add(uv["set"])
+            self.report.warn(f"{self.mat.get('dbb_owner', '')} / {self.mat.get('dbb_material', self.mat.name)}: "
+                             f"UV set {uv['set']!r} is not on the mesh; textures use its active UV map")
         if tuple(uv["tiles"]) != (1.0, 1.0) or tuple(uv["offset"]) != (0.0, 0.0):
             if out is None:
                 n = self.node("ShaderNodeTexCoord", 6)
@@ -432,6 +439,9 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False)
     mat["dbb_shader"] = rec["shader"]
     mat["dbb_owner"] = owner_label
     mat["dbb_kind"] = M.describe(r) + ("/strands" if strands else "")
+    uv_set = (r.get("uv") or {}).get("set")
+    if uv_set and uv_set in uv_names:
+        mat["dbb_uv_set"] = uv_set  # the UV map its textures read; bake.py bakes its displacement map in it
     builder = Builder(mat, report, images, folder, uv_names)
     if strands:
         r = strand_recipe(r, builder)

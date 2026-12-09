@@ -12,7 +12,7 @@ import json
 import math
 import time
 from array import array
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import accumulate, chain
 
 import bpy
@@ -178,6 +178,25 @@ class Report:
 
 # ------------------------------------------------------------------ meshes
 
+MAX_UV_MAPS = 8  # Blender's limit per mesh (uv_layers.new returns None past it)
+
+
+def _kept_uv_sets(rec, name, report):
+    """The UV sets of rec's mesh that get a UV map: all of them, or past Blender's limit the active one and those the
+    most faces' materials read (plan item 17.1), in package order."""
+    sets = rec["mesh"]["uv_sets"]
+    if len(sets) <= MAX_UV_MAPS:
+        return sets
+    reads = [((mat["properties"].get("UV Set") or {}).get("value")) for mat in rec["materials"]]
+    faces = Counter(reads[k] if k < len(reads) else None for k in rec["mesh"]["face_materials"])
+    active = rec["mesh"]["active_uv_set"]
+    order = sorted(range(len(sets)), key=lambda i: (sets[i]["name"] != active, -faces[sets[i]["name"]], i))
+    keep = sorted(order[:MAX_UV_MAPS])
+    dropped = [sets[i]["name"] for i in order[MAX_UV_MAPS:]]
+    report.warn(f"{name}: {len(sets)} UV sets, Blender keeps {MAX_UV_MAPS}; left out: {', '.join(dropped)}")
+    return [sets[i] for i in keep]
+
+
 def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names=None):
     """Mesh object in the object's rest space (Blender metres). `rest` overrides Mesh.vertices (Daz cm); `uv_names`
     the UV maps its materials read (a shell's are its target's)."""
@@ -197,20 +216,25 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     me.polygons.foreach_set("loop_start", starts)
     me.update(calc_edges=True)
 
-    for i, uvset in enumerate(m["uv_sets"]):
+    made = []
+    for uvset in _kept_uv_sets(rec, name, report):
         layer = me.uv_layers.new(name=uvset["name"], do_init=False)
+        if layer is None:
+            report.warn(f"{name}: UV set {uvset['name']!r} left out (Blender could not add a UV map)")
+            continue
+        made.append(layer.name)
         coords = uvset["coords"]
         corners = chain.from_iterable(uvset["face_indices"])
         layer.uv.foreach_set("vector", array("f", chain.from_iterable(coords[k] for k in corners)))
         if uvset["name"] == m["active_uv_set"]:
-            me.uv_layers.active_index = i
+            me.uv_layers.active_index = len(made) - 1
             layer.active_render = True
 
     attr = me.attributes.new("daz_face_group", "INT", "FACE")
     attr.data.foreach_set("value", array("i", m["face_group_indices"]))
 
     if uv_names is None:
-        uv_names = [u["name"] for u in m["uv_sets"]]
+        uv_names = made
     for mat in rec["materials"]:
         me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
     me.polygons.foreach_set("material_index", array("i", m["face_materials"]))

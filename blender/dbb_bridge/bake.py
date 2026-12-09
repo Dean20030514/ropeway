@@ -119,12 +119,24 @@ def _evaluate(context, obj):
             raise BakeError(f"{obj.name} has no UV map to bake into")
         uv = np.empty(2 * len(me.loops), dtype=np.float32)
         layer.uv.foreach_get("vector", uv)
+        uv = uv.reshape(-1, 2)
         mats = np.empty(len(me.polygons), dtype=np.int32)
         me.polygons.foreach_get("material_index", mats)
+        corners = starts[:, None] + np.arange(4)
+        # plan item 17.1: a material's map goes into the UV set it reads (shading.build_material), as Daz puts it on
+        # that material
+        for index, mat in enumerate(obj.data.materials):
+            own = me.uv_layers.get(mat.get("dbb_uv_set", "")) if mat is not None else None
+            sel = mats == index
+            if own is None or own.name == layer.name or not sel.any():
+                continue
+            other = np.empty(2 * len(me.loops), dtype=np.float32)
+            own.uv.foreach_get("vector", other)
+            picked = corners[sel].ravel()
+            uv[picked] = other.reshape(-1, 2)[picked]
     finally:
         ev.to_mesh_clear()
-    corners = starts[:, None] + np.arange(4)
-    return co.reshape(-1, 3), loops[corners], uv.reshape(-1, 2)[corners], mats
+    return co.reshape(-1, 3), loops[corners], uv[corners], mats
 
 
 def _subdivided_reference(context, obj, mod, level):

@@ -363,7 +363,8 @@ base resolution. An AssetEntry of `type` `displacement` lists each map.
   to bottom, the top row at v = 1. Grey value g means `displacement_min + g / 65535 × (displacement_max −
   displacement_min)` cm along the surface normal. Writers keep the range symmetric, so mid grey is about no
   displacement, and areas outside the material's UV islands are mid grey.
-- UVs are those of the mesh's active UV set (`Mesh.active_uv_set`), each material's taken modulo its UV tile (the
+- UVs are those of the UV set each material reads (its `UV Set` property; `Mesh.active_uv_set` when the mesh lacks
+  that set or the material names none), each material's taken modulo its UV tile (the
   integer part of the median UV of its faces; Genesis 9's materials each sit in their own tile and Daz reads textures
   repeated).
 - The displacement is the sculpted top level minus a reference, along the reference's vertex normals. The reference is
@@ -879,8 +880,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `face_groups` | array<string> | yes | | Polygon group names (Daz face groups). |
 | `face_group_indices` | array<integer> | yes | | Per face, an index into `face_groups`. |
 | `face_materials` | array<integer> | yes | | Per face, an index into `Object.materials`. |
-| `uv_sets` | array<UVSet> | yes | | UV sets; the first is the one Daz shows unless `active_uv_set` says otherwise. |
-| `active_uv_set` | string\|null | yes | | Name of the active UV set, or null when there are none. |
+| `uv_sets` | array<UVSet> | yes | | UV sets: the geometry's default set first, then each other set the object's materials read (a Material's `UV Set` property names the set it reads). A reader that keeps fewer (Blender keeps 8) keeps `active_uv_set` and the sets most faces read, and warns. |
+| `active_uv_set` | string\|null | yes | | Name of the UV set the most faces' materials read (the first on a tie), used where a material names no set; null when there are none. |
 | `subd_viewport_level` | integer | yes | | Daz SubD level for the viewport; 0 when not subdivided. |
 | `subd_render_level` | integer | yes | | Daz SubD level for rendering. |
 

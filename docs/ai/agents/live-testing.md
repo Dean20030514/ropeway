@@ -78,6 +78,9 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 | Plan item 10.4 (Blender only, no Daz run) | `python -I tools/blender_run.py --version all tests/blender/check_rigify_anim_g9.py -- --run work/daz-runs/<10.1 anim run>` | 0 at FK every frame within 0.001 cm (bones, the body's vertices at six frames), at IK the joints within 0.01 cm, keys and muted curves right, the limbs left at FK, negative controls fail; writes `rigify-anim-check-<version>.json` |
 | Undo after loading clothing | `python -I tests/daz/make_undo_job.py work/undo-job`, then `daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900`, then `python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline <run before a change>]` | 0 no prop comes back, the pose and the hold's other changes undo, Load from Blender is one undo step, the fit unchanged (no Daz content in the package) |
 | Undo after loading an animated package | `tests/blender/anim_to_daz_g9.py` first (its packages), then `daz_run.ps1 -Script tests\daz\undo_timeline.dsa -Instance UndoTimeline -Job <job.json> -Then tests\daz\check_undo_timeline.py -TimeoutSec 900`, job `{"manifest": "<export run>/anim-5.3/native/manifest.json", "oldScripts": "<folder with dbb_import.js and dbb_export.js from before a change>"}` (`oldScripts` optional: the negative control) | 0 undo gives the frame rate, both ranges and the time back, redo loads them again, Load from Blender is one undo step, the old loader fails |
+| Plan item 17.1 on generated data | `python -I tools/blender_run.py --version all tests/blender/test_uvsets_synth.py` | 0 ok (no Daz content); negative control: the importer, `shading.py` and `bake.py` from before 17.1 fail it |
+| UV set probe (plan item 17.1) | `daz_run.ps1 -Script tests\daz\probe_uvsets.dsa -Instance UvSets -TimeoutSec 900`, then `python -I tests/daz/check_uvsets.py work/daz-runs/<run>` | 0 Daz's UV set API gives the library's DSON UV sets (findings in `platform-facts.md` "UV sets") |
+| Plan item 17.1, Daz side | `git archive <commit before 17.1> daz/Scripts/DazBlenderBridge/dbb_export.js \| tar -x -C work/head-<sha>`, then `daz_run.ps1 -Script tests\daz\export_uvsets.dsa -Instance UvExport -Job <job.json> -TimeoutSec 1200 -Then tests\daz\check_export_uvsets.py`, job `{"oldExporter": "<that copy>"}` | 0 G3F Genevieve 7's sets match the library's DSON corner by corner (also with the nails on Base Female), G9 Laura's object files are the old exporter's bytes, the old export fails the DSON check |
 
 - Plan item 4's `work/to-daz/job.json`: `{"packages": [<52 manifest>, <53 manifest>], "sourceMorphs": [[name, value],
   ...], "wrongManifest": <a daz_to_blender manifest>}`. `sourceMorphs` are the morph values of the figure the Export
@@ -157,8 +160,9 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 
 ## Blender
 
-- Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.3 LTS and 5.3.0, both
-  with Python 3.13.13). The user's profile exists for 5.2 only.
+- Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.5 LTS and 5.3.1 since
+  2026-12-08, both with Python 3.13.13; earlier rounds ran 5.2.3 or 5.2.5 and 5.3.0). The user's profile exists for
+  5.2 only.
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`tools/blender_run.py` does both).
 - The extension under test: `tests/blender/_ext.py` copies `blender/dbb_bridge` plus `src/dbb_format`

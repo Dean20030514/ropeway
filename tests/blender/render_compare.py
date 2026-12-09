@@ -46,12 +46,12 @@ Swatches (plan item 18.1, a run of make_render_job.py --set swatches): each swat
 nospec: specular layers off, notrans: the volume made absorbing), mean RGB over the swatch, Blender over Iray, each
 divided by its renderer's dome (the uniform swatches' background):
   - diffuse and Scatter & Transmit swatches (full and notrans) and the specular swatches' nospec renders within
-    DIFFUSE_BOUNDS; the specular part (full minus nospec, luminance) within SPEC_BOUNDS; thin slabs within
-    THIN_SWATCH_BOUNDS; bump plates under the sky: the stripes' amplitude within DETAIL_BOUNDS ("flat" gives the noise
-    floor);
-  - negative controls, on every swatch a check looks at: base colour x BASE_CONTROL (brightness checks), specular level
-    x SPECULAR_CONTROL (specular), bump distance x BUMP_CONTROL (detail); each check that passes must fail under its
-    control.
+    DIFFUSE_BOUNDS; the specular part (full minus nospec, luminance): 1 + its error over Iray's (at least SPEC_FLOOR x
+    Iray's nospec brightness) within SPEC_BOUNDS; thin slabs within THIN_SWATCH_BOUNDS; bump plates under the sky:
+    the stripes' amplitude within DETAIL_BOUNDS ("flat" gives the noise floor);
+  - negative controls, on every swatch a check looks at: base colour x BASE_CONTROL (brightness checks; thin slabs
+    x THIN_BASE_CONTROL), specular levels and coat weights x SPECULAR_CONTROL (specular), bump distance x BUMP_CONTROL
+    (detail); each check that passes must fail under its control.
 Per-material luminance ratios for every shot are recorded as information (no limit). Writes into each case folder:
 blender-<version>-<engine>-<shot>.png, compare-<version>-<shot>.png (Iray | Cycles | EEVEE) and
 render-compare-<version>.json; for swatches into swatches/: compare-<version>-<variant>.png (a row per swatch) and
@@ -99,15 +99,24 @@ SPEC_BOUNDS = {"CYCLES": (0.90, 1.10), "BLENDER_EEVEE": (0.85, 1.15)}
 THIN_SWATCH_BOUNDS = {"CYCLES": (0.90, 1.25), "BLENDER_EEVEE": (0.85, 1.15)}
 # what each swatch of tests/daz/make_render_job.py measures
 DIFFUSE_SWATCHES = ("uber-diffuse", "uber-scatter-only", "uber-scatter-transmit", "uber-scatter-transmit-intensity")
-SPECULAR_SWATCHES = ("uber-glossy", "uber-glossy-half", "uber-topcoat", "uber-dual-lobe", "pbrskin",
-                     "pbrskin-no-occlusion")
+SPECULAR_SWATCHES = ("uber-glossy", "uber-glossy-half", "uber-topcoat", "uber-dual-lobe", "uber-glossy-rough",
+                     "uber-glossy-bright", "pbrskin", "pbrskin-no-occlusion", "pbrskin-no-coat", "pbrskin-opaque")
 THIN_SWATCHES = ("pbrskin-slab-3mm", "pbrskin-slab-10mm", "uber-slab-3mm")
 BUMP_SWATCHES = ("bump-128", "bump-512")
 FLAT_SWATCH = "flat"
+# plan item 18.2: a specular part is measured against Iray's, or against this share of Iray's nospec brightness where
+# Iray's is smaller (a rough or occluded layer's is near zero, and a ratio of two near-zero differences is noise)
+SPEC_FLOOR = 0.1
+# the colours a swatch was given, as exported, per channel: Daz's 8-bit steps stay under 0.6 % at the swatches'
+# values; the sRGB curve of earlier writers put the PBRSkin swatch's 8-bit SSS Color 1.1-1.4 % low
+COLOUR_EXPORT_TOLERANCE = 0.008
 # the controls' changes: large enough to leave each band from anywhere inside it (x1.15 stayed inside EEVEE's +-15 %)
 BASE_CONTROL = 1.3
-SPECULAR_CONTROL = 1.5
-BUMP_CONTROL = 2.0
+THIN_BASE_CONTROL = 0.5  # the thin slabs' band is wider (0.90-1.25 in Cycles), and their brightness is not linear
+# plan item 18.2: a stronger specular layer also takes more off its base (Principled layering keeps the energy), so
+# the specular part grows by about half of what the layer adds: x1.5 stayed inside the band
+SPECULAR_CONTROL = 3.0
+BUMP_CONTROL = 3.0  # Cycles' bump detail on the 128-pixel stripes grew only 1.44x for x2
 
 
 def brightness_variants(name):
@@ -512,6 +521,15 @@ def scale_input(nt, socket, factor):
     if hasattr(old, "__len__"):
         old = tuple(old)
         socket.default_value = tuple(x * factor for x in old[:3]) + old[3:]  # RGB scaled, alpha kept
+    elif old * factor > socket.bl_rna.properties["default_value"].hard_max:
+        # past the socket's range (Specular IOR Level 1): through a Value node, as the importer does
+        n = nt.nodes.new("ShaderNodeValue")
+        n.outputs[0].default_value = old * factor
+        nt.links.new(n.outputs[0], socket)
+
+        def undo():
+            nt.nodes.remove(n)
+        return undo
     else:
         socket.default_value = old * factor
 
@@ -520,17 +538,27 @@ def scale_input(nt, socket, factor):
     return undo
 
 
-def principled_of(mat):
-    return next((n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"
-                 and n.label != "Specular layer"), None)
+def principled_nodes(mat):
+    """The material's Principled BSDFs with its surface's inputs: the surface and (plan item 18.2) its specular lobe,
+    not thin glass's black "Specular layer"."""
+    return [n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled" and n.label != "Specular layer"]
 
 
 def control_base(materials, factor):
     undo = []
     for mat in materials:
-        b = principled_of(mat)
-        if b is not None:
+        for b in principled_nodes(mat):
             undo.append(scale_input(mat.node_tree, b.inputs["Base Color"], factor))
+    return undo
+
+
+def control_specular(materials, factor):
+    """Every Principled BSDF's specular level and coat weight x factor."""
+    undo = []
+    for mat in materials:
+        for b in principled_nodes(mat):
+            for name in ("Specular IOR Level", "Coat Weight"):
+                undo.append(scale_input(mat.node_tree, b.inputs[name], factor))
     return undo
 
 
@@ -954,10 +982,10 @@ def run_swatches(run, truth, version):
             mats = [slot.material for slot in by_node[s["node"]].material_slots if slot.material is not None]
             controls = []
             if variant in brightness_variants(name):
-                controls.append(("base", lambda: control_base(mats, BASE_CONTROL)))
+                factor = THIN_BASE_CONTROL if name in THIN_SWATCHES else BASE_CONTROL
+                controls.append(("base", lambda: control_base(mats, factor)))
             if variant == "full" and name in SPECULAR_SWATCHES:
-                controls.append(("specular", lambda: [scale_input(m.node_tree, principled_of(m).inputs[
-                    "Specular IOR Level"], SPECULAR_CONTROL) for m in mats]))
+                controls.append(("specular", lambda: control_specular(mats, SPECULAR_CONTROL)))
             if variant == "full" and name in BUMP_SWATCHES:
                 controls.append(("bump", lambda: control_bump(mats, BUMP_CONTROL)))
             for kind, make in controls:
@@ -970,7 +998,32 @@ def run_swatches(run, truth, version):
         domes[variant] = {k: np.mean(v, axis=0) for k, v in backgrounds.items() if v}
         if grids[variant]:
             save_grid(grids[variant], os.path.join(sw_dir, f"compare-{tag}-{variant}.png"))
-    return swatch_results(raw, domes, ctl_raw, info)
+    checks, info = swatch_results(raw, domes, ctl_raw, info)
+    if "set" in st:
+        worst, count = exported_colours(run, st)
+        info["exported_colours"] = {"worst": worst, "count": count}
+        checks["swatch_colours_exported"] = worst is not None and count > 0 and worst <= COLOUR_EXPORT_TOLERANCE
+    return checks, info
+
+
+def exported_colours(run, st):
+    """Every colour a swatch was given, as its package holds it, against the value asked for: the worst error per
+    channel, relative (below 0.05 against 0.05). Returns (worst, colours compared), worst None when one is missing."""
+    worst, count = 0.0, 0
+    for variant, by_name in st["set"].items():
+        pkg = package.read_package(os.path.join(run, st["packages"][variant]))
+        mats = {o.get("label"): o["materials"][0] for o in pkg.object_list() if o.get("materials")}
+        for name, props in by_name.items():
+            got = mats.get(f"dbb_sw_{name}", {}).get("properties", {})
+            for label, want in props.items():
+                if not (isinstance(want, list) and len(want) == 3):
+                    continue
+                have = (got.get(label) or {}).get("value")
+                if not (isinstance(have, list) and len(have) == 3):
+                    return None, count
+                worst = max([worst] + [abs(h - w) / max(w, 0.05) for w, h in zip(want, have)])
+                count += 1
+    return round(worst, 5), count
 
 
 def swatch_results(raw, domes, ctl_raw, info):
@@ -986,9 +1039,12 @@ def swatch_results(raw, domes, ctl_raw, info):
                 "rgb": [round(float(x / max(1e-6, y)), 3) for x, y in zip(b, i)]}
 
     def spec(full, nospec, e):
+        # 1 + the error of the specular part (full minus nospec) over Iray's, or over SPEC_FLOOR x Iray's nospec
+        # brightness where Iray's specular part is smaller (rough and occluded layers add little or even darken)
         db = luminance(cal(full, "full", e)) - luminance(cal(nospec, "nospec", e))
         di = luminance(cal(full, "full", "iray")) - luminance(cal(nospec, "nospec", "iray"))
-        return round(float(db / di), 3) if di > 1e-4 else None
+        scale = max(abs(di), SPEC_FLOOR * luminance(cal(nospec, "nospec", "iray")))
+        return round(float(1.0 + (db - di) / scale), 3) if scale > 1e-6 else None
 
     def bump(r, e):
         d = r.get("detail") or {}
@@ -1012,8 +1068,9 @@ def swatch_results(raw, domes, ctl_raw, info):
                 if name in raw.get(v, {}):
                     checks[f"swatch {name} {v} {s}"] = within(table[name][v][e]["lum"], bounds[e])
                 if name in ctl_raw.get("base", {}).get(v, {}):
-                    r = ctl_raw["base"][v][name]
-                    controls[f"swatch {name} {v} {s}"] = not within(ratio(r, v, e)["lum"], bounds[e])
+                    r = ratio(ctl_raw["base"][v][name], v, e)["lum"]
+                    table[name][f"{v}_base_control_{s}"] = r
+                    controls[f"swatch {name} {v} {s}"] = not within(r, bounds[e])
         for name in SPECULAR_SWATCHES:
             if name in raw.get("nospec", {}):
                 sv = spec(raw["full"][name], raw["nospec"][name], e)
@@ -1021,7 +1078,9 @@ def swatch_results(raw, domes, ctl_raw, info):
                 checks[f"swatch {name} specular {s}"] = within(sv, SPEC_BOUNDS[e])
                 r = ctl_raw.get("specular", {}).get("full", {}).get(name)
                 if r is not None:
-                    controls[f"swatch {name} specular {s}"] = not within(spec(r, raw["nospec"][name], e), SPEC_BOUNDS[e])
+                    table[name]["specular_control_" + s] = spec(r, raw["nospec"][name], e)
+                    controls[f"swatch {name} specular {s}"] = not within(table[name]["specular_control_" + s],
+                                                                         SPEC_BOUNDS[e])
         for name in BUMP_SWATCHES + (FLAT_SWATCH,):
             if name in raw.get("full", {}):
                 table[name]["detail_" + s] = bump(raw["full"][name], e)
@@ -1031,6 +1090,7 @@ def swatch_results(raw, domes, ctl_raw, info):
                     checks[f"swatch {name} detail {s}"] = within(table[name]["detail_" + s], DETAIL_BOUNDS)
                 r = ctl_raw.get("bump", {}).get("full", {}).get(name)
                 if r is not None:
+                    table[name]["detail_control_" + s] = bump(r, e)
                     controls[f"swatch {name} detail {s}"] = not within(bump(r, e), DETAIL_BOUNDS)
     info["swatches"] = table
     info["controls_failed"] = controls

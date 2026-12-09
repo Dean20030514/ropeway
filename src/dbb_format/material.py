@@ -117,6 +117,38 @@ class Sum:
         return f"Sum({self.terms!r})"
 
 
+class Mono:
+    """A colour reduced to one value per pixel: "average" or "max" of R, G and B (MDL base::blend_color_layers'
+    mono_average; its color_layer_color mode keeps the HSV value, the largest channel)."""
+    __slots__ = ("x", "mode")
+
+    def __init__(self, x, mode):
+        self.x, self.mode = x, mode
+
+    def __eq__(self, other):
+        return isinstance(other, Mono) and (self.x, self.mode) == (other.x, other.mode)
+
+    def __repr__(self):
+        return f"Mono({self.x!r}, {self.mode!r})"
+
+
+class Quotient:
+    """a / b, with b kept at QUOTIENT_FLOOR or above."""
+    __slots__ = ("a", "b")
+
+    def __init__(self, a, b):
+        self.a, self.b = a, b
+
+    def __eq__(self, other):
+        return isinstance(other, Quotient) and (self.a, self.b) == (other.a, other.b)
+
+    def __repr__(self):
+        return f"Quotient({self.a!r}, {self.b!r})"
+
+
+QUOTIENT_FLOOR = 1e-4
+
+
 def constant(ch):
     """The value of a channel without textures, or None when it depends on a texture."""
     if isinstance(ch, Value):
@@ -132,6 +164,20 @@ def constant(ch):
     if isinstance(ch, Sum):
         cs = [constant(t) for t in ch.terms]
         return None if any(c is None for c in cs) else _add(cs)
+    if isinstance(ch, Product):
+        cs = [constant(f) for f in ch.factors]
+        if any(c is None for c in cs):
+            return None
+        out = 1.0
+        for c in cs:
+            out = _mul(out, c)
+        return out
+    if isinstance(ch, Mono):
+        c = constant(ch.x)
+        return None if c is None else _reduce(c, ch.mode)
+    if isinstance(ch, Quotient):
+        a, b = constant(ch.a), constant(ch.b)
+        return None if a is None or b is None else _div(a, b)
     return None
 
 
@@ -153,6 +199,10 @@ def nominal(ch):
         return nominal(ch.a) * (1.0 - f) + nominal(ch.b) * f
     if isinstance(ch, Sum):
         return sum(nominal(t) for t in ch.terms)
+    if isinstance(ch, Mono):
+        return nominal(ch.x)
+    if isinstance(ch, Quotient):
+        return nominal(ch.a) / max(QUOTIENT_FLOOR, nominal(ch.b))
     return 0.0
 
 
@@ -162,17 +212,41 @@ def textures(ch):
         return [ch]
     if isinstance(ch, Product):
         return [t for f in ch.factors for t in textures(f)]
-    if isinstance(ch, OneMinus):
+    if isinstance(ch, (OneMinus, Mono)):
         return textures(ch.x)
     if isinstance(ch, Mix):
         return textures(ch.fac) + textures(ch.a) + textures(ch.b)
     if isinstance(ch, Sum):
         return [t for x in ch.terms for t in textures(x)]
+    if isinstance(ch, Quotient):
+        return textures(ch.a) + textures(ch.b)
     return []
 
 
 def _mean(v):
     return sum(v) / len(v) if isinstance(v, tuple) else v
+
+
+def _reduce(v, mode):
+    if not isinstance(v, tuple):
+        return v
+    return max(v) if mode == "max" else sum(v) / len(v)
+
+
+def _mul(a, b):
+    if isinstance(a, tuple) or isinstance(b, tuple):
+        a3 = a if isinstance(a, tuple) else (a,) * 3
+        b3 = b if isinstance(b, tuple) else (b,) * 3
+        return tuple(x * y for x, y in zip(a3, b3))
+    return a * b
+
+
+def _div(a, b):
+    if isinstance(a, tuple) or isinstance(b, tuple):
+        a3 = a if isinstance(a, tuple) else (a,) * 3
+        b3 = b if isinstance(b, tuple) else (b,) * 3
+        return tuple(x / max(QUOTIENT_FLOOR, y) for x, y in zip(a3, b3))
+    return a / max(QUOTIENT_FLOOR, b)
 
 
 def _add(values):
@@ -254,6 +328,20 @@ def _sum(*terms):
     return kept[0] if len(kept) == 1 else Sum(kept)
 
 
+def _mono(ch, mode):
+    c = constant(ch)
+    return Value(_reduce(c, mode)) if c is not None else Mono(ch, mode)
+
+
+def _quotient(a, b):
+    ca, cb = constant(a), constant(b)
+    if ca is not None and cb is not None:
+        return Value(_div(ca, cb))
+    if cb is not None and not isinstance(cb, tuple):
+        return _times(a, Value(1.0 / max(QUOTIENT_FLOOR, cb)))
+    return Quotient(a, b)
+
+
 # ------------------------------------------------------------------ reading properties
 
 class _Props:
@@ -321,9 +409,34 @@ DEFAULT_RADIUS = (1.0, 0.2, 0.1)  # Blender's default Subsurface Radius (red sca
 DEFAULT_SSS_SCALE_M = 0.005
 MIN_SSS_SCALE_M = 0.0001
 MAX_SSS_SCALE_M = 0.02
-# Approximation: under "Scatter & Transmit" Iray weights the diffuse reflection by the base colour's intensity, which
-# a recipe cannot read from a texture; skin colour maps are taken to have this linear luminance.
-SKIN_BASE_LUMINANCE = 0.3
+# Plan item 18.2: the version of these recipes, kept on each material (`dbb_recipe`); materials are built at import
+# only, so a scene keeps what it was imported with.
+RECIPE_VERSION = 2
+# Daz's reflectivity sliders (0-1) are MDL normal reflectances up to 0.08 (pbr_skin.mdl specularlevel's hard range;
+# Iray Uber's 0.5 is 4 %, the Principled BSDF's 0.5 at IOR 1.5)
+REFLECTIVITY_F0 = 0.08
+# Measured (plan item 18.2, swatches of tests/daz/make_render_job.py): what Iray layers under a custom-curve specular
+# layer (Uber glossy layer and top coat, PBRSkin dual lobe and top coat) is darker than Blender's layering (which takes
+# off only what the layer reflects towards the viewer) by this share x weight x F90 per pass (1 - share x passes x
+# weight x F90): once for light the base reflects, more for light that goes into a volume and comes back. Uber: the same
+# with reflectivity 0.5 and 1 and roughness 0.3 and 0.6 (0.054-0.055 against multiscatter GGX, 0.045-0.050 against
+# the single-scattering GGX the importer uses); its dual lobe, where the diffuse is the layer and the specular the base,
+# showed none. PBRSkin darkens more: its dual lobe and top coat fitted on its four specular swatches together (Cycles
+# within 8 %).
+LAYER_DARKENING = 0.050
+LAYER_DARKENING_PBRSKIN = 0.072
+LAYER_DARKENING_PBRSKIN_COAT = 0.055
+# Passes of light that comes back out of a volume. Cycles' random walk already takes a subsurface base through the
+# Principled BSDF's specular layer twice (a level 0.5 layer took 4.2 % more off a subsurface base than off a diffuse
+# one; EEVEE treats them alike), so the main specular layer's darkening counts twice (PBRSkin's dual lobe 1.75,
+# fitted), the coat's three times (the occluded PBRSkin swatch, mostly coat). EEVEE shows translucent skin under a
+# specular layer brighter for it (plan item 18.2).
+VOLUME_PASSES_SPECULAR = 2.0
+VOLUME_PASSES_PBRSKIN = 1.75
+VOLUME_PASSES_COAT = 3.0
+# Iray's bump scales with the size of the map's pixels (plan item 18.1: maps of 128 and 512 pixels over the same
+# plate differ 3.35x): the Bump node's distance is the Base Bump value x this many pixel sizes
+BUMP_PIXELS = 2.0
 
 
 def family(shader):
@@ -354,8 +467,12 @@ def root_to_tip_mean(bias, gain, samples=256):
 
 def ior_from_reflectivity(r):
     """IOR of a dielectric whose normal reflectance is Iray's 0.08 * reflectivity (0.5 -> 4 %, IOR 1.5)."""
-    f0 = max(1e-6, min(0.999, 0.08 * r))
-    s = math.sqrt(f0)
+    return ior_from_f0(REFLECTIVITY_F0 * r)
+
+
+def ior_from_f0(f0):
+    """IOR of a dielectric with normal reflectance f0."""
+    s = math.sqrt(max(1e-6, min(0.999, f0)))
     return (1.0 + s) / (1.0 - s)
 
 
@@ -391,9 +508,12 @@ def volume(p, fam, scattering_on=True, absorption_on=True):
 def interior_reflectance(vol):
     """Share of the light entering the volume that comes back out through the same surface, per channel.
 
-    Total diffuse reflectance of a semi-infinite medium (dipole approximation, Jensen et al. 2001), with a matched
-    boundary (A = 1): the Iray surface layer above the volume is a diffuse transmission lobe, not a dielectric
-    interface. Without absorption everything that enters leaves again (under even lighting), so 1.
+    The spherical albedo of a semi-infinite medium lit evenly from outside (Kokhanovsky's fit, (1 - s)(1 - 0.139 s) /
+    (1 + 1.17 s) with s = sqrt(sigma_a / (sigma_a + sigma_s'))), counting every return: Iray's surface above the volume
+    is a diffuse transmission lobe, not a dielectric interface. Light enters with a cosine distribution (Iray's diffuse
+    transmission). Against a Monte Carlo random walk with Henyey-Greenstein scattering (plan item 18.2): within 0.6 %
+    for isotropic scattering, 1-5 % low for the PBRSkin swatch's SSS Direction -0.7; the dipole used before was 18-32 %
+    low there (the PBRSkin swatch came out 22 % dark). No absorption: everything that enters leaves again, so 1.
     """
     if vol is None:
         return (1.0, 1.0, 1.0)
@@ -402,36 +522,61 @@ def interior_reflectance(vol):
         if sa <= 0.0:
             out.append(1.0)
             continue
-        a = ss / (sa + ss)
-        s = math.sqrt(3.0 * (1.0 - a))
-        out.append(0.5 * a * (1.0 + math.exp(-4.0 / 3.0 * s)) * math.exp(-s))
+        s = math.sqrt(sa / (sa + max(0.0, ss)))
+        out.append((1.0 - s) * (1.0 - 0.139 * s) / (1.0 + 1.17 * s))
     return tuple(out)
 
 
-def _mean_free_path(vol):
-    """Principled Subsurface Radius (relative) and Scale (m): the reduced mean free path 1 / (sigma_a + sigma_s')."""
+def _mean_free_path(vol, tint=None):
+    """Principled Subsurface Radius (relative) and Scale (m): the reduced mean free path 1 / (sigma_a + sigma_s').
+
+    `tint`, the Translucency Color's value (with a map, its multiplier: Genesis 3 skins hold the hue there): Iray tints
+    what enters the volume and what leaves it, so a channel it holds back hardly passes through thin parts (ears, the
+    3 mm slab swatch); Cycles' random walk has no such tint, so the radius of each channel is scaled by it (plan item
+    18.2). Under even light a thick part keeps its brightness: Cycles
+    takes the albedo from the Base Color whatever the radius."""
     if vol is None:
         return DEFAULT_RADIUS, DEFAULT_SSS_SCALE_M
     lengths = [0.01 / (a + s) if a + s > 0.0 else MAX_SSS_SCALE_M for a, s in zip(*vol)]  # cm -> m
-    scale = min(MAX_SSS_SCALE_M, max(MIN_SSS_SCALE_M, max(lengths)))
-    return tuple(max(1e-3, min(1.0, x / max(lengths))) for x in lengths), scale
+    if isinstance(tint, tuple):
+        lengths = [x * max(0.0, min(1.0, t)) for x, t in zip(lengths, tint)]
+    longest = max(max(lengths), 1e-9)
+    scale = min(MAX_SSS_SCALE_M, max(MIN_SSS_SCALE_M, longest))
+    return tuple(max(1e-3, min(1.0, x / longest)) for x in lengths), scale
 
 
-def _skin_base(base, tw, tcol, vol, base_effect):
+def _diffuse_lobe(base, tw, base_effect):
+    """Iray Uber's diffuse reflection over its translucency: (weight w_d, tint), per pixel.
+
+    irayubermaterial.mdl diffuse_base: w_d = 1 - tw ("Scatter Only", PBRSkin); with "Scatter & Transmit" the base
+    colour is normalised to its largest channel (color_layer_color with white) and w_d is the average of
+    (1 - tw) x Base Color, with "... Intensity" its largest channel (made grey, then averaged)."""
+    keep = _one_minus(tw)
+    if base_effect not in ("Scatter & Transmit", "Scatter & Transmit Intensity"):
+        return keep, base
+    peak = _mono(base, "max")
+    tint = _quotient(base, peak)
+    mode = "max" if base_effect == "Scatter & Transmit Intensity" else "average"
+    return _times(keep, _mono(base, mode)), tint
+
+
+def _skin_base(base, tw, tcol, vol, base_effect, dark=None):
     """Base Color of a translucent surface over a volume, as the brightness Iray shows.
 
-    Iray's surface is diffuse reflection (weight w_d) over diffuse transmission tinted by the Translucency Color
-    (weight 1 - w_d). Light transmitted into the volume comes back with the interior reflectance K and leaves through
-    the same layer, so the surface shows about (1 - tw) * Base + (1 - w_d)^2 * K * T^2 (repeated reflections inside
-    are left out). w_d = 1 - tw ("Scatter Only", PBRSkin); with "Scatter & Transmit" Iray also scales w_d by the base
-    colour's intensity (SKIN_BASE_LUMINANCE here). The reflected part, (1 - tw) * Base, is the same in both modes.
-    """
-    k = interior_reflectance(vol)
-    t = min(1.0, max(0.0, nominal(tw)))
-    wd = 1.0 - t if base_effect in (None, "Scatter Only") else (1.0 - t) * SKIN_BASE_LUMINANCE
-    gain = tuple((1.0 - wd) ** 2 * x for x in k)
-    reflected = _times(_one_minus(tw), base)
-    return _sum(reflected, _times(_times(Value(gain), tcol), tcol))
+    Iray's surface is diffuse reflection (weight w_d, tint) over diffuse transmission tinted by the Translucency
+    Color T (weight 1 - w_d). Light transmitted into the volume comes back with the interior reflectance K; at the
+    surface it leaves with 1 - w_d (tinted T again) or is reflected back in by the diffuse lobe (w_d x tint) and
+    returns with K once more, so the surface shows R + (1 - w_d)^2 T^2 K / (1 - R K), R = w_d x tint (checked
+    against Iray with a Monte Carlo K: within 1 % on the PBRSkin swatch, plan item 18.2). `dark`: what the layers over
+    it leave (LAYER_DARKENING), (of the reflected part, of the volume's)."""
+    surface_dark, volume_dark = dark or (Value(1.0), Value(1.0))
+    k = Value(interior_reflectance(vol))
+    wd, tint = _diffuse_lobe(base, tw, base_effect)
+    reflected = _times(wd, tint)
+    through = _one_minus(wd)
+    back = _quotient(k, _one_minus(_times(reflected, k)))
+    volume_part = _times(_times(_times(through, through), _times(tcol, tcol)), back)
+    return _sum(_times(reflected, surface_dark), _times(volume_part, volume_dark))
 
 
 def _uv(p):
@@ -442,18 +587,28 @@ def _uv(p):
     }
 
 
-def _normal_and_bump(p, bump_on=True):
+def _normal_and_bump(p, bump_on=True, detail_on=False):
+    """The normal map, the bump map and (PBRSkin, `detail_on`) the detail normal map.
+
+    Bump "pixels": the Bump node's distance in pixel sizes of the map on the surface (BUMP_PIXELS x Base Bump; the
+    importer measures the pixel size). PBRSkin's Detail Normal Map (pbr_detail_normal) is blended over the normal map
+    with Detail Weight; Genesis 9 skins have only it (their Normal Map has no image)."""
     normal = None
     img = p.image("Normal Map")
     if img:
         normal = {"image": img, "strength": p.number("Normal Map", 1.0)}
+    if detail_on and p.flag("Detail Enable", False):
+        img = p.image("Detail Normal Map")
+        strength = p.number("Detail Weight", 0.0) * p.number("Detail Normal Map", 1.0)
+        if img and strength > 0.0:
+            detail = {"image": img, "strength": strength}
+            normal = detail if normal is None else dict(normal, detail=detail)
     bump = None
     if bump_on:
         img = p.image("Base Bump") or p.image("Bump Strength")
         if img:
-            # Approximation: Iray scales the height map by the Base Bump value; 1 unit is taken as 1 mm here.
             value = p.number(p.first("Base Bump", "Bump Strength"), 1.0)
-            bump = {"image": img, "strength": 1.0, "distance": max(0.0, value) * 0.001}
+            bump = {"image": img, "strength": 1.0, "pixels": max(0.0, value) * BUMP_PIXELS}
     return normal, bump
 
 
@@ -479,85 +634,159 @@ def _base_recipe():
         "family": FAMILY_GENERIC,
         "surface": "opaque",
         "inputs": {},
+        "specular": None,
         "normal": None,
         "bump": None,
         "uv": {"set": None, "tiles": (1.0, 1.0), "offset": (0.0, 0.0)},
         "thin_glass": None,
+        "thin_walled": False,
         "hair": None,
         "warnings": [],
     }
+
+
+def _is_metal(metal):
+    c = constant(metal)
+    return c is not None and _mean(c) >= 1.0
+
+
+def _darkening(weight, f90=Value(1.0), share=LAYER_DARKENING, passes=1.0):
+    """1 - share x passes x weight x F90: what a specular layer leaves of the light its base reflects."""
+    return _one_minus(_times(Value(share * passes), _times(weight, f90)))
+
+
+def _specular_layer(r, inputs, weight, level, f90, roughness, tint, second=None):
+    """A custom-curve specular layer (MDL custom_curve_layer: weight x (F0 + (F90 - F0) x Schlick) over its base).
+
+    Blender's Principled BSDF reflects with F90 = 1 whatever its specular level, so the layer is a second Principled
+    BSDF (the same inputs, Specular IOR Level `level` = F0 / F90 / REFLECTIVITY_F0) mixed over the base Principled
+    (no specular) by weight x F90: weight x F90 x (F0 / F90 + (1 - F0 / F90) x Fresnel) is the MDL curve. Its layering
+    (the base gets what the layer does not reflect, per microfacet Fresnel and roughness) is Iray's for light leaving
+    towards the viewer; LAYER_DARKENING adds the rest. A layer of weight x F90 = 1 needs no second BSDF. `f90` is a
+    channel (PBRSkin's specular occlusion follows a map). `second`: (roughness, share) of a dual lobe's other lobe,
+    a third Principled BSDF mixed into the layer by its share (the lobes keep their own roughness and energy)."""
+    fac = _times(weight, f90)
+    inputs.update({"Roughness": roughness, "Specular Tint": tint})
+    c = constant(fac)
+    if second is not None and constant(second[1]) is not None and _mean(constant(second[1])) <= 0.0:
+        second = None
+    if second is not None and constant(second[1]) is not None and _mean(constant(second[1])) >= 1.0:
+        inputs["Roughness"], second = second[0], None
+    lobe2 = None if second is None else {"roughness": second[0], "share": second[1]}
+    if c is not None and _mean(c) >= 1.0:
+        inputs["Specular IOR Level"] = level
+        r["specular"] = None if lobe2 is None else {"weight": Value(1.0), "level": level, "second": lobe2}
+        return
+    inputs["Specular IOR Level"] = Value(0.0)
+    r["specular"] = None if c is not None and _mean(c) <= 0.0 else {"weight": fac, "level": level, "second": lobe2}
+
+
+def _roughness(p, label, default):
+    """A glossy roughness as Blender's (whose alpha is roughness squared): Iray Uber with Roughness Squared off takes
+    the value as alpha. Maps are kept as they are."""
+    ch = p.scalar(label, default)
+    if p.flag("Roughness Squared", True):
+        return ch
+    c = constant(ch)
+    return Value(math.sqrt(max(0.0, c))) if isinstance(c, float) else ch
 
 
 def _uber(p, r):
     inputs = r["inputs"]
     mixing = p.enum("Base Mixing", "PBR Metallicity/Roughness")
     thin = p.flag("Thin Walled", True)
+    r["thin_walled"] = thin
 
     base = p.color(p.first("Base Color", "Diffuse Color"), (0.8, 0.8, 0.8))
     if mixing == "Weighted":
         base = _times(base, p.scalar("Diffuse Weight", 1.0))
     metal = p.scalar(p.first("Metallicity", "Metallic Weight"), 0.0) if mixing == "PBR Metallicity/Roughness" \
         else Value(0.0)
+    inputs.update({"Base Color": base, "Metallic": metal, "IOR": Value(1.5)})
+    surface_dark, volume_dark = Value(1.0), Value(1.0)
 
-    # glossy layer
+    # glossy layer (irayubermaterial.mdl: add_top_coat in tcw_custom_curve mode, normal reflectivity 0.08 x Glossy
+    # Reflectivity, grazing 1, over the diffuse and dual lobe)
     if mixing == "PBR Specular/Glossiness":
-        rough = OneMinus(p.scalar("Glossiness", 0.0))
         spec_rgb = p.colour("Glossy Specular", (0.04, 0.04, 0.04))
         peak = max(spec_rgb)
-        spec = _product(min(1.0, peak / 0.08), _tex(p, "Glossy Specular", True))
-        tint = Value(tuple(x / peak for x in spec_rgb)) if peak > 1e-6 else Value((1.0, 1.0, 1.0))
+        inputs.update({"Roughness": OneMinus(p.scalar("Glossiness", 0.0)),
+                       "Specular IOR Level": _product(min(1.0, peak / REFLECTIVITY_F0), _tex(p, "Glossy Specular", True)),
+                       "Specular Tint": Value(tuple(x / peak for x in spec_rgb)) if peak > 1e-6 else Value((1.0,) * 3)})
+        glossy = None
     else:
-        rough = p.scalar("Glossy Roughness", 0.5)
         weight = p.scalar("Glossy Weight" if mixing == "Weighted" else "Glossy Layered Weight", 0.0)
-        # Principled's specular level 0.5 is 4 % at IOR 1.5, the same as Iray's reflectivity 0.5 (0.08 * r).
-        spec = _times(weight, p.scalar("Glossy Reflectivity", 0.5))
-        tint = p.color("Glossy Color", (1.0, 1.0, 1.0))
+        glossy = (weight, p.scalar("Glossy Reflectivity", 0.5), _roughness(p, "Glossy Roughness", 0.5),
+                  p.color("Glossy Color", (1.0, 1.0, 1.0)))
 
-    # dual lobe specular (Genesis 3/8 skins): replaces the glossy layer when it is the stronger one
+    # dual lobe specular (Genesis 3/8 skins): MDL custom_curve_layer with the diffuse as layer and the two lobes as
+    # base, F0 0.08 x reflectivity x weight and F90 weight. The ratio is lobe 2's share: the uber-dual-lobe swatch
+    # (lobe 1 roughness 0.2, lobe 2 0.6, ratio 0.25) reflects at normal incidence and at grazing angles as a mostly
+    # smooth layer (Daz's mapping of the properties onto add_dual_lobe_specular's lobes is not in its MDL). Each lobe
+    # is a Principled BSDF with its own roughness. It replaces the glossy layer when stronger.
     dls_w = p.scalar("Dual Lobe Specular Weight", 0.0)
+    dual = None
     if nominal(dls_w) > 0.0:
-        dls = _times(dls_w, p.scalar("Dual Lobe Specular Reflectivity", 0.5))
-        r1 = p.scalar("Specular Lobe 1 Roughness", 0.5)
-        r2 = p.scalar("Specular Lobe 2 Roughness", 0.5)
-        dls_rough = _mix(p.scalar("Dual Lobe Specular Ratio", 0.0), r1, r2)
-        if nominal(dls) >= nominal(spec):
-            spec, rough, tint = dls, dls_rough, Value((1.0, 1.0, 1.0))
+        dual = (dls_w, p.scalar("Dual Lobe Specular Reflectivity", 0.5), _roughness(p, "Specular Lobe 1 Roughness", 0.5),
+                Value((1.0, 1.0, 1.0)),
+                (_roughness(p, "Specular Lobe 2 Roughness", 0.5), p.scalar("Dual Lobe Specular Ratio", 0.0)))
+    if glossy is not None and dual is not None:
+        if nominal(_times(dual[0], dual[1])) >= nominal(_times(glossy[0], glossy[1])):
+            glossy = None
+        else:
+            dual = None
+    if glossy is not None:
+        _specular_layer(r, inputs, glossy[0], glossy[1], Value(1.0), glossy[2], glossy[3])
+        surface_dark = _darkening(glossy[0])
+        volume_dark = _darkening(glossy[0], passes=VOLUME_PASSES_SPECULAR)
+    elif dual is not None:
+        _specular_layer(r, inputs, dual[0], dual[1], Value(1.0), dual[2], dual[3], dual[4])  # no darkening measured
 
-    inputs.update({"Base Color": base, "Metallic": metal, "Roughness": rough, "Specular IOR Level": spec,
-                   "Specular Tint": tint, "IOR": Value(1.5)})
+    # top coat (add_top_coat: "Reflectivity" is a custom curve 0.08 x Reflectivity to 1, "Custom Curve" from Top
+    # Coat Curve 0 to Top Coat Curve 90, "Fresnel" a Fresnel layer, "Weighted" without a curve, taken as IOR 1.5):
+    # Blender's coat reflects with F90 = Coat Weight, as the MDL layers do with F90 1
+    tcw = p.scalar("Top Coat Weight", 0.0)
+    if nominal(tcw) > 0.0:
+        mode = p.enum("Top Coat Layering Mode", "Reflectivity")
+        coat_f90 = 1.0
+        if mode == "Fresnel":
+            coat_ior = p.number("Top Coat IOR", 1.5)
+        elif mode == "Reflectivity":
+            coat_ior = ior_from_reflectivity(p.number("Reflectivity", 0.5))
+        elif mode == "Custom Curve":
+            coat_f90 = min(1.0, max(1e-3, p.number("Top Coat Curve 90", 1.0)))
+            coat_ior = ior_from_f0(p.number("Top Coat Curve 0", 0.04) / coat_f90)
+        else:
+            coat_ior = 1.5
+        coat_rough = OneMinus(p.scalar("Top Coat Glossiness", 0.0)) if mixing == "PBR Specular/Glossiness" \
+            else _roughness(p, "Top Coat Roughness", 0.0)
+        coat_w = _times(tcw, Value(coat_f90))
+        inputs.update({"Coat Weight": coat_w, "Coat Roughness": coat_rough, "Coat IOR": Value(coat_ior),
+                       "Coat Tint": p.color("Top Coat Color", (1.0, 1.0, 1.0))})
+        surface_dark = _times(surface_dark, _darkening(coat_w))
+        volume_dark = _times(volume_dark, _darkening(coat_w, passes=VOLUME_PASSES_COAT))
 
     # translucency
     tw = p.scalar("Translucency Weight", 0.0)
+    plain = _is_metal(metal)  # metal: no diffuse base to darken
     if nominal(tw) > 0.0:
         tcol = p.color("Translucency Color", (1.0, 1.0, 1.0))
         inputs["Subsurface Weight"] = tw
         if thin:
             # a thin wall: light from behind passes once, tinted by the Translucency Color
-            inputs["Base Color"] = _mix(tw, base, tcol)
+            inputs["Base Color"] = _times(_mix(tw, base, tcol), surface_dark)
             inputs["Thin Wall"] = Value(1.0)
             r["surface"] = "thin_translucent"
         else:
             vol = volume(p, FAMILY_UBER)
-            inputs["Base Color"] = _skin_base(base, tw, tcol, vol, p.enum("Base Color Effect", "Scatter Only"))
-            radius, scale = _mean_free_path(vol)
+            inputs["Base Color"] = _skin_base(base, tw, tcol, vol, p.enum("Base Color Effect", "Scatter Only"),
+                                              (surface_dark, volume_dark))
+            radius, scale = _mean_free_path(vol, p.colour("Translucency Color", (1.0, 1.0, 1.0)))
             inputs["Subsurface Radius"] = Value(radius)
             inputs["Subsurface Scale"] = Value(scale)
             r["surface"] = "skin"
-
-    # top coat
-    tcw = p.scalar("Top Coat Weight", 0.0)
-    if nominal(tcw) > 0.0:
-        mode = p.enum("Top Coat Layering Mode", "Reflectivity")
-        if mode == "Fresnel":
-            coat_ior = p.number("Top Coat IOR", 1.5)
-        elif mode == "Reflectivity":
-            coat_ior = ior_from_reflectivity(p.number("Reflectivity", 0.5))
-        else:
-            coat_ior = 1.5
-        coat_rough = OneMinus(p.scalar("Top Coat Glossiness", 0.0)) if mixing == "PBR Specular/Glossiness" \
-            else p.scalar("Top Coat Roughness", 0.0)
-        inputs.update({"Coat Weight": tcw, "Coat Roughness": coat_rough, "Coat IOR": Value(coat_ior),
-                       "Coat Tint": p.color("Top Coat Color", (1.0, 1.0, 1.0))})
+    elif not plain:
+        inputs["Base Color"] = _times(base, surface_dark)
 
     # refraction
     rw = p.scalar("Refraction Weight", 0.0)
@@ -594,29 +823,33 @@ def _pbrskin(p, r):
         if nominal(mw) > 0.0:
             base = _mix(mw, base, p.color("Makeup Base Color", (1.0, 1.0, 1.0)))
     metal = p.scalar("Metallicity", 0.0) if p.flag("Metallicity Enable", False) else Value(0.0)
+    inputs.update({"Base Color": base, "Metallic": metal, "IOR": Value(1.5), "Specular IOR Level": Value(0.0),
+                   "Roughness": Value(0.5), "Specular Tint": Value((1.0, 1.0, 1.0))})
+    surface_dark, volume_dark = Value(1.0), Value(1.0)
 
-    spec, rough = Value(0.0), Value(0.5)
+    # dual lobe specular (pbr_skin.mdl): custom_curve_layer over the diffuse, normal reflectivity Specular Occusion
+    # Facing x 0.08 x Dual Lobe Specular Reflectivity, grazing Specular Occlusion Grazing, each blended from 1 by the
+    # Ambient Occlusion Weight (with its map, Genesis 9's "_SO" maps; the property does nothing without a map, and
+    # the PBRSkin swatch, without one, is fully occluded) when Specular Occlusion Enable is on (PBRSkin.dsf: off by
+    # default, facing 0.6, grazing 0.1); the second lobe (roughness x Specular Lobe 2 Roughness Mult) has the ratio's
+    # share (Roughness2 Weight, PBRSkin.dsf); Detail scales the roughness
     if on("Dual Lobe Specular"):
-        spec = _times(p.scalar("Dual Lobe Specular Weight", 0.0), p.scalar("Dual Lobe Specular Reflectivity", 0.5))
         r1 = _times(p.scalar("Specular Lobe 1 Roughness", 0.5), p.scalar("Dual Lobe Specular Roughness Mult", 1.0))
+        if p.flag("Detail Enable", False) and p.has("Detail Specular Roughness Mult"):
+            r1 = _times(r1, _mix(p.scalar("Detail Weight", 1.0), Value(1.0),
+                                 p.scalar("Detail Specular Roughness Mult", 1.0)))
         r2 = _times(r1, p.scalar("Specular Lobe 2 Roughness Mult", 1.0))
-        rough = _mix(p.scalar("Dual Lobe Specular Ratio", 0.0), r1, r2)
-    inputs.update({"Base Color": base, "Metallic": metal, "Roughness": rough, "Specular IOR Level": spec,
-                   "Specular Tint": Value((1.0, 1.0, 1.0)), "IOR": Value(1.5)})
-
-    if on("Translucency"):
-        tw = p.scalar("Translucency Weight", 0.0)
-        if p.flag("Translucency Weight Inverted", False):  # pbr_skin.mdl: the weight is then the diffuse share
-            tw = _one_minus(tw)
-        if nominal(tw) > 0.0:
-            vol = volume(p, FAMILY_PBRSKIN, scattering_on=p.flag("SSS Enable", True),
-                         absorption_on=p.flag("Transmission Enable", True))
-            inputs["Base Color"] = _skin_base(base, tw, p.color("Translucency Color", (1.0, 1.0, 1.0)), vol, None)
-            inputs["Subsurface Weight"] = tw
-            radius, scale = _mean_free_path(vol)
-            inputs["Subsurface Radius"] = Value(radius)
-            inputs["Subsurface Scale"] = Value(scale)
-            r["surface"] = "skin"
+        facing, grazing = Value(1.0), Value(1.0)
+        if p.flag("Specular Occlusion Enable", False):
+            ow = p.scalar("Ambient Occlusion Weight", 1.0) if p.image("Ambient Occlusion Weight") else Value(1.0)
+            facing = _mix(ow, Value(1.0), Value(max(0.0, p.number("Specular Occusion Facing", 0.6))))
+            grazing = _mix(ow, Value(1.0), Value(max(1e-3, p.number("Specular Occlusion Grazing", 0.1))))
+        weight = p.scalar("Dual Lobe Specular Weight", 0.0)
+        level = _times(p.scalar("Dual Lobe Specular Reflectivity", 0.5), _quotient(facing, grazing))
+        _specular_layer(r, inputs, weight, level, grazing, r1, Value((1.0, 1.0, 1.0)),
+                        (r2, p.scalar("Dual Lobe Specular Ratio", 0.0)))
+        surface_dark = _darkening(weight, grazing, LAYER_DARKENING_PBRSKIN)
+        volume_dark = _darkening(weight, grazing, LAYER_DARKENING_PBRSKIN, VOLUME_PASSES_PBRSKIN)
 
     if on("Top Coat"):
         tcw = p.scalar("Top Coat Weight", 0.0)
@@ -624,9 +857,30 @@ def _pbrskin(p, r):
             inputs.update({"Coat Weight": tcw, "Coat Roughness": p.scalar("Top Coat Roughness", 0.0),
                            "Coat IOR": Value(ior_from_reflectivity(p.number("Top Coat Reflectivity", 0.5))),
                            "Coat Tint": p.color("Top Coat Color", (1.0, 1.0, 1.0))})
+            surface_dark = _times(surface_dark, _darkening(tcw, share=LAYER_DARKENING_PBRSKIN_COAT))
+            volume_dark = _times(volume_dark, _darkening(tcw, share=LAYER_DARKENING_PBRSKIN_COAT,
+                                                         passes=VOLUME_PASSES_COAT))
+
+    plain = _is_metal(metal)
+    if on("Translucency"):
+        tw = p.scalar("Translucency Weight", 0.0)
+        if p.flag("Translucency Weight Inverted", False):  # pbr_skin.mdl: the weight is then the diffuse share
+            tw = _one_minus(tw)
+        if nominal(tw) > 0.0:
+            vol = volume(p, FAMILY_PBRSKIN, scattering_on=p.flag("SSS Enable", True),
+                         absorption_on=p.flag("Transmission Enable", True))
+            tcol = p.color("Translucency Color", (1.0, 1.0, 1.0))
+            inputs["Base Color"] = _skin_base(base, tw, tcol, vol, None, (surface_dark, volume_dark))
+            inputs["Subsurface Weight"] = tw
+            radius, scale = _mean_free_path(vol, p.colour("Translucency Color", (1.0, 1.0, 1.0)))
+            inputs["Subsurface Radius"] = Value(radius)
+            inputs["Subsurface Scale"] = Value(scale)
+            r["surface"] = "skin"
+    if r["surface"] != "skin" and not plain:
+        inputs["Base Color"] = _times(base, surface_dark)
 
     _cutout(p, r)
-    r["normal"], r["bump"] = _normal_and_bump(p, bump_on=on("Bump"))
+    r["normal"], r["bump"] = _normal_and_bump(p, bump_on=on("Bump"), detail_on=True)
     r["uv"] = _uv(p)
 
 
@@ -669,6 +923,7 @@ def _hair(p, r):
         "base_color": blend("Root Transmission Color", "Tip Transmission Color", "Viewport Color", (0.5, 0.5, 0.5)),
     }
     inputs["Base Color"] = hair  # what a viewport or a Principled fallback shows
+    r["thin_walled"] = True
     _cutout(p, r)
     r["normal"], r["bump"] = _normal_and_bump(p)
     r["uv"] = _uv(p)
@@ -720,6 +975,13 @@ def recipe(material, resolve=lambda path: path):
         _hair(p, r)
     else:
         _generic(p, r)
+    if r["surface"] in ("thin_glass", "glass") and r["specular"] is not None:
+        # refraction keeps one Principled BSDF: the layer folds into its specular level (F90 1, as before 18.2)
+        s = r["specular"]
+        r["inputs"]["Specular IOR Level"] = _times(s["weight"], s["level"])
+        if s.get("second"):
+            r["inputs"]["Roughness"] = _mix(s["second"]["share"], r["inputs"]["Roughness"], s["second"]["roughness"])
+        r["specular"] = None
     if r["surface"] == "thin_glass":
         r["transparent"] = True
     return r

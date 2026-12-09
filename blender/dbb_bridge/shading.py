@@ -10,7 +10,9 @@ plus a specular-only Principled BSDF, so the eyes under it are neither shadowed 
 refraction in EEVEE. The same nodes work in Cycles and EEVEE (materials stay on EEVEE's Dithered render method).
 """
 
+import math
 import os
+from array import array
 
 import bpy
 
@@ -178,6 +180,48 @@ class Builder:
                 v = self.channel(term, colour, uv)
                 out = v if out is None else self._add(out, v, colour)
             return out
+        if isinstance(ch, M.Mono):
+            v = self.channel(ch.x, True, uv)
+            if isinstance(v, tuple):
+                return self._as(M._reduce(v, ch.mode), colour)
+            sep = self.node("ShaderNodeSeparateColor", 3)
+            self.link(v, sep.inputs["Color"])
+            op = "MAXIMUM" if ch.mode == "max" else "ADD"
+            out = sep.outputs[0]
+            for i in (1, 2):
+                n = self.node("ShaderNodeMath", 3)
+                n.operation = op
+                self.link(out, n.inputs[0])
+                self.link(sep.outputs[i], n.inputs[1])
+                out = n.outputs[0]
+            if ch.mode != "max":
+                out = self._mul(out, 1.0 / 3.0, False)
+            return out  # a float socket feeds a colour input as grey
+        if isinstance(ch, M.Quotient):
+            a = self.channel(ch.a, colour, uv)
+            b = self.channel(ch.b, colour, uv)
+            if isinstance(b, (float, int, tuple)):
+                b = self._as(b, colour)
+                b = tuple(max(M.QUOTIENT_FLOOR, x) for x in b) if colour else max(M.QUOTIENT_FLOOR, b)
+            elif b.type == "VALUE":
+                n = self.node("ShaderNodeMath", 3)
+                n.operation = "MAXIMUM"
+                self.link(b, n.inputs[0])
+                n.inputs[1].default_value = M.QUOTIENT_FLOOR
+                b = n.outputs[0]
+            if colour:
+                n = self.node("ShaderNodeMix", 3)
+                n.data_type = "RGBA"
+                n.blend_type = "DIVIDE"  # a zero channel of b leaves a's as it is
+                _find_input(n, "Factor", "VALUE").default_value = 1.0
+                self.set_or_link(_find_input(n, "A", "RGBA"), a)
+                self.set_or_link(_find_input(n, "B", "RGBA"), b)
+                return _find_output(n, "RGBA")
+            n = self.node("ShaderNodeMath", 3)
+            n.operation = "DIVIDE"
+            self.set_or_link(n.inputs[0], a)
+            self.set_or_link(n.inputs[1], b)
+            return n.outputs[0]
         raise TypeError(f"unknown channel {ch!r}")
 
     def _add(self, a, b, colour):
@@ -250,8 +294,13 @@ class Builder:
     SPECULAR_INPUTS = ("Roughness", "Specular IOR Level", "Specular Tint", "IOR", "Coat Weight", "Coat Roughness",
                        "Coat IOR", "Coat Tint")
 
-    def principled(self, inputs, r, specular_only=False):
-        bsdf = self.node("ShaderNodeBsdfPrincipled", 1, "Specular layer" if specular_only else None)
+    def principled(self, inputs, r, specular_only=False, label=None):
+        bsdf = self.node("ShaderNodeBsdfPrincipled", 1, "Specular layer" if specular_only else label)
+        if r["surface"] != "glass":
+            # plan item 18.2: Iray's rough layers reflect little at grazing angles and take little from their base
+            # there, as single-scattering GGX does (the swatches' rough glossy layer); multiscatter GGX, Blender's
+            # default, reflects more
+            bsdf.distribution = "GGX"
         uv = r["uv"]
         if specular_only:
             inputs = {k: v for k, v in inputs.items() if k in self.SPECULAR_INPUTS}
@@ -265,7 +314,19 @@ class Builder:
                 v = M.constant(ch)
                 socket.default_value = tuple(v) if isinstance(v, tuple) else (v, v, v)
                 continue
-            self.set_or_link(socket, self.channel(ch, socket.type == "RGBA", uv))
+            key = ("input", id(ch), socket.type == "RGBA")  # the specular lobe's copy shares the base's nodes
+            v = self.cache.get(key)
+            if v is None:
+                v = self.channel(ch, socket.type == "RGBA", uv)
+                if not isinstance(v, (float, int, tuple)):
+                    self.cache[key] = v
+            if isinstance(v, float) and socket.type == "VALUE" and \
+                    v > socket.bl_rna.properties["default_value"].hard_max:
+                # a socket's own value is clamped to its range (Specular IOR Level to 1); a linked value is not
+                n = self.node("ShaderNodeValue", 2, name)
+                n.outputs[0].default_value = v
+                v = n.outputs[0]
+            self.set_or_link(socket, v)
         normal = self.normal(r)
         if normal is not None:
             self.link(normal, bsdf.inputs["Normal"])
@@ -277,26 +338,57 @@ class Builder:
         out = None
         uv = r["uv"]
         if r["normal"]:
-            img = self.texture(M.Texture(r["normal"]["image"], True), uv)
-            if img is not None:
-                n = self.node("ShaderNodeNormalMap", 2)
-                if uv["set"] in self.uv_names:
-                    n.uv_map = uv["set"]
-                n.inputs["Strength"].default_value = r["normal"]["strength"]
-                self.link(img, n.inputs["Color"])
-                out = n.outputs["Normal"]
+            out = self.normal_map(r["normal"], uv)
+            detail = r["normal"].get("detail")
+            if detail is not None:
+                d = self.normal_map(detail, uv)
+                if out is None:
+                    out = d
+                elif d is not None:
+                    # PBRSkin's detail normal over its normal map: the two tilts added (n1 + n2 - N, normalised)
+                    geo = self.node("ShaderNodeNewGeometry", 3)
+                    add = self.node("ShaderNodeVectorMath", 2)
+                    add.operation = "ADD"
+                    self.link(out, add.inputs[0])
+                    self.link(d, add.inputs[1])
+                    sub = self.node("ShaderNodeVectorMath", 2)
+                    sub.operation = "SUBTRACT"
+                    self.link(add.outputs["Vector"], sub.inputs[0])
+                    self.link(geo.outputs["Normal"], sub.inputs[1])
+                    norm = self.node("ShaderNodeVectorMath", 2, "Detail Normal Map")
+                    norm.operation = "NORMALIZE"
+                    self.link(sub.outputs["Vector"], norm.inputs[0])
+                    out = norm.outputs["Vector"]
         if r["bump"]:
             img = self.texture(M.Texture(r["bump"]["image"], True), uv)
             if img is not None:
-                b = self.node("ShaderNodeBump", 2)
+                b = self.node("ShaderNodeBump", 2, "Base Bump")
                 b.inputs["Strength"].default_value = r["bump"]["strength"]
-                b.inputs["Distance"].default_value = r["bump"]["distance"]
+                # plan item 18.2: Distance is a number of the map's pixel sizes on the surface; set_bump_distances
+                # measures them once the mesh has its faces (this fallback is the old 1 mm per Base Bump unit)
+                pixels = r["bump"]["pixels"]
+                b["dbb_bump_pixels"] = pixels
+                b["dbb_bump_tiles"] = max(uv["tiles"])
+                if uv["set"] in self.uv_names:
+                    b["dbb_bump_uv"] = uv["set"]
+                b.inputs["Distance"].default_value = pixels / M.BUMP_PIXELS * 0.001
                 self.link(img, b.inputs["Height"])
                 if out is not None:
                     self.link(out, b.inputs["Normal"])
                 out = b.outputs["Normal"]
         self.cache["normal"] = out
         return out
+
+    def normal_map(self, spec, uv):
+        img = self.texture(M.Texture(spec["image"], True), uv)
+        if img is None:
+            return None
+        n = self.node("ShaderNodeNormalMap", 2)
+        if uv["set"] in self.uv_names:
+            n.uv_map = uv["set"]
+        n.inputs["Strength"].default_value = spec["strength"]
+        self.link(img, n.inputs["Color"])
+        return n.outputs["Normal"]
 
     def glossy(self, colour, roughness, r, label):
         n = self.node("ShaderNodeBsdfAnisotropic", 1, label)
@@ -350,6 +442,20 @@ class Builder:
             shader = self.hair_card(r)
         else:
             shader = self.principled(inputs, r).outputs["BSDF"]
+            spec = r.get("specular")
+            if spec is not None:
+                # plan item 18.2 (material.py _specular_layer): the specular layer's F0 / F90 on a copy of the
+                # surface, mixed over it by weight x F90; a dual lobe's second lobe on another copy, mixed into the
+                # layer by its share
+                full = M.constant(spec["weight"])
+                whole = full is not None and M._mean(full) >= 1.0
+                layered = dict(inputs, **{"Specular IOR Level": spec["level"]})
+                lobe = shader if whole else self.principled(layered, r, label="Specular lobe").outputs["BSDF"]
+                second = spec.get("second")
+                if second is not None:
+                    lobe2 = self.principled(dict(layered, Roughness=second["roughness"]), r, label="Specular lobe 2")
+                    lobe = self.layer(second["share"], lobe2.outputs["BSDF"], lobe, r, "Dual Lobe Specular Ratio")
+                shader = lobe if whole else self.layer(spec["weight"], lobe, shader, r, "Specular weight")
         if r["surface"] == "thin_glass":
             tg = r["thin_glass"]
             spec = self.principled(inputs, r, specular_only=True)
@@ -371,6 +477,13 @@ class Builder:
             self.link(shader, cut.inputs[2])
             shader = cut.outputs[0]
         self.link(shader, out.inputs["Surface"])
+        if r.get("thin_walled") and r["surface"] not in ("skin", "glass") and "Thickness" in out.inputs:
+            # plan item 18.2: a thin-walled surface (Iray's Thin Walled; lashes, leaves, cards) is one interface in
+            # EEVEE: thickness 0 (linked: an unlinked Thickness means "from the object's size"), slab
+            zero = self.node("ShaderNodeValue", 1, "Thin Walled")
+            zero.outputs[0].default_value = 0.0
+            self.link(zero.outputs[0], out.inputs["Thickness"])
+            self.mat.thickness_mode = "SLAB"
         if r["surface"] == "glass":
             self.mat.use_raytrace_refraction = True
         if r["transparent"]:
@@ -411,6 +524,10 @@ def _flat(builder, ch):
         return M._mix(_flat(builder, ch.fac), _flat(builder, ch.a), _flat(builder, ch.b))
     if isinstance(ch, M.Sum):
         return M._sum(*[_flat(builder, t) for t in ch.terms])
+    if isinstance(ch, M.Mono):
+        return M._mono(_flat(builder, ch.x), ch.mode)
+    if isinstance(ch, M.Quotient):
+        return M._quotient(_flat(builder, ch.a), _flat(builder, ch.b))
     return ch
 
 
@@ -421,11 +538,70 @@ def strand_recipe(r, builder):
     a Principled Hair BSDF: its colour is the colour of a whole lock after scattering through many fibres, Daz's is the
     surface of one fibre; fed Daz's colour it drew Pixie light and see-through (2.9-3.5x Iray's brightness) and the
     Mohawk red, against 1.1-1.7x and Iray's colours with these nodes (plan item 8.2, user's choice 2026-12-05)."""
+    spec = r.get("specular")
+    if spec is not None:
+        spec = {k: (_flat(builder, v) if k != "second" else
+                    None if v is None else {kk: _flat(builder, vv) for kk, vv in v.items()}) for k, v in spec.items()}
     r = dict(r, inputs={k: _flat(builder, v) for k, v in r["inputs"].items() if k != "Alpha"},
-             normal=None, bump=None, transparent=False)
+             normal=None, bump=None, transparent=False, specular=spec)
     if r["surface"] == "cutout":
         r["surface"] = "opaque"
     return r
+
+
+def _uv_scale(me, index, uv_name):
+    """Surface length per UV unit of the faces using material slot `index` (sqrt of world area / UV area), or None."""
+    layer = me.uv_layers.get(uv_name) if uv_name else None
+    if layer is None:
+        layer = next((u for u in me.uv_layers if u.active_render), None)
+    if layer is None or not me.polygons:
+        return None
+    n = len(me.polygons)
+    mats, starts, counts, areas = array("i", [0]) * n, array("i", [0]) * n, array("i", [0]) * n, array("f", [0]) * n
+    me.polygons.foreach_get("material_index", mats)
+    me.polygons.foreach_get("loop_start", starts)
+    me.polygons.foreach_get("loop_total", counts)
+    me.polygons.foreach_get("area", areas)
+    uv = array("f", [0]) * (2 * len(me.loops))
+    layer.uv.foreach_get("vector", uv)
+    world, flat = 0.0, 0.0
+    for p in range(n):
+        if mats[p] != index:
+            continue
+        s, c = starts[p], counts[p]
+        a = 0.0
+        for k in range(c):
+            i, j = 2 * (s + k), 2 * (s + (k + 1) % c)
+            a += uv[i] * uv[j + 1] - uv[j] * uv[i + 1]
+        world += areas[p]
+        flat += abs(a) * 0.5
+    if world <= 0.0 or flat <= 1e-12:
+        return None
+    return math.sqrt(world / flat)
+
+
+def set_bump_distances(me):
+    """Plan item 18.2: each Base Bump node's distance, BUMP_PIXELS x Base Bump pixel sizes of its map on this mesh
+    (Iray's bump strength follows the size of the map's pixels: the same value is 3.35x as strong with a 128 as with
+    a 512 pixel map over the same surface)."""
+    scales = {}
+    for index, mat in enumerate(me.materials):
+        if mat is None or mat.node_tree is None:
+            continue
+        for node in mat.node_tree.nodes:
+            if node.bl_idname != "ShaderNodeBump" or "dbb_bump_pixels" not in node:
+                continue
+            link = node.inputs["Height"].links[0] if node.inputs["Height"].is_linked else None
+            img = getattr(link.from_node, "image", None) if link is not None else None
+            if img is None or img.size[0] <= 0:
+                continue
+            key = (index, node.get("dbb_bump_uv"))
+            if key not in scales:
+                scales[key] = _uv_scale(me, index, node.get("dbb_bump_uv"))
+            if scales[key] is None:
+                continue
+            pixel = scales[key] / (img.size[0] * max(1e-6, node.get("dbb_bump_tiles", 1.0)))
+            node.inputs["Distance"].default_value = node["dbb_bump_pixels"] * pixel
 
 
 def build_material(rec, owner_label, report, images, uv_names=(), strands=False):
@@ -439,6 +615,7 @@ def build_material(rec, owner_label, report, images, uv_names=(), strands=False)
     mat["dbb_shader"] = rec["shader"]
     mat["dbb_owner"] = owner_label
     mat["dbb_kind"] = M.describe(r) + ("/strands" if strands else "")
+    mat["dbb_recipe"] = M.RECIPE_VERSION  # plan item 18.2: what the material was built with
     uv_set = (r.get("uv") or {}).get("set")
     if uv_set and uv_set in uv_names:
         mat["dbb_uv_set"] = uv_set  # the UV map its textures read; bake.py bakes its displacement map in it

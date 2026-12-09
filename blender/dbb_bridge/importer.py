@@ -238,6 +238,7 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     for mat in rec["materials"]:
         me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
     me.polygons.foreach_set("material_index", array("i", m["face_materials"]))
+    shading.set_bump_distances(me)
     me.shade_smooth()
     me.update()
 
@@ -1570,9 +1571,12 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         cycles.transparent_max_bounces = MIN_TRANSPARENT_BOUNCES
     # strands: without ray tracing EEVEE lights every strand of a dense lock by the whole world, as if no other strand
     # were in the way (the G8F Strand-Based Hair Mohawk came out flat and 4.5-5.4x as bright as in Iray; with
-    # screen-space ray tracing, Blender's default method, 1.5-2.2)
+    # screen-space ray tracing, Blender's default method, 1.5-2.2); figures too (plan item 18.2): without it EEVEE's
+    # specular layers and the light between eyelids, lashes and eyes have no occlusion
     eevee = getattr(context.scene, "eevee", None)
-    if strand_objects and eevee is not None and hasattr(eevee, "use_raytracing") and not eevee.use_raytracing:
+    figures = any(rec["type"] == "figure" for rec in ordered)
+    if (strand_objects or figures) and eevee is not None and hasattr(eevee, "use_raytracing") and \
+            not eevee.use_raytracing:
         report.scene["eevee_use_raytracing"] = [False, True]
         eevee.use_raytracing = True
 

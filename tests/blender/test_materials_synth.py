@@ -198,6 +198,20 @@ def main():
         bsdf = next(n for n in skin if n.bl_idname == "ShaderNodeBsdfPrincipled")
         checks["skin_subsurface"] = bsdf.inputs["Subsurface Weight"].is_linked and \
             abs(bsdf.inputs["Subsurface Radius"].default_value[0] - 1.0) < 1e-6
+        # plan item 18.2: the dual lobe's second lobe is a Principled BSDF of its own (Specular Lobe 1 Roughness 0.5 x
+        # Specular Lobe 2 Roughness Mult 0.5) mixed in by the ratio; a thin-walled surface is one interface in EEVEE
+        lobes = [n for n in skin if n.bl_idname == "ShaderNodeBsdfPrincipled"]
+        lobe2 = [n for n in lobes if n.label == "Specular lobe 2"]
+        ratio = [n for n in skin if n.bl_idname == "ShaderNodeMixShader" and n.label == "Dual Lobe Specular Ratio"]
+        info["skin_lobes"] = [[n.label, round(n.inputs["Roughness"].default_value, 4)] for n in lobes]
+        checks["dual_lobe_second_lobe"] = len(lobes) == 2 and len(lobe2) == 1 and len(ratio) == 1 and \
+            abs(lobe2[0].inputs["Roughness"].default_value - 0.25) < 1e-6 and \
+            abs(ratio[0].inputs["Fac"].default_value - 0.2) < 1e-6
+        lash_mat = by_name["uber/cutout"]
+        lash_out = next(n for n in lash_mat.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+        thickness = lash_out.inputs["Thickness"]
+        checks["thin_walled_one_interface"] = lash_mat.thickness_mode == "SLAB" and thickness.is_linked and \
+            thickness.links[0].from_node.outputs[0].default_value == 0.0
         eye = by_name["uber/thin_glass"]
         checks["thin_glass_transparent"] = "ShaderNodeBsdfTransparent" in sig["uber/thin_glass"] and all(
             n.inputs["Transmission Weight"].default_value == 0.0 and not n.inputs["Transmission Weight"].is_linked

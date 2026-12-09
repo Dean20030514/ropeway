@@ -221,8 +221,10 @@ function cleanPath(p) {
     return p ? String(p).replace(/\\/g, "/") : "";
 }
 
-function srgbToLinear(c) {
-    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+// Daz converts its 8-bit colour properties with gamma 2.2, not the sRGB curve (docs/ai/agents/platform-facts.md
+// "Colours"; SPEC 0.12)
+function byteToLinear(b) {
+    return Math.pow(b / 255, 2.2);
 }
 
 // Image paths for MaterialValue.image. Images that exist only in Daz's temporary folder, such as the composites of
@@ -1482,9 +1484,9 @@ function exportMaterials(shape, mesh, warnings, store) {
                     const c = p.getFloatColorValue();
                     value = [c.red, c.green, c.blue];
                 } else if (p.inherits("DzColorProperty")) {
-                    // 8-bit colour properties hold sRGB values; the package holds linear colours (SPEC 0.2)
+                    // 8-bit colour properties: the package holds linear colours (SPEC 0.2, gamma 2.2 since 0.12)
                     const c = p.getColorValue();
-                    value = [srgbToLinear(c.red / 255), srgbToLinear(c.green / 255), srgbToLinear(c.blue / 255)];
+                    value = [byteToLinear(c.red), byteToLinear(c.green), byteToLinear(c.blue)];
                 } else if (p.inherits("DzBoolProperty")) {
                     value = !!p.getValue();
                 } else if (p.inherits("DzEnumProperty")) {

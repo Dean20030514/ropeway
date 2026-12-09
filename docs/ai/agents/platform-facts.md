@@ -771,7 +771,49 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   come from a one-sample render with an emission ID per material (BOX filter, EXR). Cycles needs 64 transparent
   bounces for stacked eyelash cards. EEVEE has no ray-traced occlusion: occluded surfaces (lashes, eye sockets) come
   out up to ~2.2x brighter than in Iray with correct materials, and a refractive cornea glows in EEVEE (7 to 26x)
-  rather than turning dark.
+  rather than turning dark. (Plan item 5, EEVEE without ray tracing; with it, see the next section.)
+
+## Iray materials in Blender (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 18, `tests/blender/render_compare.py`)
+
+- Swatches (`make_render_job.py --set swatches`) separate what the recipe gets wrong: renders with every specular
+  layer off (nospec) and with the volume made absorbing (notrans) next to the full one; each renderer's pixels over its
+  own dome. Numbers are Blender over Iray, Cycles/EEVEE.
+- Iray's bump scales with the map's pixel size: two stripe maps of 128 and 512 pixels over the same plate differed
+  3.35x (pixel sizes 4x); Blender's Bump node does not. Value x 2 x pixel size as the Bump distance matched both
+  (0.90/1.06 and 0.95/0.95; the old fixed distance 0.64 and 2.17).
+- Iray layers a custom-curve specular layer (Uber glossy layer and top coat, PBRSkin dual lobe and top coat) darker
+  over its base than Blender's Principled layering: about 0.05 x weight x F90 more per pass (Uber; against Blender's
+  multiscatter GGX 0.054), PBRSkin's dual lobe 0.072 and top coat 0.055 (fitted on its four specular swatches
+  together). Iray Uber's dual lobe, where the diffuse is the layer, showed none. `material.py` LAYER_DARKENING.
+- Iray Uber's dual lobe: the swatch (lobe 1 roughness 0.2, lobe 2 0.6, ratio 0.25) reflects like a mostly smooth
+  layer at normal incidence (+0.0186 of the dome) and at grazing angles (+0.05, +0.10): lobe 1 holds 0.75, so the
+  ratio is lobe 2's share, against the reading of `add_dual_lobe_specular` in the MDL. One Principled BSDF with the
+  weighted roughness 0.5 reflected 0.80 of Iray's specular, 0.3 1.14; two lobes 1.03.
+- PBRSkin's specular occlusion: Specular Occusion Facing and Specular Occlusion Grazing are blended from 1 by the
+  Ambient Occlusion Weight's map; without a map the swatch is fully occluded (facing 0.6, grazing 0.1: Iray's
+  specular stays near 0 even at grazing angles, -0.014 of the dome in the last bin).
+- Principled BSDF: F90 is 1 whatever Specular IOR Level, so a layer with F90 below 1 is a second Principled BSDF
+  mixed by weight x F90. Specular IOR Level's `default_value` is clamped to the socket's hard maximum 1; a linked
+  value is not (the importer links a Value node above it). Boolean sockets (Thin Wall) have no `hard_max`.
+- Material Output Thickness unlinked means "from the object's size"; linked to 0 (with `thickness_mode` SLAB) EEVEE
+  treats the surface as one interface. G9's eyes in EEVEE 1.67 -> 1.22 with that and ray tracing on.
+- Under a specular layer Cycles' random walk loses more of a subsurface base than of a diffuse one: a level 0.5
+  layer took 4.2 % more off a subsurface base than off a diffuse one, as if the light crossed the layer twice (in and
+  out); EEVEE treats subsurface like diffuse. One
+  Base Color cannot match Iray in both engines for translucent skin under a specular layer: the recipe follows
+  Cycles, and EEVEE's specular part of the translucent PBRSkin swatches is 1.16-1.52 of Iray's (their whole
+  brightness 0.97-1.01).
+- Thin SSS slabs: Cycles shows PBRSkin slabs of 3 mm and 10 mm at 0.80-0.82 of Iray even with the volume absorbing
+  (notrans), where spheres of the same material are at 0.99. Not geometry: Cycles' random walk gives the same 82 % of
+  a diffuse surface's brightness (base 0.2) on a sphere and on a box. Cause not found; the full slabs are 0.90
+  (3 mm) and 0.86 (10 mm). Ears pass: their radius is tinted by the Translucency Color (`_mean_free_path`), without
+  it Genevieve 7's ears were 1.43 and bluish.
+- Iray's Translucency Color tints light entering and leaving the volume; Cycles' random walk takes the albedo from
+  the Base Color whatever the radius, so scaling each channel's radius by the colour keeps thick parts and darkens
+  thin ones per channel.
+- EEVEE lashes with ray tracing on: G9 1.67, Genevieve 7 1.96 (Cycles 1.05, 1.22). With the lash specular layer off
+  1.67 -> 0.95 (G9): EEVEE's reflection on thin cutout cards is not occluded. Ray tracing screen trace thickness 1.0
+  (default 0.2) and `use_fast_gi` on changed nothing (same to 3 digits).
 
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 

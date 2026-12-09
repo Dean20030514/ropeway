@@ -76,7 +76,8 @@ A package is a folder:
   what Daz should show. A channel formula that is the same in every pose and for every slider value but adds
   something (Genesis 9's eyes) is an offset channel with a constant control. A 0.11 loader would take the own values
   for what Daz shows, so the version changes. Also in 0.12 (plan item 17.3): `Bone.rotation_limits` (rule 29, see
-  "Limits").
+  "Limits"); and (plan item 18.2) 8-bit colour properties are converted to linear with gamma 2.2, as Daz converts
+  them (0.2-0.11 writers used the sRGB curve, which lifts dark channels: 8-bit 40 gave 0.021 instead of 0.017).
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -940,7 +941,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `value` | value | yes | | Number, boolean, string, or colour as 3 linear numbers (DAZ Script `getFloatColorValue()`; 8-bit colour properties converted from sRGB). |
+| `value` | value | yes | | Number, boolean, string, or colour as 3 linear numbers (DAZ Script `getFloatColorValue()`; 8-bit colour properties converted with gamma 2.2, as Daz does). |
 | `image` | string\|null | yes | | The texture map: an absolute path, or a path relative to the package under `textures/`; null when there is none. |
 
 ### Bone

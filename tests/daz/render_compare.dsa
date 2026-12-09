@@ -580,10 +580,13 @@
         Object.keys(job.variants).forEach(function (variant) {
             const vinfo = { applied: {}, renders: {} };
             info.variants[variant] = vinfo;
+            st.set = st.set || {};
+            st.set[variant] = {}; // what was asked for: Blender compares the exported values with it
             const set = step("swatches_set_" + variant, function () {
                 job.swatches.forEach(function (s) {
                     const mat = nodes[s.name].getObject().getCurrentShape().getMaterial(0);
                     const props = Object.assign({}, s.properties, job.variants[variant][s.shader] || {});
+                    st.set[variant][s.name] = props;
                     const got = {};
                     Object.keys(props).forEach(function (label) { got[label] = setMatProp(mat, label, props[label]); });
                     vinfo.applied[s.name] = got;

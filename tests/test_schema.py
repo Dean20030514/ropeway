@@ -916,6 +916,8 @@ class RuleTest(unittest.TestCase):
             (lambda m, ls: m["environment"]["sun_sky"].__setitem__("latitude", 91.0), "latitude must be within"),
             (lambda m, ls: m["environment"]["sun_sky"].__setitem__("time", 86400.0), "time must be within"),
             (lambda m, ls: m["environment"]["sun_sky"].__setitem__("day", 1.5), "sun_sky.day"),
+            (lambda m, ls: m["environment"]["sun_sky"].__setitem__("sun_disk_intensity", -0.5),
+             "sun_disk_intensity not negative"),
             (lambda m, ls: ls[1].__setitem__("glow", 1.0), "unknown field"),
         ]
         for mutate, text in cases:

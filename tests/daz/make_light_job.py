@@ -80,13 +80,18 @@ def estimate(kind, flux, height_cm, geometry="Point"):
     return plane_radiance(flux / (4.0 * math.pi) / d / d)
 
 
-def light(kind, props, height=100.0, tilt=0.0, up=False):
-    """A light above the plane's centre shining down, tilt: degrees towards -Z; up: shining up instead.
+def light(kind, props, height=100.0, tilt=0.0, up=False, level=False):
+    """A light above the plane's centre shining down, tilt: degrees towards -Z; up: shining up instead; level: not
+    turned at all (its -Z towards -Z, its Y up: a cylinder standing on the plane's normal).
     dir: where its -Z should point, for the Daz side's check of the rotation's sign."""
     t = math.radians(tilt)
+    if level:
+        rotate, direction = [0.0, 0.0, 0.0], [0.0, 0.0, -1.0]
+    else:
+        rotate = [90.0, 0.0, 0.0] if up else [DOWN[0] + tilt, 0.0, 0.0]
+        direction = [0.0, 1.0, 0.0] if up else [0.0, -math.cos(t), -math.sin(t)]
     return {"class": {"point": "DzPointLight", "spot": "DzSpotLight", "distant": "DzDistantLight"}[kind],
-            "pos": [0.0, height, 0.0], "rotate": [90.0, 0.0, 0.0] if up else [DOWN[0] + tilt, 0.0, 0.0],
-            "dir": [0.0, 1.0, 0.0] if up else [0.0, -math.cos(t), -math.sin(t)], "props": props}
+            "pos": [0.0, height, 0.0], "rotate": rotate, "dir": direction, "props": props}
 
 
 def plane_shot(name, level, tonemapper, environment, lights, size=SIZE):
@@ -299,6 +304,10 @@ def predicted_irradiance(spec):
     b = L.blender_light(light_record(spec))
     d = spec["pos"][1] / 100.0
     down = -spec["dir"][1]
+    if b["type"] == "TUBE":  # along the light's X, level either way: P / pi^2 straight below its side
+        return b["energy"] / (math.pi * math.pi * d * d)
+    if spec["rotate"] == [0.0, 0.0, 0.0] and b["type"] != "SUN":  # level: only for the exposure, as a point light
+        return b["energy"] / (4.0 * math.pi * d * d)
     if b["type"] == "SUN":
         return b["energy"] * max(0.0, down)
     if down < 0.0 and not (b["type"] == "AREA" and b["back"]):
@@ -306,6 +315,49 @@ def predicted_irradiance(spec):
     if b["type"] in ("POINT", "SPOT"):
         return b["energy"] / (4.0 * math.pi * d * d)
     return b["energy"] / (math.pi * d * d)
+
+
+SKY_LAT = 40.764259338378906  # Daz's default SS Latitude
+MARCH, JUNE = 2457092, 2457195  # SS Day: Daz's default, a June day
+# Iray's plane under the sun and sky, pixel per cm2 Factor at the acceptance's tone mapper, and the sky's share of it
+# (SS Sun Disk Intensity 0 over 1), by sun elevation (runs 20261209-071125, -072751 and -073438-Light): the shots'
+# exposure only
+SKY_PLANE = ((2.0, 0.345, 0.993), (4.0, 0.374, 0.963), (7.1, 0.449, 0.859), (10.0, 0.542, 0.752),
+             (12.6, 0.647, 0.662), (16.0, 0.781, 0.579), (20.8, 0.993, 0.484), (27.0, 1.261, 0.405),
+             (34.7, 1.576, 0.338), (39.9, 1.772, 0.305), (45.0, 1.944, 0.279), (54.3, 2.205, 0.242),
+             (62.0, 2.389, 0.219), (72.7, 2.56, 0.199), (80.0, 2.65, 0.195), (88.0, 2.729, 0.205))
+
+
+def sun_elevation(day, seconds, lat):
+    """Degrees, where lights.sun_direction puts the sun."""
+    sky = dict(synth.sun_sky(seconds), day=day, latitude=lat)
+    return math.degrees(math.asin(L.sun_direction(sky)[1]))
+
+
+def sun_time(target, day, lat):
+    """The morning time (local seconds) the sun reaches `target` degrees."""
+    lo, hi = 3 * 3600, max(range(36000, 57600, 60), key=lambda t: sun_elevation(day, t, lat))
+    if sun_elevation(day, hi, lat) <= target:
+        raise ValueError(f"the sun never reaches {target} degrees that day")
+    for _ in range(40):
+        mid = (lo + hi) / 2.0
+        if sun_elevation(day, mid, lat) < target:
+            lo = mid
+        else:
+            hi = mid
+    return int(round(hi))
+
+
+def sky_plane(el):
+    """(pixel per cm2 Factor, the sky's share) at a sun elevation: SKY_PLANE, linear, held beyond."""
+    rows = SKY_PLANE
+    if el <= rows[0][0]:
+        return rows[0][1:]
+    for a, b in zip(rows, rows[1:]):
+        if el <= b[0]:
+            f = (el - a[0]) / (b[0] - a[0])
+            return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f
+    return rows[-1][1:]
 
 
 def accept_shots():
@@ -331,8 +383,7 @@ def accept_shots():
     for name, (kind, extra) in shapes.items():
         for flux in (1500.0, 6000.0):
             for height in (100.0, 200.0):
-                lit(f"{name}-{int(flux)}-{int(height)}", [light(kind, ph(Flux=flux, **extra), height)],
-                    "approximate" if name == "cylinder" else "brightness")
+                lit(f"{name}-{int(flux)}-{int(height)}", [light(kind, ph(Flux=flux, **extra), height)])
     for flux in (1500.0, 6000.0):
         lit(f"distant-{int(flux)}", [light("distant", ph(Flux=flux))])
     lit("distant-tilted", [light("distant", ph(Flux=1500.0), tilt=45.0)])
@@ -347,7 +398,7 @@ def accept_shots():
         lit(name, [light(kind, dict(plain, **{"Intensity Scale": scale}, **extra), height)])
     for name, scale, extra in (("plain-spot", 1.0, spot), ("plain-spot-wide", 2.0, {"Spread Angle": 90.0,
                                                                                   "Beam Exponent": 1.0})):
-        lit(name, [light("spot", dict(plain, **{"Intensity Scale": scale}, **extra))], "approximate")
+        lit(name, [light("spot", dict(plain, **{"Intensity Scale": scale}, **extra))], "spot")
     lit("plain-point-grey", [light("point", dict(plain, **{"Intensity Scale": 1000.0, "Color": [0.5, 0.5, 0.5]}))])
     # close up: which side is Width; Two Sided facing away from the plane; a disc's and a sphere's Height
     rect = ph(Flux=1500.0, **{"Light Geometry": "Rectangle", "Width": 80.0, "Height": 20.0})
@@ -357,6 +408,44 @@ def accept_shots():
                              50.0)])
     lit("sphere-10x40", [light("point", ph(Flux=1500.0, **{"Light Geometry": "Sphere", "Width": 10.0,
                                                            "Height": 40.0}), 50.0)])
+    # cylinders: size, length, distance, standing up, not photometric (two sizes: a point light), the emitter seen
+    # (Render Emitter: the plane's centre is still the check), Two Sided (not measured before)
+    cyl = {"Light Geometry": "Cylinder", "Width": 20.0, "Height": 60.0}
+    lit("cyl-20x60-400", [light("point", ph(Flux=1500.0, **cyl), 400.0)])
+    lit("cyl-40x60-100", [light("point", ph(Flux=1500.0, **dict(cyl, Width=40.0)))])
+    lit("cyl-20x120-100", [light("point", ph(Flux=1500.0, **dict(cyl, Height=120.0)))])
+    lit("cyl-20x60-50", [light("point", ph(Flux=1500.0, **cyl), 50.0)])
+    lit("cyl-standing-150", [light("point", ph(Flux=1500.0, **cyl), 150.0, level=True)])
+    lit("cyl-plain-100", [light("point", dict(plain, **{"Intensity Scale": 1000.0}, **cyl))])
+    lit("cyl-plain-10x30", [light("point", dict(plain, **{"Intensity Scale": 1000.0}, **dict(cyl, Width=10.0,
+                                                                                            Height=30.0)))])
+    lit("cyl-seen", [light("point", ph(Flux=1500.0, **dict(cyl, **{"Render Emitter": True})), 100.0)])
+    lit("cyl-two-sided", [light("point", ph(Flux=1500.0, **dict(cyl, **{"Two Sided": True})), 100.0)], "approximate")
+    # not photometric spots: spread x exponent (Iray: exponent 4 whatever the Beam Exponent)
+    for spread, exponent in ((30.0, 1.0), (60.0, 20.0), (90.0, 4.0), (120.0, 20.0)):
+        lit(f"plain-spot-{int(spread)}-{int(exponent)}",
+            [light("spot", dict(plain, **{"Intensity Scale": 1.0, "Spread Angle": spread,
+                                          "Beam Exponent": exponent}))], "spot")
+    # spot lights with a Light Geometry: rectangle and disc shine as the spot from every point; a sphere and a cylinder
+    # spot are fitted (approximate), a rectangle not photometric
+    for name, extra in (("rectangle", {"Light Geometry": "Rectangle", "Width": 60.0, "Height": 20.0}),
+                        ("disc", {"Light Geometry": "Disc", "Width": 40.0, "Height": 40.0}),
+                        ("sphere", {"Light Geometry": "Sphere", "Width": 30.0, "Height": 30.0}),
+                        ("cylinder", {"Light Geometry": "Cylinder", "Width": 20.0, "Height": 60.0})):
+        lit(f"spot-{name}", [light("spot", ph(Flux=1500.0, **dict(spot, **extra)))],
+            "approximate" if name in ("sphere", "cylinder") else "spot")
+    # not photometric, Iray renders a spot as the point spot whatever its Light Geometry and Intensity Scale (run
+    # 20261209-074450-Light: a rectangle pixel for pixel, Scale 2 as 1); Intensity scales it
+    for name, extra in (("rectangle", {"Light Geometry": "Rectangle", "Width": 60.0, "Height": 20.0}),
+                        ("disc", {"Light Geometry": "Disc", "Width": 40.0, "Height": 40.0}),
+                        ("sphere", {"Light Geometry": "Sphere", "Width": 30.0, "Height": 30.0}),
+                        ("scale10", {"Intensity Scale": 10.0}), ("scale025", {"Intensity Scale": 0.25}),
+                        ("intensity-half", {"Intensity": 0.5})):
+        lit(f"plain-spot-{name}", [light("spot", dict(plain, **dict({"Intensity Scale": 1.0}, **extra), **spot))],
+            "spot")
+    lit("spot-rectangle-wide", [light("spot", ph(Flux=1500.0, **{"Spread Angle": 120.0, "Beam Exponent": 1.0,
+                                                                 "Light Geometry": "Rectangle", "Width": 60.0,
+                                                                 "Height": 20.0}))], "spot")
     # the spot's cone and falloff
     for spread, exponent in ((30.0, 4.0), (60.0, 1.0), (60.0, 20.0), (120.0, 4.0)):
         lit(f"spot-{int(spread)}-{int(exponent)}",
@@ -403,13 +492,31 @@ def accept_shots():
                         # the map reaches 0.9 in a channel: kept under Iray's clipping
                         "tonemapper": dict(ACCEPT_TM, **{"cm2 Factor": 0.8 / s1}), "lights": [], "size": 32,
                         "check": "dome"})
-    # the sun and sky (Blender's sky approximates Iray's): the plane at noon and at 9:00
-    for name, seconds, e in (("noon", 43200, 4.18), ("9am", 32400, 1.53)):  # E measured (work/light-fit.json)
-        sky = {"Environment Mode": "Sun-Sky Only", "Draw Dome": False, "SS Time": seconds}
-        tm = dict(ACCEPT_TM, **{"cm2 Factor": ACCEPT_TARGET * math.pi / (s1 * ALBEDO * e)})
-        shot = plane_shot(f"sky-plane-{name}", 0, tm, sky, [])
-        shot.update(check="approximate")
+    # the sun and sky (lights.sky_world): the plane at the times lights.SKY_TABLE was measured at (noon, 9:00, a
+    # March day, a June day), at elevations between its rows (3-85 degrees, other days and latitudes), the sky alone
+    # (SS Sun Disk Intensity 0) and half the sun. Every shot sets every sun-sky property any shot changes: Daz keeps
+    # the last value otherwise
+    def sky_shot(name, day, seconds, lat=SKY_LAT, disk=1.0):
+        el = sun_elevation(day, seconds, lat)
+        total, share = sky_plane(el)
+        pixel = total * (share + disk * (1.0 - share))  # Iray's, per cm2 Factor (measured)
+        sky = {"Environment Mode": "Sun-Sky Only", "Draw Dome": False, "SS Day": day, "SS Time": seconds,
+               "SS Latitude": lat, "SS Sun Disk Intensity": disk}
+        shot = plane_shot(name, 0, dict(ACCEPT_TM, **{"cm2 Factor": ACCEPT_TARGET / pixel}), sky, [])
+        shot.update(check="colour", sun_elevation=el)
         out.append(shot)
+    sky_shot("sky-plane-noon", MARCH, 43200)
+    sky_shot("sky-plane-9am", MARCH, 32400)
+    for day, hours in ((MARCH, (8.5, 10.0, 11.0, 14.0, 16.0, 17.5)), (JUNE, (9.0, 11.0, 13.5))):
+        for h in hours:
+            sky_shot(f"sky-{day}-{int(h * 10):03d}", day, int(h * 3600))
+    for target, day, lat in ((3.0, MARCH, SKY_LAT), (5.5, MARCH, SKY_LAT), (8.5, MARCH, SKY_LAT),
+                             (14.0, MARCH, SKY_LAT), (25.0, MARCH, SKY_LAT), (47.0, JUNE, SKY_LAT),
+                             (67.0, JUNE, SKY_LAT), (85.0, JUNE, 26.0)):
+        sky_shot(f"sky-v-{target:g}", day, sun_time(target, day, lat), lat)
+    for target, day in ((5.5, MARCH), (25.0, MARCH), (67.0, JUNE)):
+        sky_shot(f"sky-only-{target:g}", day, sun_time(target, day, SKY_LAT), disk=0.0)
+    sky_shot("sky-half-47", JUNE, sun_time(47.0, JUNE, SKY_LAT), disk=0.5)
     # emission (the plate is exported too: its material carries it); lm and W are spread over its area
     area = (PLATE / 100.0) ** 2
     cam = emission()["camera"]

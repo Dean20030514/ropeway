@@ -11,7 +11,7 @@ import os
 
 import bpy
 
-from mathutils import Matrix, Vector
+from mathutils import Matrix
 
 from .dbb_format import camera as C
 from .dbb_format import lights as L
@@ -53,6 +53,101 @@ def _spot_profile(data, spec):
     nt.links.new(clamp.outputs[0], power.inputs[0])
     power.inputs[1].default_value = spec["beam_exponent"]
     nt.links.new(power.outputs[0], emission.inputs["Strength"])
+
+
+def _math(nt, op, a, b=None):
+    """A Math node's output: op of a and b (sockets or numbers)."""
+    n = nt.nodes.new("ShaderNodeMath")
+    n.operation = op
+    for i, v in enumerate((a, b)):
+        if v is None:
+            continue
+        if isinstance(v, (int, float)):
+            n.inputs[i].default_value = v
+        else:
+            nt.links.new(v, n.inputs[i])
+    return n.outputs[0]
+
+
+def _spot_area_profile(data, spec):
+    """An area light shining as Iray's spot does from every point of it: its emission is the spot's falloff by the
+    direction it shines in (Geometry > Incoming in the light's space: an area light's Normal is its face's) over
+    cos t, since an area light's intensity already has cos t in it (Cycles)."""
+    nt = _nodes(data)
+    emission = next((n for n in nt.nodes if n.type == "EMISSION"), None)
+    if emission is None:
+        return
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    local = nt.nodes.new("ShaderNodeVectorTransform")
+    local.vector_type = "VECTOR"
+    local.convert_from = "WORLD"
+    local.convert_to = "OBJECT"
+    nt.links.new(geo.outputs["Incoming"], local.inputs[0])
+    unit = nt.nodes.new("ShaderNodeVectorMath")
+    unit.operation = "NORMALIZE"
+    nt.links.new(local.outputs[0], unit.inputs[0])
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(unit.outputs[0], sep.inputs[0])
+    ca = spec["spot_cos"]
+    # cos t = -z, as in _spot_profile
+    lin = nt.nodes.new("ShaderNodeMath")
+    lin.operation = "MULTIPLY_ADD"
+    nt.links.new(sep.outputs["Z"], lin.inputs[0])
+    lin.inputs[1].default_value = -1.0 / (1.0 - ca)
+    lin.inputs[2].default_value = -ca / (1.0 - ca)
+    falloff = _math(nt, "POWER", _math(nt, "MAXIMUM", lin.outputs[0], 0.0), spec["beam_exponent"])
+    cos_t = _math(nt, "MAXIMUM", _math(nt, "MULTIPLY", sep.outputs["Z"], -1.0), 1e-3)
+    nt.links.new(_math(nt, "DIVIDE", falloff, cos_t), emission.inputs["Strength"])
+
+
+def _tube_object(rec, spec, collection, name):
+    """Iray's cylinder light: an open tube along local X (spec length and diameter) emitting from its outside (and its
+    inside when Two Sided) with the radiance of its power over its area; rays pass through it, it casts no shadow
+    and the camera sees it only with Render Emitter on (Cycles; EEVEE lights only with emitting meshes' own means)."""
+    segments = 48
+    r, half = spec["diameter"] / 2.0, spec["length"] / 2.0
+    verts = [(x, r * math.cos(2.0 * math.pi * i / segments), r * math.sin(2.0 * math.pi * i / segments))
+             for x in (-half, half) for i in range(segments)]
+    # (i, i + 1) at -X, then their +X ends: the face normal points outward
+    faces = [(i, (i + 1) % segments, segments + (i + 1) % segments, segments + i) for i in range(segments)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    mat = bpy.data.materials.new(name)
+    nt = _nodes(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = list(spec["rgb"]) + [1.0]
+    strength = spec["energy"] / (math.pi * math.pi * max(spec["diameter"], 1e-4) * max(spec["length"], 1e-4))
+    if spec["back"]:
+        em.inputs["Strength"].default_value = strength
+    else:  # outward only: nothing from the back of a face
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        front = nt.nodes.new("ShaderNodeMath")
+        front.operation = "MULTIPLY_ADD"
+        nt.links.new(geo.outputs["Backfacing"], front.inputs[0])
+        front.inputs[1].default_value = -strength
+        front.inputs[2].default_value = strength
+        nt.links.new(front.outputs[0], em.inputs["Strength"])
+    see_through = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(em.outputs[0], add.inputs[0])
+    nt.links.new(see_through.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs["Surface"])
+    me.materials.append(mat)
+    obj = bpy.data.objects.new(name, me)
+    obj["dbb_light"] = rec["name"]
+    collection.objects.link(obj)
+    obj.visible_camera = bool(rec["render_emitter"])
+    obj.visible_shadow = False
+    if rec["illumination"] == "diffuse":
+        obj.visible_glossy = False
+    elif rec["illumination"] == "specular":
+        obj.visible_diffuse = False
+    elif rec["illumination"] == "off":
+        obj.hide_render = True
+    return obj
 
 
 def _ies_profile(data, path, scale):
@@ -97,6 +192,8 @@ def _light_object(rec, spec, collection, name):
         data.size = max(spec["size"], 1e-4)
         if spec["shape"] in ("RECTANGLE", "ELLIPSE"):
             data.size_y = max(spec["size_y"], 1e-4)
+        if spec["spot_area"]:
+            _spot_area_profile(data, spec)
         cycles = getattr(data, "cycles", None)  # Cycles' own light settings (the add-on registers them)
         if rec["portal"] and cycles is not None and hasattr(cycles, "is_portal"):
             cycles.is_portal = True
@@ -130,7 +227,8 @@ def build_lights(context, manifest, collection, parent_of, report):
         spec = L.blender_light(rec)
         if spec["approximate"]:
             report.warn(f"{rec['label']}: {spec['approximate']}")
-        obj = _light_object(rec, spec, collection, rec["label"])
+        tube = spec["type"] == "TUBE"
+        obj = (_tube_object if tube else _light_object)(rec, spec, collection, rec["label"])
         made = [obj]
         if rec.get("ies"):
             path = package.resolve_image(folder, rec["ies"])
@@ -140,6 +238,8 @@ def build_lights(context, manifest, collection, parent_of, report):
                     scale = L.ies_scale(f.read(), rec)
             if spec["type"] == "POINT" and scale is not None:
                 _ies_profile(obj.data, path, scale)
+            elif spec["type"] != "POINT":
+                report.warn(f"{rec['label']}: light profile not used (only on point lights)")
             else:
                 report.warn(f"{rec['label']}: light profile not used ({path}: not found, not an IES file or not "
                             "type C photometry)")
@@ -154,7 +254,7 @@ def build_lights(context, manifest, collection, parent_of, report):
                 report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
         # a light shines down its local -Z and keeps its own axes through the change of axes, as a camera does
         obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"]))
-        if spec["back"]:  # Two Sided: each side emits as much
+        if spec["back"] and not tube:  # Two Sided: each side emits as much (a tube's inside: its own faces)
             back = _light_object(rec, spec, collection, rec["label"] + " (back)")
             back.parent = obj
             back.matrix_parent_inverse = Matrix.Identity(4)
@@ -167,23 +267,42 @@ def build_lights(context, manifest, collection, parent_of, report):
     return out
 
 
-def _sky_node(nt, env, report):
-    """Blender's sky with Iray's sun at its place; its strength is scaled as Iray's measured at noon (approximate)."""
-    sky = nt.nodes.new("ShaderNodeTexSky")
-    for kind in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING"):
-        try:
-            sky.sky_type = kind
-            break
-        except TypeError:
-            continue
-    d = L.sun_direction(env["sun_sky"])
-    db = Vector((d[0], -d[2], d[1]))  # Daz axes to Blender's
-    sky.sun_elevation = math.asin(max(-1.0, min(1.0, db.z)))
-    sky.sun_rotation = L.sky_rotation(db.x, db.y)
+def _sky_color(nt, env, report):
+    """Iray's sun and sky (dbb_format.lights.sky_world): Blender's sky texture without its sun disc times sky_rgb, plus
+    the disc alone (the texture with it minus without) times sun_rgb. Returns the colour socket and the strength. The
+    texture with the disc is the one Cycles finds to sample the sun."""
+    w = L.sky_world(env["sun_sky"])
+
+    def sky(disc):
+        n = nt.nodes.new("ShaderNodeTexSky")
+        for kind in ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING"):
+            try:
+                n.sky_type = kind
+                break
+            except TypeError:
+                continue
+        n.sun_elevation = w["elevation"]
+        n.sun_rotation = w["rotation"]
+        n.sun_disc = disc
+        return n
+
+    def mix(blend, a, b):
+        m = nt.nodes.new("ShaderNodeMix")
+        m.data_type = "RGBA"
+        m.blend_type = blend
+        m.inputs["Factor"].default_value = 1.0
+        for socket, v in ((m.inputs["A"], a), (m.inputs["B"], b)):
+            if isinstance(v, list):
+                socket.default_value = v + [1.0]
+            else:
+                nt.links.new(v, socket)
+        return m.outputs["Result"]
+    with_sun, without = sky(True), sky(False)
+    sun = mix("SUBTRACT", with_sun.outputs["Color"], without.outputs["Color"])
+    color = mix("ADD", mix("MULTIPLY", without.outputs["Color"], w["sky_rgb"]), mix("MULTIPLY", sun, w["sun_rgb"]))
     if env["sun_sky"]["haze"] > 0.0:
         report.warn(f"sun and sky: Daz's haze ({env['sun_sky']['haze']:g}) is not carried over")
-    report.warn("sun and sky: Blender's sky approximates Iray's (the sun is at its place)")
-    return sky
+    return color, w["strength"]
 
 
 def set_world(context, manifest, made_lights, report):
@@ -202,9 +321,9 @@ def set_world(context, manifest, made_lights, report):
         if mode == "scene_only":
             bg.inputs["Strength"].default_value = 0.0
         elif mode == "sun_sky_only":
-            sky = _sky_node(nt, env, report)
-            nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
-            bg.inputs["Strength"].default_value = L.sky_strength(env["sun_sky"])
+            color, strength = _sky_color(nt, env, report)
+            nt.links.new(color, bg.inputs["Color"])
+            bg.inputs["Strength"].default_value = strength
         else:
             bg.inputs["Strength"].default_value = env["intensity"]
             tint = list(env["tint"]) + [1.0]

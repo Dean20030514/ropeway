@@ -15,11 +15,16 @@ photometric, a distant light at 3000 K), a dome with a map, Daz's tone mapper, a
     `set_world=False` leaves the world and the exposure alone;
   - Environment Mode: Scene Only gives a black world, Sun-Sky Only Blender's sky with the lights hidden for
     rendering, Draw Dome off a dome the camera does not see; Illumination Off, Diffuse Only;
-  - emission in lm is spread over the material's area; a package of lights alone imports.
+  - emission in lm is spread over the material's area; a package of lights alone imports;
+  - a cylinder becomes an open tube (2 x Width along X, Height across) emitting outward, hidden from the camera and
+    from shadows; a rectangle spot an area light shining by the spot's profile; a spot not photometric falls off
+    with exponent 4; the sun and sky are two sky textures (with and without the sun disc) tinted apart, the sun's by
+    SS Sun Disk Intensity.
 Negative controls: the matrices without the change of axes, the exposure with set_world=False.
 """
 
 import copy
+import math
 import os
 import sys
 import tempfile
@@ -214,6 +219,82 @@ def main():
         else:
             checks["draw_dome_off"] = "LIGHT_PATH" in types and all(o.hide_render for o in lights)
     info["modes"] = modes
+
+    # a cylinder (an emitting tube), a rectangle spot (an area light shining as the spot), a spot not photometric
+    # (exponent 4 whatever its Beam Exponent), the sun and sky apart with SS Sun Disk Intensity
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    importer = _ext.install()
+    scene = bpy.context.scene
+    m4, _ = synth.add_cube_lights(*synth.cube_figure_package())
+    m4 = {k: copy.deepcopy(v) for k, v in m4.items() if k != "objects"}
+    m4["objects"] = []
+    m4["lights"] = [
+        synth.light("Tube", synth.look_at([0.0, 100.0, 0.0], [0.0, 0.0, 1.0]), shape="cylinder", width=20.0,
+                    height=60.0),
+        synth.light("Panel_Spot", synth.look_at([50.0, 120.0, 0.0], [0.0, 0.0, 0.0]), kind="spot",
+                    shape="rectangle", width=60.0, height=20.0),
+        synth.light("Plain_Spot", synth.look_at([-50.0, 120.0, 0.0], [0.0, 0.0, 0.0]), kind="spot",
+                    photometric=False, scale=1.0, exponent=20.0),
+    ]
+    m4["lights"][0]["render_emitter"] = False
+    m4["environment"].update(mode="sun_sky_only", map=None)
+    m4["environment"]["sun_sky"].update(time=43200.0, sun_disk_intensity=0.5)
+    with tempfile.TemporaryDirectory() as tmp:
+        package.write_package(tmp, m4, {})
+        report = importer.import_package(tmp, bpy.context)
+    made = light_objects(report)
+    shapes = {}
+    tube = made.get("Tube", [None])[0]
+    spec = L.blender_light(m4["lights"][0])
+    if tube is not None and tube.type == "MESH":
+        xs = [v.co.x for v in tube.data.vertices]
+        rs = [(v.co.y ** 2 + v.co.z ** 2) ** 0.5 for v in tube.data.vertices]
+        nt = tube.data.materials[0].node_tree
+        front = next((n for n in nt.nodes if n.type == "MATH" and n.operation == "MULTIPLY_ADD"), None)
+        want = spec["energy"] / (math.pi ** 2 * 0.6 * 0.4)
+        shapes["tube"] = {"length": max(xs) - min(xs), "radius": [min(rs), max(rs)], "faces": len(tube.data.polygons),
+                          "strength": [front.inputs[2].default_value if front else None, want],
+                          "camera": tube.visible_camera, "shadow": tube.visible_shadow,
+                          "types": sorted({n.type for n in nt.nodes})}
+        # outward faces: a face's normal points away from the tube's axis
+        out = all(p.normal.dot(Vector((0.0, p.center.y, p.center.z))) > 0.0 for p in tube.data.polygons)
+        checks["cylinder_tube"] = len(made["Tube"]) == 1 and abs(max(xs) - min(xs) - 0.4) < TOL and \
+            abs(min(rs) - 0.3) < TOL and abs(max(rs) - 0.3) < TOL and out and front is not None and \
+            abs(front.inputs[2].default_value - want) <= 1e-6 * want and \
+            not tube.visible_camera and not tube.visible_shadow and "BSDF_TRANSPARENT" in shapes["tube"]["types"]
+    else:
+        checks["cylinder_tube"] = False
+    panel = made.get("Panel_Spot", [None])[0]
+    spec = L.blender_light(m4["lights"][1])
+    if panel is not None and panel.type == "LIGHT":
+        d = panel.data
+        types = {n.type for n in d.node_tree.nodes}
+        power = [n for n in d.node_tree.nodes if n.type == "MATH" and n.operation == "POWER"]
+        shapes["panel_spot"] = {"type": d.type, "size": [d.size, d.size_y], "energy": [d.energy, spec["energy"]],
+                                "types": sorted(types)}
+        checks["area_spot"] = d.type == "AREA" and abs(d.size - 0.6) < TOL and abs(d.size_y - 0.2) < TOL and \
+            {"NEW_GEOMETRY", "VECT_TRANSFORM"} <= types and bool(power) and \
+            abs(power[0].inputs[1].default_value - 4.0) < TOL and \
+            abs(d.energy / max(spec["color_only"] if d.use_temperature else spec["rgb"]) - spec["energy"]) <= \
+            1e-4 * spec["energy"]
+    else:
+        checks["area_spot"] = False
+    plain = made.get("Plain_Spot", [None])[0]
+    power = [n for n in plain.data.node_tree.nodes if n.type == "MATH" and n.operation == "POWER"] if plain else []
+    checks["plain_spot_exponent_4"] = bool(power) and abs(power[0].inputs[1].default_value - 4.0) < TOL
+    w = L.sky_world(m4["environment"]["sun_sky"])
+    skies = [n for n in scene.world.node_tree.nodes if n.type == "TEX_SKY"]
+    mixes = [n for n in scene.world.node_tree.nodes if n.type == "MIX" and n.blend_type == "MULTIPLY"]
+    tints = sorted([list(n.inputs["B"].default_value)[:3] for n in mixes])
+    bg = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
+    shapes["sky"] = {"discs": sorted(n.sun_disc for n in skies), "tints": tints,
+                     "want": sorted([w["sky_rgb"], w["sun_rgb"]])}
+    checks["sky_sun_apart"] = sorted(n.sun_disc for n in skies) == [False, True] and \
+        all(abs(n.sun_elevation - w["elevation"]) < TOL for n in skies) and len(tints) == 2 and \
+        all(abs(a - b) < 1e-5 for t, u in zip(tints, sorted([w["sky_rgb"], w["sun_rgb"]])) for a, b in zip(t, u)) and \
+        abs(bg.inputs["Strength"].default_value - w["strength"]) < TOL and \
+        abs(w["sun_rgb"][1] - 0.5 * L.sky_ratios(math.degrees(w["elevation"]))[1][1]) < 1e-9
+    info["shapes"] = shapes
     _ext.finish(args, checks, info)
 
 

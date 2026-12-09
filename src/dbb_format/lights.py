@@ -16,8 +16,13 @@ plane, DS 6.26; platform-facts.md "Lights") and tests/blender/light_units.py (Cy
   in every direction); sphere, disc and rectangle emit their flux once, from one side (Two Sided: each side does).
 - Not photometric: Intensity x Intensity Scale is candela on the light's axis: a point or sphere light shines that
   in every direction, a disc or rectangle that on its axis as a Lambertian emitter (flux pi times that), a distant
-  light that many lux; a spot light emits `SPOT_PLAIN` x pi times that in lumen, spread as a photometric spot. No
-  temperature applies.
+  light that many lux; a cylinder shines as a point light. A spot light emits `SPOT_PLAIN` x pi x Intensity
+  lumen (its Intensity Scale and Light Geometry change nothing), spread as a photometric spot of exponent
+  `SPOT_PLAIN_EXPONENT` whatever its Beam Exponent. No temperature applies.
+- A cylinder (photometric): an open tube along the light's X, 2 x Width long and Height across, its flux shining out
+  of its side as a Lambertian emitter (Blender: an emitting mesh).
+- A photometric spot light with a Light Geometry: every point of its rectangle or disc shines as the spot does (Blender: an area
+  light whose emission follows the spot's profile over cos t); a sphere or cylinder spot as a rectangle, fitted.
 - Colour and temperature tint, never dim: the light's linear colour (the package holds Daz's 8-bit colours linear)
   times its temperature's colour, scaled back to luminance 1 (Color [0.5, 0.5, 0.5] lights as white does).
 - A spot light's intensity at angle t from its axis is I0 ((cos t - cos a) / (1 - cos a))^e inside its half spread a
@@ -28,6 +33,9 @@ plane, DS 6.26; platform-facts.md "Lights") and tests/blender/light_units.py (Cy
   equirectangular map at the same place once the axes are converted.
 - The sun of Sun-Sky Only: the position of the sun at the SS Day (Julian day number), SS Time (local seconds) and SS
   UTC Offset, seen from SS Latitude and Longitude, with Daz's -Z north and +X east (`sun_direction`).
+- The sun and sky: Blender's sky texture (Multiple Scattering) at `sky_strength`, its sky and its sun disc each scaled
+  per channel by what Iray's gives the plane at that sun elevation (`SKY_TABLE`, SS Haze 0); SS Sun Disk Intensity
+  scales the sun.
 - The tone mapper scales a pixel by `exposure_scale` per unit of radiance; Blender's exposure is log2 of it.
 """
 
@@ -35,10 +43,13 @@ import math
 
 LUX = 5.06e-5  # Blender irradiance per lux (distant 5.063e-5, rectangle/disc/sphere 5.03-5.09e-5, point 5.052e-5)
 POINT_FLUX = 4.0  # an Iray point light's emission over an isotropic light's of the same flux
-SPOT_PLAIN = 1000.0  # a non-photometric spot light's lumen over pi x Intensity x Intensity Scale
+SPOT_PLAIN = 1000.0  # a non-photometric spot light's lumen over pi x Intensity (Intensity Scale ignored: 1 and 2)
+SPOT_PLAIN_EXPONENT = 4.0  # ... and its falloff whatever its Beam Exponent (1, 4, 20 alike at 30-120 degrees)
 PLAIN_AREA = 1.05  # a non-photometric area light's flux over pi x its candela (rectangles 20x20 to 60x60 cm and a
 # 40 cm disc: 1.008 to 1.11, larger ones brighter; within 6% of this)
-CYLINDER_POWER = 0.40  # Blender area power (as a Width x Height rectangle) over LUX x flux; approximate (+-15%)
+# a sphere or cylinder spot light as a Height x Height or Width x Height rectangle spot at this share of its power
+# (fitted at 60 degrees, exponent 4, 100 cm: centre and profile within 4%)
+SPOT_SHAPE_POWER = {"sphere": 0.93, "cylinder": 0.87}
 EMISSION_CD = 1.5955e-5  # Blender emission strength (radiance) per cd/m^2 of Iray Uber's Luminance
 EMISSION_UNITS = {"cd/m^2": 1.0, "kcd/m^2": 1000.0, "cd/ft^2": 10.7639, "cd/cm^2": 10000.0}
 TONE_ISO = 2.688  # pixel per unit radiance at ISO 100, Shutter Speed 128 (1/x), F/Stop 8, cm^2 Factor 1; scales
@@ -48,10 +59,35 @@ TONE_OFF = 19800.0  # ... with Tone Mapping off: the same scale, written without
 # Cycles turns an IES file's candela into 4 pi / 177.83 W (intern/cycles/util/ies.cpp); Iray scales a profile to the
 # flux of a physical source (platform-facts.md "Lights and environment")
 IES_K = 177.83
-# Blender sky strength (Multiple Scattering) for Daz's sun and sky at SS Multiplier 0.10132: the plane lit as Iray
-# lights it at noon (sun at 40 degrees; acceptance run 20261209-060510-Light: 0.165 at 0.007); 24% darker at 9:00
+# Blender sky strength (Multiple Scattering) for Daz's sun and sky at SS Multiplier 0.10132, before SKY_TABLE
 SKY_K = 0.0424
 SKY_MULTIPLIER = 0.10132  # Daz's default SS Multiplier
+# Iray's sun and sky over Blender's at SKY_K, per channel: (sun elevation in degrees, the sky alone (the texture
+# without its sun disc), the sun alone (the disc)), what each gives the plane (Iray: SS Sun Disk Intensity 0 for the
+# sky alone; runs 20261209-071125, -072751 and -073438-Light, SS Haze 0; the elevation alone decides: days and
+# latitudes agree). At 2 degrees the sun is under 1% of the light: its row repeats 4 degrees'. Under 2 degrees not
+# measured (Iray clipped)
+SKY_TABLE = (
+    (2.0, (8.091, 7.211, 5.258), (0.248, 0.374, 0.689)),
+    (4.0, (6.054, 4.951, 3.727), (0.248, 0.374, 0.689)),
+    (7.11, (4.722, 3.647, 2.801), (0.405, 0.516, 0.702)),
+    (10.0, (4.123, 3.153, 2.488), (0.476, 0.587, 0.740)),
+    (12.62, (3.783, 2.936, 2.412), (0.548, 0.648, 0.786)),
+    (16.0, (3.507, 2.778, 2.392), (0.584, 0.681, 0.784)),
+    (20.8, (3.198, 2.645, 2.445), (0.641, 0.734, 0.828)),
+    (23.13, (3.116, 2.612, 2.479), (0.658, 0.755, 0.832)),
+    (27.0, (2.964, 2.549, 2.497), (0.680, 0.771, 0.840)),
+    (31.84, (2.807, 2.472, 2.503), (0.705, 0.797, 0.862)),
+    (34.73, (2.714, 2.428, 2.484), (0.716, 0.802, 0.864)),
+    (39.93, (2.607, 2.353, 2.428), (0.728, 0.817, 0.870)),
+    (44.96, (2.500, 2.276, 2.339), (0.742, 0.827, 0.876)),
+    (50.0, (2.407, 2.188, 2.243), (0.743, 0.829, 0.872)),
+    (54.31, (2.321, 2.113, 2.139), (0.753, 0.835, 0.889)),
+    (62.0, (2.197, 2.007, 1.988), (0.764, 0.846, 0.882)),
+    (72.67, (2.089, 1.887, 1.850), (0.765, 0.850, 0.884)),
+    (80.0, (2.074, 1.889, 1.854), (0.769, 0.853, 0.889)),
+    (88.0, (2.156, 2.018, 2.107), (0.773, 0.852, 0.898)),
+)
 
 
 def luminance(rgb):
@@ -111,7 +147,7 @@ def flux(light):
     if light["photometric"]:
         return light["flux"] * light["intensity"]
     if light["kind"] == "spot":
-        return SPOT_PLAIN * math.pi * candela(light)
+        return SPOT_PLAIN * math.pi * light["intensity"]
     if light["kind"] == "distant":
         return candela(light)
     return None
@@ -133,18 +169,25 @@ def spot_profile(light, angle):
     c = math.cos(math.radians(angle))
     if c <= ca:
         return 0.0
-    return ((c - ca) / (1.0 - ca)) ** light["beam_exponent"]
+    return ((c - ca) / (1.0 - ca)) ** spot_exponent(light)
+
+
+def spot_exponent(light):
+    """The exponent of a spot light's falloff: its Beam Exponent, or SPOT_PLAIN_EXPONENT when not photometric."""
+    return light["beam_exponent"] if light["photometric"] else SPOT_PLAIN_EXPONENT
 
 
 def blender_light(light):
-    """The Blender light for a Light record: a dict with `type` (POINT, SPOT, SUN, AREA), `energy` (W, or the sun's
-    strength, for a light of luminance-1 colour `rgb`), `rgb`, `temperature` (None: use rgb as it is), and as the type
-    needs `shape`, `size`, `size_y` (m), `radius` (m), `spot_size` (radians), `spot_cos` and `beam_exponent` (the
-    profile the importer gives the spot's emission), `back` (a second, back-facing area light: Two Sided),
+    """The Blender light for a Light record: a dict with `type` (POINT, SPOT, SUN, AREA, or TUBE: an emitting mesh,
+    Blender has no such light), `energy` (W, or the sun's strength, for a light of luminance-1 colour `rgb`), `rgb`,
+    `temperature` (None: use rgb as it is), and as the type needs `shape`, `size`, `size_y` (m), `radius` (m),
+    `spot_size` (radians), `spot_cos` and `beam_exponent` (the profile the importer gives the spot's emission),
+    `spot_area` (an area light shining as a spot: the profile by the direction it shines in, over cos t), `length` and
+    `diameter` (m, a tube along the light's X), `back` (Two Sided: an area light's back, a tube's inside),
     `approximate` (a message: Blender has no such light)."""
     phi = flux(light)
     plain = None if light["photometric"] else candela(light)
-    out = {"rgb": light_rgb(light), "temperature": None, "approximate": None, "back": False}
+    out = {"rgb": light_rgb(light), "temperature": None, "approximate": None, "back": False, "spot_area": False}
     if light["photometric"]:
         # the importer may use Blender's own temperature (the same colour): rgb is then the colour alone
         rgb = linear_color(light["color"])
@@ -158,35 +201,49 @@ def blender_light(light):
         out.update(type="SUN", energy=LUX * phi)  # Blender's sun strength is irradiance
         return out
     shape = light["shape"]
+    if light["kind"] == "spot" and plain is not None:  # Iray renders a non-photometric spot as a point spot
+        shape = "point"
     if light["kind"] == "spot":
         ca = spot_cos(light)
-        e = light["beam_exponent"]
+        e = spot_exponent(light)
         # Blender's spot shines P / (4 pi) on its axis (as a point light); Iray's I0 = phi (e + 1) / (2 pi (1 - cos a))
         energy = 2.0 * LUX * phi * (e + 1.0) / (1.0 - ca)
-        radius = {"point": 0.0, "sphere": height / 2.0, "disc": height / 2.0,
-                  "rectangle": math.sqrt(width * height / math.pi), "cylinder": math.sqrt(width * height / math.pi)}
-        out.update(type="SPOT", energy=energy, radius=radius[shape], spot_size=2.0 * math.acos(ca), spot_cos=ca,
-                   beam_exponent=e)
-        if shape not in ("point",):
-            out["approximate"] = f"a {shape} spot light becomes a spot light of that size"
+        out.update(spot_cos=ca, beam_exponent=e)
+        if shape == "point":
+            out.update(type="SPOT", energy=energy, radius=0.0, spot_size=2.0 * math.acos(ca))
+            return out
+        # every point of the area shines as the spot does: an area light of power P shines P cos t / pi, so its
+        # emission is the profile over cos t and P = pi I0
+        size = {"rectangle": (width, height), "disc": (height, height), "sphere": (height, height),
+                "cylinder": (width, height)}[shape]
+        out.update(type="AREA", energy=SPOT_SHAPE_POWER.get(shape, 1.0) * energy / 4.0, spot_area=True,
+                   shape="DISK" if shape == "disc" else "RECTANGLE", size=size[0], size_y=size[1])
+        if shape in SPOT_SHAPE_POWER:
+            out["approximate"] = f"a {shape} spot light becomes a rectangular spot light"
         return out
-    if shape in ("point", "sphere"):
-        # Blender's point light shines P / (4 pi) every way; Iray's photometric point Phi / pi, its sphere Phi / (4 pi)
+    if shape in ("point", "sphere") or (shape == "cylinder" and plain is not None):
+        # Blender's point light shines P / (4 pi) every way; Iray's photometric point Phi / pi, its sphere Phi / (4 pi);
+        # a non-photometric cylinder shines as a point light whatever its size
+        if shape == "cylinder":
+            shape = "point"
         if plain is not None:
             energy = 4.0 * math.pi * LUX * plain
         else:
             energy = (POINT_FLUX if shape == "point" else 1.0) * LUX * phi
         out.update(type="POINT", energy=energy, radius=0.0 if shape == "point" else height / 2.0)
         return out
+    if shape == "cylinder":
+        # an open tube along X, 2 x Width long, Height across, its flux out of its side: radiance P / (pi A)
+        out.update(type="TUBE", energy=LUX * phi, length=2.0 * width, diameter=height, back=light["two_sided"])
+        if light["two_sided"]:
+            out["approximate"] = "a Two Sided cylinder light also shines from its inside (not measured)"
+        return out
     # area lights: Blender's power P is the flux of one side, radiance P / (pi A)
     energy = LUX * (PLAIN_AREA * math.pi * plain if plain is not None else phi)
     if shape == "rectangle":
         out.update(type="AREA", energy=energy, shape="RECTANGLE", size=width, size_y=height, back=light["two_sided"])
-    elif shape == "disc":
+    else:
         out.update(type="AREA", energy=energy, shape="DISK", size=height, size_y=height, back=light["two_sided"])
-    else:  # cylinder: no such light in Blender; its light falls off more steeply than a rectangle's
-        out.update(type="AREA", energy=CYLINDER_POWER * energy, shape="RECTANGLE", size=width, size_y=height,
-                   back=light["two_sided"], approximate="a cylinder light becomes a rectangle of its size")
     return out
 
 
@@ -249,6 +306,31 @@ def sky_rotation(x, y):
 def sky_strength(sky):
     """Blender's sky strength for a SunSky record: SKY_K, scaled by Daz's SS Multiplier."""
     return SKY_K * sky["multiplier"] / SKY_MULTIPLIER
+
+
+def sky_ratios(elevation):
+    """(sky, sun) per channel at a sun elevation (degrees): SKY_TABLE, linear between its rows, held beyond them."""
+    rows = SKY_TABLE
+    if elevation <= rows[0][0]:
+        return list(rows[0][1]), list(rows[0][2])
+    for a, b in zip(rows, rows[1:]):
+        if elevation <= b[0]:
+            f = (elevation - a[0]) / (b[0] - a[0])
+            return ([x + (y - x) * f for x, y in zip(a[1], b[1])], [x + (y - x) * f for x, y in zip(a[2], b[2])])
+    return list(rows[-1][1]), list(rows[-1][2])
+
+
+def sky_world(sky):
+    """The importer's world for a SunSky record: Blender's sky texture with its sun at `elevation` and `rotation`
+    (radians); the texture without its sun disc times `sky_rgb` plus the disc alone times `sun_rgb` (SS Sun Disk
+    Intensity in it), at `strength`."""
+    d = sun_direction(sky)
+    x, y, z = d[0], -d[2], d[1]  # Daz axes to Blender's
+    elevation = math.asin(max(-1.0, min(1.0, z)))
+    sky_rgb, sun_rgb = sky_ratios(math.degrees(elevation))
+    k = sky.get("sun_disk_intensity", 1.0)
+    return {"elevation": elevation, "rotation": sky_rotation(x, y), "strength": sky_strength(sky),
+            "sky_rgb": sky_rgb, "sun_rgb": [c * k for c in sun_rgb]}
 
 
 # ------------------------------------------------------------------ environment

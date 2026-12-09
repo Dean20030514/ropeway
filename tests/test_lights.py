@@ -141,6 +141,94 @@ class LightTest(unittest.TestCase):
                 with self.subTest(spread=spread, exponent=e, angle=deg):
                     self.assertLess(abs(lights.spot_profile(rec, deg) - want), 0.035)
 
+    def test_plain_spot_ignores_beam_exponent(self):
+        # Iray (run 20261209-071125-Light): a non-photometric spot's centre and profile are the same for exponents 1,
+        # 4 and 20 at spreads 30-120 degrees; Cycles matched them all with exponent 4 (centre 1.003-1.013)
+        def plain(e):
+            return light(kind="spot", photometric=False, intensity_scale=1.0, spread_angle=90.0, beam_exponent=e)
+        for e in (1.0, 20.0):
+            with self.subTest(exponent=e):
+                self.assertEqual(lights.blender_light(plain(e))["beam_exponent"], 4.0)
+                self.assertEqual(lights.blender_light(plain(e))["energy"], lights.blender_light(plain(4.0))["energy"])
+                self.assertEqual(lights.spot_profile(plain(e), 20.0), lights.spot_profile(plain(4.0), 20.0))
+        photometric = light(kind="spot", spread_angle=90.0, beam_exponent=20.0)
+        self.assertEqual(lights.blender_light(photometric)["beam_exponent"], 20.0)
+
+    def test_plain_spot_ignores_scale_and_shape(self):
+        # Iray (acceptance run 20261209-074450-Light): Intensity Scale 2 lit the plane as 1 did (Cycles twice as
+        # bright, the profile alike), a rectangle spot rendered pixel for pixel as the point spot
+        def plain(**kw):
+            rec = {"kind": "spot", "photometric": False, "intensity": 1.0, "intensity_scale": 1.0, "spread_angle": 60.0}
+            rec.update(kw)
+            return light(**rec)
+        base = lights.blender_light(plain())
+        for kw in ({"intensity_scale": 2.0}, {"shape": "rectangle", "width": 60.0, "height": 20.0},
+                   {"shape": "disc", "width": 40.0, "height": 40.0}, {"shape": "sphere", "width": 30.0, "height": 30.0}):
+            with self.subTest(**kw):
+                b = lights.blender_light(plain(**kw))
+                self.assertEqual((b["type"], b["energy"], b.get("radius"), b["spot_area"]),
+                                 (base["type"], base["energy"], base["radius"], False))
+        self.assertEqual(base["type"], "SPOT")
+        self.assertAlmostEqual(lights.blender_light(plain(intensity=0.5))["energy"], base["energy"] / 2.0)
+
+    def test_spot_with_a_shape_is_an_area_light(self):
+        # every point of Iray's rectangle or disc spot shines as the spot does (run 20261209-071125-Light: an area
+        # light with the spot's profile over cos t, centre 1.000-1.005, profile within 5%); a sphere or cylinder spot
+        # as a rectangle at a fitted share of the power (within 4% at 60 degrees, exponent 4, 100 cm)
+        spot = {"kind": "spot", "flux": 1500.0, "spread_angle": 60.0, "beam_exponent": 4.0}
+        point = lights.blender_light(light(**spot))
+        self.assertEqual((point["type"], point["radius"]), ("SPOT", 0.0))
+        for shape, w, h, area, size, power in (("rectangle", 60.0, 20.0, "RECTANGLE", (0.6, 0.2), 1.0),
+                                               ("disc", 40.0, 40.0, "DISK", (0.4, 0.4), 1.0),
+                                               ("sphere", 30.0, 30.0, "RECTANGLE", (0.3, 0.3), 0.93),
+                                               ("cylinder", 20.0, 60.0, "RECTANGLE", (0.2, 0.6), 0.87)):
+            with self.subTest(shape=shape):
+                b = lights.blender_light(light(shape=shape, width=w, height=h, **spot))
+                self.assertEqual((b["type"], b["shape"], b["spot_area"]), ("AREA", area, True))
+                self.assertAlmostEqual(b["size"], size[0])
+                self.assertAlmostEqual(b["size_y"], size[1])
+                self.assertEqual((b["spot_cos"], b["beam_exponent"]), (point["spot_cos"], 4.0))
+                # on its axis an area light of power P shines P / pi, a spot light P / (4 pi)
+                self.assertAlmostEqual(b["energy"] / math.pi / (point["energy"] / (4.0 * math.pi)), power)
+                self.assertEqual(b["approximate"] is not None, power != 1.0)
+
+    def test_cylinder_is_an_open_tube(self):
+        # Iray's cylinder light (runs 20261209-071125 and -072751-Light): an open tube along the light's X, 2 x Width
+        # long and Height across, its flux shining out of its side; Cycles' emitting tube within 1% at 50-400 cm,
+        # 20x60 to 40x120 cm, lying and standing. Not photometric: a point light of that candela below it (within
+        # 1.2%, whatever its size)
+        b = lights.blender_light(light(flux=1500.0, shape="cylinder", width=20.0, height=60.0))
+        self.assertEqual(b["type"], "TUBE")
+        self.assertAlmostEqual(b["length"], 0.4)
+        self.assertAlmostEqual(b["diameter"], 0.6)
+        self.assertAlmostEqual(b["energy"], lights.LUX * 1500.0)
+        self.assertIsNone(b["approximate"])
+        plain = lights.blender_light(light(photometric=False, intensity_scale=1000.0, shape="cylinder", width=20.0,
+                                           height=60.0))
+        point = lights.blender_light(light(photometric=False, intensity_scale=1000.0))
+        self.assertEqual((plain["type"], plain["radius"], plain["energy"]), ("POINT", 0.0, point["energy"]))
+
+    def test_sky_against_iray(self):
+        # Iray's sky and sun over Blender's, per channel, at the elevations measured (runs 20261209-071125, -072751,
+        # -073438-Light); linear between them, held beyond
+        sky, sun = lights.sky_ratios(39.93)
+        self.assertEqual((sky, sun), ([2.607, 2.353, 2.428], [0.728, 0.817, 0.870]))
+        sky, sun = lights.sky_ratios((39.93 + 44.96) / 2.0)
+        self.assertAlmostEqual(sky[0], (2.607 + 2.500) / 2.0)
+        self.assertAlmostEqual(sun[2], (0.870 + 0.876) / 2.0)
+        self.assertEqual(lights.sky_ratios(-5.0), lights.sky_ratios(2.0))
+        self.assertEqual(lights.sky_ratios(95.0), lights.sky_ratios(88.0))
+        # the world for a SunSky record: the sun where it is, its disc's share scaled by SS Sun Disk Intensity
+        rec = synth.sun_sky(time=43200.0)
+        w = lights.sky_world(rec)
+        self.assertAlmostEqual(math.degrees(w["elevation"]), 39.93, delta=0.05)
+        self.assertEqual(w["strength"], lights.sky_strength(rec))
+        half = lights.sky_world(dict(rec, sun_disk_intensity=0.5))
+        self.assertEqual(half["sky_rgb"], w["sky_rgb"])
+        self.assertEqual([2.0 * c for c in half["sun_rgb"]], w["sun_rgb"])
+        rec.pop("sun_disk_intensity", None)  # a record without it (format 0.12 before it was added): 1
+        self.assertEqual(lights.sky_world(rec)["sun_rgb"], w["sun_rgb"])
+
     def test_dome_directions(self):
         for (rotation, orientation), views in DOME_VIEWS.items():
             env = synth.environment(rotation=rotation, orientation=orientation)

@@ -1315,7 +1315,8 @@ def environment(mode="dome_and_scene", intensity=1.0, tint=(1.0, 1.0, 1.0), imag
 def sun_sky(time=64800.0, sun_node=None):
     """A SunSky record (format/SPEC.md "SunSky"): Daz's defaults (Salt Lake City, 2015-03-10, 18:00 local)."""
     return {"latitude": 40.764259338378906, "longitude": -111.89722442626953, "day": 2457092, "time": float(time),
-            "utc_offset": -6.0, "sun_node": sun_node, "multiplier": 0.10132, "haze": 0.0}
+            "utc_offset": -6.0, "sun_node": sun_node, "multiplier": 0.10132, "haze": 0.0,
+            "sun_disk_intensity": 1.0}
 
 
 def tone_mapping(iso=100.0, shutter=128.0, f_stop=8.0, cm2=1.0, enabled=True):

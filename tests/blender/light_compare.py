@@ -12,18 +12,20 @@ Run: python -I tools/blender_run.py --version all tests/blender/light_compare.py
 
 Checks (shot["check"] from the job):
   - brightness: the plane's centre (4 x 4 px) within 5% of Iray's: every kind of light at two fluxes and two
-    distances, not photometric ones, close-ups, the dome's strength, the tone mapper's ISO, shutter, f-stop and off;
+    distances, not photometric ones, close-ups, cylinders of several sizes and distances (lying, standing, seen), the
+    dome's strength, the tone mapper's ISO, shutter, f-stop and off;
   - spot: along the row through the centre, every 2 x 2 px patch Iray lights above a fifth of the centre within 10%,
-    and none lit where Iray is dark;
+    and none lit where Iray is dark (photometric and not, rectangle and disc spots);
   - colour: the centre's chromaticity per channel within 3% (three temperatures, a tinted light, a tinted dome, an
-    emitter at 2700 K), its brightness within 5%;
+    emitter at 2700 K, the sun and sky at sun elevations 3-85 degrees, the sky alone, half the sun), its brightness
+    within 5%;
   - dome: each of the 6 views of the direction map, its four quadrants' mean colours within 5% of the brightest
     channel (Dome Rotation and Orientation);
   - the sun of the imported sky within 2 degrees of where Daz puts it (noon);
   - every package came in: its lights (and back lights), the world, the exposure the tone mapper gives;
   - negative controls: the exposure left at 0, the dome's rotation dropped, the spot's falloff dropped, a light's
-    temperature dropped: each check fails.
-approximate shots (a cylinder, the sun and sky at 9:00 and noon, a plain spot) are recorded, not checked.
+    temperature dropped, the sun and sky's per-channel scaling dropped: each check fails.
+approximate shots (a sphere and a cylinder spot, a Two Sided cylinder) are recorded, not checked.
 """
 
 import json
@@ -46,7 +48,8 @@ SPOT = 0.10
 COLOUR = 0.03
 DOME = 0.05
 SUN_DEG = 2.0
-NEGATIVE = {"point-1500-100": "exposure", "spot-60-20": "spot_profile", "temperature-2700": "temperature"}
+NEGATIVE = {"point-1500-100": "exposure", "spot-60-20": "spot_profile", "temperature-2700": "temperature",
+            "sky-v-14": "sky_scaling"}
 NEGATIVE_DOME = "dome-rot90x30"
 
 
@@ -218,7 +221,8 @@ def main():
             recs = manifest.get("lights") or []
             want = -1  # the package lost a light
             if len(recs) == len(shot["lights"]):
-                want = sum(2 if L.blender_light(r)["back"] else 1 for r in recs)
+                specs = [L.blender_light(r) for r in recs]  # a Two Sided area light: and its back
+                want = sum(2 if b["back"] and b["type"] == "AREA" else 1 for b in specs)
             got = sum(len(v["objects"]) for v in report["lights"].values())
             exposure = L.exposure(manifest["tone_mapping"]) if manifest.get("tone_mapping") else None
             res["imported"] = {"lights": [got, want], "world": report["scene"].get("world"),
@@ -260,14 +264,18 @@ def main():
                 elif neg == "temperature":
                     light = next(o for o in scene.objects if o.type == "LIGHT")
                     light.data.use_temperature = False
+                elif neg == "sky_scaling":  # Blender's sky as it is, at the strength the table is relative to
+                    for n in scene.world.node_tree.nodes:
+                        if n.type == "MIX" and n.blend_type == "MULTIPLY":
+                            n.inputs["B"].default_value = (1.0, 1.0, 1.0, 1.0)
                 cn = render(scene, os.path.join(run, f"cycles-{version}-negative-{shot['package'][4:]}.exr"))
                 if neg == "dome_rotation":
                     info["negative"].setdefault(neg, []).append(dome_quadrants(iray, cn))
                 elif neg == "spot_profile":
                     info["negative"][neg] = spot_profile(iray, cn)
-                elif neg == "temperature":
+                elif neg in ("temperature", "sky_scaling"):
                     b = brightness(iray, cn)
-                    info["negative"][neg] = chroma_errors(b["iray"], b["cycles"])
+                    info["negative"][neg] = chroma_errors(b["iray"], b["cycles"]) + [abs(b["ratio"] - 1.0)]
                 else:
                     info["negative"][neg] = brightness(iray, cn)["ratio"]
             if name == "sky-plane-noon":
@@ -308,7 +316,9 @@ def main():
     checks["negative_dome_rotation"] = len(neg.get("dome_rotation", [])) == 6 and \
         sum(q > DOME for q in neg["dome_rotation"]) >= 4
     checks["negative_spot_profile"] = "spot_profile" in neg and not spot_ok(neg["spot_profile"])
-    checks["negative_temperature"] = "temperature" in neg and any(e > COLOUR for e in neg["temperature"])
+    checks["negative_temperature"] = "temperature" in neg and any(e > COLOUR for e in neg["temperature"][:3])
+    checks["negative_sky_scaling"] = "sky_scaling" in neg and (any(e > COLOUR for e in neg["sky_scaling"][:3])
+                                                                or neg["sky_scaling"][3] > BRIGHT)
     info["approximate"] = {n: {k: r.get(k) for k in ("ratio", "iray_peak")} for n, r in info["shots"].items()
                            if r["check"] == "approximate"}
     info["failed"] = sorted(n for n, r in info["shots"].items() if r["check"] != "approximate" and not ok(r))

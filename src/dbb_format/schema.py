@@ -193,6 +193,7 @@ RECORDS = {
         "sun_node": F("mat4|null"),
         "multiplier": F("number"),
         "haze": F("number"),
+        "sun_disk_intensity": F("number", "no"),
     },
     "ToneMapping": {
         "enabled": F("boolean"),
@@ -1302,9 +1303,10 @@ def _light_rules(manifest, object_ids, errors):
         sky = env["sun_sky"]
         if not -90 <= sky["latitude"] <= 90 or not -180 <= sky["longitude"] <= 180:
             errors.append("environment.sun_sky: latitude must be within -90..90, longitude -180..180")
-        if not 0 <= sky["time"] < 86400 or sky["day"] < 0 or sky["multiplier"] < 0 or sky["haze"] < 0:
-            errors.append("environment.sun_sky: time must be within 0..86399 seconds; day, multiplier and haze not "
-                          "negative")
+        if not 0 <= sky["time"] < 86400 or sky["day"] < 0 or sky["multiplier"] < 0 or sky["haze"] < 0 or \
+                sky.get("sun_disk_intensity", 1.0) < 0:
+            errors.append("environment.sun_sky: time must be within 0..86399 seconds; day, multiplier, haze and "
+                          "sun_disk_intensity not negative")
     tm = manifest.get("tone_mapping")
     if tm:
         for key in ("shutter_speed", "f_stop", "cm2_factor", "gamma"):

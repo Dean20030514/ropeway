@@ -695,7 +695,7 @@ may hold lights or an environment only.
 - `world_matrix` is the light node's `getWSTransform()`, as `Camera.world_matrix`: a light shines down its local -Z
   axis, as Blender's do; area lights emit from that side only (Two Sided: from both, each side as much). A rectangle's
   Width runs along its local X, its Height along Y; a disc's and a sphere's diameter is the Height (Width is not
-  used); a cylinder is Width across and Height long, along its local Y.
+  used); a cylinder is an open tube along its local X, 2 x Width long and Height across (as Iray renders it).
 - Values are Daz's own: `color` linear (Daz's 8-bit colour with gamma 2.2), `flux` lumen (a distant light: lux),
   `width` and `height` cm, `spread_angle` the full angle in degrees, `temperature` kelvin.
 - Units in Blender: world strength 1 (radiance 1) is Daz's dome at Environment Intensity 1 with a white map; lights,
@@ -705,12 +705,16 @@ may hold lights or an environment only.
   - 1 lux of an Iray light is Blender irradiance `LUX` = 5.06e-5 (a sun of that strength).
   - Photometric lights emit `flux x intensity` (Intensity Scale is ignored). A point light (`shape` point) shines
     4 times what an isotropic light of that flux would; sphere, disc and rectangle lights emit their flux once.
-    Without photometric mode a point light is `intensity x intensity_scale` candela (pi times that in lumen), a spot
-    light 1000 times that flux, a distant light that many lux, and `temperature` does not apply.
+    Without photometric mode a point light is `intensity x intensity_scale` candela (pi times that in lumen), a
+    cylinder a point light, a distant light that many lux, a spot light a point spot of 1000 x pi x `intensity` lumen
+    falling off with exponent 4 (its `intensity_scale`, `beam_exponent` and `shape` change nothing), and
+    `temperature` does not apply.
+  - A photometric cylinder emits its flux from the outside of its tube as a Lambertian surface.
   - `color` and `temperature` tint and never dim: the linear colour times the temperature's colour (a black body,
     as Blender's light temperature), scaled to luminance 1.
   - A spot light shines `I0 ((cos t - cos a) / (1 - cos a))^e` at angle t inside half its spread a (Beam Exponent e),
-    with `I0 = flux (e + 1) / (2 pi (1 - cos a))`.
+    with `I0 = flux (e + 1) / (2 pi (1 - cos a))`. With a rectangle or disc `shape` every point of it shines that
+    intensity per unit of flux in each direction (a sphere's or cylinder's: lights.py fits them).
   - An emissive surface (Iray Uber Luminance) of 1 cd/m^2 is Blender emission strength 1.5955e-5; kcd/m^2, cd/ft^2 and
     cd/cm^2 scale it; lm is spread over the surface, `value / area` cd/m^2 (area in m^2, no pi); W is lm times
     Luminous Efficacy. Emission Temperature tints the colour as a light's temperature does.
@@ -722,6 +726,8 @@ may hold lights or an environment only.
 - `sun_sky` holds what places Iray's sun: the sun is where it stands at `day` (a Julian day number, Daz's SS Day),
   `time` (local seconds), `utc_offset` (hours) seen from `latitude` and `longitude`, with Daz's -Z north and +X east;
   when Daz's SS Sun Node is set, `sun_node` is that node's world matrix and the sun shines down its -Z.
+  `multiplier` scales the sun and the sky, `sun_disk_intensity` the sun alone; the colour and the share of each
+  depend on the sun's elevation (measured, lights.py `SKY_TABLE`).
 - `tone_mapping`: Iray's tone mapper scales a pixel per unit of radiance by `2.688 x film_iso / 100 x (128 /
   shutter_speed) x (8 / f_stop)^2 x cm2_factor` (`shutter_speed` is Daz's 1/x value); at `film_iso` 0 it is 19980 x
   `cm2_factor` whatever the shutter and f-stop (pixel values in cd/m^2), and 19800 when `enabled` is false (written
@@ -992,6 +998,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `sun_node` | mat4\|null | yes | | The world matrix of Daz's SS Sun Node, or null when it is not set. |
 | `multiplier` | number | yes | | Daz's SS Multiplier. |
 | `haze` | number | yes | | Daz's SS Haze. |
+| `sun_disk_intensity` | number | no | | Daz's SS Sun Disk Intensity: scales the sun's own light (0: the sky alone); absent: 1. |
 
 ### ToneMapping
 

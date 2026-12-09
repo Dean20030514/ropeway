@@ -16,7 +16,9 @@
 // every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, format/SPEC.md "Cameras");
 // allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
 // nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
-// updates carries Iray's environment and tone mapper (plan item 19.2, format/SPEC.md "Lights and environment").
+// updates carries Iray's environment and tone mapper when the scene has them (plan item 19.2, format/SPEC.md "Lights
+// and environment"): a scene Daz has not rendered yet may have neither node, and the package then goes without them,
+// with no warning (Iray has nothing set up to carry; a warning would cost the one-click send its quiet ending).
 // poseOnly (plan item 14.2, format/SPEC.md "Pose updates"): the figures of the selection (a selected follower's own
 // figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
 // and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
@@ -2512,8 +2514,9 @@ function renderProp(holders, name) {
 }
 
 function environmentRecords(warnings) {
-    // { environment, mapTexture, tone_mapping } of Iray's render settings, each null when Daz has none (another
-    // renderer, a Daz without Iray); environment.map is filled in when the package is written
+    // { environment, mapTexture, tone_mapping } of Iray's render settings, each null when Daz has none: no
+    // Environment or Tonemapper node in the scene yet (a scene not rendered yet, found by DazBlenderMCP), another
+    // renderer, a Daz without Iray; environment.map is filled in when the package is written
     const hs = renderHolders();
     const missing = [];
     function value(name, fallback) {
@@ -2546,6 +2549,7 @@ function environmentRecords(warnings) {
                 sun_node: sunNode && sunNode.getWSTransform ? cameraMatrix(sunNode) : null,
                 multiplier: Math.max(0, value("SS Multiplier", 0.10132)),
                 haze: Math.max(0, value("SS Haze", 0)),
+                sun_disk_intensity: Math.max(0, value("SS Sun Disk Intensity", 1)),
             },
         };
     }

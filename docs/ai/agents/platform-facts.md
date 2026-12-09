@@ -747,7 +747,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Environment and tone mapping are scene nodes in DS6, not render options: `Scene.addNode(new DzEnvironmentNode())`
   and `new DzTonemapperNode()` (the UI actions are `DzNewEnvironmentNodeAction`, `DzNewTonemapperNodeAction`).
   Environment Mode items: 0 Dome and Scene, 1 Dome Only, 2 Sun-Sky Only, 3 Scene Only. Environment Map is a
-  `DzFloatProperty`: `setMap(App.getImageMgr().getImage(path))`.
+  `DzFloatProperty`: `setMap(App.getImageMgr().getImage(path))`. A scene Daz has not rendered may have neither node
+  yet (DazBlenderMCP, 2026-12-09: no environment and no tone mapper in its package; after its `set_environment` the
+  environment came through, the tone mapper not): the exporter writes none, with no warning (a warning would end
+  every one-click send from a new scene in a report dialog; `tests/daz/export_no_env.dsa`).
 - Size: `DzRenderOptions.imageSize` alone is ignored; set General Render "Pixel Size" with `setValue(new Point(w, h))`
   and "Constrain Proportions" false. `opts.aspect` and `aspectWidth` are read only. Set `opts.renderViewport = false`.
 - Camera: `opts.camera` alone is ignored; also
@@ -879,17 +882,28 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
   of 4 x 5.06e-5 x Φ W (Iray gives every direction a disc's on-axis Φ/π); Sphere a point light of radius Height/2 and
   5.06e-5 x Φ, Blender's soft falloff off (it dims near the sphere by about 1/(1 + r²/d²)); Rectangle an area light
   Width along its X and Height along its Y, Disc a disc of diameter Height (Width unused: 40x10 and 10x40 discs), both
-  5.06e-5 x Φ; Two Sided: each side emits Φ; Cylinder (along its Y) is about a Width x Height rectangle at 0.40 of
-  that power (within 15%).
+  5.06e-5 x Φ; Two Sided: each side emits Φ. Cylinder: an open tube along the light's local X, 2 x Width long and
+  Height across, emitting Φ outward as a Lambertian surface (radiance 5.06e-5 x Φ / (π x its side's area)): 20x60,
+  40x60 and 20x120 at 50-400 cm, lying and standing up, within 1% (the earlier "Width x Height rectangle at 0.40"
+  was 15% off). Render Emitter shows the tube; Two Sided not measured.
 - Not photometric: Intensity x Intensity Scale is the candela on the axis, no temperature. Point and sphere 4π x
   5.06e-5 x I x S W (0.63 and 0.6297 W per 1000 measured), area lights 1.05 π x 5.06e-5 x I x S (1.008-1.11 by size),
-  distant 5.06e-5 x I x S W/m².
+  distant 5.06e-5 x I x S W/m²; a cylinder shines as a point light of that candela whatever its size (10x30, 20x60).
 - Spot: I(θ) = I0 ((cos θ - cos α) / (1 - cos α))^e, α = Spread Angle / 2, I0 = Φ (e + 1) / (2π (1 - cos α)) (the MDL
   spot normalised to its flux); Blender spot energy 2 x 5.06e-5 x Φ (e + 1) / (1 - cos α), spot_size = Spread Angle,
   blend 0, the falloff as a light shader (Cycles only). Beam Distribution 0 and 1 render the same. Checked at 30, 60
-  and 120 degrees with exponents 1, 4 and 20 (within 2%). Not photometric, a spot is not that light with a fixed
-  flux per Intensity x Scale: 1000 π lm per unit fits 60°/e 4 (1.008) but 90°/e 1 renders 1.21 times as bright as it
-  predicts (two shots do not settle the rule; approximate).
+  and 120 degrees with exponents 1, 4 and 20 (within 2%). Not photometric, Iray ignores the Beam Exponent, the
+  Intensity Scale and the Light Geometry: the spot is the photometric point spot of 1000 π lm per unit of Intensity
+  with exponent 4 (30-120 degrees, exponents 1, 4 and 20 render alike; Intensity Scale 0.25, 1, 2 and 10 and a
+  rectangle, disc and sphere spot render pixel for pixel as the point spot, run `20261209-075019-Light`; the earlier
+  "90°/e 1 is 1.21 times as bright" was e 4's wider profile at Intensity Scale 2).
+- Photometric spot with a Light Geometry: every point of a rectangle (Width x Height) or disc (diameter Height) shines the spot's
+  intensity per direction. Blender: an area light of that size and a quarter of the spot's energy, its emission the
+  spot's falloff by direction over cos t; the direction is Geometry > Incoming turned into the light's space (Vector
+  Transform World to Object). A light's Normal texture coordinate is not the shining direction once the light has a
+  size: Cycles gives the point on its surface's normal (a first try through it was 10 times dark). A sphere spot is
+  about a Height x Height rectangle spot at 0.93 of its power, a cylinder spot a Width x Height one at 0.87 (fitted
+  at 60 degrees, exponent 4, 100 cm: centre and profile within 4%).
 - IES (Light Profile on a point light): Iray scales the profile to the flux of a physical source: a flat 100 cd
   profile on a 1500 lm light gives 0.2508 of the light without a profile (whose candela is Φ / π, 4 times a physical
   source's), the same at 6000 lm; not photometric, the profile is scaled to 4π x Intensity x Scale (a flat profile
@@ -912,7 +926,15 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
   NOAA-style almanac puts the sun within about 0.5° of Iray's at noon. The plane's irradiance at Daz's defaults is 4.18
   at noon and 1.53 at 9:00 (Blender units). Blender's sky texture (5.3, Multiple and Single Scattering): `sun_rotation`
   0 puts the sun towards +Y, 90° towards +X; `sun_direction` is used by the legacy models only. Strength 0.0424 lights
-  the plane as Iray does at noon (sun at 40°); at 9:00 Blender's is 24% darker.
+  the plane as Iray does at noon (sun at 40°); at 9:00 Blender's is 24% darker, and the colours differ too.
+- Iray's sun and sky apart (runs `20261209-071125-Light`, `-072751-Light`, `-073438-Light`): SS Sun Disk Intensity 0
+  leaves the sky alone, the sun is the rest. Each over Blender's sky texture at strength 0.0424 without its sun disc
+  (the sky) and the disc alone (with minus without), per channel, depends on the sun's elevation alone (March and
+  June, latitudes 40.8° and 26° agree within 2%): the sky 8.1/7.2/5.3 (R/G/B) at 2°, 2.6/2.4/2.4 at 40°, 2.2/2.0/2.1
+  at 88°; the sun 0.25/0.37/0.69, 0.73/0.82/0.87, 0.77/0.85/0.90 (`lights.SKY_TABLE`). Under 2° Iray's plane clips
+  at the exposure used (not measured). The sky's share of the plane's light: 99% at 2°, 30% at 40°, 20% at 88°.
+- Daz keeps a render setting's value across the shots of one script run: a shot that does not set SS Day or SS Sun
+  Disk Intensity gets the previous shot's (the first probe views did); set every property any shot changes.
 - Blender (5.2, 5.3) does not save a world left without users: after `scene.world = new` the factory `World` is gone
   once the file is saved and opened again (Ctrl+Z within the session brings it back). `set_world` gives the
   scene's previous world a fake user when it has no other user (as `update.py` keeps replaced actions).

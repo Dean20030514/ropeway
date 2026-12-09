@@ -1171,8 +1171,8 @@ def validate_manifest(manifest, strict=True):
             errors.append("objects: daz_to_blender needs at least one object, camera, light or an environment")
         if manifest["assets"]:
             errors.append("assets: must be empty for daz_to_blender")
-    elif not manifest["assets"]:
-        errors.append("assets: blender_to_daz needs at least one asset")
+    elif not manifest["assets"] and not manifest.get("cameras"):
+        errors.append("assets: blender_to_daz needs at least one asset or camera")
     timeline = manifest.get("timeline")
     if timeline is not None:  # rule 22, the timeline itself
         if not timeline["fps"] > 0:
@@ -1213,8 +1213,7 @@ def _camera_rules(manifest, object_ids, timeline, errors):
     cameras = manifest.get("cameras")
     if cameras is None:
         return
-    if cameras and manifest["direction"] != "daz_to_blender":
-        errors.append("cameras: only a daz_to_blender package carries cameras")
+    to_daz = manifest["direction"] == "blender_to_daz"
     seen = set()
     for i, cam in enumerate(cameras):
         path = f"cameras[{i}]"
@@ -1224,7 +1223,11 @@ def _camera_rules(manifest, object_ids, timeline, errors):
         if cid in seen or cid in object_ids:
             errors.append(f"{path}.id: duplicate id {cid!r}")
         seen.add(cid)
-        if cam["parent"] is not None and cam["parent"] not in object_ids:
+        if not cam["name"]:
+            errors.append(f"{path}.name: must not be empty")
+        if to_daz and cam["parent"] is not None:
+            errors.append(f"{path}.parent: a blender_to_daz camera has none (its world_matrix places it)")
+        elif cam["parent"] is not None and cam["parent"] not in object_ids:
             errors.append(f"{path}.parent: {cam['parent']!r} is not an object in the package")
         if cam.get("parent_bone") is not None and cam["parent"] is None:
             errors.append(f"{path}.parent_bone: needs a parent")

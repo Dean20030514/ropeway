@@ -11,6 +11,11 @@ Shift moves the image (X right, Y up) by `shift_offset` mm of the frame per mm; 
 `ORTHO_VIEW` x Focal Distance / Focal Length cm tall, whatever the Frame Width and aspect, and Lens Shift does not
 move it; Iray's depth of field blurs as Cycles' thin lens does at F/Stop / `DOF_FSTOP_SCALE` (both put the image
 plane at the focal length).
+
+The other way (plan item 19.3): `daz_camera` gives the Camera record of a Blender camera, from its data values (the
+paths `blender_settings` gives, any sensor fit), its world matrix and the render size, using Blender's view plane
+(`BKE_camera_params_compute_viewplane`: the sensor fit picks the dimension the sensor size and the shift are measured
+along; Auto picks the longer one and uses the sensor width) and the model above backwards.
 """
 
 import math
@@ -112,3 +117,106 @@ def blender_settings(cam, frame=None):
         "dof.aperture_rotation": math.radians(cam["aperture_rotation"]),
     }
     return out
+
+
+SHIFT_MIN = 1e-6  # mm of image per mm of Lens Shift below which Daz's Lens Shift cannot carry a shift
+SKEW = 1e-6  # how far from orthogonal a camera's axes may be before daz_matrix says it straightened them
+
+
+def _unit(v):
+    n = math.sqrt(sum(c * c for c in v))
+    return [c / n for c in v] if n > 0.0 else list(v)
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def daz_matrix(matrix):
+    """Inverse of `blender_matrix`: (the Daz camera's world matrix, skewed) for a Blender camera object's world matrix
+    (metres, Z up). Blender and Cycles render a scaled camera as an unscaled one, so the axes are normalised; axes that
+    are not orthogonal (a camera under a parent scaled unevenly), or a mirrored camera, are straightened keeping the
+    view direction (-Z) and then +Y, and `skewed` is True."""
+    cols = [[matrix[i][j] for i in range(3)] for j in range(3)]
+    x, y, z = (_unit(c) for c in cols)
+    skewed = (abs(_dot(x, y)) > SKEW or abs(_dot(x, z)) > SKEW or abs(_dot(y, z)) > SKEW
+              or _dot(_cross(x, y), z) < 0.0)
+    y = _unit([y[i] - _dot(y, z) * z[i] for i in range(3)])
+    x = _cross(y, z)
+    rot = [[x[i], y[i], z[i], matrix[i][3]] for i in range(3)] + [[0.0, 0.0, 0.0, 1.0]]
+    d = axes.matrix_to_daz(rot)
+    # object_matrix backwards: its rotation is R @ C, so R = that @ C^T (C is a rotation)
+    r = [[sum(d[i][k] * _C[j][k] for k in range(3)) for j in range(3)] for i in range(3)]
+    return [r[0] + [d[0][3]], r[1] + [d[1][3]], r[2] + [d[2][3]], [0.0, 0.0, 0.0, 1.0]], skewed
+
+
+def fitted(settings, size):
+    """(sensor mm the image's height spans, image heights per unit of Blender's shift) of a Blender camera rendering
+    `size` (width, height) in square pixels. Blender's shift and sensor size are measured along the fitted dimension:
+    Horizontal the width, Vertical the height, Auto the longer one (the width when square) with the sensor width."""
+    w, h = size
+    fit = settings["sensor_fit"]
+    if fit == "AUTO":
+        fit, sensor = ("HORIZONTAL" if w >= h else "VERTICAL"), settings["sensor_width"]
+    else:
+        sensor = settings["sensor_height"] if fit == "VERTICAL" else settings["sensor_width"]
+    if fit == "VERTICAL":
+        return sensor, 1.0
+    return sensor * h / w, w / h
+
+
+def daz_camera(settings, matrix, size):
+    """The Camera record's view fields for a Blender camera: `settings` its data values (attribute path -> value, the
+    keys `blender_settings` gives; `dof.focus_distance` the distance Blender focuses at, a focus object's already
+    worked out), `matrix` its world matrix, `size` the render's (width, height) in square pixels. Returns (fields,
+    problems): fields `world_matrix`, `perspective`, `focal_length`, `frame_width`, `lens_shift`, `depth_of_field`,
+    `focal_distance`, `f_stop`, `aperture_blades`, `aperture_rotation`, `render_size`; problems what Daz cannot show
+    as Blender does (the rest is as close as it gets).
+
+    Orthographic: Daz's view height is ORTHO_VIEW x Focal Distance / Focal Length, so with depth of field the focus
+    distance is kept and the focal length follows, without it the focal length is kept; Daz ignores Lens Shift there,
+    so Blender's shift moves the camera instead (exact: an orthographic view moves with its camera)."""
+    world, skewed = daz_matrix(matrix)
+    problems = ["its axes are skewed or mirrored (a parent scaled unevenly?): Daz gets them straightened"] if skewed \
+        else []
+    frame, per_shift = fitted(settings, size)
+    shift = [settings["shift_x"] * per_shift, settings["shift_y"] * per_shift]  # image heights
+    dof = bool(settings["dof.use_dof"])
+    focus = max(settings["dof.focus_distance"], 1e-5) * axes.BLENDER_TO_DAZ_SCALE  # Blender's own floor, 1e-5 m
+    out = {"perspective": settings["type"] == "PERSP", "frame_width": frame, "depth_of_field": dof,
+           "f_stop": max(settings["dof.aperture_fstop"], 1e-4) * DOF_FSTOP_SCALE,
+           "aperture_blades": int(settings["dof.aperture_blades"]) if settings["dof.aperture_blades"] >= 3 else 0,
+           "aperture_rotation": math.degrees(settings["dof.aperture_rotation"]), "render_size": [int(v) for v in size]}
+    if settings["type"] == "PERSP":
+        focal = settings["lens"]
+        k = shift_offset(focal, frame)
+        lens_shift = [0.0, 0.0]
+        if any(shift):
+            if k > SHIFT_MIN:
+                lens_shift = [-s * frame / k for s in shift]
+            else:
+                problems.append(f"Daz's Lens Shift cannot shift a {focal:g} mm lens on a {frame:g} mm frame: no shift")
+        out.update(focal_length=focal, focal_distance=focus, lens_shift=lens_shift)
+    elif settings["type"] == "ORTHO":
+        # ortho_scale spans the fitted dimension, as the shift does: the view's height in cm
+        height = settings["ortho_scale"] / per_shift * axes.BLENDER_TO_DAZ_SCALE
+        if dof:
+            focal = ORTHO_VIEW * focus / height
+            distance = focus
+        else:
+            focal = settings["lens"]
+            distance = height * focal / ORTHO_VIEW
+        out.update(focal_length=focal, focal_distance=distance, lens_shift=[0.0, 0.0])
+        if any(shift):
+            # the view moves by shift x the view height (shift is in image heights here)
+            dx, dy = (s * height for s in shift)
+            for i in range(3):
+                world[i][3] += world[i][0] * dx + world[i][1] * dy
+    else:
+        raise ValueError(f"a {settings['type'].lower()} camera has no Daz counterpart")
+    out["world_matrix"] = world
+    return out, problems

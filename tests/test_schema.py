@@ -864,7 +864,7 @@ class RuleTest(unittest.TestCase):
             self.root["objects"][oid].pop("animation", None)
             self.root["objects"][oid].pop("cache", None)
         self.assertReported("cameras[2].animation: the manifest has no timeline")
-        # cameras alone; none in updates or towards Daz (plan item 19.3 adds that way)
+        # cameras alone; none in updates
         self.root = _support.sample_d2b()
         self.root["manifest"]["objects"], self.root["objects"] = [], {}
         for c in self.root["manifest"]["cameras"] + self.root["manifest"]["lights"]:
@@ -878,9 +878,20 @@ class RuleTest(unittest.TestCase):
         self.root = _update_sample()
         self.root["manifest"]["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
         self.assertReported("a package with updates holds no cameras")
+        self.root = _support.sample_d2b()
+        self.root["manifest"]["cameras"][0]["name"] = ""
+        self.assertReported("cameras[0].name: must not be empty")
+        # towards Daz (plan item 19.3): with assets or alone, never parented (world matrices place them)
         b2d = synth.blender_to_daz_manifest()
         b2d["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
-        self.assertTrue(any("only a daz_to_blender package carries cameras" in e for e in schema.validate_manifest(b2d)))
+        self.assertEqual(schema.validate_manifest(b2d), [])
+        b2d["assets"] = []
+        self.assertEqual(schema.validate_manifest(b2d), [])
+        b2d["cameras"][0]["parent"] = "Hat"
+        self.assertIn("cameras[0].parent: a blender_to_daz camera has none (its world_matrix places it)",
+                      schema.validate_manifest(b2d))
+        b2d["cameras"] = []
+        self.assertIn("assets: blender_to_daz needs at least one asset or camera", schema.validate_manifest(b2d))
 
     def test_31_lights(self):
         # plan item 19.2: Daz's lights, environment and tone mapping

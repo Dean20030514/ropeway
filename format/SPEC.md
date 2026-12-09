@@ -1300,7 +1300,7 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 
 1. `format_version` is compatible (see "Versions").
 2. `direction` matches the lists: `daz_to_blender` has objects, cameras, lights or an environment (any of them) and
-   no assets; `blender_to_daz` has assets.
+   no assets; `blender_to_daz` has assets or cameras (either).
 3. Object ids are unique, match the pattern, and `file` is `objects/<id>.json`; the Object file's `id` and `type` match.
 4. `parent` and `conform_target` name objects in the package; `conform_target` names a figure; nothing is its own
    parent.
@@ -1382,8 +1382,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
 29. Rotation limits: a Bone's `rotation_limits` keys are `x`, `y` or `z`, each value two numbers `[min, max]` with
     min not above max.
-30. Cameras: only a `daz_to_blender` package has `cameras`; camera ids match the id pattern and differ from each
-    other and from the objects' ids; `parent` names an object of the package; `parent_bone` goes with a `parent` that
+30. Cameras: camera ids match the id pattern and differ from each other and from the objects' ids; `name` is not
+    empty; in a `daz_to_blender` package `parent` names an object of the package, in a `blender_to_daz` package it is
+    null; `parent_bone` goes with a `parent` that
     is a figure and names one of its bones; `focal_length`, `frame_width`, `focal_distance` and `f_stop` are
     positive; `render_size` is two integers of at least 1; `aperture_blades` is not negative; at most one camera is
     `active`; a camera with `animation` needs the manifest's `timeline`, and each of its arrays holds one entry or

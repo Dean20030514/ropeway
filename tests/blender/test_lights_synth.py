@@ -10,7 +10,8 @@ No Daz content involved. The cube figure with four lights (a spot on a bone, a t
 photometric, a distant light at 3000 K), a dome with a map, Daz's tone mapper, an emitting material in lm:
   - each light's type, power, colour, size, cone and falloff are the model's; it sits where Daz has it (the spot on
     its bone); a Two Sided light has its back facing the other way;
-  - the world holds the map turned as Daz turns it, at the dome's strength; the exposure is the tone mapper's;
+  - the world holds the map turned as Daz turns it, at the dome's strength; the exposure is the tone mapper's; the
+    scene's own world is kept (a user), so saving the file does not drop it;
     `set_world=False` leaves the world and the exposure alone;
   - Environment Mode: Scene Only gives a black world, Sun-Sky Only Blender's sky with the lights hidden for
     rendering, Draw Dome off a dome the camera does not see; Illumination Off, Diffuse Only;
@@ -83,6 +84,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         env["map"] = write_hdr(tmp)
         package.write_package(tmp, manifest, objects)
+        own = bpy.data.worlds.new("User World")  # the scene's world before the import
+        scene.world = own
         report = importer.import_package(tmp, bpy.context)
         info["warnings"] = report["warnings"]
         made = light_objects(report)
@@ -154,7 +157,11 @@ def main():
             tex is not None and tex.image is not None and \
             abs(nodes["BACKGROUND"].inputs["Strength"].default_value - 1.5) < TOL
         checks["exposure"] = abs(scene.view_settings.exposure - L.exposure(manifest["tone_mapping"])) < TOL
-        checks["report_scene"] = "world" in report["scene"] and "exposure" in report["scene"]
+        checks["report_scene"] = report["scene"].get("world") == ["User World", world.name] and \
+            "exposure" in report["scene"]
+        # Blender drops a data-block without users when the file is saved (19.2, found by DazBlenderMCP)
+        info["own_world"] = {"users": own.users, "fake_user": own.use_fake_user}
+        checks["own_world_kept"] = own.users > 0 and scene.world != own
 
         # emission in lm: per area of the faces with that material
         body = next(o for o in bpy.data.objects if o.type == "MESH" and o.get("dbb_id") == "CubeFigure")

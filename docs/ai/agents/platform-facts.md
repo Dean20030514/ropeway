@@ -913,6 +913,9 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
   at noon and 1.53 at 9:00 (Blender units). Blender's sky texture (5.3, Multiple and Single Scattering): `sun_rotation`
   0 puts the sun towards +Y, 90° towards +X; `sun_direction` is used by the legacy models only. Strength 0.0424 lights
   the plane as Iray does at noon (sun at 40°); at 9:00 Blender's is 24% darker.
+- Blender (5.2, 5.3) does not save a world left without users: after `scene.world = new` the factory `World` is gone
+  once the file is saved and opened again (Ctrl+Z within the session brings it back). `set_world` gives the
+  scene's previous world a fake user when it has no other user (as `update.py` keeps replaced actions).
 - A `DzLight` is a `DzCamera` too (`inherits("DzCamera")` is true for point, spot and distant lights): test for lights
   first.
 - Tone mapper: pixel = S x radiance (Blender units), S = 2.688 x ISO/100 x (128 / shutter) x (8 / f-stop)² x cm2

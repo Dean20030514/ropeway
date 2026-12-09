@@ -240,8 +240,12 @@ def set_world(context, manifest, made_lights, report):
             nt.links.new(black.outputs["Background"], mixs.inputs[2])
             shader = mixs.outputs["Shader"]
         nt.links.new(shader, out.inputs["Surface"])
-        before = scene.world.name if scene.world else None
+        old = scene.world
+        before = old.name if old else None
         scene.world = world
+        if old is not None and old.users == 0:
+            # Blender drops a world without users when the file is saved: keep the scene's own world
+            old.use_fake_user = True
         report.scene["world"] = [before, world.name]
         if mode in ("dome_only", "sun_sky_only"):
             hidden = [o for objs in made_lights.values() for o in objs if not o.hide_render]

@@ -396,6 +396,14 @@
     - `all_cameras`（Ferry `f9856ed` 给 `exportPackage` 加的 `allCameras`，同日它的会话告知）：用户决定“现在就加”（2026-12-09）。`export_to_blender` 加 `all_cameras`（默认 false）：场景里的相机全部并进去，不给节点、不选也行（默认文件夹名退回 `Cameras`）；和 `update` 一起给时拒绝（Ferry 会悄悄忽略）；DAZ 脚本没有 `sceneCameras` 时拒绝（`failed`，提示装 Ferry 0.4.0）。按功能探测而不按版本号：Ferry `9d8794b` 的 DAZ 脚本 `PLUGIN_VERSION` 仍是 0.3.0。规格 D11、更新日志同步。DAZ 端长度又超 76 个字符（19,826/19,750，模型读到的 16,376/16,300），用户选“再调高预算”：19,830、16,380。
     - 本地测试：新测试 `test_export_to_blender_all_cameras`，`test_export_to_blender_update` 加一条拒绝；五处负向对照（旧版判断、`allCameras` 传递、更新时拒绝、不选也能导、默认文件夹名）都变红。`tools/check.py` 三个 Python 各 187 项通过。
     - 实测（DAZ 端 5a 验收加 `cameras` 运行，实例 `McItem5aCams`，不载入内容，`--bridge work\bridge-9d8794b --repo-scripts`，装着的插件 `82AA0238` 与 `build` 相同）：17 项全过（`work/daz-runs/item5a-20261209-051049.json`）。用 `create_node` 建两台相机、不选，`all_cameras` 导出两台，结果、清单和 Ferry 的校验器（`--strict`）都对，场景和撤销记录没变；只给一台相机时只导这一台；两种拒绝都不写文件；默认文件夹 `Cameras-<时间>` 在文档文件夹里，测完删掉；实例文件夹和注册表项已清理。
+    - 待跟进（Ferry `32484a5`，它的规划 19.2 灯光和环境，2026-12-09 它的会话告知，在它本地未推送）：要不要跟进待用户决定。真实环境装的是 Ferry 0.3.0，装上 0.4.0 之前没有影响。核对它的提交后，对本项目的影响：
+      - Blender 端 `import_package` 加了 `set_world=True`（默认开）。除更新包外，它导出的每个包都带 Iray 环境和色调映射，所以装上 0.4.0 后 `import_daz_package` 每次导入都会把场景的世界换成新建的“Daz Environment”，并改 `view_settings.exposure`；工具没有关掉它的选项。
+      - 导入失败时（按代码推断，未实测）：`Snapshot.restore` 删掉新建的世界后场景的 `world` 是空的，原来的世界不在 `SCENE_SETTINGS` 里，不会放回，曝光也不恢复。
+      - 导入结果：灯光对象出现在 `objects` 里（`type` 为 LIGHT），`package_id` 为空（它的 `lights` 结果给的是 `objects` 列表，不是 `object`），不会出错。
+      - DAZ 端：`allLights`、`sceneLights()` 没开放，结果里的 `lights[]` 被忽略。只选中一盏灯调用 `export_to_blender` 时 Ferry 会把它当灯光导出，我们的结果里却既没有对象也没有灯光。
+      - 它修了 19.1 的错误：灯光（DzLight 也是 DzCamera）以前会被 `allCameras` 当成相机。本项目 `all_cameras` 的实测场景里没有灯光，结论不变。
+      - 自发光强度换了含义（按单位换算，它的配方版本 3）：本项目代码不计算发光，不用改。
+      - 跟进的做法同相机那次：`SCENE_SETTINGS` 加世界和曝光，`set_world` 选项（按签名探测），灯光的包内 id，`all_lights`（按 `sceneLights` 探测），结果列出灯光，规格 B13、D11，测试和两端实测；工具说明长度很可能又超预算。
 
 ### 26. 安装自检和排错
 

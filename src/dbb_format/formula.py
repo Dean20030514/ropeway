@@ -97,10 +97,11 @@ def combine(control, contributions):
     return v
 
 
-def evaluate(controls, read_source, own=None):
-    """Values of every control. `controls` maps id to Control records; `read_source(source)` gives the value of a
-    source that is not a control (a bone channel); `own` maps control ids to own values that replace their `value`
-    (sliders set to other values). Raises FormulaError on cycles and unknown controls."""
+def evaluate(controls, read_source, own=None, roots=None):
+    """Values of every control, or with `roots` (control ids) of those and the controls they read. `controls` maps id
+    to Control records; `read_source(source)` gives the value of a source that is not a control (a bone channel);
+    `own` maps control ids to own values that replace their `value` (sliders set to other values). Raises FormulaError
+    on cycles and unknown controls."""
     values = {}
     active = set()
     own = own or {}
@@ -123,7 +124,7 @@ def evaluate(controls, read_source, own=None):
         values[cid] = combine(dict(c, value=own[cid]) if cid in own else c, contributions)
         return values[cid]
 
-    for cid in controls:
+    for cid in controls if roots is None else roots:
         value_of(cid)
     return values
 

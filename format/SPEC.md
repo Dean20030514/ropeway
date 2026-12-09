@@ -70,6 +70,12 @@ A package is a folder:
   without a mesh, so the version changes, and 0.11 readers do not read 0.10 packages (rule 1). Array files
   (`objects/<id>.bin`, the Block record, rule 27; see "Array files"; plan item 15.3) were added before 0.11 was
   released: the vertices, faces, UVs, skin weights and morph deltas left the object files.
+- Changes in 0.12 (plan item 17.2): pose presets "Blender to Daz" writes hold the channels' own values, as Daz's own
+  presets do, so that one loaded on its own shows the pose (they held what Daz shows, and Daz added what formulas
+  give once more: twist bones twice, Genesis 9's eyes at -6 and +6); `AssetEntry.shown` (rule 28) gives the loader
+  what Daz should show. A channel formula that is the same in every pose and for every slider value but adds
+  something (Genesis 9's eyes) is an offset channel with a constant control. A 0.11 loader would take the own values
+  for what Daz shows, so the version changes.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -482,6 +488,12 @@ as in Daz). Everything a slider drives is exported live:
   user's own value plus the control's value, as Daz adds what ERC gives to what the user dialled. The control is the
   channel property's formula with own value 0 (`value` 0, not clamped). A channel that depends on the pose stays a
   driven channel: its control's value is the whole channel, sliders included.
+- A channel whose formula depends on neither the pose nor a slider (a constant, see "Controls") but adds something
+  to the user's own value is an offset channel too (plan item 17.2), its control a constant whose `value` is what
+  the formula adds (no inputs, not clamped): Genesis 9's eyes turn -3 and +3 degrees about Y that way, and so does a
+  bone an expression moves while its group is not exported as sliders. Formulas that add nothing (within 1e-6) are
+  left out. Importers keep the user's part apart from it as from a slider's part, so a pose preset made from the pose
+  holds only that part.
 - Joint centres whose property depends on a slider are `driven_pivots`: the control's value is the centre's
   coordinate on `axis` (cm, the object's rest space like `Bone.center`; Daz `getOriginX/Y/ZControl()`), and
   `Bone.center` holds that coordinate with the sliders at 0. A centre moved by Δ gives
@@ -509,9 +521,9 @@ as in Daz). Everything a slider drives is exported live:
 - Back to Daz (plan item 9.2): the pose preset "Blender to Daz" writes sets every slider's own value by modifier name,
   `name://@selection#<modifier>:?value/value` as in Daz's own expression presets: `<figure node>:<property>` is set
   through `<property>`, `<modifier>:Value` through `<modifier>` (`sliders.modifier_name`); a slider whose id is
-  neither is not written (a warning). Its bone channels are what Blender shows, sliders' parts included, measured
-  about the joint centres where the sliders moved them, so that Daz, once the sliders are set, shows the same pose
-  (see "DSON assets written by Blender to Daz").
+  neither is not written (a warning). Its bone channels are own values: what Blender shows, measured about the joint
+  centres where the sliders moved them, less what the figure's formulas add, so that Daz, once the sliders are set,
+  shows the same pose (see "DSON assets written by Blender to Daz").
 
 ## ARKit names
 
@@ -608,9 +620,9 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   imported without `Object.node` keeps its transform in Daz, with a warning.
 - The Daz loader sets Daz Studio's frame rate (`Scene.setTimeStep(4800 / fps)` ticks, rounded with a warning when not
   whole) and its animation and play range to the frames, removes the keys the preset's properties have inside them,
-  and keys every frame with linear interpolation: the sliders' own values, then each channel so that Daz shows the
-  preset's value (what ERC adds at that frame subtracted, as for a single pose). A property whose value is the same at
-  every frame is keyed only where it would otherwise show something else. Locked channels are unlocked for the moment;
+  and keys every frame with linear interpolation: the preset's own values, then each channel that does not show its
+  `shown` value (else the preset's) the own value at which it does, as for a single pose. A property is keyed only
+  from the first frame where its own value or what Daz shows would otherwise differ. Locked channels are unlocked for the moment;
   channels their limits keep from the value are listed with the first such frame and the number of frames. The scene
   ends at `current_frame`.
 
@@ -1022,6 +1034,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `detail_level` | integer | no | | Displacement maps only: subdivision level the map was baked at (Catmull-Clark steps from the base mesh). |
 | `projection` | string | no | `figure`, `bodysuit_loose`, `bodysuit_tight`, `dress_loose`, `dress_tight`, `footwear`, `long_gloves` | Clothing only: what the Transfer Utility projects weights from: the figure itself or one of its projection templates (see "Clothing"). |
 | `saved_path` | string\|null | no | | Clothing only: absolute path of the wearable `.duf` the fitted item is saved as, inside `content_dir`; null to leave it unsaved. |
+| `shown` | map<array<number>> | no | | Poses only: preset URL of a channel -> what Daz should show, where that differs from the preset's own value (formulas add to it): one value, or one per frame of the `timeline` (see "DSON assets written by Blender to Daz"). |
 
 ### MailboxPresence
 
@@ -1143,6 +1156,9 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
     `Mesh.faces`. The numbers read are then checked as the tables and rules say (finite, weights from 0 to 1, indices
     in range).
+28. Shown values: only a `pose` asset has `shown`; each key is a preset URL of a bone's or the figure node's channel
+    (`name://@selection[/<bone>]:?<channel>/<axis>/value`, `<channel>` `rotation`, `translation` or `scale`, or
+    `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -1166,7 +1182,8 @@ Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<aut
 - `scene.animations`: one entry per channel, `url` `name://@selection/<bone>:?<channel>/<axis>/value` (bones),
   `name://@selection:?<channel>/<axis>/value` (the figure node), `name://@selection#<modifier>:?value/value`
   (modifier values; the name URL-encoded, `Manic EF 01` as `Manic%20EF%2001`, and without `:/?#`), `keys`
-  `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`.
+  `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`. Values are own
+  values, as in Daz's own presets (see "Poses" and "Own values" below).
 
 Static prop (`.duf`) of a clothing asset, written into the package (see "Clothing"), shaped like the scene files Daz
 Studio saves with a prop's geometry inside (`dson.prop_duf`):
@@ -1215,13 +1232,23 @@ What the Blender exporter writes:
   middle angle past 90 degrees (Genesis 9's upper arm at Y -110) comes back as posed and Daz's correctives read the
   same values as Blender's, also where IK, Rigify or another armature turn the bone; bones without Euler channels get
   the triple with the middle angle within [-90, 90]. The figure node's own channels are not written (with animation they can be, see
-  "Animation"). Values are what the figure shows (`getValue()`, ERC included); the Daz loader sets each channel so
-  that this is what Daz shows (see the Daz script `Load from Blender`).
-- Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"), which the Daz loader sets
-  as it is, before the channels; a channel that shows the preset's value with the raw value it had before the preset
-  keeps that raw value (channels the pose drives: Daz's own loading puts the shown value into the raw value), any
-  other gets the preset's value minus what ERC adds, read with the channel's limits off for the moment (at a limit,
-  what Daz shows minus the raw value is not what ERC adds). A joint centre the sliders moved (the bone's "pivot+" helper) is the centre the
+  "Animation").
+- Own values (plan item 17.2, format 0.12): Daz takes a preset's values as the channels' own values and adds what
+  their formulas give (`tests/daz/probe_pose_load.dsa`), so a channel a formula drives holds the own value at which
+  Daz shows what Blender shows (`sliders.own_pose`): with the figure's formulas as imported (`driven_channels`,
+  `offset_channels` and their controls, sources read from the pose as Daz shows it, sliders at their own values),
+  `shown / product of the multiply inputs - sum of the other inputs`; a driven channel whose formula shows the value
+  with the user's part it was imported with keeps that part (usually 0: Genesis 9's twist bones, eyelids,
+  pectorals). Other channels hold what Blender shows. A figure imported without its formulas (before Ferry 0.3.0)
+  keeps what Blender shows, with a warning. `AssetEntry.shown` lists what Daz should show for the channels whose own
+  value differs from it.
+- The Daz loader (`Load from Blender`) loads the preset as Daz does, sets every own value the preset holds (Daz's
+  loading leaves locked channels as they were; they are unlocked for the moment), then gives each channel that does
+  not show its `shown` value (else the preset's) the own value at which it does, read with the channel's limits off
+  for the moment (at a limit, what Daz shows minus the raw value is not what ERC adds). Without anything to correct
+  the scene is what a double click on the preset gives.
+- Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"). A joint centre the sliders
+  moved (the bone's "pivot+" helper) is the centre the
   bone's channels are measured about; the Euler triple is picked as above (what its "offset" helper adds is not in
   the reference, plan item 10.2). Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a
   tongue posed by hand in Blender does not come back.

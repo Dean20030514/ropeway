@@ -7,7 +7,10 @@
 
 import hashlib
 
+from . import formula
+
 NAME_BYTES = 63  # a Blender ID property name holds at most 63 bytes
+SAME = 1e-4  # degrees or cm: a channel value this close to another is the same (Blender's float32 matrices: ~1e-5)
 
 
 def property_name(name):
@@ -66,3 +69,54 @@ def channel_offsets(offset_channels, values):
         v = out.setdefault((d["bone"], d["channel"]), [0.0, 0.0, 0.0])
         v["xyz".index(d["axis"])] += float(values[d["control"]])
     return out
+
+
+def own_pose(pose, formulas, own=None):
+    """The own values of a pose, as a pose preset holds them (format/SPEC.md "DSON assets written by Blender to Daz"):
+    Daz takes a preset's channel values as the channels' own values and adds what their formulas give. `pose`:
+    BonePose-like dicts (`bone`, `rotation`, `translation`, ...) with what Daz shows; `formulas`: `controls`,
+    `driven_channels` and `offset_channels` of the figure (format/SPEC.md "Controls", "Sliders"); `own`: slider id ->
+    own value. A channel a formula drives gets the own value at which Daz shows the pose's value, clamp((own + sum of
+    the other inputs) * product of the multiply inputs), the inputs read from `pose` (bone rotations as Daz shows
+    them) and the sliders at `own` (an offset channel's control `value` counts as an input: a constant's); a driven
+    channel whose control shows the value with its own `value` (the user's part as exported) keeps that. Returns (new BonePose dicts, number of channel values changed); raises FormulaError
+    on a cycle, an unknown control or a bone source `pose` lacks."""
+    controls = {c["id"]: c for c in formulas.get("controls", [])}
+    by_bone = {p["bone"]: p for p in pose}
+
+    def read(src):
+        p = by_bone.get(src["bone"])
+        if p is None:
+            raise formula.FormulaError(f"a control reads bone {src['bone']!r}, which the pose does not have")
+        return float(p["rotation"]["xyz".index(src["axis"])]) if src["channel"] == "rotation" else 0.0
+
+    channels = [(d, True) for d in formulas.get("driven_channels", [])] + \
+        [(d, False) for d in formulas.get("offset_channels", [])]
+    channels = [(d, driven) for d, driven in channels if d["bone"] in by_bone]
+    values = formula.evaluate(controls, read, own, roots=[d["control"] for d, _ in channels])
+    out = {p["bone"]: dict(p, **{k: list(p[k]) for k in ("rotation", "translation") if k in p}) for p in pose}
+    changed = 0
+    for d, driven in channels:
+        c = controls[d["control"]]
+        # an offset channel's control is what Daz adds, its `value` included (0, or a constant's value); a driven
+        # channel's `value` is the user's part
+        add, factor = (0.0 if driven else float(c["value"])), 1.0
+        for inp in c["inputs"]:
+            src = inp["source"]
+            v = formula.input_value(inp, values[src["control"]] if "control" in src else read(src))
+            if inp["op"] == "multiply":
+                factor *= v
+            else:
+                add += v
+        k = "xyz".index(d["axis"])
+        shown = float(by_bone[d["bone"]][d["channel"]][k])
+        if driven and abs(values[c["id"]] - shown) <= SAME:
+            raw = float(c["value"])  # the formula shows the value with the user's part as exported
+        elif abs(factor) > 1e-12:
+            raw = shown / factor - add
+        else:
+            raw = shown - add  # Daz shows 0 whatever the own value; keep the user's part apart from the formula's
+        if abs(raw - shown) > SAME:
+            changed += 1
+        out[d["bone"]][d["channel"]][k] = raw
+    return [out[p["bone"]] for p in pose], changed

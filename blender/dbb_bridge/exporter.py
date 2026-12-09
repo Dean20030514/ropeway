@@ -22,7 +22,7 @@ import bpy
 from mathutils import Vector
 
 from . import bake, hdshape, importer
-from .dbb_format import arkit, axes, dson, package, pose, schema, sliders
+from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.3.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
@@ -254,27 +254,61 @@ def moved_centres(context, arm):
     return out
 
 
-def slider_values(arm):
-    """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
-    name, as Daz's own expression presets do (format/SPEC.md "Sliders"); a slider that ARKit names reach gets the
-    names added (format/SPEC.md "ARKit names")."""
-    figure = str(arm.get("dbb_name") or "")
+def slider_own_values(arm):
+    """Slider id -> own value of each slider of the armature, the ARKit names that reach it added (format/SPEC.md
+    "ARKit names")."""
     props = arm.get("dbb_arkit")
     lay = arkit.from_properties(props.to_dict() if props else None)
     targets = {t["id"]: t for t in lay["targets"]}
     names = {n: float(arm.get(n, 0.0)) for n in lay["names"]}
-    out, skipped = {}, []
+    out = {}
     for s in arm.get("dbb_sliders", []):
-        name = sliders.modifier_name(str(s["id"]), figure)
+        value = float(arm[s["prop"]])
+        t = targets.get(str(s["id"]))
+        out[str(s["id"])] = arkit.own_value(value, t, names) if t else value
+    return out
+
+
+def slider_values(arm):
+    """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
+    name, as Daz's own expression presets do (format/SPEC.md "Sliders")."""
+    figure = str(arm.get("dbb_name") or "")
+    out, skipped = {}, []
+    for sid, value in slider_own_values(arm).items():
+        name = sliders.modifier_name(sid, figure)
         if name is None:
-            skipped.append(str(s["id"]))
+            skipped.append(sid)
         else:
-            value = float(arm[s["prop"]])
-            t = targets.get(str(s["id"]))
-            out[name] = arkit.own_value(value, t, names) if t else value
+            out[name] = value
     warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
                 f"Daz, e.g. {skipped[0]}"] if skipped else []
     return out, warnings
+
+
+def figure_formulas(arm):
+    """What the importer kept of the formulas of the armature's figure (importer.kept_formulas), or None for a figure
+    imported without them."""
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.get("dbb_id") == arm.get("dbb_id") and \
+                (obj.parent == arm or any(m.type == "ARMATURE" and m.object == arm for m in obj.modifiers)):
+            kept = importer.kept_formulas(obj)
+            if kept is not None:
+                return kept
+    return None
+
+
+def own_channels(arm, formulas, shown):
+    """(The pose `shown` (pose_channels) with the own values a pose preset holds, warning or None): Daz adds what the
+    figure's formulas give (sliders.own_pose). Without `formulas` the pose stays as shown."""
+    if formulas is None:
+        return shown, (f"{arm.name} was imported without its formulas (before Ferry 0.3.0): its pose preset holds what "
+                       "Blender shows, and Daz adds what formulas give (twist bones, eyes, sliders' parts) when the "
+                       "preset is loaded on its own; \"Load from Blender\" corrects it. Send the figure from Daz again")
+    try:
+        bones = sliders.own_pose(shown, formulas, slider_own_values(arm))[0]
+    except formula.FormulaError as e:
+        return shown, f"{arm.name}: the formulas' parts stay in the pose preset ({e})"
+    return bones, None
 
 
 def pose_channels(context, arm):
@@ -365,19 +399,26 @@ def _same_matrix(a, b, eps=1e-6):
 
 
 def pose_animation(context, arm, first, last):
-    """(frames for dson.animated_pose_duf, warnings): the pose, the sliders' own values and, when the armature object
-    moves, the figure node's channels at every frame from `first` to `last` (whatever moves the bones counts: keys,
-    constraints, drivers, IK, another rig). The scene ends at the frame it was at."""
+    """(frames for dson.animated_pose_duf, shown frames, warnings): the own values of the pose (own_channels), the
+    sliders' own values and, when the armature object moves, the figure node's channels at every frame from `first`
+    to `last` (whatever moves the bones counts: keys, constraints, drivers, IK, another rig), and the pose as Daz shows
+    it (`bones` only). The scene ends at the frame it was at."""
     scene = context.scene
     keep = (scene.frame_current, scene.frame_subframe)
-    frames, matrices, warnings = [], [], []
+    frames, shown, matrices, warnings = [], [], [], []
+    formulas = figure_formulas(arm)
     try:
         for f in range(first, last + 1):
             scene.frame_set(f)
             values, w = slider_values(arm)
+            bones = pose_channels(context, arm)
+            own, problem = own_channels(arm, formulas, bones)
             if f == first:
                 warnings += w
-            frames.append({"bones": pose_channels(context, arm), "morphs": values})
+            if problem and problem not in warnings:
+                warnings.append(problem)
+            frames.append({"bones": own, "morphs": values})
+            shown.append({"bones": bones})
             matrices.append(figure_matrix(context, arm))
     finally:
         scene.frame_set(keep[0], subframe=keep[1])
@@ -395,7 +436,7 @@ def pose_animation(context, arm, first, last):
                     raise ExportError_(f"{arm.name}: {e}") from None
                 fr["figure"] = ch["figure"]
                 near = ch["figure"]["rotation"]
-    return frames, warnings
+    return frames, shown, warnings
 
 
 def scene_fps(scene):
@@ -520,7 +561,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         if animation:
             scene = context.scene
             first, last = frame_range(scene, frame_start, frame_end)
-            frames, warnings = pose_animation(context, arm, first, last)
+            frames, shown, warnings = pose_animation(context, arm, first, last)
             fps = scene_fps(scene)
             data = dson.animated_pose_duf(asset_id, frames, fps, first, author=author)
             timeline = {"fps": fps, "start_frame": first, "frame_count": len(frames),
@@ -531,13 +572,19 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         else:
             bones = pose_channels(context, arm)
             values, warnings = slider_values(arm)
-            data = dson.pose_duf(asset_id, bones, morphs=values, author=author)
+            own, problem = own_channels(arm, figure_formulas(arm), bones)
+            warnings += [problem] if problem else []
+            frames, shown = [{"bones": own}], [{"bones": bones}]
+            data = dson.pose_duf(asset_id, own, morphs=values, author=author)
         if report is not None:
             report["sliders"] = len(values)
             report["pose_warnings"] = warnings
         files.append((path, data))
+        # the preset holds own values; `shown` what Daz should show where formulas add to them (format/SPEC.md "DSON
+        # assets written by Blender to Daz"), for the loader to check
         assets.append({"type": "pose", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
-                       "name": name, "target_geometry_url": None, "target_label": label, "value": None})
+                       "name": name, "target_geometry_url": None, "target_label": label, "value": None,
+                       "shown": dson.shown_values(shown, frames)})
     if bake_detail:
         check_mesh(mesh, True)  # the maps use Daz's UVs: the mesh must still be Daz's
         more, maps, result = displacement_maps(context, mesh, arm, content_dir, label, map_size, author)

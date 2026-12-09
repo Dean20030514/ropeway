@@ -16,7 +16,7 @@ from operator import itemgetter
 from . import formula, subd
 
 FORMAT = "dazblender-exchange"
-FORMAT_VERSION = "0.11"
+FORMAT_VERSION = "0.12"
 MAILBOX_FORMAT = "dazblender-mailbox"
 MAILBOX_VERSION = "0.2"
 
@@ -279,6 +279,7 @@ RECORDS = {
         "detail_level": F("integer", "no"),
         "projection": F("string", "no", PROJECTIONS),
         "saved_path": F("string|null", "no"),
+        "shown": F("map<array<number>>", "no"),
     },
     "MailboxPresence": {
         "format": F("string", values=(MAILBOX_FORMAT,)),
@@ -1006,6 +1007,28 @@ def _clothing_rules(asset, path, errors):
         errors.append(f"{path}.saved_path: expected a .duf file inside content_dir")
 
 
+# AssetEntry.shown keys: a pose preset's URL of a bone's or the figure node's channel (format/SPEC.md "DSON assets
+# written by Blender to Daz")
+SHOWN_URL_PATTERN = re.compile(
+    r"^name://@selection(?:/[^:/?#]+)?:\?(?:(?:rotation|translation|scale)/[xyz]|scale/general)/value$")
+
+
+def _shown_rule(asset, path, timeline, errors):
+    """Rule 28: only a pose asset has `shown`; its keys are channel URLs, each with one value or one per frame."""
+    shown = asset.get("shown")
+    if shown is None:
+        return
+    if asset["type"] != "pose":
+        errors.append(f"{path}: shown is only for pose assets")
+        return
+    counts = (1,) if timeline is None else (1, timeline["frame_count"])
+    for url, values in shown.items():
+        if not SHOWN_URL_PATTERN.match(url):
+            errors.append(f"{path}.shown: {url!r} is not a bone's or the figure's channel URL")
+        elif len(values) not in counts:
+            errors.append(f"{path}.shown[{url!r}]: expected {' or '.join(map(str, counts))} values, got {len(values)}")
+
+
 def _asset_rules(asset, path, errors):
     """Rules 20 and 21: a displacement map names its figure and material and has its range and level; other assets
     have none of those fields. Clothing: see _clothing_rules."""
@@ -1030,7 +1053,7 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3, 20, 21, 24 and the timeline's part of 22, which need only the manifest."""
+    """Table checks plus rules 1-3, 20, 21, 24, 28 and the timeline's part of 22, which need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:
@@ -1065,6 +1088,7 @@ def validate_manifest(manifest, strict=True):
                 errors.append(f"content_dirs[{i}]: {d!r} is listed twice")
     for i, asset in enumerate(manifest["assets"]):
         _asset_rules(asset, f"assets[{i}]", errors)
+        _shown_rule(asset, f"assets[{i}]", timeline, errors)
     ids = set()
     for i, entry in enumerate(manifest["objects"]):
         oid = entry["id"]

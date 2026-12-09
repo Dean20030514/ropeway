@@ -17,8 +17,11 @@ For each combination file of the run (Blender 5.2 and 5.3):
     were (the run then puts the figure at rest), and one such load followed one that keyed the figure;
   - limits: the head's Y rotation listed as held by its limits from the first frame its preset value passes them
     (and nothing else listed); the frames before it match, the last frame does not;
+  - the native preset keyed with raw value = preset value, as a double click keys it (first file): every frame as
+    above (plan item 17.2: the preset holds own values);
   - negative controls, more than 10 times the tolerance off at every frame: each native frame in Daz against
-    Blender's next frame; the native preset keyed with raw value = preset value (no ERC subtracted; first file).
+    Blender's next frame; the native preset of what Blender showed (the exporter before plan item 17.2) keyed the same
+    way (first file).
 The mailbox without the plugin (the first file's request, Load from Blender): the reply is ok and names the frames,
 nothing is left waiting, the timeline and keys as above, every frame as native's. With the plugin run: the same for
 the request the plugin loaded.
@@ -169,10 +172,15 @@ def main():
                         and all(r["geo"] > NEGATIVE for r in off)
                     item["one_frame_off"] = summary(off)
                     if ci == 0:
+                        # plan item 17.2: the preset keyed as a double click keys it shows Blender's frames
                         naive = rows_for(entries, folder, label + "-naive", data, skeletons)
-                        checks["negative_no_erc_subtraction"] = len(naive) >= MIN_FRAMES \
-                            and all(r["geo"] > NEGATIVE for r in naive)
-                        item["no_erc_subtraction"] = summary(naive)
+                        checks["direct_preset_frames"] = len(naive) >= MIN_FRAMES and all(passes(r) for r in naive)
+                        item["direct_preset"] = summary(naive)
+                        old = rows_for(entries, folder, label + "-naive-shown", data, skeletons)
+                        checks["negative_shown_values_preset"] = (
+                            len(old) >= MIN_FRAMES and all(r["geo"] > NEGATIVE for r in old)
+                            and (rec.get("naiveShown") or {}).get("shown", 0) > 0)
+                        item["shown_values_preset"] = summary(old)
             elif sc["expect"] == "limits":
                 rows = rows_for(entries, folder, label, data, skeletons)
                 lim = rec.get("headLimits") or {}

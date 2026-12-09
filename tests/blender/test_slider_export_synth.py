@@ -6,11 +6,14 @@
 
 Run: python -I tools/blender_run.py --version all tests/blender/test_slider_export_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True`). Imports the cube figure with its sliders Smile and Happy,
-sets other slider values and a new pose, exports the pose and models what Daz shows once "Load from Blender" has set
-the preset (format/SPEC.md "Sliders", "DSON assets written by Blender to Daz"): the sliders' own values from the
-modifier URLs, every bone channel at the preset's value, joint centres where the sliders put them. That model must put
-every bone and vertex where Blender shows them. Negative controls: channels measured about the rest centres (the
-exporter before plan item 9.2), and the preset's slider values not set in Daz.
+sets other slider values and a new pose, exports the pose and models what Daz shows once the preset is loaded as Daz
+loads it (format/SPEC.md "Sliders", "DSON assets written by Blender to Daz"; plan item 17.2): the sliders' own values
+from the modifier URLs, every bone channel's own value from the preset plus what its formula adds (the twist bone tip,
+the sliders' offsets, lower's constant formula like Genesis 9's eyes; synth.daz_preset_pose), joint centres where the
+sliders put them. That model must put every bone and vertex where Blender shows them, and the manifest's `shown` must
+give what Daz shows. Negative controls: channels measured about the rest centres (the exporter before plan item 9.2),
+the preset's slider values not set in Daz, and a preset of what Daz shows (before plan item 17.2: the twist and the
+constant twice).
 """
 
 import importlib
@@ -24,10 +27,11 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import dson, formula, package, pose, sliders, synth  # noqa: E402
+from dbb_format import dson, package, pose, sliders, synth  # noqa: E402
 
 TOL_CM = 1e-4
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"
+TIP_X, LOWER_Y = "name://@selection/tip:?rotation/x/value", "name://@selection/lower:?rotation/y/value"
 
 
 def preset_values(path):
@@ -35,26 +39,41 @@ def preset_values(path):
     return {a["url"]: a["keys"][0][1] for a in duf["scene"]["animations"]}
 
 
-def daz_load(fig, urls, set_sliders=True):
-    """(world matrices by bone, posed vertices, control values) Daz shows after Load from Blender set the preset
-    `urls` (url -> value). Without `set_sliders` the sliders keep the values they had when Daz sent the figure."""
-    own = {}
-    if set_sliders:
-        for c in fig["controls"]:
-            if c["slider"]:
-                name = sliders.modifier_name(c["id"], fig["name"])
-                own[c["id"]] = urls[f"name://@selection#{dson.quote(name)}:?value/value"]
-    channels = []
+def channels_of(fig, urls):
+    """The bone channels of a preset (url -> value), BonePose-like."""
+    out = []
     for b in fig["skeleton"]:
         pre = f"name://@selection/{b['name']}:?"
-        channels.append({"bone": b["name"],
-                         "rotation": [urls[pre + f"rotation/{a}/value"] for a in "xyz"],
-                         "translation": [urls[pre + f"translation/{a}/value"] for a in "xyz"],
-                         "scale": [urls[pre + f"scale/{a}/value"] for a in "xyz"],
-                         "general_scale": urls[pre + "scale/general/value"]})
-    rot = {c["bone"]: c["rotation"] for c in channels}
-    values = formula.evaluate({c["id"]: c for c in fig["controls"]},
-                              lambda s: rot[s["bone"]]["xyz".index(s["axis"])], own)
+        out.append({"bone": b["name"],
+                    "rotation": [urls[pre + f"rotation/{a}/value"] for a in "xyz"],
+                    "translation": [urls[pre + f"translation/{a}/value"] for a in "xyz"],
+                    "scale": [urls[pre + f"scale/{a}/value"] for a in "xyz"],
+                    "general_scale": urls[pre + "scale/general/value"]})
+    return out
+
+
+def urls_of(channels):
+    """url -> value of BonePose-like channels' rotations and translations."""
+    out = {}
+    for c in channels:
+        for k in ("rotation", "translation"):
+            for a, v in zip("xyz", c[k]):
+                out[f"name://@selection/{c['bone']}:?{k}/{a}/value"] = v
+    return out
+
+
+def slider_own(fig, urls):
+    return {c["id"]: urls[f"name://@selection#{dson.quote(sliders.modifier_name(c['id'], fig['name']))}:?value/value"]
+            for c in fig["controls"] if c["slider"]}
+
+
+def daz_load(fig, urls, set_sliders=True):
+    """(world matrices by bone, posed vertices, control values) Daz shows after loading the preset `urls` (url ->
+    value; own values, Daz adding what formulas give). Without `set_sliders` the sliders keep the values they had when
+    Daz sent the figure."""
+    own = slider_own(fig, urls) if set_sliders else None
+    channels = channels_of(fig, urls)
+    channels, values = synth.daz_preset_pose(fig, channels, own)
     centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"], values)
     world = pose.world_matrices(fig["skeleton"], channels, centers=centers)
     _, out = daz_skinned(fig, world, lambda m: values[m["control"]] if m["control"] else m["value"])
@@ -66,7 +85,7 @@ def main():
     importer = _ext.install()
     exporter = importlib.import_module(_ext.MODULE + ".exporter")
     checks, info = {}, {}
-    manifest, objects = synth.cube_figure_package(sliders=True)
+    manifest, objects = synth.cube_figure_package(sliders=True, constant=True)
     fig = objects["CubeFigure"]
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "from-daz")
@@ -77,7 +96,7 @@ def main():
         bones = {b["name"]: b for b in fig["skeleton"]}
         runs = 0
 
-        def export(label):
+        def export(label, own_values=True):
             nonlocal runs
             runs += 1
             content = os.path.join(tmp, f"content-{runs}")
@@ -86,7 +105,17 @@ def main():
                                        pose_name=label)
             info[f"{label}_warnings"] = r["warnings"]
             info[f"{label}_sliders"] = r.get("sliders")
-            return r, preset_values(r["assets"][0]["path"])
+            urls = preset_values(r["assets"][0]["path"])
+            if not own_values:
+                return r, urls
+            # `shown`: what Daz shows of the channels whose own value differs from it
+            shows, _values = synth.daz_preset_pose(fig, channels_of(fig, urls), slider_own(fig, urls))
+            want = {u: [v] for u, v in urls_of(shows).items() if abs(v - urls[u]) > 1e-4}
+            got = r["assets"][0].get("shown", {})
+            checks[f"{label}_shown"] = sorted(got) == sorted(want) and all(
+                abs(got[u][0] - want[u][0]) < 1e-4 and len(got[u]) == 1 for u in want)
+            info[f"{label}_shown"] = sorted(got)
+            return r, urls
 
         def errors(urls, set_sliders=True):
             world, verts, values = daz_load(fig, urls, set_sliders)
@@ -139,6 +168,15 @@ def main():
         record("negative_rest_centres", urls_rest, expect_ok=False)
         # negative control: Daz does not set the sliders (they keep the values it sent)
         record("negative_sliders_not_set", urls, expect_ok=False, set_sliders=False)
+        # negative control: a preset of what Daz shows (before plan item 17.2)
+        saved = exporter.own_channels
+        exporter.own_channels = lambda arm, formulas, shown: (shown, None)
+        try:
+            _r, urls_shown = export("Shown values", own_values=False)
+        finally:
+            exporter.own_channels = saved
+        record("negative_shown_values", urls_shown, expect_ok=False)
+        checks["shown_values_differ"] = abs(urls_shown[TIP_X] - urls[TIP_X]) > 1.0 and             abs(urls_shown[LOWER_Y] - urls[LOWER_Y] - synth.CONSTANT_Y) < 1e-6
 
     _ext.finish(args, checks, info)
 

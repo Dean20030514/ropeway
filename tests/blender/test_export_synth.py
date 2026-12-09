@@ -58,6 +58,19 @@ def refusal(exporter, mesh, content, pkg, key="Bulge"):
     return None, True
 
 
+def preset_channels(fig, values):
+    """The bone channels a pose preset (url -> value) sets, BonePose-like."""
+    out = []
+    for b in fig["skeleton"]:
+        pre = f"name://@selection/{b['name']}:?"
+        out.append({"bone": b["name"],
+                    "rotation": [values[pre + f"rotation/{a}/value"] for a in "xyz"],
+                    "translation": [values[pre + f"translation/{a}/value"] for a in "xyz"],
+                    "scale": [values[pre + f"scale/{a}/value"] for a in "xyz"],
+                    "general_scale": values[pre + "scale/general/value"]})
+    return out
+
+
 def edit_mode(obj, fn):
     for o in bpy.context.view_layer.objects.selected:
         o.select_set(False)
@@ -79,19 +92,26 @@ def main():
         src = os.path.join(tmp, "from-daz")
         package.write_package(src, manifest, objects)
 
-        # --- round trip: the imported pose comes back as the channels Daz exported ---
+        # --- round trip: the imported pose comes back as the channels Daz exported: own values (the twist bone tip's
+        # 0), Daz adding what formulas give (plan item 17.2) ---
         exporter, mesh, arm = fresh(src)
         content = os.path.join(tmp, "content-a")
         os.makedirs(content)
         r = exporter.export_to_daz(bpy.context, mesh, content, os.path.join(tmp, "pkg-a"), pose_name="Round trip")
         duf = dson.read_dson(r["assets"][0]["path"])
         values = {a["url"]: a["keys"][0][1] for a in duf["scene"]["animations"]}
+        shows, _v = synth.daz_preset_pose(fig, preset_channels(fig, values))
         worst = 0.0
-        for p in fig["pose"]:
-            for axis, v in zip("xyz", p["rotation"]):
-                worst = max(worst, abs(values[f"name://@selection/{p['bone']}:?rotation/{axis}/value"] - v))
+        for p, q in zip(fig["pose"], shows):
+            worst = max(worst, max(abs(a - b) for a, b in zip(p["rotation"], q["rotation"])))
         info["round_trip_rotation_error_deg"] = worst
         checks["round_trip_pose"] = worst < TOL_DEG
+        info["round_trip_tip_x"] = values["name://@selection/tip:?rotation/x/value"]
+        checks["round_trip_own_twist"] = abs(info["round_trip_tip_x"]) < TOL_DEG
+        shown = r["assets"][0].get("shown", {})
+        info["round_trip_shown"] = shown
+        checks["round_trip_shown"] = list(shown) == ["name://@selection/tip:?rotation/x/value"] and abs(
+            shown["name://@selection/tip:?rotation/x/value"][0] - fig["pose"][2]["rotation"][0]) < TOL_DEG
         checks["pose_preset_location"] = r["assets"][0]["path"].endswith(
             "/People/Cube Figure/Poses/DazBlenderBridge/Round_trip.duf")
         checks["pose_preset_type"] = duf["asset_info"]["type"] == "preset_pose" and \
@@ -130,17 +150,10 @@ def main():
             "/data/DazBlenderBridge/Tests/Morphs/DazBlenderBridge/Bulge.dsf") and \
             dsf["asset_info"]["id"] == "/data/DazBlenderBridge/Tests/Morphs/DazBlenderBridge/Bulge.dsf"
 
-        # the preset's channels put every bone where Blender shows it
+        # the preset's channels, with what Daz adds, put every bone where Blender shows it
         duf = dson.read_dson(pose_asset["path"])
         values = {a["url"]: a["keys"][0][1] for a in duf["scene"]["animations"]}
-        channels = []
-        for b in fig["skeleton"]:
-            pre = f"name://@selection/{b['name']}:?"
-            channels.append({"bone": b["name"],
-                             "rotation": [values[pre + f"rotation/{a}/value"] for a in "xyz"],
-                             "translation": [values[pre + f"translation/{a}/value"] for a in "xyz"],
-                             "scale": [values[pre + f"scale/{a}/value"] for a in "xyz"],
-                             "general_scale": values[pre + "scale/general/value"]})
+        channels, _v = synth.daz_preset_pose(fig, preset_channels(fig, values))
         world = pose.world_matrices(fig["skeleton"], channels)
         worst = 0.0
         for b in fig["skeleton"]:

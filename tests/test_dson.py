@@ -227,6 +227,22 @@ class AnimatedPoseTest(unittest.TestCase):
         with self.assertRaises(dson.DsonError):
             dson.animated_pose_duf("/p.duf", frames, 30.0, 0)
 
+    def test_shown_values(self):
+        # plan item 17.2: what Daz shows where it differs from the own values, per frame or one for all frames
+        shown = self.frames(3)
+        own = self.frames(3)
+        for i, (s, o) in enumerate(zip(shown, own)):
+            s["bones"][0]["rotation"][0] = -3.0  # a constant formula part
+            s["bones"][0]["rotation"][2] = 5.0 + i  # a part that changes
+            o["bones"][0]["rotation"][2] = 5.0 + (i if i < 2 else 0)  # the same but at the last frame
+        got = dson.shown_values(shown, own)
+        self.assertEqual(got, {"name://@selection/lower:?rotation/x/value": [-3.0],
+                               "name://@selection/lower:?rotation/z/value": [5.0, 6.0, 7.0]})
+        # the figure node's channels count too; a pose the same as its own values has none
+        own[0]["figure"]["translation"][1] = 1.0
+        self.assertIn("name://@selection:?translation/y/value", dson.shown_values(shown[:1], own[:1]))
+        self.assertEqual(dson.shown_values(own, own), {})
+
 
 def _prop_mesh():
     """A pentagon and a quad sharing the edge 1-2; vertex 1 has another UV in the quad (a seam), vertex 2 the same

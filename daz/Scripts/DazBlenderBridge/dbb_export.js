@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.11) for figures and props.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures and props.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
@@ -25,7 +25,7 @@
 
 const PLUGIN_VERSION = "0.3.0";
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.11";
+const FORMAT_VERSION = "0.12";
 
 // ---------------------------------------------------------------- files
 
@@ -797,6 +797,7 @@ function followed(prop) {
 }
 
 const PIVOT_GETTERS = [["getOriginXControl", "x"], ["getOriginYControl", "y"], ["getOriginZControl", "z"]];
+const CONSTANT_PART = 1e-6; // degrees or cm: a constant formula that adds no more than this to a channel adds nothing
 
 function exportControls(figure, morphs, nv, warnings, ctx) {
     // The figure's morphs that the pose or the sliders drive (correctives and expression morphs), the bone channels
@@ -1010,13 +1011,16 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
                 return;
             }
             const pose = isPoseDriven(c);
-            if (!pose && !isSliderDriven(c)) {
-                return;
-            }
+            const live = pose || isSliderDriven(c);
             if (g[1] === "scale") {
-                if (!pose) {
+                if (live && !pose) {
                     warnings.push(label + ": " + bone + " scale " + g[2] + " follows a slider; its current value is used");
                 }
+                return;
+            }
+            // a formula neither the pose nor a slider moves adds the same in every pose: left out when that is 0
+            // (getValue() is the own value then; checked first, as most such channels add nothing)
+            if (!live && Math.abs(c.getValue() - rawValue(c)) <= CONSTANT_PART) {
                 return;
             }
             const id = idOf(c);
@@ -1031,8 +1035,15 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
                 controls[id].value = 0;
                 controls[id].clamped = false;
             }
-            if (constOf(id) !== null) {
-                return;
+            const k = constOf(id);
+            if (k !== null) {
+                // the same in every pose and for every slider value (Genesis 9's eyes turn by -3 and +3 degrees):
+                // an offset channel with a constant control when it adds something, so that importers keep the
+                // user's own part apart and a pose preset made from it holds that part only (plan item 17.2)
+                if (isDriven || Math.abs(k) <= CONSTANT_PART) {
+                    return;
+                }
+                controls[id] = record(c, id, k, false, []);
             }
             (isDriven ? driven : offsets).push({ bone: bone, channel: g[1], axis: g[2], control: id });
             roots.push(id);

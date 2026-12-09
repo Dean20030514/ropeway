@@ -20,6 +20,10 @@ Plan item 9.2: a run in mode "roundtrip" lists the combination files of tests/bl
 the comparisons above, every slider's own value in Daz equals Blender's within 1e-6 and every load reports neither a
 failure nor a warning.
 
+Plan item 17.2: the same presets loaded as a double click loads them (ds-<file>-direct/), nothing corrected: every
+combination passes as above except the negative controls ("expect_direct"), which include a preset of the values
+Blender shows (the exporter before plan item 17.2); Load from Blender's loader still corrects that one.
+
 Run: python -I tests/daz/check_sliders_g9.py work/daz-runs/<check or roundtrip run>   (exit 0 = all pass)
 Writes sliders-check.json into the run.
 """
@@ -128,35 +132,44 @@ def main():
                     problems.append(f"{entry['label']}: not loaded")
                 elif not x["ok"] or x["warningCount"] or got != [entry["export"]["sliders"]]:
                     problems.append(f"{entry['label']}: ok={x['ok']} sliders={got} warnings={x['warnings'][:3]}")
-        rows, worst = [], {"native": [0.0, None], "rigify": [0.0, None], "regression": [0.0, None]}
-        for entry in data["combos"]:
-            daz_path = os.path.join(run, "ds-" + base, entry["daz"] + ".json")
-            if entry["daz"] == "truth":
-                daz = truth
-            elif os.path.isfile(daz_path):
-                daz = load(daz_path)
-            else:
-                problems.append(f"{entry['label']}: no Daz record {entry['daz']}")
-                continue
-            c = compare(entry, daz, export_run, data, skeletons)
-            vert = max(c["vertex_cm"].values()) if c["vertex_cm"] else float("inf")
-            geo = max(vert, c["bone_cm"])
-            if entry["expect"] == "pass":
-                passed = not c["missing"] and geo <= TOL and c["value"] <= TOL and c["own"] <= TOL_OWN
-                if geo > worst[entry["mode"]][0]:
-                    worst[entry["mode"]] = [geo, entry["label"]]
-            else:
-                passed = not c["missing"] and geo > NEGATIVE
-            rows.append({"label": entry["label"], "expect": entry["expect"], "passed": passed,
-                         "vertex_cm": c["vertex_cm"], "bone_cm": c["bone_cm"], "bone_where": c["bone_where"],
-                         "value": c["value"], "value_where": c["value_where"], "own": c["own"],
-                         "own_where": c["own_where"], "missing": c["missing"][:10],
-                         "posed_bones": len(entry.get("posed") or {}),
-                         "sliders_set": sum(1 for v in entry["sliders"].values() if v)})
-            print(f"{base} {entry['label']:32s} {'ok ' if passed else 'BAD'} expect={entry['expect']:4s} "
-                  f"vertex={vert:.6f} bone={c['bone_cm']:.6f} value={c['value']:.6f}"
-                  + (f" own={c['own']:.2e}" if roundtrip else "")
-                  + (f" missing={c['missing'][:3]}" if c["missing"] else ""))
+
+        def leg(folder, key, prefix):
+            """Rows comparing Daz's records in `folder` with Blender, expectation entry[key]."""
+            rows, worst = [], {"native": [0.0, None], "rigify": [0.0, None], "regression": [0.0, None]}
+            for entry in data["combos"]:
+                daz_path = os.path.join(run, folder, entry["daz"] + ".json")
+                expect = entry.get(key, entry["expect"])
+                if entry["daz"] == "truth":
+                    daz = truth
+                elif os.path.isfile(daz_path):
+                    daz = load(daz_path)
+                else:
+                    problems.append(f"{prefix}{entry['label']}: no Daz record {entry['daz']}")
+                    continue
+                c = compare(entry, daz, export_run, data, skeletons)
+                vert = max(c["vertex_cm"].values()) if c["vertex_cm"] else float("inf")
+                geo = max(vert, c["bone_cm"])
+                if expect == "pass":
+                    passed = not c["missing"] and geo <= TOL and c["value"] <= TOL and c["own"] <= TOL_OWN
+                    if geo > worst[entry["mode"]][0]:
+                        worst[entry["mode"]] = [geo, entry["label"]]
+                else:
+                    passed = not c["missing"] and geo > NEGATIVE
+                rows.append({"label": entry["label"], "expect": expect, "passed": passed,
+                             "vertex_cm": c["vertex_cm"], "bone_cm": c["bone_cm"], "bone_where": c["bone_where"],
+                             "value": c["value"], "value_where": c["value_where"], "own": c["own"],
+                             "own_where": c["own_where"], "missing": c["missing"][:10],
+                             "posed_bones": len(entry.get("posed") or {}),
+                             "sliders_set": sum(1 for v in entry["sliders"].values() if v)})
+                print(f"{base} {prefix}{entry['label']:32s} {'ok ' if passed else 'BAD'} expect={expect:4s} "
+                      f"vertex={vert:.6f} bone={c['bone_cm']:.6f} value={c['value']:.6f}"
+                      + (f" own={c['own']:.2e}" if roundtrip else "")
+                      + (f" missing={c['missing'][:3]}" if c["missing"] else ""))
+            return rows, worst
+
+        rows, worst = leg("ds-" + base, "expect", "")
+        # plan item 17.2: the presets loaded as a double click loads them, nothing corrected
+        direct, direct_worst = leg("ds-" + base + "-direct", "expect_direct", "direct:") if roundtrip else ([], {})
         failed = [r["label"] for r in rows if not r["passed"]]
         native = [r for r in rows if r["label"].startswith("native") and r["expect"] == "pass"]
         rigify = [r for r in rows if r["label"].startswith("rigify") and r["expect"] == "pass"]
@@ -169,7 +182,15 @@ def main():
         }
         if not roundtrip:
             checks["regression"] = all(r["passed"] for r in rows if r["label"] in ("plain", "export"))
+        direct_failed = [r["label"] for r in direct if not r["passed"]]
+        if roundtrip:
+            checks["direct_all_pass"] = len(direct) == len(rows) and not direct_failed
+            checks["direct_negatives_fail"] = sum(1 for r in direct if r["expect"] == "fail") == 3
+            checks["shown_values_corrected_by_loader"] = any(
+                r["label"] == "native-shown-values" and r["expect"] == "pass" and r["passed"] for r in rows)
         report[base] = {"checks": checks, "failed": failed, "problems": problems, "worst_cm": worst, "rows": rows}
+        if roundtrip:
+            report[base].update({"direct_failed": direct_failed, "direct_worst_cm": direct_worst, "direct_rows": direct})
         print(f"{base}: {checks} worst={worst}" + (f" failed={failed}" if failed else "")
               + (f" problems={problems}" if problems else ""))
         ok = ok and all(checks.values())

@@ -116,6 +116,64 @@ def cube_slider_values(own=None, upper_x=UPPER_X):
     return formula.evaluate(controls, lambda _source: upper_x, own)  # upper's X rotation is the only bone source
 
 
+def daz_preset_pose(fig, own_pose, slider_own=None):
+    """(BonePose dicts, control values): what Daz shows once a pose preset set the own values `own_pose` and the
+    sliders' own values `slider_own` (id -> value; their `value` when None) on the figure record `fig` (plan item
+    17.2, format/SPEC.md "Controls"): each channel its formulas drive clamp((own + what the formula adds) * its
+    multiply inputs), an offset channel's control `value` among what it adds and a driven channel clamped to its
+    control's limits, the inputs read from what Daz shows; other channels their own values."""
+    controls = {c["id"]: c for c in fig["controls"]}
+    mine = {p["bone"]: p for p in own_pose}
+    shown = [dict(p, rotation=list(p["rotation"]), translation=list(p["translation"])) for p in own_pose]
+    by = {p["bone"]: p for p in shown}
+    entries = [(d, True) for d in fig["driven_channels"]] + [(d, False) for d in fig["offset_channels"]]
+
+    def read(src):
+        return by[src["bone"]]["rotation"]["xyz".index(src["axis"])] if src["channel"] == "rotation" else 0.0
+
+    for _ in range(4):  # a channel's formula may read a channel another formula drives
+        values = formula.evaluate(controls, read, slider_own)
+        for d, driven in entries:
+            if d["bone"] not in by:
+                continue
+            c = controls[d["control"]]
+            add, factor = (0.0 if driven else c["value"]), 1.0
+            for inp in c["inputs"]:
+                src = inp["source"]
+                v = formula.input_value(inp, values[src["control"]] if "control" in src else read(src))
+                if inp["op"] == "multiply":
+                    factor *= v
+                else:
+                    add += v
+            k = "xyz".index(d["axis"])
+            v = (mine[d["bone"]][d["channel"]][k] + add) * factor
+            if driven and c["clamped"]:
+                v = min(max(v, c["min"]), c["max"])
+            by[d["bone"]][d["channel"]][k] = v
+    return shown, formula.evaluate(controls, read, slider_own)
+
+
+CONSTANT_Y = 3.0  # degrees: lower's constant formula with `constant` (as Genesis 9's eyes turn -3 and +3 about Y)
+
+
+def add_constant_offset(fig, degrees=CONSTANT_Y):
+    """The cube figure record `fig` with a formula on lower's Y rotation that adds `degrees` in every pose (Genesis 9's
+    eyes): an offset channel with a constant control (format/SPEC.md "Sliders", plan item 17.2); the pose shows it.
+    Changes `fig` in place and returns it."""
+    fig["controls"].append(_ctl("lower:YRotate", "Lower Twist", degrees, -180.0, 180.0, False, (),
+                                "/General/Transforms/Rotation"))
+    fig["offset_channels"].append({"bone": "lower", "channel": "rotation", "axis": "y", "control": "lower:YRotate"})
+    by = {p["bone"]: p for p in fig["pose"]}
+    by["lower"]["rotation"][1] += degrees
+    centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"],
+                                   formula.evaluate({c["id"]: c for c in fig["controls"]}, lambda s: by[s["bone"]][
+                                       "rotation"]["xyz".index(s["axis"])]))
+    world = pose.world_matrices(fig["skeleton"], fig["pose"], centers=centers)
+    for p in fig["pose"]:
+        p["world_matrix"] = [list(r) for r in world[p["bone"]]]
+    return fig
+
+
 NODE_ROTATION_ORDER = "YZX"  # the cube figure node's (Object.node): not XYZ, so a wrong order shows
 
 
@@ -791,12 +849,15 @@ def write_cube_hd(folder, objects):
     return hd.write(folder, objects["CubeFigure"]["hd"], cube_hd_points(objects["CubeFigure"]["hd"]["level"]))
 
 
-def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False, animated=False, shirt=False):
+def cube_figure_package(graft=False, shell=False, hair=False, hd_level=0, sliders=False, animated=False, shirt=False,
+                        constant=False):
     """(manifest, objects) for a daz_to_blender package with the cube figure and the hat prop (and the cap graft,
     the paint shell, the hair: write its strand file with write_cube_hair(); an HD shape of the figure at hd_level:
     write its file with write_cube_hd(); the sliders of `cube_controls`; the animation of `add_cube_animation`, which
-    needs the sliders; the shirt of `cube_shirt`)."""
+    needs the sliders; the shirt of `cube_shirt`; lower's constant formula of `add_constant_offset`)."""
     fig = cube_figure(sliders)
+    if constant:
+        add_constant_offset(fig)
     if hd_level:
         fig["hd"] = {"file": hd.file_name(fig["id"]), "level": hd_level,
                      "vertex_count": hd.vertex_count(fig["mesh"], hd_level)}

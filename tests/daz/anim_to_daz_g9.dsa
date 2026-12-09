@@ -14,8 +14,10 @@
 //   1. each static package: Daz's timeline (time step, ranges, current time) before and after the load;
 //   2. each animated package (native, driver-rig, rigify): the timeline after the load, the keys of every property the
 //      preset names (keyed ones: one linear key at each frame time of the range), then every frame; after the first
-//      native one, negative control: its preset keyed as Daz's own preset loading keys it (raw value = preset value,
-//      nothing subtracted for ERC), every frame recorded as native-naive-f<frame>;
+//      native one, its preset keyed as Daz's own preset loading keys it (raw value = preset value, a double click;
+//      since plan item 17.2 the preset holds own values, so this must match too), every frame recorded as
+//      native-naive-f<frame>; then, negative control, the preset the exporter wrote before plan item 17.2 (what
+//      Blender showed: the manifest's `shown` where formulas add) keyed the same way, as native-naive-shown-f<frame>;
 //   3. without the plugin: the request the first combination file's Blender left in its test mailbox, loaded by Load
 //      from Blender (no dialog, { pending: true, mailbox }); its reply, timeline and keys, then every frame as
 //      mailbox-f<frame> (ds-mailbox);
@@ -365,9 +367,13 @@
     });
 
     // ---- 2. animated packages, every frame; the negative control after the first native one
-    function naive(manifest, tl) {
-        // what loading the preset as Daz's own pose preset does: raw value = preset value at each key
-        const duf = readJson(poseFile(manifest));
+    function naive(manifest, tl, shownValues) {
+        // what loading the preset as Daz's own pose preset does: raw value = preset value at each key. With
+        // `shownValues` the preset of what Blender showed (the exporter before plan item 17.2): the manifest's `shown`
+        // at every frame where it lists the property
+        const asset = readJson(manifest).assets.filter(function (x) { return x.type === "pose"; })[0];
+        const duf = readJson(asset.path);
+        const shown = shownValues ? (asset.shown || {}) : {};
         const st = frameStep(tl);
         const range = new DzTimeRange(tl.start_frame * st, (tl.start_frame + tl.frame_count - 1) * st);
         let n = 0;
@@ -377,11 +383,18 @@
             const locked = p.isLocked();
             if (locked) { p.lock(false); }
             if (p.getNumKeys() > 1) { p.deleteKeys(range); }
-            a.keys.forEach(function (k) { p.setValue(Math.round(k[0] * TICKS), k[1]); });
+            const s = shown[a.url];
+            if (s) {
+                for (let i = 0; i < tl.frame_count; i++) {
+                    p.setValue((tl.start_frame + i) * st, s.length === 1 ? s[0] : s[i]);
+                }
+            } else {
+                a.keys.forEach(function (k) { p.setValue(Math.round(k[0] * TICKS), k[1]); });
+            }
             if (locked) { p.lock(true); }
             n++;
         });
-        return n;
+        return { properties: n, shown: Object.keys(shown).length };
     }
     combos.forEach(function (c, ci) {
         const folder = dir + "/ds-" + c.base;
@@ -392,8 +405,10 @@
                 rec.keys = keyCheck(sc.manifest, sc.timeline);
                 rec.recorded = recordFrames(folder, sc.label, sc, sc.timeline);
                 if (ci === 0 && sc.label === "native") {
-                    rec.naiveProperties = naive(sc.manifest, sc.timeline);
+                    rec.naiveProperties = naive(sc.manifest, sc.timeline, false);
                     rec.naiveRecorded = recordFrames(folder, sc.label + "-naive", sc, sc.timeline);
+                    rec.naiveShown = naive(sc.manifest, sc.timeline, true);
+                    rec.naiveShownRecorded = recordFrames(folder, sc.label + "-naive-shown", sc, sc.timeline);
                 }
             });
         });

@@ -18,7 +18,9 @@
 //   mode "roundtrip" (plan item 9.2): for each combination file written by tests/blender/roundtrip_sliders_g9.py,
 //                  limits off as in "check", loads each combination's package with Load from Blender's loader
 //                  (dbb_import.js loadPackage, pose only, one after the other) and records what Daz shows in
-//                  ds-<combination file>/<label>.json, with the sliders' own values.
+//                  ds-<combination file>/<label>.json, with the sliders' own values. Then (plan item 17.2) loads
+//                  each combination's pose preset as a double click does (openFile only, nothing corrected) and
+//                  records ds-<combination file>-direct/<label>.json.
 //                  Also the arkit-roundtrip files of tests/blender/check_arkit_g9.py.
 // A record: { label, vertices: { figure: [x, y, z, ...] } (cached base-resolution geometry, cm),
 //   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
@@ -267,6 +269,26 @@
                         record(c.label, Object.keys(c.values), Object.keys(c.sliders)));
                 });
                 out.info[base] = { records: loads.length, loads: loads };
+            });
+            // plan item 17.2: the preset alone, as a double click loads it (Daz adds what formulas give)
+            step("direct_" + base, function () {
+                const data = readJson(path);
+                const direct = folder + "-direct";
+                if (!new DzDir(dir).mkpath(direct)) { throw new Error("cannot make " + direct); }
+                let n = 0;
+                data.combos.forEach(function (c) {
+                    if (c.daz !== c.label) { return; }
+                    const poses = dbbIn.readManifest(c.manifest).assets.filter(function (a) { return a.type === "pose"; });
+                    Scene.selectAllNodes(false);
+                    fig.select(true);
+                    Scene.setPrimarySelection(fig);
+                    App.getContentMgr().openFile(poses[0].path, true);
+                    processEvents();
+                    dbb.writeText(direct + "/" + c.label + ".json",
+                        record(c.label, Object.keys(c.values), Object.keys(c.sliders)));
+                    n++;
+                });
+                out.info[base].direct = n;
             });
         });
         out.ok = Object.keys(out.errors).length === 0;

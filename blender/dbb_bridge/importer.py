@@ -1152,8 +1152,11 @@ def control_values(rec, chain=None):
 
 def apply_user_channels(rig, rec, values):
     """After apply_pose: the bones with slider parts keep only the user's part on their own channels (the package's
-    channels minus what the sliders add); the helpers add the rest. `values`: control values (`control_values`)."""
-    offsets = sliders.channel_offsets(rec.get("offset_channels", []), values)
+    channels minus what the sliders add); the helpers add the rest. `values`: control values (`control_values`). A
+    bone without a helper keeps the whole value (a pose update for a figure imported before its constant offsets,
+    plan item 17.2)."""
+    offsets = {k: v for k, v in sliders.channel_offsets(rec.get("offset_channels", []), values).items()
+               if helper_name(k[0], "offset") in rig.pose.bones}
     names = {b for b, _ in offsets} | {p["bone"] for p in rec.get("driven_pivots", [])}
     skeleton = {b["name"]: b for b in rec["skeleton"]}
     posed = {p["bone"]: p for p in rec["pose"]}

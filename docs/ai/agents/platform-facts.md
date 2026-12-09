@@ -231,6 +231,11 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   raw value from before the preset when that shows the preset's value, else sets it with the channel's limits off
   for that one write (`dbb_import.js` `setShown`).
 - `dbb_import.js` `channelOf(fig, url)` returns the property: `load_g9.dsa` and `link_g9.dsa` call it.
+- Constant formulas (plan item 17.2, run 20261208-221653-Sliders, 9.1 export): with every pose control group kept as
+  sliders (`pkg-sliders`) Genesis 9 has no channel whose formula is a non-zero constant: its eyes' -3/+3 degrees
+  about Y come from the slider `facs_ctrl_EyeRestingFocalPoint` (value 1, times -3 and +3). With none kept
+  (`pkg-plain`) all 37 of Genesis 9's offset channels are constants (the eyes and every channel the dialled
+  controls move: spine1-4 X 12, the right thumb, the jaw, the lips) and Genesis 9 Mouth's 3 (tongue01-03 X).
 - Run 20261206-055115-Sliders (9.1 export, Blender side) / 20261206-060317-Sliders (round trip): per file 24 native
   combinations, one native combination with the largest joint-centre move (Manic EF 06, brow centres 1.30 cm) and 24
   Rigify ones, loaded one after another without a reset; worst 0.00029 cm (native) and 0.0005 cm (Rigify), 398 slider

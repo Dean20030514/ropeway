@@ -158,7 +158,7 @@ class RuleTest(unittest.TestCase):
 
     def test_1_version(self):
         self.assertTrue(schema.is_compatible(schema.FORMAT_VERSION))
-        for bad in ("0.1", "0.9", "0.10", "0.12", "1.11", "0", "0.11.0", "x.y", None, 1):
+        for bad in ("0.1", "0.9", "0.10", "0.11", "0.13", "1.12", "0", "0.12.0", "x.y", None, 1):
             self.assertFalse(schema.is_compatible(bad), bad)
         self.root["manifest"]["format_version"] = "0.1"
         self.assertReported("format_version")
@@ -617,6 +617,37 @@ class RuleTest(unittest.TestCase):
         # Daz writes its own negative frames' timeline as it is (a daz_to_blender package is read, not loaded in Daz)
         self.root["manifest"]["timeline"]["start_frame"] = -1
         self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_28_shown(self):
+        # plan item 17.2: what Daz should show where formulas add to a pose preset's own values
+        twist, eye = "name://@selection/tip:?rotation/x/value", "name://@selection/l_eye:?rotation/y/value"
+        m = synth.blender_to_daz_manifest()
+        m["assets"][1]["shown"] = {twist: [-15.0], eye: [-3.0], "name://@selection:?scale/general/value": [1.0]}
+        self.assertEqual(schema.validate_manifest(m), [])
+        m["timeline"] = {"fps": 24.0, "start_frame": 1, "frame_count": 3, "current_frame": 1}
+        m["assets"][1]["shown"][twist] = [-15.0, -14.0, -13.0]  # one per frame, or one for all
+        self.assertEqual(schema.validate_manifest(m), [])
+        cases = [
+            (lambda m: m["assets"][1]["shown"].__setitem__(twist, [-15.0, -14.0]), "expected 1 or 3 values, got 2"),
+            (lambda m: m["assets"][1]["shown"].__setitem__(twist, []), "expected 1 or 3 values, got 0"),
+            (lambda m: m["assets"][1]["shown"].__setitem__("name://@selection#Smile:?value/value", [1.0]),
+             "is not a bone's or the figure's channel URL"),
+            (lambda m: m["assets"][1]["shown"].__setitem__("name://@selection/a/b:?rotation/x/value", [1.0]),
+             "is not a bone's or the figure's channel URL"),
+            (lambda m: m["assets"][0].__setitem__("shown", {twist: [1.0]}), "shown is only for pose assets"),
+            (lambda m: m["assets"][1]["shown"].__setitem__(eye, ["x"]), "expected number"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                m = synth.blender_to_daz_manifest()
+                m["timeline"] = {"fps": 24.0, "start_frame": 1, "frame_count": 3, "current_frame": 1}
+                m["assets"][1]["shown"] = {twist: [-15.0], eye: [-3.0]}
+                mutate(m)
+                errors = schema.validate_manifest(m)
+                self.assertTrue(any(text in e for e in errors), f"{text!r} not in {errors}")
+        m = synth.blender_to_daz_manifest()
+        m["assets"][1]["shown"] = {twist: [-15.0, -14.0]}  # no timeline: one value
+        self.assertTrue(any("expected 1 values, got 2" in e for e in schema.validate_manifest(m)))
 
     def test_24_content_dirs(self):
         # plan item 12.2: Daz Studio's content directories, for "Blender to Daz" to save into without asking

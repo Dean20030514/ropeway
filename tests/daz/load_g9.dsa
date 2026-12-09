@@ -110,7 +110,8 @@
         const manifest = step("manifest" + k, function () { return dbbIn.readManifest(manifestPath); });
         if (!manifest) { return; }
         const morphNames = manifest.assets.filter(function (a) { return a.type === "morph"; }).map(function (a) { return a.name; });
-        const posePath = manifest.assets.filter(function (a) { return a.type === "pose"; })[0].path;
+        const poseAsset = manifest.assets.filter(function (a) { return a.type === "pose"; })[0];
+        const posePath = poseAsset.path;
 
         // 1. the morphs, by the module, at rest: label, group, limits, value, and the deltas Daz applies
         step("morphs" + k, function () {
@@ -156,17 +157,20 @@
                 return { name: name, modifiers: count, deltas: m ? m.getDeltas().getNumDeltas() : -1, value: m ? m.getValueControl().getValue() : null };
             });
             meas.posed = boneMatrices();
-            // what Daz shows against the preset's values
+            // what Daz shows against what Blender showed: the manifest's `shown` where formulas add to the preset's
+            // own value (plan item 17.2), else the preset's value
             const duf = JSON.parse(dbb.readText(posePath));
+            const shown = poseAsset.shown || {};
             const off = [];
             let missing = 0;
             duf.scene.animations.forEach(function (a) {
                 const p = dbbIn.channelOf(fig, a.url);
                 if (!p) { missing++; return; }
-                const d = p.getValue() - a.keys[0][1];
-                if (Math.abs(d) > 1e-4) { off.push([a.url, a.keys[0][1], p.getValue()]); }
+                const want = shown[a.url] ? shown[a.url][0] : a.keys[0][1];
+                if (Math.abs(p.getValue() - want) > 1e-4) { off.push([a.url, want, p.getValue()]); }
             });
-            rec.channels = { total: duf.scene.animations.length, missing: missing, off: off };
+            rec.channels = { total: duf.scene.animations.length, missing: missing, off: off,
+                shown: Object.keys(shown).length };
         });
         step("reset" + k, resetPose);
     });

@@ -280,6 +280,25 @@ def animated_pose_duf(asset_id, frames, fps, start_frame, author=DEFAULT_AUTHOR,
     return _preset(asset_id, animations, author, modified)
 
 
+def shown_values(shown, own):
+    """`AssetEntry.shown` of a pose preset (format/SPEC.md "DSON assets written by Blender to Daz"): preset URL -> what
+    Daz shows at each frame, for the channels whose own value (`own`) differs from it (`shown`) at some frame by more
+    than CONSTANT_TOLERANCE; a single value when it is the same at every frame. `shown` and `own`: frames as
+    `animated_pose_duf` takes them (`bones`, `figure`); a single pose is one frame."""
+    series, differs = {}, set()
+    for s, o in zip(shown, own):
+        mine = dict(_pose_values(o["bones"], o.get("figure")))
+        for url, v in _pose_values(s["bones"], s.get("figure")):
+            series.setdefault(url, []).append(v)
+            if abs(v - mine.get(url, v)) > CONSTANT_TOLERANCE:
+                differs.add(url)
+    out = {}
+    for url, vals in series.items():
+        if url in differs:
+            out[url] = vals[:1] if all(abs(v - vals[0]) <= CONSTANT_TOLERANCE for v in vals) else vals
+    return out
+
+
 # ------------------------------------------------------------------ static props (plan item 8.4)
 
 # Iray Uber channels a prop's materials set: id -> (type, label, min, max). Ids and labels as in material files Daz

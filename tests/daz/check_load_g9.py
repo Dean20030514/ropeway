@@ -12,7 +12,7 @@ Checks, per package:
   - loading the same package again (the menu script, without its dialog) replaces the morph in place: one modifier,
     same deltas;
   - after the pose, every Genesis 9 bone's rotation is within 0.1 degrees of Blender's and its head within 0.01 cm;
-    every channel of the preset shows the preset's value;
+    every channel shows what Blender showed (the manifest's `shown`, else the preset's value; plan item 17.2);
   - the only warning is the "not a Daz content directory" one.
 And once: the loader refuses a morph for another vertex count and one for a figure that is not in the scene,
 loading nothing; a daz_to_blender package is refused; no content directory of Daz is under work/; nothing was

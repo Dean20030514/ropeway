@@ -16,7 +16,10 @@ exports the pose with "Blender to Daz" (exporter.export_to_daz, pose only: the p
 into a package of its own and records what Blender evaluates (vertices, bone points, the sliders' own values, morph
 and driven channel values). Negative controls, each with its own package and Daz record: a large joint-centre move
 exported with the channels measured about the rest centres (the exporter before plan item 9.2), and a preset without
-the slider values after a combination with other ones.
+the slider values after a combination with other ones. Plan item 17.2: Daz also loads every preset as a double click
+does (sliders_g9.dsa); a preset of the values Blender shows (the exporter before plan item 17.2: Genesis 9's eyes and
+twist bones get their formulas twice) passes through Load from Blender's loader, which corrects it, and fails loaded
+directly ("expect_direct").
 
 Run: python -I tools/blender_run.py tests/blender/roundtrip_sliders_g9.py -- --run work/daz-runs/<export run>
 Writes roundtrip-combos-<Blender version>.json, roundtrip-<Blender version>/<label>.f32 and the packages
@@ -60,11 +63,12 @@ def main():
     info["slider_bones"] = {"all": len(fig.slider_bones), "figure's own": len(own_bones)}
     export_seconds = []
 
-    def export_and_snapshot(label, mode, posed=None, expect="pass"):
+    def export_and_snapshot(label, mode, posed=None, expect="pass", expect_direct=None):
         t = time.monotonic()
         r = exporter.export_to_daz(bpy.context, fig.mesh, content, os.path.join(out_dir, label), pose_name=label)
         export_seconds.append(time.monotonic() - t)
         e, _ = fig.snapshot(out_dir, label, mode, expect=expect, posed=posed)
+        e["expect_direct"] = expect_direct or expect
         e["manifest"] = os.path.join(r["package"], "manifest.json").replace("\\", "/")
         e["export"] = {"sliders": r.get("sliders"), "warnings": r["warnings"][:10]}
         entries.append(e)
@@ -124,6 +128,16 @@ def main():
         export_and_snapshot("native-no-slider-values", "native", expect="fail")
     finally:
         exporter.slider_values = saved
+    # negative control for the double click (plan item 17.2): a preset of what Blender shows
+    fig.reset_pose()
+    fig.set_sliders(fig.pick(rng, 12, body=2))
+    posed = fig.pose_by_hand(rng, rng.sample(own_bones, min(8, len(own_bones))))
+    saved = exporter.own_channels
+    exporter.own_channels = lambda arm, formulas, shown: (shown, None)
+    try:
+        export_and_snapshot("native-shown-values", "native", posed, expect_direct="fail")
+    finally:
+        exporter.own_channels = saved
     info["native"] = {"combinations": NATIVE, "posed_by_hand": native_posed, "pivot_slider": pivot_slider["id"],
                       "pivot_moves_cm": {n: round(moved[n], 4) for n in pivot_bones}}
 

@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // "Blender to Daz" loader: brings the morphs, pose presets, displacement maps and clothing of a blender_to_daz
-// package (format/SPEC.md, format 0.11) into the current scene.
+// package (format/SPEC.md, format 0.12) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
 //   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
@@ -37,7 +37,7 @@
 const dbb = require("./dbb_export.js");
 
 const FORMAT = "dazblender-exchange";
-const FORMAT_VERSION = "0.11";
+const FORMAT_VERSION = "0.12";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },
@@ -229,9 +229,9 @@ function channelOf(fig, url) {
 }
 
 function presetTarget(fig, url) {
-    // { prop, own } a preset URL sets, or null: own for a modifier's value (a slider or morph: the preset holds its
-    // own value, as Daz's own presets do), not own for a bone's or the figure's channel (the preset holds what Daz
-    // shows, see applyPose)
+    // { prop, own } a preset URL sets, or null: own for a modifier's value (a slider or morph), checked against its own
+    // value; not own for a bone's or the figure's channel, checked against what Daz shows (see applyPose). The preset
+    // holds own values of both, as Daz's own presets do.
     const p = URL_PATTERN.exec(url);
     if (!p) {
         return null;
@@ -252,14 +252,20 @@ function presetTarget(fig, url) {
 }
 
 function applyPose(fig, asset, warnings) {
+    // Daz loads the preset as a double click does: its values become the own values, and Daz adds what formulas give.
+    // Then every channel must show what Blender showed (format/SPEC.md "DSON assets written by Blender to Daz"):
+    // `asset.shown` where formulas add to the own value, else the preset's value. Only a channel that shows something
+    // else (a formula Blender evaluates otherwise, a figure changed since it was sent, a limit) gets another own value.
     const duf = readJson(asset.path);
+    const shown = asset.shown || {};
     const targets = [];
     const missing = [];
     (duf.scene && duf.scene.animations || []).forEach(function (a) {
         const c = presetTarget(fig, a.url);
         if (c) {
-            // before: the raw value before the preset was loaded
-            targets.push({ url: a.url, prop: c.prop, own: c.own, value: a.keys[0][1], before: c.prop.getRawValue() });
+            const value = a.keys[0][1];
+            targets.push({ url: a.url, prop: c.prop, own: c.own, value: value,
+                shown: shown[a.url] ? shown[a.url][0] : value });
         } else {
             missing.push(a.url);
         }
@@ -281,46 +287,35 @@ function applyPose(fig, asset, warnings) {
         changed[t.url] = true;
     }
     function setShown(t) {
-        // the raw value at which Daz shows the preset's value. Daz clamps raw value plus ERC to the channel's limits,
-        // so at a limit what Daz shows minus the raw value is not what ERC adds: the limits are off for the moment
+        // the raw value at which Daz shows `t.shown`. Daz clamps raw value plus ERC to the channel's limits, so at a
+        // limit what Daz shows minus the raw value is not what ERC adds: the limits are off for the moment
         // (tests/daz/probe_pose_load.dsa: a lower eyelid left at its limit by an earlier pose kept twice the value)
         const clamped = t.prop.isClamped();
         if (clamped) {
             t.prop.setIsClamped(false);
         }
         try {
-            setRaw(t, t.prop.getRawValue() + t.value - t.prop.getValue());
+            setRaw(t, t.prop.getRawValue() + t.shown - t.prop.getValue());
         } finally {
             if (clamped) {
                 t.prop.setIsClamped(true);
             }
         }
     }
-    // Sliders first: the preset holds their own values (format/SPEC.md "Sliders").
+    // Every own value as the preset has it: Daz's own loading leaves locked channels as they were.
     targets.forEach(function (t) {
-        if (t.own && Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE) {
+        if (Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE) {
             setRaw(t, t.value);
         }
     });
-    // Then set what Daz shows (getValue) of every channel to the preset's value: what ERC adds on top (the sliders'
-    // parts included) is subtracted from the raw value. Several passes, because a channel can drive others.
-    // A channel the pose drives (Genesis 9's pectorals, eyelids) shows the preset's value with its raw value from
-    // before once the channels it reads are set; Daz's own loading put the preset's value into the raw value, so that
-    // raw value comes back when it shows the preset's value.
+    // Then the channels that do not show what Blender showed. Several passes, because a channel can drive others.
     for (let pass = 0; pass < 4; pass++) {
         let off = 0;
         targets.forEach(function (t) {
-            if (t.own || Math.abs(t.value - t.prop.getValue()) <= TOLERANCE) {
-                return;
+            if (!t.own && Math.abs(t.shown - t.prop.getValue()) > TOLERANCE) {
+                off++;
+                setShown(t);
             }
-            off++;
-            if (Math.abs(t.prop.getRawValue() - t.before) > TOLERANCE) {
-                setRaw(t, t.before);
-                if (Math.abs(t.value - t.prop.getValue()) <= TOLERANCE) {
-                    return;
-                }
-            }
-            setShown(t);
         });
         if (off === 0) {
             break;
@@ -329,10 +324,11 @@ function applyPose(fig, asset, warnings) {
     dbb.settle();
     targets.forEach(function (t) {
         const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
-        if (Math.abs(v - t.value) > TOLERANCE) {
-            const limited = t.prop.isClamped() && (t.value < t.prop.getMin() || t.value > t.prop.getMax());
+        const want = t.own ? t.value : t.shown;
+        if (Math.abs(v - want) > TOLERANCE) {
+            const limited = t.prop.isClamped() && (want < t.prop.getMin() || want > t.prop.getMax());
             warnings.push(asset.name + ": " + t.url.replace("name://@selection", "") + " is " + v.toFixed(4)
-                + " instead of " + t.value.toFixed(4) + (limited ? " (outside its limits " + t.prop.getMin() + " to "
+                + " instead of " + want.toFixed(4) + (limited ? " (outside its limits " + t.prop.getMin() + " to "
                 + t.prop.getMax() + "; turn limits off to reach it)" : ""));
         }
     });
@@ -404,17 +400,22 @@ function hasKeysIn(prop, start, end) {
 }
 
 function applyAnimatedPose(fig, asset, timeline, range, warnings) {
-    // Every frame of the range as applyPose sets one pose: the sliders' own values, then each channel so that Daz
-    // shows the preset's value (what ERC adds at that frame subtracted). A property is left as it is while Daz shows
-    // the preset's value with it; from the first frame where it does not, it is keyed at every frame, the frames
-    // before with the raw values they had, so no key changes a frame already set. Keys are linear.
+    // Every frame of the range as applyPose sets one pose: the preset's own values, then each channel that does not
+    // show what Blender showed (`asset.shown`, else the preset's value) gets the own value at which it does. A
+    // property is left as it is while it has the preset's own value and Daz shows what it should with it; from the
+    // first frame where it does not, it is keyed at every frame, the frames before with the raw values they had, so no
+    // key changes a frame already set. Keys are linear.
     const duf = readJson(asset.path);
+    const shown = asset.shown || {};
     const targets = [];
     const missing = [];
     (duf.scene && duf.scene.animations || []).forEach(function (a) {
         const c = presetTarget(fig, a.url);
         if (c) {
-            targets.push({ url: a.url, prop: c.prop, own: c.own, values: frameValues(a.keys, timeline, a.url),
+            const values = frameValues(a.keys, timeline, a.url);
+            const s = shown[a.url];
+            targets.push({ url: a.url, prop: c.prop, own: c.own, values: values,
+                shown: !s ? values : values.map(function (_v, i) { return s.length === 1 ? s[0] : s[i]; }),
                 keyed: false, setAt: -1, raws: [], off: null });
         } else {
             missing.push(a.url);
@@ -452,15 +453,15 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
         t.setAt = i;
     }
     function keyShown(t, i) {
-        // keys the raw value at which Daz shows the preset's value, worked out with the limits off for the moment
-        // (see applyPose); false when that is the raw value it has (a limit keeps the channel from the value)
+        // keys the raw value at which Daz shows `t.shown[i]`, worked out with the limits off for the moment (see
+        // applyPose); false when that is the raw value it has (a limit keeps the channel from the value)
         const clamped = t.prop.isClamped();
         if (clamped) {
             t.prop.setIsClamped(false);
         }
         try {
             const raw = t.prop.getRawValue();
-            const want = raw + t.values[i] - t.prop.getValue();
+            const want = raw + t.shown[i] - t.prop.getValue();
             if (Math.abs(want - raw) <= TOLERANCE * 1e-3) {
                 return false;
             }
@@ -481,14 +482,14 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
     for (let i = 0; i < n; i++) {
         Scene.setTime(timeOf(i));
         targets.forEach(function (t) {
-            if (t.own && (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE)) {
+            if (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE) {
                 key(t, i, t.values[i]);
             }
         });
         for (let pass = 0; pass < 4; pass++) {
             let off = 0;
             targets.forEach(function (t) {
-                if (!t.own && Math.abs(t.values[i] - t.prop.getValue()) > TOLERANCE && keyShown(t, i)) {
+                if (!t.own && Math.abs(t.shown[i] - t.prop.getValue()) > TOLERANCE && keyShown(t, i)) {
                     off++;
                 }
             });
@@ -502,9 +503,10 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             }
             t.raws.push(t.prop.getRawValue());
             const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
-            if (Math.abs(v - t.values[i]) > TOLERANCE) {
+            const want = t.own ? t.values[i] : t.shown[i];
+            if (Math.abs(v - want) > TOLERANCE) {
                 if (!t.off) {
-                    t.off = { frame: range.first + i, value: v, target: t.values[i], count: 0 };
+                    t.off = { frame: range.first + i, value: v, target: want, count: 0 };
                 }
                 t.off.count++;
             }

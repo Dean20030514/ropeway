@@ -148,6 +148,13 @@ def main():
         worst = frame_errors(frames, tl)
         info["frames_error_cm"] = worst
         checks["frames"] = max(worst) < TOL_CM
+        # own values (plan item 17.2): the twist bone tip holds its own part (0) at every frame, `shown` what Daz shows
+        tip_x = "name://@selection/tip:?rotation/x/value"
+        shown = m["assets"][0].get("shown", {})
+        info["shown_urls"] = sorted(shown)
+        checks["own_twist"] = max(abs(fr[tip_x]) for fr in frames) < 1e-6
+        checks["shown_per_frame"] = (tip_x in shown and len(shown[tip_x]) == synth.ANIM_FRAMES
+                                     and all(len(v) in (1, synth.ANIM_FRAMES) for v in shown.values()))
         # negative controls: the next frame's values; no figure node channels
         worst = frame_errors(frames, tl, shift=1)
         info["negative_next_frame_cm"] = worst

@@ -4,11 +4,12 @@
 
 """Plan item 8 acceptance: does a model still pick the right tools and arguments from our tool definitions?
 
-Gives `claude -p` the tools/list of both servers and typical requests (in Chinese, as users write them), asks for
-the tool calls it would make (nothing is executed), then checks every call against our argument schemas and each
-request's expectations. Run it before and after a change to the descriptions and compare the scores. A value written
-as the instructions' placeholder for an earlier call's result ('<from call N...>', N an earlier call) is not held
-against the schema, and d1 and b2 accept one where it says what the request asks (plan item 22, user decision).
+Gives `claude -p` the instructions and tools/list of both servers and typical requests (in Chinese, as users write
+them), asks for the tool calls it would make (nothing is executed), then checks every call against our argument
+schemas and each request's expectations. Run it before and after a change to the descriptions and compare the
+scores. A value written as the instructions' placeholder for an earlier call's result ('<from call N...>', N an
+earlier call) is not held against the schema, and d1 and b2 accept one where it says what the request asks (plan
+item 22, user decision).
 
 Usage: python -I tools/tool_choice_check.py --label before|after [--model <alias>] [--tools-file <saved tools/list>]
 Uses a small amount of Claude usage; touches no MCP configuration (no MCP servers, no built-in tools, run from a
@@ -271,8 +272,9 @@ REQUESTS = [
 ]
 
 INSTRUCTIONS = (
-    "You are planning tool calls for two MCP servers, 'daz' (Daz Studio) and 'blender' (Blender). Their tool "
-    "definitions (MCP tools/list) and the user requests are in the input. Do not call anything: for each request, "
+    "You are planning tool calls for two MCP servers, 'daz' (Daz Studio) and 'blender' (Blender). Their "
+    "instructions, tool definitions (MCP tools/list) and the user requests are in the input. Do not call anything: "
+    "for each request, "
     "write the tool calls you would make, in order, as you would send them. Where a value would come from an earlier "
     "call's result, write a string such as '<from call 1>'. Assume the scene has a figure 'Genesis 9' in Daz Studio "
     "and objects 'Cube', 'Suzanne' and 'Camera' and a material 'Paint' in Blender. Reply with only one JSON object, "
@@ -292,7 +294,9 @@ def tools_list():
 
 
 def ask(model):
-    payload = {"tools": tools_list(), "requests": [{"id": i, "request": r} for i, _, r, _ in REQUESTS]}
+    # each server's instructions too, as clients send them: since plan item 24 they say what many tools share
+    payload = {"instructions": {app: catalog.instructions(app) for app in ("daz", "blender")},
+               "tools": tools_list(), "requests": [{"id": i, "request": r} for i, _, r, _ in REQUESTS]}
     exe = shutil.which("claude")
     if not exe:
         raise SystemExit("claude is not on PATH")

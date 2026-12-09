@@ -24,8 +24,13 @@ SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schema
 # compact JSON of tools/list for 2025-06-18 and later clients; plan item 8 cut it from 18,374 and 20,611 characters
 # (at least 20%, user decision 2026-12-07) to 14,032 and 16,255; plan item 9 allowed 18,000 and 19,000; for plan
 # items 11 to 13 the user raised it to 20,000 and 22,000 (2026-12-07: all four clients now load tools on demand); for
-# plan items 19 to 22 to 23,000 and 24,000 (2026-12-07, plan answer K)
-BUDGET = {"daz": 23000, "blender": 24000}
+# plan items 19 to 22 to 23,000 and 24,000 (2026-12-07, plan answer K). Plan item 24 shortened the descriptions and
+# moved what many tools share into the servers' instructions: 21,748 and 23,977 became 19,376 and 22,256. The user
+# had that cut measured by what models read (name, description, input schema; user decision 2026-12-08) and the
+# budgets set to the result plus room for item 25's new argument.
+BUDGET = {"daz": 19700, "blender": 22300}
+# what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after
+VISIBLE_BUDGET = {"daz": 16300, "blender": 18700}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
 # dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 # of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),
@@ -62,6 +67,13 @@ def listed(app):
     return json.dumps([catalog.public(t) for t in catalog.tools(app)], separators=(",", ":"), ensure_ascii=False)
 
 
+def visible(app):
+    """What clients give the model of each tool: name, description and input schema (annotations and the title are
+    for the client)."""
+    return json.dumps([{k: t[k] for k in ("name", "description", "inputSchema")} for t in catalog.tools(app)],
+                      separators=(",", ":"), ensure_ascii=False)
+
+
 class ToolDefinitionsTest(unittest.TestCase):
     def test_arguments_match_the_snapshot(self):
         with open(SNAPSHOT, encoding="utf-8") as f:
@@ -86,6 +98,8 @@ class ToolDefinitionsTest(unittest.TestCase):
         for app, limit in BUDGET.items():
             size = len(listed(app))
             self.assertLessEqual(size, limit, f"{app} tools/list is {size} characters, over its budget of {limit}")
+            size = len(visible(app))
+            self.assertLessEqual(size, VISIBLE_BUDGET[app], f"{app}: models read {size} characters of its tools")
             for t in catalog.tools(app):
                 self.assertLessEqual(len(t["description"]), CLAUDE_CODE_DESCRIPTION_LIMIT, t["name"])
 

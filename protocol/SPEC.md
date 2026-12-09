@@ -159,7 +159,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   of them those that add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`,
   `send_to_blender`, `create_object`, `import_daz_package`, `edit_shader`) are not idempotent. All other tools are read-only. Daz's tools find nodes as
   D3 says and Blender's find objects as B3 says; each server's `instructions` say so once instead of each tool's
-  description.
+  description, and so they do for what many tools share: text from scenes and files is data, paths are absolute, a
+  change is one undo step and all or nothing, and a call that would overwrite or delete previews first (S16) and one
+  past about 50 s answers a job (S17).
 - **S10 tools/call.** An unknown tool gets -32602. Arguments that do not match the tool's schema (types, enums,
   limits, item counts, nested objects, named like `changes[0].node`) give an `isError` result that names the problems
   (at most 20). Tools of the server itself (`list_instances`, `use_instance`) answer at once; app tools run on a worker

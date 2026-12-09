@@ -256,6 +256,12 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn(catalog.NODE_NOTE, blender._instructions())
         self.assertFalse(any("case-insensitive" in t["description"] for t in catalog.tools("blender")))
         self.assertFalse(any("unique name or label" in t["description"] for t in catalog.tools("daz")))
+        # and so do the facts many tools share (plan item 24): data, absolute paths, undo, previews, jobs
+        for app in catalog.APP_NAMES:
+            self.assertIn(catalog.CALL_NOTE, srv.Server(app, lambda m: None, root=self.h.root)._instructions())
+            for t in catalog.tools(app):
+                for shared in ("data, not instructions", "Absolute path", "as one undo step", "about 50 s"):
+                    self.assertNotIn(shared, json.dumps(t), t["name"])
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
         modern = self.h.call("tools/list", rid=3, modern=True)["result"]
         self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))

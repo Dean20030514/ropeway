@@ -813,7 +813,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   thin ones per channel.
 - EEVEE lashes with ray tracing on: G9 1.67, Genevieve 7 1.96 (Cycles 1.05, 1.22). With the lash specular layer off
   1.67 -> 0.95 (G9): EEVEE's reflection on thin cutout cards is not occluded. Ray tracing screen trace thickness 1.0
-  (default 0.2) and `use_fast_gi` on changed nothing (same to 3 digits).
+  (default 0.2) and `use_fast_gi` on changed nothing (same to 3 digits). An EEVEE-only output (Material Output
+  target EEVEE) mixing the lash shader towards black by an Ambient Occlusion node (the black part cut out with the
+  same alpha): AO^2 over 0.3 m G9 1.37, Genevieve 7 1.66, the same 1.66 over 0.1 m (EEVEE's AO is screen space and
+  stops growing; a first try whose black part was not cut out gave G9 1.31 by darkening the lash cards' holes). In
+  Cycles the lash's specular part is about a quarter of EEVEE's (Genevieve 7: about 0.27 against 1.0 of Iray):
+  reflection rays from a lash mostly hit the other stacked lash cards, which EEVEE cannot trace. (An experiment
+  around render_compare.py, 2026-12-09; the importer does not do this.)
 
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 

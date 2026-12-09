@@ -25,6 +25,9 @@
 ### 修正
 
 - `set_keyframes` 一次给两个不同的形变旋钮打键时，不再误报“同一属性写了两次”。
+- `set_modifiers` 在一次调用里先“应用”一个修改器、后面又加修改器时，自动起的名字不再撞上应用留下的副本（`Mirror.001` 这类），以前会让整次调用失败。
+- `get_node_details` 给出的属性贴图路径改用正斜杠，和 `set_surface`、`set_environment` 一致。
+- Codex 对话的连接租约 ID 不是 1–200 个字符的字符串时直接报参数错误，和 `codex/connection/open` 一样。
 
 ## 0.2.0（未发布）
 

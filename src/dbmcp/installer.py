@@ -85,8 +85,8 @@ class Env:
         if self.content_dirs is not None or self.sandbox:
             return list(self.content_dirs or ())
         values = registry_values(r"Software\DAZ\Studio6")
-        dirs = [os.path.normpath(values[k]) for k in sorted(values, key=lambda k: int(k[10:]))
-                if re.fullmatch(r"ContentDir\d+", k) and isinstance(values[k], str) and values[k]]
+        keys = [k for k in values if re.fullmatch(r"ContentDir\d+", k) and isinstance(values[k], str) and values[k]]
+        dirs = [os.path.normpath(values[k]) for k in sorted(keys, key=lambda k: int(k[10:]))]
         return dirs or [os.path.join(self.home, "Documents", "DAZ 3D", "Studio", "My Library"),
                         os.path.join(self.environ.get("PUBLIC", r"C:\Users\Public"), "Documents", "My DAZ 3D Library")]
 

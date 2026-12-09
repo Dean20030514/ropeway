@@ -638,6 +638,24 @@ class TestStatus(unittest.TestCase):
             _, lines = s.status()
             self.assertEqual(any("智能应用控制" in x for x in lines), shown, (state, lines))
 
+    def test_content_dirs_from_the_registry(self):
+        # Studio6 holds many other values (a real one crashed the sort): ContentDir<n> in number order, empty or
+        # non-text ones skipped; none at all gives Daz's two default libraries
+        values = {"ContentDir10": r"D:\Ten", "Language": "zh", "ContentDir": "x", "ContentDirs": "y", "ContentDir2": "",
+                  "ContentDir0": r"C:\Zero", "ContentDir1": 5, "LastPath": r"C:\x"}
+        with mock.patch.object(ins, "registry_values", return_value=values):
+            self.assertEqual(ins.Env().daz_content_dirs(), [os.path.normpath(r"C:\Zero"), os.path.normpath(r"D:\Ten")])
+        with mock.patch.object(ins, "registry_values", return_value={"Language": "zh"}):
+            dirs = ins.Env(environ={"PUBLIC": r"C:\Users\Public"}).daz_content_dirs()
+        self.assertEqual(dirs[1], os.path.join(r"C:\Users\Public", "Documents", "My DAZ 3D Library"))
+
+    def test_smart_app_control_from_the_registry(self):
+        for values, state in (({"VerifiedAndReputablePolicyState": 1, "Other": "x"}, 1), ({}, None),
+                              ({"VerifiedAndReputablePolicyState": "1"}, None)):
+            with mock.patch.object(ins, "registry_values", return_value=values) as read:
+                self.assertEqual(ins.Env().smart_app_control(), state, values)
+            self.assertEqual(read.call_args.kwargs, {"hive": "HKLM"})
+
     def test_real_registry_is_not_read_in_tests(self):
         env = ins.Env(home=temp_dir(self))
         self.assertIsNone(env.smart_app_control())

@@ -385,6 +385,10 @@
   - 用 Ferry 0.3.0 重跑（2026-12-08，Bridge `758cf5e` 的 `git archive`，插件 `114bb79f`，Blender 5.2.5、5.3.1）：第 5a、5b、5c、5d、12 项全过。DAZ 端 `work/daz-runs/item5a-20261208-234453.json`、`item5b-20261208-234949.json`、`item5c-20261208-235105.json`、`item5d-20261208-235301.json`、`item12-20261208-235349.json`；Blender 端 `work/blender-runs/item5a-20261208-234842`（31 项）、`item5b-20261208-234906`（47）、`item5c-20261208-235155`（31）、`item5d-20261208-235234`（31）。第 25 项完成。
   - 待跟进（Ferry 本地提交 `6aeb0bd`，第 17.3 项，格式仍 0.12，2026-12-08 由它的会话告知）：骨骼带 `rotation_limits`，Blender 导入时给有限制的骨骼加 “DBB Limits” 旋转限制约束（默认开）。改用这一版 Ferry 实测时，在 Blender 里摆出超出 DAZ 限制的姿势会被夹住，`export_to_daz` 写回的是夹住后的值；有验收故意摆过界并和关掉限制的 DAZ 比较时，导入后调 `importer.set_limits(arm, False)`。限制以内的姿势不变。现在实测用的 `758cf5e`（0.3.0）没有这项。
   - 已核对、不用改（Ferry 本地提交 `549bf72`，第 18.2 项，格式仍 0.12，2026-12-09 由它的会话告知）：8 位颜色按 gamma 2.2 转线性（暗部最多差约 0.005）；导入人物时 `report["scene"]` 也带 `eevee_use_raytracing`；材质的高光层权重小于 1 时多一个 Principled BSDF（标签 “Specular lobe”）。本项目：`import_daz_package` 原样转出 `scene_changes`，5a 验收已按 `eevee_use_raytracing` 的前后值核对；没有验收核对 Ferry 导出的颜色值；4b、9a、22 读写的是本项目自己建的材质；`set_material` 只认接在输出 Surface 上的 Principled BSDF，混了高光层的 Ferry 材质按“自带节点”处理（只指定、不改），符合规则 B10。改用这一版 Ferry 重跑 5a–5d、12、19、24 时照常比对即可。
+  - 待跟进（Ferry 本地提交 `d46cccb`，第 19.1 项，插件 0.4.0、格式仍 0.12，2026-12-09 由它的会话告知；读了它的 `cameras.py` 核实）：DAZ 相机进交换包。`exportPackage` 会带上选中的相机（只选相机也能导出），结果多 `cameras`；`import_package` 多一个参数 `set_camera`（默认开），会把包里的活动相机设为场景相机，并改 `render.resolution_x/y`、`pixel_aspect_x/y`，写进 `report["scene"]`；结果多 `cameras`。装着的 Ferry 0.3.0 没有这些，现在不受影响。用上 0.4.0 后本项目：
+    - 缺口：`bridge.py` 的 `SCENE_SETTINGS` 没有 `scene.camera` 和这四项分辨率设置，导入在设好相机之后失败时，新相机被删掉、场景相机变空、分辨率不还原，违背规则 B13“改过的场景设置放回去”。修法：把这五项加进 `SCENE_SETTINGS`（对 0.3.0 也无害），加单元测试。
+    - 信息不全：`import_daz_package` 结果里相机那一行的 `package_id` 为空（相机在 `report["cameras"]`，不在 `report["objects"]`）；`export_to_blender` 的结果不列相机；“没有可导出的”提示没提相机；`set_camera` 没开放（旧版 Ferry 不认这个参数，要按版本判断）。5a 验收的 `scene_changes` 只允许两项，导出的包含相机时会误判，目前的包不含相机。
+    - 要做哪几处、什么时候做，待用户决定（规划外）。
 
 ### 26. 安装自检和排错
 

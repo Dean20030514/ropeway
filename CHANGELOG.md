@@ -8,6 +8,7 @@
 
 - 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 DazBlenderBridge 0.2.0 或更新。更旧的会直接拒绝并提示装 Ferry 0.2.0 或更新，它把 DAZ 脚本和 Blender 扩展一起装好。
 - 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
+- 在 Blender 5.3.1 上重新测过（最低仍是 5.2.5）。撤销删除可能崩溃的问题（Blender 的缺陷 #167406）在 5.3.1 里仍在，删之前先保存。
 
 ### 新增
 

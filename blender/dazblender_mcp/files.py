@@ -40,7 +40,7 @@ FIXED = {"filepath", "directory", "filename", "files", "check_existing", "use_se
          "overwrite_textures"}
 IMAGE_FILES = (".png", ".jpg", ".jpeg", ".webp", ".ktx2", ".exr", ".hdr", ".tif", ".tiff", ".bmp", ".tga")
 MAX_LISTED = 50
-UNDO_NOTE = ("Undoing a deletion can crash Blender 5.2.5 and 5.3.0 in a file that was reopened (Blender bug "
+UNDO_NOTE = ("Undoing a deletion can crash Blender 5.2.5 and 5.3.1 in a file that was reopened (Blender bug "
              "#167406): save the file first if they may be wanted back.")
 
 

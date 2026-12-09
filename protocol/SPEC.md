@@ -785,7 +785,7 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `include_children`: they lose their parent and keep their place in the world), data the deleted objects alone used
   (Blender drops it when the file is saved), other objects whose modifiers or constraints point at them, whether the
   scene camera goes, other scenes the objects are in, and a note that undoing a deletion can crash Blender 5.2.5 and
-  5.3.0 in a reopened file (Blender bug #167406), so save first. The fingerprint holds the file, the scene, and the
+  5.3.1 in a reopened file (Blender bug #167406), so save first. The fingerprint holds the file, the scene, and the
   names and `session_uid` of the objects that go and the children that stay. Confirmed, it unparents the children
   that stay, removes the objects with `bpy.data.objects.remove` (children first), and pushes one undo step named
   `DazBlenderMCP delete_objects`. The result is the preview with `deleted` and `count`.

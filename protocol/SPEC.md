@@ -235,7 +235,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   settles on 2026-07-28. `server/discover`'s capabilities carry `extensions` with `codex/connection-lease` (an empty
   object); Codex then sends `codex/connection/open` and `codex/connection/release` with `{"leaseId": <string>}` for
   each chat, answered `{}` (a `leaseId` that is missing, empty or over 200 characters is -32602), and puts the chat's
-  lease in each `tools/call`'s `_meta["codex/connectionLease"]`. A call with a lease uses that lease's `use_instance`
+  lease in each `tools/call`'s `_meta["codex/connectionLease"]` (a lease there that is not such a string is -32602
+  too). A call with a lease uses that lease's `use_instance`
   choice (S11), fetches only that lease's jobs (S17: another lease's job is reported as unknown) and uses only that
   lease's confirmation tokens (S16: another lease's token is invalid, and used up). A call without a lease has the
   process-wide choice, and the jobs and tokens made without a lease. Releasing a lease forgets its choice, jobs and
@@ -810,13 +811,14 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   (fps, range, frame).
 - **B20 Modifiers.** `set_modifiers` (B6, Object Mode) makes `changes` (1 to 32) on the modifier stack of `object`
   (found as B3 says), in order: `add` (`type`, one of Blender's modifier type identifiers but `PARTICLE_SYSTEM`;
-  `modifier`, the new name, by default the type's name made unique; `settings`; `index`), `set` (`modifier`,
-  `settings`), `remove` (`modifier`), `move` (`modifier`, `index` among the modifiers left by then) and `apply`
-  (`modifier`). Before anything changes, every change is checked against the stack as the changes before it leave it:
-  an unknown op, a key the op does not take or a missing one, an unknown type or modifier, a name in use or removed
-  earlier in the call, and an index past the end are `invalid_arguments`. A setting names an RNA property of the
-  modifier and is checked as B8 checks a value (booleans, numbers within the hard limits, enum identifiers or a list
-  of them for a set of flags, strings that are not paths, arrays); a pointer to an object takes its name (found as B3
+  `modifier`, the new name, by default the type's name made unique as Blender does; `settings`; `index`), `set`
+  (`modifier`, `settings`), `remove` (`modifier`), `move` (`modifier`, `index` among the modifiers left by then) and
+  `apply` (`modifier`). Before anything changes, every change is checked against the stack as the changes before it
+  leave it: an unknown op, a key the op does not take or a missing one, an unknown type or modifier, a name in use,
+  removed earlier in the call or held by the copy an earlier apply keeps, and an index past the end are
+  `invalid_arguments`. A setting names an RNA property of the modifier and is checked as B8 checks a value (booleans,
+  numbers within the hard limits, enum identifiers or a list of them for a set of flags, strings that are not paths,
+  arrays); a pointer to an object takes its name (found as B3
   says) or null; the name, other pointers and read-only, deprecated or path properties are `invalid_arguments`; the
   settings of a modifier the call adds are checked once it exists. When a change fails, those before it are taken back
   in reverse (added modifiers removed, settings and positions put back; removed modifiers, which stay in the stack

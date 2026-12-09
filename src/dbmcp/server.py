@@ -46,6 +46,7 @@ DETACH_S = 50.0  # rule S17: a call still running after this long is answered wi
 LEASE_CAPABILITY = "codex/connection-lease"
 LEASE_META = "codex/connectionLease"
 MAX_LEASES = 200
+MAX_LEASE_CHARS = 200
 PROGRESS_EVERY_S = 5.0  # S17: notifications/progress for a call that asked for them
 JOB_TTL_S = 1800.0  # S17: a finished job's result is kept this long
 MAX_JOBS = 50
@@ -264,23 +265,28 @@ class Server:
     # ------------------------------------------------------------ connection leases (rule S19)
 
     @staticmethod
-    def _lease_id(params):
-        lease = params.get("leaseId")
-        if not isinstance(lease, str) or not 0 < len(lease) <= 200:
-            raise RpcError(INVALID_PARAMS, "leaseId must be a non-empty string")
+    def _lease_id(lease, what="leaseId"):
+        if not isinstance(lease, str) or not 0 < len(lease) <= MAX_LEASE_CHARS:
+            raise RpcError(INVALID_PARAMS, f"{what} must be a string of 1 to {MAX_LEASE_CHARS} characters")
         return lease
 
+    def _keep_lease(self, lease, pid):
+        """Under _state_lock: `lease` holds `pid` (None: no choice yet), the oldest leases forgotten past MAX_LEASES
+        (a client that never releases)."""
+        self._leases[lease] = pid
+        while len(self._leases) > MAX_LEASES:
+            self._leases.pop(next(iter(self._leases)))
+
     def _lease_open(self, request_id, params, modern):
-        lease = self._lease_id(params)
+        lease = self._lease_id(params.get("leaseId"))
         with self._state_lock:
-            self._leases.setdefault(lease, None)
-            while len(self._leases) > MAX_LEASES:  # a client that never releases: forget the oldest
-                self._leases.pop(next(iter(self._leases)))
+            if lease not in self._leases:
+                self._keep_lease(lease, None)
         self._result(request_id, {}, modern)
 
     def _lease_release(self, request_id, params, modern):
         """The chat ended: forget its choice of instance, its jobs and its confirmation tokens."""
-        lease = self._lease_id(params)
+        lease = self._lease_id(params.get("leaseId"))
         with self._state_lock:
             self._leases.pop(lease, None)
             self._jobs = {j: c for j, c in self._jobs.items() if c.lease != lease}
@@ -304,9 +310,7 @@ class Server:
             self.selected = pid
             return
         with self._state_lock:
-            self._leases[lease] = pid
-            while len(self._leases) > MAX_LEASES:
-                self._leases.pop(next(iter(self._leases)))
+            self._keep_lease(lease, pid)
 
     def _tools_list(self, request_id, params, modern):
         if params.get("cursor") is not None:
@@ -330,7 +334,7 @@ class Server:
             return
         meta = params.get("_meta")
         lease = meta.get(LEASE_META) if isinstance(meta, dict) else None
-        lease = lease if isinstance(lease, str) and lease else None
+        lease = None if lease is None else self._lease_id(lease, LEASE_META)
         self._local.lease = lease  # for a server tool answered on this thread (S19)
         if definition["_runs"] == "server":
             try:

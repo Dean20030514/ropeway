@@ -214,17 +214,7 @@ def check_ops(ops):
     paths = {}
     for i, op in enumerate(ops):
         where = f"ops[{i}]"
-        if not isinstance(op, dict):
-            raise invalid(f"{where} must be an object")
-        kind = op.get("op")
-        if kind not in OPS:
-            raise invalid(f"{where}: op must be one of {', '.join(OPS)}")
-        extra = sorted(set(op) - set(KEYS[kind]) - {"op"})
-        if extra:
-            raise invalid(f"{where}: {kind} does not take {', '.join(extra)}")
-        missing = [k for k in REQUIRED[kind] if k not in op]
-        if missing:
-            raise invalid(f"{where}: {kind} needs {', '.join(missing)}")
+        kind = tools.op_of(where, op, OPS, KEYS, REQUIRED)
         if kind == "unlink" and "from" not in op and "to" not in op:
             raise invalid(f"{where}: unlink needs from, to or both")
         for key in ("from", "to"):

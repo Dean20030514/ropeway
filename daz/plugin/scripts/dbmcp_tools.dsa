@@ -269,15 +269,9 @@
                 changed = true;
             }
         }
-        if (prop.inherits("DzNumericProperty") && prop.isMappable()) {
-            try {
-                var map = prop.getMapValue();
-                if (map) {
-                    row.map = clip(map.getFilename(), 500);
-                }
-            } catch (e) {
-                row.map = "(unreadable)";
-            }
+        var map = prop.inherits("DzNumericProperty") ? mapOf(prop, null) : null;
+        if (map) {
+            row.map = map;
         }
         if (prop.isHidden()) {
             row.hidden = true;
@@ -289,6 +283,15 @@
             row.alias = true;
         }
         return {row: row, changed: changed};
+    }
+
+    // propertyRow, or a row that says what went wrong reading the property
+    function rowOf(prop, owner) {
+        try {
+            return propertyRow(prop, owner);
+        } catch (e) {
+            return {row: record({name: prop.getName(), error: clip(e)}), changed: false};
+        }
     }
 
     // the node's own properties, then its modifiers', as [property, the modifier's name or null]
@@ -310,12 +313,7 @@
         var rows = [];
         var matched = 0;
         found.forEach(function (pair) {
-            var r;
-            try {
-                r = propertyRow(pair[0], pair[1]);
-            } catch (e) {
-                r = {row: {name: pair[0].getName(), error: clip(e)}, changed: false};
-            }
+            var r = rowOf(pair[0], pair[1]);
             if (mode === "changed" && !r.changed) {
                 return;
             }
@@ -505,6 +503,31 @@
             fail("invalid_arguments", what + " must be a number");
         }
         return value;
+    }
+
+    // a value for property p of kind enum, bool, int or float, or a failure saying what p takes; `name` is p's name for
+    // set_properties, null where prefixed() names p already (set_surface)
+    function checkValue(p, kind, value, name) {
+        var who = name === null ? "" : name + " ";
+        if (kind === "enum") {
+            var n = p.getNumItems();
+            if (typeof value !== "number" || value % 1 !== 0 || value < 0 || value >= n) {
+                var items = [];
+                for (var i = 0; i < n && i < 30; i++) {
+                    items.push(i + " " + clip(p.getItem(i), 40));
+                }
+                fail("invalid_arguments", who + "takes an item index: " + items.join(", "));
+            }
+        } else if (kind === "bool") {
+            if (typeof value !== "boolean") {
+                fail("invalid_arguments", who + "takes true or false");
+            }
+        } else {
+            finite(value, name === null ? "the value" : name);
+            if (kind === "int" && value % 1 !== 0) {
+                fail("invalid_arguments", who + "takes a whole number");
+            }
+        }
     }
 
     function triple(value, what) {
@@ -763,37 +786,21 @@
             if (prop.isLocked()) {
                 fail("invalid_arguments", prop.getName() + " is locked");
             }
-            if (prop.inherits("DzEnumProperty")) {
-                kind = "enum";
-                var n = prop.getNumItems();
-                if (typeof value !== "number" || value % 1 !== 0 || value < 0 || value >= n) {
-                    var items = [];
-                    for (var i = 0; i < n && i < 30; i++) {
-                        items.push(i + " " + clip(prop.getItem(i), 40));
-                    }
-                    fail("invalid_arguments", prop.getName() + " takes an item index: " + items.join(", "));
-                }
-            } else if (prop.inherits("DzBoolProperty")) {
-                kind = "bool";
-                if (typeof value !== "boolean") {
-                    fail("invalid_arguments", prop.getName() + " takes true or false");
-                }
-            } else if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property
+            if (prop.inherits("DzColorProperty")) {  // before int: a color property is an int property
                 kind = "color";
                 if (!Array.isArray(value) || value.length !== 3 || !value.every(function (c) {
                     return typeof c === "number" && c % 1 === 0 && c >= 0 && c <= 255;
                 })) {
                     fail("invalid_arguments", prop.getName() + " takes a colour [r, g, b], each 0 to 255");
                 }
-            } else if (prop.inherits("DzFloatProperty") || prop.inherits("DzIntProperty")) {
-                kind = prop.inherits("DzFloatProperty") ? "float" : "int";
-                finite(value, prop.getName());
-                if (kind === "int" && value % 1 !== 0) {
-                    fail("invalid_arguments", prop.getName() + " takes a whole number");
-                }
             } else {
-                fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ", which set_properties " +
-                     "cannot set");
+                kind = prop.inherits("DzEnumProperty") ? "enum" : prop.inherits("DzBoolProperty") ? "bool"
+                    : prop.inherits("DzFloatProperty") ? "float" : prop.inherits("DzIntProperty") ? "int" : null;
+                if (!kind) {
+                    fail("invalid_arguments", prop.getName() + " is a " + prop.className() + ", which set_properties " +
+                         "cannot set");
+                }
+                checkValue(prop, kind, value, prop.getName());
             }
             return {node: node, prop: prop, address: addressOf(prop, entry[1]), kind: kind, value: value};
         });
@@ -1522,8 +1529,8 @@
         // that Blender attaches them to that figure when it is already imported there
         var alone = [];
         nodes.forEach(function (n) {
-            var target = typeof n.getFollowTarget === "function" ? n.getFollowTarget() : null;
-            if (target && !nodes.some(function (x) { return x.elementID === target.elementID; })) {
+            var target = followTarget(n);
+            if (target && !sameNode(nodes, target)) {
                 alone.push(record({node: pathOf(n), figure: pathOf(target)}));
             }
         });
@@ -1871,12 +1878,13 @@
                 draw_dome: ownProperty(node, "Draw Dome").getBoolValue()};
     }
 
-    function hdriFile(spec) {
-        var file = absolutePath(spec, "hdri", false, ", or '' to remove the map");
-        if (HDRI_FILES.indexOf(extensionOf(file)) < 0) {
-            fail("invalid_arguments", "hdri must be an image file: " + HDRI_FILES.join(" "));
+    // an existing image file for argument `what` (hdri, map): a missing image makes Daz Studio show a modal message
+    // (and once crash it, as dazpy reports; D13), so it is checked before anything changes
+    function imageFile(spec, what, more, extensions) {
+        var file = absolutePath(spec, what, false, more);
+        if (extensions.indexOf(extensionOf(file)) < 0) {
+            fail("invalid_arguments", what + " must be an image file: " + extensions.join(" "));
         }
-        // a missing image makes Daz Studio show a modal message (and once crash it, as dazpy reports): checked first
         if (!exists(file) || new DzDir(file).exists()) {
             fail("invalid_arguments", "no file " + JSON.stringify(clip(file, 500)));
         }
@@ -1893,7 +1901,8 @@
         if (args.mode !== undefined && mode < 0) {
             fail("invalid_arguments", "mode must be one of " + ENV_MODES.join(", "));
         }
-        var file = args.hdri === undefined ? null : String(args.hdri).trim() === "" ? "" : hdriFile(args.hdri);
+        var file = args.hdri === undefined ? null : String(args.hdri).trim() === "" ? ""
+            : imageFile(args.hdri, "hdri", ", or '' to remove the map", HDRI_FILES);
         if (args.intensity !== undefined && finite(args.intensity, "intensity") < 0) {
             fail("invalid_arguments", "intensity must not be negative");
         }
@@ -2026,6 +2035,11 @@
 
     function sameNode(list, node) {
         return list.some(function (n) { return n.elementID === node.elementID; });
+    }
+
+    // the figure that node n is fitted to, or null (only figures have getFollowTarget)
+    function followTarget(n) {
+        return typeof n.getFollowTarget === "function" ? n.getFollowTarget() : null;
     }
 
     // the nodes `specs` name, each once; a bone is invalid_arguments: "<path> is a bone: <hint>"
@@ -2189,7 +2203,7 @@
             if (gone[n.elementID]) {
                 return;
             }
-            var follows = typeof n.getFollowTarget === "function" ? n.getFollowTarget() : null;
+            var follows = followTarget(n);
             if (follows && gone[follows.elementID]) {
                 out.push({node: pathOf(n), fitted_to: pathOf(follows)});
             }
@@ -2322,14 +2336,7 @@
                 if (!args.include_hidden && p.isHidden()) {
                     return;
                 }
-                var r = null;
-                if (args.only_changed || rows.length < limit) {
-                    try {
-                        r = propertyRow(p, entry[1]);
-                    } catch (e) {  // as get_node_details does: the row says what went wrong
-                        r = {row: record({name: p.getName(), error: clip(e)}), changed: false};
-                    }
-                }
+                var r = args.only_changed || rows.length < limit ? rowOf(p, entry[1]) : null;
                 if (args.only_changed && !r.changed) {
                     return;
                 }
@@ -2519,15 +2526,7 @@
         if (typeof spec !== "string") {
             fail("invalid_arguments", "map takes an absolute image path, or null to remove the map");
         }
-        var file = absolutePath(spec, "map", false, ", or null to remove the map");
-        if (MAP_FILES.indexOf(extensionOf(file)) < 0) {
-            fail("invalid_arguments", "map must be an image file: " + MAP_FILES.join(" "));
-        }
-        // Daz Studio shows a modal message for a missing image (D13): checked before anything changes
-        if (!exists(file) || new DzDir(file).exists()) {
-            fail("invalid_arguments", "no file " + JSON.stringify(clip(file, 500)));
-        }
-        return file;
+        return imageFile(spec, "map", ", or null to remove the map", MAP_FILES);
     }
 
     function planSurface(m, p, value) {
@@ -2558,24 +2557,8 @@
                 })) {
                     fail("invalid_arguments", "takes a colour [r, g, b], each 0 to 1 (linear)");
                 }
-            } else if (kind === "bool") {
-                if (typeof value !== "boolean") {
-                    fail("invalid_arguments", "takes true or false");
-                }
-            } else if (kind === "enum") {
-                var n = p.getNumItems();
-                if (typeof value !== "number" || value % 1 !== 0 || value < 0 || value >= n) {
-                    var items = [];
-                    for (var i = 0; i < n && i < 30; i++) {
-                        items.push(i + " " + clip(p.getItem(i), 40));
-                    }
-                    fail("invalid_arguments", "takes an item index: " + items.join(", "));
-                }
             } else {
-                finite(value, "the value");
-                if (kind === "int" && value % 1 !== 0) {
-                    fail("invalid_arguments", "takes a whole number");
-                }
+                checkValue(p, kind, value, null);
             }
             plan.value = value;
             return plan;

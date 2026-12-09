@@ -270,7 +270,9 @@ class DazScriptTest(unittest.TestCase):
                  {"name": "Glow", "cls": "DzFloatColorProperty", "value": 1, "raw": 9, "def": 1, "color": [9, 9, 9]},
                  {"name": "Count", "cls": "DzIntProperty", "value": 3, "def": 3, "min": 1, "max": 9},
                  {"name": "Note", "cls": "DzStringProperty", "value": "x" * 300},
-                 {"name": "Map", "value": 1, "def": 1, "map": "C:/t/diffuse.png", "locked": True, "hidden": True}]
+                 {"name": "Map", "value": 1, "def": 1, "map": "C:/t/diffuse.png", "locked": True, "hidden": True},
+                 # Daz Studio may give a map's path with backslashes: D3 gives forward slashes, as set_surface does
+                 {"name": "Bump", "value": 1, "def": 1, "map": "C:\\t\\bump.png"}]
         d = self.text("get_node_details", {"node": "N", "properties": "all"},
                       nodes=[{"name": "N", "id": 1, "props": props}])
         rows = {p["name"]: p for p in d["properties"]}
@@ -281,6 +283,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertTrue(rows["Note"]["value"].endswith("...[cut]"))
         self.assertEqual((rows["Map"]["map"], rows["Map"]["locked"], rows["Map"]["hidden"]),
                          ("C:/t/diffuse.png", True, True))
+        self.assertEqual(rows["Bump"]["map"], "C:/t/bump.png")
         changed = self.text("get_node_details", {"node": "N"}, nodes=[{"name": "N", "id": 1, "props": props}])
         self.assertEqual([p["name"] for p in changed["properties"]], ["Mode", "On", "Glow"])
 

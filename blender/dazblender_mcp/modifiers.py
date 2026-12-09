@@ -172,14 +172,18 @@ def modifier_types():
     return {i.identifier: i.name for i in bpy.types.Modifier.bl_rna.properties["type"].enum_items}
 
 
-def free_name(base, taken):
-    """Blender's way of making a name unique: `base`, else `base.001`, `base.002`..."""
-    if base not in taken:
-        return base
-    n = 1
-    while f"{base}.{n:03d}" in taken:
+def free_name(name, taken):
+    """Blender's way of making a modifier's name unique (BLI_uniquename): `name` when free, else its stem with the
+    first free number after the one it ends in: `X` gives `X.001`, `X.003` gives `X.004`."""
+    if name not in taken:
+        return name
+    stem, dot, digits = name.rpartition(".")
+    if not (dot and digits.isdigit()):
+        stem, digits = name, "0"
+    n = int(digits) + 1
+    while f"{stem}.{n:03d}" in taken:
         n += 1
-    return f"{base}.{n:03d}"
+    return f"{stem}.{n:03d}"
 
 
 class Step:
@@ -201,20 +205,11 @@ def plan(obj, changes, scene):
     kinds = {m.name: m.type for m in obj.modifiers}
     existing = {m.name: m for m in obj.modifiers}  # names that still mean the modifier they meant before the call
     removed, applied = set(), set()  # removed modifiers keep their names until the call ends
+    copies = set()  # names of the copies that applies other changes follow keep until the call ends (keep_copy)
     steps = []
     for i, change in enumerate(changes):
         where = f"changes[{i}]"
-        if not isinstance(change, dict):
-            raise invalid(f"{where} must be an object")
-        op = change.get("op")
-        if op not in OPS:
-            raise invalid(f"{where}: op must be one of {', '.join(OPS)}")
-        extra = sorted(set(change) - set(KEYS[op]) - {"op"})
-        if extra:
-            raise invalid(f"{where}: {op} does not take {', '.join(extra)}")
-        missing = [k for k in REQUIRED[op] if k not in change]
-        if missing:
-            raise invalid(f"{where}: {op} needs {', '.join(missing)}")
+        op = tools.op_of(where, change, OPS, KEYS, REQUIRED)
         step = Step(i, change)
         if not isinstance(step.settings, dict) or (op == "set" and not step.settings):
             raise invalid(f"{where}: settings maps property names to values" + (" (at least one)" if op == "set" else ""))
@@ -228,7 +223,7 @@ def plan(obj, changes, scene):
             if step.type in NOT_HERE:
                 raise invalid(f"{where}: {step.type} is made in Blender's Particles tab, not here")
             if step.name is None:
-                step.name = free_name(types[step.type], set(stack) | removed)
+                step.name = free_name(types[step.type], set(stack) | removed | copies)
             if not isinstance(step.name, str) or not step.name or len(step.name.encode("utf-8")) > MAX_NAME:
                 raise invalid(f"{where}: modifier is a name of 1 to {MAX_NAME} bytes")
             if step.name in removed:
@@ -236,6 +231,9 @@ def plan(obj, changes, scene):
                               "another name")
             if step.name in stack:
                 raise invalid(f"{where}: {obj.name!r} already has a modifier named {step.name!r}")
+            if step.name in copies:
+                raise invalid(f"{where}: {step.name!r} is taken until the call ends by the copy an earlier apply "
+                              "keeps: give the new modifier another name")
             stack.append(step.name)
             kinds[step.name] = step.type
         else:
@@ -253,6 +251,8 @@ def plan(obj, changes, scene):
                 if step.type in NOT_HERE:
                     raise invalid(f"{where}: a particle system is converted in Blender, not applied")
                 step.first = stack[0] == step.name
+                if i < len(changes) - 1:  # Blender names the copy as it would a new modifier of this name
+                    copies.add(free_name(step.name, set(stack) | removed | copies))
             if op in ("remove", "apply"):
                 stack.remove(step.name)
                 existing.pop(step.name, None)

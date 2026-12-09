@@ -497,6 +497,18 @@ MODIFIER_PROPS = {  # the settings of the types a stand-in object takes; OCEAN i
 }
 
 
+def blender_unique(name, taken):
+    """How Blender names a modifier whose name is taken (BLI_uniquename): the stem with the first free number after
+    the one the name ends in."""
+    if name not in taken:
+        return name
+    stem, number = re.fullmatch(r"(.*?)(?:\.(\d+))?", name).groups()
+    n = int(number or 0) + 1
+    while f"{stem}.{n:03d}" in taken:
+        n += 1
+    return f"{stem}.{n:03d}"
+
+
 class FakeModifier(FakeStruct):
     def __init__(self, name, kind):
         self.name, self.type, self.show_viewport, self.show_render = name, kind, True, True
@@ -518,7 +530,7 @@ class FakeModifiers(list):
     def new(self, name, type):
         if type not in MODIFIER_PROPS:
             raise RuntimeError(f"Error: modifier type {type} cannot be added to this object")
-        md = FakeModifier(name if self.get(name) is None else name + ".001", type)
+        md = FakeModifier(blender_unique(name, {m.name for m in self}), type)
         self.append(md)
         self.active = md
         return md
@@ -735,7 +747,7 @@ class World:
     def modifier_copy(self, modifier):
         obj = self.current
         md = obj.modifiers.get(modifier)
-        twin = FakeModifier(md.name + ".001", md.type)
+        twin = FakeModifier(blender_unique(md.name, {m.name for m in obj.modifiers}), md.type)
         twin.__dict__.update({k: copy.copy(v) for k, v in md.__dict__.items() if k != "name"})
         obj.modifiers.insert(next(i for i, m in enumerate(obj.modifiers) if m is md) + 1, twin)
         obj.modifiers.active = twin
@@ -892,6 +904,24 @@ class ModifierToolTest(unittest.TestCase):
         preview = self.call(world, [{"op": "add", "type": "SUBSURF", "index": 0}, {"op": "apply", "modifier": "Mirror"}])
         self.assertEqual(preview["will_apply"], [{"modifier": "Mirror", "type": "MIRROR", "first": False}])
         self.assertNotIn("needs_confirmation", self.call(world, [{"op": "remove", "modifier": "Mirror"}]))
+
+    def test_names_next_to_a_kept_copy(self):
+        # rule B20: an apply that other changes follow keeps a copy of the modifier, named as Blender names it
+        # (Mirror.001), until the call ends: an add without a name gets the next free name, and an add that
+        # names the copy's name is refused before anything changes
+        world = World()
+        cube = world.cube()
+        changes = [{"op": "apply", "modifier": "Mirror"}, {"op": "add", "type": "MIRROR"},
+                   {"op": "add", "type": "MIRROR"}]
+        preview = self.call(world, changes)
+        out = self.call(world, changes, _confirmed=preview["fingerprint"])
+        self.assertEqual([c.get("modifier") for c in out["changes"]], ["Mirror", "Mirror", "Mirror.002"])
+        self.assertEqual([m.name for m in cube.modifiers], ["Subdivision", "Mirror", "Mirror.002"])
+        world = World()
+        world.cube()
+        self.refused(world, [{"op": "apply", "modifier": "Mirror"},
+                             {"op": "add", "type": "MIRROR", "modifier": "Mirror.001"}],
+                     "is taken until the call ends by the copy an earlier apply keeps")
 
     def test_apply_refusals(self):
         # rule B20: shape keys (every figure from Daz Studio has them), a mesh shared with another object or linked

@@ -107,6 +107,7 @@ STUDIO_LIGHTS = ("city", "courtyard", "forest", "interior", "night", "studio", "
 EXPORT_FORMATS = (".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz")
 DAZ_ENV_MODES = ("dome_and_scene", "dome_only", "sun_sky_only", "scene_only")  # Iray's Environment Mode, in order
 FILE = {"type": "string", "minLength": 4, "maxLength": 500, "description": "Absolute path."}
+IMAGE_FILE = dict(FILE, minLength=5)  # render_image's file
 PROPERTY = {"type": "string", "minLength": 1, "maxLength": 200}
 FRAME = {"type": "integer", "minimum": 0}
 FRAMES = {"type": "array", "minItems": 2, "maxItems": 2, "items": FRAME}  # [first, last]
@@ -252,7 +253,7 @@ def _daz_tools():
              "after max_seconds; past about 50 s the call returns a job for wait_for_job. Defaults: the active "
              "viewport's camera, the user's render size, file DazBlenderMCP/renders/render-<time>.png in Daz Studio's documents folder. "
              "Existing files are never overwritten; render settings and the viewport's camera are restored.",
-             {"file": {"type": "string", "minLength": 5, "maxLength": 500, "description": "Absolute path."},
+             {"file": IMAGE_FILE,
               "camera": NODE,
               "width": {"type": "integer", "minimum": 64, "maximum": 4096, "description": "With height."},
               "height": {"type": "integer", "minimum": 64, "maximum": 4096, "description": "With width."},
@@ -499,7 +500,7 @@ def _blender_tools():
              "max_seconds; past about 50 s the call returns a job for wait_for_job. Defaults: the scene's engine, "
              "camera and resolution, file renders/render-<time>.png next to the .blend. Existing files are never "
              "overwritten; render settings are restored.",
-             {"file": {"type": "string", "minLength": 5, "maxLength": 500, "description": "Absolute path."},
+             {"file": IMAGE_FILE,
               "engine": {"type": "string", "enum": ["eevee", "cycles", "workbench"]},
               "camera": OBJECT,
               "width": {"type": "integer", "minimum": 16, "maximum": 4096},

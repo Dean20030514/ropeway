@@ -304,7 +304,7 @@ class ServerTest(unittest.TestCase):
 
     def leased(self, name, arguments, rid, lease=None):
         """A 2026-07-28 tools/call from the Codex chat holding `lease` (rule S19), or from a client without leases."""
-        meta = dict(MODERN, **({srv.LEASE_META: lease} if lease else {}))
+        meta = dict(MODERN, **({} if lease is None else {srv.LEASE_META: lease}))
         self.h.server.handle_message({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
                                       "params": {"name": name, "arguments": arguments, "_meta": meta}})
         return self.h.response(rid)
@@ -330,6 +330,13 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn("error", r)
         r = self.h.call("codex/connection/open", {}, rid=4, modern=True)
         self.assertEqual(r["error"]["code"], srv.INVALID_PARAMS)
+        r = self.h.call("codex/connection/open", {"leaseId": "x" * 201}, rid=40, modern=True)
+        self.assertEqual(r["error"]["code"], srv.INVALID_PARAMS)
+        # a call's lease has the same limits as the one opened: no lease of any length is kept
+        for rid, lease in ((41, "x" * 201), (42, ""), (43, 7)):
+            r = self.leased("get_app_info", {}, rid, lease)
+            self.assertEqual(r.get("error", {}).get("code"), srv.INVALID_PARAMS, (lease, r))
+        self.assertEqual(set(self.h.server._leases), {"chat-a", "chat-b"})
 
         self.leased("use_instance", {"pid": 4242}, 5, "chat-a")
         self.leased("use_instance", {"pid": 5151}, 6, "chat-b")

@@ -203,9 +203,10 @@ def newline_of(text):
     return "\r\n" if text and "\r\n" in text else "\n"
 
 
-def without_block(text):
-    """`text` without the installer's marked block and the blank line append_block() put before it."""
-    out, inside = [], False
+def split_block(text):
+    """(`text` without the installer's marked block and the blank line append_block() put before it, the lines inside
+    that block: "" when there is none)."""
+    out, block, inside = [], [], False
     for line in text.splitlines(keepends=True):
         bare = line.rstrip("\r\n")
         if bare == BEGIN:
@@ -214,25 +215,13 @@ def without_block(text):
                 out.pop()
         elif inside:
             inside = bare != END
+            if inside:
+                block.append(line)
         else:
             out.append(line)
     if inside:
         raise Refused("DazBlenderMCP 的标记行不成对（有人改过这一段），没有改动，请手动检查")
-    return "".join(out)
-
-
-def block_text(text):
-    """The lines inside the installer's marked block ("" when there is none)."""
-    out, inside = [], False
-    for line in text.splitlines(keepends=True):
-        bare = line.rstrip("\r\n")
-        if bare == BEGIN:
-            inside = True
-        elif inside and bare == END:
-            inside = False
-        elif inside:
-            out.append(line)
-    return "".join(out)
+    return "".join(out), "".join(block)
 
 
 def append_block(text, lines):
@@ -286,7 +275,7 @@ def toml_cut(text):
     """`text` without the installer's block and without the tables of mcp_servers.<one of NAMES>, line by line (a
     line inside a multi-line string can fool it: codex_text() checks the result)."""
     rest, skip = [], False
-    for line in without_block(text).splitlines(keepends=True):
+    for line in split_block(text)[0].splitlines(keepends=True):
         m = TOML_HEADER.match(line.rstrip("\r\n"))
         if m:
             path = _toml_path(m.group(1))
@@ -315,8 +304,8 @@ def codex_text(text, entries):
         new = append_block(rest, lines)
         gone = NAMES
     else:
-        new = without_block(text)
-        gone = tuple(tomllib.loads(block_text(text)).get("mcp_servers", {}))
+        new, block = split_block(text)
+        gone = tuple(tomllib.loads(block).get("mcp_servers", {}))
     try:
         parsed = tomllib.loads(new)
     except tomllib.TOMLDecodeError as e:
@@ -374,7 +363,7 @@ def dsh_text(text, entries):
     """`text` with the given entries as the installer's block. Every other top-level item that registers a server
     named like an entry is removed with the comment lines right above it; an item that also registers something else
     is refused (it cannot be cut safely). With no entries only the block goes (uninstall)."""
-    lines = without_block(text or "").splitlines(keepends=True)
+    lines = split_block(text or "")[0].splitlines(keepends=True)
     if entries:
         starts = [i for i, line in enumerate(lines) if line.startswith("-")]
         remove = set()
@@ -405,7 +394,7 @@ def dsh_text(text, entries):
         new = append_block(rest, block)
     else:
         new = "".join(lines)
-    outside = [m.group(2) for line in without_block(new).splitlines() if (m := YAML_SERVER.match(line))]
+    outside = [m.group(2) for line in split_block(new)[0].splitlines() if (m := YAML_SERVER.match(line))]
     if entries and any(name in NAMES for name in outside):
         raise Refused("cordis.patch.yml 里还有同名的登记没删掉，没有改动")
     return new

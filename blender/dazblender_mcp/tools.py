@@ -49,6 +49,23 @@ def invalid(message):
     return ToolError("invalid_arguments", message)
 
 
+def op_of(where, item, ops, keys, required):
+    """The "op" of one item of a list of ops (B20, B21): an object with a known op, only that op's keys and all the
+    keys it needs."""
+    if not isinstance(item, dict):
+        raise invalid(f"{where} must be an object")
+    op = item.get("op")
+    if op not in ops:
+        raise invalid(f"{where}: op must be one of {', '.join(ops)}")
+    extra = sorted(set(item) - set(keys[op]) - {"op"})
+    if extra:
+        raise invalid(f"{where}: {op} does not take {', '.join(extra)}")
+    missing = [k for k in required[op] if k not in item]
+    if missing:
+        raise invalid(f"{where}: {op} needs {', '.join(missing)}")
+    return op
+
+
 def reply(out):
     """A tool's result: its JSON as one text block."""
     return [text(json.dumps(out, ensure_ascii=False))]

@@ -187,11 +187,14 @@ class Tester(item4b.Tester):
         cube, rig = out["Cube"].get("animation") or {}, out["Rig"].get("animation") or {}
         face = out["Face"].get("mesh", {}).get("shape_keys_animation") or {}
         cam = out["Camera"].get("camera", {}).get("animation") or {}
+        # rule S20: a total equal to the curves listed is left out
+        for a in (cube, rig):
+            a.setdefault("curves_total", len(a.get("curves", [])))
         self.check("get_object_details reports the animation: the object's (bones included), the shape keys' and the "
                    "camera data's action, keys and frames (rule B3)",
-                   cube.get("keys") == 11 and cube.get("frames") == [1, 48] and cube.get("curves_total") == 4
+                   cube.get("keys") == 11 and cube.get("frames") == [1, 48] and cube["curves_total"] == 4
                    and cube.get("drivers") == 0 and cube.get("action")
-                   and rig.get("keys") == 9 and rig.get("curves_total") == 5
+                   and rig.get("keys") == 9 and rig["curves_total"] == 5
                    and face.get("keys") == 2 and face.get("frames") == [1, 24]
                    and cam.get("keys") == 1 and cam.get("frames") == [1, 1],
                    {"Cube": cube, "Rig": rig, "Face": face, "Camera": cam})

@@ -218,13 +218,15 @@ class Tester:
         r = self.tool("check_scene")
         d = data_of(r) if not r.get("isError") else {}
         checks = d.get("checks", {})
-        got = {name: keys(c["items"]) for name, c in checks.items()}
+        # rule S20: a check that found nothing gives only its count, a list not cut no "more"
+        got = {name: keys(c.get("items", [])) for name, c in checks.items()}
         want = dict(EXPECTED_CHECKS, unused_data=sorted(EXPECTED_CHECKS["unused_data"] + truth["factory_unused"]))
         self.check("check_scene finds each planted problem and what Blender's startup file leaves unused, nothing "
                    "else (rule B12)", got == want and truth["factory_unused"], [diff(want, got)[:10],
                                                                                 truth["factory_unused"]])
-        rows = {name: {(i.get("object") or i.get("name")): i for i in c["items"]} for name, c in checks.items()}
-        counted = all(c["count"] == len(c["items"]) and c["more"] is False for c in checks.values())
+        rows = {name: {(i.get("object") or i.get("name")): i for i in c.get("items", [])}
+                for name, c in checks.items()}
+        counted = all(c["count"] == len(c.get("items", [])) and "more" not in c for c in checks.values())
         detail_ok = (rows["unapplied_scale"]["Mirror"].get("negative") is True
                      and "negative" not in rows["unapplied_scale"]["Scaled Box"]
                      and rows["non_manifold"]["Open Plane"]["open_edges"] == 4

@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 
-from . import __version__, catalog, content, mailbox
+from . import __version__, catalog, content, mailbox, pyrun
 
 MODERN = ("2026-07-28",)
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -700,9 +700,10 @@ class Server:
         found = self.content_index.search(directories, arguments["query"], arguments.get("kind"),
                                           arguments.get("max_results", 25))
         found["directories"] = directories
+        del found["opened"]  # how many files it read: the model has no use for it (rule S20)
         if not found["results"]:
             found["note"] = "没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"
-        return _json(found)
+        return _json(pyrun.lean(found))
 
     def _content(self, request_id, blocks):
         out = []

@@ -188,16 +188,19 @@ class DazScriptTest(unittest.TestCase):
                           kinds["Sun"], kinds["Group"]), ("figure", "prop", "camera", "light", "light", "group"))
         self.assertEqual(s["counts"], {"nodes": 11, "figures": 2, "props": 4, "cameras": 1, "lights": 2, "bones": 4})
         first = rows[0]
-        self.assertEqual((first["id"], first["label"], first["type"], first["bones"], first["selected"]),
-                         (10, "Genesis 9", "DzFigure", 3, True))
+        self.assertEqual((first["id"], first["label"], first["bones"], first["selected"]), (10, "Genesis 9", 3, True))
+        self.assertNotIn("type", first)  # a figure is a DzFigure (rule S20)
+        self.assertEqual(rows[3]["type"], "DzBasicCamera")
         self.assertEqual(rows[2]["fitted_to"], "Genesis9")
         self.assertTrue(rows[4]["hidden"])
         self.assertEqual(rows[4]["label"], "\u805a\u5149\u706f")  # non-ASCII survives the ASCII result file
         self.assertNotIn("hidden", rows[3])
-        self.assertEqual((s["selection"], s["primary_selection"], s["truncated"]), (["Genesis9"], "Genesis9", False))
+        self.assertEqual((s["selection"], s["primary_selection"]), (["Genesis9"], "Genesis9"))
+        self.assertNotIn("truncated", s)  # false flags are left out (rule S20)
         self.assertEqual(s["scene"], {"file": "C:/scenes/test.duf", "needs_save": True, "frame": 0})
         short = self.text("get_scene_summary", {"max_nodes": 3})
-        self.assertEqual((short["shown"], short["truncated"], short["counts"]["nodes"]), (3, True, 11))
+        self.assertEqual((len(short["nodes"]), short["truncated"], short["counts"]["nodes"]), (3, True, 11))
+        self.assertNotIn("shown", short)
 
     def test_find_node(self):
         # rule D3: #id, exact path, ancestor/name, name, label; ambiguity is an error
@@ -238,26 +241,30 @@ class DazScriptTest(unittest.TestCase):
     def test_node_details(self):
         # rule D3
         d = self.text("get_node_details", {"node": "Genesis9"})
-        self.assertEqual((d["name"], d["label"], d["kind"], d["parent"], d["children"], d["bones"], d["selected"]),
-                         ("Genesis9", "Genesis 9", "figure", None, ["hip"], 3, True))
+        self.assertEqual((d["name"], d["label"], d["kind"], d["children"], d["bones"], d["selected"]),
+                         ("Genesis9", "Genesis 9", "figure", ["hip"], 3, True))
         self.assertEqual(d["object"], {"shapes": 1, "modifiers": 2, "materials": 18, "vertices": 25182})
-        self.assertEqual(d["channels"]["translate"], [0, 0, 0])
+        # rule S20: no parent, no asset, visible, channels at rest, the total equal to the children listed
+        for absent in ("parent", "asset", "visible", "visible_in_render", "channels", "children_total", "fitted_to"):
+            self.assertNotIn(absent, d)
         # changed only: the user's own values, not what other properties add (ERC), nor values at their default
         self.assertEqual([(p["name"], p.get("owner")) for p in d["properties"]],
                          [("XTranslate", None), ("body_bs_Smile", "body_bs_Smile")])
         smile = d["properties"][1]
         self.assertEqual((smile["label"], smile["group"], smile["value"], smile["default"]),
                          ("Smile", "Morphs/Expressions", 0.5, 0))
-        self.assertEqual((d["properties_total"], d["properties_matched"]), (4, 2))
+        self.assertEqual(d["properties_total"], 4)
+        self.assertNotIn("properties_matched", d)  # as many as are listed
         everything = self.text("get_node_details", {"node": "Genesis9", "properties": "all"})
         self.assertEqual(len(everything["properties"]), 4)
         driven = [p for p in everything["properties"] if p["name"] == "body_ctrl_Erc"][0]
         self.assertEqual((driven["value"], driven["raw"]), (0.3, 0))
-        self.assertEqual([p["type"] for p in everything["properties"]], ["bool", "float", "float", "float"])
+        self.assertEqual([p.get("type") for p in everything["properties"]], ["bool", None, None, None])
         found = self.text("get_node_details", {"node": "Genesis9", "properties": "all", "filter": "expressions"})
         self.assertEqual([p["name"] for p in found["properties"]], ["body_bs_Smile"])
         few = self.text("get_node_details", {"node": "Genesis9", "properties": "all", "max_properties": 1})
-        self.assertEqual((few["properties_shown"], few["properties_matched"]), (1, 4))
+        self.assertEqual((len(few["properties"]), few["properties_matched"]), (1, 4))
+        self.assertNotIn("properties_shown", few)
         shirt = self.text("get_node_details", {"node": "Shirt", "properties": "none"})
         self.assertEqual(shirt["fitted_to"], "Genesis9")
         self.assertNotIn("properties", shirt)
@@ -268,7 +275,8 @@ class DazScriptTest(unittest.TestCase):
                  {"name": "On", "cls": "DzBoolProperty", "value": 0, "def": 1},
                  {"name": "Tint", "cls": "DzColorProperty", "value": 255, "raw": 255, "def": 255, "color": [0, 0, 255]},
                  {"name": "Glow", "cls": "DzFloatColorProperty", "value": 1, "raw": 9, "def": 1, "color": [9, 9, 9]},
-                 {"name": "Count", "cls": "DzIntProperty", "value": 3, "def": 3, "min": 1, "max": 9},
+                 {"name": "Count", "cls": "DzIntProperty", "value": 3, "def": 3, "min": 1, "max": 9, "clamped": True},
+                 {"name": "Free", "value": 2, "def": 1, "min": 0, "max": 9},
                  {"name": "Note", "cls": "DzStringProperty", "value": "x" * 300},
                  {"name": "Map", "value": 1, "def": 1, "map": "C:/t/diffuse.png", "locked": True, "hidden": True},
                  # Daz Studio may give a map's path with backslashes: D3 gives forward slashes, as set_surface does
@@ -280,12 +288,16 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((rows["On"]["type"], rows["On"]["value"]), ("bool", False))
         self.assertEqual((rows["Tint"]["type"], rows["Tint"]["value"]), ("color", [0, 0, 255]))
         self.assertEqual((rows["Count"]["type"], rows["Count"]["min"], rows["Count"]["max"]), ("int", 1, 9))
+        # rule S20: the default only when it differs from the value, the limits only when they apply
+        self.assertNotIn("default", rows["Count"])
+        self.assertEqual((rows["Free"]["value"], rows["Free"]["default"]), (2, 1))
+        self.assertNotIn("min", rows["Free"])
         self.assertTrue(rows["Note"]["value"].endswith("...[cut]"))
         self.assertEqual((rows["Map"]["map"], rows["Map"]["locked"], rows["Map"]["hidden"]),
                          ("C:/t/diffuse.png", True, True))
         self.assertEqual(rows["Bump"]["map"], "C:/t/bump.png")
         changed = self.text("get_node_details", {"node": "N"}, nodes=[{"name": "N", "id": 1, "props": props}])
-        self.assertEqual([p["name"] for p in changed["properties"]], ["Mode", "On", "Glow"])
+        self.assertEqual([p["name"] for p in changed["properties"]], ["Mode", "On", "Glow", "Free"])
 
     def test_capture(self):
         # rule D4: scaled to max_size keeping the aspect, JPEG 85 by default, [image, text]
@@ -1434,54 +1446,63 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(got["undo"], ["hold", "cancel"])
 
     def find(self, arguments, nodes=None):
-        return self.text("find_properties", arguments, nodes=morph_scene() if nodes is None else nodes)
+        """find_properties' result, with `rows`: its results (grouped by node, rule S20) as one list, each row with
+        its node."""
+        r = self.text("find_properties", arguments, nodes=morph_scene() if nodes is None else nodes)
+        r["rows"] = [dict(row, node=g["node"]) for g in r.get("results", []) for row in g["properties"]]
+        return r
 
     def test_find_properties(self):
         # rule D18: every word in the label, name or group path; a morph dial ("Value") by its modifier's name; by
         # default every figure with what is parented or fitted to it, bones and other nodes left out
         r = self.find({"query": "smile"})
-        self.assertEqual((r["found"], r["searched"], r["truncated"]), (3, 3, False))  # Genesis9, its hat, the shirt
-        self.assertEqual([(x["node"], x["property"], x["label"]) for x in r["results"]],
+        self.assertEqual((r["found"], r["searched"], r.get("truncated")), (3, 3, None))  # Genesis9, its hat, the shirt
+        # rule S20: the rows of one node together, under it
+        self.assertEqual([(g["node"], len(g["properties"])) for g in r["results"]], [("Genesis9", 2), ("Genesis9/Shirt", 1)])
+        self.assertNotIn("node", r["results"][0]["properties"][0])
+        self.assertEqual([(x["node"], x["property"], x["label"]) for x in r["rows"]],
                          [("Genesis9", "body_bs_Smile/Value", "Smile"), ("Genesis9", "body_bs_SmileOpen/Value", "Smile Open"),
                           ("Genesis9/Shirt", "body_bs_Smile/Value", "Smile")])
-        first = r["results"][0]
-        self.assertEqual((first["group"], first["type"], first["value"], first["default"], first["min"], first["max"]),
-                         (EXPRESSIONS, "float", 0.5, 0, 0, 1))
-        self.assertNotIn("min", r["results"][1])  # limits only when they apply
+        first = r["rows"][0]
+        self.assertEqual((first["group"], first["value"], first["default"], first["min"], first["max"]),
+                         (EXPRESSIONS, 0.5, 0, 0, 1))
+        self.assertNotIn("type", first)  # float goes without saying (rule S20)
+        self.assertNotIn("min", r["rows"][1])  # limits only when they apply
         self.assertNotIn("hidden", first)
         self.assertNotIn("note", r)
         # hidden ones on request; the same label on several properties: all listed, never one guessed
         r = self.find({"query": "smile", "include_hidden": True})
-        smiles = [(x["node"], x["property"]) for x in r["results"] if x["label"] == "Smile"]
+        smiles = [(x["node"], x["property"]) for x in r["rows"] if x["label"] == "Smile"]
         self.assertEqual(smiles, [("Genesis9", "body_bs_Smile/Value"), ("Genesis9", "head_bs_Smile_HD/Value"),
                                   ("Genesis9/Shirt", "body_bs_Smile/Value")])
-        self.assertTrue(r["results"][2]["hidden"])
+        self.assertTrue(r["rows"][2]["hidden"])
         # words across label and group; a label in Chinese found by its modifier's name; an own property by name
         r = self.find({"query": "Expressions OPEN"})
-        self.assertEqual([x["property"] for x in r["results"]], ["body_bs_SmileOpen/Value"])
+        self.assertEqual([x["property"] for x in r["rows"]], ["body_bs_SmileOpen/Value"])
         r = self.find({"query": "hunch"})
-        self.assertEqual([(x["property"], x["label"]) for x in r["results"]], [("body_ctrl_Hunch/Value", "\u9a7c\u80cc")])
+        self.assertEqual([(x["property"], x["label"]) for x in r["rows"]], [("body_ctrl_Hunch/Value", "\u9a7c\u80cc")])
         r = self.find({"query": "x translation"})
-        self.assertEqual([(x["property"], x["value"]) for x in r["results"]], [("XTranslate", 12.5)])
+        self.assertEqual([(x["property"], x["value"]) for x in r["rows"]], [("XTranslate", 12.5)])
         r = self.find({"query": "brim"})  # a prop parented to a bone of the figure
-        self.assertEqual([(x["node"], x["property"]) for x in r["results"]], [("Genesis9/hip/head/Hat", "Brim/Value")])
+        self.assertEqual([(x["node"], x["property"]) for x in r["rows"]], [("Genesis9/hip/head/Hat", "Brim/Value")])
         self.assertEqual(self.find({"query": "note"})["found"], 0)  # numbers only
         # only_changed: not at the default (the property's own value, D3)
         r = self.find({"query": "smile", "only_changed": True})
-        self.assertEqual([(x["node"], x["property"]) for x in r["results"]], [("Genesis9", "body_bs_Smile/Value")])
+        self.assertEqual([(x["node"], x["property"]) for x in r["rows"]], [("Genesis9", "body_bs_Smile/Value")])
         # max_results: the total found, and that the list was cut
         r = self.find({"query": "smile", "max_results": 1})
-        self.assertEqual((r["found"], len(r["results"]), r["truncated"]), (3, 1, True))
+        self.assertEqual((r["found"], len(r["rows"]), r["truncated"]), (3, 1, True))
         self.assertIn("showing 1 of 3", r["note"])
         # node: that node only, bones and other nodes too
         r = self.find({"query": "smile", "node": "Chair"})
-        self.assertEqual((r["searched"], [(x["node"], x["property"]) for x in r["results"]]),
+        self.assertEqual((r["searched"], [(x["node"], x["property"]) for x in r["rows"]]),
                          (1, [("Chair", "body_bs_Smile/Value")]))
         r = self.find({"query": "bend", "node": "Genesis9/hip"})
-        self.assertEqual([(x["node"], x["property"], x["min"], x["max"]) for x in r["results"]],
+        self.assertEqual([(x["node"], x["property"], x["min"], x["max"]) for x in r["rows"]],
                          [("Genesis9/hip", "XRotate", -45, 45)])
         r = self.find({"query": "zzz"})
-        self.assertEqual((r["found"], r["results"]), (0, []))
+        self.assertEqual((r["found"], r["rows"]), (0, []))
+        self.assertNotIn("results", r)  # an empty list is left out (rule S20)
         self.assertIn("include_hidden", r["note"])
         for args, words in [({"query": "  "}, "no words"), ({"query": "smile", "node": "Nope"}, "no node")]:
             e = self.error("find_properties", args, nodes=morph_scene())
@@ -1491,7 +1512,7 @@ class DazScriptTest(unittest.TestCase):
         twins = [{"name": "Genesis9", "id": 10, "cls": "DzFigure", "object": {"modifiers": [dial("body_bs_Smile", "Smile", "")]}},
                  {"name": "Genesis9", "id": 90, "cls": "DzFigure", "object": {"modifiers": [dial("body_bs_Smile", "Smile", "")]}}]
         r = self.find({"query": "smile"}, nodes=twins)
-        self.assertEqual([x["node"] for x in r["results"]], ["#10", "#90"])
+        self.assertEqual([x["node"] for x in r["rows"]], ["#10", "#90"])
         # reading only
         got = self.ok("find_properties", {"query": "smile"}, nodes=morph_scene())
         self.assertEqual(got["undo"], [])
@@ -1501,7 +1522,7 @@ class DazScriptTest(unittest.TestCase):
         # ways of naming a property keep working; an exact name wins over an address; a name or label several
         # properties have is refused, never guessed
         r = self.find({"query": "smile open"})
-        found = r["results"][0]
+        found = r["rows"][0]
         got = self.ok("set_properties", {"changes": [{"node": found["node"], "property": found["property"], "value": 0.8},
                                                      {"node": "Genesis9", "property": "body_ctrl_Hunch/Value", "value": 1}]},
                       nodes=morph_scene())

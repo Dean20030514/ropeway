@@ -536,8 +536,10 @@ class ServerTest(unittest.TestCase):
         self.h.app(tools={"get_app_info": info})
         found = json.loads(text_of(self.h.tool("search_content", {"query": "Genesis 9 sit"}, rid=1)))
         self.assertEqual(found["directories"], [lib])  # one that does not exist is left out
-        self.assertEqual([(r["path"], r["kind"], r["type"]) for r in found["results"]],
-                         [("/People/Genesis 9/Poses/Sit Pose.duf", "pose", "preset_pose")])
+        # rule S20: what the model has no use for is left out: how many files were read, the type the kind says,
+        # the directory when there is one, a false "more"
+        self.assertEqual(found, {"files_indexed": 3, "matched": 1, "directories": [lib],
+                                 "results": [{"path": "/People/Genesis 9/Poses/Sit Pose.duf", "kind": "pose"}]})
         found = json.loads(text_of(self.h.tool("search_content", {"query": "genesis", "kind": "character"}, rid=2)))
         self.assertEqual([r["path"] for r in found["results"]], ["/People/Genesis 9/Genesis 9.duf"])
         r = self.h.tool("search_content", {"query": "zebra"}, rid=3)

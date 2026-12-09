@@ -69,15 +69,22 @@ class ContentTest(unittest.TestCase):
                          ["/People/Genesis 9/Poses/Sit.duf", "/People/Genesis 9/Clothing/Sit Skirt.duf",
                           "/People/Genesis 9/Poses/Sitting/Sit 01.duf"])
         self.assertEqual((found["files_indexed"], found["matched"], found["opened"], found["more"]), (5, 3, 3, False))
-        self.assertEqual([(r["kind"], r["type"], r["directory"]) for r in found["results"]][:2],
-                         [("pose", "preset_pose", 0), ("wearable", "wearable", 0)])
-        self.assertEqual({r["figure"] for r in found["results"]}, {"Genesis 9"})  # the folder under People
+        # rule S20: the kind, the type only when the kind does not say it, the directory only when there are several
+        self.assertEqual([{k: r[k] for k in r if k != "path"} for r in found["results"]],
+                         [{"kind": "pose", "directory": 0}, {"kind": "wearable", "directory": 0},
+                          {"kind": "pose", "directory": 0}])
         chairs = index.search([self.root, other], "sit", kind="prop")
-        self.assertEqual([(r["path"], r["directory"], r["figure"]) for r in chairs["results"]],
-                         [("/Props/Chair Sit.duf", 1, None)])
-        self.assertEqual([content.figure_of(p) for p in ("/People/Genesis 8 Female/Poses/a.duf", "/People/a.duf",
-                                                          "/people/Genesis 3 Male/a.duf")],
-                         ["Genesis 8 Female", None, "Genesis 3 Male"])
+        self.assertEqual(chairs["results"], [{"path": "/Props/Chair Sit.duf", "kind": "prop", "directory": 1}])
+        self.assertEqual(index.search([other], "chair")["results"], [{"path": "/Props/Chair Sit.duf", "kind": "prop"}])
+        # a base figure and a character preset: the kind is the same, loading them is not
+        self.assertEqual(index.search([self.root], "genesis", kind="character")["results"],
+                         [{"path": "/People/Genesis 9/Genesis 9.duf", "kind": "character", "type": "figure"}])
+        self.put("Props/Chair Odd.duf", duf("something_new"), base=other)
+        self.put("Props/Chair None.duf", duf(None), base=other)
+        self.assertEqual(content.Index().search([other], "chair odd")["results"],  # a new index: the list is kept
+                         [{"path": "/Props/Chair Odd.duf", "kind": "other", "type": "something_new"}])
+        self.assertEqual(content.Index().search([other], "chair none")["results"],
+                         [{"path": "/Props/Chair None.duf", "kind": None, "type": None}])
         first = index.search([self.root, other], "sit", max_results=1)
         self.assertEqual((len(first["results"]), first["more"]), (1, True))
         self.assertEqual(index.search([self.root], "zebra")["results"], [])

@@ -58,6 +58,45 @@
         return o;
     }
 
+    // Rule S20 (as src/dbmcp/pyrun.py's lean): what the read tools' results leave out. Flags at their usual value
+    // (false, or true for these), and the contents of these keys, which are data however they look.
+    var USUALLY_TRUE = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
+    var USUALLY_FALSE = ["selected", "active", "hidden", "hide", "hide_viewport", "hide_render", "locked", "alias",
+                         "needs_save", "more", "truncated", "negative", "use_dof"];
+    var AS_IS = ["value", "default", "custom_properties"];
+
+    // a read tool's result without null, empty lists and objects, the flags above at their usual value, and
+    // `<name>_total` equal to the length of the list `<name>` beside it; lists keep every item
+    function lean(value) {
+        if (Array.isArray(value)) {
+            return value.map(lean);
+        }
+        if (value === null || typeof value !== "object" || (value.className && value.className() !== "Object")) {
+            return value;
+        }
+        var out = record({});
+        Object.keys(value).forEach(function (k) {
+            if (AS_IS.indexOf(k) >= 0) {
+                out[k] = value[k];
+                return;
+            }
+            var v = lean(value[k]);
+            if (v === null || v === undefined || (Array.isArray(v) && !v.length) ||
+                (v !== null && typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length) ||
+                (v === true && USUALLY_TRUE.indexOf(k) >= 0) || (v === false && USUALLY_FALSE.indexOf(k) >= 0)) {
+                return;
+            }
+            out[k] = v;
+        });
+        Object.keys(out).forEach(function (k) {
+            var listed = /_total$/.test(k) ? value[k.slice(0, -6)] : undefined;
+            if (Array.isArray(listed) && out[k] === listed.length) {
+                delete out[k];
+            }
+        });
+        return out;
+    }
+
     function text(value) {
         return {type: "text", text: typeof value === "string" ? value : JSON.stringify(value)};
     }
@@ -200,8 +239,10 @@
     }
 
     function nodeRow(node, kind) {
-        var row = record({id: node.elementID, path: pathOf(node), label: clip(node.getLabel()), kind: kind,
-                          type: node.className()});
+        var row = record({id: node.elementID, path: pathOf(node), label: clip(node.getLabel()), kind: kind});
+        if (kind !== "figure" || node.className() !== "DzFigure") {  // a figure's usual class goes without saying
+            row.type = node.className();
+        }
         if (!node.isVisible()) {
             row.hidden = true;
         }
@@ -246,14 +287,20 @@
             changed = prop.getRawValue() !== prop.getDefaultValue();
         } else if (prop.inherits("DzFloatProperty") || prop.inherits("DzIntProperty")) {
             var raw = prop.inherits("DzFloatProperty") ? prop.getRawValue() : prop.getValue();
-            row.type = prop.inherits("DzFloatProperty") ? "float" : "int";
+            if (!prop.inherits("DzFloatProperty")) {
+                row.type = "int";  // float, the usual type, goes without saying (rule S20)
+            }
             row.value = round(prop.getValue());
             if (Math.abs(raw - prop.getValue()) > 1e-6) {
                 row.raw = round(raw);  // the value without what other properties add (ERC)
             }
-            row.default = round(prop.getDefaultValue());
-            row.min = round(prop.getMin());
-            row.max = round(prop.getMax());
+            if (round(prop.getDefaultValue()) !== row.value) {
+                row.default = round(prop.getDefaultValue());
+            }
+            if (prop.isClamped()) {  // the limits only when they apply
+                row.min = round(prop.getMin());
+                row.max = round(prop.getMax());
+            }
             changed = Math.abs(raw - prop.getDefaultValue()) > 1e-6;
         } else if (prop.inherits("DzStringProperty")) {
             row.type = "string";
@@ -363,9 +410,10 @@
         });
         var selection = Scene.getSelectedNodeList().slice(0, 50).map(pathOf);
         var primary = Scene.getPrimarySelection();
-        return [text({scene: {file: Scene.getFilename() || null, needs_save: Scene.needsSave(), frame: Scene.getFrame()},
-                      counts: counts, primary_selection: primary ? pathOf(primary) : null, selection: selection,
-                      nodes: rows, shown: rows.length, truncated: rows.length < counts.nodes})];
+        return [text(lean({scene: {file: Scene.getFilename() || null, needs_save: Scene.needsSave(),
+                                    frame: Scene.getFrame()},
+                           counts: counts, primary_selection: primary ? pathOf(primary) : null, selection: selection,
+                           nodes: rows, truncated: rows.length < counts.nodes}))];
     };
 
     tools.get_node_details = function (args) {
@@ -382,7 +430,8 @@
         out.visible_in_render = node.isVisibleInRender();
         out.selected = node.isSelected();
         out.world_position = vec(node.getWSPos());
-        out.channels = {
+        // the channels not at rest (0 translation and rotation, scale 1): rule S20
+        var channels = {
             translate: [node.getXPosControl().getValue(), node.getYPosControl().getValue(),
                         node.getZPosControl().getValue()].map(round),
             rotate: rotation(node),
@@ -390,6 +439,13 @@
             scale_xyz: [node.getXScaleControl().getValue(), node.getYScaleControl().getValue(),
                         node.getZScaleControl().getValue()].map(round)
         };
+        var rest = {translate: "0,0,0", rotate: "0,0,0", scale: "1", scale_xyz: "1,1,1"};
+        out.channels = record({});
+        Object.keys(channels).forEach(function (k) {
+            if (String(channels[k]) !== rest[k]) {
+                out.channels[k] = channels[k];
+            }
+        });
         var box = node.getWSBoundingBox();
         if (box) {
             out.bounding_box = {min: vec(box.min), max: vec(box.max)};
@@ -418,10 +474,11 @@
             var p = properties(node, mode, args.filter, args.max_properties || 100);
             out.properties = p.rows;
             out.properties_total = p.total;
-            out.properties_matched = p.matched;
-            out.properties_shown = p.rows.length;
+            if (p.matched > p.rows.length) {  // more matched than are listed
+                out.properties_matched = p.matched;
+            }
         }
-        return [text(out)];
+        return [text(lean(out))];
     };
 
     function looksBlack(image) {
@@ -2322,12 +2379,11 @@
         });
     }
 
-    // a D3 row as find_properties gives it: node and address first, limits only when they apply
-    function foundRow(where, prop, owner, row) {
-        var out = record({node: where, property: addressOf(prop, owner)});
-        var limited = prop.isClamped();
+    // a D3 row as find_properties gives it: its address first, without name and owner (the address holds them)
+    function foundRow(prop, owner, row) {
+        var out = record({property: addressOf(prop, owner)});
         Object.keys(row).forEach(function (k) {
-            if (k !== "name" && k !== "owner" && (limited || (k !== "min" && k !== "max"))) {
+            if (k !== "name" && k !== "owner") {
                 out[k] = row[k];
             }
         });
@@ -2349,9 +2405,11 @@
             paths[p] = (paths[p] || 0) + 1;
         });
         var rows = [];
+        var groups = [];  // {node, properties}: the rows of one node together (rule S20)
         var found = 0;
         nodes.forEach(function (node) {
             var where = paths[pathOf(node)] > 1 ? "#" + node.elementID : pathOf(node);
+            var group = null;
             nodeProperties(node).forEach(function (entry) {
                 var p = entry[0];
                 if (!p.inherits("DzFloatProperty") && !p.inherits("DzIntProperty")) {
@@ -2371,12 +2429,17 @@
                 }
                 found++;
                 if (rows.length < limit) {
-                    rows.push(foundRow(where, p, entry[1], r.row));
+                    if (!group) {
+                        group = record({node: where, properties: []});
+                        groups.push(group);
+                    }
+                    rows.push(foundRow(p, entry[1], r.row));
+                    group.properties.push(rows[rows.length - 1]);
                 }
             });
         });
         var out = record({query: clip(args.query), searched: nodes.length, found: found, truncated: found > rows.length,
-                          results: rows});
+                          results: groups});
         if (found > rows.length) {
             out.note = "showing " + rows.length + " of " + found + ": add words, name a node, or raise max_results " +
                        "(at most 200)";
@@ -2384,7 +2447,7 @@
             out.note = "no property has every word" + (args.include_hidden ? "" : "; include_hidden searches hidden " +
                                                        "ones too");
         }
-        return [text(out)];
+        return [text(lean(out))];
     };
 
     // ---- set_surface (rule D19)

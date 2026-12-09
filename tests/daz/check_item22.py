@@ -136,6 +136,14 @@ def row_differences(row, daz):
     return out
 
 
+def unlean(row):
+    """A property row with what rule S20 leaves out put back: the type float, the default equal to the value."""
+    row.setdefault("type", "float")
+    if "value" in row:
+        row.setdefault("default", row["value"])
+    return row
+
+
 def address_of(row):
     """A get_node_details row's address, as find_properties gives it (rule D8)."""
     return f"{row['owner']}/{row['name']}" if row.get("owner") else row.get("name")
@@ -169,6 +177,20 @@ class Check(item11.Check):
         print("note " + text, flush=True)
 
     # ------------------------------------------------------------ helpers
+
+    def tool(self, name, args=None, timeout=90):
+        """As item4a's, with find_properties' and get_node_details' data as the checks below read it: the rows
+        grouped by node (rule S20) one list again, each with its node, and what S20 leaves out put back."""
+        r, data, text, seconds = super().tool(name, args, timeout)
+        if isinstance(data, dict) and name == "find_properties":
+            data["results"] = [unlean(dict(row, node=g.get("node"))) for g in data.get("results", [])
+                               for row in g.get("properties", [])]
+            data.setdefault("truncated", False)
+        elif isinstance(data, dict) and name == "get_node_details" and "properties" in data:
+            data["properties"] = [unlean(p) for p in data["properties"]]
+            data["properties_shown"] = len(data["properties"])
+            data.setdefault("properties_matched", data["properties_shown"])
+        return r, data, text, seconds
 
     def find(self, args, what):
         """find_properties' data; a call that gives no results list stops the step."""

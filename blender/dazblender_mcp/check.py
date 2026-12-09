@@ -12,6 +12,7 @@ import bmesh
 import bpy
 
 from . import tools
+from .dbmcp import pyrun
 
 CHECKS = ("unused_data", "no_material", "missing_files", "absolute_paths", "unapplied_scale", "duplicate_names",
           "non_manifold")  # = catalog.CHECKS (tests/test_blender_ext.py)
@@ -166,4 +167,5 @@ def check_scene(call):
                            "edges_in_3_or_more_faces": shared})
         out["non_manifold"] = found.data(skipped=skipped[:limit], skipped_total=len(skipped),
                                          note="base meshes, before modifiers")
-    return tools.reply({"file": bpy.data.filepath or None, "scene": scene.name, "objects": len(objects), "checks": out})
+    return tools.reply(pyrun.lean({"file": bpy.data.filepath or None, "scene": scene.name, "objects": len(objects),
+                                   "checks": out}))

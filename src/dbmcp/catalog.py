@@ -83,7 +83,8 @@ def tools(app):
 CALL_NOTE = ("Paths are absolute unless a tool says otherwise. Tools that change a scene do it as one undo step and "
              "check every change first: if one is invalid, nothing changes. A call that would overwrite or delete "
              "answers a preview first, and one still running after about 50 s answers a job; each says in next what "
-             "to do.")
+             "to do. Read results leave out what is null, empty, false (true for visible and enabled flags) or a total "
+             "equal to the items listed.")
 NODE_NOTE =("Daz tools take a node as '#<id>', a path from get_scene_summary ('Genesis 9/l_upperarm'), or a unique "
              "name or label.")
 NODE = {"type": "string", "minLength": 1, "maxLength": 500}
@@ -164,7 +165,7 @@ def _daz_tools():
         tool("find_properties", "Find Daz properties",
              "Find number properties of Daz Studio figures (morph dials, pose controls, transforms) whose label, name "
              "or group holds every word of query. It searches node, or every figure with what is fitted or parented "
-             "to it (not bones). Results give the property set_properties and set_keyframes take.",
+             "to it (not bones). Results, by node, give the property set_properties and set_keyframes take.",
              {"query": {"type": "string", "minLength": 1, "maxLength": 200},
               "node": NODE,
               "include_hidden": {"type": "boolean", "default": False},
@@ -185,7 +186,7 @@ def _daz_tools():
         tool("search_content", "Search the Daz content library",
              "Search Daz Studio's mapped content library for .duf files: characters, clothing, hair, props, poses, "
              "materials... Folder and file names hold every word of query. Returns paths for load_content, "
-             "best first, with kind and target figure (a Genesis 3 pose does not fit Genesis 9). Names only: try "
+             "best first, with kind; the path names its figure (a Genesis 3 pose does not fit Genesis 9). Names only: try "
              "product or figure names ('genesis 9 pose sit').",
              {"query": {"type": "string", "minLength": 1, "maxLength": 200},
               "kind": {"type": "string", "enum": sorted(content.KINDS) + ["other"]},

@@ -26,7 +26,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from dbmcp import catalog  # noqa: E402
+from dbmcp import catalog, pyrun  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_pixels, png_size, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item3_scene.py")
@@ -173,12 +173,15 @@ class Run:
             d = data_of(r)
             tr = d["transform"]
             rotation = tr.get("rotation_quaternion") if t["rotation_mode"] == "QUATERNION" else tr.get("rotation_euler")
-            got = {"type": d["type"], "data": d["data"], "parent": d["parent"], "children": sorted(d["children"]),
-                   "collections": d["collections"], "visible": d["visible"], "hide": d["hide"],
-                   "hide_render": d["hide_render"], "selected": d["selected"], "active": d["active"],
+            # rule S20: what is null, empty or a flag at its usual value is left out; compared as it leaves them
+            got = {"type": d["type"], "data": d.get("data"), "parent": d.get("parent"),
+                   "children": sorted(d.get("children", [])), "collections": d.get("collections"),
+                   "visible": d.get("visible"), "hide": d.get("hide"), "hide_render": d.get("hide_render"),
+                   "selected": d.get("selected"), "active": d.get("active"),
                    "location": tr["location"], "rotation_mode": tr["rotation_mode"], "rotation": rotation,
                    "scale": tr["scale"], "dimensions": tr["dimensions"], "world_location": d["world"]["location"],
-                   "modifiers": [[m["name"], m["type"]] for m in d["modifiers"]], "materials": d["materials"]}
+                   "modifiers": [[m["name"], m["type"]] for m in d.get("modifiers", [])],
+                   "materials": d.get("materials")}
             want = {k: t[k] for k in got}
             want["children"] = sorted(want["children"])
             if "mesh" in t:
@@ -198,7 +201,7 @@ class Run:
                 got["text"] = d.get("text", {}).get("body")
                 want["text"] = t["text"]
             for key in got:
-                if got[key] != want[key]:
+                if pyrun.lean({key: got[key]}) != pyrun.lean({key: want[key]}):
                     problems.append(f"{name}.{key}: tool {got[key]!r} vs Blender {want[key]!r}")
             if name == "Cube":
                 custom = d["custom_properties"]
@@ -298,8 +301,10 @@ class Run:
 
         r, _ = client.tool("get_scene_summary")
         s = data_of(r) if not r.get("isError") else {}
-        self.check(f"Blender {v}: scene summary lists the objects in tree order as Blender reads them (rule B3)",
-                   s.get("objects") == truth["objects"], text_of(r)[:600] if s.get("objects") != truth["objects"] else
+        # rule S20: the data's name only when it is not the object's, and what lean() leaves out
+        rows = [pyrun.lean(dict(o, data=None if o["data"] == o["name"] else o["data"])) for o in truth["objects"]]
+        self.check(f"Blender {v}: scene summary lists the objects in tree order as Blender reads them (rules B3 and "
+                   "S20)", s.get("objects") == rows, text_of(r)[:600] if s.get("objects") != rows else
                    f"{len(truth['objects'])} objects")
         sc = s.get("scene", {})
         got = [s.get("file"), sc.get("name"), sc.get("frame"), sc.get("render_engine"), sc.get("resolution"),
@@ -312,7 +317,7 @@ class Run:
         r, _ = client.tool("get_scene_summary", {"max_objects": 2})
         s = data_of(r)
         self.check(f"Blender {v}: max_objects cuts the list and says so (rule B3)",
-                   len(s["objects"]) == 2 and s["shown"] == 2 and s["truncated"] is True)
+                   len(s["objects"]) == 2 and "shown" not in s and s["truncated"] is True)
 
         problems = self.details_problems(client, truth)
         self.check(f"Blender {v}: object details match Blender's own reading (rule B3)", not problems,

@@ -7,7 +7,7 @@
 # scratch mailbox, optionally check it from outside while it runs, and clean up after it.
 #
 #   pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300]
-#        [-Then <check.py>] [-ThenTimeoutSec 300] [-ThenAtStart] [-Prompts] [-NoListen] [-RepoScripts]
+#        [-Then <check.py>] [-ThenTimeoutSec 300] [-ThenAtStart] [-Prompts] [-NoListen] [-RepoScripts] [-ScriptsFolder <folder>]
 #        [-BridgeScripts <folder>] [-Keep]
 #
 # Adapted from DazBlenderBridge tools/daz_run.ps1 (same author, GPL-3.0-or-later). The script is copied to
@@ -21,7 +21,8 @@
 #
 # The DazBlenderMCP plugin (installed dsp_DazBlenderMCP.dll) listens on <run folder>\dbmcp-mailbox (DBMCP_MAILBOX),
 # never the user's mailbox; -NoListen sets DBMCP_LISTEN=0 instead (protocol/SPEC.md D1). -RepoScripts sets
-# DBMCP_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the DLL's built-in copy.
+# DBMCP_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the DLL's built-in copy;
+# -ScriptsFolder sets it to that folder instead (a check that swaps the script between calls: tests/daz/accept_item24.py).
 # The DazBlenderBridge plugin gets a scratch DBB_MAILBOX and a missing DBB_SCRIPTS, so it stays silent;
 # -BridgeScripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for export_to_blender).
 #
@@ -49,6 +50,7 @@ param(
     [switch]$Prompts,
     [switch]$NoListen,
     [switch]$RepoScripts,
+    [string]$ScriptsFolder = '',
     [string]$BridgeScripts = '',
     [switch]$Keep,
     [switch]$Inner,
@@ -123,7 +125,8 @@ function Invoke-Inner {
     # this repository's plugin: a scratch mailbox of this run, never the user's (%USERPROFILE%\.dazblendermcp\mailbox)
     $env:DBMCP_MAILBOX = Join-Path $RunDir 'dbmcp-mailbox'
     if ($NoListen) { $env:DBMCP_LISTEN = '0' } else { Remove-Item Env:DBMCP_LISTEN -ErrorAction SilentlyContinue }
-    if ($RepoScripts) { $env:DBMCP_SCRIPTS = Join-Path $RepoRoot 'daz\plugin\scripts' }
+    if ($ScriptsFolder) { $env:DBMCP_SCRIPTS = $ScriptsFolder }
+    elseif ($RepoScripts) { $env:DBMCP_SCRIPTS = Join-Path $RepoRoot 'daz\plugin\scripts' }
     else { Remove-Item Env:DBMCP_SCRIPTS -ErrorAction SilentlyContinue }
     # the sibling DazBlenderBridge's plugin (installed): off the user's one-click-send mailbox, and silent unless
     # -BridgeScripts gives it its scripts
@@ -132,7 +135,7 @@ function Invoke-Inner {
     $summary.dbbScripts = $env:DBB_SCRIPTS
     $summary.dbmcpMailbox = $env:DBMCP_MAILBOX
     $summary.dbmcpListen = if ($NoListen) { '0' } else { 'unset' }
-    $summary.dbmcpScripts = if ($RepoScripts) { $env:DBMCP_SCRIPTS } else { 'built in' }
+    $summary.dbmcpScripts = if ($ScriptsFolder -or $RepoScripts) { $env:DBMCP_SCRIPTS } else { 'built in' }
     $dazArgs = @('-instanceName', "Mc$Instance", '-noCMSWarning', "`"$jobDsa`"")
     if (-not $Prompts) { $dazArgs = @('-noPrompt') + $dazArgs }
     $summary.prompts = [bool]$Prompts
@@ -228,7 +231,7 @@ if ($Inner) {
 
 # ---- outer part: runs wherever it is called from ----
 if (-not $Script -or -not (Test-Path -LiteralPath $Script)) {
-    Write-Output 'usage: pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-ThenTimeoutSec 300] [-ThenAtStart] [-Prompts] [-NoListen] [-RepoScripts] [-BridgeScripts <folder>] [-Keep]'
+    Write-Output 'usage: pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-ThenTimeoutSec 300] [-ThenAtStart] [-Prompts] [-NoListen] [-RepoScripts] [-ScriptsFolder <folder>] [-BridgeScripts <folder>] [-Keep]'
     exit 2
 }
 if ($Instance -notmatch '^[A-Za-z0-9]+$') { Write-Output "Instance must be letters and digits: $Instance"; exit 2 }
@@ -262,6 +265,7 @@ if ($NoListen) { $cmd += ' -NoListen' }
 if ($ThenAtStart) { $cmd += ' -ThenAtStart' }
 if ($Prompts) { $cmd += ' -Prompts' }
 if ($RepoScripts) { $cmd += ' -RepoScripts' }
+if ($ScriptsFolder) { $cmd += " -ScriptsFolder `"$ScriptsFolder`"" }
 if ($BridgeScripts) { $cmd += " -BridgeScripts `"$BridgeScripts`"" }
 if ($Then) { $cmd += " -Then `"$Then`" -Python `"$Python`"" }
 $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $RepoRoot }

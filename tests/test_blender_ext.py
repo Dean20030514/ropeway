@@ -329,6 +329,33 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertNotIn("attached_to", row(rig, {}, attached))
         self.assertNotIn("attached_to", row(shirt, {}, {}))
 
+    def test_custom_property_values(self):
+        """Rule B3 (plan item 24): a custom property's value is text from the file: strings cut at 200 characters,
+        lists and objects at max_items, at every level, a last entry saying how many more. DazBlenderBridge keeps its
+        morphs in one (hundreds of entries, 33 KB of Genesis 9's details before, measured 2026-12-08)."""
+        body = [n for n in ast.parse(source("tools.py")).body
+                if isinstance(n, ast.FunctionDef) and n.name in ("from_file", "custom_value")]
+        namespace: dict = {"clip": lambda s, n=200: s if len(s) <= n else s[:n] + "...[cut]", "json": json,
+                           "MAX_VALUE": 1000}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "tools.py", "exec"), namespace)  # our own source
+        from_file, custom_value = namespace["from_file"], namespace["custom_value"]
+        morphs = [{"name": f"m{i}", "label": "x" * 300, "min": 0.0} for i in range(120)]
+        got = from_file({"dbb_morphs": morphs, "count": 7, "on": False}, 50)
+        self.assertEqual(len(got["dbb_morphs"]), 51)
+        self.assertEqual(got["dbb_morphs"][-1], "... 70 more")
+        self.assertEqual(got["dbb_morphs"][0], {"name": "m0", "label": "x" * 200 + "...[cut]", "min": 0.0})
+        self.assertEqual((got["count"], got["on"]), (7, False))
+        self.assertEqual(from_file({f"k{i}": i for i in range(5)}, 3), {"k0": 0, "k1": 1, "k2": 2, "...": "2 more"})
+        self.assertEqual(from_file([[1, 2, 3, 4]], 2), [[1, 2, "... 2 more"]])
+        self.assertEqual(from_file("short", 1), "short")
+        # a list or object still over 1,000 characters once cut is said in a few words; short ones stay whole
+        self.assertEqual(custom_value(morphs, 50), "list of 120 entries, not shown: run_blender_python reads it")
+        self.assertEqual(custom_value({f"k{i}": "v" * 50 for i in range(30)}, 50),
+                         "object of 30 entries, not shown: run_blender_python reads it")
+        groups = [f"group{i}" for i in range(60)]
+        self.assertEqual(custom_value(groups, 50), groups[:50] + ["... 10 more"])
+        self.assertEqual(custom_value("x" * 300, 50), "x" * 200 + "...[cut]")
+
     def test_update_report(self):
         """Rule B13 (plan item 25): a package of pose or slider updates (DazBlenderBridge 0.3.0) adds `update` and, per
         figure it updated, the importer's `updated` to import_daz_package's result, bounded; a whole package adds

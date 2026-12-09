@@ -342,6 +342,12 @@
   - `tools/list`：DAZ 21,748 → 19,376（−10.9%），Blender 23,977 → 22,256（−7.2%）；模型读到的部分（名字、说明、参数 schema）：DAZ 18,298 → 15,926（−12.9%），Blender 20,394 → 18,673（−8.4%）。参数 schema 一字未改（参数快照不变）。预算：`tools/list` DAZ ≤ 19,700、Blender ≤ 22,300，模型读到的部分 DAZ ≤ 16,300、Blender ≤ 18,700（`test_tool_definitions.py`）。
   - 工具选择对照：瘦身前 14/14（`work/tool-choice/20261208-215104-before-item24.json`），瘦身后 14/14（同目录 `20261208-220530-after-item24-descriptions.json`）。对照脚本现在也把两个服务器的 `instructions` 交给模型，和客户端收到的一样。
   - 守护测试：`test_server.py` 查两个服务器的 `instructions` 带这段共有说明、任何工具定义里不再重复它；拿改前的工具定义跑同样的检查找到 54 处重复（负向对照）。
+- 进展（2026-12-08，结果部分完成）：
+  - 新规则 S20：读工具的结果去掉空值、空列表、默认状态的开关（`selected`、`hidden` 等为 false，`visible`、`enabled` 等为 true）和等于旁边列表长度的 `<名>_total`；`value`、`default`、`custom_properties` 的内容照原样（`pyrun.lean`，DAZ 脚本里同一份）。各工具另外省的写进 D3、D18、S15、B3：DAZ 属性行不写 `float` 类型、等于当前值的默认值、没开限制时的上下限，节点行不写人物的 `DzFigure`，`get_node_details` 不列静止的变换通道、`properties_shown`，`find_properties` 的结果按节点分组；`search_content` 不再单列 `figure`（路径里有），只有一个内容目录时不给目录编号，`type` 只在种类是 character、other 或没有时给（基础人物和角色预设同属 character，加载效果不同）；Blender 对象行数据名和对象名相同时不写，没有父对象时不写 `parent_type`。服务器的 `instructions` 加一句说明省掉了什么。
+  - 量的时候发现 B3 早就有的缺陷：`get_object_details` 的自定义属性里的列表不受 `max_items` 限制，Ferry 存的形变清单 `dbb_morphs` 整张给出（Genesis 9 Mesh 一个对象 39.9 KB 里占 33 KB）。改成每一层按 `max_items` 截断，截断后仍超过 1,000 字符的列表或对象只说几条、可用 `run_blender_python` 读全（截到 50 条仍有 15 KB）。
+  - 验收（`tests/daz/accept_item24.py`，新插件 `114bb79f`，Bridge 用 `758cf5e` 的 `git archive`，Blender 5.3.1）：同一场景（G9 加 G9 Base Shirt、Eirgrid Hair，摆了姿势；送到 Blender 后）上，22 个读调用各用改前（`c524579` 的服务器、DAZ 脚本和 Blender 模块）和改后各答一次。合计 124,907 → 47,945 字符（−61.6%）：DAZ 22,429 → 17,494（−22.0%），Blender 102,478 → 30,451（−70.3%）。逐个核对改后没有丢掉改前给出的名字、路径、标签、`修改器名/Value` 写法、数字和非默认的开关（规则允许省的除外），46 项全过（`work/daz-runs/item24-20261208-225305.json`）。第一次跑只短了 8.3%（Blender −5.3%），找到上面的缺陷修掉后重跑。
+  - 测试：`test_pyrun.py`（`lean`）、`test_daz_tools.py`、`test_content.py`、`test_server.py`、`test_blender_ext.py`（自定义属性）按新格式改；DAZ 端 8 项负向对照（逐个去掉精简，测试都变红），自定义属性的截断和 1,000 字符上限各一项负向对照。实测脚本（2、4a、13、22 项 DAZ 端，3、4b、13 项 Blender 端）改成按新格式读。
+  - 实测脚本的驱动 `tools/daz_run.ps1` 加 `-ScriptsFolder`：插件每次调用都重新读 `DBMCP_SCRIPTS` 里的脚本，验收在同一个 DAZ 里逐次换脚本。
 
 ### 25. 跟进 Ferry 0.3.0（交换格式 0.11）
 

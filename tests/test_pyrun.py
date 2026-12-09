@@ -80,6 +80,31 @@ class PyRunTest(unittest.TestCase):
         self.assertIsInstance(value, str)  # JSON longer than the limit becomes a cut string
         self.assertTrue(value.endswith("...[cut]"))
 
+    def test_lean_results(self):
+        # rule S20: null, empty, flags at their usual value and totals equal to the list beside them are left out, at
+        # every level; list items, numbers, other strings and the values of value, default and custom_properties stay
+        full = {"file": None, "needs_save": False, "frame": 0, "name": "", "objects": [
+                    {"name": "Cube", "parent": None, "visible": True, "selected": False, "modifiers": [],
+                     "modifiers_total": 0, "children": ["a", None], "children_total": 2},
+                    {"name": "Lamp", "visible": False, "selected": True, "hide": True, "shape_keys": ["k"],
+                     "shape_keys_total": 7, "materials": [None]}],
+                "custom_properties": {"flag": False, "none": None, "list": []}, "value": [], "default": None,
+                "checks": {"unused": {"count": 0, "items": [], "more": False},
+                           "modifiers": [{"name": "Sub", "show_viewport": True, "show_render": False, "enabled": True}]},
+                "selected": ["Lamp"], "selected_total": 1, "truncated": False, "ok": False}
+        self.assertEqual(pyrun.lean(full), {
+            "frame": 0, "name": "", "objects": [
+                {"name": "Cube", "children": ["a", None]},
+                {"name": "Lamp", "visible": False, "selected": True, "hide": True, "shape_keys": ["k"],
+                 "shape_keys_total": 7, "materials": [None]}],
+            "custom_properties": {"flag": False, "none": None, "list": []}, "value": [], "default": None,
+            "checks": {"unused": {"count": 0}, "modifiers": [{"name": "Sub", "show_render": False}]},
+            "selected": ["Lamp"], "ok": False})
+        self.assertEqual(pyrun.lean([{"a": None}, 3, "x"]), [{}, 3, "x"])
+        # negative control: a flag not on the lists keeps its false, a total without its list stays
+        self.assertEqual(pyrun.lean({"needs_restart": False, "count_total": 0}), {"needs_restart": False,
+                                                                                  "count_total": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

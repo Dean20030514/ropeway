@@ -186,10 +186,13 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   holds every word of `query`, ignoring case; matches are ordered by how many of the words are in the file name, then
   by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
   `kind` (the table in `src/dbmcp/content.py`; `other` for the rest, none when the file names no type); a call opens at
-  most 400 files. The result gives `directories`, `files_indexed`, `matched`, `opened`, `more` and `results` (`path`
-  relative to its directory, as `load_content` takes it, `type`, `kind`, `figure`, `directory` index), and a note in
-  Chinese when nothing matched. `figure` is the folder under a top-level `People` folder, which Daz content names
-  after the figure a file is made for (`/People/Genesis 9/...` gives `Genesis 9`), else none. The server only reads the content directories.
+  most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path` relative to
+  its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `character` (it
+  tells a base figure, `figure`, from a `character` preset: `load_content` applies a preset to its target), `other`
+  or none, and the
+  `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. The figure
+  a file is made for is in its path: Daz content puts it in the folder under a top-level `People` folder
+  (`/People/Genesis 9/...`). The server only reads the content directories.
 - **S16 Confirmation.** A tool marked for confirmation (D14 to D16, B16 to B18, B20) has a `confirm` argument and runs
   in two steps when it would overwrite a file, delete something or apply a modifier. A call without `confirm` goes to the app, which checks
   all the arguments and, when the call would overwrite or delete, changes nothing and answers a preview: one text
@@ -243,6 +246,16 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   lease's confirmation tokens (S16: another lease's token is invalid, and used up). A call without a lease has the
   process-wide choice, and the jobs and tokens made without a lease. Releasing a lease forgets its choice, jobs and
   tokens; at most 200 leases are kept, the oldest forgotten first, and an unknown lease starts with no choice.
+- **S20 Lean results.** The read tools' results leave out what they would say by default (plan item 24): Daz Studio's
+  `get_scene_summary`, `get_node_details` and `find_properties`, the server's `search_content`, and Blender's
+  `get_scene_summary`, `get_object_details` and `check_scene`. At every level of the result, a key whose value is null,
+  an empty list or an empty object is left out, and so are the flags `selected`, `active`, `hidden`, `hide`,
+  `hide_viewport`, `hide_render`, `locked`, `alias`, `needs_save`, `more`, `truncated`, `negative` and `use_dof` when
+  false, `visible`, `visible_in_render`, `show_viewport`, `show_render` and `enabled` when true, and `<name>_total`
+  when it equals the length of the list `<name>` beside it; list items stay as they are (an empty material slot is
+  still null), and so do the values of `value`, `default` and `custom_properties`, which are data
+  (`src/dbmcp/pyrun.py` `lean`, and the same in the Daz tool script). Each server's `instructions` say so in one
+  sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
 
 ## DAZ Studio side
 
@@ -293,7 +306,12 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   next to labels: labels may be translated (AGENTS.md), names are what tools take back. Text from the scene is cut at
   200 characters (asset and map paths at 500). "Changed" properties are those whose own value (without what other
   properties add) differs from the default, and those with keys (more than the one key every property has): they give
-  `keys` and `frames` [first, last], and their value is the one at the current frame.
+  `keys` and `frames` [first, last], and their value is the one at the current frame. Besides what S20 leaves out: a
+  node row's `type` (its class) when it is a figure's usual `DzFigure`; a property's `type` when it is `float` (the
+  others say `int`, `enum`, `bool`, `color`, `string` or their class), its `default` when it equals its value, and
+  its `min` and `max` unless its limits are on (`isClamped()`); `get_node_details`' channels at rest (translation and
+  rotation 0, scale 1), and `properties_matched` unless more matched than are listed; `get_scene_summary` gives no
+  `shown` count (it is the number of nodes listed).
 - **D4 Viewport.** `capture_viewport` takes the active 3D viewport's picture (device pixels), scales it down so its
   longer side is at most `max_size` (default 1024; 256 to 1568: larger costs tokens and clients scale it down anyway),
   saves it as JPEG quality 85 (default) or PNG into `results/<id>/` and returns an image block, then a text block with
@@ -523,11 +541,11 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   properties and those of its object's modifiers: a property matches when every whitespace-separated word of `query`,
   ignoring case, is in its label, name, group path (`getPath()`) or its modifier's name (a morph dial's own name is
   `Value`, Genesis 9 has 1208, so the modifier's name says which morph it is). Hidden properties only with
-  `include_hidden`; with `only_changed` only those D3 calls changed. Each result gives `node` (its path, or `#<id>`
-  when another node has the same path), `property` (its address: the name, or `<modifier>/<name>` for a modifier's,
-  D8) and what D3 gives for a property without name and owner (label, group, type, value, raw, default, keys, map,
-  hidden, locked), `min` and `max` only when the limits are on. Results come in tree order, a node's own properties
-  first; properties that share a label are all listed. At most `max_results` (default 50, at most 200); `found` is
+  `include_hidden`; with `only_changed` only those D3 calls changed. `results` holds one entry per node with matches:
+  `node` (its path, or `#<id>` when another node has the same path) and its `properties`, each with `property` (its
+  address: the name, or `<modifier>/<name>` for a modifier's, D8) and what D3 gives for a property without name and
+  owner (label, group, type, value, raw, default, min, max, keys, map, hidden, locked, as D3 and S20 trim them).
+  Results come in tree order, a node's own properties first; properties that share a label are all listed. At most `max_results` (default 50, at most 200); `found` is
   the total, and `truncated` and a note say when the list was cut; a note says when nothing matched.
 - **D19 Surfaces.** `set_surface` reads and sets the material properties of a node's surfaces
   (`getObject().getCurrentShape().getMaterial(i)`), found by `getName()` (`surfaces`, default all; an unknown one, or
@@ -587,11 +605,18 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   order, then each one's children). `get_object_details` finds `object` by exact name, then by a unique
   case-insensitive match; none or several give `invalid_arguments` listing up to 10 candidates. Names are given whole
   (Blender keeps them under 256 bytes) because tools take them back; other text from the file (custom properties,
-  text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total. Transforms are as
+  text bodies) is cut at 200 characters, paths at 500, and lists at `max_items` with their total; a custom property's
+  value is cut so at every level, its lists and objects at `max_items` entries with a last one saying how many more,
+  and a list or object still longer than 1,000 characters of JSON is given as a few words saying its kind and length
+  and that `run_blender_python` reads it (DazBlenderBridge keeps its morphs in one: 33 KB of Genesis 9's details
+  before plan item 24, still 15 KB at 50 entries). Transforms are as
   Blender stores them (`rotation_euler` in radians, per `rotation_mode`), rounded to 4 decimals. An object's
   `animation` gives its action, drivers, keys, `frames` [first, last] and F-curves (path, index, keys; at most
   `max_items`, with their total); bones' keys are the object's. Its data's own animation (a light's power) is the
-  data's `animation`, a mesh's shape keys' is `shape_keys_animation`.
+  data's `animation`, a mesh's shape keys' is `shape_keys_animation`. Besides what S20 leaves out (`check_scene`'s
+  too, B12): `get_scene_summary`'s object rows give `data` only when its name differs from the object's, and the
+  result no `shown` count (it is the number of objects listed); `get_object_details` gives `parent_type` only with a
+  parent.
 - **B4 Viewport.** `capture_viewport` takes the largest 3D viewport of Blender's windows with
   `screen.screenshot_area` (as drawn, header and sidebars included), scales it down so its longer side is at most
   `max_size` (as D4), saves it as JPEG quality 85 or PNG with `imbuf` (no data-block is made), and returns an image

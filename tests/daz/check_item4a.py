@@ -156,14 +156,14 @@ class Check:
         paths = [x["path"] for x in (d1 or {}).get("results", [])]
         self.record["search"] = {"first_s": t1, "again_s": t2, "files_indexed": (d1 or {}).get("files_indexed"),
                                  "first": paths[:5]}
-        figure = d1 and d1["results"] and d1["results"][0]["figure"]
-        self.check("search_content finds the base figure first, made for Genesis 9 (rule S15)",
-                   paths[:1] == [FIGURE] and figure == "Genesis 9", self.record["search"] if d1 else text)
+        first = (d1 or {}).get("results") or [{}]
+        self.check("search_content finds the base figure first, its type said (rules S15 and S20)",
+                   paths[:1] == [FIGURE] and first[0].get("type") == "figure", self.record["search"] if d1 else text)
         self.check("search_content again comes from its index (rule S15)", d2 and t2 < 3 and t2 <= t1 + 0.5,
                    (t1, t2))
         _, d, text, _ = self.tool("search_content", {"query": "genesis 9 characters", "kind": "character",
                                                      "max_results": 50})
-        self.characters = [x["path"] for x in (d or {}).get("results", []) if x["type"] == "character"]
+        self.characters = [x["path"] for x in (d or {}).get("results", []) if x.get("type") == "character"]
         _, d, _, _ = self.tool("search_content", {"query": "g9 base shirt", "kind": "wearable"})
         shirts = [x["path"] for x in (d or {}).get("results", [])]
         self.check("search_content by kind: a wearable (rule S15)", SHIRT in shirts, shirts[:5])
@@ -233,7 +233,7 @@ class Check:
         def changed():
             _, d, _, _ = self.tool("get_node_details", {"node": "Genesis9", "properties": "changed",
                                                          "max_properties": 1})
-            return d and d.get("properties_matched")
+            return d and d.get("properties_matched", len(d.get("properties", [])))  # as many as listed: rule S20
         file = self.expressions[0]
         start = changed()
         before = self.state()

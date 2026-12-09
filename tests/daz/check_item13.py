@@ -70,8 +70,9 @@ class Check(item11.Check):
         for word in MORPH_WORDS:
             _, d, _, _ = self.tool("get_node_details", {"node": "Genesis9", "properties": "all", "filter": word,
                                                         "max_properties": 200})
-            rows = [p for p in (d or {}).get("properties", []) if p.get("type") == "float" and not p.get("owner")
-                    and not p.get("locked") and p.get("min", 1) <= 0 and p.get("max", 0) >= 0.5]
+            # rule S20: float and limits that do not apply go without saying
+            rows = [p for p in (d or {}).get("properties", []) if p.get("type", "float") == "float"
+                    and not p.get("owner") and not p.get("locked") and p.get("min", 0) <= 0 and p.get("max", 1) >= 0.5]
             if rows:
                 self.record["morph"] = rows[0]
                 self.props["morph"] = (fig["id"], rows[0]["name"])

@@ -61,13 +61,6 @@ def read_type(path):
     return found.group(1).decode("utf-8", "replace") if found else None
 
 
-def figure_of(rel):
-    """The figure a file is made for, by Daz content's folder convention ("/People/Genesis 9/..." -> "Genesis 9"),
-    else None. A guess from the folder, not read from the file."""
-    parts = rel.split("/")
-    return parts[2] if len(parts) > 3 and parts[1].lower() == "people" else None
-
-
 def walk(directory):
     """Relative paths ("/People/Genesis 9/Genesis 9.duf") of the user-facing .duf files under `directory`."""
     out = []
@@ -133,7 +126,14 @@ class Index:
             asset_type = self.asset_type(path)
             if kind is not None and kind_of(asset_type) != kind:
                 continue
-            results.append({"path": rel, "type": asset_type, "kind": kind_of(asset_type), "figure": figure_of(rel),
-                            "directory": i})
+            # rule S20: the asset type only when the kind does not say what loading it does (a base figure and a
+            # character preset are both kind character; load_content applies a preset to its target), the
+            # directory only when there are several (the folder under People names the figure: the path says it)
+            row = {"path": rel, "kind": kind_of(asset_type)}
+            if row["kind"] in (None, "other", "character"):
+                row["type"] = asset_type
+            if len(directories) > 1:
+                row["directory"] = i
+            results.append(row)
         return {"files_indexed": len(files), "matched": len(hits), "opened": opened, "results": results,
                 "more": opened < len(hits)}

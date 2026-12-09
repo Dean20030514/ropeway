@@ -143,7 +143,9 @@ class Check:
         for nid, t in expected.items():
             row = rows.get(nid)
             want = (t["path"], t["label"], expected_kind(t), t["type"], not t["visible"], t["selected"])
-            got = row and (row["path"], row["label"], row["kind"], row["type"], row.get("hidden", False),
+            # rule S20: a figure's usual class, false flags are left out
+            got = row and (row["path"], row["label"], row["kind"],
+                           row.get("type", "DzFigure" if row["kind"] == "figure" else None), row.get("hidden", False),
                            row.get("selected", False))
             if got != want:
                 wrong.append({"id": nid, "want": want, "got": got})
@@ -180,9 +182,9 @@ class Check:
             far = max(abs(a - b) for a, b in zip(d["world_position"], t["world_position"]))
             want = (t["path"], t["name"], t["label"], expected_kind(t), t["parent"], t["vertices"], t["visible"],
                     t["selected"])
-            got = (d["path"], d["name"], d["label"], d["kind"], d["parent"], (d.get("object") or {}).get("vertices"),
-                   d.get("visible"), d.get("selected"))
-            if got != want or far > 1e-3 or (t["is_a"]["DzSkeleton"] and (d["bones"], d["fitted_to"]) != (t["bones"], t["follow"])):
+            got = (d["path"], d["name"], d["label"], d["kind"], d.get("parent"),
+                   (d.get("object") or {}).get("vertices"), d.get("visible", True), d.get("selected", False))
+            if got != want or far > 1e-3 or (t["is_a"]["DzSkeleton"] and (d.get("bones"), d.get("fitted_to")) != (t["bones"], t["follow"])):
                 wrong.append({"id": t["id"], "want": want, "got": got, "position_off": far})
         self.check("details of every node by #id match Daz (rule D3)", not wrong, wrong)
 

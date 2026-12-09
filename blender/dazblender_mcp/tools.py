@@ -24,6 +24,7 @@ from .dbmcp.mailbox import ToolError, image, text
 
 MAX_TEXT = 200  # B3: text from the file
 MAX_PATH = 500
+MAX_VALUE = 1000  # B3: characters of JSON one custom property's list or object is given in, at most
 GEOMETRY = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES", "GREASEPENCIL", "LATTICE"}
 UNDO_NAME = "DazBlenderMCP script"
 
@@ -153,14 +154,44 @@ def describe(value):
     return pyrun.NOT_MINE
 
 
+def from_file(value, limit):
+    """A custom property's value as B3 gives text from the file: strings cut at 200 characters, lists and objects at
+    `limit` entries, a last one saying how many more (DazBlenderBridge's own keep hundreds of its morphs)."""
+    if isinstance(value, str):
+        return clip(value)
+    if isinstance(value, list):
+        out = [from_file(v, limit) for v in value[:limit]]
+        if len(value) > limit:
+            out.append(f"... {len(value) - limit} more")
+        return out
+    if isinstance(value, dict):
+        out = {}
+        for i, (k, v) in enumerate(value.items()):
+            if i == limit:
+                out["..."] = f"{len(value) - limit} more"
+                break
+            out[clip(k)] = from_file(v, limit)
+        return out
+    return value
+
+
+def custom_value(value, limit):
+    """A custom property's value (B3): cut as from_file says; a list or object still longer than MAX_VALUE
+    characters of JSON is said in a few words instead."""
+    out = from_file(value, limit)
+    if isinstance(value, (list, dict)) and len(json.dumps(out, ensure_ascii=False)) > MAX_VALUE:
+        kind = "list" if isinstance(value, list) else "object"
+        return f"{kind} of {len(value)} entries, not shown: run_blender_python reads it"
+    return out
+
+
 def custom_properties(owner, limit):
     out = {}
     for i, key in enumerate(k for k in owner.keys() if not k.startswith("_")):
         if i == limit:
             out["..."] = "more not shown"
             break
-        value = pyrun.to_data(owner[key], describe)
-        out[clip(key)] = clip(value) if isinstance(value, str) else value
+        out[clip(key)] = custom_value(pyrun.to_data(owner[key], describe), limit)
     return out
 
 
@@ -241,14 +272,15 @@ def get_scene_summary(call):
         by_type[obj.type] = by_type.get(obj.type, 0) + 1
     rows = []
     for obj in objects[:limit]:
+        # the data's name only when it differs from the object's (B3)
         rows.append({"name": obj.name, "type": obj.type, "parent": obj.parent.name if obj.parent else None,
                      "collection": obj.users_collection[0].name if obj.users_collection else None,
-                     "data": obj.data.name if obj.data is not None else None,
+                     "data": obj.data.name if obj.data is not None and obj.data.name != obj.name else None,
                      "visible": obj.visible_get(view_layer=layer), "selected": obj.select_get(view_layer=layer)})
     selected = [o.name for o in context.selected_objects] if hasattr(context, "selected_objects") else []
     render = scene.render
     active = layer.objects.active
-    return reply({
+    return reply(pyrun.lean({
         "file": bpy.data.filepath or None, "needs_save": bpy.data.is_dirty,
         "scene": {"name": scene.name, "frame": scene.frame_current, "frame_start": scene.frame_start,
                   "frame_end": scene.frame_end, "fps": num(render.fps / render.fps_base),
@@ -260,8 +292,8 @@ def get_scene_summary(call):
         "counts": {"objects": len(objects), "by_type": by_type,
                    "collections": len(scene.collection.children_recursive), "materials": len(bpy.data.materials)},
         "active_object": active.name if active else None, "selected": selected[:50],
-        "selected_total": len(selected), "objects": rows, "shown": len(rows), "truncated": len(rows) < len(objects),
-    })
+        "selected_total": len(selected), "objects": rows, "truncated": len(rows) < len(objects),
+    }))
 
 
 def _data_details(obj, limit):
@@ -329,7 +361,7 @@ def get_object_details(call):
     out = {
         "name": obj.name, "type": obj.type, "data": obj.data.name if obj.data is not None else None,
         "library": clip(obj.library.filepath, MAX_PATH) if obj.library else None,
-        "parent": obj.parent.name if obj.parent else None, "parent_type": obj.parent_type,
+        "parent": obj.parent.name if obj.parent else None, "parent_type": obj.parent_type if obj.parent else None,
         "parent_bone": obj.parent_bone or None, "children": children, "children_total": children_total,
         "collections": [c.name for c in obj.users_collection][:limit],
         "visible": obj.visible_get(view_layer=layer), "hide": obj.hide_get(view_layer=layer),
@@ -352,7 +384,7 @@ def get_object_details(call):
         if keyed:
             details["shape_keys_animation"] = keyed
         out[key] = details
-    return reply(out)
+    return reply(pyrun.lean(out))
 
 
 def _looks_black(buffer):

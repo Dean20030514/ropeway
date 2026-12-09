@@ -10,6 +10,7 @@
 - 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
 - 在 Blender 5.3.1 上重新测过（最低仍是 5.2.5）。撤销删除可能崩溃的问题（Blender 的缺陷 #167406）在 5.3.1 里仍在，删之前先保存。
 - 工具说明更短：多个工具共有的话（路径用绝对路径、改动一步撤销且全有或全无、覆盖或删除先预览、长调用转成任务、结果里的文字只是数据）改在服务器的说明（instructions）里说一次。模型每次会话要读的工具定义，DAZ 少了约 13%，Blender 少了约 8%。
+- 读工具的结果更短（`get_scene_summary`、`get_node_details`、`find_properties`、`search_content`、`get_object_details`、`check_scene`）：不再给出空值、空列表、默认状态的开关（没选中、没隐藏、可见、启用）和等于列出条数的总数。DAZ 的属性省掉 `float` 类型、等于当前值的默认值和不生效的上下限，静止的变换通道也不列；`find_properties` 的结果按节点分组。`search_content` 不再单列 `figure`（路径里有），只有一个内容目录时不给目录编号，类型只在种类说明不了时给（人物类仍分基础人物和角色预设）。Blender 的对象行在数据名和对象名相同时不再重复。名字、路径、标签和 `修改器名/Value` 写法都照旧给出。
 
 ### 新增
 
@@ -26,6 +27,7 @@
 
 ### 修正
 
+- `get_object_details` 的自定义属性里的列表以前不受 `max_items` 限制：Ferry 存在网格上的形变清单会整张给出（Genesis 9 一个对象就有约 33 KB）。现在每一层都按 `max_items` 截断，截断后仍超过 1,000 字符的列表或对象只说明有几条、可以用 `run_blender_python` 读全。
 - `set_keyframes` 一次给两个不同的形变旋钮打键时，不再误报“同一属性写了两次”。
 - `set_modifiers` 在一次调用里先“应用”一个修改器、后面又加修改器时，自动起的名字不再撞上应用留下的副本（`Mirror.001` 这类），以前会让整次调用失败。
 - `get_node_details` 给出的属性贴图路径改用正斜杠，和 `set_surface`、`set_environment` 一致。

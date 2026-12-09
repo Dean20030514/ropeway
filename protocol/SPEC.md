@@ -397,7 +397,10 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   written. `nodes` (default: the selected nodes; none is `invalid_arguments`)
   go out with what is fitted to them, as DazBlenderBridge's Send to Blender does; a figure given without the figure it
   is fitted to goes alone (DazBlenderBridge's plan item 12.4: Blender attaches it to that figure when it is already
-  imported there, B13). `morphs`, `active_morphs` and `hd` are
+  imported there, B13). Cameras among the nodes go into the package as cameras with Daz scripts of DazBlenderBridge
+  0.4.0 or later (its plan item 19.1; a package may hold cameras alone), which leave them out of updates with a
+  warning; older ones export no cameras. With no nodes given and none selected the message says to select a figure,
+  a prop or a camera. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
   Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
@@ -424,7 +427,9 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   package's format version and DazBlenderBridge's version, up to 50 objects (id, type, label, vertices, shape keys, HD
   level) and their total, the slider group keys, up to 50 of the nodes that went alone with the figure each is fitted
   to (`without_figure`; the next step then says they attach only to a figure already imported in Blender), the
-  animation (frame rate, frames, animated objects, vertex caches; null without it), up to 20 warnings (300 characters each) and their total, the package's size in MB and seconds. An exception in
+  animation (frame rate, frames, animated objects, vertex caches; null without it), the cameras the exporter wrote
+  (`cameras`: id, label, whether animated; up to 50, only when there are some), up to 20 warnings (300 characters
+  each) and their total, the package's size in MB and seconds. An exception in
   the exporter is `failed` naming the folder, which may hold what it wrote.
 - **D12 Loading from Blender.** `load_from_blender` loads a DazBlenderBridge exchange package made in Blender (by
   `export_to_daz`, B14, or DazBlenderBridge's own Send to Daz) with DazBlenderBridge's own loader, `dbb_import.js`,
@@ -725,17 +730,21 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   an exchange package, a `blender_to_daz` package, and a format version the enabled DazBlenderBridge cannot read; and
   as `failed` any mode but Object Mode. `apply_daz_pose`, `subdivision`, `animation` (key a package's animation) and
   `set_timeline` (the scene takes the package's frame rate, frame range and current frame; false re-times the keys to
-  the scene's frame rate) are the importer's options, each default true. The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
+  the scene's frame rate) are the importer's options, each default true, and so is `set_camera` (DazBlenderBridge
+  0.4.0, its plan item 19.1: the package's active camera, else its first, becomes the scene camera and its render
+  size the scene's), given only to an importer that takes it (an older one makes no cameras and refuses it). The importer is called directly, not from an operator (an operator around it crashed Blender 5.3 in some
   sessions, measured 2026-12-06), and one undo step named `DazBlenderMCP import_daz_package` is pushed after it; the
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
-  rate, the frame range and the current frame), the selection and the active object are put back, the call is `failed`
+  rate, the frame range and the current frame, the scene camera, the render size and pixel aspect), the selection and
+  the active object are put back, the call is `failed`
   with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
   the figures already in the scene, which the importer finds and checks before changing anything (its `ImportError_`);
   when it fails with another error, the message says the figures it updates may be partly changed instead of that
   nothing was changed. The result gives
   the folder, format version, DazBlenderBridge's version (its `exporter.PLUGIN_VERSION`) and the manifest's
-  generator, the new collections, up to 50 new objects (name, type, package id, parent; an object DazBlenderBridge
+  generator, the new collections, up to 50 new objects (name, type, package id, parent; a camera's package id is its
+  camera record's, DazBlenderBridge 0.4.0; an object DazBlenderBridge
   attached to a figure already in the scene, its plan item 12.4, its `attached_to`: that figure's mesh and armature;
   meshes their vertices, faces, shape keys without the basis and modifier types; armatures their
   bones; hair curves their strands) and their total, the numbers of new materials and images and of sliders, the

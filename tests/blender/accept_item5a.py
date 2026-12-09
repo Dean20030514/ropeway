@@ -12,7 +12,12 @@ tests/blender/item5a_scene.py, which installs this repository's extension and Da
 newest Daz run of tests/daz/accept_item5a.py (<run>/pkg-mcp), or --package. Through the server: refusals change nothing
 and add no undo step; Edit Mode and a disabled DazBlenderBridge are refused; the import makes what the package holds, as
 DazBlenderBridge's importer does with its defaults, and one undo takes all of it back; an importer that fails part-way
-(a planted failure) leaves nothing behind. What happened is read back with run_blender_python (switched on by the scene
+(a planted failure) leaves nothing behind. Cameras (DazBlenderBridge 0.4.0, its plan item 19.1; skipped with an older
+--bridge): a package of two cameras, written with --bridge's own dbb_format, makes camera rows with their package ids,
+the active one the scene camera at its render size (set_camera false leaves the scene camera alone), one undo takes it
+back, and an importer that fails after setting the scene camera leaves the scene camera, render size and pixel aspect
+as they were (negative control: with the scene settings list as it was before, they stay changed). What happened is
+read back with run_blender_python (switched on by the scene
 script's test timer, as the user would). Heavy: one Blender at a time, never in a subagent. Every Blender gets
 --factory-startup, a temporary BLENDER_USER_RESOURCES, its own TEMP/TMP and DBB_MAILBOX inside the run folder, and the
 run's own mailbox. The user's Blender profile folder and the system temp folder's quit.blend are compared before and
@@ -71,6 +76,13 @@ def _state():
         out["objects"][o.name] = row
     return out
 '''
+
+# the scene camera and render size, which set_camera changes (DazBlenderBridge's cameras.set_scene_camera)
+CAMERA = ("[C.scene.camera.name if C.scene.camera else None, C.scene.render.resolution_x, C.scene.render.resolution_y, "
+          "round(C.scene.render.pixel_aspect_x, 3), round(C.scene.render.pixel_aspect_y, 3)]")
+# bridge.py's SCENE_SETTINGS before the cameras: the negative control puts it back for one failed import
+OLD_SETTINGS = ('(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), '
+                '("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))')
 
 
 def package_objects(folder):
@@ -269,6 +281,89 @@ class Tester:
         self.check("the objects are those DazBlenderBridge's importer makes with its own defaults: names, types, "
                    "parents, vertices, shape keys and modifiers (rule B13)", op == ours, diff(ours, op)[:10])
 
+    # ------------------------------------------------------------ cameras (DazBlenderBridge 0.4.0)
+
+    def camera_package(self, folder):
+        """Two cameras, the second active, written with --bridge's dbb_format; False when it predates cameras."""
+        src = os.path.join(self.run.bridge, "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from dbb_format import package, synth
+        if not hasattr(synth, "camera"):
+            return False
+        manifest, _ = synth.cube_figure_package()
+        manifest["objects"] = []
+        manifest["cameras"] = [
+            synth.camera("Cam_A", synth.look_at([0.0, 160.0, 400.0], [0.0, 100.0, 0.0]), size=(640, 360)),
+            synth.camera("Cam_B", synth.look_at([300.0, 150.0, 300.0], [0.0, 100.0, 0.0]), size=(500, 500),
+                         active=True)]
+        package.write_package(folder, manifest, {})
+        return True
+
+    def camera_import(self, arguments):
+        """(result, [state, camera] after the import, the same after one undo), read in one call."""
+        r = self.tool("import_daz_package", arguments)
+        if r.get("isError"):
+            raise Problem(f"import_daz_package: {text_of(r)[:800]}")
+        after, back = self.py(STATE + f"\n_a = [_state(), {CAMERA}]\nbpy.ops.ed.undo()\n[_a, [_state(), {CAMERA}]]")
+        return data_of(r), after, back
+
+    def cameras(self):
+        folder = os.path.join(self.inst.folder, "cameras")
+        if not self.camera_package(folder):
+            self.run.record[self.label + " cameras"] = f"skipped: {self.run.bridge} predates cameras (its plan item 19.1)"
+            print(f"{self.label}: cameras skipped, DazBlenderBridge at {self.run.bridge} has none", flush=True)
+            return
+        cam0 = self.py(f"C.scene.render.pixel_aspect_x = 2.0\n{CAMERA}")  # so that the importer's 1.0 is a change
+        s0 = self.state()
+        d, (s1, cam1), (back, cam_back) = self.camera_import({"manifest": folder})
+        self.run.record[self.label + " cameras"] = {"result": d, "before": cam0, "after": cam1}
+        rows = {row["package_id"]: row["name"] for row in d["objects"] if row["type"] == "CAMERA"}
+        self.check("a package of cameras alone makes a camera per record, each row with its package id (rule B13)",
+                   rows == {"Cam_A": "Cam A", "Cam_B": "Cam B"} and d["objects_total"] == 2, d["objects"])
+        changes = d["scene_changes"]
+        self.check("set_camera (default true) makes the active camera the scene camera at its render size, and the "
+                   "result gives those scene settings before and after (rule B13)",
+                   cam1 == ["Cam B", 500, 500, 1.0, 1.0] and changes.get("camera") == [cam0[0], "Cam B"]
+                   and changes.get("resolution_x") == [cam0[1], 500] and changes.get("resolution_y") == [cam0[2], 500]
+                   and changes.get("pixel_aspect_x") == [2.0, 1.0], {"camera": cam1, "scene_changes": changes})
+        self.check("one undo takes the cameras and the scene camera and render size back (rule B13)",
+                   back == s0 and cam_back == cam0, [cam_back, diff(s0, back)[:6]])
+        d, (s2, cam2), (back, cam_back) = self.camera_import({"manifest": folder, "set_camera": False})
+        self.check("set_camera false makes the cameras and leaves the scene camera and render size alone (rule B13)",
+                   cam2 == cam0 and not {"camera", "resolution_x", "resolution_y"} & set(d["scene_changes"])
+                   and sorted(r["name"] for r in d["objects"]) == ["Cam A", "Cam B"]
+                   and back == s0 and cam_back == cam0, {"camera": cam2, "scene_changes": d["scene_changes"]})
+
+        # planted: the importer fails right after it set the scene camera
+        self.py(f"import sys\n_c = sys.modules['{BRIDGE}.cameras']\n_c._dbmcp_saved = _c.set_scene_camera\n"
+                f"def _boom(*a, **k):\n    m = sys.modules['{BRIDGE}.cameras']\n    m._dbmcp_saved(*a, **k)\n"
+                "    raise RuntimeError('planted after the scene camera')\n_c.set_scene_camera = _boom\nTrue")
+        try:
+            s3 = self.state()
+            failed = self.refused({"manifest": folder}, "planted after the scene camera", "nothing was changed",
+                                  code="failed")
+            s4, cam4 = self.py(STATE + f"\n[_state(), {CAMERA}]")
+            self.check("an importer that fails after setting the scene camera leaves the scene camera, render size "
+                       "and pixel aspect as they were, and no camera (rule B13)",
+                       failed[0] and s4 == s3 and cam4 == cam0, [failed[1], cam4, diff(s3, s4)[:6]])
+            # negative control: with bridge.py's scene settings as they were before the cameras, they stay changed
+            ours = "next(m for n, m in sys.modules.items() if n.endswith('.dazblender_mcp.bridge'))"
+            self.py(f"import sys\n_m = {ours}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n"
+                    f"_m.SCENE_SETTINGS = {OLD_SETTINGS}\nTrue")
+            try:
+                failed = self.refused({"manifest": folder}, "planted after the scene camera", code="failed")
+                cam5 = self.py(CAMERA)
+            finally:
+                self.py(f"import sys\n_m = {ours}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue")
+            self.check("negative control: with the scene settings list as it was before, that failure leaves the "
+                       "render size changed", failed[0] and cam5 != cam0, [failed[1], cam5])
+        finally:
+            self.py(f"import sys\n_c = sys.modules['{BRIDGE}.cameras']\n_c.set_scene_camera = _c._dbmcp_saved\n"
+                    f"del _c._dbmcp_saved\n_r = C.scene.render\nC.scene.camera = D.objects.get({cam0[0]!r})\n"
+                    f"_r.resolution_x, _r.resolution_y = {cam0[1]}, {cam0[2]}\n"
+                    f"_r.pixel_aspect_x, _r.pixel_aspect_y = 1.0, 1.0\n{CAMERA}")
+
 
 class Run(item3.Run):
     def __init__(self, bridge):  # noqa: the parent's would name the folder item3
@@ -314,6 +409,7 @@ class Run(item3.Run):
             t = Tester(self, client, inst, label, package)
             t.group("refusals and failures", t.refusals)
             t.group("import", t.imports)
+            t.group("cameras", t.cameras)
             t.group("DazBlenderBridge disabled", t.bridge_off)
             inst.trigger("stop")
             try:

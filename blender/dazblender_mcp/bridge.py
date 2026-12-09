@@ -22,6 +22,7 @@ importer, exporter and errors are called as that version has them.
 """
 
 import importlib
+import inspect
 import json
 import os
 import re
@@ -49,10 +50,14 @@ CLOTHING_OPTIONS = ("projection", "save_clothing")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
 # scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
-# Blender moves the end up to a start set past it, and the start down to an end set before it
+# Blender moves the end up to a start set past it, and the start down to an end set before it. The scene camera and
+# render size: set_camera (DazBlenderBridge 0.4.0, its plan item 19.1, cameras.set_scene_camera)
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
-                  ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))
-IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline")  # the importer's, each default true
+                  ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"),
+                  ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"),
+                  ("render", "pixel_aspect_y"))
+# the importer's, each default true; set_camera only DazBlenderBridge 0.4.0 and later take (importer_options)
+IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera")
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 
 
@@ -250,6 +255,15 @@ def _row(obj, package_ids, attached):
     return row
 
 
+def importer_options(arguments, import_package):
+    """The importer's options from the call, each default true. set_camera goes only to an importer that takes it:
+    before DazBlenderBridge 0.4.0 (its plan item 19.1) the importer makes no cameras and refuses the keyword."""
+    options = {k: arguments.get(k, True) for k in IMPORT_OPTIONS}
+    if "set_camera" not in inspect.signature(import_package).parameters:
+        del options["set_camera"]
+    return options
+
+
 def import_daz_package(call):
     a = call.arguments
     t0 = time.monotonic()
@@ -259,7 +273,7 @@ def import_daz_package(call):
     manifest = read_manifest(folder, schema)
     edit.need_object_mode()
 
-    options = {k: a.get(k, True) for k in IMPORT_OPTIONS}
+    options = importer_options(a, bridge.importer.import_package)
     context = bpy.context
     snapshot = Snapshot(context)
     try:
@@ -285,7 +299,8 @@ def import_daz_package(call):
     made = snapshot.new_ids()
     generator = manifest.get("generator") if isinstance(manifest.get("generator"), dict) else {}
     objects = [b for b in made if isinstance(b, bpy.types.Object)]
-    package_ids = {info["object"]: pid for pid, info in report.get("objects", {}).items()}
+    package_ids = {info["object"]: pid for kind in ("objects", "cameras")  # cameras: DazBlenderBridge 0.4.0+
+                   for pid, info in report.get(kind, {}).items()}
     attached = {info["object"]: {"figure": info["attached_to"].get("figure"),
                                  "armature": info["attached_to"].get("armature")}
                 for info in report.get("objects", {}).values() if isinstance(info.get("attached_to"), dict)}

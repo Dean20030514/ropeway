@@ -578,7 +578,8 @@ const bridgeModule = withVersion({
         return {ok: r.ok, folder: opts.folder, objects: r.objects.map((o) => {
             const {bytes, ...row} = o;
             return row;
-        }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null};
+        }), warnings: r.warnings || [], timings: {total: 1}, animation: r.animation || null,
+                ...(r.cameras ? {cameras: r.cameras} : {})};  // Ferry 0.4.0 (DazBlenderBridge's plan item 19.1)
     },
 });
 

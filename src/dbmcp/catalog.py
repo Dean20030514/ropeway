@@ -270,7 +270,8 @@ def _daz_tools():
              "and attaches to that figure in Blender. folder: new or empty, outside content directories (default: "
              "under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values "
              "and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it "
-             "(DazBlenderBridge 0.3.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
+             "(DazBlenderBridge 0.3.0+). Cameras among the nodes go too (0.4.0+). Takes 10-30 s. Needs "
+             "DazBlenderBridge 0.2.0+.",
              {"nodes": {"type": "array", "minItems": 1, "maxItems": 50, "items": NODE},
               "folder": FILE,
               "morphs": {"type": "array", "maxItems": 500, "items": {"type": "string", "minLength": 1,
@@ -343,7 +344,8 @@ MANIFEST = {"type": "string", "minLength": 4, "maxLength": 500, "description": "
 BLENDER_IMPORT_OPTIONS = {"apply_daz_pose": {"type": "boolean", "default": True},  # import_daz_package's, but manifest
                           "subdivision": {"type": "boolean", "default": True},
                           "animation": {"type": "boolean", "default": True},
-                          "set_timeline": {"type": "boolean", "default": True}}
+                          "set_timeline": {"type": "boolean", "default": True},
+                          "set_camera": {"type": "boolean", "default": True}}
 DAZ_LOAD_OPTIONS = {"figure": NODE,  # load_from_blender's, but manifest
                     "morphs": {"type": "boolean", "default": True}, "pose": {"type": "boolean", "default": True},
                     "maps": {"type": "boolean", "default": True}, "clothing": {"type": "boolean", "default": True},
@@ -512,7 +514,8 @@ def _blender_tools():
              "Import a DazBlenderBridge package (from the Daz server's export_to_blender) into a new Blender "
              "collection. apply_daz_pose poses as in Daz Studio; subdivision adds Subdivision or Multires where Daz "
              "subdivided; animation keys the armature; set_timeline takes the package's frame rate, range and frame "
-             "(false re-times keys). Clothing sent alone and updates go to their figure already here. Needs the "
+             "(false re-times keys); set_camera makes its active camera the scene's, at its render size "
+             "(DazBlenderBridge 0.4.0+). Clothing sent alone and updates go to their figure already here. Needs the "
              "DazBlenderBridge 0.2.0+ extension and Object Mode.",
              {"manifest": MANIFEST, **BLENDER_IMPORT_OPTIONS},
              required=("manifest",), read_only=False, idempotent=False),

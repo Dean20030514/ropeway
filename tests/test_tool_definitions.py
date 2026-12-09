@@ -27,10 +27,13 @@ SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schema
 # plan items 19 to 22 to 23,000 and 24,000 (2026-12-07, plan answer K). Plan item 24 shortened the descriptions and
 # moved what many tools share into the servers' instructions: 21,748 and 23,977 became 19,376 and 22,256. The user
 # had that cut measured by what models read (name, description, input schema; user decision 2026-12-08) and the
-# budgets set to the result plus room for item 25's new argument.
-BUDGET = {"daz": 19700, "blender": 22300}
-# what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after
-VISIBLE_BUDGET = {"daz": 16300, "blender": 18700}
+# budgets set to the result plus room for item 25's new argument. Ferry 0.4.0's cameras (import_daz_package's and
+# send_to_blender's set_camera) took 19,652 and 22,264 to 19,740 and 22,405; the user raised the budgets to fit
+# (2026-12-09) rather than cut other tools' text.
+BUDGET = {"daz": 19750, "blender": 22420}
+# what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after; 18,822 for Blender
+# with set_camera
+VISIBLE_BUDGET = {"daz": 16300, "blender": 18830}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
 # dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 # of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),

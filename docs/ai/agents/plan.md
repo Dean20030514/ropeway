@@ -388,7 +388,12 @@
   - 待跟进（Ferry 本地提交 `d46cccb`，第 19.1 项，插件 0.4.0、格式仍 0.12，2026-12-09 由它的会话告知；读了它的 `cameras.py` 核实）：DAZ 相机进交换包。`exportPackage` 会带上选中的相机（只选相机也能导出），结果多 `cameras`；`import_package` 多一个参数 `set_camera`（默认开），会把包里的活动相机设为场景相机，并改 `render.resolution_x/y`、`pixel_aspect_x/y`，写进 `report["scene"]`；结果多 `cameras`。装着的 Ferry 0.3.0 没有这些，现在不受影响。用上 0.4.0 后本项目：
     - 缺口：`bridge.py` 的 `SCENE_SETTINGS` 没有 `scene.camera` 和这四项分辨率设置，导入在设好相机之后失败时，新相机被删掉、场景相机变空、分辨率不还原，违背规则 B13“改过的场景设置放回去”。修法：把这五项加进 `SCENE_SETTINGS`（对 0.3.0 也无害），加单元测试。
     - 信息不全：`import_daz_package` 结果里相机那一行的 `package_id` 为空（相机在 `report["cameras"]`，不在 `report["objects"]`）；`export_to_blender` 的结果不列相机；“没有可导出的”提示没提相机；`set_camera` 没开放（旧版 Ferry 不认这个参数，要按版本判断）。5a 验收的 `scene_changes` 只允许两项，导出的包含相机时会误判，目前的包不含相机。
-    - 要做哪几处、什么时候做，待用户决定（规划外）。
+    - 规划外，用户在对话里决定“现在就补”（2026-12-09），四处都做了：`SCENE_SETTINGS` 加场景相机和四项分辨率设置；相机行带包里的编号；`import_daz_package`（和 `send_to_blender` 的 `import`）加 `set_camera`，默认开，只交给认这个参数的导入器（按 `import_package` 的参数表判断，旧版不送）；`export_to_blender` 的结果在有相机时列出 `cameras`（id、标签、是否有动画，最多 50 个），没有可导出的提示提到相机。规格 D11、B13 和更新日志同步。
+    - 工具说明因此超出第 24 项定的预算（DAZ `tools/list` 19,740/19,700；Blender 22,405/22,300，模型读到的 18,822/18,700）。用户选“调高预算”（2026-12-09）：DAZ 19,750，Blender 22,420、模型读到的 18,830，别的工具说明不动。
+    - 本地测试：`test_importer_options`、`test_camera_rows`、`test_import_undo` 加断言，`test_export_to_blender` 加相机和提示文字；五处负向对照（去掉旧版判断、相机编号、还原清单、结果里的相机、提示文字）都变红。`tools/check.py` 三个 Python 各 186 项通过。
+    - 实测（5a 验收加了“相机”一组：用 `--bridge` 那份 Ferry 自己的 `dbb_format` 写一个只含两台相机的包）：用 Ferry `9d8794b`（`git archive` 导出到 `work\bridge-9d8794b`）跑，相机这组在 Blender 5.2.5、5.3.1 上 6 项都过，负向对照（把还原清单换回旧的）确实留下了改过的分辨率（`work/blender-runs/item5a-20261209-045556`）。同一次另有 6 项失败，都因为 5a 用的 DAZ 包是 12-08 用 Ferry 0.3.0 导出的格式 0.11，新 Ferry 只读 0.12，和这次改动无关。用 Ferry 0.3.0（`work\bridge-758cf5e`）重跑整套：31 项全过，相机组跳过，说明旧版收不到 `set_camera`（`item5a-20261209-045640`）。
+    - 没做：DAZ 端没有实测导出相机（要用 Ferry 0.4.0 的 DAZ 脚本加 `-RepoScripts`；结果形状已对照它 `dbb_export.js` 的 `cameras: [{id, label, animated}]`）；也没有用 0.4.0 重新导出 5a 的 DAZ 包、跑完整的 5a。真实环境装着的服务器、插件和扩展都还是这些改动之前的构建，装上 Ferry 0.4.0 之前没有影响。
+    - 待跟进（Ferry `f9856ed`，同日它的会话告知）：`exportPackage` 加了 `allCameras`（场景里的相机全部一起导出，不选也行）。本项目的 `export_to_blender` 还没开放这个选项，要不要加待用户决定。
 
 ### 26. 安装自检和排错
 

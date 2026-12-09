@@ -1606,7 +1606,8 @@
     tools.export_to_blender = function (args) {
         var nodes = args.nodes !== undefined ? args.nodes.map(findNode) : Scene.getSelectedNodeList();
         if (!nodes.length) {
-            fail("invalid_arguments", "nothing to export: give nodes, or select a figure or prop in Daz Studio");
+            fail("invalid_arguments", "nothing to export: give nodes, or select a figure, prop or camera in Daz " +
+                 "Studio");
         }
         if (args.simulation && !args.animation) {
             fail("invalid_arguments", "simulation needs animation: true (dForce results go out with the animation)");
@@ -1682,6 +1683,12 @@
             size_mb: Math.round(folderBytes(folder, 3) / 10485.76) / 100, seconds: secondsSince(started),
             next: "Blender: import_daz_package with this manifest" + (alone.length ? "; what without_figure lists " +
                   "attaches to its figure only if that figure is already imported in that Blender" : "")});
+        var cameras = r.cameras || [];  // the cameras among the nodes (DazBlenderBridge 0.4.0, its plan item 19.1)
+        if (cameras.length) {
+            out.cameras = cameras.slice(0, 50).map(function (c) {
+                return {id: clip(c.id), label: clip(c.label), animated: !!c.animated};
+            });
+        }
         if (update !== undefined) {
             out.update = update;
             out.next = "Blender: import_daz_package with this manifest " + (update === "pose" ? "poses" :

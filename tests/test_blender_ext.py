@@ -10,6 +10,7 @@ import ast
 import contextlib
 import copy
 import hashlib
+import inspect
 import itertools
 import json
 import math
@@ -240,12 +241,55 @@ class BlenderExtensionTest(unittest.TestCase):
         # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
         self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
         self.assertEqual({schema["properties"][k]["default"] for k in bridge["IMPORT_OPTIONS"]}, {True})
-        timeline = [s for s in bridge["SCENE_SETTINGS"] if s[0] in ("", "render")]
+        frames = ("fps", "fps_base", "frame_start", "frame_end", "frame_current")
+        timeline = [s for s in bridge["SCENE_SETTINGS"] if s[1] in frames]
         self.assertEqual(timeline, [("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"),
                                     ("", "frame_current")])
         swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
-        self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[0] == ""],
-                            [("", "frame_start"), ("", "frame_end"), ("", "frame_current")])
+        self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
+                            timeline)
+        # and what set_camera changes (DazBlenderBridge 0.4.0, its cameras.set_scene_camera: report["scene"] keys)
+        self.assertLessEqual({("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"),
+                              ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y")},
+                             set(bridge["SCENE_SETTINGS"]))
+
+    def test_importer_options(self):
+        """Rule B13: the call's importer options, each default true, go to the importer; set_camera only to one that
+        takes it (DazBlenderBridge 0.4.0+, its plan item 19.1), since an older one refuses the keyword."""
+        text = source("bridge.py")
+        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "importer_options"]
+        namespace = {"inspect": inspect, "IMPORT_OPTIONS": constants("bridge.py")["IMPORT_OPTIONS"]}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        options = namespace["importer_options"]
+
+        def new(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
+                set_camera=True):
+            pass
+
+        def old(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True):
+            pass
+        self.assertEqual(options({"manifest": "m", "set_camera": False, "animation": False}, new),
+                         {"apply_daz_pose": True, "subdivision": True, "animation": False, "set_timeline": True,
+                          "set_camera": False})
+        self.assertEqual(options({"set_camera": False}, old),
+                         {"apply_daz_pose": True, "subdivision": True, "animation": True, "set_timeline": True})
+        # the import passes them through this function
+        self.assertIn("options = importer_options(a, bridge.importer.import_package)", text)
+
+    def test_camera_rows(self):
+        """Rule B13: a camera DazBlenderBridge 0.4.0 made (its report's "cameras", by package id) carries its package
+        id in its row of import_daz_package's result, as objects do."""
+        text = source("bridge.py")
+        line = next(s for s in text.splitlines() if s.strip().startswith("package_ids = "))
+        rest = text.splitlines()[text.splitlines().index(line) + 1]
+        code = (line + "\n" + rest).strip()
+        report = {"objects": {"fig": {"object": "Genesis 9 Mesh"}}, "cameras": {"Cam_1": {"object": "Cam 1"}}}
+        namespace = {"report": report}
+        exec(code, namespace)  # our own source
+        self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig", "Cam 1": "Cam_1"})
+        namespace = {"report": {"objects": {"fig": {"object": "Genesis 9 Mesh"}}}}  # DazBlenderBridge before 0.4.0
+        exec(code, namespace)
+        self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig"})
 
     def test_export_checks_before_writing(self):
         # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked

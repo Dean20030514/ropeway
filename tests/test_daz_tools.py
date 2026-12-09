@@ -815,6 +815,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertIs(export["simulation"], False)
         self.assertEqual((export["poseOnly"], export["slidersOnly"]), (False, False))
         self.assertNotIn("update", r)
+        self.assertNotIn("cameras", r)  # none went out
         self.assertEqual(r["without_figure"], [])  # the figure went out with its shirt
         self.assertEqual((got["cursor"], got["undo"]), (["set", "clear"], []))
 
@@ -828,6 +829,13 @@ class DazScriptTest(unittest.TestCase):
                          [("require", None, None), ("exportPackage", True, True)])
         self.assertEqual(json.loads(got["out"]["content"][0]["text"])["animation"],
                          {"fps": 30, "frames": 31, "objects": 2, "caches": 1})
+
+        # rule D11: the cameras the exporter wrote (Ferry 0.4.0, DazBlenderBridge's plan item 19.1) are listed
+        cams = dict(bridge, result=dict(bridge["result"], cameras=[{"id": "Camera_1", "label": "Camera 1",
+                                                                    "animated": 1, "extra": 1}]))
+        got = self.ok("export_to_blender", {"folder": out + "/cams"}, **dict(base, bridge=cams))
+        self.assertEqual(json.loads(got["out"]["content"][0]["text"])["cameras"],
+                         [{"id": "Camera_1", "label": "Camera 1", "animated": True}])
 
         # clothing given without the figure it is fitted to goes alone: the result names that figure, and the next
         # step says it attaches only to a figure already imported in Blender (DazBlenderBridge's plan item 12.4)
@@ -868,7 +876,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(os.listdir(tmp + "/docs/DazBlenderMCP/exports"), exports)
         e = self.error("export_to_blender", {}, nodes=[{"name": "Cube", "id": 1, "object": {}}], **base)
         self.assertEqual(e["code"], "invalid_arguments")
-        self.assertIn("nothing to export", e["message"])
+        self.assertIn("nothing to export: give nodes, or select a figure, prop or camera", e["message"])
 
         # DazBlenderBridge missing: from the content directories, and from a DBB_SCRIPTS without it
         for extra in ({"content": {"dirs": [tmp + "/nolib"], "loads": {}}}, {"env": {"DBB_SCRIPTS": tmp + "/noscripts"}}):

@@ -79,7 +79,9 @@ A package is a folder:
   "Limits"); and (plan item 18.2) 8-bit colour properties are converted to linear with gamma 2.2, as Daz converts
   them (0.2-0.11 writers used the sRGB curve, which lifts dark channels: 8-bit 40 gave 0.021 instead of 0.017).
   And (plan item 19.1) cameras: `Manifest.cameras` (the Camera and CameraAnimation records, rule 30; see
-  "Cameras"); a `daz_to_blender` package may hold cameras only (rule 2).
+  "Cameras"); a `daz_to_blender` package may hold cameras only (rule 2). And (plan item 19.2) lights, the environment
+  and the tone mapper: `Manifest.lights`, `environment` and `tone_mapping` (the Light, Environment, SunSky and
+  ToneMapping records, rule 31; see "Lights and environment"); a `daz_to_blender` package may hold them only.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -683,6 +685,53 @@ to the exporter, and with its option `allCameras` every camera in the scene; a p
   importer's lists what it made (`cameras`: record `id` -> `object`, `active`, `render_size`, `parent`, `parent_bone`)
   and, with `set_camera` (default on), makes the active camera, else the first, the scene's camera at its render size.
 
+## Lights and environment
+
+Plan item 19.2: a `daz_to_blender` package can carry Daz Studio's lights (`Manifest.lights`: those selected or given
+to the exporter, and with its option `allLights` every light in the scene), its Iray environment (`environment`) and
+its tone mapper (`tone_mapping`); the exporter writes the last two into every package but one of updates. A package
+may hold lights or an environment only.
+
+- `world_matrix` is the light node's `getWSTransform()`, as `Camera.world_matrix`: a light shines down its local -Z
+  axis, as Blender's do; area lights emit from that side only (Two Sided: from both, each side as much). A rectangle's
+  Width runs along its local X, its Height along Y; a disc's and a sphere's diameter is the Height (Width is not
+  used); a cylinder is Width across and Height long, along its local Y.
+- Values are Daz's own: `color` linear (Daz's 8-bit colour with gamma 2.2), `flux` lumen (a distant light: lux),
+  `width` and `height` cm, `spread_angle` the full angle in degrees, `temperature` kelvin.
+- Units in Blender: world strength 1 (radiance 1) is Daz's dome at Environment Intensity 1 with a white map; lights,
+  emission and the tone mapper are measured against it (Iray, DS 6.26, a grey plane; platform-facts.md "Lights and
+  environment";
+  `src/dbb_format/lights.py` holds the model and its constants):
+  - 1 lux of an Iray light is Blender irradiance `LUX` = 5.06e-5 (a sun of that strength).
+  - Photometric lights emit `flux x intensity` (Intensity Scale is ignored). A point light (`shape` point) shines
+    4 times what an isotropic light of that flux would; sphere, disc and rectangle lights emit their flux once.
+    Without photometric mode a point light is `intensity x intensity_scale` candela (pi times that in lumen), a spot
+    light 1000 times that flux, a distant light that many lux, and `temperature` does not apply.
+  - `color` and `temperature` tint and never dim: the linear colour times the temperature's colour (a black body,
+    as Blender's light temperature), scaled to luminance 1.
+  - A spot light shines `I0 ((cos t - cos a) / (1 - cos a))^e` at angle t inside half its spread a (Beam Exponent e),
+    with `I0 = flux (e + 1) / (2 pi (1 - cos a))`.
+  - An emissive surface (Iray Uber Luminance) of 1 cd/m^2 is Blender emission strength 1.5955e-5; kcd/m^2, cd/ft^2 and
+    cd/cm^2 scale it; lm is spread over the surface, `value / area` cd/m^2 (area in m^2, no pi); W is lm times
+    Luminous Efficacy. Emission Temperature tints the colour as a light's temperature does.
+- `environment.map` is the Environment Map (an image path, as `MaterialValue.image`), seen at a view direction d
+  where its equirectangular (u, v) has the direction `Ry(-oy) Rx(-ox) Rz(-oz) Ry(rotation) d` (Daz space; `orientation`
+  `[ox, oy, oz]` degrees). `tint` multiplies it, `intensity` scales it; without a map the dome is white. `mode`:
+  `dome_and_scene` the dome and the lights, `dome_only` the dome alone, `sun_sky_only` Iray's sun and sky alone,
+  `scene_only` the lights alone. `draw_dome` false: the camera does not see the dome (it still lights the scene).
+- `sun_sky` holds what places Iray's sun: the sun is where it stands at `day` (a Julian day number, Daz's SS Day),
+  `time` (local seconds), `utc_offset` (hours) seen from `latitude` and `longitude`, with Daz's -Z north and +X east;
+  when Daz's SS Sun Node is set, `sun_node` is that node's world matrix and the sun shines down its -Z.
+- `tone_mapping`: Iray's tone mapper scales a pixel per unit of radiance by `2.688 x film_iso / 100 x (128 /
+  shutter_speed) x (8 / f_stop)^2 x cm2_factor` (`shutter_speed` is Daz's 1/x value); at `film_iso` 0 it is 19980 x
+  `cm2_factor` whatever the shutter and f-stop (pixel values in cd/m^2), and 19800 when `enabled` is false (written
+  without gamma).
+  Blender's view exposure is log2 of that. The curve that follows (`burn_highlights`, `crush_blacks`, `saturation`,
+  `vignetting`, `gamma`) has no Blender counterpart; the importer leaves the view transform as it is.
+- A package of pose or slider updates holds no lights, environment or tone mapping (rule 26). The exporter's result
+  lists the lights it wrote (`lights`: `id`, `label`); the Blender importer's lists what it made (`lights`: record
+  `id` -> `objects`) and, with `set_world` (default on), sets the scene's world and exposure from the package.
+
 ## Vertex caches
 
 Plan item 10.3: what a simulation does to an object (dForce clothing, dForce mesh hair) cannot be rebuilt from bones
@@ -782,11 +831,14 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `generator` | Generator | yes | | The program that wrote the package. |
 | `units` | string | yes | `cm` | Length unit of every coordinate. |
 | `up_axis` | string | yes | `Y` | Up axis of every coordinate. |
-| `objects` | array<ObjectEntry> | yes | | Scene objects. A `daz_to_blender` package has at least one object or camera. |
+| `objects` | array<ObjectEntry> | yes | | Scene objects. A `daz_to_blender` package has at least one object, camera, light or an environment. |
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
 | `timeline` | Timeline\|null | no | | The frames of the animation the package carries (see "Animation"); absent or null without one. |
 | `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
 | `cameras` | array<Camera> | no | | `daz_to_blender` only: cameras (see "Cameras"); absent: none. |
+| `lights` | array<Light> | no | | `daz_to_blender` only: lights (see "Lights and environment"); absent: none. |
+| `environment` | Environment\|null | no | | `daz_to_blender` only: Iray's environment when the package was written; absent or null: not carried. |
+| `tone_mapping` | ToneMapping\|null | no | | `daz_to_blender` only: Iray's tone mapper; absent or null: not carried. |
 
 ### Timeline
 
@@ -886,6 +938,75 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `focal_length` | array<number> | yes | | `focal_length` at each frame, or one entry. |
 | `focal_distance` | array<number> | yes | | `focal_distance` at each frame, or one entry. |
 | `f_stop` | array<number> | yes | | `f_stop` at each frame, or one entry. |
+
+### Light
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique in the package, among objects, cameras and lights; letters, digits, `_`, `-`, `.`. |
+| `name` | string | yes | | Daz node name. |
+| `label` | string | yes | | Daz node label. |
+| `parent` | string\|null | yes | | `id` of the object the light is parented to in Daz, or null (also when that object is not in the package). |
+| `parent_bone` | string\|null | no | | The bone of the figure `parent` the light is parented to; absent or null for the object itself. |
+| `world_matrix` | mat4 | yes | | The light's world transform: it shines down its local -Z axis (see "Lights and environment"). |
+| `kind` | string | yes | `point`, `spot`, `distant` | Daz's point, spot or distant light. |
+| `illumination` | string | yes | `on`, `off`, `diffuse`, `specular` | Daz's Illumination: on, off, diffuse only, specular only. |
+| `color` | vec3 | yes | | Daz's Color, linear (its 8-bit values with gamma 2.2, as Daz converts them). |
+| `intensity` | number | yes | | Daz's Intensity. |
+| `intensity_scale` | number | yes | | Daz's Intensity Scale (not photometric only). |
+| `photometric` | boolean | yes | | Daz's Photometric Mode. |
+| `flux` | number | yes | | Daz's Luminous Flux, lumen (a distant light: lux). |
+| `temperature` | number | yes | | Daz's Temperature, kelvin (photometric only). |
+| `shape` | string | yes | `point`, `rectangle`, `disc`, `sphere`, `cylinder` | Daz's Light Geometry. |
+| `width` | number | yes | | Daz's Width, cm. |
+| `height` | number | yes | | Daz's Height (Diameter), cm. |
+| `two_sided` | boolean | yes | | Daz's Two Sided: an area light emits from both sides. |
+| `render_emitter` | boolean | yes | | Daz's Render Emitter: the camera sees the light's shape. |
+| `portal` | boolean | yes | | Daz's Light Portal. |
+| `spread_angle` | number | no | | A spot light's Spread Angle, degrees (full angle); only spot lights have it. |
+| `beam_exponent` | number | no | | A spot light's Beam Exponent; only spot lights have it. |
+| `ies` | string\|null | no | | Daz's Light Profile, an IES file (a path as `MaterialValue.image`); absent or null: none. |
+
+### Environment
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `mode` | string | yes | `dome_and_scene`, `dome_only`, `sun_sky_only`, `scene_only` | Daz's Environment Mode. |
+| `intensity` | number | yes | | Daz's Environment Intensity. |
+| `tint` | vec3 | yes | | Daz's Environment Tint, linear. |
+| `map` | string\|null | yes | | Daz's Environment Map (a path as `MaterialValue.image`); null: none. |
+| `rotation` | number | yes | | Daz's Dome Rotation, degrees. |
+| `orientation` | vec3 | yes | | Daz's Dome Orientation X, Y and Z, degrees. |
+| `draw_dome` | boolean | yes | | Daz's Draw Dome: the camera sees the dome. |
+| `sun_sky` | SunSky | yes | | What places and scales Iray's sun and sky. |
+
+### SunSky
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `latitude` | number | yes | | Daz's SS Latitude, degrees. |
+| `longitude` | number | yes | | Daz's SS Longitude, degrees (east positive). |
+| `day` | integer | yes | | Daz's SS Day, a Julian day number (2457092 is 2015-03-10). |
+| `time` | number | yes | | Daz's SS Time, local seconds after midnight. |
+| `utc_offset` | number | yes | | Daz's SS UTC Offset, hours. |
+| `sun_node` | mat4\|null | yes | | The world matrix of Daz's SS Sun Node, or null when it is not set. |
+| `multiplier` | number | yes | | Daz's SS Multiplier. |
+| `haze` | number | yes | | Daz's SS Haze. |
+
+### ToneMapping
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `enabled` | boolean | yes | | Daz's Tone Mapping Enable. |
+| `film_iso` | number | yes | | Daz's Film ISO. |
+| `shutter_speed` | number | yes | | Daz's Shutter Speed (1/x). |
+| `f_stop` | number | yes | | Daz's tone mapper F/Stop (Aperture). |
+| `cm2_factor` | number | yes | | Daz's cm^2 Factor. |
+| `burn_highlights` | number | yes | | Daz's Burn Highlights. |
+| `crush_blacks` | number | yes | | Daz's Crush Blacks. |
+| `saturation` | number | yes | | Daz's Saturation. |
+| `vignetting` | number | yes | | Daz's Vignetting. |
+| `gamma` | number | yes | | Daz's Gamma. |
 
 ### VertexCache
 
@@ -1171,8 +1292,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 
 1. `format_version` is compatible (see "Versions").
-2. `direction` matches the lists: `daz_to_blender` has objects or cameras (or both) and no assets; `blender_to_daz`
-   has assets.
+2. `direction` matches the lists: `daz_to_blender` has objects, cameras, lights or an environment (any of them) and
+   no assets; `blender_to_daz` has assets.
 3. Object ids are unique, match the pattern, and `file` is `objects/<id>.json`; the Object file's `id` and `type` match.
 4. `parent` and `conform_target` name objects in the package; `conform_target` names a figure; nothing is its own
    parent.
@@ -1242,7 +1363,8 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `fitted_to`, `shell`, `strands`, `hd` or `cache`; it has `update_of` exactly when its `conform_target` is null,
     which follows rule 25's checks of `fitted_to`. A pose update has no `morphs`. A slider update has `morphs` of kind
     `expression` only, whose vertex indices are below `Source.vertex_count` (at least 1), no `animation`, and, when its
-    `conform_target` is null, at least one slider Control. A package with updates has no cameras.
+    `conform_target` is null, at least one slider Control. A package with updates has no cameras, lights,
+    environment or tone mapping.
 27. Array files: every Object has `objects/<id>.bin`; in its object file each field "Array files" lists holds a Block
     (an array there is refused); `offset` and `count` are not negative, `offset` is a multiple of 4 (8 for
     `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
@@ -1259,6 +1381,14 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     positive; `render_size` is two integers of at least 1; `aperture_blades` is not negative; at most one camera is
     `active`; a camera with `animation` needs the manifest's `timeline`, and each of its arrays holds one entry or
     `frame_count`, the lens values positive.
+31. Lights and environment: only a `daz_to_blender` package has `lights`, `environment` and `tone_mapping`; light ids
+    match the id pattern and differ from each other and from the objects' and cameras' ids; `parent` and
+    `parent_bone` as rule 30; `intensity`, `intensity_scale`, `flux`, `width`, `height` and the colour channels are
+    not negative, `temperature` positive; a spot light has `spread_angle` (0-180) and `beam_exponent`, other lights
+    neither; `ies` and `environment.map` follow rule 11's paths; the environment's `intensity` and `tint` are not
+    negative; `sun_sky` has `latitude` -90..90, `longitude` -180..180, `time` 0..86399, `day`, `multiplier` and `haze`
+    not negative; the tone mapper's `shutter_speed`, `f_stop`, `cm2_factor` and `gamma` are positive, `film_iso` not
+    negative.
 
 ## DSON assets written by "Blender to Daz"
 

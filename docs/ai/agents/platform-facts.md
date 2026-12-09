@@ -754,9 +754,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   `MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam)`.
 - `App.getRenderMgr().doRender(opts)` with Render Target "Direct to File" returns when the file is written. Iray used
   the RTX 5070 (CUDA) plus CPU: 400 samples at 512x512 took 4 to 8 s per image.
-- A linear tone mapper: Film ISO 0, Burn Highlights 1, Crush Blacks 0, Vignetting 0, Saturation 1, Gamma 2.2; the
-  image is then linear with a scale of about 2.0e4 x cm2 Factor. cm2 Factor 5e-5 maps dome radiance 0.75 to 0.7514
-  (8-bit 224). `render_compare.dsa` measures this with `"calibrate": true` in the job (64x64 renders of the dome).
+- A linear tone mapper: Burn Highlights 1, Crush Blacks 0, Vignetting 0, Saturation 1, Gamma 2.2; the image is then
+  linear. At Film ISO 0 the scale is about 2.0e4 x cm2 Factor whatever the shutter and f-stop: cm2 Factor 5e-5 maps
+  dome radiance 0.75 to 0.7514 (8-bit 224); `render_compare.dsa` measures this with `"calibrate": true` in the job
+  (64x64 renders of the dome). See "Lights and environment" for ISO above 0 and tone mapping off.
 - Iray MDL sources (read only): `C:\Program Files\DAZ 3D\DAZStudio6\shaders\iray\daz_3d\`. What
   `src/dbb_format/material.py` takes from them: Uber's volume absorption is -ln(Transmitted Color) / distance and its
   scattering SSS Amount (chromatic mode: SSS Color) / distance, anisotropy SSS Direction; PBRSkin scatters
@@ -856,6 +857,73 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   Daz's model to 7e-4 px on 800 px images, not 1e-6.
 - In this DAZ Script engine `rec.list = []; rec.list.push(x)` inside a `step()` closure failed with "Cannot call
   method 'push' of null" (tests/daz/link_camera.dsa); building a local array and assigning it works.
+
+## Lights and environment (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.2, `tests/daz/light_compare.dsa`, `tests/daz/light_fit.py`, `tests/blender/light_units.py`)
+
+Iray renders of a grey plane (Iray Uber, diffuse only) lit by one light, the dome, an emitting plate and the tone
+mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Light`); constants in
+`src/dbb_format/lights.py`.
+
+- Properties, by name: lights `Illumination` (enum by index: Off, Diffuse Only, Specular Only, On), `Color`
+  (`DzColorProperty`, 8-bit with gamma 2.2), `Intensity`, `Intensity Scale`, `Photometric Mode`, `Flux` (lm; a distant
+  light: lux), `Temperature`, `Light Geometry` (Point, Rectangle, Disc, Sphere, Cylinder), `Width`, `Height` (cm), `Two
+  Sided`, `Render Emitter`, `Light Portal`, `Spread Angle`, `Beam Exponent`, `Beam Distribution`, `Light Profile` (an IES
+  file). The environment node: `Environment Mode`, `Environment Intensity`, `Environment Tint` (float colour),
+  `Environment Map` (`getMapValue()`), `Dome Rotation`, `Dome Orientation X/Y/Z`, `Draw Dome`, `SS Latitude`, `SS
+  Longitude`, `SS Day`, `SS Time`, `SS UTC Offset`, `SS Multiplier`, `SS Haze`, `SS Sun Direction` (a node). The tone
+  mapper node: `Tone Mapping Enable`, `Film ISO`, `Exposure Value`, `Shutter Speed`, `Aperture`, `cm2 Factor`, `Burn
+  Highlights`, `Crush Blacks`, `Saturation`, `Vignetting`, `Gamma`.
+- The unit is the dome: Blender world strength 1 is Environment Intensity 1 with a white map; the plane's albedo under
+  it is 0.4956. One lux of Iray is 5.06e-5 W/m² of Blender irradiance (distant 5.063e-5, area lights 5.03-5.09e-5).
+- Photometric lights (Φ = Flux x Intensity; Intensity Scale is ignored): Light Geometry Point is a Blender point light
+  of 4 x 5.06e-5 x Φ W (Iray gives every direction a disc's on-axis Φ/π); Sphere a point light of radius Height/2 and
+  5.06e-5 x Φ, Blender's soft falloff off (it dims near the sphere by about 1/(1 + r²/d²)); Rectangle an area light
+  Width along its X and Height along its Y, Disc a disc of diameter Height (Width unused: 40x10 and 10x40 discs), both
+  5.06e-5 x Φ; Two Sided: each side emits Φ; Cylinder (along its Y) is about a Width x Height rectangle at 0.40 of
+  that power (within 15%).
+- Not photometric: Intensity x Intensity Scale is the candela on the axis, no temperature. Point and sphere 4π x
+  5.06e-5 x I x S W (0.63 and 0.6297 W per 1000 measured), area lights 1.05 π x 5.06e-5 x I x S (1.008-1.11 by size),
+  distant 5.06e-5 x I x S W/m².
+- Spot: I(θ) = I0 ((cos θ - cos α) / (1 - cos α))^e, α = Spread Angle / 2, I0 = Φ (e + 1) / (2π (1 - cos α)) (the MDL
+  spot normalised to its flux); Blender spot energy 2 x 5.06e-5 x Φ (e + 1) / (1 - cos α), spot_size = Spread Angle,
+  blend 0, the falloff as a light shader (Cycles only). Beam Distribution 0 and 1 render the same. Checked at 30, 60
+  and 120 degrees with exponents 1, 4 and 20 (within 2%). Not photometric, a spot is not that light with a fixed
+  flux per Intensity x Scale: 1000 π lm per unit fits 60°/e 4 (1.008) but 90°/e 1 renders 1.21 times as bright as it
+  predicts (two shots do not settle the rule; approximate).
+- IES (Light Profile on a point light): Iray scales the profile to the flux of a physical source: a flat 100 cd
+  profile on a 1500 lm light gives 0.2508 of the light without a profile (whose candela is Φ / π, 4 times a physical
+  source's), the same at 6000 lm; not photometric, the profile is scaled to 4π x Intensity x Scale (a flat profile
+  changes nothing). The profile's nadir is the light's -Z (the ring of a test profile lands where Cycles puts it).
+  Cycles turns a file's candela into 4π / 177.83 W (`intern/cycles/util/ies.cpp`; measured 0.0708): the IES node's
+  factor times 177.83 x 5.06e-5 x Φ / (Φ_file x the light's power) on the emission strength gives Iray's plane within
+  0.3% (probe run `20261209-061852-Light`, acceptance `20261209-064506-Light`: ring and flat profiles, 1500 and 6000 lm,
+  not photometric).
+- Colour: linear Color times the temperature's black body (CIE fit, linear Rec.709), scaled back to luminance 1: a
+  grey Color 0.5 lights as white does. Iray's and Blender's black bodies agree within 1% from 2700 to 9000 K.
+- Emission (Iray Uber): 1 cd/m² is Blender emission strength 1.5955e-5; kcd/m² x 1000, cd/ft² x 10.7639, cd/cm² x
+  10000; lm is value / area cd/m² (no π), W is Luminous Efficacy x lm (default 15). Emission Temperature (default
+  6500 K) tints the colour as a light's temperature does (2700 K: chromaticity 1.925, 0.807, 0.193). In a package the
+  material properties are keyed by label, and these labels carry their units: `Emission Temperature (K)`, `Luminous
+  Efficacy (lm/W)`.
+- Dome: the map direction seen along `view` (Daz axes) is M · view, M = Ry(-oy) Rx(-ox) Rz(-oz) Ry(rotation) (Dome
+  Orientation X/Y/Z, Dome Rotation, degrees); Daz's and Blender's lat-long maps agree after the change of axes C, so
+  Blender's Mapping node (Vector) takes the rotation of C M Cᵀ.
+- Sun and sky: SS Day is a Julian day number (2457092 is 2015-03-10), SS Time local seconds; north is -Z, east +X. A
+  NOAA-style almanac puts the sun within about 0.5° of Iray's at noon. The plane's irradiance at Daz's defaults is 4.18
+  at noon and 1.53 at 9:00 (Blender units). Blender's sky texture (5.3, Multiple and Single Scattering): `sun_rotation`
+  0 puts the sun towards +Y, 90° towards +X; `sun_direction` is used by the legacy models only. Strength 0.0424 lights
+  the plane as Iray does at noon (sun at 40°); at 9:00 Blender's is 24% darker.
+- A `DzLight` is a `DzCamera` too (`inherits("DzCamera")` is true for point, spot and distant lights): test for lights
+  first.
+- Tone mapper: pixel = S x radiance (Blender units), S = 2.688 x ISO/100 x (128 / shutter) x (8 / f-stop)² x cm2
+  (Daz's defaults: 2.688, Blender exposure log2 S = 1.4265); Film ISO 0: 1.998e4 x cm2 whatever the shutter and
+  f-stop (1 s at f/1 and 1/128 s at f/8 alike, acceptance run `20261209-060510-Light`; about 1 / 5.06e-5: the pixel is
+  cd/m² x cm2); tone mapping off: the same scale, about 1.98e4, and the PNG is written without gamma (Gamma ignored:
+  25/255 and 3/255 at 10x less light). An earlier 4.03e4 for ISO 0 divided the dome's own reading by the plane's
+  albedo once too often. Blender's exposure is log2 S under the Standard view
+  transform; Burn Highlights, Crush Blacks, Saturation, Vignetting and Gamma have no counterpart.
+- Cycles (`tests/blender/light_units.py`, 5.2 and 5.3 alike): a point light of P W gives P / (4π d²) W/m², a spot the
+  same on its axis, a sun its strength, an area light radiance P / (π A).
 
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 

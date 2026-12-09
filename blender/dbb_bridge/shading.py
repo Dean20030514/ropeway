@@ -604,10 +604,17 @@ def set_bump_distances(me):
             node.inputs["Distance"].default_value = node["dbb_bump_pixels"] * pixel
 
 
-def build_material(rec, owner_label, report, images, uv_names=(), strands=False):
-    """A Blender material for a package Material record (format/SPEC.md); `strands`: for hair curves."""
+def build_material(rec, owner_label, report, images, uv_names=(), strands=False, area=None):
+    """A Blender material for a package Material record (format/SPEC.md); `strands`: for hair curves. `area`: m^2 of
+    the faces that use it (emission given in lm or W is per area; plan item 19.2)."""
     folder = report.folder
     r = M.recipe(rec, resolve=lambda p: package.resolve_image(folder, p))
+    if r.get("emission_per_area"):
+        strength = M.constant(r["inputs"]["Emission Strength"])
+        if area and area > 0.0:
+            r["inputs"]["Emission Strength"] = M.Value(strength / area)
+        else:
+            r["warnings"].append("emission in lm or W taken over 1 m^2 (no surface area)")
     mat = bpy.data.materials.new(rec["name"])
     if mat.node_tree is None:
         mat.use_nodes = True

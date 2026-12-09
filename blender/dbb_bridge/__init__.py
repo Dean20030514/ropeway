@@ -43,6 +43,9 @@ TRANSLATIONS = {
             "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
         ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
         ("*", "Set Active Camera"): "设为当前相机",
+        ("*", "Set World and Exposure"): "设置世界环境和曝光",
+        ("*", "Light the scene with the package's Iray environment as its world, and give it the exposure of "
+              "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
         ("*", "Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
               "else the first) and its render size the scene's"):
             "把交换包里的相机设为场景相机（Daz Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
@@ -305,6 +308,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Set Active Camera", default=True,
         description="Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
                     "else the first) and its render size the scene's")
+    set_world: BoolProperty(
+        name="Set World and Exposure", default=True,
+        description="Light the scene with the package's Iray environment as its world, and give it the exposure of "
+                    "Iray's tone mapping")
 
     def execute(self, context):
         path = self.filepath
@@ -312,7 +319,8 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         try:
             result = importer.import_package(folder, context, apply_daz_pose=self.apply_daz_pose,
                                              subdivision=self.subdivision, animation=self.animation,
-                                             set_timeline=self.set_timeline, set_camera=self.set_camera)
+                                             set_timeline=self.set_timeline, set_camera=self.set_camera,
+                                             set_world=self.set_world)
         except Exception as e:  # report every failure in the UI instead of a traceback
             self.report({"ERROR"}, f"{type(e).__name__}: {e}")
             return {"CANCELLED"}
@@ -323,10 +331,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         for w in result["warnings"][:20]:
             self.report({"WARNING"}, w)
         done = {"pose": "Posed", "sliders": "Added sliders to"}.get(result.get("update"), "Imported")
-        cams = len(result.get("cameras") or {})
-        what = " and ".join(([f"{len(result['objects'])} objects"] if result["objects"] or not cams else [])
-                            + ([f"{cams} cameras"] if cams else []))
-        self.report({"INFO"}, f"{done} {what} in {result['timings']['total']:.1f} s")
+        self.report({"INFO"}, f"{done} {importer.what_imported(result)} in {result['timings']['total']:.1f} s")
         return {"FINISHED"}
 
 

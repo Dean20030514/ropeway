@@ -19,7 +19,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import cameras, hair, hdshape, shading
+from . import cameras, hair, hdshape, lighting, shading
 from .dbb_format import arkit, axes, dson, formula, package, pose, shells, sliders
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
@@ -158,6 +158,7 @@ class Report:
         self.animation = None  # what animation.import_animation keyed (None: the package has none, or not asked)
         self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
         self.cameras = {}  # Camera record id -> what cameras.build_cameras made (plan item 19.1)
+        self.lights = {}  # Light record id -> what lighting.build_lights made (plan item 19.2)
 
     def warn(self, text):
         self.warnings.append(text)
@@ -175,6 +176,7 @@ class Report:
             "sliders": self.sliders,
             "animation": self.animation,
             "cameras": self.cameras,
+            "lights": self.lights,
         }
 
 
@@ -237,8 +239,14 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
 
     if uv_names is None:
         uv_names = made
-    for mat in rec["materials"]:
-        me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names))
+    # each material's area (m^2): emission in lm or W is per area (plan item 19.2)
+    face_area = np.empty(len(me.polygons), dtype=np.float64)
+    me.polygons.foreach_get("area", face_area)
+    areas = np.bincount(np.asarray(m["face_materials"], dtype=np.int64), weights=face_area,
+                        minlength=len(rec["materials"])) if len(face_area) else np.zeros(len(rec["materials"]))
+    for i, mat in enumerate(rec["materials"]):
+        me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names,
+                                                   area=float(areas[i])))
     me.polygons.foreach_set("material_index", array("i", m["face_materials"]))
     shading.set_bump_distances(me)
     me.shade_smooth()
@@ -1410,12 +1418,24 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     return counts
 
 
+def what_imported(result):
+    """'N objects and M cameras and K lights' for an import's result (the objects left out when only cameras or
+    lights came)."""
+    cams = len(result.get("cameras") or {})
+    lights = len(result.get("lights") or {})
+    parts = [f"{len(result['objects'])} objects"] if result["objects"] or not (cams or lights) else []
+    return " and ".join(parts + ([f"{cams} cameras"] if cams else []) + ([f"{lights} lights"] if lights else []))
+
+
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                   set_camera=True):
-    """Import every object and camera of the package into a new collection. Returns the report as a dict.
+                   set_camera=True, set_world=True):
+    """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
-    19.1, format/SPEC.md "Cameras"; the result's "cameras" lists the cameras made).
+    19.1, format/SPEC.md "Cameras"; the result's "cameras" lists the cameras made). The lights come in always (the
+    result's "lights" lists them); `set_world`: the scene's world from the package's Iray environment and its view
+    exposure from Iray's tone mapper (plan item 19.2, format/SPEC.md "Lights and environment"; the result's "scene"
+    has "world" and "exposure" when they changed).
 
     `animation`: key the package's animation when it has one (format/SPEC.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
@@ -1469,6 +1489,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         rec["conform_target"] = rid
         attached[rec["id"]] = (mesh_obj, rig)
     camera_recs = pkg.manifest.get("cameras") or []
+    light_recs = pkg.manifest.get("lights") or []
     animated = animation and pkg.manifest.get("timeline") is not None and (any(
         r.get("animation") or r.get("cache") for r in ordered) or any(c.get("animation") for c in camera_recs))
     if animated and not apply_daz_pose:
@@ -1477,7 +1498,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
     _object_mode(context)
-    collection = bpy.data.collections.new((ordered or camera_recs)[0]["label"])
+    firsts = ordered or camera_recs or light_recs
+    collection = bpy.data.collections.new(firsts[0]["label"] if firsts else lighting.WORLD_NAME)
     context.scene.collection.children.link(collection)
     images = {}
     rigs = {}  # root figure id -> armature object (a stand-in's: the armature already in the scene)
@@ -1658,6 +1680,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     cams = cameras.build_cameras(context, pkg.manifest, collection, holder_of, report)
     if set_camera:
         cameras.set_scene_camera(context, pkg.manifest, cams, report)
+    made_lights = lighting.build_lights(context, pkg.manifest, collection, holder_of, report)
+    if set_world:
+        lighting.set_world(context, pkg.manifest, made_lights, report)
 
     t = time.monotonic()
     for rec in roots + followers:

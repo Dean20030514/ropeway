@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 19.1 acceptance 3, Daz side: cameras alone go to Blender the way the plugin's one-click "Send to Blender"
-// item sends (the settings a dialog would have saved, then Send to Blender.dsa with {quick: true}) through a test
-// mailbox, once per Blender round (job.rounds: 5.2, then 5.3). The scene holds two cameras and a node that is no camera.
-// First round: one camera selected, "every camera" off: that camera alone goes (the other stays). Second round: nothing
-// selected, "every camera" on: both cameras go, the node does not. Started by tests/link_camera.py, which checks Daz's
-// log for the status line of each quiet send (and no message box); tests/blender/link_camera.py checks what Blender
-// made.
+// Plan item 19.1 acceptance 3 and plan item 19.2, Daz side: cameras alone and lights alone go to Blender the way the
+// plugin's one-click "Send to Blender" item sends (the settings a dialog would have saved, then Send to Blender.dsa
+// with {quick: true}) through a test mailbox, once per Blender round (job.rounds: 5.2, 5.3, 5.2, 5.3). The scene holds two
+// cameras, two lights and a node that is neither. Round 1: one camera selected, "every camera" off: that camera alone
+// goes. Round 2: nothing selected, "every camera" on: both cameras go, the lights and the node do not (a light is a
+// DzCamera too). Round 3: one light selected, "every light" on: both lights go, once each, no camera. Round 4: nothing
+// selected, "every light" on: both lights. Started by tests/link_camera.py, which checks Daz's log for the status line
+// of each quiet send (and no message box); tests/blender/link_camera.py checks what Blender made.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {}, timings: {}, rounds: [] };
@@ -32,6 +33,7 @@
     }
 
     let cam = null;
+    let light = null;
     step("scene", function () {
         const box = new DzNode(); // an unselected node besides the camera
         box.setName("dbb_link_other");
@@ -55,6 +57,18 @@
         other.getYPosControl().setValue(120);
         other.getZPosControl().setValue(150);
         other.aimAt(new DzVec3(0, 100, 0));
+        light = new DzPointLight();
+        light.setName("dbb_link_light");
+        light.setLabel("Link Light");
+        Scene.addNode(light);
+        light.getYPosControl().setValue(250);
+        const light2 = new DzSpotLight();
+        light2.setName("dbb_link_light2");
+        light2.setLabel("Other Light");
+        Scene.addNode(light2);
+        light2.getXPosControl().setValue(150);
+        light2.getYPosControl().setValue(200);
+        light2.aimAt(new DzVec3(0, 100, 0));
         const opts = App.getRenderMgr().getRenderOptions();
         out.info.renderSize = [opts.imageSize.width, opts.imageSize.height];
     });
@@ -69,15 +83,20 @@
                 return l.length ? l[0] : null;
             }, waitMs, "no new Blender listened");
         });
-        if (!blender || !cam) { return; }
+        if (!blender || !cam || !light) { return; }
         used[blender.pid] = true;
         rec.blender = { pid: blender.pid, version: blender.program.app_version };
-        const all = k > 0; // the second round: nothing selected, every camera
-        const expected = all ? ["Link Camera", "Other Camera"] : ["Link Camera"];
+        const plan = [
+            { select: cam, allCameras: false, allLights: false, cameras: ["Link Camera"], lights: [] },
+            { select: null, allCameras: true, allLights: false, cameras: ["Link Camera", "Other Camera"], lights: [] },
+            { select: light, allCameras: false, allLights: true, cameras: [], lights: ["Link Light", "Other Light"] },
+            { select: null, allCameras: false, allLights: true, cameras: [], lights: ["Link Light", "Other Light"] }
+        ][k];
+        if (!plan) { throw new Error("no plan for round " + (k + 1)); }
         step("send" + k, function () {
             Scene.selectAllNodes(false);
-            if (!all) {
-                cam.select(true);
+            if (plan.select) {
+                plan.select.select(true);
             }
             const names = [];
             const sel = Scene.getSelectedNodeList();
@@ -92,21 +111,24 @@
             st.setBoolValue("simulation", true);
             st.setBoolValue("send", true);
             st.setStringValue("slidersOff", "");
-            st.setBoolValue("allCameras", all);
+            st.setBoolValue("allCameras", plan.allCameras);
+            st.setBoolValue("allLights", plan.allLights);
             const t = Date.now();
             const s = new DzScript();
             if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
             s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: [job.out + "/content"] }]);
             rec.sendMs = Date.now() - t;
-            rec.folder = job.out + "/quick-" + k + "/" + (all ? "Scene" : String(cam.getLabel()));
+            rec.folder = job.out + "/quick-" + k + "/" + (plan.select ? String(plan.select.getLabel()) : "Scene");
             const m = JSON.parse(dbb.readText(rec.folder + "/manifest.json"));
             rec.objects = m.objects.length;
-            const labels = [];
-            (m.cameras || []).forEach(function (c) { labels.push(String(c.label)); });
-            rec.cameras = labels;
-            if (rec.objects !== 0 || labels.slice().sort().join("|") !== expected.join("|")) {
-                throw new Error("the package holds " + rec.objects + " objects and cameras " + labels.join(", ")
-                    + ", not " + expected.join(", "));
+            const labels = function (list) {
+                return (list || []).map(function (c) { return String(c.label); }).sort().join("|");
+            };
+            rec.cameras = labels(m.cameras);
+            rec.lights = labels(m.lights);
+            if (rec.objects !== 0 || rec.cameras !== plan.cameras.join("|") || rec.lights !== plan.lights.join("|")) {
+                throw new Error("the package holds " + rec.objects + " objects, cameras " + rec.cameras + " and lights "
+                    + rec.lights + ", not cameras " + plan.cameras.join("|") + " and lights " + plan.lights.join("|"));
             }
         });
     });

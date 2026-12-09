@@ -3,19 +3,22 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender": exports the selected figures, props (with everything fitted to them) and cameras as an exchange
+// "Daz to Blender": exports the selected figures, props (with everything fitted to them), cameras and lights, with
+// Iray's environment and tone mapper, as an exchange
 // package that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
-// animation, simulation, poseOnly, allCameras, send, mailbox, contentDirs } to DzScript.execute(); nothing is shown
+// animation, simulation, poseOnly, allCameras, allLights, send, mailbox, contentDirs } to DzScript.execute(); nothing
+// is shown
 // then, and nothing is sent unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js
 // sliderGroups() keys; none when left out); animation: export the play range frame by frame; simulation (with
 // animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (format/SPEC.md "Slider updates"); allCameras
-// (plan item 19.1): every camera in the scene goes too, also when nothing is selected; contentDirs
+// (plan item 19.1): every camera in the scene goes too, also when nothing is selected; allLights (plan item 19.2):
+// every point, spot and distant light, likewise; contentDirs
 // (tests): the folders the package lists instead of Daz's content directories. DzScript.result() gives null in Daz
 // Studio 6.26: callers that need the report call dbb_export.js exportPackage() and dbb_link.js themselves.
 // { quick: true, poseOnly, mailbox, contentDirs } is the plugin's one-click "Send to Blender" item (plan item 12.1)
@@ -71,6 +74,7 @@
             sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; }),
             animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
             allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
+            allLights: !poseOnly && settings.getBoolValue("allLights", false),
             poseOnly: poseOnly, send: settings.getBoolValue("send", true) };
     }
 
@@ -151,6 +155,13 @@
         camBox.checked = settings.getBoolValue("allCameras", false);
         dlg.addWidget(camBox);
 
+        // plan item 19.2: the scene's lights besides those selected (none in a pose or slider update); Iray's
+        // environment and tone mapper always go
+        const lightBox = new DzCheckBox(dlg);
+        lightBox.text = "Export every light in the scene, not only the selected ones";
+        lightBox.checked = settings.getBoolValue("allLights", false);
+        dlg.addWidget(lightBox);
+
         // plan item 14.2: the figure is in Blender already, only its pose and animation go (format/SPEC.md "Pose
         // updates"); its morphs and sliders above still name the rest shape Blender knows it by
         const poseBox = new DzCheckBox(dlg);
@@ -166,7 +177,7 @@
         let folderKind = poseStart;
         function updateKind() {
             const kind = slidersBox.checked ? "sliders" : poseBox.checked;
-            hdBox.enabled = camBox.enabled = !kind;
+            hdBox.enabled = camBox.enabled = lightBox.enabled = !kind;
             animBox.enabled = !slidersBox.checked;
             simBox.enabled = !kind && animBox.checked;
             activeBox.enabled = morphEdit.enabled = !slidersBox.checked;
@@ -174,7 +185,7 @@
             if (String(folderEdit.text) === suggested(folderKind)) { folderEdit.text = suggested(kind); }
             folderKind = kind;
         }
-        hdBox.enabled = camBox.enabled = !poseStart;
+        hdBox.enabled = camBox.enabled = lightBox.enabled = !poseStart;
         simBox.enabled = !poseStart && animBox.checked;
         connect(animBox, "toggled(bool)", function (on) { simBox.enabled = on && !poseBox.checked && !slidersBox.checked; });
         connect(poseBox, "toggled(bool)", function (on) {
@@ -204,6 +215,7 @@
         const slidersOnly = slidersBox.checked;
         settings.setBoolValue("hd", hdBox.checked);
         settings.setBoolValue("allCameras", camBox.checked);
+        settings.setBoolValue("allLights", lightBox.checked);
         if (!slidersOnly) {
             settings.setBoolValue("animation", animBox.checked);
             settings.setBoolValue("simulation", simBox.checked);
@@ -218,7 +230,8 @@
             hd: hdBox.checked && !update,
             sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
             animation: animBox.checked && !slidersOnly, simulation: animBox.checked && simBox.checked && !update,
-            allCameras: camBox.checked && !update, poseOnly: poseOnly, slidersOnly: slidersOnly,
+            allCameras: camBox.checked && !update, allLights: lightBox.checked && !update, poseOnly: poseOnly,
+            slidersOnly: slidersOnly,
             send: sendBox.checked };
     }
 
@@ -273,6 +286,9 @@
         (r.cameras || []).forEach(function (c) {
             lines.push(c.label + " (camera" + (c.animated ? ", animated" : "") + ")");
         });
+        (r.lights || []).forEach(function (l) {
+            lines.push(l.label + " (light)");
+        });
         if (r.animation) {
             lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps"
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));
@@ -293,11 +309,12 @@
     const preset = arg && arg.folder ? arg : null;
     const quick = !preset && !!arg && arg.quick === true;
     const quickPose = quick && arg.poseOnly === true;
-    // nothing selected: only the scene's cameras can go, when the one-click send's saved settings (or the dialog)
-    // say so
-    if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !dbb.sceneCameras().length
-            || (quick && hasSaved() && !settings.getBoolValue("allCameras", false)))) {
-        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop or a camera first.",
+    // nothing selected: only the scene's cameras and lights can go, when the one-click send's saved settings (or the
+    // dialog) say so
+    const sceneAll = (dbb.sceneCameras().length && (!quick || !hasSaved() || settings.getBoolValue("allCameras", false)))
+        || (dbb.sceneLights().length && (!quick || !hasSaved() || settings.getBoolValue("allLights", false)));
+    if (!preset && Scene.getNumSelectedNodes() === 0 && (quickPose || !sceneAll)) {
+        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop, a camera or a light first.",
             "Send to Blender", "&OK");
         return;
     }
@@ -317,7 +334,8 @@
         result = dbb.exportPackage({ folder: opts.folder, nodes: opts.nodes || null, morphs: opts.morphs || [],
             activeMorphs: !!opts.activeMorphs, hd: !!opts.hd, sliders: opts.sliders || [],
             animation: !!opts.animation, simulation: !!opts.simulation, poseOnly: !!opts.poseOnly,
-            slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras, contentDirs: opts.contentDirs || null });
+            slidersOnly: !!opts.slidersOnly, allCameras: !!opts.allCameras, allLights: !!opts.allLights,
+            contentDirs: opts.contentDirs || null });
         // from the dialog: as ticked; from another script: only with send: true (a test must not reach a real Blender)
         if (result.ok && (preset ? opts.send === true : opts.send !== false)) {
             result.link = send(result, opts);

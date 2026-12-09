@@ -30,6 +30,11 @@ CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 # AnimatedChannel.channel (format/SPEC.md "Animation"): the BonePose channels
 ANIMATED_BONE_CHANNELS = ("rotation", "translation", "scale", "general_scale")
 ROTATION_ORDERS = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
+# Light.kind, Light.shape and Environment.mode (format/SPEC.md "Lights and environment"): Daz's light classes, the items
+# of Light Geometry and of Environment Mode
+LIGHT_KINDS = ("point", "spot", "distant")
+LIGHT_SHAPES = ("point", "rectangle", "disc", "sphere", "cylinder")
+ENVIRONMENT_MODES = ("dome_and_scene", "dome_only", "sun_sky_only", "scene_only")
 # Object.update (format/SPEC.md "Pose updates", "Slider updates")
 UPDATES = ("pose", "sliders")
 
@@ -62,6 +67,9 @@ RECORDS = {
         "timeline": F("Timeline|null", "no"),
         "content_dirs": F("array<string>", "no"),
         "cameras": F("array<Camera>", "no"),
+        "lights": F("array<Light>", "no"),
+        "environment": F("Environment|null", "no"),
+        "tone_mapping": F("ToneMapping|null", "no"),
     },
     "Timeline": {
         "fps": F("number"),
@@ -140,6 +148,63 @@ RECORDS = {
         "focal_length": F("array<number>"),
         "focal_distance": F("array<number>"),
         "f_stop": F("array<number>"),
+    },
+    "Light": {
+        "id": F("string"),
+        "name": F("string"),
+        "label": F("string"),
+        "parent": F("string|null"),
+        "parent_bone": F("string|null", "no"),
+        "world_matrix": F("mat4"),
+        "kind": F("string", values=LIGHT_KINDS),
+        "illumination": F("string", values=("on", "off", "diffuse", "specular")),
+        "color": F("vec3"),
+        "intensity": F("number"),
+        "intensity_scale": F("number"),
+        "photometric": F("boolean"),
+        "flux": F("number"),
+        "temperature": F("number"),
+        "shape": F("string", values=LIGHT_SHAPES),
+        "width": F("number"),
+        "height": F("number"),
+        "two_sided": F("boolean"),
+        "render_emitter": F("boolean"),
+        "portal": F("boolean"),
+        "spread_angle": F("number", "no"),
+        "beam_exponent": F("number", "no"),
+        "ies": F("string|null", "no"),
+    },
+    "Environment": {
+        "mode": F("string", values=ENVIRONMENT_MODES),
+        "intensity": F("number"),
+        "tint": F("vec3"),
+        "map": F("string|null"),
+        "rotation": F("number"),
+        "orientation": F("vec3"),
+        "draw_dome": F("boolean"),
+        "sun_sky": F("SunSky"),
+    },
+    "SunSky": {
+        "latitude": F("number"),
+        "longitude": F("number"),
+        "day": F("integer"),
+        "time": F("number"),
+        "utc_offset": F("number"),
+        "sun_node": F("mat4|null"),
+        "multiplier": F("number"),
+        "haze": F("number"),
+    },
+    "ToneMapping": {
+        "enabled": F("boolean"),
+        "film_iso": F("number"),
+        "shutter_speed": F("number"),
+        "f_stop": F("number"),
+        "cm2_factor": F("number"),
+        "burn_highlights": F("number"),
+        "crush_blacks": F("number"),
+        "saturation": F("number"),
+        "vignetting": F("number"),
+        "gamma": F("number"),
     },
     "Animation": {
         "world_matrices": F("array<mat4>"),
@@ -1100,8 +1165,9 @@ def validate_manifest(manifest, strict=True):
     if not CREATED_PATTERN.match(manifest["created"]):
         errors.append("created: expected UTC ISO 8601 time ending in Z")
     if manifest["direction"] == "daz_to_blender":
-        if not manifest["objects"] and not manifest.get("cameras"):
-            errors.append("objects: daz_to_blender needs at least one object or camera")
+        if not (manifest["objects"] or manifest.get("cameras") or manifest.get("lights")
+                or manifest.get("environment")):
+            errors.append("objects: daz_to_blender needs at least one object, camera, light or an environment")
         if manifest["assets"]:
             errors.append("assets: must be empty for daz_to_blender")
     elif not manifest["assets"]:
@@ -1137,6 +1203,7 @@ def validate_manifest(manifest, strict=True):
         if entry["file"] != f"objects/{oid}.json":
             errors.append(f"objects[{i}].file: must be 'objects/{oid}.json'")
     _camera_rules(manifest, ids, timeline, errors)
+    _light_rules(manifest, ids, errors)
     return errors
 
 
@@ -1186,6 +1253,67 @@ def _camera_rules(manifest, object_ids, timeline, errors):
         errors.append("cameras: more than one is active")
 
 
+def _light_rules(manifest, object_ids, errors):
+    """Rule 31 but the parent's bones (validate_package_data)."""
+    lights = manifest.get("lights") or []
+    for key in ("lights", "environment", "tone_mapping"):
+        if manifest.get(key) and manifest["direction"] != "daz_to_blender":
+            errors.append(f"{key}: only a daz_to_blender package carries it")
+    taken = set(object_ids) | {cam["id"] for cam in manifest.get("cameras") or []}
+    seen = set()
+    for i, light in enumerate(lights):
+        path = f"lights[{i}]"
+        lid = light["id"]
+        if not ID_PATTERN.match(lid) or lid in (".", ".."):
+            errors.append(f"{path}.id: {lid!r} may use only letters, digits, '_', '-', '.'")
+        if lid in seen or lid in taken:
+            errors.append(f"{path}.id: duplicate id {lid!r}")
+        seen.add(lid)
+        if light["parent"] is not None and light["parent"] not in object_ids:
+            errors.append(f"{path}.parent: {light['parent']!r} is not an object in the package")
+        if light.get("parent_bone") is not None and light["parent"] is None:
+            errors.append(f"{path}.parent_bone: needs a parent")
+        for key in ("intensity", "intensity_scale", "flux", "width", "height"):
+            if light[key] < 0:
+                errors.append(f"{path}.{key}: must not be negative")
+        if not light["temperature"] > 0:
+            errors.append(f"{path}.temperature: must be positive")
+        if any(c < 0 for c in light["color"]):
+            errors.append(f"{path}.color: channels must not be negative")
+        spot = ("spread_angle", "beam_exponent")
+        if light["kind"] == "spot":
+            for key in spot:
+                if light.get(key) is None:
+                    errors.append(f"{path}.{key}: a spot light needs it")
+            if light.get("spread_angle") is not None and not 0 <= light["spread_angle"] <= 180:
+                errors.append(f"{path}.spread_angle: expected 0-180 degrees")
+        elif any(light.get(key) is not None for key in spot):
+            errors.append(f"{path}: spread_angle and beam_exponent are for spot lights")
+        problem = image_path_problem(light.get("ies"))
+        if problem:
+            errors.append(f"{path}.ies: {problem}")
+    env = manifest.get("environment")
+    if env:
+        problem = image_path_problem(env["map"])
+        if problem:
+            errors.append(f"environment.map: {problem}")
+        if env["intensity"] < 0 or any(c < 0 for c in env["tint"]):
+            errors.append("environment: intensity and tint must not be negative")
+        sky = env["sun_sky"]
+        if not -90 <= sky["latitude"] <= 90 or not -180 <= sky["longitude"] <= 180:
+            errors.append("environment.sun_sky: latitude must be within -90..90, longitude -180..180")
+        if not 0 <= sky["time"] < 86400 or sky["day"] < 0 or sky["multiplier"] < 0 or sky["haze"] < 0:
+            errors.append("environment.sun_sky: time must be within 0..86399 seconds; day, multiplier and haze not "
+                          "negative")
+    tm = manifest.get("tone_mapping")
+    if tm:
+        for key in ("shutter_speed", "f_stop", "cm2_factor", "gamma"):
+            if not tm[key] > 0:
+                errors.append(f"tone_mapping.{key}: must be positive")
+        if tm["film_iso"] < 0:
+            errors.append("tone_mapping.film_iso: must not be negative")
+
+
 def validate_package_data(manifest, objects, strict=True):
     """Validate a manifest and its Object records (dict id -> Object). Returns a list of error strings."""
     errors = validate_manifest(manifest, strict)
@@ -1217,20 +1345,22 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"{path}.{key}: {ref!r} is not an object in the package")
             elif key == "conform_target" and types[ref] != "figure":
                 errors.append(f"{path}.conform_target: {ref!r} is not a figure")
-    for i, cam in enumerate(manifest.get("cameras") or []):  # rule 30, the parent's bones
-        bone, parent = cam.get("parent_bone"), cam["parent"]
-        if bone is None or parent not in valid:
-            continue
-        if types[parent] != "figure":
-            errors.append(f"cameras[{i}].parent_bone: {parent!r} is not a figure")
-        elif bone not in {b["name"] for b in objects[parent]["skeleton"]}:
-            errors.append(f"cameras[{i}].parent_bone: {bone!r} is not a bone of {parent!r}")
+    for key in ("cameras", "lights"):  # rules 30 and 31, the parent's bones
+        for i, rec in enumerate(manifest.get(key) or []):
+            bone, parent = rec.get("parent_bone"), rec["parent"]
+            if bone is None or parent not in valid:
+                continue
+            if types[parent] != "figure":
+                errors.append(f"{key}[{i}].parent_bone: {parent!r} is not a figure")
+            elif bone not in {b["name"] for b in objects[parent]["skeleton"]}:
+                errors.append(f"{key}[{i}].parent_bone: {bone!r} is not a bone of {parent!r}")
     updates = sum(1 for oid in valid if objects[oid].get("update") is not None)
     if 0 < updates < len(valid):  # rule 26, all or none
         errors.append(f"objects: {updates} of {len(valid)} objects are updates; a package with an update holds "
                       f"updates only")
-    if updates and manifest.get("cameras"):  # rule 26, updates only
-        errors.append("cameras: a package with updates holds no cameras")
+    for key in ("cameras", "lights", "environment", "tone_mapping"):  # rule 26, updates only
+        if updates and manifest.get(key):
+            errors.append(f"{key}: a package with updates holds no {key.replace('_', ' ')}")
     kinds = sorted({objects[oid]["update"] for oid in valid if objects[oid].get("update") is not None})
     if len(kinds) > 1:  # rule 26, one kind
         errors.append(f"objects: updates of kinds {', '.join(kinds)}; a package holds one kind")

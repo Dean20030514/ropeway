@@ -1282,6 +1282,68 @@ def add_cube_cameras(manifest, objects):
     return manifest, objects
 
 
+# ----------------------------------------------- lights (plan item 19.2, format/SPEC.md "Lights and environment")
+
+def light(lid, matrix, kind="point", shape="point", photometric=True, flux=1500.0, intensity=1.0, scale=None,
+          color=(1.0, 1.0, 1.0), temperature=6500.0, width=10.0, height=10.0, two_sided=False, illumination="on",
+          spread=60.0, exponent=4.0, ies=None, parent=None, parent_bone=None):
+    """A Light record (format/SPEC.md "Light"); scale: Intensity Scale, by default Daz's for the kind."""
+    rec = {"id": lid, "name": lid, "label": lid.replace("_", " "), "parent": parent,
+           "world_matrix": [list(map(float, r)) for r in matrix], "kind": kind, "illumination": illumination,
+           "color": [float(c) for c in color], "intensity": float(intensity),
+           "intensity_scale": float(scale if scale is not None else (1000.0 if kind == "point" else 1.0)),
+           "photometric": photometric, "flux": float(flux), "temperature": float(temperature), "shape": shape,
+           "width": float(width), "height": float(height), "two_sided": two_sided, "render_emitter": True,
+           "portal": False}
+    if kind == "spot":
+        rec["spread_angle"], rec["beam_exponent"] = float(spread), float(exponent)
+    if ies is not None:
+        rec["ies"] = ies
+    if parent_bone is not None:
+        rec["parent_bone"] = parent_bone
+    return rec
+
+
+def environment(mode="dome_and_scene", intensity=1.0, tint=(1.0, 1.0, 1.0), image="C:/Temp/DbbContent/sky.hdr",
+                rotation=0.0, orientation=(0.0, 0.0, 0.0), draw_dome=True):
+    """An Environment record (format/SPEC.md "Environment")."""
+    return {"mode": mode, "intensity": float(intensity), "tint": [float(c) for c in tint], "map": image,
+            "rotation": float(rotation), "orientation": [float(a) for a in orientation], "draw_dome": draw_dome,
+            "sun_sky": sun_sky()}
+
+
+def sun_sky(time=64800.0, sun_node=None):
+    """A SunSky record (format/SPEC.md "SunSky"): Daz's defaults (Salt Lake City, 2015-03-10, 18:00 local)."""
+    return {"latitude": 40.764259338378906, "longitude": -111.89722442626953, "day": 2457092, "time": float(time),
+            "utc_offset": -6.0, "sun_node": sun_node, "multiplier": 0.10132, "haze": 0.0}
+
+
+def tone_mapping(iso=100.0, shutter=128.0, f_stop=8.0, cm2=1.0, enabled=True):
+    """A ToneMapping record (format/SPEC.md "ToneMapping"), by default what a new Daz scene renders with."""
+    return {"enabled": enabled, "film_iso": float(iso), "shutter_speed": float(shutter), "f_stop": float(f_stop),
+            "cm2_factor": float(cm2), "burn_highlights": 1.0, "crush_blacks": 0.0, "saturation": 1.0,
+            "vignetting": 0.0, "gamma": 2.2}
+
+
+def add_cube_lights(manifest, objects):
+    """Adds four lights, Daz's environment and tone mapping to a cube figure package: "Key" (a spot on the figure's
+    bone `upper`), "Panel" (a two-sided rectangle), "Bulb" (a sphere, not photometric, tinted) and "Sun" (distant,
+    3000 K)."""
+    manifest["lights"] = [
+        light("Key", look_at([60.0, 120.0, 80.0], [0.0, 10.0, 0.0]), kind="spot", spread=50.0, exponent=8.0,
+              parent="CubeFigure", parent_bone="upper"),
+        light("Panel", look_at([-80.0, 60.0, 40.0], [0.0, 20.0, 0.0]), shape="rectangle", width=60.0, height=30.0,
+              two_sided=True, flux=4000.0),
+        light("Bulb", look_at([0.0, 150.0, -60.0], [0.0, 0.0, 0.0]), shape="sphere", width=12.0, height=12.0,
+              photometric=False, intensity=0.8, color=(1.0, 0.8, 0.6)),
+        light("Sun", look_at([100.0, 300.0, 200.0], [0.0, 0.0, 0.0]), kind="distant", flux=20000.0,
+              temperature=3000.0),
+    ]
+    manifest["environment"] = environment()
+    manifest["tone_mapping"] = tone_mapping()
+    return manifest, objects
+
+
 def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):
     """An AssetEntry of a displacement map of the cube figure (format/SPEC.md "Displacement maps")."""
     name = f"Cube_Figure_{material}_20261205-120000"

@@ -174,7 +174,8 @@ class RuleTest(unittest.TestCase):
         self.root = _support.sample_d2b()
         self.root["manifest"]["objects"] = []
         self.root["objects"] = {}
-        self.root["manifest"].pop("cameras")  # cameras alone make a package (test_30_cameras)
+        for key in ("cameras", "lights", "environment"):  # each alone makes a package (tests 30, 31)
+            self.root["manifest"].pop(key)
         self.assertReported("at least one object")
         b2d = synth.blender_to_daz_manifest()
         b2d["assets"] = []
@@ -866,18 +867,87 @@ class RuleTest(unittest.TestCase):
         # cameras alone; none in updates or towards Daz (plan item 19.3 adds that way)
         self.root = _support.sample_d2b()
         self.root["manifest"]["objects"], self.root["objects"] = [], {}
-        for c in self.root["manifest"]["cameras"]:
+        for c in self.root["manifest"]["cameras"] + self.root["manifest"]["lights"]:
             c["parent"] = None
             c.pop("parent_bone", None)
         self.assertEqual(_support.validate_root(self.root), [])
         self.root["manifest"]["cameras"] = []
-        self.assertReported("at least one object or camera")
+        self.root["manifest"].pop("lights")
+        self.root["manifest"].pop("environment")
+        self.assertReported("at least one object, camera, light or an environment")
         self.root = _update_sample()
         self.root["manifest"]["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
         self.assertReported("a package with updates holds no cameras")
         b2d = synth.blender_to_daz_manifest()
         b2d["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
         self.assertTrue(any("only a daz_to_blender package carries cameras" in e for e in schema.validate_manifest(b2d)))
+
+    def test_31_lights(self):
+        # plan item 19.2: Daz's lights, environment and tone mapping
+        def manifest(m, key, value):
+            m[key] = value
+
+        cases = [
+            (lambda m, ls: ls[0].__setitem__("parent", "Nobody"), "'Nobody' is not an object in the package"),
+            (lambda m, ls: ls[1].__setitem__("id", "Shot"), "duplicate id 'Shot'"),
+            (lambda m, ls: ls[1].__setitem__("id", "Hat"), "duplicate id 'Hat'"),
+            (lambda m, ls: ls[2].__setitem__("id", ls[1]["id"]), "duplicate id"),
+            (lambda m, ls: ls[1].__setitem__("id", "a b"), "may use only"),
+            (lambda m, ls: ls[0].__setitem__("parent_bone", "elbow"), "'elbow' is not a bone of 'CubeFigure'"),
+            (lambda m, ls: ls[0].__setitem__("parent", None), "lights[0].parent_bone: needs a parent"),
+            (lambda m, ls: ls[1].__setitem__("flux", -1.0), "lights[1].flux: must not be negative"),
+            (lambda m, ls: ls[1].__setitem__("width", -1.0), "lights[1].width: must not be negative"),
+            (lambda m, ls: ls[2].__setitem__("temperature", 0.0), "temperature: must be positive"),
+            (lambda m, ls: ls[2].__setitem__("color", [1.0, -0.1, 0.0]), "color: channels must not be negative"),
+            (lambda m, ls: ls[0].pop("spread_angle"), "lights[0].spread_angle: a spot light needs it"),
+            (lambda m, ls: ls[0].__setitem__("spread_angle", 200.0), "spread_angle: expected 0-180 degrees"),
+            (lambda m, ls: ls[1].__setitem__("beam_exponent", 4.0), "are for spot lights"),
+            (lambda m, ls: ls[1].__setitem__("kind", "area"), "lights[1].kind"),
+            (lambda m, ls: ls[1].__setitem__("shape", "box"), "lights[1].shape"),
+            (lambda m, ls: ls[1].__setitem__("illumination", "half"), "lights[1].illumination"),
+            (lambda m, ls: ls[1].__setitem__("ies", "../x.ies"), "lights[1].ies: a relative path must stay"),
+            (lambda m, ls: ls[1].__setitem__("ies", "C:\\x.ies"), "lights[1].ies: must be non-empty and use '/'"),
+            (lambda m, ls: m["environment"].__setitem__("map", "sky.hdr"), "environment.map: a relative path"),
+            (lambda m, ls: m["environment"].__setitem__("mode", "sky"), "environment.mode"),
+            (lambda m, ls: m["environment"].__setitem__("intensity", -1.0), "intensity and tint must not be negative"),
+            (lambda m, ls: m["tone_mapping"].__setitem__("shutter_speed", 0.0), "shutter_speed: must be positive"),
+            (lambda m, ls: m["tone_mapping"].__setitem__("film_iso", -1.0), "film_iso: must not be negative"),
+            (lambda m, ls: manifest(m, "environment", {"mode": "dome_only"}), "environment.intensity"),
+            (lambda m, ls: m["environment"]["sun_sky"].__setitem__("latitude", 91.0), "latitude must be within"),
+            (lambda m, ls: m["environment"]["sun_sky"].__setitem__("time", 86400.0), "time must be within"),
+            (lambda m, ls: m["environment"]["sun_sky"].__setitem__("day", 1.5), "sun_sky.day"),
+            (lambda m, ls: ls[1].__setitem__("glow", 1.0), "unknown field"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                m = self.root["manifest"]
+                self.assertEqual([x["id"] for x in m["lights"]], ["Key", "Panel", "Bulb", "Sun"])
+                mutate(m, m["lights"])
+                self.assertReported(text)
+        # lights alone make a package; none in updates or towards Daz
+        self.root = _support.sample_d2b()
+        m = self.root["manifest"]
+        m["objects"], self.root["objects"], m["cameras"] = [], {}, []
+        for x in m["lights"]:
+            x["parent"] = None
+            x.pop("parent_bone", None)
+        self.assertEqual(_support.validate_root(self.root), [])
+        for key, text in (("lights", "holds no lights"), ("environment", "holds no environment"),
+                          ("tone_mapping", "holds no tone mapping")):
+            with self.subTest(key=key):
+                self.root = _update_sample()
+                sample = _support.sample_d2b()["manifest"]
+                self.root["manifest"][key] = sample[key]
+                if key == "lights":
+                    for x in sample["lights"]:
+                        x["parent"] = None
+                        x.pop("parent_bone", None)
+                self.assertReported(text)
+                b2d = synth.blender_to_daz_manifest()
+                b2d[key] = sample[key]
+                self.assertTrue(any(f"{key}: only a daz_to_blender package carries it" in e
+                                    for e in schema.validate_manifest(b2d)))
 
     def test_30_look_at(self):
         # synth.look_at: an orthonormal frame at the eye, -Z towards the target, X level without roll

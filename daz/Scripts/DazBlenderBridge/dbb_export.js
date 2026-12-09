@@ -3,16 +3,20 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures, props and cameras.
+// "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures, props, cameras,
+// lights, Iray's environment and its tone mapper.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbb = require("./dbb_export.js");
 //   dbb.exportPackage({ folder: "C:/.../MyPackage", nodes: [node, ...] | null, morphs: ["name or label", ...],
 //                       activeMorphs: false, hd: false, sliders: [group key, ...], animation: false,
-//                       simulation: false, poseOnly: false, slidersOnly: false, allCameras: false })
+//                       simulation: false, poseOnly: false, slidersOnly: false, allCameras: false, allLights: false })
 // returns { ok, folder, objects: [{ id, type, label, vertices, morphs, hd, update }], warnings: [...], timings: {...},
-// animation: { fps, frames, objects, caches } or null, cameras: [{ id, label, animated }] }. animation: the play range
+// animation: { fps, frames, objects, caches } or null, cameras: [{ id, label, animated }], lights: [{ id, label }] }.
+// animation: the play range
 // frame by frame (format/SPEC.md "Animation"); simulation (with animation): the shape of every simulated object at
 // every frame ("Vertex caches"). Cameras among the nodes go as cameras (plan item 19.1, format/SPEC.md "Cameras");
-// allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected.
+// allCameras: every camera in the scene too (sceneCameras()), also with no node given or selected. Lights among the
+// nodes go as lights, and allLights adds every point, spot and distant light (sceneLights()); every package but one of
+// updates carries Iray's environment and tone mapper (plan item 19.2, format/SPEC.md "Lights and environment").
 // poseOnly (plan item 14.2, format/SPEC.md "Pose updates"): the figures of the selection (a selected follower's own
 // figure) and the figures fitted to them as pose updates of figures already in Blender: pose, transform, slider values
 // and animation, no geometry, materials, morphs or skin weights; update "pose" on their result entries. Morphs and
@@ -258,6 +262,11 @@ class TextureStore {
         if (layered && (!file || /\.dsi$/i.test(file) || !new DzFileInfo(file).exists()) && map.getTempFilename) {
             file = cleanPath(map.getTempFilename());
         }
+        return this.pathOfFile(file);
+    }
+
+    pathOfFile(file) {
+        // a file Daz reads (an image, an IES profile): where it is, or a copy in the package when it is temporary
         if (!file) {
             return null;
         }
@@ -2258,7 +2267,8 @@ function writeCache(folder, id, c, timeline) {
 const CAMERA_ANIMATED = ["Focal Length", "Depth of Field", "Aperature"];
 
 function isCamera(node) {
-    return !!node && typeof node.inherits === "function" && node.inherits("DzCamera");
+    // a DzLight is a DzCamera too (plan item 19.2's acceptance run exported lights as cameras)
+    return !!node && typeof node.inherits === "function" && node.inherits("DzCamera") && !node.inherits("DzLight");
 }
 
 function cameraValue(cam, name, fallback) {
@@ -2353,6 +2363,215 @@ function cameraRecord(cam, id, parentIdOf, warnings) {
         return null;
     }
     return rec;
+}
+
+// ---------------------------------------------------------------- lights and environment (plan item 19.2)
+
+// Light.kind by class (a spot light is checked first: DzSpotLight and DzPointLight may inherit DzDistantLight)
+const LIGHT_CLASSES = [["DzSpotLight", "spot"], ["DzPointLight", "point"], ["DzDistantLight", "distant"]];
+// enum items by index (labels and items are translated in a localized Daz): Illumination, Light Geometry,
+// Environment Mode (tests/daz/light_compare.dsa)
+const ILLUMINATION = ["off", "diffuse", "specular", "on"];
+const LIGHT_SHAPES = ["point", "rectangle", "disc", "sphere", "cylinder"];
+const ENVIRONMENT_MODES = ["dome_and_scene", "dome_only", "sun_sky_only", "scene_only"];
+
+function lightKind(node) {
+    if (!node || typeof node.inherits !== "function" || !node.inherits("DzLight")) {
+        return null;
+    }
+    for (let i = 0; i < LIGHT_CLASSES.length; i++) {
+        if (node.inherits(LIGHT_CLASSES[i][0])) {
+            return LIGHT_CLASSES[i][1];
+        }
+    }
+    return null;
+}
+
+function isLight(node) {
+    return !!node && typeof node.inherits === "function" && node.inherits("DzLight");
+}
+
+function sceneLights() {
+    // every point, spot and distant light in the scene
+    const out = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (lightKind(n)) {
+            out.push(n);
+        }
+    }
+    return out;
+}
+
+function propValue(prop, fallback) {
+    // a property's value as the package holds it: enum index, bool, linear colour, node, file name, number
+    if (!prop) {
+        return fallback;
+    }
+    if (prop.inherits("DzFloatColorProperty")) {
+        const c = prop.getFloatColorValue();
+        return [c.red, c.green, c.blue];
+    }
+    if (prop.inherits("DzColorProperty")) {
+        const c = prop.getColorValue();
+        return [byteToLinear(c.red), byteToLinear(c.green), byteToLinear(c.blue)];
+    }
+    if (prop.inherits("DzBoolProperty")) {
+        return !!prop.getBoolValue();
+    }
+    if (prop.inherits("DzNodeProperty")) {
+        return prop.getValue() || null;
+    }
+    if (prop.inherits("DzStringProperty")) {
+        return String(prop.getValue());
+    }
+    return prop.getValue();
+}
+
+function lightRecord(node, kind, id, parentIdOf, missing) {
+    // A Light record at the current time; `ies` holds the file as Daz has it (resolved when the package is written).
+    // missing collects the property names a light did not have (reported once).
+    function value(name, fallback) {
+        const p = node.findProperty(name);
+        if (!p) {
+            missing[name] = true;
+        }
+        return propValue(p, fallback);
+    }
+    let parent = node.getNodeParent();
+    let bone = null;
+    if (parent && parent.inherits("DzBone")) {
+        bone = String(parent.getName());
+        parent = parent.getSkeleton ? parent.getSkeleton() : null;
+    }
+    const pid = parent ? parentIdOf(parent) : null;
+    const shape = kind === "distant" ? 0 : Math.round(value("Light Geometry", 0));
+    const rec = {
+        id: id,
+        name: String(node.getName()),
+        label: String(node.getLabel()),
+        parent: pid,
+        world_matrix: cameraMatrix(node), // shines down its -Z, as a camera looks
+        kind: kind,
+        illumination: ILLUMINATION[Math.round(value("Illumination", 3))] || "on",
+        color: value("Color", [1, 1, 1]),
+        intensity: Math.max(0, value("Intensity", 1)),
+        intensity_scale: Math.max(0, value("Intensity Scale", 1)),
+        photometric: !!value("Photometric Mode", false),
+        flux: Math.max(0, value("Flux", 1500)),
+        temperature: Math.max(1, value("Temperature", 6500)),
+        shape: LIGHT_SHAPES[shape] || "point",
+        width: kind === "distant" ? 0 : Math.max(0, value("Width", 0)),
+        height: kind === "distant" ? 0 : Math.max(0, value("Height", 0)),
+        two_sided: kind === "distant" ? false : !!value("Two Sided", false),
+        render_emitter: kind === "distant" ? false : !!value("Render Emitter", false),
+        portal: kind === "distant" ? false : !!value("Light Portal", false),
+    };
+    if (kind === "spot") {
+        rec.spread_angle = Math.min(180, Math.max(0, value("Spread Angle", 60)));
+        rec.beam_exponent = Math.max(0, value("Beam Exponent", 1));
+    }
+    if (kind === "point") {
+        const p = node.findProperty("Light Profile");
+        const file = p ? cleanPath(String(p.getValue() || "")) : "";
+        rec.ies = file || null;
+    }
+    if (pid && bone) {
+        rec.parent_bone = bone;
+    }
+    return rec;
+}
+
+function renderHolders() {
+    // where Iray's environment and tone mapper settings live: the render elements (the scene's Environment and
+    // Tonemapper nodes), then the active renderer's own settings
+    const rm = App.getRenderMgr();
+    const list = [];
+    const els = rm.getRenderElementObjects ? rm.getRenderElementObjects() : [];
+    for (let i = 0; i < els.length; i++) {
+        list.push(els[i]);
+    }
+    const r = rm.getActiveRenderer();
+    if (r && r.getPropertyHolder) {
+        const h = r.getPropertyHolder();
+        if (h) {
+            list.push(h);
+        }
+    }
+    return list;
+}
+
+function renderProp(holders, name) {
+    for (let i = 0; i < holders.length; i++) {
+        const p = holders[i] && holders[i].findProperty ? holders[i].findProperty(name) : null;
+        if (p) {
+            return p;
+        }
+    }
+    return null;
+}
+
+function environmentRecords(warnings) {
+    // { environment, mapTexture, tone_mapping } of Iray's render settings, each null when Daz has none (another
+    // renderer, a Daz without Iray); environment.map is filled in when the package is written
+    const hs = renderHolders();
+    const missing = [];
+    function value(name, fallback) {
+        const p = renderProp(hs, name);
+        if (!p) {
+            missing.push(name);
+        }
+        return propValue(p, fallback);
+    }
+    const out = { environment: null, mapTexture: null, tone_mapping: null };
+    const modeProp = renderProp(hs, "Environment Mode");
+    if (modeProp) {
+        const mapProp = renderProp(hs, "Environment Map");
+        out.mapTexture = mapProp && mapProp.getMapValue ? mapProp.getMapValue() : null;
+        const sunNode = value("SS Sun Direction", null);
+        out.environment = {
+            mode: ENVIRONMENT_MODES[Math.round(modeProp.getValue())] || "dome_and_scene",
+            intensity: Math.max(0, value("Environment Intensity", 1)),
+            tint: value("Environment Tint", [1, 1, 1]).map(function (c) { return Math.max(0, c); }),
+            map: null,
+            rotation: value("Dome Rotation", 0),
+            orientation: [value("Dome Orientation X", 0), value("Dome Orientation Y", 0), value("Dome Orientation Z", 0)],
+            draw_dome: !!value("Draw Dome", true),
+            sun_sky: {
+                latitude: Math.min(90, Math.max(-90, value("SS Latitude", 40.764))),
+                longitude: Math.min(180, Math.max(-180, value("SS Longitude", -111.897))),
+                day: Math.max(0, Math.round(value("SS Day", 2457092))),
+                time: Math.min(86399, Math.max(0, value("SS Time", 43200))),
+                utc_offset: value("SS UTC Offset", 0),
+                sun_node: sunNode && sunNode.getWSTransform ? cameraMatrix(sunNode) : null,
+                multiplier: Math.max(0, value("SS Multiplier", 0.10132)),
+                haze: Math.max(0, value("SS Haze", 0)),
+            },
+        };
+    }
+    if (renderProp(hs, "Tone Mapping Enable")) {
+        const tm = {
+            enabled: !!value("Tone Mapping Enable", true),
+            film_iso: value("Film ISO", 100),
+            shutter_speed: value("Shutter Speed", 128),
+            f_stop: value("Aperture", 8),
+            cm2_factor: value("cm2 Factor", 1),
+            burn_highlights: value("Burn Highlights", 0.25),
+            crush_blacks: value("Crush Blacks", 0.2),
+            saturation: value("Saturation", 1),
+            vignetting: value("Vignetting", 0),
+            gamma: value("Gamma", 2.2),
+        };
+        if (tm.shutter_speed > 0 && tm.f_stop > 0 && tm.cm2_factor > 0 && tm.gamma > 0 && tm.film_iso >= 0) {
+            out.tone_mapping = tm;
+        } else {
+            warnings.push("tone mapping not exported (shutter speed, f/stop, cm2 factor or gamma not positive)");
+        }
+    }
+    if (missing.length) {
+        warnings.push("render settings without " + missing.join(", ") + "; their defaults exported");
+    }
+    return out;
 }
 
 function cameraAnimation(frames, still) {
@@ -2664,17 +2883,45 @@ function exportPackageNow(opts) {
     // the morphs a slider update measures: no shape keys of its own
     const morphOpts = slidersOnly ? { morphs: [], activeMorphs: false } : opts;
     let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
-    // cameras (plan item 19.1): the ones given or selected, and with opts.allCameras every camera in the scene, in the
-    // manifest; a package with updates holds none (opts.allCameras is not for updates: no warning)
+    // cameras (plan item 19.1) and lights (19.2): the ones given or selected, and with opts.allCameras and
+    // opts.allLights every one in the scene, in the manifest; a package with updates holds none (the all* options are
+    // not for updates: no warning)
     const cameraNodes = [];
+    const lightNodes = [];
     const others = [];
+    let otherLights = 0;
     for (let i = 0; i < roots.length; i++) {
-        (isCamera(roots[i]) ? cameraNodes : others).push(roots[i]);
+        if (isCamera(roots[i])) {
+            cameraNodes.push(roots[i]);
+        } else if (lightKind(roots[i])) {
+            lightNodes.push(roots[i]);
+        } else if (isLight(roots[i])) {
+            otherLights++; // a light Iray does not render as a point, spot or distant light
+        } else {
+            others.push(roots[i]);
+        }
     }
     roots = others;
+    if (otherLights) {
+        warnings.push(otherLights + " lights of other kinds not exported (only point, spot and distant lights)");
+    }
     if (update && cameraNodes.length) {
         warnings.push(what + ": cameras are not part of an update (" + cameraNodes.length + " left out)");
         cameraNodes.length = 0;
+    }
+    if (update && lightNodes.length) {
+        warnings.push(what + ": lights are not part of an update (" + lightNodes.length + " left out)");
+        lightNodes.length = 0;
+    }
+    if (opts.allLights && !update) {
+        const had = {};
+        lightNodes.forEach(function (n) { had[nodeKey(n)] = true; });
+        sceneLights().forEach(function (n) {
+            if (!had[nodeKey(n)]) {
+                had[nodeKey(n)] = true;
+                lightNodes.push(n);
+            }
+        });
     }
     if (opts.allCameras && !update) {
         const had = {};
@@ -2687,6 +2934,7 @@ function exportPackageNow(opts) {
         });
     }
     const cameraEntries = cameraNodes.map(function (n) { return { node: n, camera: true }; });
+    const lightEntries = lightNodes.map(function (n) { return { node: n, light: true }; });
     if (update) {
         roots = poseRoots(roots, warnings, what);
     }
@@ -2710,11 +2958,12 @@ function exportPackageNow(opts) {
                 + left.slice(0, 6).join(", ") + (left.length > 6 ? ", ..." : ""));
         }
     }
-    if (!entries.length && !cameraEntries.length) {
+    if (!entries.length && !cameraEntries.length && !lightEntries.length) {
         return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
-            + (update ? "" : ", a prop or a camera")]), timings: timings };
+            + (update ? "" : ", a prop, a camera or a light")]), timings: timings };
     }
-    assignIds(entries.concat(cameraEntries)); // objects first: their ids do not change with cameras
+    // objects first: their ids do not change with cameras and lights
+    assignIds(entries.concat(cameraEntries).concat(lightEntries));
     // read before anything below changes the scene: as the user sees it, at the current time
     const cameraRecords = [];
     cameraEntries.forEach(function (c) {
@@ -2727,6 +2976,18 @@ function exportPackageNow(opts) {
             c.record = rec;
         }
     });
+    const missingLightProps = {};
+    const lightRecords = lightEntries.map(function (l) {
+        return lightRecord(l.node, lightKind(l.node), l.id, function (node) {
+            const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
+            return e && !e.reference ? e.id : null;
+        }, missingLightProps);
+    });
+    if (Object.keys(missingLightProps).length) {
+        warnings.push("lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");
+    }
+    // Iray's environment and tone mapper (plan item 19.2): in every package but one of updates
+    const scene = update ? { environment: null, mapTexture: null, tone_mapping: null } : environmentRecords(warnings);
     const idOf = {};
     entries.forEach(function (e) {
         idOf[nodeKey(e.node)] = e.id;
@@ -2908,6 +3169,14 @@ function exportPackageNow(opts) {
 
     prepareFolder(folder, !!update);
     const store = new TextureStore(folder, warnings);
+    lightRecords.forEach(function (rec) {
+        if (rec.ies) {
+            rec.ies = store.pathOfFile(rec.ies);
+        }
+    });
+    if (scene.environment && scene.mapTexture) {
+        scene.environment.map = store.pathOf(scene.mapTexture);
+    }
     const written = [];
     const objectRecords = []; // manifest entries
     t = Date.now();
@@ -3057,10 +3326,20 @@ function exportPackageNow(opts) {
     if (cameraRecords.length) {
         manifest.cameras = cameraRecords;
     }
+    if (lightRecords.length) {
+        manifest.lights = lightRecords;
+    }
+    if (scene.environment) {
+        manifest.environment = scene.environment;
+    }
+    if (scene.tone_mapping) {
+        manifest.tone_mapping = scene.tone_mapping;
+    }
     writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
     timings.total = Date.now() - t0;
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
         cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
+        lights: lightRecords.map(function (r) { return { id: r.id, label: r.label }; }),
         animation: anim ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
             objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null };
 }
@@ -3071,6 +3350,7 @@ module.exports = {
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
     sceneCameras: sceneCameras,
+    sceneLights: sceneLights,
     contentDirs: contentDirs,
     asciiJson: asciiJson,
     writeText: writeText,

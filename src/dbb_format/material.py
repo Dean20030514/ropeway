@@ -32,6 +32,8 @@ Standard library only (bundled into the Blender extension).
 
 import math
 
+from . import lights
+
 
 # ------------------------------------------------------------------ channel trees
 
@@ -411,7 +413,7 @@ MIN_SSS_SCALE_M = 0.0001
 MAX_SSS_SCALE_M = 0.02
 # Plan item 18.2: the version of these recipes, kept on each material (`dbb_recipe`); materials are built at import
 # only, so a scene keeps what it was imported with.
-RECIPE_VERSION = 2
+RECIPE_VERSION = 3  # 3: emission in Iray's measured units (plan item 19.2)
 # Daz's reflectivity sliders (0-1) are MDL normal reflectances up to 0.08 (pbr_skin.mdl specularlevel's hard range;
 # Iray Uber's 0.5 is 4 %, the Principled BSDF's 0.5 at IOR 1.5)
 REFLECTIVITY_F0 = 0.08
@@ -613,18 +615,26 @@ def _normal_and_bump(p, bump_on=True, detail_on=False):
 
 
 def _emission(p, warnings):
+    """(colour, strength, per_area) of Iray Uber's emission (plan item 19.2, format/SPEC.md "Lights and environment"):
+    Luminance in its units as Blender emission strength (dbb_format.lights, measured), the colour tinted by Emission
+    Temperature (a black body, luminance 1, as Iray tints it); per_area: lm and W, to be divided by the surface's
+    area (m^2). None when it does not emit."""
     col = p.color("Emission Color", (0.0, 0.0, 0.0))
     c = constant(col)
     if c is not None and (max(c) if isinstance(c, tuple) else c) <= 0.0:
-        return None, 0.0
+        return None, 0.0, False
     units = p.enum("Luminance Units", "cd/m^2")
     lum = p.number("Luminance", 1500.0)
-    factor = {"cd/m^2": 1.0, "kcd/m^2": 1000.0, "cd/ft^2": 10.764, "cd/cm^2": 10000.0}.get(units)
-    if factor is None:
-        warnings.append(f"emission in {units} converted with strength 1")
-        return col, 1.0
-    # Approximation: Daz's default 1500 cd/m^2 shows as a lit surface; mapped to strength 1.
-    return col, lum * factor / 1500.0
+    # Daz's labels carry their units (a package keys properties by label)
+    efficacy = p.number(p.first("Luminous Efficacy (lm/W)", "Luminous Efficacy"), 15.0)
+    strength, per_area = lights.emission_strength(units, lum, efficacy)
+    if strength is None:
+        warnings.append(f"emission in {units} converted as cd/m^2")
+        strength, per_area = lights.emission_strength("cd/m^2", lum)
+    kelvin = p.number(p.first("Emission Temperature (K)", "Emission Temperature"), 6500.0)
+    if kelvin > 0.0:
+        col = _times(col, Value(tuple(lights.temperature_rgb(kelvin))))
+    return col, strength, per_area
 
 
 # ------------------------------------------------------------------ recipes
@@ -805,10 +815,12 @@ def _uber(p, r):
             inputs["Base Color"] = _mix(rw, inputs["Base Color"], tint_t)
 
     _cutout(p, r)
-    em, strength = _emission(p, r["warnings"])
+    em, strength, per_area = _emission(p, r["warnings"])
     if em is not None:
         inputs["Emission Color"] = em
         inputs["Emission Strength"] = Value(strength)
+        if per_area:
+            r["emission_per_area"] = True  # the importer divides the strength by the surface's area
     r["normal"], r["bump"] = _normal_and_bump(p)
     r["uv"] = _uv(p)
 

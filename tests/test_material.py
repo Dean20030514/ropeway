@@ -9,6 +9,7 @@ import math
 import unittest
 
 import _support  # noqa: F401  (puts src/ on sys.path)
+from dbb_format import lights
 from dbb_format import material as M
 from dbb_format.material import Mix, OneMinus, Product, Sum, Texture, Value
 
@@ -333,10 +334,23 @@ class UberTest(unittest.TestCase):
         close(self, M.constant(r["inputs"]["Base Color"]), [0.5 * (1 - 0.25 * M.LAYER_DARKENING)] * 3)
 
     def test_emission(self):
+        # plan item 19.2: Iray's units, measured (dbb_format.lights); Emission Temperature (default 6500 K) tints
+        t6500 = lights.temperature_rgb(6500.0)
         r = M.recipe(uber(Emission_Color=(1.0, 0.5, 0.0), Luminance=3000.0, Luminance_Units="cd/m^2"))
-        self.assertEqual(r["inputs"]["Emission Color"], Value((1.0, 0.5, 0.0)))
-        self.assertAlmostEqual(M.constant(r["inputs"]["Emission Strength"]), 2.0)
+        close(self, M.constant(r["inputs"]["Emission Color"]), [1.0 * t6500[0], 0.5 * t6500[1], 0.0])
+        self.assertAlmostEqual(M.constant(r["inputs"]["Emission Strength"]), 3000.0 * lights.EMISSION_CD)
+        self.assertNotIn("emission_per_area", r)
         self.assertNotIn("Emission Color", M.recipe(uber())["inputs"])
+        # Daz's labels, as an Iray Uber material in a package has them (plan item 19.2's acceptance run)
+        r = M.recipe(uber(Emission_Color=(1.0, 1.0, 1.0), Luminance=2.0, Luminance_Units="kcd/m^2",
+                          **{"Emission Temperature (K)": 2700.0}))
+        close(self, M.constant(r["inputs"]["Emission Color"]), lights.temperature_rgb(2700.0))
+        self.assertAlmostEqual(M.constant(r["inputs"]["Emission Strength"]), 2000.0 * lights.EMISSION_CD)
+        r = M.recipe(uber(Emission_Color=(1.0, 1.0, 1.0), Luminance=100.0, Luminance_Units="W",
+                          **{"Luminous Efficacy (lm/W)": 30.0, "Emission Temperature (K)": 0.0}))
+        self.assertEqual(r["inputs"]["Emission Color"], Value((1.0, 1.0, 1.0)))
+        self.assertTrue(r["emission_per_area"])  # lm and W: the importer divides by the surface's area
+        self.assertAlmostEqual(M.constant(r["inputs"]["Emission Strength"]), 3000.0 * lights.EMISSION_CD)
 
     def test_bump_and_tiling(self):
         r = M.recipe(uber(Base_Bump=(5.0, "C:/t/h.jpg"), Horizontal_Tiles=2.0, Vertical_Tiles=3.0,

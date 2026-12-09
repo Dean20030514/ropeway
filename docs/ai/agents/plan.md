@@ -53,7 +53,7 @@
 | 13 | 两边的 `set_keyframes`；`get_node_details`、`get_object_details` 报键数和首末帧。 | D17、B19 | `blender-runs/item13-20261207-103902`、`daz-runs/item13-20261207-105208.json` |
 | 14 | 不分档：dsh 登记写 `toolLoading: on-demand`，每个说明的第一句 ≤ 157 字符；预算 DAZ ≤ 20,000、Blender ≤ 22,000 字符。 | S9 | `install-runs/item6-20261207-111108.json` |
 
-第 11–14 项提交后（`ca740fe`），真实环境用重打的 0.2.0 发布包重装过一次（`cd02f5f`）。
+第 11–14 项提交后（`179c23a`），真实环境用重打的 0.2.0 发布包重装过一次（`e1f609c`）。
 
 ### 第 15–22 项（2026-12-07 起草，同日已确认）
 
@@ -109,19 +109,24 @@
   - 重打发布包（`release/DazBlenderMCP-0.2.0.zip`，220,902 字节）后，`tests/install/accept_item6.py --no-daz` 全过（`work/install-runs/item6-20261207-235028.json`）；`check.py` 三个 Python 各 137 项通过。
   - 推送日当天还要做：用户给出 GitHub 账号和公开与否（待答问题 B）→ 备份仓库 → 改写提交作者 → 按对照表改提交号 → 更新日志写上日期、重打发布包 → 给用户看最终上传清单 → 经批准后建仓库、推送、发 Release。
   - 0.2.0 不含第 17 项以后的改动（待答问题 G）：第 15、16 项单独提交；发布时从这个提交开 `release-0.2` 分支，在分支上写更新日志的日期、打 `v0.2.0` 标签，用分支上的代码打发布包，再把日期这一处改动合回主线。
-    - 第 15、16 项的提交是 `476bc35`。发布包里的 DLL 不能用 `build/` 里的：那里现在是第 21、22 项的新版。要么在 `release-0.2` 的工作树里重编，要么用 `work/dll-backup/dsp_DazBlenderMCP-installed-20261208-0159.dll`（第 13 项那版，SHA-256 `e8214090…`，就是 0.2.0 验收和 12-07 打包时用的）；`build_release.py` 拒绝比 `daz/plugin` 旧的 DLL，打包前核对哈希。
+    - 第 15、16 项的提交是 `7d6c041`。发布包里的 DLL 不能用 `build/` 里的：那里现在是第 21、22 项的新版。要么在 `release-0.2` 的工作树里重编，要么用 `work/dll-backup/dsp_DazBlenderMCP-installed-20261208-0159.dll`（第 13 项那版，SHA-256 `e8214090…`，就是 0.2.0 验收和 12-07 打包时用的）；`build_release.py` 拒绝比 `daz/plugin` 旧的 DLL，打包前核对哈希。
     - 用户真实 DAZ 的 plugins 里现在是第 21、22 项的开发版（`0d91f968…`，版本号仍写 0.2.0）；真实环境的服务器和 Blender 扩展是 0.2.0 发布包装的。两者兼容（新插件多出的 presence 字段旧服务器照收，新工具旧服务器不提供）。
 - 补充（2026-12-08，许可声明头）：Ferry 的 `4dd1899` 在每个源码文件开头加了许可声明（第 7 节附加许可只有版权人能给，FSF 建议每个文件都写），那个会话来信告知。用户选择“加，照 Ferry 的样式”。
   - 已做：113 个源码文件（Python、DAZ Script、JavaScript、C++、PowerShell、`.cmd`、`.def`、`CMakeLists.txt`）开头加 `SPDX-License-Identifier: GPL-3.0-or-later`、`Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors` 和指向 `LICENSE-EXCEPTION.txt` 的第 7 节说明，`.dsa` 的文件类型行和 `.cmd` 的 `@echo off` 仍在第一行，之后空一行。改写自 Ferry 的 9 个文件（信箱的 C++ 和 Python、`CMakeLists.txt`、四个构建和检查脚本、C++ 信箱测试）另加 Ferry 的版权行。只加注释，代码不变。
   - 新测试 `tests/test_license_headers.py` 查跟踪的和还没暂存的新文件，缺了就失败并给出该写的几行；加声明头之前它报 113 个文件不合格（负向对照），测试里另有缺行、换版权人、少空行、注释符号不对、漏写或多写 Ferry 行等反例。
-  - 推送日要做：`release-0.2` 分支（从 `476bc35` 开）也照样加，0.2.0 才带上声明头。做法是把这个测试带到分支上，按它补齐再跑一遍；不用 cherry-pick，`476bc35` 之后新增的文件在分支上不存在。工具脚本 `dbmcp_tools.dsa` 编进 DLL，加了注释后 `build_release.py` 会拒绝旧 DLL，所以发布包的 DLL 要在分支上重编，不能再用 `e8214090` 那份备份。
+  - 推送日要做：`release-0.2` 分支（从 `7d6c041` 开）也照样加，0.2.0 才带上声明头。做法是把这个测试带到分支上，按它补齐再跑一遍；不用 cherry-pick，`7d6c041` 之后新增的文件在分支上不存在。工具脚本 `dbmcp_tools.dsa` 编进 DLL，加了注释后 `build_release.py` 会拒绝旧 DLL，所以发布包的 DLL 要在分支上重编，不能再用 `e8214090` 那份备份。
 - 发布预备（2026-12-08 起草，同日已确认）：用户 12-08 选“0.2.0 发布预备”，把推送日之前能在本地做的提前做，不推送。
-  - 用 `git worktree` 在 `work/release-0.2`（不进仓库）从 `476bc35` 开 `release-0.2` 分支；分支上带上 `tests/test_license_headers.py`，按它补齐 0.2.0 各文件的声明头。
+  - 用 `git worktree` 在 `work/release-0.2`（不进仓库）从 `7d6c041` 开 `release-0.2` 分支；分支上带上 `tests/test_license_headers.py`，按它补齐 0.2.0 各文件的声明头。
   - README 和《安装与使用》写明联动工具要装 Ferry 0.3.0（它的 GitHub 仓库 ferry-3d，地址推送日定），主线和分支都改：公开用户能拿到的最早 Ferry 是 0.3.0（交换格式 0.11）。
   - 核对 0.2.0 配 Ferry 0.3.0 能用：0.2.0 的代码没有第 18 项的版本检查，还留着兼容旧版 Bridge 的分支。分支上的本地测试全过之后，用分支上重编的 DLL、Ferry 0.3.0（Bridge 的 `99e3900` 或更新）和 Blender 5.2.5、5.3.1 重跑第 12 项验收（`send_to_blender`、`send_to_daz`）。不通时把修法作为 0.2.0 的补丁提交在分支上，改动大就先停下问用户。
   - 分支上重编 DLL，`build_release.py` 打 0.2.0 包（更新日志先不写日期），跑 `tests/install/accept_item6.py --no-daz`。
   - 推送日当天剩：改写提交作者（用户选了提前做，见“已答复”M）→ 按对照表改提交号 → 更新日志写日期、重打发布包 → 给用户看最终上传清单 → 经批准后建仓库、推送、打标签、发 Release。
   - 验收：分支上 `python -I tools/check.py` 三个 Python 全过（含声明头测试）；第 12 项验收在 5.2.5、5.3.1 上通过；`accept_item6.py --no-daz` 全过；发布包里 DLL 的 SHA-256 和分支上编出的相同，写进进展。
+  - 进展（2026-12-08，改写提交作者完成）：
+    - 先提交规划和调研（`check.py` 三个 Python 各 171 项通过），整个历史备份成 git bundle（`%USERPROFILE%\Documents\DazBlenderMCP 备份\20261208\DazBlenderMCP-before-author-rewrite.bundle`，`git bundle verify` 通过，另存了改写前的 `.git/config`）。
+    - `git filter-branch` 把 42 个提交的作者和提交者邮箱改成 noreply 地址，提交说明里引用本仓库的 3 个旧提交号换成新号；本仓库 `user.email` 设成 noreply 地址。旧历史留在 `refs/original/refs/heads/main`，推送成功后删。
+    - 核对脚本（在临时文件夹）：42 个提交逐个比，内容树、作者名、作者和提交时间都没变，邮箱全是 noreply，提交说明只差引用的提交号；新的 7、8 位短号在本仓库唯一，也不是 DazBlenderBridge、DAZ汉化 任何提交的前缀。新旧对照表 `work/commit-map-20261208.tsv`（不进仓库）。
+    - 跟踪的文件里引用本仓库旧提交号的 10 处（`plan.md`、`plan-history.md`）按表换成新号；`work/` 里的记录不改。兄弟仓库只有 DazBlenderBridge 的 `platform-facts.md` 引用了 `29c0a32`（现在是 `7af401c`），按用户的决定以文字发给了它正在工作的会话。
 
 ### 17. Blender 5.3.1（待答问题 F）
 

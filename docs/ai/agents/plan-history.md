@@ -277,7 +277,7 @@
 - 代价：
   - DAZ 端的工具脚本编在 DLL 里：要重编插件，并经用户同意装进 DAZ 插件文件夹（要点 UAC）。
   - 真实环境要重新运行一次 `install.cmd` 才能更新，这也要经用户同意。
-- 进展（2026-12-07）：已完成，验收全部通过，用的是 Bridge 的 `ee1dab9`。新编的 DLL 经用户在对话里同意（“只装 DLL 再验收”）装进了 DAZ 插件文件夹（SHA-256 `c0b933c0…`）。提交（`41de34b`）后，经用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC；`install.cmd status` 显示四个客户端的登记都指向本项目。
+- 进展（2026-12-07）：已完成，验收全部通过，用的是 Bridge 的 `ee1dab9`。新编的 DLL 经用户在对话里同意（“只装 DLL 再验收”）装进了 DAZ 插件文件夹（SHA-256 `c0b933c0…`）。提交（`27d4af9`）后，经用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC；`install.cmd status` 显示四个客户端的登记都指向本项目。
   - DAZ 侧：`python -I tests/daz/accept_item5c.py` 20 项全过（记录 `work/daz-runs/item5c-20261207-015506.json`，独立实例 McItem5c，用完删掉）。
     - 场景是 G9 加衬衫，在第 0–29 帧给 5 个变换通道和一个形变打关键帧，当前时间在第 12 帧。
     - 带动画导出用 18.6 秒，7 个对象都带动画，清单的时间轴是 30 fps、第 0–29 帧、当前第 12 帧，通过 Bridge 的 `validate.py --strict`。
@@ -313,7 +313,7 @@
   - 本项要求 Bridge `57d57e2` 及以后的版本。工具在载入失败时自己还原时间轴的代码保留，给更早的加载器兜底；它的负向对照在本地测试里。
 - 进展（2026-12-07）：已完成，验收全部通过。
   - 新编的 DLL 经用户在对话里同意（“等 Bridge 修完再装”）在 Bridge 提交 `57d57e2` 之后装进 DAZ 插件文件夹（SHA-256 `c183d762…`）。
-  - 提交 `50470ef` 后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器 `catalog.py` 和两个 Blender 版本的扩展 `bridge.py` 与仓库里的相同。
+  - 提交 `0025f72` 后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是同一版本，没弹 UAC。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器 `catalog.py` 和两个 Blender 版本的扩展 `bridge.py` 与仓库里的相同。
   - Blender 侧：`python -I tests/blender/accept_item5d.py` 31 项全过（记录 `work/blender-runs/item5d-20261207-052658`，Bridge `57d57e2`）。Blender 5.2.5 和 5.3.0 各一个带窗口的实例，导入第 5c 项动画包（场景变为 30 fps、第 0–29 帧、当前第 12 帧）后导出：
     - `animation: true`：姿势预设有 1390 个通道，其中 618 个逐帧有值；清单和结果的时间轴是 30 fps、第 0–29 帧、当前第 12 帧，人物节点的移动也在里面。第 5c 项 DAZ 打的关键帧值原样回来：左上臂 Z 第 10 帧 -40、右大腿 X 第 8 帧 -30、髋 Y 位移第 29 帧 -5、人物 X 位移第 29 帧 40。
     - 文件和时间轴与直接调用 Bridge 的 `plan_export` 一致，通过 `validate.py --strict`。导出用时不到 1 秒。
@@ -511,7 +511,7 @@
   - 在资源管理器里双击 `install.cmd`：由用户自己双击，看窗口里的提示、`install.py status` 的结果。
 - 验收：四项各有记录；发现的问题当场修好并补测试。
 - 2026-12-07 进展：
-  - 弹 UAC 复制插件：完成。用户在对话里同意“真实重装 0.2.0”后，在应用外运行 0.2.0 发布包的 `install.cmd --yes`，退出码 0，用户点了 UAC；装好的 DLL 和发布包里的逐字节相同（SHA-256 `0873210d…`）。应用外运行 `install.cmd status`：四个客户端的登记都指向本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。只读检查真实的 5.2、5.3：`dazblender_mcp` 和 DazBlenderBridge 的 `dbb_bridge` 都启用并能加载。原来装着的 9b 版 DLL 没另外备份：和它同源的提交是 `7304697`，可以重编。
+  - 弹 UAC 复制插件：完成。用户在对话里同意“真实重装 0.2.0”后，在应用外运行 0.2.0 发布包的 `install.cmd --yes`，退出码 0，用户点了 UAC；装好的 DLL 和发布包里的逐字节相同（SHA-256 `0873210d…`）。应用外运行 `install.cmd status`：四个客户端的登记都指向本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。只读检查真实的 5.2、5.3：`dazblender_mcp` 和 DazBlenderBridge 的 `dbb_bridge` 都启用并能加载。原来装着的 9b 版 DLL 没另外备份：和它同源的提交是 `35d9446`，可以重编。
   - Python 路径带空格：完成。`tests/install/accept_item6.py` 加了 `--python`，用 Blender 5.3 自带的 `C:\Program Files\Blender Foundation\Blender 5.3\5.3\python\bin\python.exe` 安装，42 项全过（`work/install-runs/item6-20261207-084841.json`，不带 DAZ）。Cursor 登记的是 8.3 短路径 `C:\PROGRA~1\BLENDE~1\BLENDE~1.3\…`，其他客户端是完整路径；每个客户端登记的命令都启动了服务器，连到 Blender 5.2、5.3。
   - Cursor 本体按 `mcp.json` 启动服务器：完成。用户在对话里选“现在测”后打开了 Cursor；只读查看它的日志 `%APPDATA%\Cursor\logs\20261207T085403`：`mcp-server-user-daz.log`、`mcp-server-user-blender.log` 都有 “Successfully connected to stdio server”，服务器自报 “dbmcp 0.2.0”。服务器写到 stderr 的启动提示被 Cursor 标成 `[error]`，不是故障。
   - 在资源管理器里双击 `install.cmd`：完成。用户自己双击 0.2.0 发布包的 `install.cmd`，回报窗口里全是 ✓；安装记录的时间更新为 08:57:38。之后在应用外运行 `install.cmd status`：四个客户端都登记的是本项目，Blender 5.2、5.3 的扩展已启用，插件与发布包里的相同。
@@ -684,4 +684,4 @@
   - `python -I tools/check.py`：三个 Python 各 137 项通过（1 项跳过）。
   - 重打发布包后，`tests/install/accept_item6.py`（记录 `work/install-runs/item6-20261207-111108.json`）50 项全过，含新加的 dsh 按需载入检查。第一次跑 49/50：Claude Code 升到 2.1.337 后，`claude mcp list` 只在信任过的文件夹里检查服务器，临时配置里没有信任记录，显示 “Not checked (folder not trusted)”。验收脚本改为在临时配置里信任它运行的那个文件夹；先用小实验做了对照（不信任 Not checked，信任后 Connected）。
   - `tools/tool_choice_check.py`（记录 `work/tool-choice/20261207-111233-after-item14.json`，约 0.21 美元）：按原判定 9/10，没过的 d4 其实答对了，模型用的是第 12 项新增的 `send_to_blender`（`export.active_morphs: true`），原判定写于第 8 项，只认分两步送。判定改为两种送法都认（三个负向对照都判失败）后，同一份记录重判 10/10；前两次记录重判仍是 9/10（b5）。上次没过的 b5 这次过了。只跑了一次，模型的回答本身有波动。
-  - 第 11–14 项一起提交（`ca740fe`，提交前 `check.py` 三个 Python 各 137 项通过）后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是第 13 项那版（`e8214090…`），没弹 UAC；Codex、Cursor 的登记内容没变，没有改写。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器和两个 Blender 版本的扩展与发布包、仓库逐字节相同，dsh 两个配置档的 `daz`、`blender` 都带 `toolLoading: on-demand`。当时 DazBlenderBridge 的会话开着一个 `BxLinkG9` 测试实例，没有碰它。
+  - 第 11–14 项一起提交（`179c23a`，提交前 `check.py` 三个 Python 各 137 项通过）后，用户在对话里同意（“提交并重装”），用重打的发布包在应用外运行 `install.cmd --yes`，退出码 0：服务器和 Blender 5.2、5.3 的扩展换成新版，DLL 已是第 13 项那版（`e8214090…`），没弹 UAC；Codex、Cursor 的登记内容没变，没有改写。`install.cmd status` 显示四个客户端的登记都指向本项目；装好的服务器和两个 Blender 版本的扩展与发布包、仓库逐字节相同，dsh 两个配置档的 `daz`、`blender` 都带 `toolLoading: on-demand`。当时 DazBlenderBridge 的会话开着一个 `BxLinkG9` 测试实例，没有碰它。

@@ -19,7 +19,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import hair, hdshape, shading
+from . import cameras, hair, hdshape, shading
 from .dbb_format import arkit, axes, dson, formula, package, pose, shells, sliders
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
@@ -157,6 +157,7 @@ class Report:
         self.sliders = {}  # root figure id -> {"sliders", "helper_bones"}
         self.animation = None  # what animation.import_animation keyed (None: the package has none, or not asked)
         self.content_dirs = None  # Manifest.content_dirs (None: a package written before plan item 12.2)
+        self.cameras = {}  # Camera record id -> what cameras.build_cameras made (plan item 19.1)
 
     def warn(self, text):
         self.warnings.append(text)
@@ -173,6 +174,7 @@ class Report:
             "scene": self.scene,
             "sliders": self.sliders,
             "animation": self.animation,
+            "cameras": self.cameras,
         }
 
 
@@ -1408,8 +1410,12 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     return counts
 
 
-def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True):
-    """Import every object of the package into a new collection. Returns the report as a dict.
+def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
+                   set_camera=True):
+    """Import every object and camera of the package into a new collection. Returns the report as a dict.
+
+    `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
+    19.1, format/SPEC.md "Cameras"; the result's "cameras" lists the cameras made).
 
     `animation`: key the package's animation when it has one (format/SPEC.md "Animation"; the Daz pose is then applied
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
@@ -1462,15 +1468,16 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
         rec["conform_target"] = rid
         attached[rec["id"]] = (mesh_obj, rig)
-    animated = animation and pkg.manifest.get("timeline") is not None and any(
-        r.get("animation") or r.get("cache") for r in ordered)
+    camera_recs = pkg.manifest.get("cameras") or []
+    animated = animation and pkg.manifest.get("timeline") is not None and (any(
+        r.get("animation") or r.get("cache") for r in ordered) or any(c.get("animation") for c in camera_recs))
     if animated and not apply_daz_pose:
         report.warn("the Daz pose is applied: the animation starts from it")
         apply_daz_pose = True
     report.timings["read"] = round(time.monotonic() - t0, 3)
 
     _object_mode(context)
-    collection = bpy.data.collections.new(ordered[0]["label"])
+    collection = bpy.data.collections.new((ordered or camera_recs)[0]["label"])
     context.scene.collection.children.link(collection)
     images = {}
     rigs = {}  # root figure id -> armature object (a stand-in's: the armature already in the scene)
@@ -1643,6 +1650,15 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             pose_attached_bones(rig, objects[rid], root, names)
     report.timings["pose"] = round(time.monotonic() - t, 3)
 
+    def holder_of(rid):  # the Blender object a package object is held by: its armature for a figure
+        if rid not in made or rid not in objects:
+            return None
+        root = _figure_root(objects[rid], objects) if objects[rid]["type"] == "figure" else objects[rid]
+        return rigs.get(root["id"]) or made[rid]
+    cams = cameras.build_cameras(context, pkg.manifest, collection, holder_of, report)
+    if set_camera:
+        cameras.set_scene_camera(context, pkg.manifest, cams, report)
+
     t = time.monotonic()
     for rec in roots + followers:
         # a fitted figure's own correctives read its bones, which are the figure's bones of the same name
@@ -1669,7 +1685,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         from . import animation as anim  # it imports this module
         t = time.monotonic()
         report.animation = anim.import_animation(context, pkg.manifest, objects, ordered, new_rigs, made, family,
-                                                 roots, report, set_timeline, folder=folder, grafts=grafts)
+                                                 roots, report, set_timeline, folder=folder, grafts=grafts,
+                                                 cameras=cams)
         report.timings["animation"] = round(time.monotonic() - t, 3)
     if attached and not collection.objects and not collection.children:
         # everything went to figures already in the scene: no empty collection

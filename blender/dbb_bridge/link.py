@@ -140,11 +140,16 @@ def handle_next(root=None):
                     set_timeline=bool(opts.get("set_timeline", True)))
                 if override:
                     bpy.ops.ed.undo_push(message="Import from Daz Studio")
-            labels = ", ".join(o["object"] for o in list(result["objects"].values())[:3])
-            more = len(result["objects"]) - 3
+            made = [o["object"] for o in result["objects"].values()] + \
+                [c["object"] for c in (result.get("cameras") or {}).values()]
+            labels = ", ".join(made[:3])
+            more = len(made) - 3
             ok = True
             done = {"pose": "posed", "sliders": "added sliders to"}.get(result.get("update"), "imported")
-            message = f"Blender {done} {len(result['objects'])} objects: {labels}" + (f" and {more} more" if more > 0 else "")
+            cams = len(result.get("cameras") or {})
+            what = " and ".join(([f"{len(result['objects'])} objects"] if result["objects"] or not cams else [])
+                                + ([f"{cams} cameras"] if cams else []))
+            message = f"Blender {done} {what}: {labels}" + (f" and {more} more" if more > 0 else "")
             warnings = list(result["warnings"])
         except Exception as e:  # the reply says why; the listener goes on
             ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"

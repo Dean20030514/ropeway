@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Daz to Blender": exports the selected figures and props (with everything fitted to them) as an exchange package
+// "Daz to Blender": exports the selected figures, props (with everything fitted to them) and cameras as an exchange package
 // that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
@@ -260,6 +260,9 @@
             return o.label + " (" + o.type + ", " + o.vertices + " vertices, " + o.morphs + " shape keys"
                 + (o.hd ? ", HD level " + o.hd : "") + ")";
         });
+        (r.cameras || []).forEach(function (c) {
+            lines.push(c.label + " (camera" + (c.animated ? ", animated" : "") + ")");
+        });
         if (r.animation) {
             lines.push("Animation: " + r.animation.frames + " frames at " + r.animation.fps + " fps"
                 + (r.animation.caches ? ", simulation results of " + r.animation.caches + " objects" : ""));
@@ -281,7 +284,7 @@
     const quick = !preset && !!arg && arg.quick === true;
     const quickPose = quick && arg.poseOnly === true;
     if (!preset && Scene.getNumSelectedNodes() === 0) {
-        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure or a prop first.",
+        MessageBox.information(quickPose ? "Select a figure first." : "Select a figure, a prop or a camera first.",
             "Send to Blender", "&OK");
         return;
     }

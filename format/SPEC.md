@@ -78,6 +78,8 @@ A package is a folder:
   for what Daz shows, so the version changes. Also in 0.12 (plan item 17.3): `Bone.rotation_limits` (rule 29, see
   "Limits"); and (plan item 18.2) 8-bit colour properties are converted to linear with gamma 2.2, as Daz converts
   them (0.2-0.11 writers used the sRGB curve, which lifts dark channels: 8-bit 40 gave 0.021 instead of 0.017).
+  And (plan item 19.1) cameras: `Manifest.cameras` (the Camera and CameraAnimation records, rule 30; see
+  "Cameras"); a `daz_to_blender` package may hold cameras only (rule 2).
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -650,6 +652,37 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   channels their limits keep from the value are listed with the first such frame and the number of frames. The scene
   ends at `current_frame`.
 
+## Cameras
+
+Plan item 19.1: a `daz_to_blender` package can carry Daz Studio's cameras (`Manifest.cameras`), those selected or given
+to the exporter; a package may hold cameras only.
+
+- `world_matrix` is the camera node's `getWSTransform()` (not moved by the node's origin, unlike
+  `Object.world_matrix`): the camera sits at its translation and looks down its local -Z axis with +Y up, as Blender's
+  cameras do. `parent` and `parent_bone` say what it hangs on in Daz; `world_matrix` already holds where that puts it.
+- The image, as Iray renders it (measured on markers in DS 6.26, 31 shots; `src/dbb_format/camera.py` holds the model,
+  `project()` where a point lands):
+  - Frame Width is the height of the image, whatever its aspect (landscape, portrait, square): a point at camera-space
+    `(x, y, z)`, `z < 0`, lands `focal_length × x / -z` mm right of the image's centre on a frame `frame_width` mm
+    tall. Blender: sensor fit Vertical, sensor height = Frame Width.
+  - Lens Shift moves the image right (X) and up (Y) by `(focal_length / 20 − frame_width / 2160)` mm of that frame per
+    mm (fits 35, 50 and 85 mm with 36 and 24 mm frames within 0.001). Blender's shift is the other way, in frame
+    heights: `shift_x = −that × lens_shift[0] / frame_width`.
+  - An orthographic camera (`perspective` false) shows a view `34 × focal_distance / focal_length` cm tall, whatever
+    the Frame Width and aspect; Lens Shift does not move it.
+  - Depth of field blurs as Cycles' thin lens does with the f-stop `f_stop / 10` (Cycles, like Iray, puts the image
+    plane at the focal length: blur diameters within 1% at f/16 and f/32, 100–400 cm, focused at 150 cm).
+  - `render_size` is what Iray renders at: the camera's own Pixel Size when it uses Local Dimensions (Pixel Size is a
+    `DzInt2Property`: `getInt2Value()`; `getValue()` reads the mean of its two values), else the render settings'
+    image size.
+- `animation` holds, per frame of `Manifest.timeline`, the world matrix and the lens values Daz can key (Focal Length,
+  Focal Distance, F/Stop; Frame Width, Lens Shift and DOF cannot be keyed), as `Object.animation` does.
+- Daz cameras have no clipping planes, and Iray does not clip: nothing to carry. Blender clips at 0.01 and 10000 m.
+- A package of pose or slider updates holds no cameras (rule 26); the exporter leaves selected cameras out of one, with
+  a warning. The exporter's result lists the cameras it wrote (`cameras`: `id`, `label`, `animated`); the Blender
+  importer's lists what it made (`cameras`: record `id` -> `object`, `active`, `render_size`, `parent`, `parent_bone`)
+  and, with `set_camera` (default on), makes the active camera, else the first, the scene's camera at its render size.
+
 ## Vertex caches
 
 Plan item 10.3: what a simulation does to an object (dForce clothing, dForce mesh hair) cannot be rebuilt from bones
@@ -749,10 +782,11 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `generator` | Generator | yes | | The program that wrote the package. |
 | `units` | string | yes | `cm` | Length unit of every coordinate. |
 | `up_axis` | string | yes | `Y` | Up axis of every coordinate. |
-| `objects` | array<ObjectEntry> | yes | | Scene objects. At least one for `daz_to_blender`. |
+| `objects` | array<ObjectEntry> | yes | | Scene objects. A `daz_to_blender` package has at least one object or camera. |
 | `assets` | array<AssetEntry> | yes | | Written DSON assets. Empty for `daz_to_blender`, at least one for `blender_to_daz`. |
 | `timeline` | Timeline\|null | no | | The frames of the animation the package carries (see "Animation"); absent or null without one. |
 | `content_dirs` | array<string> | no | | `daz_to_blender` only: Daz Studio's content directories when it exported, in the order of its Content Directory Manager (absolute, `/`). "Blender to Daz" saves into the first that exists when no content directory is set (plan item 12.2); absent: the user picks one. |
+| `cameras` | array<Camera> | no | | `daz_to_blender` only: cameras (see "Cameras"); absent: none. |
 
 ### Timeline
 
@@ -820,6 +854,38 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `center` | vec3 | yes | | The node's origin (Daz cm, at rest), the point its rotation and scale keep. |
 | `orientation` | quat | yes | | The axes of its channels, as `Bone.orientation`. |
 | `rotation_order` | string | yes | `XYZ`, `XZY`, `YXZ`, `YZX`, `ZXY`, `ZYX` | Order of its rotation channels. |
+
+### Camera
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | | Unique in the package, among objects and cameras; letters, digits, `_`, `-`, `.`. |
+| `name` | string | yes | | Daz node name. |
+| `label` | string | yes | | Daz node label. |
+| `parent` | string\|null | yes | | `id` of the object the camera is parented to in Daz, or null (also when that object is not in the package). |
+| `parent_bone` | string\|null | no | | The bone of the figure `parent` the camera is parented to; absent or null for the object itself. |
+| `world_matrix` | mat4 | yes | | The camera's world transform at the current frame: it sits at the translation and looks down its local -Z axis, +Y up (see "Cameras"). |
+| `perspective` | boolean | yes | | Daz's Perspective; false: orthographic. |
+| `focal_length` | number | yes | | Daz's Focal Length, mm. |
+| `frame_width` | number | yes | | Daz's Frame Width, mm (see "Cameras"). |
+| `lens_shift` | vec2 | yes | | Daz's Lens Shift X and Y, mm (see "Cameras"). |
+| `depth_of_field` | boolean | yes | | Daz's DOF (labelled "Depth of Field"). |
+| `focal_distance` | number | yes | | Daz's Focal Distance, cm. |
+| `f_stop` | number | yes | | Daz's F/Stop (see "Cameras"). |
+| `aperture_blades` | integer | yes | | Daz's Aperture Blades; below 3: a round aperture. |
+| `aperture_rotation` | number | yes | | Daz's Aperture Blade Rotation, degrees. |
+| `render_size` | array<integer> | yes | | `[width, height]` in pixels the camera renders at: its own dimensions when it uses them ("Use Local Dimensions"), else the render settings'. |
+| `active` | boolean | yes | | The camera Daz's active viewport looks through. |
+| `animation` | CameraAnimation\|null | no | | What changes over `Manifest.timeline`; absent or null when not exported. |
+
+### CameraAnimation
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `world_matrices` | array<mat4> | yes | | `world_matrix` at each frame, or one entry when it does not change. |
+| `focal_length` | array<number> | yes | | `focal_length` at each frame, or one entry. |
+| `focal_distance` | array<number> | yes | | `focal_distance` at each frame, or one entry. |
+| `f_stop` | array<number> | yes | | `f_stop` at each frame, or one entry. |
 
 ### VertexCache
 
@@ -1105,7 +1171,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 
 1. `format_version` is compatible (see "Versions").
-2. `direction` matches the lists: `daz_to_blender` has objects and no assets; `blender_to_daz` has assets.
+2. `direction` matches the lists: `daz_to_blender` has objects or cameras (or both) and no assets; `blender_to_daz`
+   has assets.
 3. Object ids are unique, match the pattern, and `file` is `objects/<id>.json`; the Object file's `id` and `type` match.
 4. `parent` and `conform_target` name objects in the package; `conform_target` names a figure; nothing is its own
    parent.
@@ -1175,7 +1242,7 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `fitted_to`, `shell`, `strands`, `hd` or `cache`; it has `update_of` exactly when its `conform_target` is null,
     which follows rule 25's checks of `fitted_to`. A pose update has no `morphs`. A slider update has `morphs` of kind
     `expression` only, whose vertex indices are below `Source.vertex_count` (at least 1), no `animation`, and, when its
-    `conform_target` is null, at least one slider Control.
+    `conform_target` is null, at least one slider Control. A package with updates has no cameras.
 27. Array files: every Object has `objects/<id>.bin`; in its object file each field "Array files" lists holds a Block
     (an array there is refused); `offset` and `count` are not negative, `offset` is a multiple of 4 (8 for
     `Mesh.vertices`), and the Block's bytes lie inside the file; a UV set's `face_indices` has the count of
@@ -1186,6 +1253,12 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `?scale/general/value`), and each array has one value or, in a package with a `timeline`, `frame_count`.
 29. Rotation limits: a Bone's `rotation_limits` keys are `x`, `y` or `z`, each value two numbers `[min, max]` with
     min not above max.
+30. Cameras: only a `daz_to_blender` package has `cameras`; camera ids match the id pattern and differ from each
+    other and from the objects' ids; `parent` names an object of the package; `parent_bone` goes with a `parent` that
+    is a figure and names one of its bones; `focal_length`, `frame_width`, `focal_distance` and `f_stop` are
+    positive; `render_size` is two integers of at least 1; `aperture_blades` is not negative; at most one camera is
+    `active`; a camera with `animation` needs the manifest's `timeline`, and each of its arrays holds one entry or
+    `frame_count`, the lens values positive.
 
 ## DSON assets written by "Blender to Daz"
 

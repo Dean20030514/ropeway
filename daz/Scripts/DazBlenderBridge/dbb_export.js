@@ -2249,13 +2249,135 @@ function writeCache(folder, id, c, timeline) {
     return { file: CACHE_DIR + "/" + id + ".pc2", vertex_count: c.n, frame_count: timeline.frame_count };
 }
 
-function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
+// ---------------------------------------------------------------- cameras (plan item 19.1, format/SPEC.md "Cameras")
+
+// CameraAnimation's focal_length, focal_distance and f_stop, by property name (tests/daz/probe_cameras.dsa: "Depth of
+// Field" is labelled Focal Distance, "Aperature" F/Stop; the boolean "DOF" is labelled Depth of Field)
+const CAMERA_ANIMATED = ["Focal Length", "Depth of Field", "Aperature"];
+
+function isCamera(node) {
+    return !!node && typeof node.inherits === "function" && node.inherits("DzCamera");
+}
+
+function cameraValue(cam, name, fallback) {
+    const p = cam.findProperty(name);
+    return p ? p.getValue() : fallback;
+}
+
+function int2Of(prop) {
+    // a DzInt2Property: getInt2Value() reads both values (getValue() reads their mean; camera_compare.dsa)
+    const v = prop.getInt2Value();
+    return v && v.x !== undefined ? [v.x, v.y] : [v[0], v[1]];
+}
+
+function cameraMatrix(node) {
+    // a camera's view as Iray renders it: getWSTransform() as it is, looking down -Z with +Y up (camera_compare.dsa)
+    const m = node.getWSTransform();
+    return [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34], [0, 0, 0, 1]];
+}
+
+function cameraFrame(cam) {
+    // what CameraAnimation samples at the current time
+    return { world: cameraMatrix(cam), values: CAMERA_ANIMATED.map(function (n) { return cameraValue(cam, n, 0); }) };
+}
+
+function viewportCamera() {
+    try {
+        return MainWindow.getViewportMgr().getActiveViewport().get3DViewport().getCamera();
+    } catch (e) {
+        return null;
+    }
+}
+
+function cameraRecord(cam, id, parentIdOf, warnings) {
+    // A Camera record at the current time, or null (warned) when Blender could not render as it does. parentIdOf(node)
+    // gives the id of an exported object, else null: the camera then keeps its place in the world on its own.
+    let parent = cam.getNodeParent();
+    let bone = null;
+    if (parent && parent.inherits("DzBone")) {
+        bone = String(parent.getName());
+        parent = parent.getSkeleton ? parent.getSkeleton() : null;
+    }
+    const pid = parent ? parentIdOf(parent) : null;
+    // a camera with Local Dimensions renders at its own Pixel Size, any other at the render settings'
+    let size;
+    const own = cam.findProperty("Pixel Size");
+    if (cameraValue(cam, "Local Dimensions", false) && own) {
+        size = int2Of(own);
+    } else {
+        const s = App.getRenderMgr().getRenderOptions().imageSize;
+        size = [s.width, s.height];
+    }
+    const view = viewportCamera();
+    const rec = {
+        id: id,
+        name: String(cam.getName()),
+        label: String(cam.getLabel()),
+        parent: pid,
+        world_matrix: cameraMatrix(cam),
+        perspective: !!cameraValue(cam, "Perspective", true),
+        focal_length: cameraValue(cam, "Focal Length", 65),
+        frame_width: cameraValue(cam, "Frame Width", 36),
+        lens_shift: [cameraValue(cam, "Lens Shift X", 0), cameraValue(cam, "Lens Shift Y", 0)],
+        depth_of_field: !!cameraValue(cam, "DOF", false),
+        focal_distance: cameraValue(cam, "Depth of Field", 100),
+        f_stop: cameraValue(cam, "Aperature", 22),
+        aperture_blades: Math.max(0, Math.round(cameraValue(cam, "Aperture Blades", 0))),
+        aperture_rotation: cameraValue(cam, "Aperture Blade Rotation", 0),
+        render_size: [Math.max(1, Math.round(size[0])), Math.max(1, Math.round(size[1]))],
+        active: !!view && nodeKey(view) === nodeKey(cam),
+    };
+    if (pid && bone) {
+        rec.parent_bone = bone;
+    }
+    const bad = ["focal_length", "frame_width", "focal_distance", "f_stop"].filter(function (k) {
+        return !(rec[k] > 0);
+    });
+    if (bad.length) {
+        warnings.push(rec.label + ": camera not exported (" + bad.join(", ") + " not positive)");
+        return null;
+    }
+    return rec;
+}
+
+function cameraAnimation(frames, still) {
+    // CameraAnimation from per-frame cameraFrame()s, or null when every frame has the record's values
+    function differs(a, b, eps) {
+        if (typeof a === "number") {
+            return Math.abs(a - b) > eps;
+        }
+        for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 4; c++) {
+                if (Math.abs(a[r][c] - b[r][c]) > eps) { return true; }
+            }
+        }
+        return false;
+    }
+    function series(list, fixed, eps) {
+        if (!list.some(function (v) { return differs(v, fixed, eps); })) {
+            return [fixed];
+        }
+        return list.some(function (v) { return differs(v, list[0], eps); }) ? list : [list[0]];
+    }
+    const worlds = series(frames.map(function (f) { return f.world; }), still.world, SAME_MATRIX);
+    const values = CAMERA_ANIMATED.map(function (n, j) {
+        return series(frames.map(function (f) { return f.values[j]; }), still.values[j], SAME_VALUE);
+    });
+    const moves = worlds.length > 1 || differs(worlds[0], still.world, SAME_MATRIX)
+        || values.some(function (v, j) { return v.length > 1 || differs(v[0], still.values[j], SAME_VALUE); });
+    return moves ? { world_matrices: worlds, focal_length: values[0], focal_distance: values[1], f_stop: values[2] }
+        : null;
+}
+
+function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, cameras) {
     // Reads every frame of the play range (Scene.setTime: reading at a time without it gave other values for formula
     // results, probe_anim.dsa) and returns { timeline, byKey: node key -> Animation record (objects with something
     // that changes), caches: node key -> cachePlan() }. Sampled: each object's world matrix; a root figure's bone
     // channels as evaluated, a fitted figure's only for the bones its figure lacks; the exported sliders' and shape
-    // morphs' own values; the base mesh of the objects cacheKeys names. Animated properties nothing here carries are
-    // reported in warnings.
+    // morphs' own values; the base mesh of the objects cacheKeys names; the cameras' (cameras: [{ node, id }]) views,
+    // in cameras: id -> CameraAnimation when one changes. Animated properties nothing here carries are reported in
+    // warnings.
+    cameras = cameras || [];
     const timing = timelineOf();
     const tl = timing.timeline;
     const plans = [];
@@ -2312,6 +2434,8 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
     const now = Scene.getTime();
     const statics = plans.map(read); // what the rest of the package holds
     const frames = plans.map(function () { return []; });
+    const cameraStill = cameras.map(function (c) { return cameraFrame(c.node); });
+    const cameraFrames = cameras.map(function () { return []; });
     // simulated objects at base resolution (the simulated cage: Mesh.vertices' count), set at the current time; the
     // key Daz may add there goes with finishKeys
     const caches = [];
@@ -2331,6 +2455,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
         for (let i = 0; i < tl.frame_count; i++) {
             Scene.setTime((tl.start_frame + i) * timing.step);
             plans.forEach(function (plan, k) { frames[k].push(read(plan)); });
+            cameras.forEach(function (c, k) { cameraFrames[k].push(cameraFrame(c.node)); });
             caches.forEach(function (c) {
                 if (!c.failed) { readCacheFrame(c, i, frames[c.k][i].world); }
             });
@@ -2388,8 +2513,25 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
         }
     });
 
+    const cameraAnims = {};
+    cameras.forEach(function (c, k) {
+        const a = cameraAnimation(cameraFrames[k], cameraStill[k]);
+        if (a) {
+            cameraAnims[c.id] = a;
+        }
+        REST_CHANNELS.forEach(function (ch) {
+            const p = c.node[ch[0]] ? c.node[ch[0]]() : null;
+            if (p) { carried[propKey(p)] = true; }
+        });
+        CAMERA_ANIMATED.forEach(function (n) {
+            const p = c.node.findProperty(n);
+            if (p) { carried[propKey(p)] = true; }
+        });
+    });
+
     // what moves that the package cannot carry
-    plans.forEach(function (plan) {
+    plans.concat(cameras.map(function (c) { return { node: c.node, label: String(c.node.getLabel()) }; }))
+        .forEach(function (plan) {
         const found = [];
         animatedProperties(plan.node, found);
         if (plan.node.getAllBones) {
@@ -2420,7 +2562,7 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys) {
                 + (lost.length > 6 ? ", ..." : ""));
         }
     });
-    return { timeline: tl, byKey: byKey, caches: cacheByKey };
+    return { timeline: tl, byKey: byKey, caches: cacheByKey, cameras: cameraAnims };
 }
 
 // Daz Studio's content directories in its Content Directory Manager's order, absolute with "/" (format/SPEC.md
@@ -2507,6 +2649,18 @@ function exportPackageNow(opts) {
     // the morphs a slider update measures: no shape keys of its own
     const morphOpts = slidersOnly ? { morphs: [], activeMorphs: false } : opts;
     let roots = opts.nodes && opts.nodes.length ? opts.nodes : Scene.getSelectedNodeList();
+    // cameras (plan item 19.1): the ones given or selected, in the manifest; a package with updates holds none
+    const cameraNodes = [];
+    const others = [];
+    for (let i = 0; i < roots.length; i++) {
+        (isCamera(roots[i]) ? cameraNodes : others).push(roots[i]);
+    }
+    roots = others;
+    if (update && cameraNodes.length) {
+        warnings.push(what + ": cameras are not part of an update (" + cameraNodes.length + " left out)");
+        cameraNodes.length = 0;
+    }
+    const cameraEntries = cameraNodes.map(function (n) { return { node: n, camera: true }; });
     if (update) {
         roots = poseRoots(roots, warnings, what);
     }
@@ -2530,11 +2684,23 @@ function exportPackageNow(opts) {
                 + left.slice(0, 6).join(", ") + (left.length > 6 ? ", ..." : ""));
         }
     }
-    if (!entries.length) {
+    if (!entries.length && !cameraEntries.length) {
         return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["nothing to export: select a figure"
-            + (update ? "" : " or a prop")]), timings: timings };
+            + (update ? "" : ", a prop or a camera")]), timings: timings };
     }
-    assignIds(entries);
+    assignIds(entries.concat(cameraEntries)); // objects first: their ids do not change with cameras
+    // read before anything below changes the scene: as the user sees it, at the current time
+    const cameraRecords = [];
+    cameraEntries.forEach(function (c) {
+        const rec = cameraRecord(c.node, c.id, function (node) {
+            const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
+            return e && !e.reference ? e.id : null;
+        }, warnings);
+        if (rec) {
+            cameraRecords.push(rec);
+            c.record = rec;
+        }
+    });
     const idOf = {};
     entries.forEach(function (e) {
         idOf[nodeKey(e.node)] = e.id;
@@ -2704,7 +2870,13 @@ function exportPackageNow(opts) {
             finishKeys(keyJournal);
             keyJournal.keys = {};
         }
-        anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys);
+        anim = sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys,
+            cameraEntries.filter(function (c) { return !!c.record; }));
+        cameraRecords.forEach(function (rec) {
+            if (anim.cameras[rec.id]) {
+                rec.animation = anim.cameras[rec.id];
+            }
+        });
         timings.animation = Date.now() - t;
     }
 
@@ -2856,9 +3028,13 @@ function exportPackageNow(opts) {
     if (anim) {
         manifest.timeline = anim.timeline;
     }
+    if (cameraRecords.length) {
+        manifest.cameras = cameraRecords;
+    }
     writeText(folder + "/manifest.json", asciiJson(manifest, true) + "\n");
     timings.total = Date.now() - t0;
     return { ok: true, folder: folder, objects: written, warnings: warnings, timings: timings,
+        cameras: cameraRecords.map(function (r) { return { id: r.id, label: r.label, animated: !!r.animation }; }),
         animation: anim ? { fps: anim.timeline.fps, frames: anim.timeline.frame_count,
             objects: Object.keys(anim.byKey).length, caches: Object.keys(anim.caches).length } : null };
 }

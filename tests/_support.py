@@ -29,6 +29,7 @@ def sample_d2b():
     objects.update(alone)
     manifest["objects"].append({"id": "CubeShirt", "type": "figure", "file": "objects/CubeShirt.json",
                                 "label": alone["CubeShirt"]["label"]})
+    synth.add_cube_cameras(manifest, objects)  # plan item 19.1 (rule 30)
     return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
 
 

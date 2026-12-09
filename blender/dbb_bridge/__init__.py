@@ -42,6 +42,10 @@ TRANSLATIONS = {
         ("*", "Key the animation of Daz Studio's play range where the package has one"):
             "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
         ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
+        ("*", "Set Active Camera"): "设为当前相机",
+        ("*", "Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
+              "else the first) and its render size the scene's"):
+            "把交换包里的相机设为场景相机（Daz Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
         ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
               "re-timed to the scene's frame rate)"):
             "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
@@ -297,6 +301,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
     use_daz_limits: BoolProperty(
         name="Use Daz Limits", default=True,
         description="Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)")
+    set_camera: BoolProperty(
+        name="Set Active Camera", default=True,
+        description="Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
+                    "else the first) and its render size the scene's")
 
     def execute(self, context):
         path = self.filepath
@@ -304,7 +312,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         try:
             result = importer.import_package(folder, context, apply_daz_pose=self.apply_daz_pose,
                                              subdivision=self.subdivision, animation=self.animation,
-                                             set_timeline=self.set_timeline)
+                                             set_timeline=self.set_timeline, set_camera=self.set_camera)
         except Exception as e:  # report every failure in the UI instead of a traceback
             self.report({"ERROR"}, f"{type(e).__name__}: {e}")
             return {"CANCELLED"}
@@ -315,7 +323,10 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         for w in result["warnings"][:20]:
             self.report({"WARNING"}, w)
         done = {"pose": "Posed", "sliders": "Added sliders to"}.get(result.get("update"), "Imported")
-        self.report({"INFO"}, f"{done} {len(result['objects'])} objects in {result['timings']['total']:.1f} s")
+        cams = len(result.get("cameras") or {})
+        what = " and ".join(([f"{len(result['objects'])} objects"] if result["objects"] or not cams else [])
+                            + ([f"{cams} cameras"] if cams else []))
+        self.report({"INFO"}, f"{done} {what} in {result['timings']['total']:.1f} s")
         return {"FINISHED"}
 
 

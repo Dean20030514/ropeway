@@ -174,6 +174,7 @@ class RuleTest(unittest.TestCase):
         self.root = _support.sample_d2b()
         self.root["manifest"]["objects"] = []
         self.root["objects"] = {}
+        self.root["manifest"].pop("cameras")  # cameras alone make a package (test_30_cameras)
         self.assertReported("at least one object")
         b2d = synth.blender_to_daz_manifest()
         b2d["assets"] = []
@@ -601,6 +602,8 @@ class RuleTest(unittest.TestCase):
         for obj in self.root["objects"].values():
             obj.pop("animation", None)
             obj.pop("cache", None)
+        for cam in self.root["manifest"]["cameras"]:  # rule 30: an animated camera needs the timeline too
+            cam.pop("animation", None)
         self.assertEqual(_support.validate_root(self.root), [])
         self.root["manifest"].pop("timeline")
         self.assertEqual(_support.validate_root(self.root), [])
@@ -719,7 +722,8 @@ class RuleTest(unittest.TestCase):
         self.root = _support.sample_d2b()
         self.root["manifest"]["direction"] = "blender_to_daz"
         self.root["manifest"]["assets"] = synth.blender_to_daz_manifest()["assets"]
-        self.root["manifest"].pop("content_dirs")  # rule 24 would stop the check at the manifest
+        self.root["manifest"].pop("content_dirs")  # rules 24 and 30 would stop the check at the manifest
+        self.root["manifest"].pop("cameras")
         self.assertReported("only a daz_to_blender package carries it")
         # its controls may read the figure's bones (tip is not the shirt's), and its correctives follow that figure's
         self.root = _support.sample_d2b()
@@ -815,6 +819,82 @@ class RuleTest(unittest.TestCase):
         self.root = _slider_update_sample()
         self.assertFalse(any(c["slider"] for c in self.root["objects"]["CubeShirt"]["controls"]))
         self.assertEqual(_support.validate_root(self.root), [])
+
+    def test_30_cameras(self):
+        # plan item 19.1: Daz's cameras, alone or with objects
+        def two_active(c, cams):
+            cams[1]["active"] = True
+
+        cases = [
+            (lambda c, cams: c.__setitem__("parent", "Nobody"), "'Nobody' is not an object in the package"),
+            (lambda c, cams: c.__setitem__("id", "Hat"), "duplicate id 'Hat'"),
+            (lambda c, cams: cams[1].__setitem__("id", c["id"]), "duplicate id"),
+            (lambda c, cams: c.__setitem__("id", "a/b"), "may use only"),
+            (lambda c, cams: c.__setitem__("focal_length", 0.0), "focal_length: must be positive"),
+            (lambda c, cams: c.__setitem__("frame_width", -36.0), "frame_width: must be positive"),
+            (lambda c, cams: c.__setitem__("f_stop", 0.0), "f_stop: must be positive"),
+            (lambda c, cams: c.__setitem__("focal_distance", 0.0), "focal_distance: must be positive"),
+            (lambda c, cams: c.__setitem__("render_size", [800]), "render_size: expected two integers"),
+            (lambda c, cams: c.__setitem__("render_size", [800, 0]), "render_size: expected two integers"),
+            (lambda c, cams: c.__setitem__("render_size", [800.0, 450.0]), "expected integer"),
+            (lambda c, cams: c.__setitem__("aperture_blades", -1), "aperture_blades: must not be negative"),
+            (two_active, "more than one is active"),
+            (lambda c, cams: cams[1].__setitem__("parent_bone", "elbow"), "'elbow' is not a bone of 'CubeFigure'"),
+            (lambda c, cams: cams[1].__setitem__("parent", "Hat"), "'Hat' is not a figure"),
+            (lambda c, cams: cams[1].__setitem__("parent", None), "parent_bone: needs a parent"),
+            (lambda c, cams: cams[2]["animation"]["world_matrices"].pop(), "12 entries for 13 frames"),
+            (lambda c, cams: cams[2]["animation"]["focal_length"].pop(), "12 entries for 13 frames"),
+            (lambda c, cams: cams[2]["animation"].__setitem__("f_stop", [2.8, 2.8]), "2 entries for 13 frames"),
+            (lambda c, cams: cams[2]["animation"]["focal_length"].__setitem__(3, 0.0), "values must be positive"),
+            (lambda c, cams: c.__setitem__("world_matrix", c["world_matrix"][:3]), "world_matrix: expected mat4"),
+            (lambda c, cams: c.__setitem__("lens", 1.0), "unknown field"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                self.root = _support.sample_d2b()
+                cams = self.root["manifest"]["cameras"]
+                self.assertEqual([c["id"] for c in cams], ["Shot", "Follow", "Orbit"])
+                mutate(cams[0], cams)
+                self.assertReported(text)
+        # an animated camera needs the timeline
+        self.root = _support.sample_d2b()
+        del self.root["manifest"]["timeline"]
+        for oid in self.root["objects"]:
+            self.root["objects"][oid].pop("animation", None)
+            self.root["objects"][oid].pop("cache", None)
+        self.assertReported("cameras[2].animation: the manifest has no timeline")
+        # cameras alone; none in updates or towards Daz (plan item 19.3 adds that way)
+        self.root = _support.sample_d2b()
+        self.root["manifest"]["objects"], self.root["objects"] = [], {}
+        for c in self.root["manifest"]["cameras"]:
+            c["parent"] = None
+            c.pop("parent_bone", None)
+        self.assertEqual(_support.validate_root(self.root), [])
+        self.root["manifest"]["cameras"] = []
+        self.assertReported("at least one object or camera")
+        self.root = _update_sample()
+        self.root["manifest"]["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
+        self.assertReported("a package with updates holds no cameras")
+        b2d = synth.blender_to_daz_manifest()
+        b2d["cameras"] = [synth.camera("Shot", synth.look_at([0, 0, 100], [0, 0, 0]))]
+        self.assertTrue(any("only a daz_to_blender package carries cameras" in e for e in schema.validate_manifest(b2d)))
+
+    def test_30_look_at(self):
+        # synth.look_at: an orthonormal frame at the eye, -Z towards the target, X level without roll
+        m = synth.look_at([30.0, 40.0, 120.0], [0.0, 10.0, 0.0], 0.0)
+        cols = [[m[r][c] for r in range(3)] for c in range(3)]
+        for i in range(3):
+            for j in range(3):
+                self.assertAlmostEqual(sum(a * b for a, b in zip(cols[i], cols[j])), 1.0 if i == j else 0.0)
+        d = [0.0 - 30.0, 10.0 - 40.0, 0.0 - 120.0]
+        n = sum(v * v for v in d) ** 0.5
+        for k in range(3):
+            self.assertAlmostEqual(-cols[2][k], d[k] / n)
+        self.assertAlmostEqual(cols[0][1], 0.0)
+        self.assertEqual([m[r][3] for r in range(3)], [30.0, 40.0, 120.0])
+        rolled = synth.look_at([30.0, 40.0, 120.0], [0.0, 10.0, 0.0], 90.0)
+        for k in range(3):  # 90 degrees: X becomes the old Y
+            self.assertAlmostEqual(rolled[k][0], m[k][1])
 
     def test_node(self):
         self.assertEqual(self.fig["node"]["rotation_order"], synth.NODE_ROTATION_ORDER)

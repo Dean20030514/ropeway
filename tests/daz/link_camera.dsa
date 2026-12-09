@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 19.1 acceptance 3, Daz side: a camera alone, the only node selected, goes to Blender the way the plugin's
+// one-click "Send to Blender" item sends (the settings a dialog would have saved, then Send to Blender.dsa with
+// {quick: true}) through a test mailbox, once per Blender round (job.rounds: 5.2, then 5.3). A prop in the scene stays
+// unselected and must not go. Started by tests/link_camera.py, which checks Daz's log for the status line of each
+// quiet send (and no message box); tests/blender/link_camera.py checks what Blender made.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {}, timings: {}, rounds: [] };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const link = require(scripts + "/dbb_link.js");
+    const waitMs = (job.waitSec || 600) * 1000;
+    const step = h.stepper(out);
+
+    function waitFor(fn, ms, what) {
+        const t = Date.now();
+        for (;;) {
+            const v = fn();
+            if (v) { return v; }
+            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
+            processEvents();
+            sleep(100);
+        }
+    }
+
+    let cam = null;
+    step("scene", function () {
+        const box = new DzNode(); // an unselected node besides the camera
+        box.setName("dbb_link_other");
+        Scene.addNode(box);
+        cam = new DzBasicCamera();
+        cam.setName("dbb_link_cam");
+        cam.setLabel("Link Camera");
+        Scene.addNode(cam);
+        cam.findProperty("Focal Length").setValue(85);
+        cam.findProperty("Frame Width").setValue(24);
+        cam.getXPosControl().setValue(30);
+        cam.getYPosControl().setValue(150);
+        cam.getZPosControl().setValue(300);
+        cam.aimAt(new DzVec3(0, 100, 0));
+        const opts = App.getRenderMgr().getRenderOptions();
+        out.info.renderSize = [opts.imageSize.width, opts.imageSize.height];
+    });
+
+    const used = {}; // Blender processes already served
+    (job.rounds || []).forEach(function (label, k) {
+        const rec = { label: label };
+        out.rounds.push(rec);
+        const blender = step("listen" + k, function () {
+            return waitFor(function () {
+                const l = link.listeners(job.mailbox, "blender").filter(function (p) { return !used[p.pid]; });
+                return l.length ? l[0] : null;
+            }, waitMs, "no new Blender listened");
+        });
+        if (!blender || !cam) { return; }
+        used[blender.pid] = true;
+        rec.blender = { pid: blender.pid, version: blender.program.app_version };
+        step("send" + k, function () {
+            Scene.selectAllNodes(false);
+            cam.select(true);
+            const names = [];
+            const sel = Scene.getSelectedNodeList();
+            for (let i = 0; i < sel.length; i++) { names.push(String(sel[i].getName())); }
+            rec.selected = names;
+            const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
+            st.setStringValue("folderParent", job.out + "/quick-" + k);
+            st.setStringValue("morphs", "");
+            st.setBoolValue("activeMorphs", false);
+            st.setBoolValue("hd", false);
+            st.setBoolValue("animation", false);
+            st.setBoolValue("simulation", true);
+            st.setBoolValue("send", true);
+            st.setStringValue("slidersOff", "");
+            const t = Date.now();
+            const s = new DzScript();
+            if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
+            s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: [job.out + "/content"] }]);
+            rec.sendMs = Date.now() - t;
+            rec.folder = job.out + "/quick-" + k + "/" + String(cam.getLabel());
+            const m = JSON.parse(dbb.readText(rec.folder + "/manifest.json"));
+            rec.objects = m.objects.length;
+            rec.cameras = (m.cameras || []).map(function (c) { return c.label; });
+            if (rec.objects !== 0 || rec.cameras.length !== 1) {
+                throw new Error("the package holds " + rec.objects + " objects and cameras " + rec.cameras.join(", "));
+            }
+        });
+    });
+    out.ok = h.noErrors(out) && out.rounds.length === (job.rounds || []).length;
+    h.finish(dbb, dir, out, {});
+})();

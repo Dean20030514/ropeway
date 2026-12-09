@@ -61,6 +61,7 @@ RECORDS = {
         "assets": F("array<AssetEntry>"),
         "timeline": F("Timeline|null", "no"),
         "content_dirs": F("array<string>", "no"),
+        "cameras": F("array<Camera>", "no"),
     },
     "Timeline": {
         "fps": F("number"),
@@ -113,6 +114,32 @@ RECORDS = {
         "center": F("vec3"),
         "orientation": F("quat"),
         "rotation_order": F("string", values=ROTATION_ORDERS),
+    },
+    "Camera": {
+        "id": F("string"),
+        "name": F("string"),
+        "label": F("string"),
+        "parent": F("string|null"),
+        "parent_bone": F("string|null", "no"),
+        "world_matrix": F("mat4"),
+        "perspective": F("boolean"),
+        "focal_length": F("number"),
+        "frame_width": F("number"),
+        "lens_shift": F("vec2"),
+        "depth_of_field": F("boolean"),
+        "focal_distance": F("number"),
+        "f_stop": F("number"),
+        "aperture_blades": F("integer"),
+        "aperture_rotation": F("number"),
+        "render_size": F("array<integer>"),
+        "active": F("boolean"),
+        "animation": F("CameraAnimation|null", "no"),
+    },
+    "CameraAnimation": {
+        "world_matrices": F("array<mat4>"),
+        "focal_length": F("array<number>"),
+        "focal_distance": F("array<number>"),
+        "f_stop": F("array<number>"),
     },
     "Animation": {
         "world_matrices": F("array<mat4>"),
@@ -1062,7 +1089,8 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3, 20, 21, 24, 28 and the timeline's part of 22, which need only the manifest."""
+    """Table checks plus rules 1-3, 20, 21, 24, 28, the timeline's part of 22 and 30 but the parent's bones, which
+    need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:
@@ -1072,8 +1100,8 @@ def validate_manifest(manifest, strict=True):
     if not CREATED_PATTERN.match(manifest["created"]):
         errors.append("created: expected UTC ISO 8601 time ending in Z")
     if manifest["direction"] == "daz_to_blender":
-        if not manifest["objects"]:
-            errors.append("objects: daz_to_blender needs at least one object")
+        if not manifest["objects"] and not manifest.get("cameras"):
+            errors.append("objects: daz_to_blender needs at least one object or camera")
         if manifest["assets"]:
             errors.append("assets: must be empty for daz_to_blender")
     elif not manifest["assets"]:
@@ -1108,7 +1136,54 @@ def validate_manifest(manifest, strict=True):
         ids.add(oid)
         if entry["file"] != f"objects/{oid}.json":
             errors.append(f"objects[{i}].file: must be 'objects/{oid}.json'")
+    _camera_rules(manifest, ids, timeline, errors)
     return errors
+
+
+def _camera_rules(manifest, object_ids, timeline, errors):
+    """Rule 30 but the parent's bones (validate_package_data)."""
+    cameras = manifest.get("cameras")
+    if cameras is None:
+        return
+    if cameras and manifest["direction"] != "daz_to_blender":
+        errors.append("cameras: only a daz_to_blender package carries cameras")
+    seen = set()
+    for i, cam in enumerate(cameras):
+        path = f"cameras[{i}]"
+        cid = cam["id"]
+        if not ID_PATTERN.match(cid) or cid in (".", ".."):
+            errors.append(f"{path}.id: {cid!r} may use only letters, digits, '_', '-', '.'")
+        if cid in seen or cid in object_ids:
+            errors.append(f"{path}.id: duplicate id {cid!r}")
+        seen.add(cid)
+        if cam["parent"] is not None and cam["parent"] not in object_ids:
+            errors.append(f"{path}.parent: {cam['parent']!r} is not an object in the package")
+        if cam.get("parent_bone") is not None and cam["parent"] is None:
+            errors.append(f"{path}.parent_bone: needs a parent")
+        for key in ("focal_length", "frame_width", "focal_distance", "f_stop"):
+            if not cam[key] > 0:
+                errors.append(f"{path}.{key}: must be positive")
+        size = cam["render_size"]
+        if len(size) != 2 or any(v < 1 for v in size):
+            errors.append(f"{path}.render_size: expected two integers of at least 1")
+        if cam["aperture_blades"] < 0:
+            errors.append(f"{path}.aperture_blades: must not be negative")
+        anim = cam.get("animation")
+        if anim is None:
+            continue
+        if timeline is None:
+            errors.append(f"{path}.animation: the manifest has no timeline")
+            continue
+        counts = (1, timeline["frame_count"])
+        for key in ("world_matrices", "focal_length", "focal_distance", "f_stop"):
+            if len(anim[key]) not in counts:
+                errors.append(f"{path}.animation.{key}: {len(anim[key])} entries for {timeline['frame_count']} "
+                              f"frames")
+        for key in ("focal_length", "focal_distance", "f_stop"):
+            if any(not v > 0 for v in anim[key]):
+                errors.append(f"{path}.animation.{key}: values must be positive")
+    if sum(1 for cam in cameras if cam["active"]) > 1:
+        errors.append("cameras: more than one is active")
 
 
 def validate_package_data(manifest, objects, strict=True):
@@ -1142,10 +1217,20 @@ def validate_package_data(manifest, objects, strict=True):
                 errors.append(f"{path}.{key}: {ref!r} is not an object in the package")
             elif key == "conform_target" and types[ref] != "figure":
                 errors.append(f"{path}.conform_target: {ref!r} is not a figure")
+    for i, cam in enumerate(manifest.get("cameras") or []):  # rule 30, the parent's bones
+        bone, parent = cam.get("parent_bone"), cam["parent"]
+        if bone is None or parent not in valid:
+            continue
+        if types[parent] != "figure":
+            errors.append(f"cameras[{i}].parent_bone: {parent!r} is not a figure")
+        elif bone not in {b["name"] for b in objects[parent]["skeleton"]}:
+            errors.append(f"cameras[{i}].parent_bone: {bone!r} is not a bone of {parent!r}")
     updates = sum(1 for oid in valid if objects[oid].get("update") is not None)
     if 0 < updates < len(valid):  # rule 26, all or none
         errors.append(f"objects: {updates} of {len(valid)} objects are updates; a package with an update holds "
                       f"updates only")
+    if updates and manifest.get("cameras"):  # rule 26, updates only
+        errors.append("cameras: a package with updates holds no cameras")
     kinds = sorted({objects[oid]["update"] for oid in valid if objects[oid].get("update") is not None})
     if len(kinds) > 1:  # rule 26, one kind
         errors.append(f"objects: updates of kinds {', '.join(kinds)}; a package holds one kind")

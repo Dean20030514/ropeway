@@ -821,6 +821,42 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   reflection rays from a lash mostly hit the other stacked lash cards, which EEVEE cannot trace. (An experiment
   around render_compare.py, 2026-12-09; the importer does not do this.)
 
+## Cameras (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.1, `tests/daz/probe_cameras.dsa`, `tests/daz/camera_compare.dsa`)
+
+- Properties, found by name (`findProperty`; labels differ): `Perspective` (bool, keyable), `Frame Width` (mm, not
+  keyable), `Focal Length` (mm, keyable), `DOF` (bool, labelled Depth of Field, not keyable), `Depth of Field` (the
+  focal distance in cm, labelled Focal Distance, keyable), `Aperature` (sic; the F/Stop, keyable), `Lens Shift X/Y`
+  (mm, not keyable), `Aperture Blades`, `Aperture Blade Rotation`, `Local Dimensions` (labelled Use Local
+  Dimensions), `Pixel Size` (hidden). No clipping properties. `aimAt(DzVec3)` aims the camera and sets its focal
+  distance to the target's. A new `DzBasicCamera` has Pixel Size 1800 x 1200.
+- `DzInt2Property` (Pixel Size, the camera's and the render settings'): `getInt2Value()` reads both values;
+  `getValue()` and `getValue(0)`/`getValue(1)` read their mean (the render settings read 811 for 770 x 852);
+  `setValue(n)` sets both; `setInt2Value(...)` with a Point, two numbers or an array is refused ("Passing
+  incompatible arguments to C++ functions"); `setValue(Point)` gave 1 x 1. The render settings' size is also
+  `App.getRenderMgr().getRenderOptions().imageSize` (the same values).
+- Iray renders a camera with Local Dimensions at its own Pixel Size, any other at the render settings' size.
+- The view (Iray renders of 60 markers scattered at random; a regular grid let a shifted image match one spacing off):
+  `getWSTransform()` places the camera, looking down -Z with +Y up; Frame Width is the image height for landscape,
+  portrait and square images (median 0.03 px). Lens Shift moves the image right/up by
+  `focal/20 − frame_width/2160` frame mm per mm (35/50/85 mm: 1.7333, 2.4833, 4.2333 with a 36 mm frame; 2.4889 at
+  50 mm with 24 mm), the same in X and Y and for every aspect; it does not move an orthographic camera's image (0.06
+  px). Orthographic: the view is `34 × focal_distance / focal_length` cm tall whatever the Frame Width and aspect.
+- Depth of field: with the PNG's gamma 2.2 undone the markers' light adds up (sums 62.8, 63.2, 62.9 sharp and blurred);
+  from the variance of a blurred marker less the sharp one's (a disk of diameter D: D²/8), the blur is a thin lens's
+  at F/Stop / 9.43 if the image plane were at the focus distance's conjugate, F/Stop / 10.0 with Cycles' model (image
+  plane at the focal length, factor (s − f) / s = 0.943 at 85 mm focused at 150 cm). Cycles with `aperture_fstop =
+  F/Stop / 10` matches Iray's blur diameters within 1% (f/16, f/32; 100, 250, 400 cm).
+- Iray vs Cycles through the imported cameras (`tests/blender/camera_compare.py`, 32 shots and frames): marker
+  centroids within 0.78 px (median 0.01–0.11 px). Two markers that touch in one render and not the other (the
+  renderers' anti-aliasing differs) make one blob against two: compare pairs of about the same size.
+- Blender: shift is in units of the sensor-fit dimension (the image height with Vertical fit), positive moving the view
+  (so the image) the other way from Daz's. Sensor fit Auto fits the longer side to `sensor_width`: with
+  `sensor_width = frame_width` it is right on portrait images and wrong on landscape ones (329 px off in the synthetic
+  test). `world_to_camera_view` and object matrices are single precision: the synthetic projection check agrees with
+  Daz's model to 7e-4 px on 800 px images, not 1e-6.
+- In this DAZ Script engine `rec.list = []; rec.list.push(x)` inside a `step()` closure failed with "Cannot call
+  method 'push' of null" (tests/daz/link_camera.dsa); building a local array and assigning it works.
+
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 
 - Was installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`) and loaded in isolated instances

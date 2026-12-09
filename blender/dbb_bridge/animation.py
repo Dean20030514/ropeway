@@ -214,10 +214,11 @@ def play_caches(folder, ordered, made, frames, grafts, report):
 
 
 def import_animation(context, manifest, objects, ordered, rigs, made, family, roots, report, set_timeline=True,
-                     folder=None, grafts=()):
+                     folder=None, grafts=(), cameras=None):
     """Keys the package's animation and plays its vertex caches (from `folder`). `objects` record id -> record,
     `ordered` the records, `rigs` root figure id -> armature, `made` record id -> object, `family` root id -> the
-    figure and the figures fitted to it, `grafts` the ids of geografts. Returns the report's "animation" entry."""
+    figure and the figures fitted to it, `grafts` the ids of geografts, `cameras` Camera record id -> camera object.
+    Returns the report's "animation" entry."""
     timeline = manifest["timeline"]
     frames = scene_frames(context.scene, timeline, set_timeline, report)
     out = {"fps": timeline["fps"], "frames": len(frames), "first": frames[0], "last": frames[-1], "keys": 0}
@@ -241,5 +242,9 @@ def import_animation(context, manifest, objects, ordered, rigs, made, family, ro
             obj = made[rec["id"]]
         holders[obj] = A.world_series(rec, len(frames))
     out["keys"] += key_objects(holders, frames, report)
+    if cameras:  # after the figures: a camera on a bone is keyed from the bone's keyed motion
+        from . import cameras as cams
+        out["cameras"] = cams.key_cameras(context, manifest, cameras, frames, report)
+        out["keys"] += out["cameras"]
     context.scene.frame_set(context.scene.frame_current)
     return out

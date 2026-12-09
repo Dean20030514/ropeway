@@ -1206,6 +1206,82 @@ def write_cube_cache(folder, manifest, objects):
     return pointcache.write(folder, objects["CubeFigure"]["cache"], cube_cache_points(tl), tl["start_frame"])
 
 
+# ----------------------------------------------- cameras (plan item 19.1, format/SPEC.md "Cameras")
+
+def look_at(eye, target, roll=0.0):
+    """A camera's world matrix in Daz space: at `eye`, its -Z axis towards `target`, its +Y as near world +Y as it can
+    be, then turned `roll` degrees about its view axis (counter-clockwise seen from behind the camera)."""
+    z = [eye[i] - target[i] for i in range(3)]
+    n = math.sqrt(sum(c * c for c in z))
+    z = [c / n for c in z]
+    x = [z[2], 0.0, -z[0]]  # world +Y cross z
+    n = math.sqrt(sum(c * c for c in x))
+    x = [c / n for c in x]
+    y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]]
+    a = math.radians(roll)
+    c, s = math.cos(a), math.sin(a)
+    x, y = [c * x[i] + s * y[i] for i in range(3)], [-s * x[i] + c * y[i] for i in range(3)]
+    return [[x[0], y[0], z[0], float(eye[0])], [x[1], y[1], z[1], float(eye[1])], [x[2], y[2], z[2], float(eye[2])],
+            [0.0, 0.0, 0.0, 1.0]]
+
+
+def camera(cid, matrix, focal=50.0, frame=36.0, shift=(0.0, 0.0), size=(800, 450), parent=None, parent_bone=None,
+           perspective=True, dof=False, focal_distance=150.0, f_stop=2.8, blades=0, blade_rotation=0.0,
+           active=False, animation=None):
+    """A Camera record (format/SPEC.md "Camera")."""
+    rec = {"id": cid, "name": cid, "label": cid.replace("_", " "), "parent": parent,
+           "world_matrix": [list(map(float, r)) for r in matrix], "perspective": perspective,
+           "focal_length": float(focal), "frame_width": float(frame), "lens_shift": [float(v) for v in shift],
+           "depth_of_field": dof, "focal_distance": float(focal_distance), "f_stop": float(f_stop),
+           "aperture_blades": blades, "aperture_rotation": float(blade_rotation), "render_size": list(size),
+           "active": active}
+    if parent_bone is not None:
+        rec["parent_bone"] = parent_bone
+    if animation is not None:
+        rec["animation"] = animation
+    return rec
+
+
+def cube_camera_frame(f):
+    """The animated camera of add_cube_cameras at frame f: (world matrix, focal length, focal distance); it circles
+    the cube figure and zooms in."""
+    t = _anim_t(f)
+    a = math.radians(40.0 * t)
+    eye = [150.0 * math.sin(a), 40.0 + 10.0 * t, 150.0 * math.cos(a)]
+    return look_at(eye, [0.0, 10.0, 0.0], 5.0 * t), 50.0 + 25.0 * t, 150.0 - 20.0 * t
+
+
+def cube_follow_frame(f):
+    """The world matrix of add_cube_cameras' "Follow" at frame f of an animated package (it rises and slides)."""
+    t = _anim_t(f)
+    return look_at([-30.0 + 8.0 * t, 60.0 + 3.0 * t, 90.0], [0.0, 20.0, 0.0], 10.0)
+
+
+def add_cube_cameras(manifest, objects):
+    """Adds three cameras to a cube figure package: "Shot" (the active one, depth of field on, a six-blade aperture),
+    "Follow" (portrait, lens shift, parented to the figure's bone `upper`; with a timeline it moves: cube_follow_frame)
+    and, when the package has a timeline, "Orbit" (animated: cube_camera_frame; its f-stop does not change)."""
+    tl = manifest.get("timeline")
+    follow = cube_follow_frame(tl["current_frame"]) if tl is not None else cube_follow_frame(0)
+    follow_anim = None if tl is None else {
+        "world_matrices": [cube_follow_frame(f) for f in animation.frames(tl)], "focal_length": [35.0],
+        "focal_distance": [150.0], "f_stop": [2.8]}
+    cams = [
+        camera("Shot", look_at([40.0, 30.0, 120.0], [0.0, 10.0, 0.0]), dof=True, focal_distance=120.0, f_stop=4.0,
+               blades=6, blade_rotation=15.0, active=True),
+        camera("Follow", follow, focal=35.0, frame=24.0, shift=(2.0, -1.5), size=(450, 800), parent="CubeFigure",
+               parent_bone="upper", animation=follow_anim),
+    ]
+    if tl is not None:
+        frames = [cube_camera_frame(f) for f in animation.frames(tl)]
+        now = cube_camera_frame(tl["current_frame"])
+        cams.append(camera("Orbit", now[0], focal=now[1], focal_distance=now[2], parent="CubeFigure", animation={
+            "world_matrices": [fr[0] for fr in frames], "focal_length": [fr[1] for fr in frames],
+            "focal_distance": [fr[2] for fr in frames], "f_stop": [2.8]}))
+    manifest["cameras"] = cams
+    return manifest, objects
+
+
 def displacement_asset(content_dir="C:/Temp/DbbContent", material="Skin"):
     """An AssetEntry of a displacement map of the cube figure (format/SPEC.md "Displacement maps")."""
     name = f"Cube_Figure_{material}_20261205-120000"

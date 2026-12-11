@@ -685,6 +685,29 @@ to the exporter, and with its option `allCameras` every camera in the scene; a p
   importer's lists what it made (`cameras`: record `id` -> `object`, `active`, `render_size`, `parent`, `parent_bone`)
   and, with `set_camera` (default on), makes the active camera, else the first, the scene's camera at its render size.
 
+Plan item 19.3: a `blender_to_daz` package can carry Blender's cameras too, alone (`assets` empty) or with a pose.
+
+- Blender writes them (`exporter.plan_cameras`/`export_cameras`, or `plan_export(..., cameras=)` next to a pose):
+  `dbb_format.camera.daz_camera` turns each camera's settings at the render's size into the record (any sensor fit,
+  shift, orthographic, a parent scaled uniformly), `world_matrix` its world matrix with the scale taken out and
+  `parent` null. `focal_distance` is where Blender focuses: a focus object's (or its bone's) distance along the view
+  axis, else the focus distance. A camera Blender imported from Daz keeps its Daz name (`name`), others get the
+  object's name; `label` is the object's name; `active` marks the scene camera. With animation the record holds, per
+  frame of the timeline, what Daz can key (the world matrix, Focal Length, Focal Distance, F/Stop; one entry when it
+  does not change), and the package's timeline is the frames exported. Not written, with a warning: panoramic cameras;
+  a warning also when the pixels are not square (Daz renders square ones), and when a value Daz cannot key (Frame
+  Width, Lens Shift, depth of field on or off, the blades) changes over the frames (the current frame's holds).
+- Daz loads them (`dbb_import.loadPackage`, option `cameras`, default on) onto the scene's camera of the same `name`,
+  else a new `DzBasicCamera` named and labelled as the record says. It sets the camera's world transform whatever its
+  parent (its local channels are worked out at the current time, or at every frame), its lens values, and, when it
+  uses Local Dimensions, its own Pixel Size to `render_size`. Daz keys every change itself: a value that did not
+  change over the frames before holds the new value at every frame; one that did gets a key at the current time
+  (the timeline's `current_frame` when the package has one), as when the user changes it. An animated record replaces
+  the keys of the channels it covers with one key per frame (one value where it does not change). With option `camera`
+  (default on) the active camera, else the first, becomes the viewport's camera and the render settings get its
+  `render_size`. Everything is read back: what Daz does not show as sent (a channel held by Point At or limits, a value
+  outside its range) is a warning.
+
 ## Lights and environment
 
 Plan item 19.2: a `daz_to_blender` package can carry Daz Studio's lights (`Manifest.lights`: those selected or given

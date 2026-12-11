@@ -8,6 +8,7 @@ File > Import > Daz Exchange Package (manifest.json): a package written by the D
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
 script "Load from Blender".
 File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported figure (clothing.py).
+File > Export > Daz Cameras: the selected cameras, as Daz cameras of the same names (cameras.py, plan item 19.3).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 Object > Transfer Daz Animation to Rigify (Daz): the Daz bones' keys baked onto that rig's controls (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
@@ -100,9 +101,20 @@ TRANSLATIONS = {
             "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
         ("Operator", "Send to Daz"): "发送到 Daz",
         ("*", "Send to Daz"): "发送到 Daz",
-        ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing) to Daz Studio and ask "
-              "it to load them"):
-            "把当前形态键和姿势（Blender 里做的网格则作为服装）导出到 Daz Studio 并让它载入",
+        ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) "
+              "to Daz Studio and ask it to load them"):
+            "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 Daz Studio 并让它载入",
+        ("*", "Selected Cameras"): "选中的相机",
+        ("*", "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them"):
+            "同时发送选中的相机：Daz Studio 更新同名的相机，没有就新建",
+        ("*", "Daz Cameras"): "Daz 相机",
+        ("Operator", "Export Cameras to Daz"): "导出相机到 Daz",
+        ("*", "Export Cameras to Daz"): "导出相机到 Daz",
+        ("*", "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"):
+            "把选中的相机发到 Daz Studio：更新同名的相机，没有就新建",
+        ("*", "Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame rate "
+              "and range"):
+            "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；Daz 会改用这里的帧率和范围",
         ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
         ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
             "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
@@ -373,6 +385,9 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     send: BoolProperty(
         name="Send to Daz Studio", default=True,
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
+    cameras: BoolProperty(
+        name="Selected Cameras", default=True,
+        description="Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them")
 
     @classmethod
     def poll(cls, context):
@@ -423,6 +438,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
             sub = row.row()
             sub.enabled = self.bake_detail
             sub.prop(self, "map_size", text="")
+        if _selected_cameras(context):
+            layout.prop(self, "cameras")
         layout.prop(self, "send")
 
     def execute(self, context):
@@ -435,7 +452,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
                 export_pose=self.export_pose, pose_name=self.pose_name, bake_detail=self.bake_detail,
                 map_size=int(self.map_size), animation=self.animation and self.export_pose,
                 frame_start=None if self.scene_range else self.frame_start,
-                frame_end=None if self.scene_range else self.frame_end)
+                frame_end=None if self.scene_range else self.frame_end,
+                cameras=_selected_cameras(context) if self.cameras else ())
         except Exception as e:  # every refusal is a message, not a traceback
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}
@@ -446,10 +464,22 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _selected_cameras(context):
+    """The selected camera objects (the active one first)."""
+    out = [o for o in context.selected_objects if o.type == "CAMERA"]
+    active = context.active_object
+    if active is not None and active.type == "CAMERA" and active not in out:
+        out.append(active)
+    return sorted(out, key=lambda o: o != active)
+
+
 def _report_sent(op, result, send, content_dir):
     """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
-    answer)."""
-    names = ", ".join(f"{a['type']} {a['name']}" for a in result["assets"]) + f" into {content_dir}"
+    answer). `content_dir` None: nothing went into a content directory (cameras only)."""
+    names = ", ".join([f"{a['type']} {a['name']}" for a in result["assets"]]
+                      + [f"camera {c['label']}" for c in result.get("cameras", [])])
+    if result["assets"]:
+        names += f" into {content_dir}"
     manifest = os.path.join(result["package"], "manifest.json")
     for w in result.get("warnings", []):
         op.report({"WARNING"}, w)
@@ -541,8 +571,75 @@ class DBB_OT_export_clothing(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def cameras_package_dir():
+    """Where a package of cameras goes by default: next to the mailbox, as the figures' packages without one."""
+    return os.path.join(os.path.dirname(link.mailbox_root()), "to-daz", "cameras")
+
+
+class DBB_OT_cameras_to_daz(bpy.types.Operator):
+    """Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"""
+
+    bl_idname = "export_scene.dbb_cameras_to_daz"
+    bl_label = "Export Cameras to Daz"
+    bl_options = {"REGISTER"}
+
+    package_dir: StringProperty(
+        name="Package Folder", subtype="DIR_PATH",
+        description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
+    animation: BoolProperty(
+        name="Animation", default=False,
+        description="Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame "
+                    "rate and range")
+    scene_range: BoolProperty(
+        name="Scene Frame Range", default=True,
+        description="Export the scene's frame range (its preview range when that is on)")
+    frame_start: IntProperty(name="Start", default=1, min=0, description="First frame to export")
+    frame_end: IntProperty(name="End", default=250, min=0, description="Last frame to export")
+    send: BoolProperty(
+        name="Send to Daz Studio", default=True,
+        description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_selected_cameras(context))
+
+    def invoke(self, context, event):
+        if not self.package_dir:
+            self.package_dir = cameras_package_dir()
+        if self.scene_range:
+            self.frame_start, self.frame_end = (max(0, v) for v in exporter.scene_frame_range(context.scene))
+        return context.window_manager.invoke_props_dialog(self, width=520)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "package_dir")
+        row = layout.row()
+        row.prop(self, "animation")
+        sub = row.row()
+        sub.enabled = self.animation
+        sub.prop(self, "scene_range")
+        sub = row.row(align=True)
+        sub.enabled = self.animation and not self.scene_range
+        sub.prop(self, "frame_start")
+        sub.prop(self, "frame_end")
+        layout.prop(self, "send")
+
+    def execute(self, context):
+        package_dir = bpy.path.abspath(self.package_dir or cameras_package_dir()).rstrip("\\/")
+        try:
+            result = exporter.export_cameras(
+                context, _selected_cameras(context), package_dir, animation=self.animation,
+                frame_start=None if self.scene_range else self.frame_start,
+                frame_end=None if self.scene_range else self.frame_end)
+        except Exception as e:  # every refusal is a message, not a traceback
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        _report_sent(self, result, self.send, None)
+        return {"FINISHED"}
+
+
 class DBB_OT_send_to_daz(bpy.types.Operator):
-    """Export the active shape key and the pose (a mesh made in Blender: as clothing) to Daz Studio and ask it to load them"""
+    """Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) to Daz Studio and ask it to load them"""
 
     bl_idname = "export_scene.dbb_send_to_daz"
     bl_label = "Send to Daz"
@@ -557,6 +654,10 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
         if _is_own_mesh(context.active_object):  # made in Blender: clothing, the dialog picks figure and weights
             bpy.ops.export_scene.dbb_clothing_to_daz("INVOKE_DEFAULT")
             return {"FINISHED"}
+        if context.active_object.type == "CAMERA":  # cameras alone: at the current frame (the dialog keys them)
+            r = bpy.ops.export_scene.dbb_cameras_to_daz("EXEC_DEFAULT", package_dir=cameras_package_dir(),
+                                                        animation=False, send=True)
+            return {"FINISHED"} if "FINISHED" in r else {"CANCELLED"}
         try:
             d = export_defaults(context, context.active_object, prefs)
         except exporter.ExportError_ as e:
@@ -987,9 +1088,11 @@ def menu_func_import(self, context):
 def menu_func_export(self, context):
     self.layout.operator(DBB_OT_export_to_daz.bl_idname, text="Daz Morph and Pose")
     self.layout.operator(DBB_OT_export_clothing.bl_idname, text="Daz Clothing")
+    self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
 
 
-CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing, DBB_OT_send_to_daz,
+CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+           DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)

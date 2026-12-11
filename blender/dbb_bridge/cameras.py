@@ -4,9 +4,13 @@
 
 """Cameras of a daz_to_blender package (plan item 19.1, format/SPEC.md "Cameras"): Blender cameras that render what
 Iray renders through the Daz cameras (dbb_format.camera holds the measured model), parented as in Daz, keyed when
-they move or zoom, and optionally the scene's camera at the package's render size."""
+they move or zoom, and optionally the scene's camera at the package's render size.
+
+The other way (plan item 19.3): `camera_records` gives the Camera records of Blender cameras for a blender_to_daz
+package, at the current frame and, given frames, with what Daz can key of them over those frames."""
 
 import math
+import re
 
 import bpy
 
@@ -18,6 +22,12 @@ from .dbb_format import camera as C
 CLIP_START = 0.01  # m. Iray does not clip; Blender has to, as little as works for a scene of figures
 CLIP_END = 10000.0
 SAME = 1e-7
+# what C.daz_camera reads of a Blender camera (the keys C.blender_settings gives)
+SETTINGS = ("type", "lens", "sensor_fit", "sensor_width", "sensor_height", "shift_x", "shift_y", "ortho_scale",
+            "dof.use_dof", "dof.focus_distance", "dof.aperture_fstop", "dof.aperture_blades", "dof.aperture_rotation")
+KEYABLE = ("focal_length", "focal_distance", "f_stop")  # CameraAnimation: what Daz can key besides the transform
+FIXED = ("perspective", "frame_width", "lens_shift", "depth_of_field", "aperture_blades", "aperture_rotation",
+         "render_size")  # what Daz cannot key: the record's value holds for every frame
 
 
 def _set(data, path, value):
@@ -156,3 +166,109 @@ def key_cameras(context, manifest, made, frames, report):
                     continue
                 written += capture.write_keys(obj, path, i, frames, values)
     return written
+
+
+# ------------------------------------------------------------------ Blender to Daz (plan item 19.3)
+
+def focus_distance(obj, depsgraph):
+    """The distance (m) Blender focuses the camera object `obj` (evaluated) at, as BKE_camera_object_dof_distance
+    works it out: with a focus object, the distance to it (to its bone's head when Focus on Bone names one) along the
+    camera's view axis; else Focus Distance; at least 1e-5 m."""
+    dof = obj.data.dof
+    target = dof.focus_object
+    if target is None:
+        return max(dof.focus_distance, 1e-5)
+    target = target.evaluated_get(depsgraph)
+    bone = getattr(dof, "focus_subtarget", "")
+    pb = target.pose.bones.get(bone) if bone and target.type == "ARMATURE" and target.pose else None
+    pos = (target.matrix_world @ pb.matrix).translation if pb is not None else target.matrix_world.translation
+    view = obj.matrix_world.col[2].xyz.normalized()
+    return max(abs(view.dot(obj.matrix_world.translation - pos)), 1e-5)
+
+
+def blender_camera(obj, depsgraph):
+    """(C.daz_camera's settings, world matrix as nested lists) of the camera object at the depsgraph's frame."""
+    ev = obj.evaluated_get(depsgraph)
+    settings = {path: _get(ev.data, path) for path in SETTINGS}
+    settings["dof.focus_distance"] = focus_distance(ev, depsgraph)
+    return settings, [list(row) for row in ev.matrix_world]
+
+
+def _id(text, taken):
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "_", text).strip("_.") or "camera"
+    out, n = base, 1
+    while out in taken:
+        n += 1
+        out = f"{base}.{n}"
+    taken.add(out)
+    return out
+
+
+def _differs(a, b, eps=1e-6):
+    if isinstance(a, (list, tuple)):
+        return len(a) != len(b) or any(_differs(x, y, eps) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return bool(a) != bool(b)
+    return abs(a - b) > eps * max(1.0, abs(a), abs(b))
+
+
+def camera_records(context, objs, frames=None):
+    """Camera records (format/SPEC.md "Cameras", direction blender_to_daz) of the camera objects `objs` as they are at
+    the current frame, at the scene's render size; with `frames` (scene frames) also `animation` over them, for the
+    cameras where anything Daz can key changes. Daz names: a camera that came from Daz keeps its Daz node name (Load
+    from Blender updates that camera), any other is named and labelled as the object. Returns (records, warnings): what
+    Daz cannot show as Blender does (non-square pixels, a shift Daz's Lens Shift cannot carry, skewed axes, something
+    Daz cannot key changing over the frames) and the cameras left out (a panoramic camera)."""
+    scene = context.scene
+    render = scene.render
+    size = (int(render.resolution_x), int(render.resolution_y))
+    warnings = []
+    if abs(render.pixel_aspect_x - render.pixel_aspect_y) > 1e-6:
+        warnings.append(f"the render's pixels are not square ({render.pixel_aspect_x:g}:{render.pixel_aspect_y:g}); "
+                        "Daz renders square ones: its image is framed as if they were")
+    cams = [o for o in objs if o is not None and o.type == "CAMERA"]
+    depsgraph = context.evaluated_depsgraph_get()
+    recs, taken, problems = [], set(), {}
+    for obj in cams:
+        settings, matrix = blender_camera(obj, depsgraph)
+        try:
+            fields, found = C.daz_camera(settings, matrix, size)
+        except ValueError as e:
+            warnings.append(f"{obj.name}: not exported ({e})")
+            continue
+        problems[obj.name] = list(found)
+        rec = {"id": _id(obj.name, taken), "name": str(obj.get("dbb_camera") or obj.name), "label": obj.name,
+               "parent": None, **fields, "active": obj == scene.camera}
+        recs.append((obj, rec))
+    if frames and recs:
+        per = {obj.name: [] for obj, _ in recs}
+        now = scene.frame_current, scene.frame_subframe
+        try:
+            for f in frames:
+                scene.frame_set(int(f))
+                for obj, _ in recs:
+                    settings, matrix = blender_camera(obj, depsgraph)
+                    fields, found = C.daz_camera(settings, matrix, size)
+                    per[obj.name].append(fields)
+                    problems[obj.name] += [p for p in found if p not in problems[obj.name]]
+        finally:
+            scene.frame_set(now[0], subframe=now[1])
+        for obj, rec in recs:
+            seq = per[obj.name]
+            anim = {"world_matrices": [s["world_matrix"] for s in seq]}
+            anim.update({k: [s[k] for s in seq] for k in KEYABLE})
+            moves = False
+            for k, values in anim.items():
+                if all(not _differs(v, values[0], 1e-9) for v in values):
+                    anim[k] = values[:1]
+                moves = moves or len(anim[k]) > 1 or _differs(anim[k][0], rec[k if k != "world_matrices"
+                                                                               else "world_matrix"], 1e-9)
+            if moves:
+                rec["animation"] = anim
+            changed = [k for k in FIXED if any(_differs(s[k], rec[k]) for s in seq)]
+            if changed:
+                warnings.append(f"{obj.name}: {', '.join(changed)} change over the frames and Daz cannot key them: the "
+                                f"values at frame {now[0]} hold for every frame")
+    for obj, _ in recs:
+        warnings += [f"{obj.name}: {p}" for p in problems[obj.name]]
+    return [r for _, r in recs], warnings

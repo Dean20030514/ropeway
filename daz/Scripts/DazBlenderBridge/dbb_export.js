@@ -2560,8 +2560,9 @@ function environmentRecords(warnings) {
             shutter_speed: value("Shutter Speed", 128),
             f_stop: value("Aperture", 8),
             cm2_factor: value("cm2 Factor", 1),
-            burn_highlights: value("Burn Highlights", 0.25),
-            crush_blacks: value("Crush Blacks", 0.2),
+            // fallbacks: DS 6.26's defaults (a new Tonemapper Options node; measured by DazBlenderMCP)
+            burn_highlights: value("Burn Highlights", 1),
+            crush_blacks: value("Crush Blacks", 0),
             saturation: value("Saturation", 1),
             vignetting: value("Vignetting", 0),
             gamma: value("Gamma", 2.2),
@@ -3354,6 +3355,7 @@ module.exports = {
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
     sceneCameras: sceneCameras,
+    cameraRecord: cameraRecord, // dbb_import.js reads back the cameras it loads
     sceneLights: sceneLights,
     contentDirs: contentDirs,
     asciiJson: asciiJson,

@@ -360,7 +360,11 @@ function summary(r) {
     (r.clothing || []).forEach(function (c) { parts.push("clothing " + c.label + (c.saved ? " (saved)" : "")); });
     const first = r.morphs[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];
     const on = first ? first.figure : "";
-    return parts.length ? "Daz Studio loaded " + parts.join(", ") + (on ? " on " + on : "") : "Daz Studio loaded nothing";
+    const cams = (r.cameras || []).map(function (c) {
+        return "camera " + c.label + (c.created ? " (new)" : "") + (c.animated ? " (" + c.frames + " frames)" : "");
+    });
+    const all = parts.length ? [parts.join(", ") + (on ? " on " + on : "")].concat(cams) : cams;
+    return all.length ? "Daz Studio loaded " + all.join(", ") : "Daz Studio loaded nothing";
 }
 
 // Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker.

@@ -1,0 +1,403 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 19.3): how a script can make or update a Daz camera from a Blender camera before dbb_import.js
+// does it. Loads no content. Records: (1) whether a camera's own Pixel Size takes any width and height (19.1 could only
+// set it square) with Constrain Proportions off, by setValue(Point), setValue(Size), setValue(index, value), and its
+// Use Local Dimensions control; (2) the render settings' size through the "General Render" element; (3) how DzQuat is
+// built from four numbers (which order) and from an axis and angle; (4) setWSPos/setWSRot/setWSTransform on a free
+// camera and on one parented to a turned, moved node (world matrix after, against the target); (5) per-frame keys: the
+// channel values setWSPos/setWSRot give at each frame (the parent animated), keyed with setValue(time, value), then
+// read back with getWSTransform at each frame; whether setWSRot at a later frame adds keys itself; getWSTransform(time);
+// (6) making a camera the active viewport's; (7) finding a camera by name; (8) one undo step removes a camera made in a
+// hold; (9) which way of setting the render size the render actually uses (step render_size_2).
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_camera_load.dsa -Instance CamLoad
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, timings: {}, errors: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out, "info");
+
+    function val(v) {
+        if (v === null || v === undefined) { return null; }
+        if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") { return v; }
+        try {
+            if (v.x !== undefined && v.y !== undefined) { return v.z !== undefined ? [v.x, v.y, v.z] : [v.x, v.y]; }
+            if (v.width !== undefined) { return [v.width, v.height]; }
+        } catch (e) { /* fall through */ }
+        return String(v);
+    }
+    function int2(p) {
+        try { const v = p.getInt2Value(); return v && v.x !== undefined ? [v.x, v.y] : String(v); } catch (e) { return "error: " + e; }
+    }
+    function mat(node, t) {
+        const m = t === undefined ? node.getWSTransform() : node.getWSTransform(t);
+        return [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34]];
+    }
+    function diff(a, b) {
+        let d = 0;
+        for (let i = 0; i < 3; i++) {
+            for (let j = 0; j < 4; j++) { d = Math.max(d, Math.abs(a[i][j] - b[i][j]) / (j === 3 ? 100 : 1)); }
+        }
+        return d; // rotation entries, translation in metres
+    }
+    function mul(a, b) {
+        const r = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) { for (let k = 0; k < 3; k++) { r[i][j] += a[i][k] * b[k][j]; } } }
+        return r;
+    }
+    function rx(d) { const a = d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [[1, 0, 0], [0, c, -s], [0, s, c]]; }
+    function ry(d) { const a = d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [[c, 0, s], [0, 1, 0], [-s, 0, c]]; }
+    function rz(d) { const a = d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [[c, -s, 0], [s, c, 0], [0, 0, 1]]; }
+    function target(e, t) {
+        const r = mul(mul(rz(e[2]), ry(e[1])), rx(e[0]));
+        return [r[0].concat([t[0]]), r[1].concat([t[1]]), r[2].concat([t[2]])];
+    }
+    function quatOf(m) { // [w, x, y, z] of the rotation part (column vectors)
+        const tr = m[0][0] + m[1][1] + m[2][2];
+        let w, x, y, z;
+        if (tr > 0) {
+            const s = Math.sqrt(tr + 1) * 2;
+            w = s / 4; x = (m[2][1] - m[1][2]) / s; y = (m[0][2] - m[2][0]) / s; z = (m[1][0] - m[0][1]) / s;
+        } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+            const s = Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2;
+            w = (m[2][1] - m[1][2]) / s; x = s / 4; y = (m[0][1] + m[1][0]) / s; z = (m[0][2] + m[2][0]) / s;
+        } else if (m[1][1] > m[2][2]) {
+            const s = Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2;
+            w = (m[0][2] - m[2][0]) / s; x = (m[0][1] + m[1][0]) / s; y = s / 4; z = (m[1][2] + m[2][1]) / s;
+        } else {
+            const s = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2;
+            w = (m[1][0] - m[0][1]) / s; x = (m[0][2] + m[2][0]) / s; y = (m[1][2] + m[2][1]) / s; z = s / 4;
+        }
+        return [w, x, y, z];
+    }
+    // how new DzQuat(a, b, c, d) reads a rotation (column vectors, right-handed, [w, x, y, z]): the variant whose
+    // multVec turns X into the matrix's first column
+    const QUATS = {
+        wxyz: function (q) { return new DzQuat(q[0], q[1], q[2], q[3]); },
+        xyzw: function (q) { return new DzQuat(q[1], q[2], q[3], q[0]); },
+        xyzw_conjugate: function (q) { return new DzQuat(-q[1], -q[2], -q[3], q[0]); },
+        wxyz_conjugate: function (q) { return new DzQuat(q[0], -q[1], -q[2], -q[3]); },
+    };
+    let quatOrder = null;
+    function dzQuat(m) {
+        return QUATS[quatOrder || "xyzw_conjugate"](quatOf(m));
+    }
+    function camera(name) {
+        const c = new DzBasicCamera();
+        c.setName(name);
+        c.setLabel(name);
+        Scene.addNode(c);
+        return c;
+    }
+    function channels(node) {
+        return [node.getXPosControl(), node.getYPosControl(), node.getZPosControl(), node.getXRotControl(),
+            node.getYRotControl(), node.getZRotControl()];
+    }
+    function renderElement(name) {
+        const els = App.getRenderMgr().getRenderElementObjects();
+        for (let i = 0; i < els.length; i++) { if (String(els[i].getName()) === name) { return els[i]; } }
+        return null;
+    }
+
+    step("pixel_size", function () {
+        const cam = camera("probe_pixels");
+        const r = { tries: [] };
+        try { r.local_control = !!cam.getUseLocalDimensionsControl(); } catch (e) { r.local_control = String(e); }
+        cam.findProperty("Local Dimensions").setBoolValue(true);
+        const cp = cam.findProperty("Constrain Proportions");
+        r.constrain_before = cp ? cp.getValue() : null;
+        if (cp) { cp.setBoolValue(false); }
+        const ps = cam.findProperty("Pixel Size");
+        r.cls = String(ps.className());
+        r.before = int2(ps);
+        [["setValue(Point)", function () { ps.setValue(new Point(640, 360)); }],
+         ["setValue(Size)", function () { ps.setValue(new Size(640, 360)); }],
+         ["setValue(0,w) setValue(1,h)", function () { ps.setValue(0, 640); ps.setValue(1, 360); }],
+         ["setInt2Value(Size)", function () { ps.setInt2Value(new Size(640, 360)); }],
+         ["setDefaultValue(Point)+setValue(Point)", function () { ps.setDefaultValue(new Point(640, 360)); ps.setValue(new Point(640, 360)); }]
+        ].forEach(function (t) {
+            ps.setValue(1000);
+            let err = null;
+            try { t[1](); } catch (e) { err = String(e); }
+            r.tries.push({ how: t[0], error: err, got: int2(ps) });
+        });
+        return r;
+    });
+
+    step("render_size", function () {
+        const g = renderElement("General Render");
+        const opts = App.getRenderMgr().getRenderOptions();
+        const cp = g.findProperty("Constrain Proportions");
+        const ps = g.findProperty("Pixel Size");
+        const ar = g.findProperty("Aspect Ratio");
+        const r = { found: [!!cp, !!ps, !!ar], before: { pixel: int2(ps), image: val(opts.imageSize) } };
+        // (a) the options' imageSize alone
+        try { opts.imageSize = new Size(640, 360); } catch (e) { r.a_error = String(e); }
+        r.a = { pixel: int2(ps), image: val(opts.imageSize), aspect: ar ? int2(ar) : null };
+        // (b) as tests/daz/iray_lib.js setImageSize does it (19.1's renders came out at the sizes asked for)
+        cp.setValue(false);
+        ps.setValue(0, 1280); ps.setValue(1, 720);
+        if (ar) { try { ar.setValue(0, 1280); ar.setValue(1, 720); } catch (e) { r.b_aspect_error = String(e); } }
+        try { opts.isAspectConstrained = false; } catch (e) { r.b_constrained_error = String(e); }
+        try { opts.imageSize = new Size(1280, 720); } catch (e) { r.b_error = String(e); }
+        r.b = { pixel: int2(ps), image: val(opts.imageSize), aspect: ar ? int2(ar) : null };
+        // (c) a portrait size afterwards, the same way
+        ps.setValue(0, 600); ps.setValue(1, 900);
+        if (ar) { try { ar.setValue(0, 600); ar.setValue(1, 900); } catch (e) { /* recorded in b */ } }
+        opts.imageSize = new Size(600, 900);
+        r.c = { pixel: int2(ps), image: val(opts.imageSize), aspect: ar ? int2(ar) : null };
+        return r;
+    });
+
+    const t0 = target([20, -35, 10], [30, 150, 250]);
+    step("quat", function () {
+        const q = quatOf(t0);
+        const r = { wxyz: q };
+        Object.keys(QUATS).forEach(function (k) {
+            try {
+                const dq = QUATS[k](q);
+                const v = dq.multVec(new DzVec3(1, 0, 0));
+                const u = dq.multVec(new DzVec3(0, 1, 0));
+                r[k] = { fields: [dq.w, dq.x, dq.y, dq.z], x_axis: [v.x, v.y, v.z],
+                    err: Math.max(Math.abs(v.x - t0[0][0]), Math.abs(v.y - t0[1][0]), Math.abs(v.z - t0[2][0]),
+                        Math.abs(u.x - t0[0][1]), Math.abs(u.y - t0[1][1]), Math.abs(u.z - t0[2][1])) };
+            } catch (e) { r[k] = String(e); }
+        });
+        const good = Object.keys(QUATS).filter(function (k) { return r[k] && r[k].err !== undefined && r[k].err < 1e-6; });
+        quatOrder = good.length ? good[0] : null;
+        r.order = quatOrder;
+        try {
+            const aa = new DzQuat(new DzVec3(0, 1, 0), Math.PI / 2);
+            const v = aa.multVec(new DzVec3(1, 0, 0));
+            r.axis_angle_y90_of_x = [v.x, v.y, v.z];
+        } catch (e) { r.axis_angle = String(e); }
+        return r;
+    });
+
+    step("set_ws_free", function () {
+        const cam = camera("probe_free");
+        const r = { order: String(cam.getRotationOrder()) };
+        cam.setWSPos(new DzVec3(t0[0][3], t0[1][3], t0[2][3]));
+        cam.setWSRot(dzQuat(t0));
+        r.after = mat(cam);
+        r.err = diff(r.after, t0);
+        r.channels = channels(cam).map(function (c) { return c.getValue(); });
+        r.keys = channels(cam).map(function (c) { return c.getNumKeys(); });
+        // at a later frame, on a camera with no keys: does setting add a key there?
+        const cam3 = camera("probe_free3");
+        Scene.setAnimRange(new DzTimeRange(0, 10 * Scene.getTimeStep()));
+        Scene.setFrame(3);
+        cam3.setWSPos(new DzVec3(t0[0][3], t0[1][3], t0[2][3]));
+        cam3.setWSRot(dzQuat(t0));
+        r.frame3 = { keys: channels(cam3).map(function (c) { return c.getNumKeys(); }), err: diff(mat(cam3), t0) };
+        // a plain setValue at frame 3 on a channel keyed at 0 and 10: a key at 3 too?
+        const yc = cam3.getYPosControl();
+        yc.setValue(0, 1); yc.setValue(10 * Scene.getTimeStep(), 2);
+        const n = yc.getNumKeys();
+        yc.setValue(42);
+        r.untimed = { keys_before: n, keys_after: yc.getNumKeys(), at3: yc.getValue(3 * Scene.getTimeStep()) };
+        try { yc.deleteAllKeys(); r.delete_all = { keys: yc.getNumKeys(), value: yc.getValue() }; } catch (e) { r.delete_all = String(e); }
+        Scene.setFrame(0);
+        return r;
+    });
+
+    let carrier = null;
+    step("set_ws_parented", function () {
+        carrier = new DzNode();
+        carrier.setName("probe_carrier");
+        carrier.setLabel("probe_carrier");
+        Scene.addNode(carrier);
+        carrier.getXPosControl().setValue(-40); carrier.getYPosControl().setValue(90); carrier.getZPosControl().setValue(15);
+        carrier.getXRotControl().setValue(15); carrier.getYRotControl().setValue(50); carrier.getZRotControl().setValue(-25);
+        const cam = camera("probe_child");
+        carrier.addNodeChild(cam, true);
+        cam.setWSPos(new DzVec3(t0[0][3], t0[1][3], t0[2][3]));
+        cam.setWSRot(dzQuat(t0));
+        return { err: diff(mat(cam), t0), channels: channels(cam).map(function (c) { return c.getValue(); }),
+            parent: String(cam.getNodeParent().getName()) };
+    });
+
+    step("keys", function () {
+        const tick = Scene.getTimeStep();
+        Scene.setAnimRange(new DzTimeRange(0, 10 * tick));
+        // the carrier turns about Y over frames 0-10
+        const yr = carrier.getYRotControl();
+        yr.setValue(0, 50);
+        yr.setValue(10 * tick, 110);
+        const cam = camera("probe_keyed");
+        carrier.addNodeChild(cam, true);
+        const frames = [0, 5, 10];
+        const targets = [target([20, -35, 10], [30, 150, 250]), target([10, -60, 0], [60, 140, 230]),
+            target([-5, -90, 15], [90, 130, 200])];
+        const vals = [];
+        const r = { keys_while_setting: [] };
+        frames.forEach(function (f, i) {
+            Scene.setFrame(f);
+            cam.setWSPos(new DzVec3(targets[i][0][3], targets[i][1][3], targets[i][2][3]));
+            cam.setWSRot(dzQuat(targets[i]));
+            vals.push(channels(cam).map(function (c) { return c.getValue(); }));
+            r.keys_while_setting.push(channels(cam).map(function (c) { return c.getNumKeys(); }));
+        });
+        r.values = vals;
+        channels(cam).forEach(function (c, j) {
+            frames.forEach(function (f, i) { c.setValue(f * tick, vals[i][j]); });
+        });
+        r.keys_after = channels(cam).map(function (c) { return c.getNumKeys(); });
+        r.err = frames.map(function (f, i) { Scene.setFrame(f); return diff(mat(cam), targets[i]); });
+        try { r.ws_at_time_err = frames.map(function (f, i) { return diff(mat(cam, f * tick), targets[i]); }); } catch (e) { r.ws_at_time = String(e); }
+        // focal length keyed the same way
+        const fl = cam.findProperty("Focal Length");
+        fl.setValue(0, 35); fl.setValue(10 * tick, 85);
+        r.focal_at5 = fl.getValue(5 * tick);
+        Scene.setFrame(0);
+        return r;
+    });
+
+    step("viewport", function () {
+        const cam = Scene.findNodeByLabel("probe_free");
+        const vp = MainWindow.getViewportMgr().getActiveViewport().get3DViewport();
+        const before = vp.getCamera();
+        vp.setCamera(cam);
+        const after = vp.getCamera();
+        return { before: before ? String(before.getName()) : null, after: after ? String(after.getName()) : null };
+    });
+
+    step("find", function () {
+        const r = {};
+        try { const n = Scene.findNode("probe_free"); r.findNode = n ? String(n.className()) : null; } catch (e) { r.findNode = String(e); }
+        try { const n = Scene.findCamera ? Scene.findCamera("probe_free") : undefined; r.findCamera = n === undefined ? "no method" : (n ? String(n.getName()) : null); } catch (e) { r.findCamera = String(e); }
+        return r;
+    });
+
+    // (9) the render settings' size again (round 3): General Render "Pixel Size" by setInt2Value(new DzInt2(w, h)) and
+    // by setValue(Point) (plan item 5's way), and the options' imageSize alone; after each, a 1-sample Iray render
+    // through the render manager's own options (as the Render button) gives the size actually rendered. Also the
+    // camera's own Pixel Size by setInt2Value(new DzInt2(w, h)).
+    step("render_size_2", function () {
+        const rm = App.getRenderMgr();
+        const opts = rm.getRenderOptions();
+        const g = renderElement("General Render");
+        const gp = g.findProperty("Pixel Size");
+        const gcp = g.findProperty("Constrain Proportions");
+        const r = { dzint2: typeof DzInt2, renderer: String(rm.getActiveRenderer().className()), tries: [] };
+        const holders = [g];
+        const iray = rm.getActiveRenderer().getPropertyHolder ? rm.getActiveRenderer().getPropertyHolder() : null;
+        function setIn(name, v) {
+            const hs = holders.concat(iray ? [iray] : []);
+            for (let i = 0; i < hs.length; i++) {
+                const p = hs[i].findProperty(name);
+                if (p) { if (p.inherits("DzBoolProperty")) { p.setBoolValue(!!v); } else { p.setValue(v); } return true; }
+            }
+            return false;
+        }
+        r.iray_props = [setIn("Max Samples", 1), setIn("Max Time", 5), setIn("Rendering Quality Enable", false),
+            setIn("Post Denoiser Enable", false)];
+        const cam = camera("probe_render");
+        cam.setWSPos(new DzVec3(0, 100, 300));
+        MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam);
+        function rendered(tag) {
+            const file = dir + "/size_" + tag + ".png";
+            opts.renderImgToId = DzRenderOptions.DirectToFile;
+            opts.renderImgFilename = file;
+            try { opts.renderViewport = false; } catch (e) { /* recorded by the size */ }
+            opts.isCurrentFrameRender = true;
+            const ok = rm.doRender(opts);
+            let size = null;
+            try { const img = new Image(file); size = [img.width, img.height]; } catch (e) { size = "Image: " + e; }
+            return { ok: String(ok), exists: new DzFileInfo(file).exists(), size: size };
+        }
+        [["setInt2Value(DzInt2)", 96, 54, function (w, hh) { gcp.setBoolValue(false); gp.setInt2Value(new DzInt2(w, hh)); }],
+         ["setValue(Point)", 64, 96, function (w, hh) { gcp.setBoolValue(false); gp.setValue(new Point(w, hh)); }],
+         ["imageSize alone", 80, 48, function (w, hh) { opts.imageSize = new Size(w, hh); }],
+        ].forEach(function (t) {
+            let err = null;
+            try { t[3](t[1], t[2]); } catch (e) { err = String(e); }
+            const s = opts.imageSize;
+            const one = { how: t[0], want: [t[1], t[2]], error: err, pixel: int2(gp), image: val(s) };
+            try { one.render = rendered(t[0].replace(/[^A-Za-z0-9]+/g, "_")); } catch (e) { one.render = String(e); }
+            one.pixel_after = int2(gp);
+            r.tries.push(one);
+        });
+        const own = cam.findProperty("Pixel Size");
+        cam.findProperty("Constrain Proportions").setBoolValue(false);
+        try { own.setInt2Value(new DzInt2(640, 360)); r.camera_own = int2(own); } catch (e) { r.camera_own = String(e); }
+        return r;
+    });
+
+    // (10) setting an unkeyed property at a frame other than 0 (round 4): what keys and values each way leaves at frames
+    // 0 and 4: setValue(v) there; Scene.setTime(0), setValue(v), back; setValue(0, v); deleteAllKeys() then setValue(v)
+    // at frame 0; a bool property; and setTime(0) while the animation range starts at frame 10.
+    step("unkeyed_at_frame", function () {
+        const tick = Scene.getTimeStep();
+        const r = {};
+        function state(p) {
+            return { keys: p.getNumKeys(), at0: p.getValue(0), at4: p.getValue(4 * tick) };
+        }
+        function fresh(label) {
+            const c = camera("probe_unkeyed_" + label);
+            return c.findProperty("Focal Length");
+        }
+        Scene.setAnimRange(new DzTimeRange(0, 30 * tick));
+        Scene.setTime(4 * tick);
+        let p = fresh("a");
+        p.setValue(85);
+        r.at_frame = state(p);
+        p = fresh("b");
+        Scene.setTime(0); p.setValue(85); Scene.setTime(4 * tick);
+        r.via_frame0 = state(p);
+        p = fresh("c");
+        try { p.setValue(0, 85); r.timed0 = state(p); } catch (e) { r.timed0 = String(e); }
+        p = fresh("d");
+        p.setValue(85); p.deleteAllKeys();
+        r.after_delete = state(p);
+        Scene.setTime(0); p.setValue(85); Scene.setTime(4 * tick);
+        r.delete_then_frame0 = state(p);
+        const cam = camera("probe_unkeyed_bool");
+        const b = cam.findProperty("Perspective");
+        b.setBoolValue(false);
+        r.bool_at_frame = { keys: b.getNumKeys(), at0: b.getValue(0), at4: b.getValue(4 * tick) };
+        const fw = cam.findProperty("Frame Width");
+        fw.setValue(24);
+        r.frame_width_at_frame = state(fw);
+        // WS placement at frame 4, then each channel's value moved to frame 0 unkeyed
+        const ws = camera("probe_unkeyed_ws");
+        ws.setWSPos(new DzVec3(10, 20, 30));
+        const chans = channels(ws);
+        r.ws_keys = chans.map(function (c) { return c.getNumKeys(); });
+        const vals = chans.map(function (c) { return c.getValue(); });
+        chans.forEach(function (c) { c.deleteAllKeys(); });
+        Scene.setTime(0);
+        chans.forEach(function (c, i) { c.setValue(vals[i]); });
+        Scene.setTime(4 * tick);
+        r.ws_moved = { keys: chans.map(function (c) { return c.getNumKeys(); }), pos: val(ws.getWSPos()) };
+        Scene.setAnimRange(new DzTimeRange(10 * tick, 30 * tick));
+        Scene.setTime(12 * tick);
+        Scene.setTime(0);
+        r.time_outside_range = Scene.getTime() / tick;
+        Scene.setAnimRange(new DzTimeRange(0, 30 * tick));
+        Scene.setTime(0);
+        return r;
+    });
+
+    step("undo", function () {
+        function count() { let n = 0; for (let i = 0; i < Scene.getNumNodes(); i++) { if (Scene.getNode(i).inherits("DzCamera") && !Scene.getNode(i).inherits("DzLight")) { n++; } } return n; }
+        const before = count();
+        UndoStack.beginHold();
+        const cam = camera("probe_undo");
+        cam.findProperty("Focal Length").setValue(85);
+        cam.setWSPos(new DzVec3(1, 2, 3));
+        UndoStack.accept("Probe camera");
+        const made = count();
+        UndoStack.undo();
+        processEvents();
+        return { before: before, made: made, after_undo: count() };
+    });
+
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

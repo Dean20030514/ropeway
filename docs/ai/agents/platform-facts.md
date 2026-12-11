@@ -748,11 +748,17 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   and `new DzTonemapperNode()` (the UI actions are `DzNewEnvironmentNodeAction`, `DzNewTonemapperNodeAction`).
   Environment Mode items: 0 Dome and Scene, 1 Dome Only, 2 Sun-Sky Only, 3 Scene Only. Environment Map is a
   `DzFloatProperty`: `setMap(App.getImageMgr().getImage(path))`. A scene Daz has not rendered may have neither node
-  yet (DazBlenderMCP, 2026-12-09: no environment and no tone mapper in its package; after its `set_environment` the
-  environment came through, the tone mapper not): the exporter writes none, with no warning (a warning would end
+  yet (DazBlenderMCP, 2026-12-09: no environment and no tone mapper in its package; its `set_environment` then made
+  only the environment node, and since its local commit c60bf08 makes the tone mapper node, Tonemapper Options, too):
+  the exporter writes none, with no warning (a warning would end
   every one-click send from a new scene in a report dialog; `tests/daz/export_no_env.dsa`).
-- Size: `DzRenderOptions.imageSize` alone is ignored; set General Render "Pixel Size" with `setValue(new Point(w, h))`
-  and "Constrain Proportions" false. `opts.aspect` and `aspectWidth` are read only. Set `opts.renderViewport = false`.
+- Size: set `App.getRenderMgr().getRenderOptions().imageSize = new Size(w, h)` with General Render's "Constrain
+  Proportions" false: a 1-sample Iray render through the manager's own options came out at that size, and General
+  Render's "Pixel Size" followed (2026-12-10, `tests/daz/probe_camera_load.dsa` step render_size_2). Its own setters do
+  not work: `setValue(new Point(w, h))` makes it 1 x 1 (rendered 1 x 1), `setInt2Value(new DzInt2(w, h))` changes
+  nothing there. (Plan item 5 wrote the opposite, that imageSize alone was ignored; its renders passed because its
+  `setImageSize` ends by setting imageSize.) `opts.aspect` and `aspectWidth` are read only. Set
+  `opts.renderViewport = false`.
 - Camera: `opts.camera` alone is ignored; also
   `MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam)`.
 - `App.getRenderMgr().doRender(opts)` with Render Target "Direct to File" returns when the file is written. Iray used
@@ -835,9 +841,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   distance to the target's. A new `DzBasicCamera` has Pixel Size 1800 x 1200.
 - `DzInt2Property` (Pixel Size, the camera's and the render settings'): `getInt2Value()` reads both values;
   `getValue()` and `getValue(0)`/`getValue(1)` read their mean (the render settings read 811 for 770 x 852);
-  `setValue(n)` sets both; `setInt2Value(...)` with a Point, two numbers or an array is refused ("Passing
-  incompatible arguments to C++ functions"); `setValue(Point)` gave 1 x 1. The render settings' size is also
-  `App.getRenderMgr().getRenderOptions().imageSize` (the same values).
+  `setValue(n)` sets both; `setInt2Value(...)` with a Point, a Size, two numbers or an array is refused ("Passing
+  incompatible arguments to C++ functions"); `setValue(Point)` gave 1 x 1. A camera's own Pixel Size takes
+  `setInt2Value(new DzInt2(w, h))` with its Constrain Proportions off (640 x 360; 19.3, `DzInt2` exists in DS 6.26).
+  The render settings' size is `App.getRenderMgr().getRenderOptions().imageSize` (set it there: "Daz: rendering with
+  Iray from a script").
 - Iray renders a camera with Local Dimensions at its own Pixel Size, any other at the render settings' size.
 - The view (Iray renders of 60 markers scattered at random; a regular grid let a shifted image match one spacing off):
   `getWSTransform()` places the camera, looking down -Z with +Y up; Frame Width is the image height for landscape,
@@ -860,6 +868,23 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   Daz's model to 7e-4 px on 800 px images, not 1e-6.
 - In this DAZ Script engine `rec.list = []; rec.list.push(x)` inside a `step()` closure failed with "Cannot call
   method 'push' of null" (tests/daz/link_camera.dsa); building a local array and assigning it works.
+
+## Daz: cameras from Blender (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.3, `tests/daz/probe_camera_load.dsa`, `tests/daz/camera_back.dsa`)
+
+- Placing a camera: `setWSPos(new DzVec3(x, y, z))` and `setWSRot(q)` reach the world transform within 3.3e-7, free
+  or under a turned, moved parent, animated or not (`getWSTransform(time)` reads any frame). `new DzQuat(a, b, c, d)`
+  takes the conjugate of a column-vector rotation [w, x, y, z] as `(-x, -y, -z, w)` (the three other orders were off by
+  1.0–1.8). `setWSTransform` with a `new DzMatrix3()` did not work. A camera's rotation order is XYZ.
+- Daz keys every change: `setWSPos`/`setWSRot` key the six channels at the current time, also at frame 0 and on
+  unkeyed channels; `setValue(v)` on an unkeyed Focal Length at frame 4 left one key (85 at every frame); with keys it
+  keys the current time. Setting it at frame 0 after `Scene.setTime(0)`, or `setValue(0, v)` at frame 4, left two keys
+  (the new value at 0, the old one at 4): a camera "set" this way moves between frames. `deleteAllKeys()` leaves no key
+  and the property's default (Focal Length 65, a rotation 0). So a value meant to hold still is written to every key
+  it ends with (`dbb_import.js` `flatten`; `camera_back.dsa` checks frame 0 against frame 4).
+- `Scene.findCamera(name)` and `findNode(name)` find a camera by name; a new `DzBasicCamera` with `setName`/`setLabel`
+  and `Scene.addNode` is removed by one undo when made in a hold. `get3DViewport().setCamera(cam)` switches the active
+  viewport. `Scene.setTime(0)` while the animation range starts at frame 10 goes to 0 (not clamped).
+- Measured end to end (`tests/blender/camera_back.py`): see plan.md item 19.3 for the numbers.
 
 ## Lights and environment (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.2, `tests/daz/light_compare.dsa`, `tests/daz/light_fit.py`, `tests/blender/light_units.py`)
 

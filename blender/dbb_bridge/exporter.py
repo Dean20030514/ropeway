@@ -21,7 +21,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import bake, hdshape, importer
+from . import bake, cameras as camera_export, hdshape, importer
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
 
 PLUGIN_VERSION = "0.3.0"
@@ -501,13 +501,61 @@ def write_export(files, manifest, package_dir):
     package.write_package(package_dir, manifest, {})
 
 
+def _add_cameras(context, manifest, cameras, frames, report):
+    """Camera records of the camera objects `cameras` into the manifest (with `frames`, their animation over them);
+    the warnings go to report["camera_warnings"]. Returns the number of cameras added."""
+    recs, warnings = camera_export.camera_records(context, cameras, frames)
+    if recs:
+        manifest["cameras"] = recs
+    if report is not None:
+        report["camera_warnings"] = warnings
+        report["cameras"] = [{"id": r["id"], "name": r["name"], "label": r["label"], "animated": "animation" in r}
+                             for r in recs]
+    return len(recs)
+
+
+def plan_cameras(context, cameras, package_dir, animation=False, frame_start=None, frame_end=None, report=None):
+    """A package of cameras only (plan item 19.3, format/SPEC.md "Cameras"): (files, manifest), files empty (nothing
+    goes into a content directory). With `animation`, what Daz can key of each camera over `frame_start` to
+    `frame_end` (default: the scene's frame range, its preview range when that is on); the manifest gets a timeline
+    when a camera changes over them. `report` (a dict) gets `cameras` and `camera_warnings`."""
+    if not package_dir:
+        raise ExportError_("no package folder given")
+    cams = [o for o in cameras if o is not None and o.type == "CAMERA"]
+    if not cams:
+        raise ExportError_("no camera to export: select one")
+    scene = context.scene
+    frames = None
+    if animation:
+        first, last = frame_range(scene, frame_start, frame_end)
+        frames = list(range(first, last + 1))
+    report = {} if report is None else report
+    manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, PLUGIN_VERSION, assets=[])
+    if not _add_cameras(context, manifest, cams, frames, report):
+        raise ExportError_("; ".join(report["camera_warnings"]) or "no camera could be exported")
+    if frames and any("animation" in r for r in manifest["cameras"]):
+        manifest["timeline"] = {"fps": scene_fps(scene), "start_frame": frames[0], "frame_count": len(frames),
+                                "current_frame": scene.frame_current}
+    return [], manifest
+
+
+def export_cameras(context, cameras, package_dir, **options):
+    """Write a package of cameras only (plan_cameras). Returns a report dict like export_to_daz's."""
+    report = {}
+    files, manifest = plan_cameras(context, cameras, package_dir, report=report, **options)
+    write_export(files, manifest, package_dir)
+    return {"package": os.path.abspath(package_dir), "assets": [], "warnings": list(report["camera_warnings"]),
+            **report}
+
+
 def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEFAULT_GROUP, export_pose=True,
                 pose_name="", author=dson.DEFAULT_AUTHOR, bake_detail=False, map_size=bake.DEFAULT_SIZE,
-                report=None, animation=False, frame_start=None, frame_end=None):
+                report=None, animation=False, frame_start=None, frame_end=None, cameras=()):
     """Check everything and build what would be written: (list of (path, dson dict or PNG bytes), manifest).
     `report` (a dict) gets the bake's report. With `animation` the pose preset holds every frame from `frame_start`
     to `frame_end` (default: the scene's frame range, its preview range when that is on) and the manifest a
-    timeline (format/SPEC.md "Animation")."""
+    timeline (format/SPEC.md "Animation"). `cameras`: camera objects to send along (plan item 19.3), keyed over the
+    same frames with `animation`; `report` then gets `cameras` and `camera_warnings`."""
     content_dir, package_dir = check_folders(content_dir, package_dir)
     mesh, arm = figure_parts(obj)
     label = mesh.get("dbb_label") or mesh.get("dbb_name") or mesh.name
@@ -550,6 +598,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                                "target_geometry_url": geometry_url, "target_label": obj_label,
                                "value": float(kb.value)})
     timeline = None
+    frames_out = None  # the scene frames an animation covers (the cameras are keyed over them too)
     if animation and not export_pose:
         raise ExportError_("the animation is written as a pose preset: turn on the pose too")
     if export_pose:
@@ -561,6 +610,7 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         if animation:
             scene = context.scene
             first, last = frame_range(scene, frame_start, frame_end)
+            frames_out = list(range(first, last + 1))
             frames, shown, warnings = pose_animation(context, arm, first, last)
             fps = scene_fps(scene)
             data = dson.animated_pose_duf(asset_id, frames, fps, first, author=author)
@@ -600,6 +650,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                                     assets=assets)
     if timeline is not None:
         manifest["timeline"] = timeline
+    if cameras:
+        _add_cameras(context, manifest, cameras, frames_out, report)
     return files, manifest
 
 
@@ -615,4 +667,5 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     warnings += report.get("pose_warnings", [])
     if "bake" in report:
         warnings += report["bake"]["warnings"]
+    warnings += report.get("camera_warnings", [])
     return {"package": os.path.abspath(package_dir), "assets": manifest["assets"], "warnings": warnings, **report}

@@ -226,4 +226,5 @@ def main():
     _ext.finish(args, checks, info, os.path.join(run, f"camera-compare-{version}.json"))
 
 
-main()
+if __name__ == "__main__":  # camera_back.py (19.3) imports the marker functions
+    main()

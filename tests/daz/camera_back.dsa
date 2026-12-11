@@ -1,0 +1,175 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 19.3 acceptance 2 and 3, Daz side: load the camera packages tests/blender/camera_back.py wrote (Blender 5.2
+// and 5.3, one after the other: the second updates the first's cameras by name) with dbb_import.js, and render every
+// camera in Iray as Blender rendered it in Cycles; the one-click request through each test mailbox (dbb_link.js, as the
+// plugin or Load from Blender does); undo after loading a camera.
+// Before anything is loaded: the 19.1 markers (OBJ), and a camera named job.existing under a turned node; the still
+// packages load at frame 4, and each of their cameras must then show the same view at frame 0 (back.still).
+// Writes back.json (what tests/blender/camera_back.py --compare reads) and the Iray renders into the run.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\camera_back.dsa -Instance CamBack
+//      -Job work\camera-back\job.json -TimeoutSec 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: { renders: {}, settings: {} }, timings: {}, errors: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const dbbIn = require(scripts + "/dbb_import.js");
+    const link = require(scripts + "/dbb_link.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const step = h.stepper(out);
+    const back = { renders: [], negatives: [], loads: [], existing: [], still: [], animated: [], one_click: [],
+        undo: [], expected_renders: 0 };
+
+    function findCam(name) {
+        const cams = dbb.sceneCameras();
+        for (let i = 0; i < cams.length; i++) {
+            if (String(cams[i].getName()) === name) { return cams[i]; }
+        }
+        return null;
+    }
+    function transformKeys(cam) {
+        return [cam.getXPosControl(), cam.getYPosControl(), cam.getZPosControl(), cam.getXRotControl(),
+            cam.getYRotControl(), cam.getZRotControl()].map(function (c) { return c.getNumKeys(); });
+    }
+    function moves(cam) {
+        // how far the camera's view at frame 0 is from frame 4's (a still camera: 0): matrix entries, translation in
+        // metres, the lens values
+        const none = function () { return null; };
+        Scene.setFrame(0);
+        const a = dbb.cameraRecord(cam, "a", none, []);
+        Scene.setFrame(4);
+        const b = dbb.cameraRecord(cam, "b", none, []);
+        if (!a || !b || a.perspective !== b.perspective || a.depth_of_field !== b.depth_of_field) { return 1e9; }
+        let d = 0;
+        for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 4; c++) {
+                d = Math.max(d, Math.abs(a.world_matrix[r][c] - b.world_matrix[r][c]) / (c === 3 ? 100 : 1));
+            }
+        }
+        ["focal_length", "focal_distance", "f_stop", "frame_width"].forEach(function (k) {
+            d = Math.max(d, Math.abs(a[k] - b[k]));
+        });
+        return d;
+    }
+    function renderCam(version, entry, animated) {
+        const cam = findCam(entry.name);
+        if (!cam) { throw new Error("no camera " + entry.name); }
+        entry.renders.forEach(function (r) {
+            const log = {};
+            out.info.renders[version + "_" + entry.label + "_" + r.frame] = log;
+            if (animated) { Scene.setFrame(r.frame); }
+            const file = "iray-" + version + "-" + entry.label + "-f" + r.frame + ".png";
+            iray.render(cam, dir + "/" + file, log, null); // null: the render size the loader set
+            back.renders.push({ version: version, label: entry.label, frame: r.frame, iray: file, cycles: r.cycles });
+        });
+    }
+
+    const ready = step("scene", function () {
+        const markers = iray.importObj(job.markers);
+        markers.setName("dbb_markers"); markers.setLabel("dbb_markers");
+        const carrier = new DzNode();
+        carrier.setName("dbb_back_carrier"); carrier.setLabel("dbb_back_carrier");
+        Scene.addNode(carrier);
+        carrier.getXPosControl().setValue(-60); carrier.getYPosControl().setValue(140); carrier.getZPosControl().setValue(250);
+        carrier.getXRotControl().setValue(15); carrier.getYRotControl().setValue(-40); carrier.getZRotControl().setValue(10);
+        const cam = new DzBasicCamera();
+        cam.setName(job.existing); cam.setLabel(job.existing);
+        Scene.addNode(cam);
+        carrier.addNodeChild(cam, true);
+        cam.getXPosControl().setValue(5); cam.getYRotControl().setValue(30);
+        // negative control for back.still: a value keyed at frame 0, then changed at frame 4 the plain way (Daz keys
+        // frame 4: the camera now moves between them)
+        const control = new DzBasicCamera();
+        control.setName("dbb_back_control"); control.setLabel("dbb_back_control");
+        Scene.addNode(control);
+        Scene.setFrame(0);
+        control.getXPosControl().setValue(5);
+        Scene.setFrame(4);
+        control.getXPosControl().setValue(50);
+        back.negative_still = moves(control);
+        return true;
+    }) && step("iray", function () {
+        iray.configureIray({ hdr: job.hdr, environment: job.environment, cm2Factor: job.cm2Factor,
+            maxSamples: job.maxSamples, maxTimeSec: job.maxTimeSec, drawDome: false }, out.info.settings);
+        return true;
+    });
+
+    if (ready) {
+        job.sets.forEach(function (path) {
+            const text = dbb.readText(path);
+            if (text === null) { out.errors["set " + path] = "missing"; return; }
+            const set = JSON.parse(text);
+            const v = set.version;
+            set.packages.forEach(function (pkg) {
+                pkg.cameras.forEach(function (c) { back.expected_renders += c.renders.length; });
+                step(v + "_" + pkg.key, function () {
+                    if (pkg.still) { Scene.setFrame(4); }
+                    const frame = Scene.getFrame();
+                    const before = findCam(job.existing);
+                    const r = dbbIn.loadPackage({ manifest: pkg.manifest });
+                    back.loads.push({ version: v, key: pkg.key, ok: r.ok, warnings: r.warnings, cameras: r.cameras,
+                        scene: r.scene, timeline: r.timeline, frame: frame });
+                    if (pkg.key === "land") {
+                        const c = findCam(job.existing);
+                        const loaded = r.cameras.filter(function (x) { return x.name === job.existing; })[0];
+                        const parent = c ? c.getNodeParent() : null;
+                        back.existing.push({ version: v, frame: frame,
+                            found: !!before && !!c && String(before.elementID) === String(c.elementID),
+                            created: loaded ? loaded.created : null, parent: parent ? String(parent.getName()) : null,
+                            keys: c ? transformKeys(c).reduce(function (a, b) { return a + b; }, 0) : -1 });
+                    }
+                    if (pkg.still) {
+                        back.still.push({ version: v, key: pkg.key, moves: pkg.cameras.map(function (e) {
+                            return moves(findCam(e.name));
+                        }) });
+                    } else {
+                        const c = findCam(pkg.cameras[0].name);
+                        const focal = c.findProperty("Focal Length").getNumKeys();
+                        back.animated.push({ version: v, focal_keys: focal, transform_keys: transformKeys(c),
+                            keys: Math.min(focal, Math.max.apply(null, transformKeys(c))),
+                            timeline: r.timeline ? [r.timeline.start_frame, r.timeline.frame_count] : null });
+                    }
+                    pkg.cameras.forEach(function (entry) { renderCam(v, entry, !pkg.still); });
+                    return true;
+                });
+            });
+            const neg = back.renders.filter(function (x) { return x.version === v && x.label === set.negative.label; })[0];
+            if (neg) { back.negatives.push({ version: v, iray: neg.iray, cycles: set.negative.cycles }); }
+
+            set.one_click.cameras.forEach(function (c) { back.expected_renders += c.renders.length; });
+            step(v + "_one_click", function () {
+                const handled = link.loadNewestPending(link.root(set.one_click.mailbox));
+                if (!handled) { throw new Error("nothing pending in " + set.one_click.mailbox); }
+                const res = handled.result;
+                back.one_click.push({ version: v, ok: !!handled.reply && !!handled.reply.ok,
+                    message: handled.reply ? handled.reply.message : null,
+                    cameras: res ? res.cameras.map(function (c) { return c.label; }) : [],
+                    warnings: res ? res.warnings : [] });
+                set.one_click.cameras.forEach(function (entry) { renderCam(v, entry, false); });
+                return true;
+            });
+
+            step(v + "_undo", function () {
+                const before = !!findCam(set.undo.name);
+                UndoStack.beginHold();
+                const r = dbbIn.loadPackage({ manifest: set.undo.manifest });
+                UndoStack.accept("Load from Blender");
+                const made = !before && !!findCam(set.undo.name) && r.ok;
+                UndoStack.undo();
+                processEvents();
+                back.undo.push({ version: v, before: before, made: made, gone: !findCam(set.undo.name),
+                    warnings: r.warnings });
+                return true;
+            });
+        });
+    }
+
+    out.ok = !!ready && h.noErrors(out);
+    h.finish(dbb, dir, out, { "back.json": back });
+})();

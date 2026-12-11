@@ -3,15 +3,21 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Blender to Daz" loader: brings the morphs, pose presets, displacement maps and clothing of a blender_to_daz
-// package (format/SPEC.md, format 0.12) into the current scene.
+// "Blender to Daz" loader: brings the morphs, pose presets, displacement maps, clothing and cameras of a
+// blender_to_daz package (format/SPEC.md, format 0.12) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
-//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true })
+//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true,
+//                       cameras: true, camera: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
-//           timeline, warnings: [...], timings: {...} }.
+//           cameras: [{ id, name, label, created, animated, frames, problems }],
+//           timeline, scene: { camera, render_size } (camera: the viewport's now, unless camera: false),
+//           warnings: [...], timings: {...} }.
+// Cameras (plan item 19.3) go onto the scene's camera of the same name (one that came from Daz), else a new one; the
+// active one (else the first) becomes the viewport's camera and the render settings get its size. Undo removes a
+// camera it made; the viewport camera and render size are not part of the undo step.
 // A package with a timeline (plan item 10.2) keys its pose presets at every frame: Daz takes the frame rate and range
 // (timeline: { fps, start_frame, frame_count, current_frame } as set, else null) and each pose also has frames, keys
 // and blocked: [{ channel, frame, frames, value, target, limited }], the channels that did not reach the preset's
@@ -841,19 +847,325 @@ function loadClothing(fig, asset, warnings) {
     }
 }
 
+// ---------------------------------------------------------------- cameras (plan item 19.3, format/SPEC.md "Cameras")
+
+// Camera record fields by property name (tests/daz/probe_cameras.dsa: names, not labels; "Depth of Field" is the focal
+// distance, "Aperature" the F/Stop, the boolean "DOF" turns depth of field on). Daz keys only the second list.
+const CAMERA_FIXED = [["Perspective", "perspective"], ["Frame Width", "frame_width"], ["DOF", "depth_of_field"],
+    ["Aperture Blades", "aperture_blades"], ["Aperture Blade Rotation", "aperture_rotation"]];
+const CAMERA_KEYED = [["Focal Length", "focal_length"], ["Depth of Field", "focal_distance"], ["Aperature", "f_stop"]];
+const CAMERA_TOLERANCE = { rotation: 1e-4, cm: 0.01, value: 1e-3 }; // read back against the record
+
+function quaternionOf(m) {
+    // [w, x, y, z] of an orthonormal rotation (column vectors)
+    const tr = m[0][0] + m[1][1] + m[2][2];
+    let s;
+    if (tr > 0) {
+        s = Math.sqrt(tr + 1) * 2;
+        return [s / 4, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s];
+    }
+    if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        s = Math.sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2;
+        return [(m[2][1] - m[1][2]) / s, s / 4, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s];
+    }
+    if (m[1][1] > m[2][2]) {
+        s = Math.sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2;
+        return [(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, s / 4, (m[1][2] + m[2][1]) / s];
+    }
+    s = Math.sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2;
+    return [(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, s / 4];
+}
+
+function placeCamera(cam, m) {
+    // the camera's world transform at the current time, whatever its parent: setWSPos/setWSRot (within 3.3e-7, also
+    // under an animated parent). new DzQuat(x, y, z, w) reads the conjugate of a column-vector rotation
+    // (tests/daz/probe_camera_load.dsa). Both key the channels at the current time, also unkeyed ones at frame 0.
+    const q = quaternionOf(m);
+    cam.setWSPos(new DzVec3(m[0][3], m[1][3], m[2][3]));
+    cam.setWSRot(new DzQuat(-q[1], -q[2], -q[3], q[0]));
+}
+
+function transformChannels(cam) {
+    return [cam.getXPosControl(), cam.getYPosControl(), cam.getZPosControl(), cam.getXRotControl(),
+        cam.getYRotControl(), cam.getZRotControl()];
+}
+
+function cameraProp(cam, name) {
+    const p = cam.findProperty(name);
+    if (!p) {
+        throw new Error("the camera has no property " + name);
+    }
+    return p;
+}
+
+function withUnlocked(p, set) {
+    const locked = p.isLocked();
+    if (locked) {
+        p.lock(false);
+    }
+    try {
+        set();
+    } finally {
+        if (locked) {
+            p.lock(true);
+        }
+    }
+}
+
+function animatedProp(p) {
+    // keys of more than one value
+    const n = p.getNumKeys ? p.getNumKeys() : 0;
+    for (let i = 1; i < n; i++) {
+        if (p.getValue(p.getKeyTime(i)) !== p.getValue(p.getKeyTime(0))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function flatten(p, value) {
+    // every key to one value: Daz keys every change itself (one key at the current time, at times one more at another
+    // frame with the old value; probe_camera_load.dsa step unkeyed_at_frame), and keys of one value hold it still
+    const bool = p.inherits("DzBoolProperty");
+    for (let i = 0; i < p.getNumKeys(); i++) {
+        const t = p.getKeyTime(i);
+        if (Number(p.getValue(t)) === Number(value)) {
+            continue;
+        }
+        if (bool) {
+            p.setBoolValue(t, !!value);
+        } else {
+            p.setValue(t, value);
+        }
+    }
+}
+
+function setStill(p, value, replaceKeys) {
+    // the value at the current time: a property animated before (and kept: not replaceKeys) gets a key there, as when
+    // the user changes it in Daz; any other holds the value at every frame
+    withUnlocked(p, function () {
+        const keep = !replaceKeys && animatedProp(p);
+        if (p.inherits("DzBoolProperty")) {
+            p.setBoolValue(!!value);
+        } else {
+            p.setValue(value);
+        }
+        if (!keep) {
+            flatten(p, p.inherits("DzBoolProperty") ? !!value : value);
+        }
+    });
+}
+
+function setKeys(p, times, values) {
+    // a key at every frame, or one value when it does not change
+    const still = values.every(function (v) { return Math.abs(v - values[0]) <= 1e-9; });
+    if (still) {
+        setStill(p, values[0], true);
+        return;
+    }
+    withUnlocked(p, function () {
+        p.deleteAllKeys();
+        times.forEach(function (t, i) { p.setValue(t, values[i]); });
+    });
+}
+
+function findSceneCamera(name) {
+    // a camera that came from Daz keeps its name through Blender (the Blender object's "dbb_camera")
+    const cams = dbb.sceneCameras();
+    for (let i = 0; i < cams.length; i++) {
+        if (String(cams[i].getName()) === name) {
+            return cams[i];
+        }
+    }
+    return null;
+}
+
+function cameraDifferences(rec, back, frame) {
+    // what Daz shows that is not the record's (at the current time)
+    const out = [];
+    const at = frame === undefined ? "" : " at frame " + frame;
+    const a = rec.matrix, b = back.world_matrix;
+    let rot = 0, cm = 0;
+    for (let c = 0; c < 3; c++) {
+        const n = Math.sqrt(b[0][c] * b[0][c] + b[1][c] * b[1][c] + b[2][c] * b[2][c]) || 1;
+        for (let r = 0; r < 3; r++) {
+            rot = Math.max(rot, Math.abs(b[r][c] / n - a[r][c]));
+        }
+        cm = Math.max(cm, Math.abs(b[c][3] - a[c][3]));
+    }
+    if (rot > CAMERA_TOLERANCE.rotation || cm > CAMERA_TOLERANCE.cm) {
+        out.push("placed " + cm.toFixed(3) + " cm and " + rot.toFixed(5) + " (rotation) off" + at
+            + " (Point At, limits or a parent scaled unevenly?)");
+    }
+    rec.values.forEach(function (v) {
+        const got = back[v[0]];
+        const want = v[1];
+        if (typeof want === "boolean" ? got !== want
+            : Math.abs(got - want) > CAMERA_TOLERANCE.value * Math.max(1, Math.abs(want))) {
+            out.push(v[0] + " is " + got + ", not " + want + at + " (outside its limits?)");
+        }
+    });
+    return out;
+}
+
+function expected(rec, i) {
+    // the record's view at frame index i (or its own values without i)
+    const a = rec.animation || {};
+    const pick = function (key) {
+        const arr = i === undefined ? null : a[key === "world_matrix" ? "world_matrices" : key];
+        return arr ? (arr.length === 1 ? arr[0] : arr[i]) : rec[key];
+    };
+    const values = [["perspective", rec.perspective], ["frame_width", rec.frame_width],
+        ["depth_of_field", rec.depth_of_field], ["aperture_blades", rec.aperture_blades],
+        ["aperture_rotation", rec.aperture_rotation], ["focal_length", pick("focal_length")],
+        ["focal_distance", pick("focal_distance")], ["f_stop", pick("f_stop")]];
+    if (rec.perspective) { // Daz ignores Lens Shift on orthographic cameras (19.1)
+        values.push(["lens_shift_x", rec.lens_shift[0]], ["lens_shift_y", rec.lens_shift[1]]);
+    }
+    return { matrix: pick("world_matrix"), values: values };
+}
+
+function loadCamera(rec, timeline, range, warnings) {
+    // One Camera record onto the scene's camera of its name, else a new one (format/SPEC.md "Cameras", Blender to
+    // Daz). An animated record keys the camera at every frame of the timeline (its transform channels, Focal Length,
+    // Focal Distance and F/Stop; one value where it does not change), replacing the keys these had; the parent's motion
+    // is taken out at every frame. The camera's own Pixel Size gets the render size when it has Local Dimensions.
+    let cam = findSceneCamera(rec.name);
+    const created = !cam;
+    if (created) {
+        cam = new DzBasicCamera();
+        cam.setName(rec.name);
+        cam.setLabel(rec.label);
+        Scene.addNode(cam);
+    }
+    const label = String(cam.getLabel());
+    const animated = !!rec.animation && !!timeline;
+    if (rec.animation && !timeline) {
+        warnings.push(label + ": the package has no timeline: only its first frame was loaded");
+    }
+    CAMERA_FIXED.forEach(function (f) { setStill(cameraProp(cam, f[0]), rec[f[1]], animated); });
+    setStill(cameraProp(cam, "Lens Shift X"), rec.lens_shift[0], animated);
+    setStill(cameraProp(cam, "Lens Shift Y"), rec.lens_shift[1], animated);
+    const local = cam.findProperty("Local Dimensions");
+    if (local && local.getValue()) {
+        cameraProp(cam, "Constrain Proportions").setBoolValue(false);
+        // setInt2Value with a DzInt2 sets both (a Point gives 1 x 1; probe_camera_load.dsa step render_size_2)
+        cameraProp(cam, "Pixel Size").setInt2Value(new DzInt2(rec.render_size[0], rec.render_size[1]));
+    }
+    const chans = transformChannels(cam);
+    const before = chans.map(animatedProp);
+    const problems = [];
+    const check = function (i) {
+        const back = dbb.cameraRecord(cam, rec.id, function () { return null; }, []);
+        if (!back) {
+            problems.push("not read back");
+            return;
+        }
+        back.lens_shift_x = back.lens_shift[0];
+        back.lens_shift_y = back.lens_shift[1];
+        cameraDifferences(expected(rec, i), back, i === undefined ? undefined : timeline.start_frame + i)
+            .forEach(function (p) { if (problems.indexOf(p) < 0 && problems.length < 5) { problems.push(p); } });
+    };
+    if (!animated) {
+        if (timeline && range) {
+            Scene.setTime(timeline.current_frame * range.step);
+        }
+        CAMERA_KEYED.forEach(function (f) { setStill(cameraProp(cam, f[0]), rec[f[1]], false); });
+        placeCamera(cam, rec.world_matrix);
+        chans.forEach(function (c, j) { // a channel that did not move before holds its new value at every frame
+            if (!before[j]) {
+                withUnlocked(c, function () { flatten(c, c.getValue()); });
+            }
+        });
+        dbb.settle();
+        check();
+    } else {
+        const n = timeline.frame_count;
+        const times = [];
+        for (let i = 0; i < n; i++) {
+            times.push((timeline.start_frame + i) * range.step);
+        }
+        const mats = rec.animation.world_matrices || [rec.world_matrix];
+        // the channel values that place it at every frame (the parent may move), then keys at every frame only
+        const values = [];
+        for (let i = 0; i < n; i++) {
+            Scene.setTime(times[i]);
+            placeCamera(cam, mats.length === 1 ? mats[0] : mats[i]);
+            values.push(chans.map(function (c) { return c.getValue(); }));
+        }
+        for (let i = 1; i < n; i++) { // each rotation within 180 degrees of the frame before's
+            for (let j = 3; j < 6; j++) {
+                values[i][j] += 360 * Math.round((values[i - 1][j] - values[i][j]) / 360);
+            }
+        }
+        chans.forEach(function (c, j) { setKeys(c, times, values.map(function (v) { return v[j]; })); });
+        CAMERA_KEYED.forEach(function (f) {
+            const arr = rec.animation[f[1]];
+            if (!arr) {
+                setStill(cameraProp(cam, f[0]), rec[f[1]], true);
+            } else {
+                setKeys(cameraProp(cam, f[0]), times,
+                    arr.length === 1 ? times.map(function () { return arr[0]; }) : arr.slice(0, n));
+            }
+        });
+        for (let i = 0; i < n; i++) {
+            Scene.setTime(times[i]);
+            dbb.settle();
+            check(i);
+        }
+    }
+    problems.forEach(function (p) { warnings.push(label + ": " + p); });
+    return { cam: cam, info: { id: rec.id, name: String(cam.getName()), label: label, created: created,
+        animated: animated, frames: animated ? timeline.frame_count : 1, problems: problems.length } };
+}
+
+function showCamera(cam, size, warnings) {
+    // the camera into the active viewport, the render settings to its size: the render uses the options' imageSize
+    // (with General Render's Constrain Proportions off; probe_camera_load.dsa step render_size_2: a 1-sample Iray
+    // render came out at the size set, General Render's Pixel Size followed)
+    try {
+        MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam);
+    } catch (e) {
+        warnings.push("the viewport camera was not set: " + e.message);
+    }
+    const rm = App.getRenderMgr();
+    const els = rm.getRenderElementObjects ? rm.getRenderElementObjects() : [];
+    for (let i = 0; i < els.length; i++) {
+        const p = els[i].findProperty("Constrain Proportions");
+        if (p && String(els[i].getName()) === "General Render") {
+            p.setBoolValue(false);
+        }
+    }
+    const opts = rm.getRenderOptions();
+    opts.imageSize = new Size(size[0], size[1]);
+    const got = [opts.imageSize.width, opts.imageSize.height];
+    if (got[0] !== size[0] || got[1] !== size[1]) {
+        warnings.push("the render size is " + got.join(" x ") + ", not " + size.join(" x "));
+    }
+    return got;
+}
+
 // ---------------------------------------------------------------- package
 
 function loadPackage(opts) {
     const t0 = Date.now();
-    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], warnings: [],
-        timeline: null, timings: {} };
+    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], cameras: [],
+        warnings: [], timeline: null, scene: {}, timings: {} };
     const manifest = readManifest(opts.manifest);
     const packageDir = dbb.folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
     const saved = saveSelection();
-    const timeline = manifest.timeline || null; // pose presets with a key per frame (format/SPEC.md "Animation")
+    // pose presets and cameras with a key per frame (format/SPEC.md "Animation")
+    const timeline = manifest.timeline || null;
     let range = null;
     let failed = 0;
+    const useTimeline = function () {
+        if (!range) {
+            range = setTimeline(timeline, result.warnings);
+            result.timeline = { fps: TICKS_PER_SECOND / range.step, start_frame: range.first,
+                frame_count: range.frames, current_frame: timeline.current_frame };
+        }
+    };
     try {
         ["morph", "pose", "displacement", "clothing"].forEach(function (type) {
             if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)
@@ -869,11 +1181,7 @@ function loadPackage(opts) {
                         r.value = asset.value;
                         loaded.push(r);
                     } else if (type === "pose" && timeline) {
-                        if (!range) {
-                            range = setTimeline(timeline, result.warnings);
-                            result.timeline = { fps: TICKS_PER_SECOND / range.step, start_frame: range.first,
-                                frame_count: range.frames, current_frame: timeline.current_frame };
-                        }
+                        useTimeline();
                         result.poses.push(applyAnimatedPose(fig, asset, timeline, range, result.warnings));
                     } else if (type === "pose") {
                         result.poses.push(applyPose(fig, asset, result.warnings));
@@ -898,14 +1206,35 @@ function loadPackage(opts) {
                 result.morphs.push(r.info);
             });
         });
+        // cameras (plan item 19.3): the active one (Blender's scene camera), else the first, into the viewport
+        let shown = null;
+        (opts.cameras === false ? [] : manifest.cameras || []).forEach(function (rec) {
+            try {
+                if (rec.animation && timeline) {
+                    useTimeline();
+                }
+                const r = loadCamera(rec, timeline, range, result.warnings);
+                result.cameras.push(r.info);
+                if (!shown || (rec.active && !shown.rec.active)) {
+                    shown = { cam: r.cam, rec: rec, info: r.info };
+                }
+            } catch (e) {
+                failed++;
+                result.warnings.push((rec.label || rec.name) + ": " + e.message);
+            }
+        });
+        if (shown && opts.camera !== false) {
+            result.scene.camera = shown.info.name;
+            result.scene.render_size = showCamera(shown.cam, shown.rec.render_size, result.warnings);
+        }
     } finally {
         if (range) {
             Scene.setTime(timeline.current_frame * range.step);
         }
         restoreSelection(saved);
     }
-    result.ok = failed === 0
-        && result.morphs.length + result.poses.length + result.maps.length + result.clothing.length > 0;
+    result.ok = failed === 0 && result.morphs.length + result.poses.length + result.maps.length
+        + result.clothing.length + result.cameras.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }

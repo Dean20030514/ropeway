@@ -20,8 +20,11 @@ would send at the shape dialled now, without Daz:
 - objects parented to a bone keep where they are.
 
 Scales stay on the helper bones (Blender's rest bones hold none), as in a figure Daz sends (format/SPEC.md: the rest
-shape holds no scale). Nothing is applied while a Rigify rig poses the armature (plan item 21.2b). One undo step
-(the operator) takes it back.
+shape holds no scale). With Ferry's Rigify rig (plan item 21.2b) its shape lock comes off first (the panel's Unlock
+Shape); applying then bakes the pose it gives the Daz bones onto their own channels at every frame of its action
+(rigify_rig.bake_to_daz), applies the shape, generates the Rigify rig again in place from the new rest bones
+(rigify_rig.rebuild), puts the baked animation back onto its controls (transfer_animation, plan item 10.4; a pose
+alone: match_pose) and locks the shape again. One undo step (the operator) takes it back.
 """
 
 import json
@@ -29,12 +32,16 @@ import json
 import bpy
 import numpy as np
 
-from . import importer
+from . import importer, rigify_rig
 from .dbb_format import axes, formula, pose
 
 
 class ShapeError(Exception):
-    """Why the shape cannot be applied; nothing was changed."""
+    """Why the shape cannot be applied; `changed` False: nothing was changed (else Edit > Undo takes it back)."""
+
+    def __init__(self, message, changed=False):
+        super().__init__(message)
+        self.changed = changed
 
 
 TOLERANCE = 1e-6  # a shape slider within this of its rest value is at the rest shape
@@ -59,10 +66,7 @@ def why_not(rig):
         return "The shape sliders are at the rest shape already"
     locked = importer.shape_lock(rig)
     if locked:
-        return f"The shape is locked by the Rigify rig {locked}"
-    control = rig.get("dbb_rigify")
-    if control and bpy.data.objects.get(control) is not None:
-        return f"The Rigify rig {control} poses this armature"
+        return f"The shape is locked by the Rigify rig {locked}: Unlock Shape first"
     return None
 
 
@@ -196,15 +200,28 @@ def shift_rest(obj, bases):
 
 
 def _bone_children(rig):
-    """[(object, the matrix its bone parent gives it now)] of the objects parented to a bone of `rig`."""
+    """[(object, the matrix its bone parent gives it now, its matrix_basis, its parent inverse)] of the objects
+    parented to a bone of `rig`."""
     out = []
     for o in bpy.data.objects:
-        if o.parent is rig and o.parent_type == "BONE" and o.parent_bone in rig.data.bones:
+        if rig is not None and o.parent is rig and o.parent_type == "BONE" and o.parent_bone in rig.data.bones:
             try:
-                out.append((o, o.matrix_world @ (o.matrix_parent_inverse @ o.matrix_basis).inverted()))
+                out.append((o, o.matrix_world @ (o.matrix_parent_inverse @ o.matrix_basis).inverted(),
+                            o.matrix_basis.copy(), o.matrix_parent_inverse.copy()))
             except ValueError:  # a zero scale: it stays as it is
                 continue
     return out
+
+
+def _keep_children(view_layer, held):
+    """Put each object of `held` (`_bone_children`) where it was, though its bone's rest (and tail) moved, or Rigify
+    moved it when it generated its parent again."""
+    for o, _before, basis, inverse in held:
+        o.matrix_basis, o.matrix_parent_inverse = basis, inverse
+    view_layer.update()
+    for o, before, basis, inverse in held:
+        now = o.matrix_world @ (inverse @ basis).inverted()
+        o.matrix_parent_inverse = now.inverted() @ before @ inverse
 
 
 def _edit(ebs, bones):
@@ -241,15 +258,54 @@ def _scale_curves(rig, k):
 
 def apply_shape(context, rig):
     """Make the shape the sliders of `rig` give now the figure's rest shape (see the module). Raises ShapeError before
-    changing anything. Returns a summary: "bones" (rest bones moved), "meshes" (mesh name -> largest move of its rest
-    shape, cm), "drivers" (record id -> add_correctives' counts), "figure_scale" ([old, new] or None), "warnings"."""
+    changing anything (or, `changed`, when the Rigify rig could not be made again). Returns a summary: "bones" (rest
+    bones moved), "meshes" (mesh name -> largest move of its rest shape, cm), "drivers" (record id ->
+    add_correctives' counts), "figure_scale" ([old, new] or None), "warnings"; with a Rigify rig also "baked"
+    (rigify_rig.bake_to_daz), "rigify" (rigify_rig.rebuild) and "animation" (transfer_animation's or match_pose's
+    report)."""
     p = plan(rig)
+    control = rigify_rig.control_rig(rig)
+    if control is not None:
+        try:
+            rigify_rig.check_rebuild(context, rig)
+        except rigify_rig.RigifyError as e:
+            raise ShapeError(f"{rig.name}: {e}") from None
     importer._object_mode(context)
     view_layer = context.view_layer
     selected = [o for o in view_layer.objects.selected]
     active = view_layer.objects.active
     view_layer.update()
-    held = _bone_children(rig)
+    held = _bone_children(rig) + _bone_children(control)
+    baked = rigify_rig.bake_to_daz(context, rig) if control is not None else None
+    out = _apply(context, rig, p)
+    if control is not None:
+        out["baked"] = baked
+        try:
+            out["rigify"] = rigify_rig.rebuild(context, rig)
+            if baked["frames"]:
+                out["animation"] = rigify_rig.transfer_animation(context, rig, *baked["frames"])
+            else:
+                out["animation"] = rigify_rig.match_pose(context, rig)
+        except rigify_rig.RigifyError as e:
+            raise ShapeError(f"{rig.name}: the shape was applied, but the Rigify rig {control.name} was not made "
+                             f"again ({e}): Edit > Undo takes it back", changed=True) from None
+        importer.lock_shapes(rig, control.name)
+        importer._object_mode(context)
+    view_layer.update()
+    _keep_children(view_layer, held)
+    for o in view_layer.objects.selected:
+        o.select_set(False)
+    for o in selected:
+        if o.name in view_layer.objects:
+            o.select_set(True)
+    view_layer.objects.active = active
+    view_layer.update()
+    return out
+
+
+def _apply(context, rig, p):
+    """apply_shape's own part: rest meshes, rest bones, kept formulas, sliders, drivers and the figure's scale."""
+    view_layer = context.view_layer
     old_scale = rig.get(importer.FIGURE_SCALE_SENT)
     daz = importer.daz_shape(rig)  # what Daz has: the shape sent, until the shape goes back to it (plan item 21.2c)
 
@@ -308,16 +364,6 @@ def apply_shape(context, rig):
         _scale_curves(rig, k)
         figure_scale = [float(old_scale), float(new_scale)]
     rig.update_tag()
-    view_layer.update()
-    for o, before in held:  # where its bone parent put it, though the bone's rest (and tail) moved
-        now = o.matrix_world @ (o.matrix_parent_inverse @ o.matrix_basis).inverted()
-        o.matrix_parent_inverse = now.inverted() @ before @ o.matrix_parent_inverse
-    for o in view_layer.objects.selected:
-        o.select_set(False)
-    for o in selected:
-        if o.name in view_layer.objects:
-            o.select_set(True)
-    view_layer.objects.active = active
     view_layer.update()
     return {"bones": len(p["bones"]), "meshes": meshes, "drivers": drivers, "figure_scale": figure_scale,
             "shape": dict(shape), "warnings": report.warnings}

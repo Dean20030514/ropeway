@@ -667,8 +667,31 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   and the last angle from full-size elements given the first (as Eigen): 0.00046 cm. Blender's drivers still split
   the first and last angle by that noise (`mat3_normalized_to_eulO`): the twist bones' values stay 0.004 degrees
   apart there, within tolerance.
+- Forearm twist after a shape (plan item 21.2b, `tests/blender/test_shape_rigify_synth.py`): Ferry's `DBB-<p>forearm`
+  helper took the wrist's and the twist control's Y rotation in its own space, about the Daz forearm's axis, while
+  Rigify's hand stays on its ORG forearm's axis (elbow to wrist). On Genesis 9 as sent the two axes meet at the wrist;
+  once a shape moves the elbow and the wrist apart from the Daz forearm's axis, the twist carries the wrist round while
+  Rigify's hand stays put, and the Daz hand moves on its forearm: 0.1-0.2 cm on the synthetic person with straight
+  arms, 1.1-1.3 cm with its elbows bent 2 cm (the negative control). Since 0.4.0 both Copy Rotation constraints use
+  custom space `ORG-forearm.<s>` with mix Before, so the twist turns about the Rigify forearm's axis and the Daz hand
+  keeps its place on its forearm; `_Matcher` takes the twist back in that space too (a rig made before 0.4.0 keeps the
+  old constraints and the old measure). Genesis 9's own checks are unchanged: 10.4 at FK 1.2e-4 cm, 14.2's
+  `rigify_pose1_as_daz`, 14.1's shirt on the rig (runs below, 2026-12-11).
+- Rigify's `generate` fails on a limb that is straight to rounding ("zero length vectors" in `Vector.angle`, choosing
+  the IK pole). The synthetic person bends its elbows (-2 cm) and knees (1 cm) for it (`synth.PERSON_BENDS`); Genesis
+  9's limbs are bent.
+- Generated again in place (`rigify_rig.rebuild`, the same object, its metarig built anew from the Daz bones) against a
+  rig `add_rigify` makes for the same figure: the Ferry helpers and the rig's world matrix within 2.7e-5 cm over 8
+  seeds; Rigify's own foot bones (`ORG-foot`, `MCH-foot_roll`, `MCH-thigh_ik_target`) 0.034 degrees turned and their
+  heads up to 5e-4 cm apart with 3 of the 8 (the metarigs the same to 1e-6 degrees, also with the rig's transform reset
+  before generating; cause not found). The Daz bones follow the helpers.
+- Results on the synthetic person (8 seeds, 5.3.1; 2122 on 5.2.5 too): an animation baked onto the Daz bones and
+  converted back matches the baked one within 2.4e-4 to 5.9e-4 cm at every frame (10.4's FK measure: head, tail and a
+  point along X of every Daz bone), a pose alone 2.1e-4 to 3.9e-4 cm; against the figure before applying (the shape on
+  helpers) up to 1.8e-3 cm, which is the helper's float32 drift (see "Daz: shape (`/Actor`) controls").
 - Runs: `check_rigify_anim_g9.py` on 20261207-012608-Anim (10.1's package); results `rigify-anim-check-*.json` there.
   17.4: 14.2 on 20261208-231119-Pose, 9.1's Daz check 20261209-000017-Sliders, 10.2's 20261209-000219-AnimToDaz.
+  21.2b's twist: 10.4 on 20261208-231458-Anim, 14.2 on 20261208-231119-Pose, 14.1 on 20261209-000637-Attach.
 
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 
@@ -933,6 +956,12 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   properties, finds 117 visible shape controls on the same Genesis 9 with Base Shorts and Shirt (33 on the figure
   node, 84 morph values; run 20261211-050145-Shape211) in 17 groups; 35 of them move nothing of Genesis 9 itself and
   stay baked with a warning (the probe's 30 eyelash and toon-eye shapes among them).
+- Float32 drift of the figure's scale on a helper (plan item 21.2b's synthetic test): while a Size other than the one
+  sent comes from the helper bone at the root (21.1), Blender's single-precision evaluation loses about 2e-7 of it at
+  each bone level down the chain: 0.0013 cm at a fingertip of the synthetic person with Size alone and no pose. After
+  21.2a's apply the armature object holds the scale and the drift goes; the figure before and after applying differ by
+  up to 1.8e-3 cm (8 seeds). 21.2a's test figure (`synth.shape_figure`, shorter chains than the person's hands) stays
+  within its 2e-4 cm; on Genesis 9 the drift is inside 21.1's 0.02 cm.
 
 ## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
 

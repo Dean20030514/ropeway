@@ -1475,6 +1475,119 @@ def shape_figure_package(own=None, user=None):
     return whole_package({fig["id"]: fig, "ShapeSleeve": shape_sleeve(fig), "ShapeMouth": shape_mouth(fig, own, user)})
 
 
+# the stick person with shape sliders (plan item 21.2b: Ferry's Rigify rig rebuilt at a new shape, on generated data)
+PERSON_ARMS, PERSON_HEIGHT, PERSON_SIZE = "StickPerson:Arms", "StickPerson:Height", "StickPerson:Size"
+PERSON_SHAPE_OWN = {PERSON_ARMS: 0.3, PERSON_HEIGHT: -0.4, PERSON_SIZE: 0.5}  # their own values when sent
+PERSON_ARMS_CM = 6.0  # Arms lengthens each upper arm: what hangs from it moves out by this (cm per unit)
+PERSON_HEIGHT_CM = 1.5  # Height raises each torso joint by this times its place above spine1's centre (cm per unit)
+PERSON_ELBOW_CM = -0.5  # and moves the elbow back by this (cm per unit): the forearm's axis then misses the wrist
+PERSON_SCALE_PER_SIZE = 0.1  # the figure's general scale: 1 + this * Size
+PERSON_TORSO = ("spine1", "spine2", "spine3", "spine4", "neck1", "neck2", "head")
+# elbows back and knees forward at every shape (cm): Rigify's limbs find no bend in a straight limb, and one straight
+# but for rounding gives them a pole that a shape's last digits turn anywhere
+PERSON_BENDS = {"elbow": -2.0, "knee": 1.0}
+
+
+def _person_bends():
+    """[(bone, axis, cm at its centre, cm at its end)]: the bent elbows and knees of the stick person with shape
+    sliders (PERSON_BENDS)."""
+    out = []
+    for p in ("l_", "r_"):
+        out += [(p + "upperarm", "z", 0.0, PERSON_BENDS["elbow"]), (p + "forearm", "z", PERSON_BENDS["elbow"], 0.0),
+                (p + "thigh", "z", 0.0, PERSON_BENDS["knee"]), (p + "shin", "z", PERSON_BENDS["knee"], 0.0)]
+    return out
+
+
+def _person_shape_moves():
+    """{shape slider id: [(bone, axis, per unit at its centre, per unit at its end)]}: Arms moves the forearm and
+    everything below it out along X (each side outward), the upper arm's end with it, and the elbow back along Z;
+    Height raises the torso, neck and head joints one step more each."""
+    arms, height = [], []
+    for p, s in (("l_", 1.0), ("r_", -1.0)):
+        arms += [(p + "upperarm", "x", 0.0, s * PERSON_ARMS_CM), (p + "upperarm", "z", 0.0, PERSON_ELBOW_CM),
+                 (p + "forearm", "z", PERSON_ELBOW_CM, 0.0)]
+        out = ["forearm", "hand", "thumb1", "thumb2", "thumb3"] + [f + j for f, _ in FINGERS
+                                                                   for j in ("metacarpal", "1", "2", "3")]
+        arms += [(p + name, "x", s * PERSON_ARMS_CM, s * PERSON_ARMS_CM) for name in out]
+    for i, name in enumerate(PERSON_TORSO):
+        height.append((name, "y", i * PERSON_HEIGHT_CM, (i + 1) * PERSON_HEIGHT_CM))
+    return {PERSON_ARMS: arms, PERSON_HEIGHT: height}
+
+
+def person_shape_figure(own=None):
+    """The stick person (person_figure, at rest, elbows and knees bent: _person_bends) with shape sliders, as Daz
+    exports it with their own values `own` (PERSON_SHAPE_OWN when None): Arms and Height move joint centres and ends
+    (_person_shape_moves) and the strips with them (the expression morphs ArmsShape and HeightShape, in the rest shape
+    at their value: `base`); Size scales the figure. The rest shape and the skeleton are at `own` (format/SPEC.md
+    "Sliders")."""
+    own = dict(PERSON_SHAPE_OWN, **(own or {}))
+    fig = person_figure()
+    moves = _person_shape_moves()
+    index = {b["name"]: 4 * i for i, b in enumerate(fig["skeleton"])}  # person_figure: 4 vertices a bone, c e e c
+    controls = [
+        dict(_ctl(PERSON_ARMS, "Arms Length", own[PERSON_ARMS], -1.0, 1.0, True, group=SHAPE_PROPORTIONS,
+                  slider=True), shape=True),
+        dict(_ctl(PERSON_HEIGHT, "Height", own[PERSON_HEIGHT], -1.0, 1.0, True, group=SHAPE_PEOPLE, slider=True),
+             shape=True),
+        dict(_ctl(PERSON_SIZE, "Size", own[PERSON_SIZE], -1.0, 1.0, True, group=SHAPE_PROPORTIONS, slider=True),
+             shape=True),
+        _ctl("StickPerson:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(PERSON_SIZE, PERSON_SCALE_PER_SIZE)],
+             "/General/Transforms/Scale"),
+    ]
+    morphs, pivots = [], []
+    verts = [list(v) for v in fig["mesh"]["vertices"]]
+    by_name = {b["name"]: b for b in fig["skeleton"]}
+    for name, axis, at_c, at_e in _person_bends():
+        k, a = index[name], "xyz".index(axis)
+        for i, cm in ((k, at_c), (k + 1, at_e), (k + 2, at_e), (k + 3, at_c)):
+            verts[i][a] += cm
+        by_name[name]["center"][a] += at_c
+        by_name[name]["end"][a] += at_e
+    for sid, label in ((PERSON_ARMS, "Arms"), (PERSON_HEIGHT, "Height")):
+        moved = {}  # vertex -> its delta per unit
+        for name, axis, at_c, at_e in moves[sid]:
+            k, a = index[name], "xyz".index(axis)
+            for i, per in ((k, at_c), (k + 1, at_e), (k + 2, at_e), (k + 3, at_c)):
+                if per:
+                    moved.setdefault(i, [0.0, 0.0, 0.0])[a] += per
+                    verts[i][a] += own[sid] * per
+            b = by_name[name]
+            for point, per, tag in (("center", at_c, "Origin"), ("end", at_e, "End")):
+                if not per:
+                    continue
+                cid = f"{name}:{axis.upper()}{tag}"
+                controls.append(_ctl(cid, f"{'Center' if point == 'center' else 'End'} Point {axis.upper()}",
+                                     b[point][a], -1000.0, 1000.0, False, [_add(sid, per)],
+                                     f"/Joint Editor/{'Center' if point == 'center' else 'End'} Point"))
+                pivots.append(dict({"bone": name, "axis": axis, "control": cid},
+                                   **({"point": "end"} if point == "end" else {})))
+        deltas = [[i] + d for i, d in sorted(moved.items())]
+        for name, axis, at_c, at_e in moves[sid]:
+            b, a = by_name[name], "xyz".index(axis)
+            b["center"][a] += own[sid] * at_c
+            b["end"][a] += own[sid] * at_e
+        morphs.append({"name": label + "Shape", "label": label + " Shape", "group": "/Morphs/Tests",
+                       "kind": "expression", "value": 0.0, "min": 0.0, "max": 1.0, "source_url": None,
+                       "deltas": deltas, "control": label + "Shape:Value", "base": own[sid]})
+        controls.append(_ctl(label + "Shape:Value", label + " Shape", 0.0, 0.0, 1.0, False, [_add(sid, 1.0)],
+                             "/Morphs/Tests"))
+    scale = 1.0 + PERSON_SCALE_PER_SIZE * own[PERSON_SIZE]
+    obj = [[scale, 0.0, 0.0, 0.0], [0.0, scale, 0.0, 0.0], [0.0, 0.0, scale, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    fig["mesh"] = _mesh(verts, fig["mesh"]["faces"], "Body")
+    fig.update(world_matrix=obj, morphs=morphs, controls=controls, driven_pivots=pivots,
+               scale_channels=[{"bone": None, "control": "StickPerson:Scale"}])
+    channels = _posed(fig["skeleton"])
+    world = pose.world_matrices(fig["skeleton"], channels, obj)
+    fig["pose"] = [dict(c, world_matrix=[list(r) for r in world[c["bone"]]]) for c in channels]
+    return fig
+
+
+def person_shape_package(own=None):
+    """(manifest, objects) of the stick person with shape sliders (person_shape_figure) at `own`, at rest."""
+    fig = person_shape_figure(own)
+    return whole_package({fig["id"]: fig})
+
+
 # a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest
 # position, a shape no bone or morph gives
 CACHE_WOBBLE_CM = 0.6

@@ -340,18 +340,22 @@ def attach(context, daz_rig, rig):
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
     # the wrist's twist turns the forearm, as Rigify's own deform bones do (Daz then spreads it on the twist bones), and
-    # the forearm's twist control turns it further: the Daz forearm's own twist, apart from the hand's
+    # the forearm's twist control turns it further: the Daz forearm's own twist, apart from the hand's. Both turn it
+    # about the Rigify forearm's axis, which ends at the wrist: the Daz hand stays where it is on its forearm, as in Daz,
+    # also when the Daz forearm's own axis misses the wrist (a shape moved the elbow, plan item 21.2b; about its own
+    # axis the forearm would carry the wrist round while Rigify's hand stays put, and the Daz hand would move on it)
     for p, s in SIDES:
         helper_pb = rig.pose.bones[HELPER_PREFIX + p + "forearm"]
-        for name, subtarget, mix in (("DBB wrist twist", "ORG-hand" + s, "REPLACE"),
-                                     (TWIST_CONSTRAINT, TWIST + s, "ADD")):
+        for name, subtarget in (("DBB wrist twist", "ORG-hand" + s), (TWIST_CONSTRAINT, TWIST + s)):
             con = helper_pb.constraints.new("COPY_ROTATION")
             con.name = name
             con.target, con.subtarget = rig, subtarget
             con.use_x = con.use_z = False
             con.euler_order = "YXZ"
-            con.owner_space = con.target_space = "LOCAL"
-            con.mix_mode = mix
+            con.target_space = "LOCAL"
+            con.owner_space = "CUSTOM"
+            con.space_object, con.space_subtarget = rig, follow[p + "forearm"]
+            con.mix_mode = "BEFORE"
         _twist_control(rig, s)
     for name in follow:
         con = rig.pose.bones[LOCAL_PREFIX + name].constraints.new("COPY_TRANSFORMS")
@@ -475,6 +479,188 @@ def add_rigify(context, daz_rig):
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
             "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted,
             "shapes_locked": shapes_locked}
+
+
+# ---------------------------------------------------------------- rebuilt at a new rest shape (plan item 21.2b)
+
+def control_rig(daz_rig):
+    """The Rigify rig `add_rigify` made for `daz_rig`, or None."""
+    return bpy.data.objects.get(daz_rig.get("dbb_rigify") or "") if daz_rig is not None else None
+
+
+def metarig_of(rig):
+    """The metarig Rigify generates `rig` from, or None."""
+    for o in bpy.data.objects:
+        if o.type == "ARMATURE" and getattr(o.data, "rigify_target_rig", None) is rig:
+            return o
+    return None
+
+
+def followed_bones(daz_rig):
+    """The Daz bones a Rigify rig moves (`attach` gave them its Copy Transforms)."""
+    return [pb for pb in daz_rig.pose.bones if pb.constraints.get(CONSTRAINT) is not None]
+
+
+def check_rebuild(context, daz_rig):
+    """Raise RigifyError when `rebuild` and the transfer after it cannot be done for `daz_rig` (nothing changes)."""
+    rig = control_rig(daz_rig)
+    if rig is None:
+        raise RigifyError(f"{daz_rig.name} has no Rigify control rig")
+    if not followed_bones(daz_rig):
+        raise RigifyError(f"no bone of {daz_rig.name} follows {rig.name}")
+    layout, follow = plan()
+    names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
+    missing = sorted(n for n in names if n not in daz_rig.data.bones)
+    if missing:
+        raise RigifyError(f"{daz_rig.name} has no bone {', '.join(missing[:6])}: the Rigify rig cannot be made again")
+    _Matcher(context, daz_rig)  # its refusals: a bone no single control moves
+
+
+def _channelbag(id_data):
+    ad = id_data.animation_data
+    if ad is None or ad.action is None:
+        return None
+    from bpy_extras import anim_utils
+    return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+
+
+def _put_basis(pb, m):
+    """Give pose bone `pb` the channels of local matrix `m`, its rotation the closest to the one it has (no flips
+    from one frame to the next)."""
+    loc, q, scale = m.decompose()
+    pb.location, pb.scale = loc, scale
+    if pb.rotation_mode == "QUATERNION":
+        q.make_compatible(pb.rotation_quaternion)
+        pb.rotation_quaternion = q
+    elif pb.rotation_mode == "AXIS_ANGLE":
+        axis, angle = q.to_axis_angle()
+        pb.rotation_axis_angle = (angle, axis.x, axis.y, axis.z)
+    else:
+        pb.rotation_euler = q.to_euler(pb.rotation_mode, pb.rotation_euler)
+
+
+def bake_to_daz(context, daz_rig):
+    """Put the pose the Rigify rig of `daz_rig` gives the Daz bones it moves onto those bones' own channels (plan item
+    21.2b), without what the sliders add after it (as they add it after the bones' own pose): keyed at every frame of
+    the Rigify rig's action, or set at the current frame when it has none. Their own F-curves (an imported Daz
+    animation the Rigify rig took over, `transfer_animation`) are replaced, their action first kept as it was under
+    another name (fake user); with no action on the Rigify rig they are muted instead, so the pose set shows.
+    Returns {"frames": [first, last] or None, "bones": how many, "kept_action": name or None, "muted": curves}."""
+    from . import importer  # imported here, as _Matcher does
+
+    rig = control_rig(daz_rig)
+    bones = followed_bones(daz_rig)
+    names = {pb.name for pb in bones}
+    curves = _curves(rig)
+    frames = None
+    if curves:
+        lo = min(fc.range()[0] for fc in curves)
+        hi = max(fc.range()[1] for fc in curves)
+        frames = list(range(int(round(lo)), int(round(hi)) + 1))
+    scene = context.scene
+    frame_was = (scene.frame_current, scene.frame_subframe)
+    sliders = [c for pb in daz_rig.pose.bones for c in pb.constraints
+               if c.name.startswith(importer.SLIDER_CONSTRAINT) and not c.mute]
+    meshes = [o for o in context.view_layer.objects if o.type == "MESH" and not o.hide_viewport and any(
+        md.type == "ARMATURE" and md.object is daz_rig for md in o.modifiers)]
+    taken = []
+    try:
+        for c in sliders:
+            c.mute = True
+        for o in meshes:
+            o.hide_viewport = True
+        for f in (frames or [None]):
+            if f is None:
+                context.view_layer.update()
+            else:
+                scene.frame_set(f)
+            taken.append((f, [(pb, daz_rig.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE",
+                                                         to_space="LOCAL")) for pb in bones]))
+    finally:
+        for c in sliders:
+            c.mute = False
+        for o in meshes:
+            o.hide_viewport = False
+        scene.frame_set(frame_was[0], subframe=frame_was[1])
+    own = [fc for fc in _curves(daz_rig) if _bone_of(fc.data_path) in names
+           and fc.data_path.rsplit(".", 1)[-1] in ("location", "rotation_euler", "rotation_quaternion",
+                                                   "rotation_axis_angle", "scale")]
+    out = {"frames": [frames[0], frames[-1]] if frames else None, "bones": len(bones), "kept_action": None,
+           "muted": 0}
+    if frames is None:
+        for fc in own:
+            if not fc.mute:
+                fc.mute = True
+                out["muted"] += 1
+        for pb, m in taken[0][1]:
+            _put_basis(pb, m)
+        return out
+    if own:
+        action = daz_rig.animation_data.action
+        kept = action.copy()
+        kept.name = f"{action.name} before shape"
+        kept.use_fake_user = True
+        out["kept_action"] = kept.name
+        bag = _channelbag(daz_rig)
+        for fc in own:
+            bag.fcurves.remove(fc)
+    for f, poses in taken:
+        for pb, m in poses:
+            _put_basis(pb, m)
+            _key(pb, f)
+    for fc in _curves(daz_rig):
+        if _bone_of(fc.data_path) in names:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            fc.update()
+    return out
+
+
+def rebuild(context, daz_rig):
+    """Generate the Rigify rig of `daz_rig` again in place (the same object; Rigify removes its bones and clears its
+    animation) from a new metarig fitted to the Daz bones as they rest now, then do what `add_rigify` does after
+    generating (plan item 21.2b). The old metarig goes, its widget collection kept; the rig's actions are kept (fake
+    user). The Daz bones' pose and animation go onto the new controls with `transfer_animation` or `match_pose`.
+    Returns a summary: "rig", "metarig", "followed", "rigify_enabled", "kept_actions"."""
+    rig = control_rig(daz_rig)
+    if rig is None:
+        raise RigifyError(f"{daz_rig.name} has no Rigify control rig")
+    enabled = ensure_rigify()
+    old = metarig_of(rig)
+    widgets = getattr(old.data, "rigify_widgets_collection", None) if old is not None else None
+    kept = []
+    for id_data in (rig, rig.data):
+        ad = id_data.animation_data
+        for action in ([ad.action] if ad and ad.action else []) + [s.action for t in (ad.nla_tracks if ad else [])
+                                                                   for s in t.strips if s.action]:
+            if action.name not in kept:
+                action.use_fake_user = True
+                kept.append(action.name)
+    for pb in daz_rig.pose.bones:  # `attach` adds them again, for the new helpers
+        con = pb.constraints.get(CONSTRAINT)
+        if con is not None:
+            pb.constraints.remove(con)
+    collection = (old.users_collection[0] if old is not None and old.users_collection else
+                  daz_rig.users_collection[0] if daz_rig.users_collection else context.scene.collection)
+    hidden = rig.hide_get()
+    if old is not None:
+        data = old.data
+        bpy.data.objects.remove(old)
+        if data.users == 0:
+            bpy.data.armatures.remove(data)
+    meta = build_metarig(context, daz_rig, collection)
+    meta.data.rigify_target_rig = rig
+    if widgets is not None:
+        meta.data.rigify_widgets_collection = widgets
+    generate(context, meta)
+    rig.matrix_world = meta.matrix_world.copy()  # as add_rigify: Rigify builds the bones in the metarig's space
+    stretch_off(rig)
+    finger_twist(rig)
+    rig["dbb_rigify_version"] = RIG_VERSION
+    count = attach(context, daz_rig, rig)
+    meta.hide_set(True)
+    rig.hide_set(hidden)
+    return {"rig": rig.name, "metarig": meta.name, "followed": count, "rigify_enabled": enabled, "kept_actions": kept}
 
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)
@@ -803,6 +989,8 @@ class _Matcher:
         # or at IK
         self.twisted = {e[1]: rig.pose.bones[TWIST + s] for e in entries for p, s in SIDES
                         if e[1] == p + "forearm" and TWIST + s in rig.pose.bones}
+        self.about_rigify_axis = {e[1]: (c := e[3].constraints.get(TWIST_CONSTRAINT)) is not None and
+                                  c.owner_space == "CUSTOM" for e in entries if e[1] in self.twisted}
         self.controls = [e[5] for e in entries] + list(self.twisted.values())
         self.switches = [pb for pb in rig.pose.bones if SWITCH in pb]
         self.buttons = snap_buttons(rig)
@@ -884,8 +1072,11 @@ class _Matcher:
             context.view_layer.update()
             for e in self.entries:
                 if e[1] in self.twisted:
-                    # the helper's twist beyond the Daz forearm's (the wrist's and the control's): take it back
+                    # the helper's twist beyond the Daz forearm's (the wrist's and the control's): take it back. It
+                    # turns about the Rigify forearm's axis (`attach`), or the helper's own on a rig made before 0.4.0
                     turn = targets[e[1]].inverted() @ e[3].matrix
+                    if self.about_rigify_axis.get(e[1]):
+                        turn = e[4] @ turn @ e[4].inverted()
                     self.twisted[e[1]].rotation_euler.y -= turn.to_euler("YXZ").y
         self._error(targets, report, "fk_error_where", "fk_error_cm", frame)
         for op, props in self.buttons:

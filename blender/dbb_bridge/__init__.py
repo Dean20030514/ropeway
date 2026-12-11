@@ -200,6 +200,10 @@ TRANSLATIONS = {
         ("*", "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"):
             "把滑块现在给出的身材设为人物的静止身材，如同 Daz 按这个身材发送过来",
         ("*", "The shape sliders are at the rest shape already"): "身材滑块已经是静止身材",
+        ("Operator", "Unlock Shape"): "解锁身材",
+        ("*", "Unlock Shape"): "解锁身材",
+        ("*", "Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
+              "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
         ("*", "No slider matches"): "没有符合的滑块",
         ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
         ("Operator", "Import Face Capture"): "导入面捕录制",
@@ -840,11 +844,31 @@ class DBB_OT_apply_shape(bpy.types.Operator):
             r = shapes.apply_shape(context, rig)
         except shapes.ShapeError as e:  # our refusals are messages, not tracebacks
             self.report({"ERROR"}, f"{e}")
-            return {"CANCELLED"}
+            return {"FINISHED"} if e.changed else {"CANCELLED"}  # changed: an undo step to take it back
         for w in r["warnings"]:
             self.report({"WARNING"}, w)
+        rebuilt = f"; {r['rigify']['rig']} made again" if r.get("rigify") else ""
         self.report({"INFO"}, f"{rig.name}: shape applied, {r['bones']} bones and {len(r['meshes'])} meshes at the "
-                              f"new rest shape")
+                              f"new rest shape{rebuilt}")
+        return {"FINISHED"}
+
+
+class DBB_OT_unlock_shape(bpy.types.Operator):
+    """Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is applied"""
+
+    bl_idname = "object.dbb_unlock_shape"
+    bl_label = "Unlock Shape"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        return rig is not None and importer.shape_lock(rig) is not None
+
+    def execute(self, context):
+        rig = importer.slider_rig(context.active_object)
+        importer.unlock_shapes(rig)
+        rig.update_tag()
         return {"FINISHED"}
 
 
@@ -1111,8 +1135,13 @@ class DBB_PT_sliders(bpy.types.Panel):
         locked = importer.shape_lock(rig)
         if locked:  # plan item 21.1: the Rigify rig was made at this shape
             layout.label(text=f"Shape locked: {locked} was made at this shape", icon="LOCKED")
+            layout.operator(DBB_OT_unlock_shape.bl_idname, icon="UNLOCKED")
         elif any(s.get("shape") for s in rig.get("dbb_sliders", [])):  # plan item 21.2
             layout.operator(DBB_OT_apply_shape.bl_idname, icon="ARMATURE_DATA")
+            control = rigify_rig.control_rig(rig)
+            if control is not None and importer.changed_shapes(rig):
+                layout.label(text=f"{control.name}: controls at the old joints until the shape is applied",
+                             icon="INFO")
         for key, items in groups.items():
             title = f"{key.replace('/Pose Controls/', '', 1)} ({len(items)})"
             if text or wm.dbb_slider_nonzero:  # a search shows what it found without opening groups
@@ -1200,7 +1229,8 @@ def menu_func_export(self, context):
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape, DBB_OT_toggle_limits,
+           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
+           DBB_OT_unlock_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 

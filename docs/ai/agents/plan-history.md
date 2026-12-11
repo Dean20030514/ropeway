@@ -1049,3 +1049,166 @@
   - 第四封来信（2026-12-08）：Bridge 推送前把全部 76 个提交的作者改成 GitHub noreply，提交号全变（内容树、文件、日期不变）；`05d54da` 把 `PLUGIN_VERSION` 升到 0.3.0，格式仍 0.11。0.3.0 是它第一个公开版本，GitHub 仓库名 ferry-3d。
     - 已做（2026-12-08）：本仓库文件里引用的 16 个 Bridge 旧提交号按它给的对照表换成新号（每对都核对过内容树相同、新号在它的 main 上、和本仓库的提交号不重名）；提交说明里的旧号不改。我们的版本检查是“≥ 0.2.0”，0.3.0 照样通过；提示语“Ferry 0.2.0 或更新”仍然成立。
     - 发布时要考虑：README 和《安装与使用》没说联动工具要到哪里装 Ferry。0.2.0 没有公开发布过，公开用户拿到的最早是 0.3.0（ferry-3d）。推送日（第 16 项）写发布说明时问用户要不要加上这条。
+
+## 第 16、27、30 项（2026-12-11 从 plan.md 原样移来）
+
+第 27、30 项完成后，它们的原文和第 16 项的旧原文（`release-0.2` 那套步骤 12-11 作废，规划里改写成发布 0.3.0 的步骤），连同当时的状态行、一览表后的一句说明和已答完的待答问题 F，原样移到这里，一字未改。文中的“本规划”“上面”指当时的 `plan.md`。
+
+<!-- 当时的状态行 -->
+
+> 状态：第 1–14 项已完成（2026-12-05 至 12-07）。第 15–22 项 2026-12-07 已确认；到 2026-12-08：第 15、17–22 项完成（第 17 项换装了 Blender 5.3.1）；到 2026-12-09：第 23 项完成（实测已合并重跑；审阅发现的缺陷 B 已实测，怎么改待用户决定），第 24、25 项完成，第 26 项完成（12-09 在用户真实环境只读自检过一次）；第 16 项推送日之前的部分完成（12-08 补了许可声明头，做完了发布预备），推送日（12-10）的步骤待做；第 23–26 项和第 16 项的“发布预备”2026-12-08 起草，同日已确认。第 27–30 项 2026-12-10 起草，同日已确认，按 27 → 30 → 28 → 29 做；12-10 没有发布 0.2.0，第 16 项推送日的步骤留到 12-20。第 27 项 12-10 完成（`6dec938`）；第 30 项进行中，30.1（Rust 服务器）、30.2（Rust 安装程序）12-11 完成，30.3（打包、文档、删掉 Python 版）12-11 完成，实测验收通过；收尾时用户定了（“已答复（2026-12-11）”）：12-20 首次公开发布 main，版本号 0.3.0；删掉 `catalog.py`（30.4，12-11 完成）；Ferry 的衣服选项排成第 31 项（草稿待确认）。顺序 30.4 → 28 → 29 → 31，下一项是 28。各批规划的确认经过见文末的“已答复”。
+
+<!-- 当时第 15–26 项一览表后的说明 -->
+
+真实环境 12-09 装的是 main `ed74e58` 构建的开发版（插件 `82AA0238…`，服务器和 Blender 扩展同一个发布包）。
+
+<!-- 16. 发布前体检（当时的原文） -->
+
+### 16. 发布前体检（12 月 10 日推送日之前）
+
+- 推送日之前做（不推送）：
+  - 上传清单：仓库跟踪的 116 个文件逐个过一遍：有没有不该公开的（测试夹具都由本仓库生成，不含 DAZ 内容）、有没有该跟踪却漏了的。另加发布包和 `.sha256` 两个附件。
+  - 个人信息：2026-12-07 已查过跟踪的文件和全部历史，没有本机用户名路径、邮箱或令牌。但提交作者是用户的真名和学校邮箱，公开仓库会带出去。
+    - 用户选择（待答问题 H）：第一次推送前，在本地把全部提交的作者改成 GitHub 的 noreply 地址，以后的提交也用它。
+    - noreply 地址要用户给出 GitHub 账号后才能定，所以改写放在推送日当天、推送之前做。改写前在工作区外备份整个仓库。
+    - 改写后提交号会变：做一张新旧提交号对照表，规划和记录里引用的本仓库提交号按表一起改。DazBlenderBridge 的提交号不受影响。
+  - 已知问题加一条：DAZ 插件没有签名，开着 Windows“智能应用控制”时可能被拦下（同类项目 dcc-mcp-blender #387、Blender Lab #65 的本机模块遇到过；Blender 扩展是纯 Python，不受影响）。写进《安装与使用》和更新日志；本机没开这个功能，不实测。
+  - README 开头加一段英文简介，和起草的仓库简介一致。
+  - 重打发布包，重跑 `tests/install/accept_item6.py --no-daz`：DLL 没变，只有包里的文档变了。
+- 推送日当天，经用户在对话里批准：建仓库、推送、打标签、发 Release，按第 6 项“发布收尾”的起草执行。仓库公开还是私有、建在哪个账号下，见待答问题 B。
+- 验收：上传清单和扫描结果给用户过目；`accept_item6.py` 全过；`build_release.py` 照旧校验版本和更新日志。
+- 进展（2026-12-07，推送日之前的部分完成；推送日当天的步骤待做）：
+  - 上传清单：跟踪 116 个文件，第 15 项新增 3 个（`plan-history.md`、`acceptance.md`、`调研-要点.md`）。没有 DAZ 内容、SDK 文件或二进制；`build/`、`dist/`、`release/`、`work/` 都在 `.gitignore` 里。
+  - 扫描：跟踪的文件、新文件和全部历史里没有本机用户名、邮箱、令牌或私钥。只有 `E:/game` 这个本机路径：`AGENTS.md` 和 `plan-history.md` 里是当时删掉那条登记的记录，`tests/test_installer.py`、`tests/install/accept_item6.py` 里是假的项目路径。它只透露本机有这样一个项目，交给用户决定改不改。
+  - 已知问题：《安装与使用》“安装”一节和更新日志各加一条（DAZ 插件没签名，智能应用控制可能拦下；没实测）。README 开头加了英文简介。
+  - 重打发布包（`release/DazBlenderMCP-0.2.0.zip`，220,902 字节）后，`tests/install/accept_item6.py --no-daz` 全过（`work/install-runs/item6-20261207-235028.json`）；`check.py` 三个 Python 各 137 项通过。
+  - 推送日当天还要做：用户给出 GitHub 账号和公开与否（待答问题 B）→ 备份仓库 → 改写提交作者 → 按对照表改提交号 → 更新日志写上日期、重打发布包 → 给用户看最终上传清单 → 经批准后建仓库、推送、发 Release。
+  - 0.2.0 不含第 17 项以后的改动（待答问题 G）：第 15、16 项单独提交；发布时从这个提交开 `release-0.2` 分支，在分支上写更新日志的日期、打 `v0.2.0` 标签，用分支上的代码打发布包，再把日期这一处改动合回主线。
+    - 第 15、16 项的提交是 `7d6c041`。发布包里的 DLL 不能用 `build/` 里的：那里现在是第 21、22 项的新版。要么在 `release-0.2` 的工作树里重编，要么用 `work/dll-backup/dsp_DazBlenderMCP-installed-20261208-0159.dll`（第 13 项那版，SHA-256 `e8214090…`，就是 0.2.0 验收和 12-07 打包时用的）；`build_release.py` 拒绝比 `daz/plugin` 旧的 DLL，打包前核对哈希。
+    - 用户真实 DAZ 的 plugins 里现在是第 21、22 项的开发版（`0d91f968…`，版本号仍写 0.2.0）；真实环境的服务器和 Blender 扩展是 0.2.0 发布包装的。两者兼容（新插件多出的 presence 字段旧服务器照收，新工具旧服务器不提供）。
+- 补充（2026-12-08，许可声明头）：Ferry 的 `4dd1899` 在每个源码文件开头加了许可声明（第 7 节附加许可只有版权人能给，FSF 建议每个文件都写），那个会话来信告知。用户选择“加，照 Ferry 的样式”。
+  - 已做：113 个源码文件（Python、DAZ Script、JavaScript、C++、PowerShell、`.cmd`、`.def`、`CMakeLists.txt`）开头加 `SPDX-License-Identifier: GPL-3.0-or-later`、`Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors` 和指向 `LICENSE-EXCEPTION.txt` 的第 7 节说明，`.dsa` 的文件类型行和 `.cmd` 的 `@echo off` 仍在第一行，之后空一行。改写自 Ferry 的 9 个文件（信箱的 C++ 和 Python、`CMakeLists.txt`、四个构建和检查脚本、C++ 信箱测试）另加 Ferry 的版权行。只加注释，代码不变。
+  - 新测试 `tests/test_license_headers.py` 查跟踪的和还没暂存的新文件，缺了就失败并给出该写的几行；加声明头之前它报 113 个文件不合格（负向对照），测试里另有缺行、换版权人、少空行、注释符号不对、漏写或多写 Ferry 行等反例。
+  - 推送日要做：`release-0.2` 分支（从 `7d6c041` 开）也照样加，0.2.0 才带上声明头。做法是把这个测试带到分支上，按它补齐再跑一遍；不用 cherry-pick，`7d6c041` 之后新增的文件在分支上不存在。工具脚本 `dbmcp_tools.dsa` 编进 DLL，加了注释后 `build_release.py` 会拒绝旧 DLL，所以发布包的 DLL 要在分支上重编，不能再用 `e8214090` 那份备份。
+- 发布预备（2026-12-08 起草，同日已确认）：用户 12-08 选“0.2.0 发布预备”，把推送日之前能在本地做的提前做，不推送。
+  - 用 `git worktree` 在 `work/release-0.2`（不进仓库）从 `7d6c041` 开 `release-0.2` 分支；分支上带上 `tests/test_license_headers.py`，按它补齐 0.2.0 各文件的声明头。
+  - README 和《安装与使用》写明联动工具要装 Ferry 0.3.0（它的 GitHub 仓库 ferry-3d，地址推送日定），主线和分支都改：公开用户能拿到的最早 Ferry 是 0.3.0（交换格式 0.11）。
+  - 核对 0.2.0 配 Ferry 0.3.0 能用：0.2.0 的代码没有第 18 项的版本检查，还留着兼容旧版 Bridge 的分支。分支上的本地测试全过之后，用分支上重编的 DLL、Ferry 0.3.0（Bridge 的 `99e3900` 或更新）和 Blender 5.2.5、5.3.1 重跑第 12 项验收（`send_to_blender`、`send_to_daz`）。不通时把修法作为 0.2.0 的补丁提交在分支上，改动大就先停下问用户。
+  - 分支上重编 DLL，`build_release.py` 打 0.2.0 包（更新日志先不写日期），跑 `tests/install/accept_item6.py --no-daz`。
+  - 推送日当天剩：改写提交作者（用户选了提前做，见“已答复”M）→ 按对照表改提交号 → 更新日志写日期、重打发布包 → 给用户看最终上传清单 → 经批准后建仓库、推送、打标签、发 Release。
+  - 验收：分支上 `python -I tools/check.py` 三个 Python 全过（含声明头测试）；第 12 项验收在 5.2.5、5.3.1 上通过；`accept_item6.py --no-daz` 全过；发布包里 DLL 的 SHA-256 和分支上编出的相同，写进进展。
+  - 进展（2026-12-08，改写提交作者完成）：
+    - 先提交规划和调研（`check.py` 三个 Python 各 171 项通过），整个历史备份成 git bundle（`%USERPROFILE%\Documents\DazBlenderMCP 备份\20261208\DazBlenderMCP-before-author-rewrite.bundle`，`git bundle verify` 通过，另存了改写前的 `.git/config`）。
+    - `git filter-branch` 把 42 个提交的作者和提交者邮箱改成 noreply 地址，提交说明里引用本仓库的 3 个旧提交号换成新号；本仓库 `user.email` 设成 noreply 地址。旧历史留在 `refs/original/refs/heads/main`，推送成功后删。
+    - 核对脚本（在临时文件夹）：42 个提交逐个比，内容树、作者名、作者和提交时间都没变，邮箱全是 noreply，提交说明只差引用的提交号；新的 7、8 位短号在本仓库唯一，也不是 DazBlenderBridge、DAZ汉化 任何提交的前缀。新旧对照表 `work/commit-map-20261208.tsv`（不进仓库）。
+    - 跟踪的文件里引用本仓库旧提交号的 10 处（`plan.md`、`plan-history.md`）按表换成新号；`work/` 里的记录不改。兄弟仓库只有 DazBlenderBridge 的 `platform-facts.md` 引用了 `29c0a32`（现在是 `7af401c`），按用户的决定以文字发给了它正在工作的会话。
+  - 进展（2026-12-08，推送日之前的发布预备完成）：
+    - `release-0.2` 分支（`work/release-0.2`）两个提交：`a966f35` 补齐 99 个文件的声明头、README 和《安装与使用》写明要装 Ferry 0.3.0、正文里 Ferry 的提交号换成它改写后的号；声明头测试的文件数下限在分支上是 90（分支只有 100 个源文件）。`476af2a` 让第 12 项验收能选 Blender：检查脚本在 MSIX 包外运行、收不到驱动的环境变量，版本号改由 job.json 传（`accept_item12.py --blender 5.2`）。
+    - 分支上 `check.py` 三个 Python 各 139 项通过（跳过 2 项）。重编的 DLL SHA-256 `4fe7afbb109385941a0bd25a208c9643365bc8e5007a9404364256539676c372`（154,112 字节），和发布包里的相同；发布包 `DazBlenderMCP-0.2.0.zip` 224,679 字节，SHA-256 `6b790f29d11eb84ec5502658b2ff59c336b355bb9dae35ab3013491b91792d10`（更新日志还没写日期，推送日重打）。`accept_item6.py --no-daz` 通过（`work/release-0.2/work/install-runs/item6-20261208-212032.json`）。
+    - 用户同意后把这个 DLL 装进真实 plugins（原来的开发版备份在 `work/dll-backup/`，第 25 项之后换回新的开发版），配 Ferry 0.3.0（Bridge 改写后的 `1e8d4b0`）跑第 12 项验收：Blender 5.3.1 通过（`item12-20261208-212345`），5.2.5 通过（`item12-20261208-212956`，33 项）；两次的 `McItem12` 文件夹和注册表项都删了，真实配置和 DazScriptServer 的设置、令牌没变。0.2.0 配 Ferry 0.3.0 不用补丁。
+
+- 2026-12-11 改（见第 27–30 项的“发布”）：12-20 发的是 main 的 0.3.0，上面 `release-0.2` 分支的步骤作废（分支和 `work/release-0.2` 留着备查）。推送日之前做：版本号改到 0.3.0（`src/dbmcp/__init__.py`、`rust/Cargo.toml`、`daz/plugin/CMakeLists.txt`、Blender 扩展的 manifest）；重编 DAZ 插件和 Blender 扩展，经同意把新插件装进真实 DAZ（用户点 UAC，装前备份）；`build_release.py` 打 0.3.0 包；重跑第 6 项（带 DAZ）、第 12 项（5.2.5、5.3.1）、`claude_code_check.ps1` 两个服务器和 `tools/codex_lease_check.py`；更新日志的 0.2.0 一节注明没有公开发布。推送日当天的顺序照上面，只是标签是 `v0.3.0`、发布包是 0.3.0。
+
+<!-- 第 27–30 项的来由和第 27 项 -->
+
+### 第 27–30 项（2026-12-10 起草，同日已确认）
+
+- 来由：用户 2026-12-10 在对话里选了本轮做“用最新 Ferry 全面联测”“支持 Claude 桌面版”“按调研结果做简便化”，Rust 重构选“排进规划，单独做”。没选：当晚（推送日）发布 0.2.0，第 16 项推送日的步骤留到下一个推送日 12-20。调研见 `docs/调研-2026-12.md` 第二十二节。草稿看过后的答复见“已答复（2026-12-10）”。
+- 顺序：27 → 30 → 28 → 29（用户选“Rust 提前到 27 之后”）。
+  - 联测（27）先做：只验证现有代码，查出的问题先修，也给 Rust 移植留一份基准结果。
+  - Rust（30）接着做：28、29 对服务器和安装程序的改动直接写成 Rust，不用移植两次。代价：移植期间没有新功能。没选的顺序：27 → 28 → 29 → 30（28、29 先用 Python 做，再一起移植）。
+  - 27 要重编 DAZ 插件：`c60bf08` 以后工具脚本改过，装着的 `82AA0238` 比 `daz/plugin` 旧。装进真实 DAZ 的 plugins 之前在对话里征得同意（用户点 UAC），装前备份。28、29 若再改工具脚本，就在 29 做完后再重编一次。
+- 开工前（全局约定“依赖版本”）：用户同意把本机 Node 26.14.0 升到最新 LTS 26.15.0、Visual Studio 2026 18.12.1 升到 18.13.0。Python 3.15.3、Rust 1.100.1、Blender 5.2.5 和 5.3.1 已是最新；Blender 5.2.6 计划 12-15 发布，出来后再问。Qt 留在 6.10.3：DAZ Studio 6 自带的就是它，插件必须一致。另照第 15 项的做法给规划瘦身（用户同意，规划外）：完成的第 15、17–26 项原样移到 `plan-history.md`。
+- 发布：12-20 推送日按第 16 项发 0.2.0（仓库公开，建在 Dean20030514 名下：用户 12-10 选的，当时问的是当晚发布的情形）；27–29 项进 0.3.0；Rust 版进哪个版本，第 30 项做完时再问。
+  - 2026-12-11 改（第 30 项收尾，用户在对话里选，“已答复（2026-12-11）”S、T）：12-20 首次公开发布 main，版本号 0.3.0，即 Rust 版加上更新日志“0.3.0（未发布）”那批改动；0.2.0 不公开发布，`release-0.2` 分支不再发。第 28、29 项（和确认后的第 31 项）在 12-20 前做完就一起发，没做完的进 0.4.0。原因：用户要首发就是 Rust 版，而 main 上 Rust 版和 0.3.0 的改动分不开；叫 0.3.0 不用重排更新日志。代价：版本号改到 0.3.0 后 DAZ 插件和 Blender 扩展都要重编，发布前的实测要把新插件装进真实 DAZ（到时单独问）。
+
+### 27. 用最新 Ferry 全面联测
+
+- 现状：主线已跟到 Ferry 0.4.0 的相机、灯光、环境和色调映射（第 25 项的补充），但这些都是一块一块实测的；完整的 5a–5d、12、19、24、25 项验收最后一次是 12-08 用 Ferry 0.3.0（`758cf5e`）跑的。Ferry 之后有 18 个提交（到 `a2dcc68`，格式 0.12，`PLUGIN_VERSION` 仍是 0.3.0）：旋转限制（`6aeb0bd`，导入时给有限制的骨骼加 “DBB Limits” 约束，默认开）、Euler 分解、手指、颜色和材质（`549bf72`）、相机（19.1）、灯光和环境（19.2）、Blender→DAZ 相机的格式部分（19.3，暂停）。
+- 做法：
+  - Ferry 用开工时它已提交的最新版本，`git archive` 到 `work\bridge-<提交>`（它的会话可能正在改工作区）；DAZ 插件按上面重编、经同意后装上，DAZ 端不再用 `--repo-scripts`。
+  - 按依赖顺序跑，Blender 端都在 5.2.5 和 5.3.1 上：5a（DAZ main、missing、cameras → Blender）→ 5b（Blender → DAZ）→ 5c → 5d → 12 → 19 → 24 → 25。新插件顺带回归 DAZ 端第 2 项（modal）、4a、9b、13、22。
+  - 不过的分三类处理：本项目工具的问题当场修（加测试和负向对照）；检查脚本跟不上 Ferry 的新行为（如摆过限位的姿势被夹住）就改检查，在进展里写明为什么；Ferry 的问题写成文字发给它的会话，不改它的文件。
+  - 避开 Ferry 会话的实测时段：`daz_run.ps1` 退出码 3（有 DAZ 开着）时先问，别的会话的 Blender 来去只记注释。
+- 验收：上面每项在两个 Blender 版本上全过，记录逐项写进进展；隔离实例的文件夹和注册表项都清理掉；用户的 Blender 配置、`quit.blend`、DAZ 配置和内容库没变。
+- 进展（2026-12-10）：
+  - 准备：VS 2026 升到 18.13.0（MSVC 14.52.37025），Node 已是 26.15.0（另一会话 12-10 升的）。插件用 `4e34d8d` 重编，C++ 测试 14 + 7 全过；用户同意后装进真实 DAZ 的 plugins（用户点 UAC），SHA-256 `ACE111A4…`，旧的 `82AA0238` 备份在 `work\dll-backup\dsp_DazBlenderMCP-installed-20261210-2220.dll`。Ferry 用 `a2dcc68` 的 `git archive` 快照 `work\bridge-a2dcc68`（格式 0.12）。
+  - 5a：DAZ 端 main、missing、cameras 全过（`work\daz-runs\item5a-20261210-223331.json`）；Blender 端 5.2.5、5.3.1 共 55 项全过（`work\blender-runs\item5a-20261210-223550`）。
+  - 5b：Blender 端 47 项全过；DAZ 端第一次 1 项不过：载入人物包后两根上臂扭转骨的 XRotate（-11.25、-3.75）和两只眼睛的 YRotate（∓3）与姿势预设里的值（0）不同。原因是 Ferry `70fa29e`（12-08，格式 0.12）起预设写骨骼自己的值，ERC 公式加上去的部分由姿势资源的 `shown`（Ferry SPEC 第 28 条）给出，Ferry 的加载器按它校正；DAZ 显示的值正是 `shown` 的值，行为正确，是检查过时。改检查：`check_item5b.pose_values` 和 `tests/anim_preset.preset_series`（5d 用）先用 `shown` 覆盖预设值再比较；离线核对这 4 个通道的 `shown` 正好是 -11.25、-3.75、-3、+3，不用 `shown` 时就是这次的失败（负向对照）。重跑全过（`item5b-20261210-224159.json`）。
+  - 5c：DAZ 端全过，Blender 端 31 项全过。5d：Blender 端 31 项全过，DAZ 端全过（三个包都带 `shown`，改过的检查被用到）。
+  - 12、24、25 各在 5.3.1 和 5.2.5 上跑一次，19 两个版本同开：全过（第 19 项 1 条备注：DAZ 启动时刷新内容库根目录的修改时间，下面没有文件变动）。第 24 项精简结果的长度：DAZ 少 22%，Blender 少 70%，合计少 62%。
+  - 和 Ferry 会话的 DAZ 实测撞了两次（`daz_run.ps1` 退出码 3）：两次都是它的隔离实例（如 `BxCamBack`），会自己结束。没有先问用户，而是等 DAZ 空闲 30 秒再启动（和上面“先问”的写法不一致，交付时已说明）；没有见到用户的真实 DAZ 开着。
+  - Ferry 会话联测期间在本地提交了 `6bfb697`（19.3，Blender 相机回 DAZ）：只新增接口，本轮没有跟进；`export_to_daz` 带相机列为下一轮候选。
+
+<!-- 第 30 项 -->
+
+### 30. 服务器和安装程序改写成 Rust（单独一次改动）
+
+- 来由：全局约定“编程语言”（2026-12-09）要求能用 Rust 就用 Rust，每轮开工列出重构候选；用户 12-10 选“排进规划，单独做”。这和 AGENTS.md 的人类裁决（2026-12-05）“MCP 服务器只用 Python 标准库”冲突：用户 12-10 确认了本规划，新裁决记进 AGENTS.md，规则和命令随 30.3 改。
+- 范围：
+  - 改写：服务器（`server.py`、`catalog.py`、`content.py`、入口，和服务器用到的 `mailbox.py`、`records.py` 那一半，约 2,100 行 Python）和安装程序（`installer.py`、两个入口，约 1,100 行），合成一个程序 `dbmcp.exe`：`dbmcp serve --app daz|blender`、`dbmcp install|uninstall|status`。
+  - 不改：Blender 扩展（Blender 只认 Python），它用的 `records.py`、`mailbox.py`、`pyrun.py` 留一份 Python；DAZ 工具脚本（DAZ Script）；DAZ 插件（C++，DS6 SDK 和 Qt）。信箱规则于是有 Python、C++、Rust 三份实现，靠规格和测试保持一致。
+  - 发布包和 `install.cmd`、`status.cmd`、`uninstall.cmd` 直接调 `dbmcp.exe`，不再找 Python；各客户端的登记改成 exe 的绝对路径。用户不必装 Python；只用 DAZ、没装 Blender 也没装 Python 的用户也能装。
+- 做法：
+  - Rust 1.100.1，edition 2024；外部 crate 只用 `serde_json`、读 `.duf` 的 `flate2`、读注册表和提权的 `windows-sys`（用户 12-10 选），都用当前最新稳定版。不用 MCP SDK：两代协议照现在的规格手写。
+  - 分三步，每步单独提交：30.1 服务器，现有经 stdio 的黑盒测试（`test_stdio`、`test_server`、`test_send`、`test_tool_definitions` 等）改成对着 exe 跑；直接导入 Python 内部函数的测试改成黑盒测试或 Rust 单元测试，每条规则仍有点名它的测试（`test_spec_sync` 也扫 Rust 测试）。30.2 安装程序，`test_installer` 改成经命令行驱动。30.3 打包、文档、删掉被替换的 Python 代码。
+  - `tools/check.py` 加 `cargo test -j 4` 和构建；`cargo build -j 4`。
+- 验收：
+  - `tools/list`、`server/discover` 和每个工具的回复和 Python 版逐字相同（对照脚本两边各跑一遍现有测试用例）；现有测试全过，不删测试、不改断言（改的只是启动方式）。
+  - 实测：`accept_item6.py`（安装、`status.cmd`），第 12 项（两边送一次）在 5.2.5、5.3.1 上，`claude_code_check.ps1` 两个服务器各一次，Codex 共用进程的租约测试。
+  - 已知问题加一条：`dbmcp.exe` 没签名，和 DAZ 插件一样可能被智能应用控制拦，也可能被杀毒软件误报。
+- 代价：重写约 3,200 行 Python（估计 Rust 4,500–6,000 行）和相关测试的启动方式，信箱规则多一份实现；移植期间（估计几天）不加新功能。
+- 进展（2026-12-11，30.1 服务器完成）：
+  - `rust/`：`dbmcp.exe serve --app daz|blender [--mailbox]`（`serve` 可省），模块 `pyjson`（照 Python 的 `json.dumps`、`repr`、`%g` 写数字和字符串）、`records`、`mailbox`（服务器那一半）、`catalog`、`content`、`server`、`main`，约 3,500 行（含单元测试）；crate 只用 `serde_json`（`preserve_order`）和 `flate2`，`windows-sys` 随 30.2 加。工具定义由 `tools/export_catalog.py` 从 `catalog.py` 写成 `protocol/tools-<app>.json`，exe 编进去；`test_tool_definitions` 查两者一致。
+  - 测试：设 `DBMCP_EXE` 时 `test_server`、`test_send`、`test_stdio`、`test_parity` 对 exe 跑（`tests/exe_server.py` 代理；Python 服务器上直接改的属性经隐藏的 `--test-hooks` / `dbmcp/test` 设）；不设时照旧测 Python 版，`tools/check.py` 两种都跑，另跑 `cargo build`、`cargo test`。Rust 单元测试 17 项，其中 `records_match_the_spec` 直接读 `SPEC.md` 的记录表比对；`test_spec_sync` 也扫 Rust 的测试模块。
+  - 逐字对照：没有逐个用例两边对比，改成两段固定会话（`tests/parity_session.py`：DAZ 78 步、Blender 9 步，覆盖错误输入、三代协议、`tools/list`、参数检查的各种报错、无实例和多实例、忙碌弹窗、预览令牌、长文截断、图片、发送两步、租约、内容搜索），Python 版录成 `tests/golden/session-<app>.txt`，exe 逐字节相同；三个 Python（3.15、Blender 5.2/5.3 的 3.13）下 Python 版也和录的相同。负向对照：exe 里改一条报错的一个字，对照报出那一行。时间相关的回复（进度通知、转后台任务、无人认领、取消）不在会话里，由 `test_server` 在两种模式下查行为。
+  - 和 Python 版的有意差异：没找到程序时提示的自检命令写 exe 自己（`"<dbmcp.exe>" status`）；`status` 子命令 30.2 才有，在那之前这句提示不可用（exe 还没装到任何地方）。
+  - 测试的改动（只在 exe 模式分支，Python 模式的断言不变）：`test_server` 的内部错误改用 `fail_next` 钩子触发（原来 mock `catalog.public`），自检提示按上一条的写法匹配；`test_stdio` 的 fd 1 防护测试在 exe 模式跳过（Python 专有）；`test_send` 的“两次请求相同”不再比 `sender_pid`，改成逐个断言每个请求的 `sender_pid` 是发出它的服务器进程（比原来严）。
+  - 留给 30.2 / 30.3：内容目录里的目录联接（junction）Python 会走进去，Rust 当链接跳过，要用 `windows-sys` 读重解析标签后改成一样；应用回复里的 `NaN`/`Infinity` 和超出 64 位的整数 Python 能解析、Rust 不能（只影响预览、发送两步、内容搜索这些服务器要重写回复的地方）。
+- 进展（2026-12-11，30.2 安装程序完成）：
+  - `dbmcp install|uninstall|status`、`dbmcp --version`：`installer.rs` 照 `installer.py` 移植（选项相同，另有只在 `--home` 下可用的隐藏测试选项 `--test-running`、`--test-blender-state`、`--test-sac`），`win.rs` 包 `windows-sys` 的注册表、UAC 提权、进程列表、控制台判断、8.3 短路径、本地时间和重解析标签。
+  - TOML：Codex 的 `config.toml` 改完要能解析且只差我们那两项，Python 版靠 `tomllib`。三个 crate 里没有 TOML 解析器，加 crate 算偏离，于是照 Python 3.15 `tomllib`（TOML 1.1）手写了 `toml.rs`；`tests/test_toml_cases.py` 的约 90 段 TOML（Codex 配置、各种键、字符串、数字、日期、表数组和大量报错）由 `tomllib` 录成 `tests/toml_cases.json`，Rust 单元测试逐条比对值和报错位置。
+  - 因为服务器变成了 exe，安装程序有四处和 Python 版不同：各客户端登记 `dbmcp.exe` 的绝对路径（Cursor 遇到带空格的路径用 8.3 短路径）；AI 客户端正开着、`dbmcp.exe` 删不掉时改名让开（`dbmcp-old-*.exe`，下次安装时删），卸载时移到临时文件夹（`dbmcp-removed-*.exe`），12-11 实测运行中的 exe 删不掉、能改名；自检运行装好的 exe 一次读版本，并和发布包里的逐字节比；认得 0.2.0 装的 Python 版（服务器文件夹和登记），自检报“旧版（Python）”，安装时替换掉。Python 相关的自检项（Python 版本、找不到 Python）去掉了。
+  - 测试：Rust 单元测试共 45 项（安装部分移植了 `TestCodex`、`TestCursor`、`TestDsh`、防护、提权失败、找 Blender、注册表解析）；新的 `tests/test_installer_exe.py`（12 项，`tools/check.py` 的 exe 测试清单里）从命令行驱动 exe：完整安装和卸载、替换旧 Python 版、运行中的 exe、解析不了的文件、防护、自检的 17 种问题和 6 种提示。Claude Code 用 PATH 上的 `claude.cmd` 替身，验证 JSON 参数经 cmd.exe 原样到达。`test_installer.py` 测的是 Python 安装程序，留到 30.3 删 Python 代码时一起删。
+  - 顺带修了 30.1：`serde_json` 默认读数字会差最后一位（`6.626e-34` 读成 `6.626000000000001e-34`），开 `float_roundtrip`；对照会话加了这个数和浮点数的边界值，重录 `session-daz.txt`（负向对照：关掉这个特性对照失败）。内容搜索改成和 `os.walk` 一样走进目录联接（单元测试，负向对照过）。
+  - 留给 30.3：`NaN`/`Infinity` 和超出 64 位的整数（同上）；`accept_item6.py` 和真实安装还是 Python 版的流程，随打包一起改。
+- 进展（2026-12-11，30.3 打包、文档、删掉 Python 版）：
+  - 发布包：`dbmcp.exe` 放在包的根目录，`install.cmd`、`status.cmd`、`uninstall.cmd` 直接调它；包里没有它时说明原因（可能被杀毒软件或智能应用控制删掉）并退出 2。`packaging/install.py` 删掉。`tools/build_release.py` 先 `cargo build --release -j 4`，核对 `rust/Cargo.toml` 的版本，生成 `THIRD-PARTY-LICENSES.txt`（Rust 标准库和编进 exe 的 18 个 crate 的许可全文，从各 crate 的源码读，提供 MIT 的按 MIT 分发），并核对 `THIRD-PARTY-NOTICES.md` 的 crate 表和编进 exe 的一致（`test_release` 也查，负向对照是一组多一个、少一个的假数据）。
+  - 删掉：`src/dbmcp/server.py`、`content.py`、`installer.py`、`src/dbmcp_server.py`、`src/dbmcp_install.py`、`tests/noisy_server.py`。`catalog.py` 留着：它是 exe 编进去的工具定义的来源（`tools/export_catalog.py`），删不删在第 30 项收尾时问。内容搜索的种类表从 `content.py` 挪进 `catalog.py`（`CONTENT_KINDS`），Rust 单元测试查它和 `content.rs` 的 `KINDS` 一致。
+  - 测试：全部对着 exe 跑（`DBMCP_EXE`，默认 `build/rust/debug/dbmcp.exe`）；`tools/check.py` 先编 exe、跑 Rust 单元测试，再在三个 Python 下跑全部测试，不再有“Python 版”一轮。删掉或换掉的测试：Python 服务器的 fd 1 防护测试（防护随 Python 版一起没了，SPEC S1 改成 exe 只从一处写标准输出）；`test_content.py` 的 4 项移植成 Rust 单元测试，照旧点名规则 S15、S20；Python 安装程序的 `test_installer.py` 由 30.2 的 exe 测试（改名为 `test_installer.py`）和 Rust 单元测试取代。`parity_session.py --record` 改成从 exe 录，只在有意改动回复时用。
+  - `accept_item6.py` 改成装 exe：“Python 太旧被拒”换成“发布包里没有 dbmcp.exe”，`--python` 去掉，登记查 `dbmcp.exe serve --app <app>`（按文件比，Cursor 拿到的是 8.3 短路径）；`check_item6_daz.py`、`claude_code_check.ps1`、`claude_item11.py`、`mcp_client.py` 改成启动 exe。
+  - 文档：AGENTS.md 的命令和相关规则，SPEC（服务器启动命令、S1、内容种类表的位置），README，《安装与使用》（去掉 Python 要求、`--python` 和“用哪个 Python”，手动登记写 exe，已知问题加上 exe 没签名），更新日志（记在 0.3.0 下；Rust 版进哪个版本收尾时问），THIRD-PARTY-NOTICES。
+  - 实测验收（2026-12-11，都对着 exe）：
+    - `claude_code_check.ps1`：`-App daz`、`-App blender` 各一次，Claude Code 经临时配置调到假程序，exit 0。
+    - 第 12 项（`accept_item12.py`，Ferry 用 `db27837` 的 `git archive` 快照，它的工作区有别的会话没提交的改动）：Blender 5.3.1、5.2.5 各一次，两边互送都过（各 33 项），exit 0。
+    - 第 6 项（`accept_item6.py`，发布包按 `build_release.py` 的步骤生成到 `work/release-30.3/`，没覆盖 `release/` 里 12-07 的 0.2.0 包）：缺 exe 的包被拒、坏配置、测试模式防护、Blender 开着跳过；安装后四个客户端（dsh 两个配置档）都登记了 `dbmcp.exe serve --app <app>`，`claude mcp list` 连上，`status.cmd` 没发现问题；每个登记的命令都连到 Blender 5.2、5.3 和隔离的 DAZ；DAZ 开着时跳过插件；卸载后各文件回到原样；用户的真实配置前后不变。50 项全过，exit 0。
+    - Codex 共用进程的租约（新加的 `tools/codex_lease_check.py`，12-08 那次没留脚本）：Codex 0.174.0 经 `server/discover` 拿到 `codex/connection-lease`，发 `codex/connection/open`，三次 `tools/call` 都带这个租约，选中 pid 小的假 DAZ，答案就是它，exit 0。
+  - 已知差异，不修：应用回复里的 `NaN`、`Infinity` exe 读不了。只有 Blender 端会写出它们（DAZ 的 `JSON.stringify` 写成 null），也只影响服务器要读回复内容的地方：预览里有它时不发令牌，覆盖或删除就做不成，属于安全的失败；发送两步的第一步结果里有它时报“没有 manifest”。超出 64 位的整数读成浮点数，写回时会丢位数。Python 版能读，但它写出的 `NaN` 本来也不是合法的 JSON。
+
+- 30.4（2026-12-11 加，用户选“删掉，改以 JSON 为源”，“已答复（2026-12-11）”U）：删 `src/dbmcp/catalog.py` 和 `tools/export_catalog.py`，工具定义和服务器说明以 `protocol/tools-<app>.json` 为源，直接改它（exe 编进去）。测试里用到的部分（取工具和说明、给测试造额外工具、参数检查、各个枚举常量）改由读这两个 JSON 的测试辅助模块提供，常量从 schema 的枚举里取；`test_tool_definitions` 的格式和预算检查改成查 JSON。
+  - 验收：`tools/check.py` 全过；测试只换取定义的来源，不删、不放宽断言（只测 `catalog.py` 自身的测试随它删掉的，交付时列出）；对照会话逐字节不变。负向对照：改 JSON 里一个工具的说明，exe 的 `tools/list` 跟着变，对照会话报出那一行。
+  - 进展（2026-12-11，完成）：
+    - 删掉 `src/dbmcp/catalog.py`、`tools/export_catalog.py`。新的 `tests/tooldefs.py` 读两个 JSON，提供 `tools()`、`instructions()`、`public()`、`check_arguments()`（参数检查的参照，`rust/src/catalog.rs` 照它写）、造额外工具的 `tool()` 和测试用到的常量；常量从 schema 里取（如 `MAX_KEYS` 是 `set_keyframes` 的 `frames.maxItems`），`STUDIO_LIGHTS`、`EXPORT_FORMATS` 从工具说明里取，说明改了格式就报错。删之前核对过：两边的工具、说明、`tool()`、`public()`、参数检查的结果和 24 个共有常量都相同。23 个测试和脚本改成导入它，断言没改。
+    - 删掉的测试：`test_rust_catalog_is_the_python_one`（JSON 和 `catalog.py` 一致；没有 `catalog.py` 了）。新加：`test_files_keep_their_layout`（JSON 照 `json.dumps(indent=2)` 排版，重复的键也会被查出）、`test_definitions_have_the_servers_form`（每个定义都是 `tool()` 能造出的样子：annotations、`additionalProperties`、要确认的工具的 `confirm` 和 `_meta`、`_export` 指向本服务器的 app 工具；`set_modifiers` 按 B20 不带 `_meta`）、`test_form_check_sees_a_broken_definition`（负向对照：11 种手改各自都被报出）。`CONTENT_KINDS` 不要了：`rust/src/content.rs` 的测试直接拿 JSON 的枚举和 `KINDS` 比。
+    - 验收：`tools/check.py` 退出码 0（Rust 50 项；Python 3.15.3、Blender 5.2、5.3 的 Python 3.13.13 各 176 项）。不在 unittest 里的 16 个实测脚本逐个导入通过（没跑实测）。负向对照：把 `get_app_info` 说明里的 connection 改成 link 后重编，`test_parity` 报出 `session-daz` 里的这一行，恢复重编后通过；在 `tools-blender.json` 里加一个重复的 `app` 键，排版检查报错。
+    - `AGENTS.md`：命令表里“改 `catalog.py` 后导出”一行换成“直接改 JSON”；2026-12-10 的人类裁决补上 30.4。
+
+<!-- 当时的待答问题 F -->
+
+- F. 依赖：Blender 5.3.1 今天出现在 builder.blender.org，但还没有公告和标签。按全局约定应该升到最新稳定版。等公告出来后升级（装在 Program Files，要你同意），之后的实测改用 5.3.1。
+  - 2026-12-07 第二十节调研：发布分支已有 “5.3.1 release” 提交，builder 列为 Stable，仍没有标签和公告。第 17 项开工时再查。
+  - 2026-12-08 第二十一节调研：标签、发布说明和下载都有了，见第 17 项进展。
+
+<!-- 2026-12-11 选进第 32–38 项的“下一轮的候选”原文 -->
+
+2026-12-11：下面的候选用户全选了，排成第 32–38 项（相机回 DAZ 是第 34 项，身材滑块第 33 项，和 Ferry 对齐并进第 16 项，清理 `work/` 和升级 Codex 是第 32 项，CI 第 38 项，两项 Rust 重构是第 36、37 项）；原文留在这里到第 32–38 项确认为止。依赖一条里没选的：Claude Code 2.1.337 落后于 2.1.345（它自己更新）；Blender 5.2.6 出来后再问。
+
+- `export_to_daz` 和 `send_to_daz` 带上 Blender 的相机（2026-12-10 第 27 项期间记下）：Ferry `6bfb697`（19.3，本地提交）新增 `exporter.plan_export(..., cameras=())`、`plan_cameras`、`export_cameras`，DAZ 端 `loadPackage()` 读 `manifest.cameras`（选项 `cameras`、`camera`，结果多 `cameras[]` 和 `scene`；视口相机和渲染尺寸不在撤销步里）。只新增接口，不跟进也不影响现有工具。
+- 跟进 Ferry 21.1 的身材滑块（2026-12-11 整理时记下）：Ferry `6b6ae58`（本地提交，格式仍 0.12）新增 `shapeGroups(nodes)`，列出身材组（控制数、形态键数、内存、辅助骨骼数），它们的键和表情滑块组一样放进 `exportPackage` 的 `sliders`。本项目 `export_to_blender` 的 `sliders` 只按 `sliderGroups` 核对（`dbmcp_tools.dsa` 的 `sliderKeys`），身材组的键现在会被拒。
+- 0.3.0 和公开的 Ferry 对齐（2026-12-11 整理时记下，可并进第 16 项）：Ferry 的规划 12-20 在 `a12ed97` 打 `v0.3.0`（格式 0.11），0.4.0（格式 0.12）发布另问。本项目的 `all_cameras`、`all_lights`（DAZ）和 `set_camera`、`set_world`（Blender）要 Ferry 0.4.0，装 0.3.0 时会清楚地拒绝并让用户装 0.4.0，但公开的 0.4.0 那时还没有；《安装与使用》第 10 行还写“DazBlenderBridge 0.2.0 或更新”，和 README 的“Ferry 0.3.0 或更新”不一致。
+- 整理 `work/`（2026-12-11 整理时记下）：约 6.1 GB，其中 `daz-runs` 3.3 GB、`item24` 工作树 1.5 GB、`blender-runs` 1.1 GB、`release-0.2` 工作树 0.3 GB。`release-0.2` 分支 12-11 起作废（第 16 项写“留着备查”），`item24` 分支停在 `c60bf08`。删工作树、分支或旧记录都要用户同意。
+- 公开后加 CI（2026-12-11 整理时记下）：12-20 公开后没有任何自动检查。`dbmcp.exe` 只能在 Windows 上编和测，所以要 Windows runner；公开仓库用 GitHub 托管的 runner 不计费，仍照全局约定（触发方式、`concurrency`、`timeout-minutes`、定时每月 1 日）。
+- 依赖（全局约定，2026-12-11 查）：Rust 1.100.1、`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、Node 26.15.0、Python 3.15.3 都是最新稳定版，`cargo update --dry-run` 没有可升的；Rust 1.101 约 12-24。本机 Codex 0.174.0 落后于 0.177.1（12-11），Claude Code 2.1.337 落后于 2.1.345：升级后重跑 `tools/codex_lease_check.py`。Blender 5.2.6 的里程碑定在 12-15，发布后再问；#167406 的修复（`!167508`）只进了 main，还没核对 5.2.6、5.3.2 是否带上。
+- Rust 重构候选（全局约定“编程语言”，2026-12-11 列）：还不是 Rust 的部分里，Blender 扩展（`blender/` 约 3,900 行、随扩展发的 `src/dbmcp` 约 870 行）只能是 Python，DAZ 工具脚本（约 2,740 行 DAZ Script）和 DAZ 插件（C++，DS6 SDK、Qt）受宿主限制，都不重构。能改的两块：
+  - 构建和驱动脚本：`tools/*.py` 6 个约 880 行（`check.py`、`build_release.py`、`build_blender_ext.py`、`build_daz_plugin.py` 等）和 `tools/*.ps1` 2 个约 350 行（`daz_run.ps1`、`claude_code_check.ps1`），估计 Rust 1,500 行左右。收益小：只在开发机上跑，测试本来就要 Python（扩展的测试必须在 Blender 自带的 Python 上跑），换掉后仍离不开 Python。
+  - 对着 exe 的黑盒测试：`tests/` 里约 2 万行 Python 中只测 exe 的那部分，可改成 Rust 集成测试。代价大（几天），扩展那一半仍是 Python，测试会分成两种语言。

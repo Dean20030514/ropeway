@@ -205,7 +205,7 @@ session as text when it has one (user decision, 2026-12-05).
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-26, except 16) was done, measured or decided: the plan keeps one table row per item, this file the full text (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-27 and 30, and item 16's superseded steps) was done, measured or decided: the plan keeps one table row per item, this file the full text (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

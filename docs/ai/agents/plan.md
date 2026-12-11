@@ -27,6 +27,7 @@
   - 19.1 已完成：d46cccb、f9856ed（偏离见“已答复”第 26 条）；19.2 已完成：32484a5、dbdaea3、ede25bd（含补近似项；偏离见第 27 条）。
   - 19.3 已完成（2026-12-10）：a2dcc68、6bfb697；验收第 2 条的比较口径改了一处，待用户确认（“待答问题”第 3 条）。
   - 第 20 项（2026-12-10）：实现和实测做完，验收 1、3 通过，验收 2 裙子差一条（“待答问题”第 5 条）；记录在 `history.md`。
+  - 21.0 探测已完成（2026-12-10）：结果在 `platform-facts.md`“Daz: shape (`/Actor`) controls”和 `history.md`；21.1 的范围待用户确认（“待答问题”第 6 条）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 
@@ -269,3 +270,4 @@
 3. 19.3 验收第 2 条（Blender 回 DAZ 再渲染，标记点质心差 ≤ 1 像素）的比较口径：比较时只用“质心窗口里没有邻近标记的光”的标记（每张图 53–58 个里留 46–53 个）。不剔除时，两个版本各有一张一键发送的图里一个被邻居半遮住的标记差 1.08 像素，其余都在 0.67 像素内。接受这个口径，还是改测试场景让标记不互相遮挡后重跑？
 4. 第 22 项草稿：是否确认；`install.py` 在发布包里留作备用还是删掉；exe 叫 `ferry-install.exe` 是否可以；CI 怎样编 exe（每月定时在 Windows runner 上编，或只在本机编、发版前跑）。
 5. 第 20 项验收第 2 条：上衣全过（pose3 穿进身体的顶点 10→0，与 G9 Base Shirt 的 0 相同）；裙子在 pose3 从 5 降到 1 个（544 个里 0.18%），G9 Base Shirt 是 0，“比例不高于 G9 Base Shirt”这一条没过。那个顶点在大腿中部、深 3.75 cm，是腿从宽松裙子里扫过的地方；碰撞次数加到 10、换面组设置都还在。静止时偏差增加（开口边缘被平滑拉进 0.24–0.26 cm，其余处不到 0.002 cm）按“写明原因”处理。接受裙子这一条（写进已知局限，建议用 dForce），还是改用别的标准（如 DAZ 的裙子类衣服）或继续调平滑？另：用裙子投影模板时“保留 Blender 的面组”会改变 DAZ 里的变形（pose3 差 1.09 cm），选项是否保留、只加提示？
+6. 21.1 的范围（21.0 的结果）：用户素材库里 G9 的身材控制共 64 个，动 G9 本体的 34 个（9 个角色及其头、身体部分，Base Feminine/Masculine，Base Anime，9 个 Proportion 尺寸）；另 30 个只动睫毛、卡通眼。用到的通道：顶点形变、关节中心和末端（线性）、骨骼整体缩放（只有等比，没有分轴缩放）、人物整体缩放、一根骨骼的 Y 平移；没有一个改骨骼朝向。Blender 骨骼按“自身缩放 ÷ 父骨骼缩放”补偿后，静止时与 DAZ 差 ≤ 0.0001 cm（不补偿差 37 cm）；摆姿势时缩放不同的骨骼交界处有已知的双四元数差（以前测到最多 0.51 cm）。G9 全部 145 根骨骼加位置和缩放驱动，帧率约降 10–25%。按规划写的 21.1 范围不变（朝向、分轴缩放不需要），是否确认？只动睫毛等贴合人物的 30 个控制是做成滑块还是照旧烘进网格？

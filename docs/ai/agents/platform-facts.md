@@ -871,6 +871,30 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - In this DAZ Script engine `rec.list = []; rec.list.push(x)` inside a `step()` closure failed with "Cannot call
   method 'push' of null" (tests/daz/link_camera.dsa); building a local array and assigning it works.
 
+## Daz: shape (`/Actor`) controls (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 21.0)
+
+- The user's library gives Genesis 9 64 numeric properties under `/Actor` (`tests/daz/probe_shape_controls.dsa`, run
+  20261210-232947-Shape; on the figure node, one on a morph; none hidden): 31 `/Actor/Head/Face`, 8
+  `/Actor/Full Body/People`, 6 `/Actor/Head/People`, 5 each `/Actor/People/Feminine` and `Masculine`, 4 Hands, 3
+  Feet, 1 Chest, 1 Head/Base. 30 move nothing on Genesis 9's own mesh or bones (the eyelash and toon-eye shapes: they
+  act on fitted figures). Of the 34 that do, each dialled alone 0 -> 0.5 -> 1 at rest:
+  - joint centres and end points move together (24 controls: the characters Ty, Matt, Laura, Kat, Fabrice, Amala, Base
+    Feminine/Masculine, Base Anime M/F, their Head and Body parts; up to 138 bones, up to 16.4 cm);
+  - `general_scale` of bones (28 controls, up to 112 bones; the 9 Proportion size controls (head, chest, palm, hands and feet, both or one side) only
+    scale, 6-40 bones up to 1.5); no per-axis scale, no orientation change anywhere;
+  - the figure's own scale (13 controls, -0.085 to +0.06) and one bone's Y translation (8 controls);
+  - centres, end points and every channel are linear in the control (0 at 1e-3); vertices are not where a control both
+    morphs and scales (up to 0.83 cm, Base Anime Feminine): the morph offsets scale with the bones, a product of two
+    linear parts, which shape keys under scaled Blender bones give by themselves. Without scale, linear to 1e-4 cm.
+- Blender bones inherit scale, Daz's do not (see "inherits_scale" above): posing each Blender bone with its own Daz
+  scale divided by its parent's (all uniform) puts Genesis 9 within 0.0001 cm of Daz at rest for the five Proportion
+  controls checked (head, chest, palm, hand and foot size), with dual-quaternion and with linear blend skinning alike, including the 670-3195 vertices that blend bones
+  of different scales; each bone its own scale under Blender's inheritance is 37.2 cm off (Proportion Head Size)
+  (`tests/daz/probe_shape_scale.dsa` run 20261210-233348-ShapeScale, `tests/blender/check_shape_scale.py`). Posed,
+  bones of different scales hit the dual-quaternion difference above (0.51 cm with IK stretch).
+- Cost on the bones: Genesis 9's 145 pose bones with location and scale driven by one animated property (870 simple
+  expression drivers) play at 972 fps against 1105 without (5.2.5), 923 against 1228 (5.3.1).
+
 ## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
 
 - G9 Base Shirt and G9 Base Shorts each carry one `DzMeshSmoothModifier` (after their morphs and skin binding):

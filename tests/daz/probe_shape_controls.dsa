@@ -1,0 +1,180 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 21.0 probe (read only content): loads Genesis 9 and lists every body shape control the user's library
+// gives it (a property of the figure node or of a morph on its mesh whose path starts with /Actor), then dials each to
+// 0.5 and 1 alone (down from 1 where it is at its clamped maximum), at rest, and records what moves: mesh vertices, bone centres (getOrigin), end points
+// (getEndPoint), orientations (getOrientation), bone scale and translation channels (the values formulas give them),
+// and whether each of those is linear in the control (the change at 0.5 is half the change at 1). result.json holds
+// one entry per control and a summary. Nothing is written into the library.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_shape_controls.dsa -Instance Shape -TimeoutSec 2400
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const EPS = 1e-4; // cm, degrees, scale
+    const out = { ok: false, errors: {}, timings: {}, controls: [], summary: {} };
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, {});
+    }
+    function settle() { processEvents(); dbb.settle(); }
+
+    let fig = null;
+    step("load", function () {
+        Scene.clear();
+        App.getContentMgr().openFile(G9, false);
+        settle();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+    });
+    if (!fig) { finish(); return; }
+    const bones = fig.getAllBones();
+    const obj = fig.getObject();
+
+    function points() {
+        settle();
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const n = g.getNumVertices();
+        const flat = new Float64Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = g.getVertex(i); flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z; }
+        return flat;
+    }
+    function channels(b) {
+        return [b.getXPosControl(), b.getYPosControl(), b.getZPosControl(), b.getScaleControl(),
+            b.getXScaleControl(), b.getYScaleControl(), b.getZScaleControl()].map(function (c) { return c.getValue(); });
+    }
+    const CHANNELS = ["x_translate", "y_translate", "z_translate", "general_scale", "x_scale", "y_scale", "z_scale"];
+    function skeleton() {
+        return bones.map(function (b) {
+            const o = b.getOrigin(false);
+            const e = b.getEndPoint(false);
+            const q = b.getOrientation(false);
+            return { o: [o.x, o.y, o.z], e: [e.x, e.y, e.z], q: [q.w, q.x, q.y, q.z], c: channels(b) };
+        });
+    }
+    function state() {
+        return { p: points(), s: skeleton(), scale: fig.getScaleControl().getValue() };
+    }
+    function dist3(a, i, b, j) { return Math.hypot(a[i] - b[j], a[i + 1] - b[j + 1], a[i + 2] - b[j + 2]); }
+    function angle(q, r) {
+        const d = Math.abs(q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3]);
+        return 2 * Math.acos(Math.min(1, d)) * 180 / Math.PI;
+    }
+    // what moved between base and s, and how far the half value is from half the full change
+    function compare(base, half, full) {
+        const r = { vertices: 0, vertex_max: 0, vertex_nonlinear: 0, centres: 0, centre_max: 0, centre_nonlinear: 0,
+            ends: 0, end_max: 0, orientations: 0, orientation_max: 0, channels: {}, channel_nonlinear: 0,
+            bones_scaled: [], figure_scale: full.scale - base.scale };
+        for (let i = 0; i < base.p.length; i += 3) {
+            const d = dist3(full.p, i, base.p, i);
+            if (d > EPS) {
+                r.vertices++;
+                r.vertex_max = Math.max(r.vertex_max, d);
+                let nl = 0;
+                for (let k = 0; k < 3; k++) { nl = Math.max(nl, Math.abs(2 * (half.p[i + k] - base.p[i + k]) - (full.p[i + k] - base.p[i + k]))); }
+                r.vertex_nonlinear = Math.max(r.vertex_nonlinear, nl);
+            }
+        }
+        base.s.forEach(function (b0, j) {
+            const b1 = full.s[j];
+            const bh = half.s[j];
+            const dc = dist3(b1.o, 0, b0.o, 0);
+            if (dc > EPS) {
+                r.centres++;
+                r.centre_max = Math.max(r.centre_max, dc);
+                for (let k = 0; k < 3; k++) { r.centre_nonlinear = Math.max(r.centre_nonlinear, Math.abs(2 * (bh.o[k] - b0.o[k]) - (b1.o[k] - b0.o[k]))); }
+            }
+            const de = dist3(b1.e, 0, b0.e, 0);
+            if (de > EPS) { r.ends++; r.end_max = Math.max(r.end_max, de); }
+            const da = angle(b1.q, b0.q);
+            if (da > EPS) { r.orientations++; r.orientation_max = Math.max(r.orientation_max, da); }
+            CHANNELS.forEach(function (name, k) {
+                const dv = b1.c[k] - b0.c[k];
+                if (Math.abs(dv) > EPS) {
+                    r.channels[name] = (r.channels[name] || 0) + 1;
+                    r.channel_nonlinear = Math.max(r.channel_nonlinear, Math.abs(2 * (bh.c[k] - b0.c[k]) - dv));
+                    if (k >= 3 && r.bones_scaled.length < 12) { r.bones_scaled.push(String(bones[j].getName()) + "." + name); }
+                }
+            });
+        });
+        return r;
+    }
+
+    const controls = [];
+    step("list", function () {
+        const seen = {};
+        function consider(p, owner) {
+            if (!p || !p.inherits("DzNumericProperty")) { return; }
+            const path = String(p.getPath ? p.getPath() : "");
+            if (path.indexOf("/Actor") !== 0) { return; }
+            const key = owner + ":" + String(p.name);
+            if (seen[key]) { return; }
+            seen[key] = true;
+            controls.push({ p: p, name: String(p.name), label: String(p.getLabel()), path: path, owner: owner,
+                hidden: p.isHidden ? p.isHidden() : null, min: p.getMin(), max: p.getMax(), value: p.getValue() });
+        }
+        for (let i = 0; i < fig.getNumProperties(); i++) { consider(fig.getProperty(i), "node"); }
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (m.getValueControl) { consider(m.getValueControl(), "morph"); }
+        }
+        out.summary.listed = controls.length;
+    });
+
+    let base = null;
+    step("base", function () { base = state(); });
+    controls.forEach(function (c, i) {
+        step("control_" + i, function () {
+            const was = c.p.getValue();
+            const entry = { name: c.name, label: c.label, path: c.path, owner: c.owner, hidden: c.hidden,
+                min: c.min, max: c.max, value: was };
+            // towards 1 from the value it has, or back down where a clamped control would stop at its limit
+            const d = c.p.isClamped && c.p.isClamped() && was + 1 > c.max ? -1 : 1;
+            entry.direction = d;
+            try {
+                c.p.setValue(was + 0.5 * d);
+                const half = state();
+                c.p.setValue(was + d);
+                entry.got = c.p.getValue();
+                const full = state();
+                entry.effect = compare(base, half, full);
+            } finally {
+                c.p.setValue(was);
+            }
+            out.controls.push(entry);
+        });
+    });
+    step("summary", function () {
+        const s = out.summary;
+        s.with_vertices = 0; s.with_centres = 0; s.with_ends = 0; s.with_orientation = 0; s.with_scale = 0;
+        s.with_translation = 0; s.with_figure_scale = 0; s.nonlinear_vertices = 0; s.nonlinear_centres = 0;
+        s.nonlinear_channels = 0; s.no_effect = 0; s.hidden = 0; s.scale_channels = {}; s.by_path = {};
+        out.controls.forEach(function (c) {
+            const e = c.effect;
+            if (!e) { return; }
+            if (c.hidden) { s.hidden++; }
+            const top = c.path.split("/").slice(0, 4).join("/");
+            s.by_path[top] = (s.by_path[top] || 0) + 1;
+            if (e.vertices) { s.with_vertices++; }
+            if (e.centres) { s.with_centres++; }
+            if (e.ends) { s.with_ends++; }
+            if (e.orientations) { s.with_orientation++; }
+            if (Object.keys(e.channels).some(function (k) { return k.indexOf("scale") >= 0; })) { s.with_scale++; }
+            if (Object.keys(e.channels).some(function (k) { return k.indexOf("translate") >= 0; })) { s.with_translation++; }
+            Object.keys(e.channels).forEach(function (k) { s.scale_channels[k] = (s.scale_channels[k] || 0) + 1; });
+            if (Math.abs(e.figure_scale) > EPS) { s.with_figure_scale++; }
+            if (e.vertex_nonlinear > 1e-3) { s.nonlinear_vertices++; }
+            if (e.centre_nonlinear > 1e-3) { s.nonlinear_centres++; }
+            if (e.channel_nonlinear > 1e-3) { s.nonlinear_channels++; }
+            if (!e.vertices && !e.centres && !e.orientations && !Object.keys(e.channels).length) { s.no_effect++; }
+        });
+    });
+    finish();
+})();

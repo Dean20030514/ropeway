@@ -1879,9 +1879,22 @@
     }
 
     function clothingRow(c) {
-        return {name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices, bones: c.bones,
-                fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
-                saved: c.saved ? clip(c.saved, 500) : null};
+        var row = record({name: clip(c.name), label: clip(c.label), figure: clip(c.figure), vertices: c.vertices,
+                          bones: c.bones, fit_error_cm: typeof c.fit_error === "number" ? round(c.fit_error) : null,
+                          saved: c.saved ? clip(c.saved, 500) : null});
+        // D12: the mesh smoothing and content type DazBlenderBridge 0.4.0 reads back from the fitted item (its plan
+        // item 20; null: none); an older one says nothing of them, and they are left out
+        var s = c.smoothing;
+        if (s !== undefined) {
+            row.smoothing = s ? record({enabled: s.enabled, type: s.type, iterations: s.iterations,
+                                        collision_item: s.collision_item ? clip(s.collision_item) : null,
+                                        collision_iterations: s.collision_iterations,
+                                        interactive_update: s.interactive_update}) : null;
+        }
+        if (c.content_type !== undefined) {
+            row.content_type = c.content_type ? clip(c.content_type) : null;
+        }
+        return row;
     }
 
     // Daz Studio's timeline, which DazBlenderBridge's loader sets for an animated package (its plan item 10.2): put

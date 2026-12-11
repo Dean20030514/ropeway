@@ -1107,6 +1107,53 @@
             "default": true,
             "description": "Save it as a wearable in content_dir."
           },
+          "smoothing": {
+            "type": [
+              "boolean",
+              "object"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "base_shape_matching",
+                  "generic"
+                ]
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "collide": {
+                "type": "boolean"
+              },
+              "collision_iterations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false,
+            "default": true,
+            "description": "Daz's mesh smoothing as Daz's own clothing has it (base_shape_matching, 2 iterations, collide with the figure, 3 collision iterations); false for none, an object to change fields."
+          },
+          "face_groups": {
+            "type": "string",
+            "enum": [
+              "figure",
+              "blender"
+            ],
+            "default": "figure",
+            "description": "blender keeps the item's own face group: a click then selects it, not a bone."
+          },
+          "content_type": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^Follower/Wardrobe",
+            "default": "Follower/Wardrobe",
+            "description": "E.g. Follower/Wardrobe/Shirt."
+          },
           "replace": {
             "type": "boolean",
             "default": false

@@ -1113,7 +1113,17 @@ class DazScriptTest(unittest.TestCase):
                             "gamma": 1, "strength": 1, "min": -0.5, "max": 0.5, "subd_level": 1, "render_level": 2,
                             "replaced": None}],
                   "clothing": [{"name": "Cape", "label": "Cape", "figure": "Genesis 9", "vertices": 900, "bones": 80,
-                                "template": None, "fit_error": 0.123456789, "saved": saved}]}
+                                "template": None, "fit_error": 0.123456789, "saved": saved},
+                               # DazBlenderBridge 0.4.0 reads the smoothing and the content type back (D12)
+                               {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
+                                "bones": 60, "template": "dress_loose", "fit_error": 0.05, "saved": None,
+                                "smoothing": {"enabled": True, "type": "base_shape_matching", "iterations": 2,
+                                              "collision_item": "Genesis 9", "collision_iterations": 3,
+                                              "interactive_update": False},
+                                "content_type": "Follower/Wardrobe/Skirt"},
+                               {"name": "Belt", "label": "Belt", "figure": "Genesis 9", "vertices": 40, "bones": 20,
+                                "template": None, "fit_error": 0, "saved": None, "smoothing": None,
+                                "content_type": None}]}
         # a mapped directory as Daz Studio may give it: backslashes, a trailing one, another case
         mapped = content.upper().replace("/", "\\") + "\\"
         base: dict[str, Any] = {"content": {"dirs": [lib, mapped], "loads": {}}, "bridge": {"load": {"result": result}}}
@@ -1127,6 +1137,14 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual((r["poses"][0]["channels"], r["poses"][0]["sliders"], r["maps"][0]["material"],
                           r["maps"][0]["subd_level"]), (300, 12, "Body", 1))
         self.assertEqual((r["clothing"][0]["fit_error_cm"], r["clothing"][0]["saved"]), (0.1235, saved))
+        # D12: smoothing and content_type as DazBlenderBridge 0.4.0 read them back; left out with an older one
+        self.assertNotIn("smoothing", r["clothing"][0])
+        self.assertNotIn("content_type", r["clothing"][0])
+        self.assertEqual(r["clothing"][1], {"name": "Skirt", "label": "Skirt", "figure": "Genesis 9", "vertices": 500,
+                                            "bones": 60, "fit_error_cm": 0.05, "saved": None,
+                                            "smoothing": result["clothing"][1]["smoothing"],
+                                            "content_type": "Follower/Wardrobe/Skirt"})
+        self.assertEqual((r["clothing"][2]["smoothing"], r["clothing"][2]["content_type"]), (None, None))
         # the content directories the assets use, and whether Daz Studio has them mapped (trailing slash ignored)
         self.assertEqual(r["content_directories"], [{"path": other, "mapped": False}, {"path": content, "mapped": True}])
         self.assertEqual((r["warnings"], r["warnings_total"], r["replaced"]), (["w" * 300 + "...[cut]"], 1, []))

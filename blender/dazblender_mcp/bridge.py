@@ -16,6 +16,7 @@ extension's own code:
 - export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with its exporter: plan_export or
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
+  Clothing's smoothing, face_groups and content_type go to plan_clothing only when given (clothing_options).
 
 Both need DazBlenderBridge 0.2.0 or later (Ferry 0.2.0 installs its Daz scripts and Blender extension together): its
 importer, exporter and errors are called as that version has them.
@@ -46,7 +47,12 @@ MAP_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's bake.SIZES
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
                   "frame_end")
-CLOTHING_OPTIONS = ("projection", "save_clothing")
+CLOTHING_OPTIONS = ("projection", "save_clothing", "smoothing", "face_groups", "content_type")
+# what plan_clothing takes from DazBlenderBridge 0.4.0 on (its plan item 20, exchange format 0.12): looked up in its
+# signature, as importer_options does
+NEWER_CLOTHING = ("smoothing", "face_groups", "content_type")
+SMOOTHING_TYPES = ("base_shape_matching", "generic")
+FACE_GROUPS = ("figure", "blender")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
 # the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
 # scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
@@ -429,6 +435,30 @@ def export_kind(a):
     return wear
 
 
+def clothing_options(plan_clothing, a, version):
+    """B14: the keywords for plan_clothing from the call's smoothing, face_groups and content_type. A
+    DazBlenderBridge whose plan_clothing does not take one that is given is refused; none given passes none, so the
+    exporter's own defaults apply. `smoothing` false is none, true the exporter's default, an object that default with
+    the given fields changed."""
+    given = [k for k in NEWER_CLOTHING if k in a]
+    takes = inspect.signature(plan_clothing).parameters
+    missing = [k for k in given if k not in takes]
+    if missing:
+        raise ToolError("failed", f"{', '.join(missing)} need{'s' if len(missing) == 1 else ''} DazBlenderBridge "
+                                  f"0.4.0 or later; its Blender extension here (version {tools.clip(version, 40)}) "
+                                  "sends clothing with its own settings only. The user can install Ferry 0.4.0 or "
+                                  "later, which installs DazBlenderBridge's Daz scripts and Blender extension "
+                                  "together, and try again.")
+    out = {k: a[k] for k in given if k != "smoothing"}
+    smoothing = a.get("smoothing", True)
+    if smoothing is False:
+        out["smoothing"] = None
+    elif isinstance(smoothing, dict):
+        default = takes["smoothing"].default
+        out["smoothing"] = dict(default if isinstance(default, dict) else {}, **smoothing)
+    return out
+
+
 def asset_row(asset, content_dir):
     """B14: one asset of the package as the result lists it."""
     row = {"type": asset.get("type"), "name": asset.get("name"), "target": asset.get("target_label"),
@@ -439,6 +469,8 @@ def asset_row(asset, content_dir):
         row["saved_path"] = shown(asset["saved_path"], content_dir)
     if asset.get("type") == "displacement":
         row["material"] = asset.get("material")
+    if asset.get("type") == "clothing":  # what DazBlenderBridge 0.4.0 writes (none before it: left out)
+        row.update((k, asset[k]) for k in NEWER_CLOTHING if k in asset)
     return row
 
 
@@ -482,7 +514,8 @@ def export_to_daz(call):
             folder = package_target(a.get("folder"), imported_package(parts(figure)), obj.name, content_dir)
             files, manifest, warnings = clothing.plan_clothing(
                 context, obj, figure, content_dir, folder, projection=a.get("projection", "figure"),
-                save_asset=a.get("save_clothing", True))
+                save_asset=a.get("save_clothing", True),
+                **clothing_options(clothing.plan_clothing, a, exporter.PLUGIN_VERSION))
         else:
             mesh = parts(obj)
             name = (mesh.get("dbb_label") or mesh.name) if mesh is not None else obj.name

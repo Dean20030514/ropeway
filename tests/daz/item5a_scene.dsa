@@ -17,7 +17,8 @@
 // and for plan item 5b (tests/daz/accept_item5b.py runs this script too):
 //   {"op": "undo"}  Edit > Undo once; the captions before and after
 //   {"op": "materials", "id": <figure>}  each material's displacement properties and Displacement Strength's map
-//   {"op": "followers", "id": <figure>}  the figures fitted to it (what the Transfer Utility makes of clothing)
+//   {"op": "followers", "id": <figure>}  the figures fitted to it (what the Transfer Utility makes of clothing), with
+//                                        their face groups
 //   {"op": "nodes"}  every node but bones: id, path, class, label
 // and for plan item 5c (tests/daz/accept_item5c.py):
 //   {"op": "animate", "id": <figure>, "morph": <shape morph>, "last": f, "current": f}  keys bone rotations, the
@@ -184,8 +185,13 @@
             const t = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
             return t && t.elementID === cmd.id;
         }).map(function (n) {
+            const mesh = n.getObject().getCurrentShape().getGeometry();
+            const groups = [];  // plan item 31: the figure's regions, or the item's own group kept (face_groups)
+            for (let i = 0; mesh.getNumFaceGroups && i < mesh.getNumFaceGroups(); i++) {
+                groups.push(String(mesh.getFaceGroup(i).name));
+            }
             return { id: n.elementID, name: String(n.getName()), label: String(n.getLabel()),
-                vertices: n.getObject().getCurrentShape().getGeometry().getNumVertices() };
+                vertices: mesh.getNumVertices(), face_groups: groups };
         });
     }
 

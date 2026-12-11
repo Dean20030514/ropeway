@@ -1552,6 +1552,50 @@
      "type": "boolean",
      "default": true
     },
+    "smoothing": {
+     "type": [
+      "boolean",
+      "object"
+     ],
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "base_shape_matching",
+        "generic"
+       ]
+      },
+      "iterations": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      },
+      "collide": {
+       "type": "boolean"
+      },
+      "collision_iterations": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 100
+      }
+     },
+     "additionalProperties": false,
+     "default": true
+    },
+    "face_groups": {
+     "type": "string",
+     "enum": [
+      "figure",
+      "blender"
+     ],
+     "default": "figure"
+    },
+    "content_type": {
+     "type": "string",
+     "maxLength": 100,
+     "pattern": "^Follower/Wardrobe",
+     "default": "Follower/Wardrobe"
+    },
     "replace": {
      "type": "boolean",
      "default": false

@@ -20,7 +20,9 @@ no Daz maps, and the Daz package they started from):
     the bake package: the map on its material's Displacement Strength with its range; one undo puts it back;
     the clothing package: fitted to Genesis 9 by the Transfer Utility and saved into the content directory, the
         presence busy and fresh while it loads; one undo leaves it (DazBlenderBridge fits it outside the undo
-        history); loading it again is refused until replace.
+        history); loading it again is refused until replace; it has Daz's own clothing's smoothing and content type;
+    plan item 31's two clothing packages (smoothing off; the item's own face group, a content type and 4 smoothing
+        iterations): the fitted items have what they were sent with, and the result reads it back.
   mode "missing" (DBB_SCRIPTS = a folder without them): load_from_blender says DazBlenderBridge is not installed and
     changes nothing (the main run, where it is there, is the negative control).
 Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
@@ -38,6 +40,8 @@ import check_item5a as base  # noqa: E402
 from check_item5a import Stop, fingerprint_diff  # noqa: E402
 
 UNDO = "DazBlenderMCP load_from_blender"
+# what DazBlenderBridge 0.4.0 gives clothing by default: Daz's own clothing's mesh smoothing (plan item 31)
+SMOOTHING = {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
 PROPS = {("rotation", "x"): "XRotate", ("rotation", "y"): "YRotate", ("rotation", "z"): "ZRotate",
          ("translation", "x"): "XTranslate", ("translation", "y"): "YTranslate", ("translation", "z"): "ZTranslate",
          ("scale", "x"): "XScale", ("scale", "y"): "YScale", ("scale", "z"): "ZScale", ("scale", "general"): "Scale"}
@@ -137,8 +141,8 @@ class Check(base.Check):
         self.must("presence lists the tools of plan item 5b, load_from_blender among them (rule D1)",
                   p and p["tools"] == base.APP_TOOLS and "load_from_blender" in p["tools"], p and p["tools"])
         self.client = base.Client(self.root, open(os.path.join(self.run, "server-stderr.txt"), "ab"))
-        self.must("the handoff names the three packages Blender sent, each there",
-                  sorted(self.pk) == ["bake", "clothing", "figure"]
+        self.must("the handoff names the packages Blender sent (plan item 31's two clothing options too), each there",
+                  sorted(self.pk) == ["bake", "clothing", "clothing_groups", "clothing_plain", "figure"]
                   and all(os.path.isfile(p) for p in self.pk.values()), self.handoff)
 
     def empty_scene(self):
@@ -290,6 +294,11 @@ class Check(base.Check):
                    and row.get("figure") == "Genesis 9" and same_path(row.get("saved"), asset["saved_path"])
                    and os.path.isfile(asset["saved_path"]) and os.path.isdir(data),
                    {"new": new, "clothing": d["clothing"], "warnings": d["warnings"][:5]})
+        self.check("the clothing has Daz's own clothing's smoothing and content type, as the loader reads them back "
+                   "(rule D12, plan item 31)",
+                   row.get("smoothing") == self.smoothing(SMOOTHING) and row.get("content_type") == "Follower/Wardrobe"
+                   and len(new) == 1 and len(new[0]["face_groups"]) > 1,
+                   {"row": row, "face_groups": new[0]["face_groups"][:8] if new else None})
         busy = [b for _, _, b in seen]
         self.check("the presence stays fresh and shows busy while it loads, within the client's minute (rules M6, "
                    "D12; not due for a load under 5 s)", (True in busy or seconds < 5.5) and seconds < 55
@@ -323,6 +332,35 @@ class Check(base.Check):
                    d2 and d2["replaced"] and len(d2["clothing"]) == 1 and os.path.isfile(asset["saved_path"]),
                    d2 and {k: d2[k] for k in ("replaced", "clothing")} or text2)
 
+    @staticmethod
+    def smoothing(s):
+        """What DazBlenderBridge's loader reads back from a fitted item with the Smoothing record `s` (None: none)."""
+        return s and {"enabled": True, "type": s["type"], "iterations": s["iterations"],
+                      "collision_item": "Genesis 9" if s["collide"] else None,
+                      "collision_iterations": s["collision_iterations"], "interactive_update": False}
+
+    def clothing_options(self):
+        """Plan item 31: the packages sent with smoothing off, and with the item's own face group, a content type and
+        4 smoothing iterations: Daz Studio's fitted items have them, and load_from_blender says so."""
+        for name, expected in self.expect["options"].items():
+            f0 = self.daz("followers", id=self.g9)
+            d, text, seconds, _ = self.load_package(self.pk[name])
+            f1 = self.daz("followers", id=self.g9)
+            self.record[name] = {"result": d or text, "seconds": seconds}
+            new = [f for f in f1 if f["id"] not in {g["id"] for g in f0}]
+            row = (d["clothing"] or [{}])[0] if d else {}
+            groups = new[0]["face_groups"] if len(new) == 1 else None
+            own = groups == [self.expect["clothing"]]
+            self.check(f"{name}: loaded and fitted with the smoothing ({json.dumps(expected['smoothing'])}), content "
+                       f"type ({expected['content_type']}) and face groups ({expected['face_groups']}) it was sent "
+                       "with (rule D12, plan item 31)",
+                       d is not None and len(d["clothing"]) == 1 and row.get("saved") is None
+                       and row.get("smoothing") == self.smoothing(expected["smoothing"])
+                       and row.get("content_type") == expected["content_type"]
+                       and groups is not None and own == (expected["face_groups"] == "blender")
+                       and (own or len(groups) > 1),
+                       {"row": row, "face_groups": groups and groups[:8], "text": None if d else text[:400]})
+
     def missing(self):
         before = self.daz("state")
         r, _, text, _ = self.tool("load_from_blender", {"manifest": self.pk["figure"]})
@@ -340,7 +378,8 @@ class Check(base.Check):
             else:
                 self.empty_scene()
                 self.load_figure()
-                for step in (self.planted, self.figure_package, self.bake_package, self.clothing_package):
+                for step in (self.planted, self.figure_package, self.bake_package, self.clothing_package,
+                             self.clothing_options):
                     try:
                         step()
                     except Stop as e:  # one load that failed does not stop the others

@@ -291,6 +291,55 @@ class BlenderExtensionTest(unittest.TestCase):
         # the import passes them through this function
         self.assertIn("options = importer_options(a, bridge.importer.import_package)", text)
 
+    def test_clothing_options(self):
+        """Rule B14: smoothing, face_groups and content_type go to plan_clothing only when given, so an older
+        DazBlenderBridge works as before without them; one whose plan_clothing lacks a given one (before 0.4.0, its
+        plan item 20) is refused. smoothing false is none, an object changes the exporter's own default. The clothing
+        row of the result shows what went into the manifest."""
+        text = source("bridge.py")
+        body = [n for n in ast.parse(text).body
+                if isinstance(n, ast.FunctionDef) and n.name in ("clothing_options", "asset_row")]
+        bridge = constants("bridge.py")
+        namespace = {"inspect": inspect, "ToolError": ToolError, "NEWER_CLOTHING": bridge["NEWER_CLOTHING"],
+                     "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n]), "shown": lambda p, c: p}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        options, row = namespace["clothing_options"], namespace["asset_row"]
+        default = {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
+
+        def new(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True, author="A",
+                smoothing=default, face_groups="figure", content_type="Follower/Wardrobe"):  # DazBlenderBridge 6bf028e
+            pass
+
+        def old(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True, author="A"):
+            pass
+        for given, expected in (({"figure": "G9", "projection": "dress_loose"}, {}), ({"smoothing": True}, {}),
+                                ({"smoothing": False}, {"smoothing": None}),
+                                ({"smoothing": {"iterations": 4, "collide": False}},
+                                 {"smoothing": dict(default, iterations=4, collide=False)}),
+                                ({"face_groups": "blender", "content_type": "Follower/Wardrobe/Shirt"},
+                                 {"face_groups": "blender", "content_type": "Follower/Wardrobe/Shirt"})):
+            self.assertEqual(options(new, given, "0.4.0"), expected, given)
+        self.assertEqual(default["iterations"], 2)  # the exporter's default is not changed
+        self.assertEqual(options(old, {"projection": "footwear", "save_clothing": False}, "0.3.0"), {})
+        for given, named in (({"smoothing": False}, "smoothing needs"),
+                             ({"face_groups": "blender", "content_type": "Follower/Wardrobe"},
+                              "face_groups, content_type need")):
+            with self.assertRaises(ToolError) as caught:
+                options(old, given, "0.3.0")
+            self.assertEqual(caught.exception.code, "failed")
+            self.assertIn(named + " DazBlenderBridge 0.4.0 or later", str(caught.exception))
+            self.assertIn("(version 0.3.0)", str(caught.exception))
+        # the export passes them through this function
+        self.assertIn("**clothing_options(clothing.plan_clothing, a, exporter.PLUGIN_VERSION)", text)
+        asset = {"type": "clothing", "name": "Skirt", "target_label": "Genesis 9", "path": "p.duf",
+                 "smoothing": None, "face_groups": "blender", "content_type": "Follower/Wardrobe/Skirt"}
+        self.assertEqual(row(asset, "C:/Lib"), {"type": "clothing", "name": "Skirt", "target": "Genesis 9",
+                                                "file": "p.duf", "smoothing": None, "face_groups": "blender",
+                                                "content_type": "Follower/Wardrobe/Skirt"})
+        older = {k: v for k, v in asset.items() if k not in bridge["NEWER_CLOTHING"]}  # DazBlenderBridge 0.3.0
+        self.assertEqual(set(row(older, "C:/Lib")), {"type", "name", "target", "file"})
+        self.assertNotIn("face_groups", row(dict(asset, type="morph", value=1.0), "C:/Lib"))
+
     def test_camera_and_light_rows(self):
         """Rule B13: a camera or light DazBlenderBridge 0.4.0 made (its report's "cameras" and "lights", by package
         id; a light's "objects" are two for a two-sided one) carries its package id in its row of import_daz_package's
@@ -327,6 +376,9 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         self.assertEqual(props["map_size"]["enum"], list(tooldefs.BAKE_SIZES))
         self.assertEqual(props["projection"]["enum"], list(tooldefs.PROJECTIONS))
+        self.assertEqual((props["smoothing"]["properties"]["type"]["enum"], props["face_groups"]["enum"]),
+                         (list(bridge["SMOOTHING_TYPES"]), list(bridge["FACE_GROUPS"])))
+        self.assertLessEqual(set(bridge["NEWER_CLOTHING"]), set(bridge["CLOTHING_OPTIONS"]))
         self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
         check = tooldefs.check_arguments
         schema = {"type": "object", "properties": props, "required": ["content_dir"], "additionalProperties": False}
@@ -337,6 +389,17 @@ class BlenderExtensionTest(unittest.TestCase):
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": -1},
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_end": 2.5}):
             self.assertNotEqual(check(schema, bad), [], bad)
+        # B14's clothing options (DazBlenderBridge 0.4.0)
+        wear = {"content_dir": "C:/Lib", "figure": "Genesis 9"}
+        for good in ({"smoothing": False}, {"smoothing": True}, {"smoothing": {}},
+                     {"smoothing": {"type": "generic", "iterations": 100, "collide": False, "collision_iterations": 0}},
+                     {"face_groups": "blender", "content_type": "Follower/Wardrobe/Outerwear/Top"}):
+            self.assertEqual(check(schema, dict(wear, **good)), [], good)
+        for bad in ({"smoothing": "off"}, {"smoothing": 0}, {"smoothing": {"iterations": 0}},
+                    {"smoothing": {"collision_iterations": 101}}, {"smoothing": {"type": "catmull_clark"}},
+                    {"smoothing": {"weight": 0.5}}, {"face_groups": "daz"}, {"content_type": "Prop"},
+                    {"content_type": "Follower/Wardrobe/" + "x" * 90}):
+            self.assertNotEqual(check(schema, dict(wear, **bad)), [], bad)
         # the animation options are figure options
         self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
         self.assertEqual(check(schema, {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": 0,
@@ -467,8 +530,12 @@ class BlenderExtensionTest(unittest.TestCase):
         with open(bake, encoding="utf-8") as f:
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:
-            projections = constants("schema.py", f.read())["PROJECTIONS"]
-        self.assertEqual((tuple(sizes), tuple(projections)), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
+            ferry = constants("schema.py", f.read())
+        self.assertEqual((tuple(sizes), tuple(ferry["PROJECTIONS"])), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
+        # B14: its clothing smoothing types and face groups (exchange format 0.12)
+        bridge = constants("bridge.py")
+        self.assertEqual((ferry["SMOOTHING_TYPES"], ferry["FACE_GROUPS"]),
+                         (bridge["SMOOTHING_TYPES"], bridge["FACE_GROUPS"]))
 
     def test_schemas(self):
         # rules B8 and B10: what the server refuses before the request reaches Blender (S10)

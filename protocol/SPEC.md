@@ -516,7 +516,9 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   to 10 channels Daz Studio does not show at the preset's value, with the first such frame, how many frames, the value
   shown, the target and whether a limit is the reason, and their total), maps (figure, material, file,
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
-  saved file), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
+  saved file and, with DazBlenderBridge 0.4.0, what its loader reads back from the fitted item: `smoothing`, the mesh
+  smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
+  without one, and `content_type`; left out with an older loader), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
   warnings and their total, seconds and the undo step's name.
 - **D13 Environment.** `set_environment` sets Iray's environment on the scene's `DzEnvironmentNode` (Daz Studio's
   "Environment Options"; the first, said in a note, when there are several) inside one undo step named
@@ -836,7 +838,17 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
   each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
   `pose`, are `invalid_arguments`. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
-  the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. An option of the other
+  the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. Clothing also takes
+  `smoothing`, the fitted item's mesh smoothing modifier (true, the default, gives the exporter's own default, which is
+  what Daz's own clothing has: `base_shape_matching`, 2 iterations, colliding with the figure, 3 collision iterations;
+  false gives none; an object of `type`, `iterations`, `collide` and `collision_iterations` changes those fields of
+  that default), `face_groups` (`figure`, the default: the Transfer Utility gives the item the figure's regions, as
+  Daz's own clothing has; `blender` keeps the item's own face group, named after the object, and a click on the item
+  then selects the item, not a bone) and `content_type` (`Follower/
+  Wardrobe`, the default, or a type under it, such as `Follower/Wardrobe/Shirt`), written into the package's clothing
+  asset (DazBlenderBridge's `format/SPEC.md` "Clothing"). Only those given go to the exporter, whose defaults apply
+  otherwise; they need DazBlenderBridge 0.4.0 or later (its `plan_clothing` takes them, looked up in its signature),
+  and one given to an older one is `failed`, sending the user to Ferry 0.4.0 or later. An option of the other
   kind is `invalid_arguments`. `folder`, the package's own folder (manifest, meshes, loaders), follows D11's rules (a
   new folder in an existing one, or an empty folder); without it the package goes to `to-daz/<name>-<yyyymmdd-hhmmss>`
   in the package the figure was imported from (`-2` and on when taken), and `folder` is required when there is none.
@@ -853,7 +865,8 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `load_from_blender`, D12, takes), the folder, the content directory, the format version, DazBlenderBridge's version,
   the kind, object and
   figure, up to 50 assets (type, name, target, file relative to the content directory, a morph's value, clothing's saved
-  file, a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
+  file and, with DazBlenderBridge 0.4.0, its `smoothing`, `face_groups` and `content_type` as the manifest has them,
+  a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
   it), the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
   their total (with sculpting on a Multires modifier that `shape_keys` does not send), seconds and the next step.

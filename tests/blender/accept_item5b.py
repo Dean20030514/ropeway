@@ -12,7 +12,9 @@ default ..\\DazBlenderBridge, into a throwaway profile). The package that export
 tests/daz/accept_item5a.py (<run>/pkg-mcp), or --package, is copied into this run's folder first, so the default to-daz
 folders land there. Through the server, on Genesis 9 imported with import_daz_package, each Blender sends three packages
 into its own temporary Daz content directory (<blender>/content, never mapped anywhere):
-  clothing: a tube made around the torso at rest, sent with `figure` (Daz fits it with the Transfer Utility);
+  clothing: a tube made around the torso at rest, sent with `figure` (Daz fits it with the Transfer Utility); with
+      plan item 31's options it is sent twice more, not saved (smoothing off; its own face group, a content type and
+      4 smoothing iterations), and options out of range are refused;
   figure: a shape key (value 0.7) and a pose, sent as a morph and a pose preset; sent again, the files that exist are
       refused and nothing is written, and with replace they are overwritten;
   bake: a bump sculpted on a Multires level, sent as a displacement map.
@@ -50,6 +52,16 @@ SYSTEM_QUIT = item5a.SYSTEM_QUIT
 MESH, ARMATURE = "Genesis 9 Mesh", "Genesis 9"  # as import_daz_package names Genesis 9 (accept_item5a.py's record)
 KEY, KEY_VALUE, POSE_NAME, TOP = "McBelly", 0.7, "McPose", "McTop"
 MAP_SIZE = 512
+# plan item 31: the clothing options (DazBlenderBridge 0.4.0) and what each package's clothing asset must then hold
+OPTION_FIELDS = ("smoothing", "face_groups", "content_type")
+SMOOTHING = {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
+DEFAULTS = {"smoothing": SMOOTHING, "face_groups": "figure", "content_type": "Follower/Wardrobe"}
+SHIRT = "Follower/Wardrobe/Shirt"
+OPTION_CASES = {"clothing_plain": {"smoothing": False},
+                "clothing_groups": {"face_groups": "blender", "content_type": SHIRT, "smoothing": {"iterations": 4}}}
+OPTION_EXPECT = {"clothing_plain": dict(DEFAULTS, smoothing=None),
+                 "clothing_groups": {"smoothing": dict(SMOOTHING, iterations=4), "face_groups": "blender",
+                                     "content_type": SHIRT}}
 
 CONSTANTS = (f"_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = {MESH!r}, {ARMATURE!r}, {KEY!r}, {KEY_VALUE!r}, "
              f"{TOP!r}, {BRIDGE!r}\n")
@@ -272,6 +284,11 @@ def _compare(files, manifest, ours, theirs):
 '''
 
 
+def read_manifest(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def newest_package():
     found = sorted(glob.glob(os.path.join(ROOT, "work", "daz-runs", "*-Item5a", "pkg-mcp", "manifest.json")))
     return os.path.dirname(found[-1]) if found else None
@@ -378,6 +395,52 @@ class Tester(item5a.Tester):
                    and cmp["direction"] == "blender_to_daz", cmp)
         self.check("the scene is as it was (rule B14)", s1 == s0, diff(s0, s1)[:8])
         self.packages["clothing"] = d["manifest"]
+        asset = read_manifest(d["manifest"])["assets"][0]
+        self.check("without the clothing options the package has DazBlenderBridge's own defaults (rule B14)",
+                   {k: asset.get(k) for k in OPTION_FIELDS} == DEFAULTS, {k: asset.get(k) for k in OPTION_FIELDS})
+
+    def clothing_options(self):
+        """Plan item 31: smoothing off; and the item's own face group kept, a content type, one smoothing field
+        changed. Each package as DazBlenderBridge's plan_clothing builds it with the same options; the clothing is not
+        saved, so Daz Studio can load both after the first."""
+        s0 = self.state()
+        for name, options in OPTION_CASES.items():
+            folder = os.path.join(self.out, name)
+            d, seconds, _ = self.export(dict({"object": TOP, "figure": ARMATURE, "content_dir": self.content,
+                                              "folder": folder, "save_clothing": False}, **options))
+            self.run.record[f"{self.label} {name}"] = {"result": d, "seconds": seconds}
+            expected = OPTION_EXPECT[name]
+            asset = read_manifest(d["manifest"])["assets"][0]
+            row = d["assets"][0] if d["assets"] else {}
+            self.check(f"export_to_daz with {json.dumps(options)} writes them into the clothing asset and its result "
+                       "row (rule B14)",
+                       {k: asset.get(k) for k in OPTION_FIELDS} == expected
+                       and {k: row.get(k) for k in OPTION_FIELDS} == expected and "saved_path" not in row,
+                       {"asset": {k: asset.get(k) for k in OPTION_FIELDS}, "row": row})
+            cmp = self.compare("_files, _manifest, _w = sys.modules[_BRIDGE + '.clothing'].plan_clothing(C, "
+                               "D.objects[_TOP], D.objects[_ARM], " + repr(self.content) + ", @THEIRS@, "
+                               "projection='figure', save_asset=False, " +
+                               ", ".join(f"{k}={v!r}" for k, v in expected.items()) + ")", os.path.normpath(folder))
+            self.check(f"{name}: the package holds what DazBlenderBridge's plan_clothing builds with the same "
+                       "options (rule B14)", cmp["files"] == 1 and not cmp["wrong"] and cmp["assets_same"], cmp)
+            self.packages[name] = d["manifest"]
+        base = {"object": TOP, "figure": ARMATURE, "content_dir": self.content}
+        out = lambda name: os.path.join(self.out, name)  # noqa: E731
+        cases = [(dict(base, folder=out("no-collisions"), smoothing={"collision_iterations": 0}),
+                  ["DazBlenderBridge refused", "collision_iterations"]),
+                 (dict(base, folder=out("bad-type"), content_type="Follower/Wardrobe/Bad_Type"),
+                  ["DazBlenderBridge refused", "content_type"]),
+                 (dict(base, content_type="Prop"), ["must match"]),
+                 (dict(base, smoothing={"iterations": 0}), ["must be at least 1"]),
+                 ({"object": MESH, "content_dir": self.content, "pose": True, "smoothing": False},
+                  ["apply only to clothing"])]
+        w0 = self.written()
+        # the schema's limits are the server's own refusal (rule S10), before Blender is asked
+        results = [self.refused(a, *w, code="参数不对" if "must" in w[0] else "invalid_arguments") for a, w in cases]
+        s1 = self.state()
+        self.check("clothing options out of range, or on a figure's changes, are refused and write nothing (rules "
+                   "B14, S10)", all(ok for ok, _ in results) and self.written() == w0 and s1 == s0,
+                   [[t for ok, t in results if not ok][:4], diff(s0, s1)[:6]])
 
     def figure(self):
         made = self.py(SHAPE_AND_POSE)
@@ -542,13 +605,15 @@ class Run(item5a.Run):
                 self.check(f"{label}: the sidebar switch turns Python on for the checks", False)
                 return
             t = Tester(self, client, inst, label, package)
-            for name, step in (("prepare", t.prepare), ("clothing", t.clothing), ("figure", t.figure),
+            for name, step in (("prepare", t.prepare), ("clothing", t.clothing),
+                               ("clothing options", t.clothing_options), ("figure", t.figure),
                                ("refusals", t.refusals), ("bake", t.bake), ("DazBlenderBridge disabled", t.bridge_off)):
                 t.group(name, step)
-            if len(t.packages) == 3:
+            if len(t.packages) == 3 + len(OPTION_CASES):
                 self.handoff = {"blender": truth["version"], "content_dir": t.content.replace("\\", "/"),
                                 "daz_package": package.replace("\\", "/"), "packages": t.packages,
-                                "expect": {"morph": KEY, "value": KEY_VALUE, "pose": POSE_NAME, "clothing": TOP}}
+                                "expect": {"morph": KEY, "value": KEY_VALUE, "pose": POSE_NAME, "clothing": TOP,
+                                           "options": OPTION_EXPECT}}
             inst.trigger("stop")
             try:
                 code = inst.proc.wait(60)

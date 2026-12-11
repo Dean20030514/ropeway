@@ -28,7 +28,7 @@ DAZ_TOOLS = ["get_scene_summary", "get_node_details", "find_properties", "captur
 CONFIRMED = {"export_file", "save_scene", "delete_nodes"}  # S16, D14 to D16
 CHANGING = {"load_content", "set_properties", "set_keyframes", "set_surface", "create_node", "frame_camera",
             "render_image", "export_to_blender", "load_from_blender", "set_environment",
-            "send_to_blender"} | CONFIRMED  # S9, D6 to D19, S18
+            "send_to_blender", "wait_for_job"} | CONFIRMED  # S9, D6 to D19, S18; S17 and M17: its cancel stops a render
 # D5; D12 overwrites saved clothing with replace
 DESTRUCTIVE = {"run_daz_script", "load_from_blender"} | CONFIRMED
 SHOW, PRESET = "DSONCharacterShowLoadDlg", "DSONCharacterLoadAsPreset"
@@ -125,15 +125,16 @@ def surface_scene():
 
 @unittest.skipUnless(NODE, "node not found")
 class DazScriptTest(unittest.TestCase):
-    def run_tool(self, tool, arguments=None, raw=True, viewport=None, nodes=None, **extra):
-        """`extra`: more of the case (content, settings, documents, render; see tests/daz_stub.js)."""
+    def run_tool(self, tool, arguments=None, raw=True, viewport=None, nodes=None, job=None, **extra):
+        """`extra`: more of the case (content, settings, documents, render; see tests/daz_stub.js); `job`: keys of
+        the job to change (mailbox, resultsDir)."""
         tmp = tempfile.mkdtemp(prefix="dbmcp-dsa-")
         self.addCleanup(shutil.rmtree, tmp, True)
         results = os.path.join(tmp, "results")
         os.mkdir(results)
         case = {"job": {"tool": tool, "argumentsJson": json.dumps(arguments or {}), "resultsDir": results,
                         "outFile": os.path.join(tmp, "out.json"), "appVersion": "6.26.2026.30901",
-                        "pluginVersion": "0.1.0", "pid": 4242, "mailbox": "C:/m", "rawScripts": raw},
+                        "pluginVersion": "0.1.0", "pid": 4242, "mailbox": "C:/m", "rawScripts": raw, **(job or {})},
                 "scene": scene() if nodes is None else {"nodes": nodes}, "viewport": viewport or {}, **extra}
         path = os.path.join(tmp, "case.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -741,6 +742,7 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual([(s["format"], s["quality"], s["width"], s["height"]) for s in got["saved"]],
                          [("JPG", 85, 320, 180)])
         self.assertTrue(got["saved"][0]["path"].replace("\\", "/").endswith("/results/render.jpg"))
+        self.assertEqual(got["timers"]["made"], 0)  # rule M17: a job that does not say where its marker is
 
         got = self.ok("render_image", {}, **base)  # defaults: Daz Studio's documents folder, the viewport's camera
         info = json.loads(got["out"]["content"][1]["text"])
@@ -772,6 +774,55 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual(got["out"]["error"]["code"], "failed")
         self.assertEqual((got["renders"][0]["maxTime"], got["renders"][0]["camera"]), (20, "Cam"))
         self.assertEqual((got["maxTime"], got["viewportCamera"], got["undo"]), (7200, "PerspectiveView", ["hold", "drop"]))
+
+    def test_render_image_stops(self):
+        # rules M17 and D10: during the render a timer looks for the request's .stop marker and stops Iray once it is
+        # there; the result says stopped (not a failure), with the image Iray wrote; the settings are put back and the
+        # marker removed either way; a marker that came before the render means nothing is rendered
+        tmp = self.folder()
+        os.mkdir(os.path.join(tmp, "out"))
+        mailbox_root = tmp + "/m"
+        inbox = mailbox_root + "/inbox/daz-4242"
+        os.makedirs(inbox)
+        os.makedirs(mailbox_root + "/results/r-1")
+        marker = inbox + "/r-1.stop"
+        job = {"mailbox": mailbox_root, "resultsDir": mailbox_root + "/results/r-1"}
+        base: dict[str, Any] = {"nodes": [{"name": "Cam", "id": 3, "cls": "DzBasicCamera"}],
+                                "viewport": {"width": 800, "height": 600}, "documents": tmp + "/docs",
+                                "content": {"dirs": [], "loads": {}}, "job": job}
+
+        def render(name, **case):
+            return self.run_tool("render_image", {"file": f"{tmp}/out/{name}.png", "camera": "Cam", "width": 640,
+                                                  "height": 360}, **dict(base, render=dict(size=[1920, 1080], **case)))
+
+        got = render("whole", ticks=3)  # nobody asks: the render as before, its timer started and stopped
+        self.assertTrue(got["out"]["ok"], got["out"])
+        self.assertNotIn("stopped", json.loads(got["out"]["content"][1]["text"]))
+        self.assertEqual(got["timers"], {"made": 1, "started": 1, "stopped": 1, "kills": 0})
+
+        got = render("stopped", ticks=5, stopAt=1, stopFile=marker)
+        self.assertTrue(got["out"]["ok"], got["out"])
+        image, info = got["out"]["content"]
+        self.assertEqual(image["file"], "render.jpg")
+        info = json.loads(info["text"])
+        self.assertEqual((info["stopped"], info["file"], info["width"], info["max_seconds"], info["camera_name"]),
+                         (True, f"{tmp}/out/stopped.png", 640, 20, "Cam"))
+        self.assertEqual(got["timers"], {"made": 1, "started": 1, "stopped": 1, "kills": 1})
+        self.assertEqual((got["maxTime"], got["viewportCamera"], got["undo"]), (7200, "PerspectiveView", ["hold", "drop"]))
+        self.assertFalse(os.path.exists(marker))
+
+        got = render("none", ticks=5, stopAt=0, stopFile=marker, killedNoFile=True)  # Iray wrote nothing
+        info = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual((len(got["out"]["content"]), info["stopped"], info["file"]), (1, True, None))
+        self.assertFalse(os.path.exists(marker))
+
+        open(marker, "w").close()  # asked before the render started
+        got = render("early", ticks=5)
+        self.assertEqual(json.loads(got["out"]["content"][0]["text"]),
+                         {"stopped": True, "file": None, "seconds": 0, "max_seconds": 20, "camera": "Cam",
+                          "camera_name": "Cam", "renderer": "NVIDIA Iray"})
+        self.assertEqual((got["renders"], got["undo"], got["timers"]["made"]), ([], [], 0))
+        self.assertFalse(os.path.exists(marker))
 
     def test_export_to_blender(self):
         # rule D11: DazBlenderBridge's own exporter writes the package, found through DBB_SCRIPTS or else in a content

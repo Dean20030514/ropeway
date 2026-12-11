@@ -1,0 +1,50 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 29d acceptance, the Daz side: makes Iray the active renderer and keeps it from stopping early (quality
+// off, the most samples), so that render_image runs until its max_seconds unless it is stopped (rule M17). The check
+// (tests/daz/check_item29d.py) does the rest through the MCP server. Run with
+//   pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\item29d_scene.dsa -Instance Item29d -RepoScripts
+//        -Then tests\daz\check_item29d.py -ThenTimeoutSec 900
+// Writes result.json (the settings as set) and done.json into its run folder. Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, errors: [] };
+
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(JSON.stringify(value, null, 1).replace(/[^\x00-\x7e]/g, "?"));
+        f.close();
+    }
+    function setNamed(holder, name, value, log) {
+        const list = holder.getPropertyList();
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i].getName()) === name) {
+                list[i].setValue(value);
+                log[name] = list[i].getValue();
+                return;
+            }
+        }
+        log[name] = "missing";
+    }
+
+    try {
+        const rm = App.getRenderMgr();
+        const iray = rm.findRenderer("DzIrayRenderer");
+        if (!iray) { throw new Error("no DzIrayRenderer"); }
+        rm.setActiveRenderer(iray);
+        const log = {};
+        setNamed(iray.getPropertyHolder(), "Rendering Quality Enable", false, log);
+        setNamed(iray.getPropertyHolder(), "Max Samples", 100000, log);
+        out.iray = log;
+        out.ok = log["Rendering Quality Enable"] !== "missing" && log["Max Samples"] !== "missing";
+        if (!out.ok) { out.errors.push("an Iray setting is missing"); }
+    } catch (e) {
+        out.errors.push(String(e));
+    }
+    writeJson("result.json", out);
+    writeJson("done.json", { ok: out.ok });
+})();

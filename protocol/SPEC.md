@@ -41,6 +41,7 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   presence/<app>-<pid>.json          Presence of a listening program; <app> is daz or blender
   inbox/<app>-<pid>/<id>.json        Request for that program
   inbox/<app>-<pid>/<id>.claim       Empty marker: whoever created it owns the request (M7)
+  inbox/<app>-<pid>/<id>.stop        Empty marker: the sender asks the receiver to stop request <id> (M17)
   replies/<id>.json                  Reply to request <id>
   results/<id>/<file>                Files the reply's image blocks name
 ```
@@ -105,8 +106,8 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   says busy by then (a dialog that came up after the request was sent).
   A tool that leaves the program busy (it started a render) has the program rewrite its presence before the reply,
   so the client's next call is told "busy" at once instead of waiting for M9.
-- **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers in inboxes
-  older than two hours (left behind by timeouts, cancellations or crashes; every deadline is shorter, so a request
+- **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers (M7, M17) in
+  inboxes older than two hours (left behind by timeouts, cancellations or crashes; every deadline is shorter, so a request
   still running is never swept), at most once a minute, before sending.
 - **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
   arguments, already checked by the server against the tool's input schema. A tool the receiver does not have gets
@@ -115,6 +116,12 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
 - **M16 Trust.** The folder is the user's own: whatever can write there already runs as the user. A request carries
   no code; a receiver runs only its own tools. Running raw DAZ Script or Python is a tool of its own, off until the user
   turns it on in Daz Studio or Blender (plan items 2 and 3).
+- **M17 Stopping.** A sender that wants a claimed request stopped creates the empty marker `<id>.stop` next to it
+  (any creation: it decides nothing), only while `<id>.json` is still there. A tool that can stop looks for the marker
+  while it runs (Daz Studio's `render_image`, D10), stops and replies as usual, its result saying so; it removes the
+  marker when it ends. Other tools, and receivers from before this rule, never look: the request runs to its end, and
+  M14 removes the marker. The sender removes the marker once it has the reply. Like `busy_reason` (M3) it needs no new
+  version. Blender's render cannot be stopped from Python (B11).
 
 ## MCP server
 
@@ -172,9 +179,13 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   presence. No presence, several presences without a choice, a chosen program that went away, a busy program (M13,
   with its `busy_reason`), or a program whose presence does not list the tool each give an `isError` result saying
   what to do.
-- **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9) and
-  suppresses the call's response. A call that became a job (S17) is answered: cancelling it changes nothing, and a
-  newer call that reuses its id keeps its own cancellation.
+- **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9); when
+  the app has claimed it and its tool can stop (`_stop` in the tool's definition: Daz Studio's `render_image`), the
+  server asks it to stop (M17); either way the call's response is suppressed (Claude Code drops a stdio connection that
+  answers a cancelled request). The request id is compared as sent (it may
+  be 0 or a string); an id the server does not know is ignored. A call that became a job (S17) is answered:
+  cancelling it changes nothing (`wait_for_job`'s `cancel` stops it), and a newer call that reuses its id keeps its own
+  cancellation.
 - **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
   Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
   `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
@@ -218,7 +229,11 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   itself) and answers that call's own result, exactly as the call would have, or `running` again for the same job
   when `wait_s` passes first; it never becomes a job itself. A result is taken once and kept for 30 minutes after
   the call ended; beyond 50 jobs the oldest finished go first. An unknown, expired or taken job gives an `isError`
-  result. Cancellation after the call became a job: S12 (a render ends by its own `max_seconds`). A call whose
+  result. On the Daz server `wait_for_job` also takes `cancel` (default false): for a job whose tool can stop (S12) it
+  asks the app to stop the request (M17) and then waits as usual, and while the app stops, `running` answers have
+  `status` `stopping`; asking again does no harm. A job that already ended answers its result with a text block saying
+  that nothing was stopped; a job whose tool cannot stop gives an `isError` result and stays, to be taken without
+  `cancel`. Blender's render ends by its own `max_seconds` (B11). A call whose
   `_meta.progressToken` is a string or an integer gets `notifications/progress` every 5 s until it is answered:
   `progress` the seconds it has run (rising), `message` saying so in Chinese with `max_seconds` when the tool has
   one; a call without the token gets none, and none follows the answer. Jobs live in the server's memory only, so
@@ -270,8 +285,8 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
 
 ## DAZ Studio side
 
-The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is the listener (M4 to M15) in every Daz
-Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
+The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is the listener (M4 to M15, and M17 in
+its `render_image`) in every Daz Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
 plugin runs that script once per request with the request as its argument and reads the result from a file the script
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
@@ -400,6 +415,16 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   (quality 85, longer side at most `preview_size`, default 1024) in `results/<id>/`, then the file's path, size,
   seconds, the time limit, the camera and the renderer. The first Iray render of a scene adds Daz Studio's own
   `Tonemapper Options` and `Environment Options` nodes, as a render started by hand does (seen 2026-12-06).
+  The tool stops when asked (M17): the request's marker is `<mailbox>/inbox/daz-<pid>/<id>.stop`, `<id>` being the name
+  of its results folder. A `DzTimer` that runs during `doRender()` (Daz Studio's nested event loop) looks for it every
+  0.25 s and, while the active renderer `isRendering()`, calls its `killRender()` once. Measured in DS 6.26
+  (`tests/daz/probe_render_stop.dsa`, 2026-12-11): Iray stops within about a second, also while it still prepares,
+  `doRender()` returns false and the file holds what Iray had rendered; `killRender()` with nothing rendering does
+  nothing. A render stopped this way is not a failure, whatever `doRender()` returned: the result starts with
+  `stopped` true, then `file` (null when Iray wrote none) and, when the file loads, its size and the preview as usual,
+  then the seconds and the rest. A marker already there before the render means nothing is rendered (`stopped` true,
+  `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
+  needs Iray's `Max Time` anyway.
 - **D11 Sending to Blender.** `export_to_blender` writes a DazBlenderBridge exchange package with DazBlenderBridge's own
   exporter: `dbb_export.js` in the folder `DBB_SCRIPTS` names when it is set (as DazBlenderBridge's plugin finds it),
   else `Scripts/DazBlenderBridge/dbb_export.js` in the native and built-in content directories; without it the call is
@@ -734,7 +759,8 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
   scene camera (`camera`, default: the scene's; no camera at all is `invalid_arguments`), `width` and `height` (one
   alone keeps the aspect ratio) at 100 %, `samples` (Cycles samples, EEVEE render samples; Workbench has none, said in a
-  note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17) and
+  note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17; the
+  render runs on Blender's main thread and Python has no way to stop it, so it is not stoppable, M17) and
   the file format by the extension (PNG RGBA 8 bit,
   JPEG RGB quality 90; the scene's format, colour mode, depth and quality are saved first, as Blender changes the
   colour mode by itself when the format changes); it turns the compositor off when it has enabled File Output nodes, which would write files of

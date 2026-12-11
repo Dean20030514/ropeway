@@ -1,0 +1,142 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 29d probe: can a script stop the Iray render it started? A DzTimer runs during DzRenderMgr::doRender()
+// (Daz Studio's nested event loop, if it has one) and calls the active renderer's killRender() after `killAfter`
+// seconds. Measures, per case: whether the timer fires during the render, what doRender() returns after the kill,
+// how long Iray takes to stop, and whether the output file exists and loads. Cases: a kill 5 s in, a kill at the
+// first tick (Iray still preparing), and killRender() with no render running. No Daz content: an empty scene through
+// a new camera, Max Time 60 s with convergence turned off, so the render would run the full minute. Run it with
+//   pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_render_stop.dsa -Instance Stop -NoListen
+// It writes result.json into its run folder, then done.json. Keep this file ASCII.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, errors: [] };
+
+    function writeJson(name, value) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly)) { throw new Error("cannot write " + name); }
+        f.write(JSON.stringify(value, null, 1).replace(/[^\x00-\x7e]/g, "?"));
+        f.close();
+    }
+    function step(name, fn) {
+        try {
+            out[name] = fn();
+        } catch (e) {
+            out.errors.push(name + ": " + e + (e.lineNumber ? " (line " + e.lineNumber + ")" : ""));
+        }
+    }
+    function setNamed(holder, name, value, log) {
+        const list = holder.getPropertyList();
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i].getName()) === name) {
+                list[i].setValue(value);
+                log[name] = list[i].getValue();
+                return;
+            }
+        }
+        log[name] = "missing";
+    }
+    function fileInfo(file) {
+        const info = { exists: new DzFileInfo(file).exists() };
+        if (info.exists) {
+            info.bytes = new DzFileInfo(file).size();
+            const img = new Image();
+            info.loads = img.load(file);
+            if (info.loads) {
+                info.width = img.width;
+                info.height = img.height;
+            }
+        }
+        return info;
+    }
+
+    const rm = App.getRenderMgr();
+    let iray = null;
+    let cam = null;
+    step("setup", function () {
+        const log = {};
+        iray = rm.findRenderer("DzIrayRenderer");
+        if (!iray) { throw new Error("no DzIrayRenderer"); }
+        rm.setActiveRenderer(iray);
+        const holder = iray.getPropertyHolder();
+        setNamed(holder, "Max Time", 60, log);
+        setNamed(holder, "Max Samples", 100000, log);
+        setNamed(holder, "Rendering Quality Enable", false, log);
+        setNamed(holder, "Rendering Converged Ratio", 100, log);
+        cam = new DzBasicCamera();
+        Scene.addNode(cam);
+        MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam);
+        log.typeofDzTimer = typeof DzTimer;
+        log.typeofKill = typeof iray.killRender;
+        log.typeofRendererIsRendering = typeof iray.isRendering;
+        return log;
+    });
+
+    function renderCase(name, killAfter) {
+        step(name, function () {
+            const file = dir + "/" + name + ".png";
+            const opts = rm.getRenderOptions();
+            opts.renderImgToId = DzRenderOptions.DirectToFile;
+            opts.renderImgFilename = file;
+            opts.renderViewport = false;
+            opts.isAspectConstrained = false;
+            opts.imageSize = new Size(320, 240);
+            opts.camera = cam;
+            const log = { ticks: 0, firstTick: null, killedAt: null, killError: null, states: [] };
+            const started = Date.now();
+            const timer = new DzTimer();
+            timer.interval = 250;
+            connect(timer, "timeout()", function () {
+                const s = (Date.now() - started) / 1000;
+                log.ticks++;
+                if (log.firstTick === null) { log.firstTick = s; }
+                if (log.states.length < 12) {
+                    log.states.push([s, rm.isRendering(), iray.isRendering()]);
+                }
+                if (log.killedAt === null && s >= killAfter && iray.isRendering()) {
+                    log.killedAt = s;
+                    try {
+                        iray.killRender();
+                    } catch (e) {
+                        log.killError = String(e);
+                    }
+                }
+            });
+            timer.start();
+            log.doRender = String(rm.doRender(opts));
+            timer.stop();
+            log.seconds = (Date.now() - started) / 1000;
+            log.stopTook = log.killedAt === null ? null : log.seconds - log.killedAt;
+            log.renderingAfter = [rm.isRendering(), iray.isRendering()];
+            for (let i = 0; i < 20; i++) { processEvents(); }
+            log.file = fileInfo(file);
+            return log;
+        });
+    }
+
+    renderCase("kill5s", 5);
+    renderCase("killFirstTick", 0);
+    step("killIdle", function () {
+        const log = { rendering: [rm.isRendering(), iray.isRendering()] };
+        try {
+            iray.killRender();
+            log.threw = false;
+        } catch (e) {
+            log.threw = String(e);
+        }
+        log.renderingAfter = [rm.isRendering(), iray.isRendering()];
+        return log;
+    });
+    try {
+        Scene.clear();  // a changed scene would make closing Daz ask whether to save it
+        for (let i = 0; i < 10; i++) { processEvents(); }
+    } catch (e) {
+        out.errors.push("clear: " + e);
+    }
+    out.ok = !out.errors.length;
+    writeJson("result.json", out);
+    writeJson("done.json", { ok: out.ok });
+})();

@@ -109,8 +109,9 @@ ASK_USER = {"anthropic/requiresUserInteraction": True}  # Claude Code asks befor
 
 
 def tool(name, title, description, properties=None, required=(), read_only=True, destructive=False, idempotent=True,
-         runs="app", timeout_s=DEFAULT_TIMEOUT_S, confirm=False, detach=True):
-    """A tool definition in the form of the server's, for the extra tools tests give it. `confirm`: the tool
+         runs="app", timeout_s=DEFAULT_TIMEOUT_S, confirm=False, detach=True, stop=False):
+    """A tool definition in the form of the server's, for the extra tools tests give it. `stop`: the tool stops when
+    asked (rule M17), as render_image does. `confirm`: the tool
     overwrites or deletes only after a preview (rule S16): it gets the `confirm` argument, is destructive and not
     idempotent, and asks Claude Code's user before each call. `detach` false: the call never becomes a job (S17)."""
     schema = {"type": "object", "properties": dict(properties or {}), "additionalProperties": False}
@@ -125,6 +126,8 @@ def tool(name, title, description, properties=None, required=(), read_only=True,
                         "idempotentHint": idempotent, "openWorldHint": False},
         "_runs": runs, "_timeout_s": float(timeout_s), "_confirm": confirm, "_detach": detach,
     }
+    if stop:
+        out["_stop"] = True
     if confirm:
         out["_meta"] = dict(ASK_USER)
     return out

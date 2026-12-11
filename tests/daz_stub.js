@@ -10,7 +10,7 @@
 // usage: node tests/daz_stub.js <script.dsa> <case.json>
 //   case: {job: {...}, scene: {nodes: [<node>], file, needsSave}, viewport: {width, height, color, isNull, camera},
 //          content: {dirs: [...], loads: {<absolute path>: <load>}}, settings: {key: value}, documents,
-//          render: {renderer, maxTime, options: {...}, fail}}
+//          render: {renderer, maxTime, options: {...}, fail, ticks, stopAt, stopFile, killedNoFile}}
 //   <node>: {name, label, id, cls, children, hidden, selected, editor, pos, rot, box, asset, follow, props, object}
 //   object: {vertices, materials (a count), modifiers: [{name, props}], surfaces: [{name, label, cls, shader, props}]}
 //   <prop>: {name, label, cls, value, raw, def, min, max, clamped, erc, items, color, path, map, hidden, locked, alias,
@@ -21,7 +21,8 @@
 //            remove: [names of nodes the load removes]}
 // Prints {"out": <what the script wrote to job.outFile>, "undo": [...], "saved": [...], "printed": [...],
 //         "state": <the scene afterwards>, "settings": {...}, "loads": [...], "renders": [...], "events": n,
-//         "viewportCamera": name, "maxTime": n, "maps": [<setMap and image setValue calls>]}.
+//         "viewportCamera": name, "maxTime": n, "maps": [<setMap and image setValue calls>],
+//         "timers": {made, started, stopped, kills}}.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -414,6 +415,41 @@ const settings = Object.assign({}, spec.settings || {});
 const content = spec.content || {dirs: [], loads: {}};
 const render = spec.render || {};
 
+// rule M17: a DzTimer fires during doRender() (Daz Studio's nested event loop; measured in DS 6.26,
+// tests/daz/probe_render_stop.dsa): the render runs `render.ticks` rounds of the running timers; round `render.stopAt`
+// first writes `render.stopFile`, as the server would. A render killed while it runs returns false and, as Iray does,
+// still writes its file unless `render.killedNoFile`.
+const timers = [];
+const timerLog = {made: 0, started: 0, stopped: 0, kills: 0};
+let renderingNow = false;
+let killAsked = false;
+class DzTimer {
+    constructor() {
+        this.interval = 0;
+        this.active = false;
+        this._handlers = [];
+        timers.push(this);
+        timerLog.made++;
+    }
+    start(msec) {
+        if (msec !== undefined) {
+            this.interval = msec;
+        }
+        this.active = true;
+        timerLog.started++;
+    }
+    stop() {
+        this.active = false;
+        timerLog.stopped++;
+    }
+}
+function connect(sender, signal, fn) {
+    if (!(sender instanceof DzTimer) || signal !== "timeout()" || typeof fn !== "function") {
+        throw new Error("stub: connect(<DzTimer>, \"timeout()\", <function>) only");
+    }
+    sender._handlers.push(fn);
+}
+
 function slash(p) {
     return String(p).replace(/\\/g, "/");
 }
@@ -484,6 +520,13 @@ class DzFile {
         fs.appendFileSync(this.path, Buffer.from(text, "latin1"));
     }
     close() {}
+    remove() {
+        if (!fs.existsSync(this.path)) {
+            return false;
+        }
+        fs.unlinkSync(this.path);
+        return true;
+    }
 }
 DzFile.WriteOnly = 2;
 
@@ -789,7 +832,7 @@ const sandbox = {
     DzProcess: function () {
         return {systemEnvironment: () => Object.entries(spec.env || {}).map(([k, v]) => k + "=" + v)};
     },
-    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size,
+    DzFile, DzFileInfo, DzDir, DzAppSettings, DzRenderOptions, DzFileIOSettings, Image, Color, Size, DzTimer, connect,
     // `environment.noClass`: a Daz Studio whose scripts cannot make the node
     DzEnvironmentNode: (spec.environment || {}).noClass ? undefined : function () { return created("DzEnvironmentNode"); },
     // `tonemapper.noClass`: a Daz Studio whose scripts cannot make Iray's Tonemapper Options node
@@ -854,7 +897,12 @@ const sandbox = {
         getRenderMgr: () => ({
             getActiveRenderer: () => (render.renderer === null ? null
                 : {getName: () => render.renderer || "NVIDIA Iray", className: () => render.rendererClass || "DzIrayRenderer",
-                   inherits: (c) => c === (render.rendererClass || "DzIrayRenderer")}),
+                   inherits: (c) => c === (render.rendererClass || "DzIrayRenderer"),
+                   isRendering: () => renderingNow,
+                   killRender: () => {  // measured: harmless when nothing renders
+                       timerLog.kills++;
+                       killAsked = killAsked || renderingNow;
+                   }}),
             isRendering: () => !!render.rendering,
             getRenderElementObjects: () => [{getPropertyList: () => []}, holder],
             getRenderOptions: () => options,
@@ -863,6 +911,20 @@ const sandbox = {
                 renders.push({to: o.renderImgToId, file: o.renderImgFilename, current: o.isCurrentFrameRender,
                               viewport: o.renderViewport, size: size, maxTime: maxTime.getValue(),
                               camera: viewportCamera.getName(), live: o === options});
+                renderingNow = true;
+                for (let i = 0; i < (render.ticks || 0) && !killAsked; i++) {
+                    if (render.stopAt === i) {
+                        fs.writeFileSync(render.stopFile, "");
+                    }
+                    timers.filter((t) => t.active).forEach((t) => t._handlers.forEach((fn) => fn()));
+                }
+                renderingNow = false;
+                if (killAsked) {
+                    if (!render.killedNoFile) {
+                        fs.writeFileSync(o.renderImgFilename, JSON.stringify({width: size[0], height: size[1]}));
+                    }
+                    return false;
+                }
                 if (render.fail) {
                     return false;
                 }
@@ -1025,5 +1087,5 @@ process.stdout.write(JSON.stringify({
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
     optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
-    maps: mapCalls,
+    maps: mapCalls, timers: timerLog,
 }));

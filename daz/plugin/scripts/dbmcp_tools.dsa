@@ -1394,6 +1394,19 @@
         return file;
     }
 
+    // M17: <mailbox>/inbox/daz-<pid>/<id>.stop, the marker the server makes to stop this request; the id is the name
+    // of the request's results folder (<mailbox>/results/<id>, M4). null when the job does not say where.
+    function stopMarker() {
+        var found = /\/results\/([A-Za-z0-9_.\-]+)$/.exec(slashes(String(job.resultsDir || "")));
+        return found && job.mailbox && job.pid ? slashes(String(job.mailbox)) + "/inbox/daz-" + job.pid + "/" +
+                                                 found[1] + ".stop"
+                                               : null;
+    }
+
+    function removeFile(path) {
+        new DzFile(path).remove();
+    }
+
     tools.render_image = function (args) {
         var manager = App.getRenderMgr();
         var renderer = manager.getActiveRenderer();
@@ -1432,6 +1445,38 @@
             options.isAspectConstrained = false;
             options.imageSize = new Size(w, h);
         }
+        var about = {max_seconds: seconds, camera: clip(camera.getLabel()), camera_name: camera.getName(),
+                     renderer: clip(renderer.getName())};
+        function described(fields) {  // the result: `fields`, then what was rendered how
+            var out = record(fields);
+            Object.keys(about).forEach(function (k) { out[k] = about[k]; });
+            return out;
+        }
+        var marker = stopMarker();
+        if (marker && exists(marker)) {  // M17: asked to stop before the render started: nothing is rendered
+            removeFile(marker);
+            return [text(described({stopped: true, file: null, seconds: 0}))];
+        }
+        // M17: a timer runs during doRender() (Daz Studio's nested event loop) and stops the render once the marker
+        // is there; measured in DS 6.26: Iray then stops within about a second, doRender() returns false and the file
+        // holds what Iray had rendered (tests/daz/probe_render_stop.dsa, 2026-12-11)
+        var stop = {killed: false, error: null};
+        var timer = null;
+        if (marker) {
+            timer = new DzTimer();
+            timer.interval = 250;
+            connect(timer, "timeout()", function () {
+                if (stop.killed || stop.error || !exists(marker) || !renderer.isRendering()) {
+                    return;
+                }
+                try {
+                    renderer.killRender();
+                    stop.killed = true;
+                } catch (e) {
+                    stop.error = messageOf(e);
+                }
+            });
+        }
         var previous = view.getCamera();
         var oldTime = maxTime.getValue();
         var started = Date.now();
@@ -1440,15 +1485,34 @@
         try {
             maxTime.setValue(seconds);
             view.setCamera(camera);
+            if (timer) {
+                timer.start();
+            }
             ok = manager.doRender(options);
         } finally {
+            if (timer) {
+                timer.stop();
+            }
             maxTime.setValue(oldTime);
             view.setCamera(previous);
             UndoStack.drop();
+            if (marker && exists(marker)) {
+                removeFile(marker);
+            }
         }
         var elapsed = secondsSince(started);
         var image = new Image();
-        if (!ok || !exists(file) || !image.load(file)) {
+        var made = exists(file) && image.load(file);
+        if (stop.killed) {  // stopped on request, whatever doRender() returned: not a failure
+            var stopped = made ? described({stopped: true, file: file, width: image.width, height: image.height,
+                                            seconds: elapsed})
+                               : described({stopped: true, file: null, seconds: elapsed});
+            if (made && scaledDown(image, args.preview_size || 1024).save(job.resultsDir + "/render.jpg", "JPG", 85)) {
+                return [{type: "image", file: "render.jpg", mime_type: "image/jpeg"}, text(stopped)];
+            }
+            return [text(stopped)];
+        }
+        if (!ok || !made) {
             fail("failed", "the render did not produce " + JSON.stringify(clip(file, 500)) +
                  (ok ? "" : " (Daz Studio reported a failure)"));
         }
@@ -1456,9 +1520,7 @@
             fail("failed", "cannot save the preview");
         }
         return [{type: "image", file: "render.jpg", mime_type: "image/jpeg"},
-                text({file: file, width: image.width, height: image.height, seconds: elapsed,
-                      max_seconds: seconds, camera: clip(camera.getLabel()), camera_name: camera.getName(),
-                      renderer: clip(renderer.getName())})];
+                text(described({file: file, width: image.width, height: image.height, seconds: elapsed}))];
     };
 
     // ------------------------------------------------------------------ DazBlenderBridge (plan item 5a)

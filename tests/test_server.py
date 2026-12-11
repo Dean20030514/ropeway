@@ -44,7 +44,33 @@ EXTRA_TOOLS = [
     tooldefs.tool("nap", "Nap", "Sleeps, then answers text and an image.", {"seconds": {"type": "number"}},
                  timeout_s=10),
     tooldefs.tool("zap", "Zap", "Deletes after a preview.", {"target": {"type": "string"}}, confirm=True),
+    tooldefs.tool("draw", "Draw", "Renders until it is done or asked to stop.",
+                  {"seconds": {"type": "number"}, "linger": {"type": "number"}, "keep": {"type": "boolean"}},
+                  timeout_s=10, stop=True),
 ]
+
+
+def drawer():
+    """A fake render_image (rules D10 and M17) and what it saw: it runs `seconds` unless its request's `.stop` marker
+    appears, then takes `linger` seconds to stop (as Iray does), removes the marker (unless `keep`) and says it
+    stopped."""
+    seen = {"stopped": [], "markers": []}
+
+    def draw(call):
+        marker = os.path.join(os.path.dirname(mailbox.request_path(call.root, "daz", 4242, call.id)),
+                              call.id + ".stop")
+        end = time.monotonic() + float(call.arguments.get("seconds", 1))
+        while time.monotonic() < end:
+            if os.path.exists(marker):
+                seen["markers"].append(marker)
+                time.sleep(float(call.arguments.get("linger", 0)))
+                if not call.arguments.get("keep"):
+                    os.remove(marker)
+                seen["stopped"].append(call.id)
+                return [mailbox.text(json.dumps({"stopped": True}))]
+            time.sleep(0.02)
+        return [mailbox.text(json.dumps({"stopped": False}))]
+    return draw, seen
 
 
 def zapper():
@@ -241,7 +267,8 @@ class ServerTest(unittest.TestCase):
         tools = self.h.call("tools/list")["result"]["tools"]
         self.assertEqual([t["name"] for t in tools][:3], ["list_instances", "use_instance", "get_app_info"])
         changing = {"load_content", "set_properties", "set_keyframes", "create_node", "frame_camera", "render_image",
-                    "export_to_blender", "set_environment", "send_to_blender", "set_surface"}
+                    "export_to_blender", "set_environment", "send_to_blender", "set_surface",
+                    "wait_for_job"}  # rules S17, M17: its cancel stops a render
         # clients ask first; the last three after a preview (S16)
         destructive = {"run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes"}
         for t in tooldefs.tools("daz"):
@@ -702,6 +729,77 @@ class ServerTest(unittest.TestCase):
             h.out.clear()
         self.assertEqual(text_of(h.tool("nap", {"seconds": 0.45}, rid=12)), "slept")
         self.assertEqual([m for m in h.out if m.get("method") == "notifications/progress"], [])
+
+    def markers(self, h):
+        inbox = mailbox.inbox_path(h.root, "daz", 4242)
+        return [n for n in os.listdir(inbox) if n.endswith(".stop")] if os.path.isdir(inbox) else []
+
+    def test_cancelling_a_job(self):
+        # rules S17 and M17: wait_for_job's cancel asks the app to stop a job whose tool can stop, then waits as usual
+        draw, seen = drawer()
+
+        def nap(call):
+            time.sleep(float(call.arguments.get("seconds", 1)))
+            return [mailbox.text("slept")]
+        h = Harness(self)
+        h.server.detach_s = 0.3
+        h.app(tools={"draw": draw, "nap": nap})
+        job = json.loads(text_of(h.tool("draw", {"seconds": 8}, rid=1)))["job"]
+        t0 = time.monotonic()
+        r = h.tool("wait_for_job", {"job": job, "cancel": True, "wait_s": 5}, rid=2)
+        self.assertLess(time.monotonic() - t0, 2)
+        self.assertFalse(r["result"]["isError"], text_of(r))
+        self.assertEqual(json.loads(text_of(r)), {"stopped": True})
+        self.assertEqual(len(seen["stopped"]), 1)
+        self.assertEqual(self.markers(h), [])
+        # while it stops: 'stopping', not 'running'; asking again does no harm
+        job = json.loads(text_of(h.tool("draw", {"seconds": 8, "linger": 1.6}, rid=3)))["job"]
+        r = json.loads(text_of(h.tool("wait_for_job", {"job": job, "cancel": True, "wait_s": 1}, rid=4, wait=3)))
+        self.assertEqual((r["status"], r["job"]), ("stopping", job))
+        self.assertIn("已请求中止", r["next"])
+        r = h.tool("wait_for_job", {"job": job, "cancel": True, "wait_s": 5}, rid=5)
+        self.assertEqual(json.loads(text_of(r)), {"stopped": True})
+        self.assertEqual(len(seen["stopped"]), 2)
+        self.assertEqual(self.markers(h), [])
+        # an app that leaves the marker: the server removes it once it has the reply
+        job = json.loads(text_of(h.tool("draw", {"seconds": 8, "keep": True}, rid=11)))["job"]
+        r = h.tool("wait_for_job", {"job": job, "cancel": True, "wait_s": 5}, rid=12)
+        self.assertEqual(json.loads(text_of(r)), {"stopped": True})
+        self.assertEqual(self.markers(h), [])
+        # a job that ended before the cancel: its result, saying nothing was stopped
+        job = json.loads(text_of(h.tool("draw", {"seconds": 0.5}, rid=6)))["job"]
+        time.sleep(0.5)
+        r = h.tool("wait_for_job", {"job": job, "cancel": True, "wait_s": 5}, rid=7)
+        self.assertEqual([b["text"] for b in r["result"]["content"]],
+                         ['{"stopped": false}', "draw 在取消之前已经完成，没有中止。"])
+        self.assertEqual(self.markers(h), [])
+        # a tool that cannot stop: refused, and the job is still there
+        job = json.loads(text_of(h.tool("nap", {"seconds": 0.6}, rid=8)))["job"]
+        r = h.tool("wait_for_job", {"job": job, "cancel": True}, rid=9)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("不能中止", text_of(r))
+        self.assertEqual(text_of(h.tool("wait_for_job", {"job": job, "wait_s": 5}, rid=10)), "slept")
+        self.assertEqual(self.markers(h), [])
+        self.assertEqual(len(seen["stopped"]), 3)
+
+    def test_cancelling_a_call_stops_it(self):
+        # rules S12 and M17: a call cancelled while the app runs it gets no answer, and a tool that can stop is asked
+        # to; one that cannot is left alone
+        draw, seen = drawer()
+        h = Harness(self)
+        h.app(tools={"draw": draw, "nap": lambda call: (time.sleep(0.6), [mailbox.text("slept")])[1]})
+        for rid, name in ((1, "draw"), ("c-2", "nap")):
+            h.server.handle_message({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
+                                     "params": {"name": name, "arguments": {"seconds": 8}}})
+            inbox = mailbox.inbox_path(h.root, "daz", 4242)
+            end = time.monotonic() + 2
+            while not any(n.endswith(".claim") for n in os.listdir(inbox)) and time.monotonic() < end:
+                time.sleep(0.01)
+            h.server.handle_message({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                     "params": {"requestId": rid}})
+            self.assertIsNone(h.maybe_response(rid, wait=1.0))
+        self.assertEqual(len(seen["stopped"]), 1)
+        self.assertEqual(self.markers(h), [])  # the nap left no marker behind
 
     def test_unclaimed(self):
         # rule S13 (with M9)

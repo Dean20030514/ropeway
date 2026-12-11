@@ -144,6 +144,7 @@ struct CallState {
     detached: bool,
     job: Option<String>,
     result: Option<Value>,
+    stopping: bool, // M17: wait_for_job's cancel asked the app to stop it
 }
 
 /// A tools/call on a worker thread (rule S17): answered directly when it ends in time, else detached into a job whose
@@ -160,6 +161,8 @@ struct Call {
     done: Event,
     st: Mutex<CallState>,
     notes: Mutex<Vec<String>>, // rule S21: told after the result, in a text block of their own
+    stoppable: bool,           // M17: its tool (`_stop`) stops when asked
+    request: Mutex<Option<(String, i64, String)>>, // M17: app, pid and id of its request while that runs
 }
 
 struct Token {
@@ -723,6 +726,8 @@ impl Server {
             done: Event::new(),
             st: Mutex::new(CallState::default()),
             notes: Mutex::new(Vec::new()),
+            stoppable: definition.get("_stop") == Some(&json!(true)),
+            request: Mutex::new(None),
         });
         {
             let mut st = lock(&self.state);
@@ -950,10 +955,19 @@ impl Server {
 
     fn running(&self, call: &Call) -> Value {
         let elapsed = (self.clock() - call.started) as i64;
-        let job = lock(&call.st).job.clone();
-        let out = json!({"status": "running", "job": job, "tool": call.name, "elapsed_s": elapsed,
-            "next": format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。用 wait_for_job 加这个 job 取结果：每次最多等 {} 秒，还没完成会再回 running；完成后 {} 分钟内可取，只能取一次。",
-                            self.app_name, catalog::JOB_WAIT_S, g(JOB_TTL_S / 60.0))});
+        let (job, stopping) = {
+            let cs = lock(&call.st);
+            (cs.job.clone(), cs.stopping)
+        };
+        let (status, first) = if stopping {
+            // M17: Iray takes a moment to stop
+            ("stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
+        } else {
+            ("running", format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。", self.app_name))
+        };
+        let out = json!({"status": status, "job": job, "tool": call.name, "elapsed_s": elapsed,
+            "next": format!("{first}用 wait_for_job 加这个 job 取结果：每次最多等 {} 秒，还没完成会再回 {status}；完成后 {} 分钟内可取，只能取一次。",
+                            catalog::JOB_WAIT_S, g(JOB_TTL_S / 60.0))});
         json_result(&out)
     }
 
@@ -1018,6 +1032,25 @@ impl Server {
                 g(JOB_TTL_S / 60.0)
             )));
         };
+        let mut too_late = false;
+        if arguments.get("cancel") == Some(&json!(true)) {
+            // M17: only a tool that can stop is asked to; asking again does no harm
+            if !call.stoppable {
+                return Err(tool_fail(format!(
+                    "job {} 是 {}，不能中止，它会自己执行完。不带 cancel 再调用 wait_for_job 取结果。",
+                    cut(&job, 64),
+                    call.name
+                )));
+            }
+            let mut cs = lock(&call.st);
+            too_late = cs.finished && !cs.stopping;
+            if !cs.finished {
+                cs.stopping = true;
+                if let Some((app, pid, id)) = lock(&call.request).clone() {
+                    mailbox::request_stop(&self.root, &app, pid, &id);
+                }
+            }
+        }
         let wait_s = arguments.get("wait_s").and_then(Value::as_f64).unwrap_or(catalog::JOB_WAIT_S as f64);
         let end = self.clock() + wait_s;
         while !call.done.wait(0.1) {
@@ -1031,7 +1064,11 @@ impl Server {
         };
         st.jobs.remove(i);
         drop(st);
-        Ok(lock(&call.st).result.clone().unwrap_or_else(|| failure("")))
+        let mut result = lock(&call.st).result.clone().unwrap_or_else(|| failure(""));
+        if too_late && let Some(content) = result["content"].as_array_mut() {
+            content.push(json!({"type": "text", "text": format!("{} 在取消之前已经完成，没有中止。", call.name)}));
+        }
+        Ok(result)
     }
 
     /// Rule S16: a tool that overwrites or deletes. Without `confirm` the app runs it, or answers a preview that
@@ -1161,11 +1198,33 @@ impl Server {
         let timeout_s = definition["_timeout_s"].as_f64().unwrap_or(600.0);
         let request = mailbox::send(&self.root, app, pid, name, arguments, &self.sender, timeout_s)?;
         let request_id = request["id"].as_str().unwrap_or_default().to_string();
+        let stoppable = definition.get("_stop") == Some(&json!(true));
+        if stoppable {
+            // M17: wait_for_job's cancel finds the request here; one that came before the request did asks now
+            *lock(&call.request) = Some((app.to_string(), pid, request_id.clone()));
+            if lock(&call.st).stopping {
+                mailbox::request_stop(&self.root, app, pid, &request_id);
+            }
+        }
         let is_cancelled = || cancel.is_set();
         let fate =
-            mailbox::wait(&self.root, app, pid, &request_id, timeout_s, self.claim_timeout, &is_cancelled, self.poll)?;
+            mailbox::wait(&self.root, app, pid, &request_id, timeout_s, self.claim_timeout, &is_cancelled, self.poll);
+        if stoppable {
+            *lock(&call.request) = None;
+        }
+        let fate = fate?;
+        if stoppable && !matches!(fate, Fate::Cancelled { claimed: true }) {
+            mailbox::clear_stop(&self.root, app, pid, &request_id);
+        }
         let reply = match fate {
-            Fate::Cancelled => return Ok(failure("已取消。")),
+            Fate::Cancelled { claimed } => {
+                // S12, M17: a cancelled call that the app is running already is asked to stop, when its tool can;
+                // the app removes the marker when it ends, M14 what an app from before M17 leaves behind
+                if claimed && stoppable {
+                    mailbox::request_stop(&self.root, app, pid, &request_id);
+                }
+                return Ok(failure("已取消。"));
+            }
             Fate::Unclaimed => {
                 // M13: the program may have become busy after the request was sent (a dialog came up): say why
                 let later =

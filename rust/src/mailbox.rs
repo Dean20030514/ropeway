@@ -10,6 +10,7 @@
 //!     <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
 //!     <root>/inbox/<app>-<pid>/<id>.json   Request for that program
 //!     <root>/inbox/<app>-<pid>/<id>.claim  Marker: whoever creates it first owns the request (M7)
+//!     <root>/inbox/<app>-<pid>/<id>.stop   Marker: the sender asks the receiver to stop request <id> (M17)
 //!     <root>/replies/<id>.json             Reply to request <id>
 //!     <root>/results/<id>/<file>           Files that the reply's image blocks name
 
@@ -30,6 +31,7 @@ pub const SWEEP_AGE_S: f64 = 7200.0; // M14: leftovers older than this are remov
 pub const GONE_CHECK_S: f64 = 1.0; // how often a waiting sender looks at the receiver's presence
 pub const MAX_RESULT_BYTES: u64 = 20 * 1024 * 1024;
 pub const CLAIM: &str = ".claim";
+pub const STOP: &str = ".stop"; // M17
 pub const ENV: &str = "DBMCP_MAILBOX";
 const RETRY_DELAYS: [f64; 6] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.4]; // M2: sharing violations on Windows are retried
 
@@ -275,6 +277,11 @@ pub fn marker_path(request_file: &Path) -> PathBuf {
     request_file.with_extension("claim")
 }
 
+/// `<inbox>/<id>.stop` (M17).
+pub fn stop_path(root: &Path, app: &str, pid: i64, request_id: &str) -> PathBuf {
+    inbox_path(root, app, pid).join(format!("{request_id}{STOP}"))
+}
+
 pub fn reply_path(root: &Path, request_id: &str) -> PathBuf {
     root.join("replies").join(format!("{request_id}.json"))
 }
@@ -373,6 +380,24 @@ pub fn withdraw(root: &Path, app: &str, pid: i64, request_id: &str) -> bool {
     removed
 }
 
+/// Ask the receiver to stop request `request_id` (M17): its `.stop` marker, made only while the request is still
+/// there (a finished one would leave the marker behind). True when the marker exists afterwards.
+pub fn request_stop(root: &Path, app: &str, pid: i64, request_id: &str) -> bool {
+    let marker = stop_path(root, app, pid, request_id);
+    if !request_path(root, app, pid, request_id).exists() {
+        return marker.exists();
+    }
+    retry(|| fs::OpenOptions::new().write(true).create(true).truncate(false).open(&marker).map(|_| ())).is_ok()
+}
+
+/// Remove the `.stop` marker of a request that ended (M17).
+pub fn clear_stop(root: &Path, app: &str, pid: i64, request_id: &str) {
+    let marker = stop_path(root, app, pid, request_id);
+    if marker.exists() {
+        remove(&marker);
+    }
+}
+
 pub fn is_claimed(root: &Path, app: &str, pid: i64, request_id: &str) -> bool {
     let path = request_path(root, app, pid, request_id);
     marker_path(&path).exists() || !path.exists()
@@ -405,8 +430,8 @@ pub enum Fate {
     Gone,
     /// claimed, but no reply within the timeout
     Timeout,
-    /// `cancelled()` became true (withdrawn if still unclaimed)
-    Cancelled,
+    /// `cancelled()` became true: withdrawn when still unclaimed, else (`claimed`) it may still be running
+    Cancelled { claimed: bool },
 }
 
 /// Wait for the fate of a request sent with `send`.
@@ -433,10 +458,9 @@ pub fn wait(
             claimed = is_claimed(root, app, pid, request_id);
         }
         if cancelled() {
-            if !claimed {
-                withdraw(root, app, pid, request_id);
-            }
-            return Ok(Fate::Cancelled);
+            // a receiver that claimed it meanwhile wins the marker (M7): then it is running
+            let claimed = claimed || !withdraw(root, app, pid, request_id);
+            return Ok(Fate::Cancelled { claimed });
         }
         if !claimed && t > claim_timeout {
             if withdraw(root, app, pid, request_id) {
@@ -537,7 +561,7 @@ pub fn sweep(root: &Path, age_s: f64) -> usize {
         let folder = inbox.join(&bx);
         for name in names(&folder) {
             let path = folder.join(&name);
-            if (name.ends_with(".tmp") || name.ends_with(".json") || name.ends_with(CLAIM))
+            if (name.ends_with(".tmp") || name.ends_with(".json") || name.ends_with(CLAIM) || name.ends_with(STOP))
                 && old(&path)
                 && remove(&path)
             {
@@ -568,5 +592,51 @@ mod tests {
         assert_ne!(random_hex(8), random_hex(8));
         assert_eq!(clip("abcdef", 4), "abc…");
         assert_eq!(marker_path(Path::new("a/b.json")), PathBuf::from("a/b.claim"));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("dbmcp-unit-{name}-{}", random_hex(6)));
+        fs::create_dir_all(inbox_path(&root, "daz", 7)).unwrap();
+        root
+    }
+
+    #[test]
+    fn stop_markers() {
+        // rule M17: the marker is made only beside a request that is still there, and cleared once it ended
+        let root = scratch("stop");
+        assert!(!request_stop(&root, "daz", 7, "r1"), "no request: no marker");
+        assert!(!stop_path(&root, "daz", 7, "r1").exists());
+        fs::write(request_path(&root, "daz", 7, "r1"), "{}").unwrap();
+        assert!(request_stop(&root, "daz", 7, "r1"));
+        assert!(request_stop(&root, "daz", 7, "r1"), "asking twice does no harm");
+        assert_eq!(stop_path(&root, "daz", 7, "r1"), inbox_path(&root, "daz", 7).join("r1.stop"));
+        assert!(stop_path(&root, "daz", 7, "r1").exists());
+        clear_stop(&root, "daz", 7, "r1");
+        clear_stop(&root, "daz", 7, "r1");
+        assert!(!stop_path(&root, "daz", 7, "r1").exists());
+        // rule M14: a marker left behind (an old receiver never removes it) is swept with the request
+        assert!(request_stop(&root, "daz", 7, "r1"));
+        assert_eq!(sweep(&root, -1.0), 2);
+        assert!(!stop_path(&root, "daz", 7, "r1").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_cancelled_wait_says_whether_it_was_claimed() {
+        // rules M9 and M17: an unclaimed request is withdrawn; a claimed one may be running, so it can be asked to stop
+        let root = scratch("cancel");
+        let sender = json!({"app": "DazBlenderMCP", "app_version": "0", "plugin_version": "0"});
+        let request = send(&root, "daz", 7, "t", &json!({}), &sender, 60.0).unwrap();
+        let id = request["id"].as_str().unwrap();
+        let fate = wait(&root, "daz", 7, id, 60.0, 60.0, &|| true, 0.01).unwrap();
+        assert!(matches!(fate, Fate::Cancelled { claimed: false }));
+        assert!(!request_path(&root, "daz", 7, id).exists(), "withdrawn");
+        let request = send(&root, "daz", 7, "t", &json!({}), &sender, 60.0).unwrap();
+        let id = request["id"].as_str().unwrap();
+        assert!(take_marker(&marker_path(&request_path(&root, "daz", 7, id)))); // the receiver claims it
+        let fate = wait(&root, "daz", 7, id, 60.0, 60.0, &|| true, 0.01).unwrap();
+        assert!(matches!(fate, Fate::Cancelled { claimed: true }));
+        assert!(request_path(&root, "daz", 7, id).exists(), "a claimed request is left to its receiver");
+        let _ = fs::remove_dir_all(&root);
     }
 }

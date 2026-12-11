@@ -286,7 +286,7 @@ def slider_values(arm):
             out[name] = value
     warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
                 f"Daz, e.g. {skipped[0]}"] if skipped else []
-    changed = importer.changed_shapes(arm)
+    changed = importer.shapes_not_in_daz(arm)  # the rest shape may be one applied in Blender (plan item 21.2)
     if changed:
         warnings.append(f"{arm.name}: the shape was changed in Blender ({', '.join(changed[:4])}"
                         f"{' ...' if len(changed) > 4 else ''}); a pose preset holds no shape, so Daz shows the pose on "

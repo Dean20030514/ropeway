@@ -331,8 +331,10 @@ FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are mad
 def store_formulas(obj, rec):
     """Keeps on the mesh object of the figure record `rec` what add_correctives drives it from (format/SPEC.md "Slider
     updates"): controls, morph kinds (and bases), driven channels, offsets, scales, centres and ends (plan item 21.2
-    makes the rest skeleton from them), skeleton and pose channels."""
+    makes the rest skeleton from them), skeleton and pose channels; the record's id and the id of the figure it is
+    fitted to (plan item 21.2 drives a fitted figure again from its chain, `_fitted_chain`)."""
     obj[FORMULAS] = json.dumps({
+        "id": rec["id"], "conform_target": rec.get("conform_target"),
         "controls": rec.get("controls", []),
         "morphs": [dict({"name": m["name"], "kind": m["kind"], "control": m["control"]},
                         **({"base": m["base"]} if "base" in m else {}))
@@ -382,9 +384,9 @@ def _edit_bones(context, arm_obj, add):
         bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def _add_edit_bone(ebs, bone, parent_name):
+def set_bone_frame(eb, bone):
+    """Put the edit bone `eb` where the Daz bone record `bone` is (bone_frame): head, tail and roll."""
     head, tail, xb, yb, zb = bone_frame(bone)
-    eb = ebs.new(bone["name"])
     eb.head = head
     eb.tail = tail
     m = Matrix(((xb[0], yb[0], zb[0], head[0]),
@@ -394,6 +396,11 @@ def _add_edit_bone(ebs, bone, parent_name):
     length = eb.length
     eb.matrix = m
     eb.length = length
+
+
+def _add_edit_bone(ebs, bone, parent_name):
+    eb = ebs.new(bone["name"])
+    set_bone_frame(eb, bone)
     eb.use_connect = False
     eb.use_inherit_rotation = True
     eb.inherit_scale = "FULL"
@@ -626,6 +633,9 @@ def find_fitted_figure(context, fitted):
         else:
             why = problem
     if not fits:
+        if any(DAZ_SHAPE in rig for _obj, rig in named):  # plan item 21.2
+            return None, None, (f"{fitted['label']} in this scene has another shape ({why}): its shape was applied in "
+                                f"Blender, which Daz Studio does not have")
         return None, None, (f"{fitted['label']} in this scene has another shape ({why}): changed in Daz Studio since, "
                             f"or exported with other morphs")
     if len(fits) > 1:
@@ -1212,6 +1222,25 @@ def changed_shapes(rig):
             if s.get("shape") and abs(float(rig.get(s["prop"], 0.0)) - float(s["value"])) > 1e-6]
 
 
+DAZ_SHAPE = "dbb_daz_shape"  # on a Daz armature: JSON, shape slider id -> value in Daz, once a shape was applied
+
+
+def daz_shape(rig):
+    """Shape slider id -> the value the figure has in Daz: the shape it was sent with, or once a shape was applied in
+    Blender (plan item 21.2, `shapes.apply_shape`) the one Daz was last known to have."""
+    raw = rig.get(DAZ_SHAPE)
+    known = json.loads(raw) if raw else {}
+    return {str(s["id"]): float(known.get(str(s["id"]), s["value"])) for s in rig.get("dbb_sliders", [])
+            if s.get("shape")}
+
+
+def shapes_not_in_daz(rig):
+    """Labels of the shape sliders of `rig` whose value differs from the one the figure has in Daz (`daz_shape`)."""
+    daz = daz_shape(rig)
+    return [s["label"] for s in rig.get("dbb_sliders", [])
+            if s.get("shape") and abs(float(rig.get(s["prop"], 0.0)) - daz[str(s["id"])]) > 1e-6]
+
+
 def shape_lock(rig):
     """The name of the Rigify rig that locks the shape sliders of `rig` (`lock_shapes`), or None."""
     return rig.get(SHAPE_LOCK) or None if rig is not None else None
@@ -1269,16 +1298,8 @@ def add_slider_helpers(context, rig, recs):
         coll = rig.data.collections.get(SLIDER_HELPERS) or rig.data.collections.new(SLIDER_HELPERS)
         coll.is_visible = False
         for name, role in missing:
-            src = ebs[name]
             eb = ebs.new(helper_name(name, role))
-            if role == "figure":  # at the origin, along Z: its scale about its head is the figure's
-                eb.head = Vector((0.0, 0.0, 0.0))
-                eb.tail = Vector((0.0, 0.0, max((src.tail - src.head).length * 0.25, 0.01)))
-                eb.roll = 0.0
-            else:
-                eb.head = src.head.copy()
-                eb.tail = src.head + (src.tail - src.head) * 0.25
-                eb.roll = src.roll
+            place_helper(eb, ebs[name], role)
             eb.use_deform = False
             coll.assign(eb)
 
@@ -1316,6 +1337,20 @@ def add_slider_helpers(context, rig, recs):
                 setattr(c, k, v)
         order_constraints(pb)  # last, in this order, whatever order they came in
     return len(names)
+
+
+def place_helper(eb, src, role):
+    """Put the helper edit bone `eb` of role `role` where it goes for the Daz edit bone `src` (add_slider_helpers):
+    at its head along its first quarter, with its roll; a "figure" helper at the origin along Z, whose scale about
+    its head is the figure's."""
+    if role == "figure":
+        eb.head = Vector((0.0, 0.0, 0.0))
+        eb.tail = Vector((0.0, 0.0, max((src.tail - src.head).length * 0.25, 0.01)))
+        eb.roll = 0.0
+    else:
+        eb.head = src.head.copy()
+        eb.tail = src.head + (src.tail - src.head) * 0.25
+        eb.roll = src.roll
 
 
 class _Roles:

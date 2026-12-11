@@ -24,7 +24,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig
+from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig, shapes
 from .dbb_format import ifacialmocap
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
@@ -193,7 +193,13 @@ TRANSLATIONS = {
             "关闭或打开人物骨骼的 Daz 关节限位（Rigify 控制器没有限位）",
         ("*", "Daz Limits On"): "Daz 限位：开",
         ("*", "Daz Limits Off"): "Daz 限位：关",
-        ("*", "Set every Daz slider and ARKit name of the figure to 0"): "把人物的所有 Daz 滑块和 ARKit 名字设为 0",
+        ("*", "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz"):
+            "把人物的所有 Daz 滑块和 ARKit 名字设为 0，身材滑块回到从 Daz 发来时的身材",
+        ("Operator", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
+        ("*", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
+        ("*", "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"):
+            "把滑块现在给出的身材设为人物的静止身材，如同 Daz 按这个身材发送过来",
+        ("*", "The shape sliders are at the rest shape already"): "身材滑块已经是静止身材",
         ("*", "No slider matches"): "没有符合的滑块",
         ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
         ("Operator", "Import Face Capture"): "导入面捕录制",
@@ -810,6 +816,38 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DBB_OT_apply_shape(bpy.types.Operator):
+    """Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"""
+
+    bl_idname = "object.dbb_apply_shape"
+    bl_label = "Apply Shape to Rest Pose"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        rig = importer.slider_rig(context.active_object)
+        if rig is None:
+            return False
+        why = shapes.why_not(rig)
+        if why:
+            cls.poll_message_set(why)
+            return False
+        return True
+
+    def execute(self, context):
+        rig = importer.slider_rig(context.active_object)
+        try:
+            r = shapes.apply_shape(context, rig)
+        except shapes.ShapeError as e:  # our refusals are messages, not tracebacks
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        for w in r["warnings"]:
+            self.report({"WARNING"}, w)
+        self.report({"INFO"}, f"{rig.name}: shape applied, {r['bones']} bones and {len(r['meshes'])} meshes at the "
+                              f"new rest shape")
+        return {"FINISHED"}
+
+
 class DBB_OT_toggle_limits(bpy.types.Operator):
     """Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"""
 
@@ -1073,6 +1111,8 @@ class DBB_PT_sliders(bpy.types.Panel):
         locked = importer.shape_lock(rig)
         if locked:  # plan item 21.1: the Rigify rig was made at this shape
             layout.label(text=f"Shape locked: {locked} was made at this shape", icon="LOCKED")
+        elif any(s.get("shape") for s in rig.get("dbb_sliders", [])):  # plan item 21.2
+            layout.operator(DBB_OT_apply_shape.bl_idname, icon="ARMATURE_DATA")
         for key, items in groups.items():
             title = f"{key.replace('/Pose Controls/', '', 1)} ({len(items)})"
             if text or wm.dbb_slider_nonzero:  # a search shows what it found without opening groups
@@ -1160,7 +1200,7 @@ def menu_func_export(self, context):
 
 CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
-           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_toggle_limits,
+           DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
 

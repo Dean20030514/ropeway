@@ -12,21 +12,32 @@ when stdin closes (when started with --stdin-stop).
 import argparse
 import json
 import os
+import re
 import struct
 import sys
 import threading
 import time
 import zlib
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if __name__ == "__main__":
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+    sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from dbmcp import mailbox  # noqa: E402
 from dbmcp.mailbox import ToolError, image, text  # noqa: E402
 
+
+def server_version():
+    """dbmcp.exe's version (rust/Cargo.toml)."""
+    with open(os.path.join(ROOT, "rust", "Cargo.toml"), encoding="utf-8") as f:
+        return re.search(r'^version = "([^"]+)"', f.read(), re.M).group(1)
+
+
+# the fake plugins are of the server's version, so that no call gets the note of rule S21 unless a test asks for it
+VERSION = server_version()
 PROGRAMS = {
-    "daz": {"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": "0.1.0-fake"},
-    "blender": {"app": "Blender", "app_version": "5.2.0", "plugin_version": "0.1.0-fake"},
+    "daz": {"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": VERSION},
+    "blender": {"app": "Blender", "app_version": "5.2.0", "plugin_version": VERSION},
 }
 
 

@@ -147,6 +147,11 @@ def normalize(lines, paths):
     text = re.sub(r'(\\"confirm\\": \\")[0-9a-f]{16}(\\")', r"\1<token>\2", text)
     text = re.sub(r"confirm（[0-9a-f]{16}）", "confirm（<token>）", text)
     text = re.sub(r"仍不行时运行发布包里的 status\.cmd 自检，或在命令行运行 .*?status。", "<self-check>", text)
+    # the server's version in serverInfo and the fake plugins' (of the same version): a release keeps the session.
+    # Only there: a tool's description may name another program's version that happens to be the same
+    version = re.escape(fakeapp.VERSION)
+    text = re.sub(r'(serverInfo":\{[^{}]*"version":")' + version + '"', r'\1<version>"', text)  # and _meta's
+    text = re.sub(r'(\\"plugin_version\\": \\")' + version + r'\\"', r'\1<version>\\"', text)
     return text
 
 

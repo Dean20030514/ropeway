@@ -117,8 +117,9 @@ class Harness:
             raise AssertionError(f"no response to request {rid!r}")
         return message
 
-    def app(self, pid=4242, ticking=True, busy=None, tools=None, app="daz"):
-        listener = _support.listener(self.root, app=app, pid=pid, busy=busy, tools=tools)
+    def app(self, pid=4242, ticking=True, busy=None, tools=None, app="daz", plugin_version=None):
+        listener = _support.listener(self.root, app=app, pid=pid, busy=busy, tools=tools,
+                                     plugin_version=plugin_version)
         listener.start()
         self.listeners.append(listener)
         if ticking:
@@ -321,6 +322,67 @@ class ServerTest(unittest.TestCase):
         self.h.server.selected = 4242
         first.stop()
         self.assertIn("已不在监听", text_of(self.h.tool("get_app_info", rid=8)))
+
+    def test_restart_and_version_notes(self):
+        # rule S21: a block after the result says when the program the last call went to stopped listening and
+        # another answers, or the same process listens anew; and once per instance, a plugin of another version
+        def blocks(r):
+            return [c["text"] for c in r["result"]["content"] if c["type"] == "text"]
+
+        first = self.h.app(pid=4242)
+        r = self.h.tool("get_app_info", rid=1)
+        self.assertEqual(len(blocks(r)), 1, blocks(r))  # nothing to say about a first call
+        first.stop()
+        second = self.h.app(pid=5151)
+        r = self.h.tool("get_app_info", rid=2)
+        self.assertEqual(json.loads(blocks(r)[0])["app"], "DAZ Studio")  # the result stays where it was
+        self.assertEqual(blocks(r)[1], "注意：上次调用用的 DAZ Studio（pid 4242）已不在监听，这次用的是 pid 5151。"
+                         "如果是重启了 DAZ Studio，上次之后没保存的改动可能已经丢了：先用 get_scene_summary 看看现在的场景，再接着做。")
+        self.assertEqual(len(blocks(self.h.tool("get_app_info", rid=3))), 1)  # told once
+        # a chat (rule S19) whose own last call went elsewhere is told; one that has not called yet is not
+        self.assertEqual(len(blocks(self.leased("get_app_info", {}, 4, "chat-x"))), 1)
+
+        # the same process listening anew (Blender: the extension enabled again)
+        second.stop()
+        time.sleep(0.01)  # a later `started`
+        self.h.app(pid=5151)
+        r = self.h.tool("echo", {"text": "hi"}, rid=5)
+        self.assertEqual(blocks(r), ["hi", "注意：DAZ Studio（pid 5151）在上次调用之后重新开始了监听（可能打开了别的文件、重置了场景"
+                                     "或重新启用了插件），场景可能和上次不同：先用 get_scene_summary 看看现在的场景，再接着做。"])
+        r = self.leased("get_app_info", {}, 6, "chat-x")  # the chat's last call went to the earlier 5151
+        self.assertIn("重新开始了监听", blocks(r)[-1])
+
+        # switching to another instance that still listens is no restart
+        self.h.app(pid=6262)
+        self.h.tool("use_instance", {"pid": 6262}, rid=7)
+        self.assertEqual(len(blocks(self.h.tool("get_app_info", rid=8))), 1)
+        self.h.tool("use_instance", {"pid": 5151}, rid=9)
+        self.assertEqual(len(blocks(self.h.tool("get_app_info", rid=10))), 1)
+
+        # a plugin of another version: told once per instance, on errors too, whatever the chat
+        self.h.app(pid=7373, plugin_version="0.1.9")
+        self.h.tool("use_instance", {"pid": 7373}, rid=11)
+        r = self.h.tool("fail", {"message": "boom"}, rid=12)
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("boom", blocks(r)[0])
+        self.assertEqual(blocks(r)[1], f"注意：DAZ Studio（pid 7373）里的 DazBlenderMCP 插件是 0.1.9，服务器是 "
+                         f"{fakeapp.VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 "
+                         "install.cmd），再重开 DAZ Studio 和 AI 客户端。")
+        self.assertEqual(len(blocks(self.h.tool("get_app_info", rid=13))), 1)
+        self.leased("use_instance", {"pid": 7373}, 14, "chat-y")
+        self.assertEqual(len(blocks(self.leased("get_app_info", {}, 15, "chat-y"))), 1)
+
+        # a call that became a job (rule S17): the note comes with its result
+        def nap(call):
+            time.sleep(float(call.arguments["seconds"]))
+            return [mailbox.text("slept")]
+        self.h.app(pid=8484, plugin_version="9.9.9", tools={"nap": nap})
+        self.h.tool("use_instance", {"pid": 8484}, rid=16)
+        self.h.server.detach_s = 0.2
+        running = json.loads(blocks(self.h.tool("nap", {"seconds": 0.6}, rid=17))[0])
+        self.assertEqual(running["status"], "running")
+        r = self.h.tool("wait_for_job", {"job": running["job"], "wait_s": 5}, rid=18)
+        self.assertIn("插件是 9.9.9", blocks(r)[-1])
 
     def leased(self, name, arguments, rid, lease=None):
         """A 2026-07-28 tools/call from the Codex chat holding `lease` (rule S19), or from a client without leases."""

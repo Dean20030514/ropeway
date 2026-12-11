@@ -256,6 +256,17 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   still null), and so do the values of `value`, `default` and `custom_properties`, which are data
   (`src/dbmcp/pyrun.py` `lean`, `lean` in `rust/src/content.rs` and the same in the Daz tool script). Each server's
   `instructions` say so in one sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
+- **S21 Instance notes.** The server remembers, per lease (S19; one for calls without a lease), the instance its last
+  call to this server's own app went to (pid and presence `started`). A call to that app gets one more text block,
+  after the result's own (an error's too; a job's result carries it, S17; S13's cut does not apply to it), in
+  Chinese, when the instance it goes to is another and the one before no longer listens (it may have been restarted:
+  changes not saved since may be lost), or is the same process listening anew with another `started` (another file
+  may have been opened, the scene reset or the plugin enabled again). Choosing another instance that still listens
+  (S11) is not noted. Once per instance (pid and `started`) per server process, a call is also told when the
+  instance's `plugin_version` differs from the server's version, with what to do (install both sides from one
+  release, then reopen the program and the client). Each note asks to look at the scene (`get_scene_summary`) before
+  going on. The other app's instance in S18 gets no notes; the server's own tools (`list_instances`, `use_instance`)
+  give none and do not count as calls.
 
 ## DAZ Studio side
 

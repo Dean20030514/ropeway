@@ -46,6 +46,8 @@ const MAX_LEASE_CHARS: usize = 200;
 pub const PROGRESS_EVERY_S: f64 = 5.0; // S17
 const JOB_TTL_S: f64 = 1800.0; // S17: a finished job's result is kept this long
 const MAX_JOBS: usize = 50;
+const MAX_TOLD: usize = 100; // S21: instances remembered as told of another plugin version
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what tests/test_server.py sets on the server
 
 /// rule S18: the composite tool -> (the first step here, the second in the other app, the argument choosing the other)
@@ -157,6 +159,7 @@ struct Call {
     started: f64,
     done: Event,
     st: Mutex<CallState>,
+    notes: Mutex<Vec<String>>, // rule S21: told after the result, in a text block of their own
 }
 
 struct Token {
@@ -175,6 +178,8 @@ struct State {
     tokens: Vec<(String, Token)>,
     jobs: Vec<(String, Arc<Call>)>,
     leases: Vec<(String, Option<i64>)>,
+    seen: Vec<(Option<String>, i64, String)>, // S21: per lease (None: none), the pid and `started` its last call used
+    told: Vec<String>,                        // S21: the instances ("<pid> <started>") told of another plugin version
 }
 
 struct Settings {
@@ -633,6 +638,7 @@ impl Server {
         {
             let mut st = lock(&self.state);
             st.leases.retain(|(k, _)| *k != lease);
+            st.seen.retain(|(l, _, _)| l.as_deref() != Some(lease.as_str()));
             st.jobs.retain(|(_, c)| c.lease.as_deref() != Some(lease.as_str()));
             st.tokens.retain(|(_, t)| t.lease.as_deref() != Some(lease.as_str()));
         }
@@ -716,6 +722,7 @@ impl Server {
             started: self.clock(),
             done: Event::new(),
             st: Mutex::new(CallState::default()),
+            notes: Mutex::new(Vec::new()),
         });
         {
             let mut st = lock(&self.state);
@@ -797,21 +804,65 @@ impl Server {
         }
     }
 
+    /// Rule S21, for a call going to `instance` of this server's app: the program the caller's last call went to has
+    /// stopped listening since (restarted: unsaved changes may be lost), or listens anew in the same process; and,
+    /// once per instance, its plugin is another version than this server. Kept on the call, told after its result.
+    fn notice(&self, call: &Call, instance: &Value) {
+        let pid = instance["pid"].as_i64().unwrap_or(0);
+        let started = py_str(&instance["started"]);
+        let name = self.app_name;
+        let before = {
+            let mut st = lock(&self.state);
+            let before = st.seen.iter().position(|(l, _, _)| *l == call.lease).map(|i| st.seen.remove(i));
+            st.seen.push((call.lease.clone(), pid, started.clone()));
+            while st.seen.len() > MAX_LEASES + 1 {
+                st.seen.remove(0);
+            }
+            before
+        };
+        let mut notes = Vec::new();
+        let look = "先用 get_scene_summary 看看现在的场景，再接着做。";
+        match before {
+            Some((_, p0, s0)) if p0 == pid && s0 != started => notes.push(format!(
+                "注意：{name}（pid {pid}）在上次调用之后重新开始了监听（可能打开了别的文件、重置了场景或重新启用了插件），场景可能和上次不同：{look}"
+            )),
+            Some((_, p0, _)) if p0 != pid && !mailbox::is_listening(&self.root, &self.app, p0) => notes.push(format!(
+                "注意：上次调用用的 {name}（pid {p0}）已不在监听，这次用的是 pid {pid}。如果是重启了 {name}，上次之后没保存的改动可能已经丢了：{look}"
+            )),
+            _ => {}
+        }
+        let plugin = py_str(&instance["program"]["plugin_version"]);
+        if plugin != VERSION {
+            let key = format!("{pid} {started}");
+            let mut st = lock(&self.state);
+            if !st.told.contains(&key) {
+                st.told.push(key);
+                while st.told.len() > MAX_TOLD {
+                    st.told.remove(0);
+                }
+                notes.push(format!(
+                    "注意：{name}（pid {pid}）里的 DazBlenderMCP 插件是 {plugin}，服务器是 {VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 install.cmd），再重开 {name} 和 AI 客户端。"
+                ));
+            }
+        }
+        lock(&call.notes).extend(notes);
+    }
+
     /// On a worker thread: an app tool through the mailbox, or a "local" tool. The result answers the call, or waits
     /// in its job when the call detached meanwhile (S17).
     fn run_tool(self: &Arc<Self>, call: &Arc<Call>, definition: &Value, arguments: &Value) {
         let cancel = call.cancel.clone();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if definition["_runs"] == "local" {
-                self.local_tool(definition["name"].as_str().unwrap_or_default(), arguments, &cancel, &call.lease)
+                self.local_tool(call, definition["name"].as_str().unwrap_or_default(), arguments)
             } else if definition.get("_confirm") == Some(&json!(true)) {
-                self.call_confirmed(definition, arguments, &cancel, &call.lease)
+                self.call_confirmed(call, definition, arguments)
             } else {
-                self.call_app(definition, arguments, &cancel, None, None, None, &call.lease)
+                self.call_app(call, definition, arguments, None, None, None)
             }
         }));
         let outcome = outcome.unwrap_or_else(|p| Err(Fail::Internal("RuntimeError".into(), panic_text(&p))));
-        let result = match outcome {
+        let mut result = match outcome {
             Ok(r) => r,
             Err(Fail::Tool(text)) => failure(text),
             Err(Fail::Internal(kind, text)) => {
@@ -819,6 +870,12 @@ impl Server {
                 failure(format!("服务器内部错误：{kind}: {text}"))
             }
         };
+        let notes = std::mem::take(&mut *lock(&call.notes));
+        if !notes.is_empty()
+            && let Some(content) = result["content"].as_array_mut()
+        {
+            content.push(json!({"type": "text", "text": notes.join("\n")})); // last: readers of block 0 keep working
+        }
         let detached = {
             let mut st = lock(&self.state);
             if let Some(i) = st.inflight.iter().position(|(k, e)| *k == call.key && Arc::ptr_eq(e, &call.cancel)) {
@@ -836,11 +893,11 @@ impl Server {
         }
     }
 
-    fn local_tool(&self, name: &str, arguments: &Value, cancel: &Event, lease: &Option<String>) -> Result<Value, Fail> {
+    fn local_tool(&self, call: &Call, name: &str, arguments: &Value) -> Result<Value, Fail> {
         match name {
-            "wait_for_job" => self.tool_wait_for_job(arguments, cancel, lease),
-            "send_to_blender" | "send_to_daz" => self.send_across(name, arguments, cancel, lease),
-            "search_content" => self.tool_search_content(arguments, cancel, lease),
+            "wait_for_job" => self.tool_wait_for_job(arguments, &call.cancel, &call.lease),
+            "send_to_blender" | "send_to_daz" => self.send_across(call, name, arguments),
+            "search_content" => self.tool_search_content(call, arguments),
             other => Err(Fail::Internal(
                 "AttributeError".into(),
                 format!("'Server' object has no attribute '_tool_{other}'"),
@@ -980,19 +1037,14 @@ impl Server {
     /// Rule S16: a tool that overwrites or deletes. Without `confirm` the app runs it, or answers a preview that
     /// becomes a one-time token here; with `confirm` the token must match this tool, these arguments and the same
     /// instance, and the app gets the preview's fingerprint to check that nothing changed since.
-    fn call_confirmed(
-        &self,
-        definition: &Value,
-        arguments: &Value,
-        cancel: &Event,
-        lease: &Option<String>,
-    ) -> Result<Value, Fail> {
+    fn call_confirmed(&self, call: &Call, definition: &Value, arguments: &Value) -> Result<Value, Fail> {
+        let lease = &call.lease;
         let mut plain = arguments.as_object().cloned().unwrap_or_default();
         plain.shift_remove("confirm");
         let plain = Value::Object(plain);
         let key = pyjson::sorted_compact(&plain);
         let Some(token) = arguments.get("confirm").filter(|t| !t.is_null()) else {
-            return self.call_app(definition, &plain, cancel, None, Some(&key), None, lease);
+            return self.call_app(call, definition, &plain, None, Some(&key), None);
         };
         let token = token.as_str().unwrap_or_default().to_string();
         let entry = {
@@ -1014,7 +1066,7 @@ impl Server {
         }
         let mut confirmed = plain.as_object().cloned().unwrap_or_default();
         confirmed.insert(CONFIRMED.into(), json!(entry.fingerprint));
-        self.call_app(definition, &Value::Object(confirmed), cancel, Some(entry.pid), None, None, lease)
+        self.call_app(call, definition, &Value::Object(confirmed), Some(entry.pid), None, None)
     }
 
     /// S16: an app's preview is one text block, a JSON object with `needs_confirmation` true and a `fingerprint`; it
@@ -1061,17 +1113,16 @@ impl Server {
 
     /// An app tool through the mailbox. `pid`: the instance a confirmed call must go to (S16); `preview_key`: the
     /// arguments of a confirmable call, whose reply may be a preview; `app`: the other app, instance `pid` (S18).
-    #[allow(clippy::too_many_arguments)]
     fn call_app(
         &self,
+        call: &Call,
         definition: &Value,
         arguments: &Value,
-        cancel: &Event,
         pid: Option<i64>,
         preview_key: Option<&str>,
         app: Option<&str>,
-        lease: &Option<String>,
     ) -> Result<Value, Fail> {
+        let (cancel, lease) = (&call.cancel, &call.lease);
         let name = definition["name"].as_str().unwrap_or_default();
         let app = app.unwrap_or(&self.app);
         let app_name = mailbox::app_name(app);
@@ -1079,6 +1130,7 @@ impl Server {
             self.peer(app, pid, name)?
         } else {
             let instance = self.instance(lease)?;
+            self.notice(call, &instance);
             if let Some(pid) = pid
                 && instance["pid"].as_i64() != Some(pid)
             {
@@ -1200,13 +1252,7 @@ impl Server {
 
     /// S18: the first step in this app, then the second in the other app on the package the first made. Each request
     /// is what a separate call of that tool would send.
-    fn send_across(
-        &self,
-        name: &str,
-        arguments: &Value,
-        cancel: &Event,
-        lease: &Option<String>,
-    ) -> Result<Value, Fail> {
+    fn send_across(&self, call: &Call, name: &str, arguments: &Value) -> Result<Value, Fail> {
         let (first, second, pid_key) = sends(name);
         let other = peer_of(&self.app);
         let other_name = mailbox::app_name(other);
@@ -1214,7 +1260,7 @@ impl Server {
         let peer = self.peer(other, arguments.get(pid_key).and_then(Value::as_i64), second)?; // before anything is exported
         let first_def = self.tool(first).cloned().unwrap_or_default();
         let export_args = arguments.get("export").cloned().unwrap_or_else(|| json!({}));
-        let exported = match self.call_app(&first_def, &export_args, cancel, None, None, None, lease) {
+        let exported = match self.call_app(call, &first_def, &export_args, None, None, None) {
             Ok(r) => r,
             Err(Fail::Tool(e)) => return Err(tool_fail(format!("第一步 {first} 失败，没有发给 {other_name}：{e}"))),
             Err(e) => return Err(e),
@@ -1237,19 +1283,18 @@ impl Server {
         let retry = format!(
             "第一步 {first} 已完成，交换包在 {manifest}。可以用 {other_name} 服务器的 {second} 单独重试，manifest 填这个路径。"
         );
-        if cancel.is_set() {
+        if call.cancel.is_set() {
             return Ok(failure(format!("已取消，没有发给 {other_name}。{retry}")));
         }
         let mut import_args = Map::new();
         import_args.insert("manifest".into(), json!(manifest));
         import_args.extend(arguments.get("import").and_then(Value::as_object).cloned().unwrap_or_default());
         let peer_pid = peer["pid"].as_i64();
-        let loaded =
-            match self.call_app(&second_def, &Value::Object(import_args), cancel, peer_pid, None, Some(other), lease) {
-                Ok(r) => r,
-                Err(Fail::Tool(e)) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}"))),
-                Err(e) => return Err(e),
-            };
+        let loaded = match self.call_app(call, &second_def, &Value::Object(import_args), peer_pid, None, Some(other)) {
+            Ok(r) => r,
+            Err(Fail::Tool(e)) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}"))),
+            Err(e) => return Err(e),
+        };
         if loaded["isError"] == json!(true) {
             return Ok(failure(format!("第二步 {second} 失败：{} {retry}", text_of(&loaded))));
         }
@@ -1273,9 +1318,9 @@ impl Server {
     // ------------------------------------------------------------ local tools (rule S15)
 
     /// Search the content directories Daz Studio reports (get_app_info) for .duf files, in this process.
-    fn tool_search_content(&self, arguments: &Value, cancel: &Event, lease: &Option<String>) -> Result<Value, Fail> {
+    fn tool_search_content(&self, call: &Call, arguments: &Value) -> Result<Value, Fail> {
         let info_def = self.tool("get_app_info").cloned().unwrap_or_default();
-        let info = self.call_app(&info_def, &json!({}), cancel, None, None, None, lease)?;
+        let info = self.call_app(call, &info_def, &json!({}), None, None, None)?;
         if info["isError"] == json!(true) {
             return Ok(info);
         }

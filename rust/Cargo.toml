@@ -13,9 +13,12 @@ publish = false
 
 # The only external crates (human decision 2026-12-10, plan item 30). preserve_order keeps JSON objects in the
 # order they were written, as Python's dicts do: tools/list and every reply must match the Python server byte for byte.
+# float_roundtrip reads every number as Python does (without it 6.626e-34 read as 6.626000000000001e-34).
 [dependencies]
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
+# the installer: registry, UAC, processes, the console; content search: junctions
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = 3

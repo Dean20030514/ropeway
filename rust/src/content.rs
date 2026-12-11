@@ -135,8 +135,9 @@ fn sorted_names(dir: &Path) -> (Vec<String>, Vec<String>) {
     if let Ok(entries) = fs::read_dir(dir) {
         for e in entries.flatten() {
             let Ok(name) = e.file_name().into_string() else { continue };
-            // os.walk: a directory is what follows links to one; links themselves are not walked into
-            let is_link = e.file_type().is_ok_and(|t| t.is_symlink());
+            // os.walk: a directory is what follows links to one; symbolic links themselves are not walked into, but
+            // junctions are (os.path.islink is false for them; Rust's is_symlink() is true for both)
+            let is_link = crate::win::reparse_tag(&e.path()) == Some(crate::win::IO_REPARSE_TAG_SYMLINK);
             if e.path().is_dir() {
                 if !is_link {
                     dirs.push(name);
@@ -349,6 +350,29 @@ pub fn lean(value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn junctions_are_walked_into_as_os_walk_does() {
+        let lib = std::env::temp_dir().join(format!(
+            "dbmcp-unit walk {}-{}",
+            std::process::id(),
+            crate::mailbox::random_hex(4)
+        ));
+        let target = lib.join("People").join("Real");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("a.duf"), b"{}").unwrap();
+        let junction = lib.join("People").join("Linked");
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&target)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        assert_eq!(walk(&lib), vec!["/People/Linked/a.duf".to_string(), "/People/Real/a.duf".to_string()]);
+        fs::remove_dir(&junction).unwrap(); // the junction only, not what it points to
+        fs::remove_dir_all(&lib).unwrap();
+    }
 
     #[test]
     fn asset_types() {

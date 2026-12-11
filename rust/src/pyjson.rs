@@ -29,6 +29,48 @@ pub fn sorted_compact(value: &Value) -> String {
     out
 }
 
+/// `json.dumps(value, indent=indent, ensure_ascii=False)`: the installer's files (Cursor's mcp.json, install.json).
+pub fn indented(value: &Value, indent: usize) -> String {
+    fn go(out: &mut String, value: &Value, indent: usize, level: usize) {
+        let pad = |out: &mut String, level: usize| {
+            out.push('\n');
+            out.push_str(&" ".repeat(indent * level));
+        };
+        match value {
+            Value::Array(items) if !items.is_empty() => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    pad(out, level + 1);
+                    go(out, item, indent, level + 1);
+                }
+                pad(out, level);
+                out.push(']');
+            }
+            Value::Object(map) if !map.is_empty() => {
+                out.push('{');
+                for (i, (key, item)) in map.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    pad(out, level + 1);
+                    write_str(out, key);
+                    out.push_str(": ");
+                    go(out, item, indent, level + 1);
+                }
+                pad(out, level);
+                out.push('}');
+            }
+            other => write(out, other, ", ", ": ", false),
+        }
+    }
+    let mut out = String::new();
+    go(&mut out, value, indent, 0);
+    out
+}
+
 /// A JSON string literal of `text`, as `json.dumps(text, ensure_ascii=False)` writes it.
 pub fn quote(text: &str) -> String {
     let mut out = String::new();

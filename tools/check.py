@@ -21,7 +21,7 @@ BLENDER_VERSIONS = ("5.2", "5.3")
 BLENDER_ROOT = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")
 RUST = os.path.join(ROOT, "rust")
 EXE = os.path.join(ROOT, "build", "rust", "debug", "dbmcp.exe")
-EXE_TESTS = ("test_server.py", "test_send.py", "test_stdio.py", "test_parity.py")  # what DBMCP_EXE switches over
+EXE_TESTS = ("test_server.py", "test_send.py", "test_stdio.py", "test_parity.py", "test_installer_exe.py")  # what DBMCP_EXE switches over
 
 
 def interpreters():

@@ -2,23 +2,30 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! dbmcp: the DazBlenderMCP server (MCP over stdio), one program registered as two MCP servers.
+//! dbmcp: the DazBlenderMCP server (MCP over stdio), one program registered as two MCP servers, and its installer.
 //!
 //! `dbmcp serve --app daz|blender [--mailbox <folder>]` serves Daz Studio or Blender; the word `serve` may be left out.
+//! `dbmcp install|uninstall|status [options]` installs, removes or checks DazBlenderMCP (plan item 30.2).
+//! `dbmcp --version` prints `dbmcp <version>`.
 
 mod catalog;
 mod content;
+mod installer;
 mod mailbox;
 mod pyjson;
 mod records;
 mod server;
+mod toml;
+mod win;
 
 use serde_json::Value;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-const USAGE: &str = "usage: dbmcp [serve] --app {blender,daz} [--mailbox MAILBOX]";
+const USAGE: &str = "usage: dbmcp [serve] --app {blender,daz} [--mailbox MAILBOX]
+       dbmcp {install,uninstall,status} [options] (dbmcp install --help)
+       dbmcp --version";
 
 fn usage_error(message: &str) -> ExitCode {
     eprintln!("{USAGE}\ndbmcp: error: {message}");
@@ -80,6 +87,14 @@ fn parse(argv: &[String]) -> Result<Args, String> {
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    match argv.first().map(String::as_str) {
+        Some("install" | "uninstall" | "status") => return ExitCode::from(installer::main(&argv)),
+        Some("--version") => {
+            println!("dbmcp {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
     let args = match parse(&argv) {
         Ok(a) => a,
         Err(e) => return usage_error(&e),

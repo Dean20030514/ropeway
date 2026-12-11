@@ -51,7 +51,10 @@ DIALOG = {"kind": "dialog", "title": '缺少文件 "G9"', "text": "Skip?\nIgnore
           "buttons": ["是", "否\t"]}
 # what a preview, an export and an import put into results the server writes again: floats in every form Python
 # writes, big and negative integers, escapes
-NUMBERS = {"floats": [0.1, 1e-05, 1.5e-07, 123456789012345.6, 1e16, 2.5e+20, -0.0, 3.0, 1 / 3, 6.02214076e23],
+# 6.626e-34 read one bit off with serde_json's default number reader (plan item 30.2: float_roundtrip); the four after
+# it are the edges of floats
+NUMBERS = {"floats": [0.1, 1e-05, 1.5e-07, 123456789012345.6, 1e16, 2.5e+20, -0.0, 3.0, 1 / 3, 6.02214076e23,
+                      6.626e-34, 2.2250738585072014e-308, 5e-324, 1.7976931348623157e+308, 8.98846567431158e+307],
            "ints": [0, -7, 9007199254740993, 18446744073709551615], "text": 'é "q" \\ \x01\x7f\u2028😀',
            "empty": {}, "nested": [[], [{}], {"a": None, "b": True}]}
 

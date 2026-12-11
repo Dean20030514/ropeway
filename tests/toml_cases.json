@@ -1,0 +1,590 @@
+[
+ [
+  "model = \"gpt-6\"\n\n[mcp_servers.node_repl]\ncommand = 'C:\\Tools\\node_repl.exe'\nargs = []\n\n[mcp_servers.daz]\ncommand = \"uvx\"\nargs = [\"daz-mcp-server@0.10.0\"]\n\n[mcp_servers.daz.env]\nDAZ_PORT = \"18811\"\n",
+  {
+   "model": "gpt-6",
+   "mcp_servers": {
+    "node_repl": {
+     "command": "C:\\Tools\\node_repl.exe",
+     "args": []
+    },
+    "daz": {
+     "command": "uvx",
+     "args": [
+      "daz-mcp-server@0.10.0"
+     ],
+     "env": {
+      "DAZ_PORT": "18811"
+     }
+    }
+   }
+  }
+ ],
+ [
+  "[mcp_servers.x]\ncommand = \"a\"\nenv = { KEY = \"v\", OTHER = \"w\" }\nstartup_timeout_sec = 30\n",
+  {
+   "mcp_servers": {
+    "x": {
+     "command": "a",
+     "env": {
+      "KEY": "v",
+      "OTHER": "w"
+     },
+     "startup_timeout_sec": 30
+    }
+   }
+  }
+ ],
+ [
+  "developer_instructions = \"\"\"\nline one\n  [mcp_servers.daz]\nline three\"\"\"\n[a]\nb = 1\n",
+  {
+   "developer_instructions": "line one\n  [mcp_servers.daz]\nline three",
+   "a": {
+    "b": 1
+   }
+  }
+ ],
+ [
+  "notice = '''\n[mcp_servers.daz]\ncommand = 'x'\n'''\n",
+  {
+   "notice": "[mcp_servers.daz]\ncommand = 'x'\n"
+  }
+ ],
+ [
+  "[profiles.fast]\nmodel = \"gpt-6-mini\"\n[profiles.\"with space\"]\nmodel = \"m\"\n",
+  {
+   "profiles": {
+    "fast": {
+     "model": "gpt-6-mini"
+    },
+    "with space": {
+     "model": "m"
+    }
+   }
+  }
+ ],
+ [
+  "a = 1\r\nb = 2\r\n[t]\r\nc = 'x'\r\n",
+  {
+   "a": 1,
+   "b": 2,
+   "t": {
+    "c": "x"
+   }
+  }
+ ],
+ [
+  "# only a comment\n\n   \n",
+  {}
+ ],
+ [
+  "",
+  {}
+ ],
+ [
+  "a.b.c = 1\na.b.d = 2\na.e = 3\n",
+  {
+   "a": {
+    "b": {
+     "c": 1,
+     "d": 2
+    },
+    "e": 3
+   }
+  }
+ ],
+ [
+  "\"quoted key\" = 1\n'literal key' = 2\n\"\" = 3\n",
+  {
+   "quoted key": 1,
+   "literal key": 2,
+   "": 3
+  }
+ ],
+ [
+  "a . b = 1\n",
+  {
+   "a": {
+    "b": 1
+   }
+  }
+ ],
+ [
+  "1234 = \"digits\"\n-_ = \"dash\"\n",
+  {
+   "1234": "digits",
+   "-_": "dash"
+  }
+ ],
+ [
+  "\"a.b\" = 1\na.b = 2\n",
+  {
+   "a.b": 1,
+   "a": {
+    "b": 2
+   }
+  }
+ ],
+ [
+  "[a]\nb.c = 1\n[a.b.d]\ne = 2\n",
+  {
+   "a": {
+    "b": {
+     "c": 1,
+     "d": {
+      "e": 2
+     }
+    }
+   }
+  }
+ ],
+ [
+  "[x.y.z.w]\n[x]\n",
+  {
+   "x": {
+    "y": {
+     "z": {
+      "w": {}
+     }
+    }
+   }
+  }
+ ],
+ [
+  "[a.b]\nc = 1\n[a]\nd = 2\n",
+  {
+   "a": {
+    "b": {
+     "c": 1
+    },
+    "d": 2
+   }
+  }
+ ],
+ [
+  "a = \"tab\\there\\nnew \\\"q\\\" \\\\ \\u00e9 \\U0001F600 \\b\\f\\r\"",
+  {
+   "a": "tab\there\nnew \"q\" \\ é 😀 \b\f\r"
+  }
+ ],
+ [
+  "a = \"\\e\\x41\"",
+  {
+   "a": "\u001bA"
+  }
+ ],
+ [
+  "a = \"\"\"\nfirst\nsecond\"\"\"\n",
+  {
+   "a": "first\nsecond"
+  }
+ ],
+ [
+  "a = \"\"\"\\\n    folded \\\n    line\"\"\"\n",
+  {
+   "a": "folded line"
+  }
+ ],
+ [
+  "a = \"\"\"ends with quotes\"\"\"\"\"\n",
+  {
+   "a": "ends with quotes\"\""
+  }
+ ],
+ [
+  "a = '''x''''\n",
+  {
+   "a": "x'"
+  }
+ ],
+ [
+  "a = 'C:\\path\\no escapes'\n",
+  {
+   "a": "C:\\path\\no escapes"
+  }
+ ],
+ [
+  "a = '''\nraw \\n\n'''\n",
+  {
+   "a": "raw \\n\n"
+  }
+ ],
+ [
+  "a = \"x\" # comment\n",
+  {
+   "a": "x"
+  }
+ ],
+ [
+  "a = 0\nb = +17\nc = -5\nd = 1_000\ne = 0xDEAD_beef\nf = 0o755\ng = 0b1101\n",
+  {
+   "a": 0,
+   "b": 17,
+   "c": -5,
+   "d": 1000,
+   "e": 3735928559,
+   "f": 493,
+   "g": 13
+  }
+ ],
+ [
+  "a = 3.14\nb = -0.01\nc = 5e+22\nd = 1e06\ne = -2E-2\nf = 6.626e-34\ng = 224_617.445_991\n",
+  {
+   "a": 3.14,
+   "b": -0.01,
+   "c": 5e+22,
+   "d": 1000000.0,
+   "e": -0.02,
+   "f": 6.626e-34,
+   "g": 224617.445991
+  }
+ ],
+ [
+  "a = inf\nb = +inf\nc = -inf\nd = nan\ne = +nan\nf = -0.0\n",
+  {
+   "a": "<inf>",
+   "b": "<inf>",
+   "c": "<-inf>",
+   "d": "<nan>",
+   "e": "<nan>",
+   "f": -0.0
+  }
+ ],
+ [
+  "a = 9223372036854775807\nb = -9223372036854775808\n",
+  {
+   "a": 9223372036854775807,
+   "b": -9223372036854775808
+  }
+ ],
+ [
+  "a = true\nb = false\n",
+  {
+   "a": true,
+   "b": false
+  }
+ ],
+ [
+  "a = 1979-05-27T07:32:00Z\nb = 1979-05-27T00:32:00-07:00\nc = 1979-05-27 07:32:00.999999\n",
+  {
+   "a": "<datetime>",
+   "b": "<datetime>",
+   "c": "<datetime>"
+  }
+ ],
+ [
+  "a = 1979-05-27\nb = 07:32:00\nc = 00:32:00.5\nd = 1979-05-27t07:32:00+05:30\n",
+  {
+   "a": "<datetime>",
+   "b": "<datetime>",
+   "c": "<datetime>",
+   "d": "<datetime>"
+  }
+ ],
+ [
+  "a = 07:32\nb = 1979-05-27T07:32Z\n",
+  {
+   "a": "<datetime>",
+   "b": "<datetime>"
+  }
+ ],
+ [
+  "a = 2024-02-29\n",
+  {
+   "a": "<datetime>"
+  }
+ ],
+ [
+  "a = [1, 2, 3]\nb = [\"x\", 'y']\nc = [[1, 2], [\"a\"]]\nd = [1, \"mixed\", 2.0, true]\n",
+  {
+   "a": [
+    1,
+    2,
+    3
+   ],
+   "b": [
+    "x",
+    "y"
+   ],
+   "c": [
+    [
+     1,
+     2
+    ],
+    [
+     "a"
+    ]
+   ],
+   "d": [
+    1,
+    "mixed",
+    2.0,
+    true
+   ]
+  }
+ ],
+ [
+  "a = [\n  1, # one\n  2,\n]\n",
+  {
+   "a": [
+    1,
+    2
+   ]
+  }
+ ],
+ [
+  "a = {}\nb = { x = 1, y = { z = \"w\" } }\nc = { d.e = 1 }\n",
+  {
+   "a": {},
+   "b": {
+    "x": 1,
+    "y": {
+     "z": "w"
+    }
+   },
+   "c": {
+    "d": {
+     "e": 1
+    }
+   }
+  }
+ ],
+ [
+  "a = {\n  x = 1, # first\n  y = 2,\n}\n",
+  {
+   "a": {
+    "x": 1,
+    "y": 2
+   }
+  }
+ ],
+ [
+  "a = [{ x = 1 }, { x = 2 }]\n",
+  {
+   "a": [
+    {
+     "x": 1
+    },
+    {
+     "x": 2
+    }
+   ]
+  }
+ ],
+ [
+  "[[p]]\nname = \"a\"\n[[p]]\nname = \"b\"\n[p.sub]\nx = 1\n[[p.items]]\ny = 2\n",
+  {
+   "p": [
+    {
+     "name": "a"
+    },
+    {
+     "name": "b",
+     "sub": {
+      "x": 1
+     },
+     "items": [
+      {
+       "y": 2
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ [
+  "[a]\n[[a.b]]\nc = 1\n[[a.b]]\nc = 2\n",
+  {
+   "a": {
+    "b": [
+     {
+      "c": 1
+     },
+     {
+      "c": 2
+     }
+    ]
+   }
+  }
+ ],
+ [
+  "a = 1\na = 2\n",
+  null
+ ],
+ [
+  "[a]\n[a]\n",
+  null
+ ],
+ [
+  "[a]\nb = 1\n[a.b]\n",
+  null
+ ],
+ [
+  "[a]\nb.c = 1\n[a.b]\n",
+  null
+ ],
+ [
+  "[a.b]\nc = 1\n[a]\nb.d = 2\n",
+  null
+ ],
+ [
+  "a.b = 1\n[a]\n",
+  null
+ ],
+ [
+  "a = {}\n[a.b]\n",
+  null
+ ],
+ [
+  "a = { b = 1 }\na.c = 2\n",
+  null
+ ],
+ [
+  "a = [1]\n[[a]]\n",
+  null
+ ],
+ [
+  "[[a]]\n[a]\n",
+  null
+ ],
+ [
+  "a = { b = 1, b = 2 }\n",
+  null
+ ],
+ [
+  "a = { b = { c = 1 }, b.d = 2 }\n",
+  null
+ ],
+ [
+  "a = \"unterminated\n",
+  null
+ ],
+ [
+  "a = \"bad \\q escape\"\n",
+  null
+ ],
+ [
+  "a = \"\\uD800\"\n",
+  null
+ ],
+ [
+  "a = \"\\u12\"\n",
+  null
+ ],
+ [
+  "a = 'no\nnewline'\n",
+  null
+ ],
+ [
+  "a = \"\"\"x\u0001\"\"\"\n",
+  null
+ ],
+ [
+  "a = 01\n",
+  null
+ ],
+ [
+  "a = 1__0\n",
+  null
+ ],
+ [
+  "a = _1\n",
+  null
+ ],
+ [
+  "a = 1_\n",
+  null
+ ],
+ [
+  "a = 1.\n",
+  null
+ ],
+ [
+  "a = .5\n",
+  null
+ ],
+ [
+  "a = 1e\n",
+  null
+ ],
+ [
+  "a = +0x10\n",
+  null
+ ],
+ [
+  "a = 0x\n",
+  null
+ ],
+ [
+  "a = tru\n",
+  null
+ ],
+ [
+  "a = \n",
+  null
+ ],
+ [
+  "a b = 1\n",
+  null
+ ],
+ [
+  "a = 1 b = 2\n",
+  null
+ ],
+ [
+  "a = 2023-02-30\n",
+  null
+ ],
+ [
+  "a = 0000-01-01\n",
+  null
+ ],
+ [
+  "a = 1979-05-27T25:00:00\n",
+  null
+ ],
+ [
+  "# bad \u0001 comment\n",
+  null
+ ],
+ [
+  "[a]]\n",
+  null
+ ],
+ [
+  "[[a]\n",
+  null
+ ],
+ [
+  "[a\n",
+  null
+ ],
+ [
+  "a = 1\rb = 2\n",
+  null
+ ],
+ [
+  "= 1\n",
+  null
+ ],
+ [
+  "a = [1 2]\n",
+  null
+ ],
+ [
+  "a = { b = 1 c = 2 }\n",
+  null
+ ],
+ [
+  "a = [1, 2\n",
+  null
+ ],
+ [
+  "a = \"\"\"unterminated\n",
+  null
+ ],
+ [
+  "a = '''unterminated\n",
+  null
+ ]
+]

@@ -256,7 +256,11 @@ def main():
     tags = sorted(t for t in os.listdir(out_root) if os.path.isfile(os.path.join(out_root, t, "expected.json")))
     with open(os.path.join(out_root, "job.json"), "w", encoding="ascii") as f:
         json.dump({"root": out_root.replace("\\", "/"), "tags": tags}, f, indent=1)
-    ok = all(info[g["name"]]["outward_faces"] == info[g["name"]]["faces"] and not info[g["name"]]["warnings"]
+    def expected_warning(g, w):
+        # kept face groups with a projection template: the export says Daz deforms it differently (plan item 20)
+        return g["face_groups"] == "blender" and g["projection"] != "figure" and "face groups kept" in w
+    ok = all(info[g["name"]]["outward_faces"] == info[g["name"]]["faces"]
+             and not [w for w in info[g["name"]]["warnings"] if not expected_warning(g, w)]
              and info[g["name"]]["inside_at_rest"] == 0 for g in GARMENTS)
     _ext.write_result(args["result"], {"ok": ok, "info": info})
     if not ok:

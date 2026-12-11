@@ -232,6 +232,16 @@ def main():
             save_asset=False, send=False, smoothing=False)
         (a4,) = package.read_package(os.path.join(tmp, "pkg-n"), strict=True).manifest["assets"]
         checks["smoothing_off_is_null"] = a4["smoothing"] is None
+        # kept face groups change Daz's deformation only with a projection template: warned then, not otherwise
+        warned = {}
+        for proj in ("dress_loose", "figure"):
+            _, _, w = clothing.plan_clothing(bpy.context, skirt, arm, content, os.path.join(tmp, "pkg-w"),
+                                             projection=proj, save_asset=False, face_groups="blender")
+            warned[proj] = any("face groups kept" in x for x in w)
+        _, _, w = clothing.plan_clothing(bpy.context, skirt, arm, content, os.path.join(tmp, "pkg-w"),
+                                         projection="dress_loose", save_asset=False)
+        checks["face_groups_template_warned"] = warned == {"dress_loose": True, "figure": False} and not any(
+            "face groups kept" in x for x in w)
         msg, wrote = refused(clothing, skirt, arm, content, os.path.join(tmp, "pkg-r6"), save_asset=False,
                              smoothing={"type": "generic", "iterations": 0, "collide": True,
                                         "collision_iterations": 3})

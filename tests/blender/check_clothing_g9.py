@@ -28,7 +28,8 @@ Plan item 20 (the item's mesh smoothing, read with Interactive Update on as Iray
   - smoothing_set, reload_smoothing_collides_with_g9, content_type, face_groups: the modifier's values, collision item
     Genesis 9, content type and face groups as the export options asked, after the fit and after reloading the asset;
   - smoothing_fewer_inside: in rest and the 3 poses never more vertices inside the body than unsmoothed, fewer in all;
-  - not_more_inside_than_g9_base_shirt: in each state no larger share inside than Daz's G9 Base Shirt, smoothed;
+  - not_more_inside_than_g9_base_shirt: in each state no larger share inside than Daz's G9 Base Shirt, smoothed (the
+    skirt: at most the one vertex in pose 3 the user accepted, ACCEPTED_INSIDE);
   - smoothing_rest_moves_only_edges: at rest smoothing moves the two open edges (and the rings next to them) only;
   - recorded: the other face group setting on Daz's own fit (how far it deforms from this one), pose 3 with 10
     collision iterations, and the fit with Genesis 9's navel morphs at 0.
@@ -59,6 +60,9 @@ POSES = ("pose1", "pose2", "pose3")
 STATES = ("rest",) + POSES + ("morph",)
 SEGMENTS = 32  # make_clothing_g9.SEGMENTS: vertex i is in ring i // 32, rings from the top down
 EDGE_ONLY_CM = 0.01
+# accepted by the user 2026-12-10 (plan.md "已答复" 29): the skirt keeps one vertex in a thigh in pose 3, where the leg
+# sweeps through it; more than that fails again
+ACCEPTED_INSIDE = {"DbbSkirt": {"pose3": 1}}
 
 
 def inside_share(tree, points):
@@ -202,8 +206,9 @@ def main():
         info[f"{n}_smoothing_inside"] = inside
         checks[f"{n}_smoothing_fewer_inside"] = all(v["smoothed"][1] <= v["plain"][1] for v in inside.values()) \
             and sum(v["smoothed"][1] for v in inside.values()) < sum(v["plain"][1] for v in inside.values())
-        checks[f"{n}_not_more_inside_than_g9_base_shirt"] = all(v["smoothed"][0] <= v["g9_base_shirt"][0]
-                                                                for v in inside.values())
+        checks[f"{n}_not_more_inside_than_g9_base_shirt"] = all(
+            v["smoothed"][0] <= v["g9_base_shirt"][0] or v["smoothed"][1] <= ACCEPTED_INSIDE.get(n, {}).get(s, 0)
+            for s, v in inside.items())
         if n + "@smooth_c10" in states["pose3"]:
             info[f"{n}_pose3_inside_collision_iterations_10"] = list(
                 inside_share(trees["pose3"], states["pose3"][n + "@smooth_c10"]))

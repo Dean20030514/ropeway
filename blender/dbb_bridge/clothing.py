@@ -332,6 +332,10 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
         bpy.ops.object.mode_set(mode="OBJECT")
     check_rest(context, arm, fig_mesh)
     warnings = []
+    if face_groups == "blender" and projection != "figure":
+        # Daz's Transfer Utility then deforms it differently: 1.09 cm in a big pose with Dress Loose (plan item 20)
+        warnings.append(f"{obj.name}: with Blender's face groups kept, the projection template makes Daz deform it "
+                        "differently (about 1 cm in big poses)")
     changed = changed_shape_keys(fig_mesh)
     if changed:
         warnings.append(f"{fig_mesh.name}: shape keys not at the values Daz had ({', '.join(changed[:5])}); Daz fits "

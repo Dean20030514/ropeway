@@ -167,6 +167,7 @@ TRANSLATIONS = {
         ("*", "Push the clothing out of the figure it is fitted to"): "把服装推出所穿的人物",
         ("*", "Daz Collision Iterations"): "DAZ 碰撞迭代次数",
         ("*", "Keep Blender's Face Groups"): "保留 Blender 的面组",
+    ("*", "With a projection template Daz then deforms it differently"): "用投影模板时，DAZ 里的变形也会因此不同",
         ("*", "Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
               "selects the figure's bone under it"):
             "保留服装自己的面组；不勾时 DAZ 换成人物的面组，在 DAZ 里点服装会选中下面的骨骼",
@@ -597,6 +598,8 @@ class DBB_OT_export_clothing(bpy.types.Operator):
         row.enabled = self.collide
         row.prop(self, "collision_iterations")
         layout.prop(self, "keep_face_groups")
+        if self.keep_face_groups and self.projection != "figure":
+            layout.label(text="With a projection template Daz then deforms it differently", icon="ERROR")
         layout.prop(self, "content_dir")
         layout.prop(self, "package_dir")
         layout.prop(self, "save_asset")

@@ -849,6 +849,11 @@ function fitClothing(fig, asset, warnings) {
                 + " projection template; weights come from the figure itself");
         }
     }
+    if (template && asset.face_groups === "blender") {
+        // measured with Dress Loose: 1.09 cm in a big pose, nothing at rest (platform-facts.md "Daz: mesh smoothing")
+        warnings.push(asset.name + ": with Blender's face groups kept, the projection template makes Daz deform it "
+            + "differently (about 1 cm in big poses)");
+    }
     if (fig.getNodeParent && fig.getNodeParent()) {
         warnings.push(asset.name + ": " + fig.getLabel() + " is parented to " + fig.getNodeParent().getLabel()
             + "; the clothing was placed for the figure at the origin");

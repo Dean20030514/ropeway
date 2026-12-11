@@ -30,7 +30,7 @@ for _p in (os.path.join(ROOT, "tests"), os.path.join(ROOT, "tests", "blender"), 
 import accept_item3 as item3  # noqa: E402
 import accept_item4b as item4b  # noqa: E402
 from accept_item3 import blender_exe, blender_pids, profile_snapshot  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 CONFIRMED = ("export_file", "save_file", "delete_objects")
@@ -94,7 +94,7 @@ class Tester(item4b.Tester):
         tools = {t["name"]: t for t in self.client.call("tools/list")["result"]["tools"]}
         names = list(tools)
         self.check("tools/list gives the 20 Blender tools (rule S9)",
-                   names == [t["name"] for t in catalog.tools("blender")], names)
+                   names == [t["name"] for t in tooldefs.tools("blender")], names)
         marked = {n: (t.get("_meta"), t["annotations"]["destructiveHint"], "confirm" in t["inputSchema"]["properties"])
                   for n, t in tools.items() if n in CONFIRMED or "_meta" in t}
         self.check("export_file, save_file and delete_objects are destructive, take confirm and ask Claude Code's "

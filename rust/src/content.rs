@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn search_content_offers_these_kinds() {
-        // rule S15: the kinds search_content's schema offers (src/dbmcp/catalog.py CONTENT_KINDS) are KINDS and other
+        // rule S15: the kinds search_content's schema offers (protocol/tools-daz.json) are KINDS and other
         let tools: Value = serde_json::from_str(include_str!("../../protocol/tools-daz.json")).unwrap();
         let search = tools["tools"].as_array().unwrap().iter().find(|t| t["name"] == "search_content").unwrap();
         let mut kinds: Vec<&str> = KINDS.iter().map(|(k, _)| *k).collect();

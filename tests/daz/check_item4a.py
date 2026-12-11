@@ -25,10 +25,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_pixels, png_size, text_of  # noqa: E402
 
-APP_TOOLS = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
+APP_TOOLS = sorted(t["name"] for t in tooldefs.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
 FIGURE = "/People/Genesis 9/Genesis 9.duf"
 SHIRT = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf"
 
@@ -350,7 +350,7 @@ class Check:
         self.check("render_image renders the camera to the file, within its time (rule D10)",
                    d and png_size(written) == (480, 270) and jpeg_size(preview) == (480, 270)
                    and image.get("mimeType") == "image/jpeg" and d["max_seconds"] == 10 and d["seconds"] <= 25
-                   and seconds < catalog.DEFAULT_TIMEOUT_S, self.record["render"])
+                   and seconds < tooldefs.DEFAULT_TIMEOUT_S, self.record["render"])
         self.check("the picture is not one flat colour", colours > 20, colours)
         self.check("render_image leaves the render settings, the viewport and the undo list as they were (rule D10)",
                    {k: before[k] for k in keys} == {k: after[k] for k in keys} and not after["rendering"],

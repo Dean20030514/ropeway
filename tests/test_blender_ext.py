@@ -27,7 +27,8 @@ import types
 import unittest
 
 import _support
-from dbmcp import __version__, catalog, mailbox, pyrun
+from dbmcp import __version__, mailbox, pyrun
+import tooldefs
 from dbmcp.mailbox import ToolError
 
 sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
@@ -132,7 +133,7 @@ class BlenderExtensionTest(unittest.TestCase):
     def test_catalog_matches_the_extension(self):
         # rule S11: the server sends a tool only when the presence lists it; rules B5 and B6 with S9: the raw-Python
         # tool is destructive, the tools that change the file are not read-only, and check_scene is read-only
-        tools = {t["name"]: t for t in catalog.tools("blender")}
+        tools = {t["name"]: t for t in tooldefs.tools("blender")}
         app_tools = sorted(n for n, t in tools.items() if t["_runs"] == "app")
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
@@ -159,54 +160,54 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn('bl_category = "MCP"', init)
         self.assertIn('bl_label = "Allow AI Python (This Session)"', init)
         schema = tools["get_object_details"]["inputSchema"]
-        self.assertEqual(catalog.check_arguments(schema, {"object": "Cube", "max_items": 5}), [])
-        self.assertEqual(catalog.check_arguments(schema, {"object": "x" * 256}),
+        self.assertEqual(tooldefs.check_arguments(schema, {"object": "Cube", "max_items": 5}), [])
+        self.assertEqual(tooldefs.check_arguments(schema, {"object": "x" * 256}),
                          ["argument 'object' must have at most 255 characters"])
 
     def test_extension_limits_match_the_catalog(self):
         # the lists the extension checks against are the ones the schemas offer the model
-        props = {t["name"]: t["inputSchema"]["properties"] for t in catalog.tools("blender")}
+        props = {t["name"]: t["inputSchema"]["properties"] for t in tooldefs.tools("blender")}
         edit, render, check = constants("edit.py"), constants("render.py"), constants("check.py")
         # rule B7: the kinds create_object makes
-        self.assertEqual(edit["KINDS"], catalog.BLENDER_KINDS)
-        self.assertEqual(props["create_object"]["kind"]["enum"], list(catalog.BLENDER_KINDS))
+        self.assertEqual(edit["KINDS"], tooldefs.BLENDER_KINDS)
+        self.assertEqual(props["create_object"]["kind"]["enum"], list(tooldefs.BLENDER_KINDS))
         # negative control: a kind the extension lacks shows up
         self.assertNotEqual(constants("edit.py", source("edit.py").replace('"monkey": "Suzanne"', '"x": "X"'))
-                            ["KINDS"], catalog.BLENDER_KINDS)
+                            ["KINDS"], tooldefs.BLENDER_KINDS)
         # rule B9: the kinds of data rename_items renames
-        self.assertEqual(tuple(edit["RENAME_KINDS"]), catalog.RENAME_KINDS)
+        self.assertEqual(tuple(edit["RENAME_KINDS"]), tooldefs.RENAME_KINDS)
         # rule B10: the Principled BSDF inputs set_material sets are its arguments
         self.assertLessEqual(set(edit["SOCKETS"]), set(props["set_material"]))
         # rule B11: the time limit and the engines
-        self.assertEqual(render["MAX_SECONDS"], catalog.MAX_RENDER_SECONDS)
+        self.assertEqual(render["MAX_SECONDS"], tooldefs.MAX_RENDER_SECONDS)
         self.assertEqual(sorted(render["ENGINES"]), sorted(props["render_image"]["engine"]["enum"]))
         self.assertEqual(sorted(render["FORMATS"]), [".jpeg", ".jpg", ".png"])
-        timeout = next(t for t in catalog.tools("blender") if t["name"] == "render_image")["_timeout_s"]
-        self.assertLess(catalog.MAX_RENDER_SECONDS + 10, timeout)  # room to save the file and the preview
+        timeout = next(t for t in tooldefs.tools("blender") if t["name"] == "render_image")["_timeout_s"]
+        self.assertLess(tooldefs.MAX_RENDER_SECONDS + 10, timeout)  # room to save the file and the preview
         # rule B12: the checks check_scene runs
-        self.assertEqual(check["CHECKS"], catalog.CHECKS)
-        self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(catalog.CHECKS))
+        self.assertEqual(check["CHECKS"], tooldefs.CHECKS)
+        self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(tooldefs.CHECKS))
         # rule B19: set_keyframes' interpolations and its limit on keys
         anim = constants("anim.py")
         self.assertEqual(sorted(anim["INTERPOLATIONS"]), sorted(props["set_keyframes"]["interpolation"]["enum"]))
-        self.assertEqual(anim["MAX_KEYS"], catalog.MAX_KEYS)
-        self.assertEqual(props["set_keyframes"]["keys"]["items"]["properties"]["frames"]["maxItems"], catalog.MAX_KEYS)
+        self.assertEqual(anim["MAX_KEYS"], tooldefs.MAX_KEYS)
+        self.assertEqual(props["set_keyframes"]["keys"]["items"]["properties"]["frames"]["maxItems"], tooldefs.MAX_KEYS)
         # rule B15: Blender's own HDRIs set_world takes by name (the description lists them)
         world, files = constants("world.py"), constants("files.py")
-        self.assertEqual(world["STUDIO_LIGHTS"], catalog.STUDIO_LIGHTS)
-        self.assertTrue(all(n in next(t for t in catalog.tools("blender") if t["name"] == "set_world")["description"]
-                            for n in catalog.STUDIO_LIGHTS))
+        self.assertEqual(world["STUDIO_LIGHTS"], tooldefs.STUDIO_LIGHTS)
+        self.assertTrue(all(n in next(t for t in tooldefs.tools("blender") if t["name"] == "set_world")["description"]
+                            for n in tooldefs.STUDIO_LIGHTS))
         # rules B16 to B18 with S16: the formats export_file writes, and the argument that carries the fingerprint
-        self.assertEqual(tuple(files["EXPORTERS"]), catalog.EXPORT_FORMATS)
+        self.assertEqual(tuple(files["EXPORTERS"]), tooldefs.EXPORT_FORMATS)
         self.assertEqual(files["CONFIRMED"], "_confirmed")  # the server's (rust/src/server.rs, SPEC.md S16)
         self.assertLessEqual({"filepath", "check_existing", "export_use_gltfpack", "overwrite_textures", "batch_mode",
                               "use_selection", "export_selected_objects", "selected_objects_only"}, files["FIXED"])
         # rules B20 and B21: the ops of set_modifiers and edit_shader, their limits, and the keys an op may have are
         # the ones the schema offers (the server refuses other keys before Blender sees them, S10)
         mods, shader = constants("modifiers.py"), constants("shader.py")
-        for tool, key, module, ops, limit in (("set_modifiers", "changes", mods, catalog.MODIFIER_OPS,
-                                               catalog.MAX_MODIFIER_CHANGES),
-                                              ("edit_shader", "ops", shader, catalog.SHADER_OPS, catalog.MAX_SHADER_OPS)):
+        for tool, key, module, ops, limit in (("set_modifiers", "changes", mods, tooldefs.MODIFIER_OPS,
+                                               tooldefs.MAX_MODIFIER_CHANGES),
+                                              ("edit_shader", "ops", shader, tooldefs.SHADER_OPS, tooldefs.MAX_SHADER_OPS)):
             schema = props[tool][key]
             self.assertEqual((module["OPS"], module.get("MAX_CHANGES", module.get("MAX_OPS"))), (ops, limit), tool)
             self.assertEqual((schema["items"]["properties"]["op"]["enum"], schema["maxItems"]), (list(ops), limit))
@@ -234,9 +235,9 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(import_calls(text.replace("    tools.push_undo(UNDO_NAME)\n", ""))[1], ["import_package"])
         wrapped = text + "\n\nclass DBMCP_OT_x(bpy.types.Operator):\n    pass\n"
         self.assertEqual(import_calls(wrapped)[0], ["DBMCP_OT_x"])
-        schema = next(t for t in catalog.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
-        self.assertEqual(catalog.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
-        self.assertNotEqual(catalog.check_arguments(schema, {}), [])
+        schema = next(t for t in tooldefs.tools("blender") if t["name"] == "import_daz_package")["inputSchema"]
+        self.assertEqual(tooldefs.check_arguments(schema, {"manifest": "C:/p/manifest.json", "subdivision": False}), [])
+        self.assertNotEqual(tooldefs.check_arguments(schema, {}), [])
         # the importer's options are the schema's, each default true; a failed import puts the timeline (exchange
         # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
         self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
@@ -322,12 +323,12 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn("export_to_daz", export_calls(direct))
         # the lists the extension checks against are the ones the schema offers
         bridge = constants("bridge.py")
-        props = next(t for t in catalog.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
-        self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (catalog.BAKE_SIZES, catalog.PROJECTIONS))
-        self.assertEqual(props["map_size"]["enum"], list(catalog.BAKE_SIZES))
-        self.assertEqual(props["projection"]["enum"], list(catalog.PROJECTIONS))
+        props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
+        self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
+        self.assertEqual(props["map_size"]["enum"], list(tooldefs.BAKE_SIZES))
+        self.assertEqual(props["projection"]["enum"], list(tooldefs.PROJECTIONS))
         self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
-        check = catalog.check_arguments
+        check = tooldefs.check_arguments
         schema = {"type": "object", "properties": props, "required": ["content_dir"], "additionalProperties": False}
         self.assertEqual(check(schema, {"content_dir": "C:/Lib", "shape_keys": ["Belly"], "pose": True,
                                         "map_size": 1024, "replace": True}), [])
@@ -467,12 +468,12 @@ class BlenderExtensionTest(unittest.TestCase):
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:
             projections = constants("schema.py", f.read())["PROJECTIONS"]
-        self.assertEqual((tuple(sizes), tuple(projections)), (catalog.BAKE_SIZES, catalog.PROJECTIONS))
+        self.assertEqual((tuple(sizes), tuple(projections)), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
 
     def test_schemas(self):
         # rules B8 and B10: what the server refuses before the request reaches Blender (S10)
-        schemas = {t["name"]: t["inputSchema"] for t in catalog.tools("blender")}
-        check = catalog.check_arguments
+        schemas = {t["name"]: t["inputSchema"] for t in tooldefs.tools("blender")}
+        check = tooldefs.check_arguments
         material = schemas["set_material"]
         for good in ({"material": "Red", "base_color": [1, 0, 0]}, {"material": "Red", "base_color": [1, 0, 0, 0.5]},
                      {"material": "Red", "base_color": "#ff8800", "objects": ["Cube"], "slot": 0}):
@@ -492,7 +493,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertNotEqual(check(changes, {"changes": [{"object": "Cube", "path": "location"}]}), [])
         self.assertNotEqual(check(changes, {"changes": []}), [])
         self.assertNotEqual(check(schemas["check_scene"], {"checks": ["everything"]}), [])
-        self.assertNotEqual(check(schemas["render_image"], {"max_seconds": catalog.MAX_RENDER_SECONDS + 1}), [])
+        self.assertNotEqual(check(schemas["render_image"], {"max_seconds": tooldefs.MAX_RENDER_SECONDS + 1}), [])
         # rules B20 and B21: unknown ops and keys stop at the server; what one op takes is the extension's check
         modifiers, shader = schemas["set_modifiers"], schemas["edit_shader"]
         self.assertEqual(check(modifiers, {"object": "Cube", "confirm": "ab12", "changes": [

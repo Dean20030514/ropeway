@@ -21,14 +21,14 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-
-from dbmcp import catalog, mailbox  # noqa: E402
-
 sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from dbmcp import mailbox  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_size, text_of  # noqa: E402
 
 SENDER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"}
-DAZ_TOOLS = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
+DAZ_TOOLS = sorted(t["name"] for t in tooldefs.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
 # the dialog of mode modal (tests/daz/item2_scene.dsa): what its busy_reason must say (rules D2, M13)
 MODAL_TITLE = "DazBlenderMCP modal test"
 MODAL_LINES = ["Line one of the test dialog.", "Waiting for nobody: it closes itself."]

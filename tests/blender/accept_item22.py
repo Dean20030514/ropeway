@@ -59,7 +59,7 @@ import accept_item3 as item3  # noqa: E402
 import accept_item4b as item4b  # noqa: E402
 import build_blender_ext  # noqa: E402
 from accept_item3 import Instance, blender_exe, blender_pids, profile_snapshot  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item22_scene.py")
@@ -381,7 +381,7 @@ class Tester(item4b.Tester):
     def listing(self):
         tools = {t["name"]: t for t in self.client.call("tools/list")["result"]["tools"]}
         self.check("tools/list gives the Blender tools in the catalog's order, set_modifiers and edit_shader among "
-                   "them (rule S9)", list(tools) == [t["name"] for t in catalog.tools("blender")]
+                   "them (rule S9)", list(tools) == [t["name"] for t in tooldefs.tools("blender")]
                    and {"set_modifiers", "edit_shader"} <= set(tools), list(tools))
         sm, es = tools.get("set_modifiers", {}), tools.get("edit_shader", {})
         self.check("set_modifiers takes confirm and is destructive, without requiresUserInteraction (only a call "

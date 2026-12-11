@@ -34,7 +34,7 @@ import accept_item3 as item3  # noqa: E402
 import accept_item5a as item5a  # noqa: E402
 from accept_item3 import blender_exe, blender_pids, profile_snapshot  # noqa: E402
 from accept_item4b import diff, stat_or_none  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 BRIDGE = item5a.BRIDGE
@@ -191,7 +191,7 @@ class Run(item5a.Run):
             tools = {t["name"]: t for t in client.call("tools/list")["result"]["tools"]}
             props = tools.get("import_daz_package", {}).get("inputSchema", {}).get("properties", {})
             self.check(f"{label}: tools/list offers import_daz_package with animation and set_timeline (rule S9)",
-                       list(tools) == [t["name"] for t in catalog.tools("blender")]
+                       list(tools) == [t["name"] for t in tooldefs.tools("blender")]
                        and {"animation", "set_timeline"} <= set(props), sorted(props))
             inst.trigger("allow-python")
             if not self.wait_until(lambda: os.path.exists(inst.file("allow-python.done")), 10):

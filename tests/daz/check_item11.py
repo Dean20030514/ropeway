@@ -26,7 +26,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_item4a as item4a  # noqa: E402  (puts src/ and tests/ on sys.path)
 
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from long_call import long_render  # noqa: E402
 from mcp_client import data_of, jpeg_size, png_pixels, png_size, text_of  # noqa: E402
 
@@ -58,7 +58,7 @@ class Check(item4a.Check):
     def prepare(self):
         names = [t["name"] for t in self.client.call("tools/list")["result"]["tools"]]
         self.check("tools/list ends with the server's wait_for_job (rules S9, S17)",
-                   names == [t["name"] for t in catalog.tools("daz")] and names[-1] == "wait_for_job", names)
+                   names == [t["name"] for t in tooldefs.tools("daz")] and names[-1] == "wait_for_job", names)
         r = self.follow(self.tool("load_content", {"path": item4a.FIGURE}, timeout=120)[0])
         self.must("load_content: Genesis 9 for the render (rule D7)", not r["isError"], text_of(r)[:400])
         changed = self.daz("set_render", values={"Max Samples": 1000000, "Rendering Quality Enable": False})

@@ -69,7 +69,7 @@ repository root. Exit code 0 = pass.
 | Assemble the Blender extension | `python -I tools/build_blender_ext.py [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
 | Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `python -I tools/build_release.py [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe (`tests/test_release.py` checks it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `build\rust\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`) |
-| After changing `src/dbmcp/catalog.py` | `python -I tools/export_catalog.py` (rewrites `protocol/tools-<app>.json`, which the exe embeds) |
+| Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout `tests/tooldefs.py` `text_of` writes; `tests/test_tool_definitions.py` checks it, the form and the budget); a changed argument also needs `python -I tests/test_tool_definitions.py --update` |
 
 `tests/test_parity.py` holds `dbmcp.exe` to the bytes of `tests/golden/session-<app>.txt`, recorded from the Python
 server it replaced (0.2.0). Record them again from the exe with `python -I tests/parity_session.py --record` only
@@ -196,8 +196,9 @@ session as text when it has one (user decision, 2026-12-05).
   SDK. This replaces the 2026-12-05 "Python standard library only" for the server when item 30 lands; until then the
   Python rules above apply. The Blender extension and the Python modules it ships (`records.py`, `mailbox.py`,
   `pyrun.py`) stay Python.
-  Landed in plan item 30.3 (2026-12-11): the Python server and installer are deleted; `src/dbmcp/catalog.py`
-  stays as the source of the tool definitions the exe embeds.
+  Landed in plan item 30.3 (2026-12-11): the Python server and installer are deleted. Plan item 30.4 (user decision
+  2026-12-11, "删掉，改以 JSON 为源"): `src/dbmcp/catalog.py` is deleted too; `protocol/tools-<app>.json` are the
+  source of the tool definitions the exe embeds.
 
 ## Read on demand
 

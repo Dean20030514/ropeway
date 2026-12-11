@@ -13,7 +13,8 @@ import time
 import unittest
 
 import _support
-from dbmcp import catalog, mailbox
+from dbmcp import mailbox
+import tooldefs
 
 
 MODERN = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
@@ -49,7 +50,7 @@ class Proc:
     def __init__(self, test, root):
         tools_file = os.path.join(root, "extra-tools.json")
         with open(tools_file, "w", encoding="utf-8") as f:
-            json.dump([catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}})], f)
+            json.dump([tooldefs.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}})], f)
         args = [_support.EXE, "serve", "--app", "daz", "--mailbox", root, "--catalog", tools_file]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   env=minimal_env())

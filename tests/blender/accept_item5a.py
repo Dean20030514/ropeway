@@ -47,7 +47,7 @@ for _p in (os.path.join(ROOT, "tests"), os.path.join(ROOT, "tests", "blender"), 
 import accept_item3 as item3  # noqa: E402
 from accept_item3 import Instance, blender_exe, blender_pids, profile_snapshot  # noqa: E402
 from accept_item4b import diff, stat_or_none  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item5a_scene.py")
@@ -500,7 +500,7 @@ class Run(item3.Run):
         try:
             names = [t["name"] for t in client.call("tools/list")["result"]["tools"]]
             self.check(f"{label}: tools/list gives the catalog's Blender tools, import_daz_package among them (rule S9)",
-                       names == [t["name"] for t in catalog.tools("blender")] and "import_daz_package" in names, names)
+                       names == [t["name"] for t in tooldefs.tools("blender")] and "import_daz_package" in names, names)
             inst.trigger("allow-python")
             if not self.wait_until(lambda: os.path.exists(inst.file("allow-python.done")), 10):
                 self.check(f"{label}: the sidebar switch turns Python on for the checks", False)

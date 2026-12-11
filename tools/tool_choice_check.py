@@ -27,9 +27,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 
 
 def calls_of(answer, server):
@@ -78,7 +78,7 @@ def placeholder_from(value, at):
 
 
 def value_at(arguments, path):
-    """The value at an argument path as catalog.check_arguments names it ('changes[0].value'), or None."""
+    """The value at an argument path as tooldefs.check_arguments names it ('changes[0].value'), or None."""
     value = arguments
     for name, index in re.findall(r"([^.\[\]]+)|\[(\d+)\]", path):
         try:
@@ -290,12 +290,12 @@ def tools_list():
     if TOOLS_FILE:
         with open(TOOLS_FILE, encoding="utf-8") as f:
             return json.load(f)
-    return {app: [catalog.public(t) for t in catalog.tools(app)] for app in ("daz", "blender")}
+    return {app: [tooldefs.public(t) for t in tooldefs.tools(app)] for app in ("daz", "blender")}
 
 
 def ask(model):
     # each server's instructions too, as clients send them: since plan item 24 they say what many tools share
-    payload = {"instructions": {app: catalog.instructions(app) for app in ("daz", "blender")},
+    payload = {"instructions": {app: tooldefs.instructions(app) for app in ("daz", "blender")},
                "tools": tools_list(), "requests": [{"id": i, "request": r} for i, _, r, _ in REQUESTS]}
     exe = shutil.which("claude")
     if not exe:
@@ -339,7 +339,7 @@ def score(answers):
                 problems.append(f"call {n}: unknown tool {c.get('server')}.{c.get('tool')}")
             else:
                 arguments = c.get("arguments") or {}
-                problems += [f"call {n} ({c['tool']}): {e}" for e in catalog.check_arguments(schema, arguments)
+                problems += [f"call {n} ({c['tool']}): {e}" for e in tooldefs.check_arguments(schema, arguments)
                              if not placeholder_at(arguments, e, n - 1)]
         try:
             met = bool(expect(calls))

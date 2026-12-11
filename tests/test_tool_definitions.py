@@ -18,7 +18,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # for --update under `python -I`
 import _support  # noqa: E402,F401  (puts src/ on sys.path)
 
-from dbmcp import catalog
+import tooldefs
 
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schemas.json")
 # compact JSON of tools/list for 2025-06-18 and later clients; plan item 8 cut it from 18,374 and 20,611 characters
@@ -64,19 +64,58 @@ def without_descriptions(value):
 
 
 def schemas():
-    return {app: {t["name"]: without_descriptions(t["inputSchema"]) for t in catalog.tools(app)}
-            for app in catalog.APP_NAMES}
+    return {app: {t["name"]: without_descriptions(t["inputSchema"]) for t in tooldefs.tools(app)}
+            for app in tooldefs.APP_NAMES}
 
 
 def listed(app):
-    return json.dumps([catalog.public(t) for t in catalog.tools(app)], separators=(",", ":"), ensure_ascii=False)
+    return json.dumps([tooldefs.public(t) for t in tooldefs.tools(app)], separators=(",", ":"), ensure_ascii=False)
 
 
 def visible(app):
     """What clients give the model of each tool: name, description and input schema (annotations and the title are
     for the client)."""
-    return json.dumps([{k: t[k] for k in ("name", "description", "inputSchema")} for t in catalog.tools(app)],
+    return json.dumps([{k: t[k] for k in ("name", "description", "inputSchema")} for t in tooldefs.tools(app)],
                       separators=(",", ":"), ensure_ascii=False)
+
+
+# confirming tools (S16) of which only the calls that apply need the preview and the token: the others run at once, so
+# Claude Code is not asked before every call (no requiresUserInteraction in _meta; rule B20)
+TOKEN_FOR_APPLY = {"set_modifiers"}
+
+
+def form_problems(t, tools):
+    """How the definition `t` differs from what tooldefs.tool() builds from its own fields, with rule S18's `_export`
+    naming an app tool of the same server; empty when it has the server's form."""
+    problems = []
+    ann, schema = t.get("annotations", {}), t.get("inputSchema", {})
+    props = dict(schema.get("properties", {}))
+    if t.get("_confirm"):
+        props.pop("confirm", None)  # tool() adds it
+    try:
+        rebuilt = tooldefs.tool(t["name"], t["title"], t["description"], props, schema.get("required", ()),
+                                read_only=ann.get("readOnlyHint"), destructive=ann.get("destructiveHint"),
+                                idempotent=ann.get("idempotentHint"), runs=t.get("_runs"),
+                                timeout_s=t.get("_timeout_s"), confirm=t.get("_confirm"), detach=t.get("_detach"))
+    except (KeyError, TypeError, ValueError) as e:
+        return [f"cannot rebuild it: {e!r}"]
+    if t["name"] in TOKEN_FOR_APPLY:
+        rebuilt.pop("_meta", None)
+    if "_export" in t:
+        rebuilt["_export"] = t["_export"]
+        first = next((x for x in tools if x["name"] == t["_export"]), None)
+        if first is None or first["_runs"] != "app" or t.get("_runs") != "local":
+            problems.append(f"_export {t['_export']!r} must name an app tool of this server, from a local tool")
+    if t.get("_runs") not in ("server", "local", "app"):
+        problems.append(f"_runs {t.get('_runs')!r} must be server, local or app")
+    timeout = t.get("_timeout_s")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        problems.append(f"_timeout_s {timeout!r} must be a positive number")
+    problems += [f"{k} {t.get(k)!r} must be true or false" for k in ("_confirm", "_detach")
+                 if not isinstance(t.get(k), bool)]
+    problems += [f"{k}: {t.get(k)!r}, where tooldefs.tool() gives {rebuilt.get(k)!r}"
+                 for k in sorted(set(t) | set(rebuilt)) if t.get(k) != rebuilt.get(k)]
+    return problems
 
 
 class ToolDefinitionsTest(unittest.TestCase):
@@ -84,7 +123,7 @@ class ToolDefinitionsTest(unittest.TestCase):
         with open(SNAPSHOT, encoding="utf-8") as f:
             saved = json.load(f)
         current = schemas()
-        for app in catalog.APP_NAMES:
+        for app in tooldefs.APP_NAMES:
             self.assertEqual(list(current[app]), list(saved[app]), f"{app}: tools differ from {SNAPSHOT}")
             for name, schema in current[app].items():
                 self.assertEqual(schema, saved[app][name], f"{app}.{name}: arguments differ from the snapshot")
@@ -95,20 +134,53 @@ class ToolDefinitionsTest(unittest.TestCase):
         changed = json.loads(json.dumps(current))
         changed["daz"]["get_scene_summary"]["properties"]["max_nodes"]["default"] = 201
         self.assertNotEqual(changed, current)
-        reworded = catalog.tools("daz")
+        reworded = tooldefs.tools("daz")
         reworded[3]["inputSchema"]["properties"]["max_nodes"]["description"] = "Anything."
         self.assertEqual(without_descriptions(reworded[3]["inputSchema"]), current["daz"][reworded[3]["name"]])
 
-    def test_rust_catalog_is_the_python_one(self):
-        # plan item 30: dbmcp.exe embeds protocol/tools-<app>.json; after a change to catalog.py run
-        # `python -I tools/export_catalog.py`
-        sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
-        import export_catalog
-        for app in catalog.APP_NAMES:
-            with open(export_catalog.path_of(app), encoding="utf-8", newline="") as f:
+    def test_files_keep_their_layout(self):
+        # plan item 30.4: protocol/tools-<app>.json are the source, edited by hand; dbmcp.exe embeds them. The layout
+        # json.dumps(indent=2) writes keeps diffs small, and a duplicate key (json.load keeps the last) shows up here
+        for app in tooldefs.APP_NAMES:
+            with open(tooldefs.path_of(app), encoding="utf-8", newline="") as f:
                 written = f.read()
-            self.assertEqual(written, export_catalog.render(app), f"protocol/tools-{app}.json is out of date")
-            self.assertEqual(json.loads(written)["tools"], catalog.tools(app))
+            data = json.loads(written)
+            self.assertEqual(written, tooldefs.text_of(data), f"protocol/tools-{app}.json: lay it out as text_of does")
+            self.assertEqual(list(data), ["app", "instructions", "tools"])
+            self.assertEqual(data["app"], app)
+
+    def test_definitions_have_the_servers_form(self):
+        # what tooldefs.tool() builds and the server relies on (the annotations, additionalProperties, a confirm
+        # tool's token and _meta, rule S18's _export), now that nothing builds the files
+        for app in tooldefs.APP_NAMES:
+            names = [t["name"] for t in tooldefs.tools(app)]
+            self.assertEqual(len(names), len(set(names)), f"{app}: a tool name twice")
+            for t in tooldefs.tools(app):
+                self.assertEqual(form_problems(t, tooldefs.tools(app)), [], f"{app}.{t['name']}")
+
+    def test_form_check_sees_a_broken_definition(self):
+        # negative control: each of these hand edits is reported
+        tools = tooldefs.tools("blender")
+        zap = next(t for t in tools if t["_confirm"] and t["name"] not in TOKEN_FOR_APPLY)
+        apply = next(t for t in tools if t["name"] in TOKEN_FOR_APPLY)
+        send = next(t for t in tools if "_export" in t)
+        edits = [
+            (zap, lambda t: t.pop("_meta")),
+            (zap, lambda t: t["inputSchema"]["properties"].pop("confirm")),
+            (zap, lambda t: t["annotations"].update(readOnlyHint=True)),
+            (apply, lambda t: t.update(_meta=dict(tooldefs.ASK_USER))),
+            (send, lambda t: t.update(_export="no_such_tool")),
+            (tools[0], lambda t: t["inputSchema"].pop("additionalProperties")),
+            (tools[0], lambda t: t["annotations"].update(title="Another")),
+            (tools[0], lambda t: t.update(_runs="elsewhere")),
+            (tools[0], lambda t: t.update(_timeout_s=-1)),
+            (tools[0], lambda t: t.update(_detach=1)),
+            (tools[0], lambda t: t.update(_extra=1)),
+        ]
+        for original, edit in edits:
+            broken = json.loads(json.dumps(original))
+            edit(broken)
+            self.assertNotEqual(form_problems(broken, tools), [], broken["name"])
 
     def test_budget(self):
         for app, limit in BUDGET.items():
@@ -116,13 +188,13 @@ class ToolDefinitionsTest(unittest.TestCase):
             self.assertLessEqual(size, limit, f"{app} tools/list is {size} characters, over its budget of {limit}")
             size = len(visible(app))
             self.assertLessEqual(size, VISIBLE_BUDGET[app], f"{app}: models read {size} characters of its tools")
-            for t in catalog.tools(app):
+            for t in tooldefs.tools(app):
                 self.assertLessEqual(len(t["description"]), CLAUDE_CODE_DESCRIPTION_LIMIT, t["name"])
 
     def test_first_sentence_fits_the_on_demand_catalog(self):
         long = []
-        for app in catalog.APP_NAMES:
-            for t in catalog.tools(app):
+        for app in tooldefs.APP_NAMES:
+            for t in tooldefs.tools(app):
                 first = first_sentence(t["description"])
                 if not (first[:1].isupper() and catalog_text(t["description"]).startswith(first)):
                     long.append(f"{app}.{t['name']} ({len(first)}): {first}")

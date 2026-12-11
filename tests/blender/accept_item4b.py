@@ -34,7 +34,7 @@ for _p in (os.path.join(ROOT, "tests"), os.path.join(ROOT, "tests", "blender"), 
     sys.path.insert(0, _p)
 import accept_item3 as item3  # noqa: E402
 from accept_item3 import Instance, blender_exe, blender_pids, profile_snapshot  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_size, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item4b_scene.py")
@@ -268,7 +268,7 @@ class Tester:
         menu = self.py(ADD_MENU)
         s0 = self.state()
         made = {}
-        for i, kind in enumerate(catalog.BLENDER_KINDS):
+        for i, kind in enumerate(tooldefs.BLENDER_KINDS):
             made[kind] = self.data("create_object", {"kind": kind, "location": [3.0 * i - 18.0, -10.0, 1.0]})
         names = [made[k]["name"] for k in MESH_KINDS]
         after, shapes, back = self.after_undo(len(made), expression=SHAPES % json.dumps(names))
@@ -629,7 +629,7 @@ class Run(item3.Run):
         try:
             names = [t["name"] for t in client.call("tools/list")["result"]["tools"]]
             self.check(f"{label}: tools/list gives the 14 Blender tools (rule S9)",
-                       names == [t["name"] for t in catalog.tools("blender")], names)
+                       names == [t["name"] for t in tooldefs.tools("blender")], names)
             t = Tester(self, client, inst, label)
             t.group("check_scene", lambda: t.check_scene(truth))
             inst.trigger("allow-python")

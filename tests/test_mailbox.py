@@ -550,9 +550,9 @@ class MailboxTest(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.root, "replies")), ["new.json"])
         self.assertEqual(os.listdir(os.path.join(self.root, "results")), [])
         # every deadline is shorter than the sweep age, so a request still running (a long render) is never swept
-        from dbmcp import catalog
-        for app in catalog.APP_NAMES:
-            for t in catalog.tools(app):
+        import tooldefs
+        for app in tooldefs.APP_NAMES:
+            for t in tooldefs.tools(app):
                 self.assertLess(t["_timeout_s"], mailbox.SWEEP_AGE_S, f"{app}.{t['name']}")
 
     def test_tool_outcomes(self):

@@ -41,10 +41,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
-APP_TOOLS = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
+APP_TOOLS = sorted(t["name"] for t in tooldefs.tools("daz") if t["_runs"] == "app")  # the presence lists these (D1)
 FIGURE = "/People/Genesis 9/Genesis 9.duf"
 SHIRT = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf"
 

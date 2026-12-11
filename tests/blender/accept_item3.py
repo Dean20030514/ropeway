@@ -26,13 +26,14 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from dbmcp import catalog, pyrun  # noqa: E402
+from dbmcp import pyrun  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, jpeg_size, png_pixels, png_size, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item3_scene.py")
 BLENDER_ROOT = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")
 PROFILE = os.path.join(os.environ.get("APPDATA", ""), "Blender Foundation", "Blender")
-TOOLS = [t["name"] for t in catalog.tools("blender")]  # item 4b added tools (accept_item4b.py checks them)
+TOOLS = [t["name"] for t in tooldefs.tools("blender")]  # item 4b added tools (accept_item4b.py checks them)
 RENDER = ("s = C.scene\ns.render.engine = 'CYCLES'\ns.cycles.device = 'CPU'\ns.cycles.samples = 4096\n"
           "s.cycles.time_limit = 3.0\ns.render.resolution_percentage = 50\n"
           "bpy.ops.render.render('INVOKE_DEFAULT')\n'started'")

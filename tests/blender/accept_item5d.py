@@ -42,7 +42,7 @@ import accept_item5b as item5b  # noqa: E402
 from accept_item3 import blender_exe, blender_pids, profile_snapshot  # noqa: E402
 from accept_item4b import diff, stat_or_none  # noqa: E402
 from anim_preset import ROUND_TRIP, ROUND_TRIP_TOLERANCE, preset_series, read_preset  # noqa: E402
-from dbmcp import catalog  # noqa: E402
+import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 MESH, ARMATURE = item5b.MESH, item5b.ARMATURE
@@ -286,7 +286,7 @@ class Run(item5b.Run):
             tools = {t["name"]: t for t in client.call("tools/list")["result"]["tools"]}
             props = tools.get("export_to_daz", {}).get("inputSchema", {}).get("properties", {})
             self.check(f"{label}: tools/list offers export_to_daz with animation, frame_start and frame_end (rule S9)",
-                       list(tools) == [t["name"] for t in catalog.tools("blender")]
+                       list(tools) == [t["name"] for t in tooldefs.tools("blender")]
                        and {"animation", "frame_start", "frame_end"} <= set(props), sorted(props))
             inst.trigger("allow-python")
             if not self.wait_until(lambda: os.path.exists(inst.file("allow-python.done")), 10):

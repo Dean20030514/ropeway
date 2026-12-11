@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The Daz Studio tools: their definitions (catalog.py) and the DAZ Script that runs them
+"""The Daz Studio tools: their definitions (protocol/tools-daz.json) and the DAZ Script that runs them
 (daz/plugin/scripts/dbmcp_tools.dsa), the script run under Node with stand-ins for Daz Studio's objects
 (tests/daz_stub.js). Skipped without Node; the live checks are in tests/daz/."""
 
@@ -16,7 +16,7 @@ import unittest
 from typing import Any
 
 import _support
-from dbmcp import catalog
+import tooldefs
 
 SCRIPT = os.path.join(_support.ROOT, "daz", "plugin", "scripts", "dbmcp_tools.dsa")
 STUB = os.path.join(_support.TESTS, "daz_stub.js")
@@ -1826,10 +1826,10 @@ class DazScriptTest(unittest.TestCase):
 class CatalogTest(unittest.TestCase):
     def test_daz_tools(self):
         # rules D4, D5 and S9: the Daz tools, their limits, and which ones change the scene
-        tools = {t["name"]: t for t in catalog.tools("daz")}
+        tools = {t["name"]: t for t in tooldefs.tools("daz")}
         self.assertEqual(list(tools)[3:-1], DAZ_TOOLS)
         self.assertEqual(list(tools)[-1], "wait_for_job")  # rule S17: the server's own, last
-        self.assertNotIn("run_daz_script", [t["name"] for t in catalog.tools("blender")])
+        self.assertNotIn("run_daz_script", [t["name"] for t in tooldefs.tools("blender")])
         for name, t in tools.items():
             raw = name == "run_daz_script"
             a = t["annotations"]
@@ -1842,16 +1842,16 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual((t["_confirm"], "confirm" in t["inputSchema"]["properties"], "_meta" in t),
                              (confirm, confirm, confirm), name)
         self.assertEqual(tools["set_environment"]["inputSchema"]["properties"]["mode"]["enum"],
-                         list(catalog.DAZ_ENV_MODES))
+                         list(tooldefs.DAZ_ENV_MODES))
         self.assertEqual(tools["search_content"]["_runs"], "local")
         self.assertEqual(tools["render_image"]["inputSchema"]["properties"]["max_seconds"]["maximum"],
-                         catalog.MAX_RENDER_SECONDS)
-        self.assertLess(catalog.MAX_RENDER_SECONDS + 10, tools["render_image"]["_timeout_s"])  # room for Iray to start
+                         tooldefs.MAX_RENDER_SECONDS)
+        self.assertLess(tooldefs.MAX_RENDER_SECONDS + 10, tools["render_image"]["_timeout_s"])  # room for Iray to start
         # the size of the tool definitions has its budget in test_tool_definitions.py
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         self.assertIn("Allow AI Scripts", tools["run_daz_script"]["description"])
-        check = catalog.check_arguments
+        check = tooldefs.check_arguments
         schema = tools["get_node_details"]["inputSchema"]
         self.assertEqual(check(schema, {"node": "Genesis9", "properties": "all", "max_properties": 5}), [])
         self.assertEqual(check(schema, {"node": ""}), ["argument 'node' must have at least 1 characters"])
@@ -1862,8 +1862,8 @@ class CatalogTest(unittest.TestCase):
 
     def test_nested_arguments(self):
         # rule S10: lists and the objects in them are checked too, each problem named by where it is
-        tools = {t["name"]: t for t in catalog.tools("daz")}
-        check = catalog.check_arguments
+        tools = {t["name"]: t for t in tooldefs.tools("daz")}
+        check = tooldefs.check_arguments
         changes = tools["set_properties"]["inputSchema"]
         self.assertEqual(check(changes, {"changes": [{"node": "N", "property": "X", "value": v}
                                                      for v in (1, 0.5, True, [1, 2, 3])]}), [])
@@ -1876,7 +1876,7 @@ class CatalogTest(unittest.TestCase):
                           "argument 'changes[1].node' must have at least 1 characters",
                           "argument 'changes[2]' must be a object"])
         many = check(changes, {"changes": [{"node": 1}] * 50})
-        self.assertEqual(len(many), catalog.MAX_ERRORS)
+        self.assertEqual(len(many), tooldefs.MAX_ERRORS)
         self.assertEqual(check(changes, {"changes": [{"node": "N", "property": "X", "value": 1}] * 101}),
                          ["argument 'changes' must have at most 100 items"])
         create = tools["create_node"]["inputSchema"]
@@ -1901,7 +1901,7 @@ class CatalogTest(unittest.TestCase):
         names = re.findall(r'QStringLiteral\("(\w+)"\)', body)
         raw = raw_name.group(1)
         self.assertIn("kRawTool", body)
-        app = sorted(t["name"] for t in catalog.tools("daz") if t["_runs"] == "app")
+        app = sorted(t["name"] for t in tooldefs.tools("daz") if t["_runs"] == "app")
         self.assertEqual(sorted(names + [raw]), app)
         self.assertNotIn("search_content", names)
 

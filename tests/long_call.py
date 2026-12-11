@@ -16,7 +16,7 @@ import time
 from mcp_client import text_of
 
 DETACH_S = 50  # src/dbmcp/server.py DETACH_S
-JOB_WAIT_S = 45  # src/dbmcp/catalog.py JOB_WAIT_S
+JOB_WAIT_S = 45  # wait_for_job's longest wait_s (tests/tooldefs.py JOB_WAIT_S)
 FIRST_WAIT_S = 20  # the first wait_for_job ends before a render of 90 s does
 
 

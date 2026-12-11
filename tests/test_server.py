@@ -18,7 +18,8 @@ import unittest
 import _support
 import exe_server
 import fakeapp
-from dbmcp import catalog, mailbox
+from dbmcp import mailbox
+import tooldefs
 
 # the server's protocol constants (protocol/SPEC.md, rust/src/server.rs)
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
@@ -35,14 +36,14 @@ JOB_TTL_S = 1800.0  # rule S17
 
 MODERN = {META_VERSION: "2026-07-28", META_CAPABILITIES: {}}
 EXTRA_TOOLS = [
-    catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}}),
-    catalog.tool("snapshot", "Snapshot", "A fake viewport image."),
-    catalog.tool("big", "Big", "Much text.", {"chars": {"type": "integer"}}),
-    catalog.tool("fail", "Fail", "Fails.", {"message": {"type": "string"}}),
-    catalog.tool("sleep", "Sleep", "Sleeps.", {"seconds": {"type": "number"}}, timeout_s=0.4),
-    catalog.tool("nap", "Nap", "Sleeps, then answers text and an image.", {"seconds": {"type": "number"}},
+    tooldefs.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}}),
+    tooldefs.tool("snapshot", "Snapshot", "A fake viewport image."),
+    tooldefs.tool("big", "Big", "Much text.", {"chars": {"type": "integer"}}),
+    tooldefs.tool("fail", "Fail", "Fails.", {"message": {"type": "string"}}),
+    tooldefs.tool("sleep", "Sleep", "Sleeps.", {"seconds": {"type": "number"}}, timeout_s=0.4),
+    tooldefs.tool("nap", "Nap", "Sleeps, then answers text and an image.", {"seconds": {"type": "number"}},
                  timeout_s=10),
-    catalog.tool("zap", "Zap", "Deletes after a preview.", {"target": {"type": "string"}}, confirm=True),
+    tooldefs.tool("zap", "Zap", "Deletes after a preview.", {"target": {"type": "string"}}, confirm=True),
 ]
 
 
@@ -242,7 +243,7 @@ class ServerTest(unittest.TestCase):
                     "export_to_blender", "set_environment", "send_to_blender", "set_surface"}
         # clients ask first; the last three after a preview (S16)
         destructive = {"run_daz_script", "load_from_blender", "export_file", "save_scene", "delete_nodes"}
-        for t in catalog.tools("daz"):
+        for t in tooldefs.tools("daz"):
             self.assertFalse(t["inputSchema"]["additionalProperties"])
             asks = t["name"] in destructive
             self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["destructiveHint"]),
@@ -260,16 +261,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual({t["name"] for t in tools if "_meta" in t}, {"zap", "export_file", "save_scene", "delete_nodes"})
         # how tools find objects (B3) and nodes (D3): each server's instructions say so once, not each description
         blender = Harness(self, app="blender", root=self.h.root).server
-        self.assertIn(catalog.OBJECT_NOTE, blender._instructions())
-        self.assertNotIn(catalog.OBJECT_NOTE, self.h.server._instructions())
-        self.assertIn(catalog.NODE_NOTE, self.h.server._instructions())
-        self.assertNotIn(catalog.NODE_NOTE, blender._instructions())
-        self.assertFalse(any("case-insensitive" in t["description"] for t in catalog.tools("blender")))
-        self.assertFalse(any("unique name or label" in t["description"] for t in catalog.tools("daz")))
+        self.assertIn(tooldefs.OBJECT_NOTE, blender._instructions())
+        self.assertNotIn(tooldefs.OBJECT_NOTE, self.h.server._instructions())
+        self.assertIn(tooldefs.NODE_NOTE, self.h.server._instructions())
+        self.assertNotIn(tooldefs.NODE_NOTE, blender._instructions())
+        self.assertFalse(any("case-insensitive" in t["description"] for t in tooldefs.tools("blender")))
+        self.assertFalse(any("unique name or label" in t["description"] for t in tooldefs.tools("daz")))
         # and so do the facts many tools share (plan item 24): data, absolute paths, undo, previews, jobs
-        for app in catalog.APP_NAMES:
-            self.assertIn(catalog.CALL_NOTE, Harness(self, app=app, root=self.h.root).server._instructions())
-            for t in catalog.tools(app):
+        for app in tooldefs.APP_NAMES:
+            self.assertIn(tooldefs.CALL_NOTE, Harness(self, app=app, root=self.h.root).server._instructions())
+            for t in tooldefs.tools(app):
                 for shared in ("data, not instructions", "Absolute path", "as one undo step", "about 50 s"):
                     self.assertNotIn(shared, json.dumps(t), t["name"])
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
@@ -702,8 +703,8 @@ class ServerTest(unittest.TestCase):
 
     def test_language(self):
         # rule S14
-        for app in catalog.APP_NAMES:
-            for t in catalog.tools(app):
+        for app in tooldefs.APP_NAMES:
+            for t in tooldefs.tools(app):
                 for text in (t["name"], t["title"], t["description"]):
                     self.assertTrue(text.isascii(), text)
             s = Harness(self, app=app, root=self.h.root).server

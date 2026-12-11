@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "dbmcp"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "DazBlenderMCP: MCP server and installer for Daz Studio and Blender"
+publish = false
+
+# The only external crates (human decision 2026-12-10, plan item 30). preserve_order keeps JSON objects in the
+# order they were written, as Python's dicts do: tools/list and every reply must match the Python server byte for byte.
+[dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+flate2 = "1.1.11"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

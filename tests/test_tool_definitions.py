@@ -99,6 +99,17 @@ class ToolDefinitionsTest(unittest.TestCase):
         reworded[3]["inputSchema"]["properties"]["max_nodes"]["description"] = "Anything."
         self.assertEqual(without_descriptions(reworded[3]["inputSchema"]), current["daz"][reworded[3]["name"]])
 
+    def test_rust_catalog_is_the_python_one(self):
+        # plan item 30: dbmcp.exe embeds protocol/tools-<app>.json; after a change to catalog.py run
+        # `python -I tools/export_catalog.py`
+        sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
+        import export_catalog
+        for app in catalog.APP_NAMES:
+            with open(export_catalog.path_of(app), encoding="utf-8", newline="") as f:
+                written = f.read()
+            self.assertEqual(written, export_catalog.render(app), f"protocol/tools-{app}.json is out of date")
+            self.assertEqual(json.loads(written)["tools"], catalog.tools(app))
+
     def test_budget(self):
         for app, limit in BUDGET.items():
             size = len(listed(app))

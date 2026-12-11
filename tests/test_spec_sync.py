@@ -22,6 +22,10 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 TEST_FILES = [os.path.join(TESTS, n) for n in os.listdir(TESTS) if n.startswith("test_") and n.endswith(".py")]
 for _live in ("daz", "blender"):
     TEST_FILES += [os.path.join(TESTS, _live, n) for n in os.listdir(os.path.join(TESTS, _live)) if n.endswith(".py")]
+# plan item 30: the Rust server's unit tests, the part of each file from #[cfg(test)] on (rust/src/records.rs checks
+# its RECORDS against SPEC.md's tables itself)
+RUST_SRC = os.path.join(_support.ROOT, "rust", "src")
+RUST_FILES = [os.path.join(RUST_SRC, n) for n in os.listdir(RUST_SRC) if n.endswith(".rs")]
 
 
 def parse_tables(text):
@@ -74,10 +78,13 @@ def rules_defined(text):
 
 def rules_tested():
     found = set()
-    for path in TEST_FILES:
+    for path in TEST_FILES + RUST_FILES:
         with open(path, encoding="utf-8") as f:
-            for a, b in RULE_USE.findall(f.read()):
-                found.update(x for x in (a, b) if x)
+            text = f.read()
+        if path.endswith(".rs"):
+            text = text[text.find("#[cfg(test)]"):] if "#[cfg(test)]" in text else ""
+        for a, b in RULE_USE.findall(text):
+            found.update(x for x in (a, b) if x)
     return found
 
 

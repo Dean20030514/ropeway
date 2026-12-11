@@ -18,6 +18,9 @@ for _p in (SRC, TESTS):
 
 from dbmcp import mailbox  # noqa: E402
 
+# plan item 30: with DBMCP_EXE naming the Rust dbmcp.exe, the server tests run against it instead of src/dbmcp/server.py
+EXE = os.environ.get("DBMCP_EXE") or None
+
 DAZ = {"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": "0.1.0"}
 BLENDER = {"app": "Blender", "app_version": "5.2.0", "plugin_version": "0.1.0"}
 SERVER = {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"}

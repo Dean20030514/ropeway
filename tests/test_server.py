@@ -62,8 +62,13 @@ class Harness:
         self.root = root or _support.mailbox_root(test)
         self.out = []
         self.cv = threading.Condition()
-        self.server = srv.Server(app, self._write, root=self.root, tools=catalog.tools(app) + EXTRA_TOOLS,
-                                 claim_timeout=claim_timeout, poll=0.01)
+        if _support.EXE:
+            import exe_server
+            self.server = exe_server.ExeServer(_support.EXE, app, self._write, self.root, _support.mailbox_root(test),
+                                               EXTRA_TOOLS, claim_timeout=claim_timeout, poll=0.01)
+        else:
+            self.server = srv.Server(app, self._write, root=self.root, tools=catalog.tools(app) + EXTRA_TOOLS,
+                                     claim_timeout=claim_timeout, poll=0.01)
         self.stop = threading.Event()
         self.threads = []
         self.listeners = []
@@ -215,10 +220,15 @@ class ServerTest(unittest.TestCase):
         s.handle_message({"jsonrpc": "2.0", "id": 4, "result": {}})  # a response: ignored
         s.handle_line(b"   \n")
         self.assertEqual(self.h.out, [])
-        log = io.StringIO()
-        with mock.patch.object(catalog, "public", side_effect=RuntimeError("bug")), contextlib.redirect_stderr(log):
+        if _support.EXE:
+            s.fail_next("tools/list")
             self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
-        self.assertIn("RuntimeError: bug", log.getvalue())
+            self.assertTrue(s.wait_stderr("RuntimeError: bug"))
+        else:
+            log = io.StringIO()
+            with mock.patch.object(catalog, "public", side_effect=RuntimeError("bug")), contextlib.redirect_stderr(log):
+                self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
+            self.assertIn("RuntimeError: bug", log.getvalue())
         self.assertIn("result", self.h.call("tools/list", rid=6))
         r = self.h.call("tools/call", {"name": "list_instances", "arguments": []}, rid=7)
         self.assertTrue(r["result"]["isError"])
@@ -294,7 +304,10 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(r["result"]["isError"])
         self.assertIn("没有找到正在监听的 DAZ Studio", text_of(r))
         # plan item 26: it says how to run the installer's self-check, with a script that is there
-        found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" -I "([^"]+)" status', text_of(r))
+        if _support.EXE:  # plan item 30: the program itself
+            found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" status', text_of(r))
+        else:
+            found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" -I "([^"]+)" status', text_of(r))
         self.assertTrue(found and all(os.path.isfile(f) for f in found.groups()), text_of(r))
         first = self.h.app(pid=4242)
         r = self.h.tool("get_app_info", rid=2)

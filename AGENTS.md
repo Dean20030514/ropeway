@@ -66,6 +66,13 @@ Python uses the standard library only; run it with `python -I` from the reposito
 | Assemble the Blender extension | `python -I tools/build_blender_ext.py [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
 | Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `python -I tools/build_release.py [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; refuses unless `CMakeLists.txt` has the server's version and `CHANGELOG.md` an entry for it; into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `python -I src/dbmcp_install.py install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused) |
+| The Rust server (plan item 30) | in `rust\`: `cargo build -j 4`, `cargo test -j 4` (into `build\rust\debug\dbmcp.exe`; `tools/check.py` runs both, then the server's tests against the exe) |
+| The server's tests against the exe | set `DBMCP_EXE` to the exe's path, then run `test_server.py`, `test_send.py`, `test_stdio.py` or `test_parity.py` as above |
+| After changing `src/dbmcp/catalog.py` | `python -I tools/export_catalog.py` (rewrites `protocol/tools-<app>.json`, which the exe embeds) |
+
+Until plan item 30 removes the Python server, a change to the server's behaviour goes into `src/dbmcp/server.py` and
+`rust/src/` alike: `tests/test_parity.py` holds both to the bytes of `tests/golden/session-<app>.txt`, recorded from
+the Python server with `python -I tests/parity_session.py --record` (only for a deliberate change of what it writes).
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 

@@ -13,7 +13,7 @@ import os
 import time
 import unittest
 
-import _support  # noqa: F401  (puts src/ on sys.path)
+import _support
 from dbmcp import mailbox
 from test_server import Harness, text_of
 
@@ -51,9 +51,10 @@ def failing(code, message):
 
 
 def same_request(a, b):
-    """Two requests are the same but for their id and times (the deadline as far after its creation)."""
+    """Two requests are the same but for their id and times (the deadline as far after its creation) and the sending
+    process, which the tests check on their own (SendTest.sender)."""
     span = [mailbox.parse_utc(r["deadline"]) - mailbox.parse_utc(r["created"]) for r in (a, b)]
-    strip = ("id", "created", "deadline")
+    strip = ("id", "created", "deadline", "sender_pid")
     return ({k: v for k, v in a.items() if k not in strip} == {k: v for k, v in b.items() if k not in strip}
             and abs(span[0] - span[1]) < 0.5)
 
@@ -62,6 +63,10 @@ class SendTest(unittest.TestCase):
     def setUp(self):
         self.daz = Harness(self)
         self.blender = Harness(self, app="blender", root=self.daz.root)
+
+    def sender(self, harness):
+        """The process that sends the requests of `harness`'s server: dbmcp.exe's own (plan item 30), else this one."""
+        return harness.server.proc.pid if _support.EXE else os.getpid()
 
     def apps(self, daz=None, blender=None, blender_pid=BLENDER_PID, **kw):
         self.daz.app(pid=DAZ_PID, tools=daz)
@@ -88,6 +93,9 @@ class SendTest(unittest.TestCase):
         self.assertEqual(len(got), 2)
         self.assertTrue(same_request(sent[0], sent[1]), (sent[0], sent[1]))
         self.assertTrue(same_request(got[0], got[1]), (got[0], got[1]))
+        # both steps come from the Daz server; the direct call to Blender from the Blender server
+        self.assertEqual([r["sender_pid"] for r in (sent[0], sent[1], got[0], got[1])],
+                         [self.sender(self.daz)] * 3 + [self.sender(self.blender)])
         self.assertEqual(got[0]["arguments"], {"manifest": MANIFEST, "subdivision": False})
 
     def test_send_to_daz_is_the_two_calls(self):
@@ -105,6 +113,8 @@ class SendTest(unittest.TestCase):
         self.daz.tool("load_from_blender", {"manifest": MANIFEST, "figure": "Genesis9"}, rid=3)
         self.assertTrue(same_request(sent[0], sent[1]), (sent[0], sent[1]))
         self.assertTrue(same_request(got[0], got[1]), (got[0], got[1]))
+        self.assertEqual([r["sender_pid"] for r in (sent[0], sent[1], got[0], got[1])],
+                         [self.sender(self.blender)] * 3 + [self.sender(self.daz)])
 
     @staticmethod
     def versioned(version, **data):

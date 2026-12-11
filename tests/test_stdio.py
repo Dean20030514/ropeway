@@ -52,7 +52,8 @@ class Proc:
         tools_file = os.path.join(root, "extra-tools.json")
         with open(tools_file, "w", encoding="utf-8") as f:
             json.dump([catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}})], f)
-        args = [sys.executable, "-I", script, *extra, "--app", "daz", "--mailbox", root, "--catalog", tools_file]
+        start = [_support.EXE, "serve"] if _support.EXE and script == SERVER else [sys.executable, "-I", script]
+        args = [*start, *extra, "--app", "daz", "--mailbox", root, "--catalog", tools_file]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   env=minimal_env())
         self.raw = bytearray()
@@ -169,6 +170,7 @@ class StdioTest(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 1.0)
         self.assertEqual(os.listdir(inbox), [])
 
+    @unittest.skipIf(_support.EXE, "the Python server's guard of file descriptor 1; dbmcp.exe writes stdout in one place")
     def test_stray_output_cannot_reach_stdout(self):
         # rule S1: print() and writes to fd 1 inside the server go to stderr
         proc = Proc(self, self.root, script=NOISY)

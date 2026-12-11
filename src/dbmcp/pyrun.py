@@ -154,3 +154,22 @@ def run(code, namespace, describe=None, limit=MAX_TEXT):
     except BaseException as e:  # noqa: B036 - the code's sys.exit() must not end Blender
         raise CodeError(f"{type(e).__name__}: {e}", _line_of(e), printed.getvalue()) from None
     return value_json(value, describe, limit), clip(printed.getvalue(), limit)
+
+
+def load_notes(dirty, file, listening):
+    """Rule B5 (plan item 29c): what the result says when the code loaded a file (read_homefile,
+    read_factory_settings, open_mainfile, revert_mainfile). `dirty` holds, per load, whether the file open before it
+    had unsaved changes; `file` is the file open now ("" for a new one); `listening` whether DazBlenderMCP still
+    listens. Measured 2026-12-11 on Blender 5.2.5 and 5.3.1: the loads asked nothing, and factory settings turned the
+    extension off. Empty when the code loaded nothing."""
+    if not dirty:
+        return []
+    now = f'the file "{clip(file, 500)}"' if file else "a new, unsaved file"  # a Windows path has no '"'
+    lost = ("the file open before had unsaved changes, which are lost" if any(dirty)
+            else "the file open before had no unsaved changes")
+    notes = [f"the code loaded another file: Blender now has {now} open, not the scene of the previous calls",
+             f"{lost}; loading a file empties Blender's undo history, so this cannot be undone"]
+    if not listening:
+        notes.append("DazBlenderMCP stopped listening (factory settings reset the preferences, which turns extensions "
+                     "off): the user must enable it again in Blender's Preferences > Add-ons before the next call")
+    return notes

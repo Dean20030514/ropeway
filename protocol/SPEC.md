@@ -670,6 +670,13 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   text) and what it printed, each cut at 20,000 characters. Afterwards, failed or not, one undo step named
   `DazBlenderMCP script` holds what it did. Any exception, `SystemExit` included, gives `failed` with its message, line
   and what was printed before it; it never reaches Blender. The client's own per-call approval still applies (S9).
+  Code that loads a file (`read_homefile`, `read_factory_settings`, `open_mainfile`, `revert_mainfile`) replaces the
+  scene without asking, unsaved changes included, and empties the undo history; the persistent timer of B2 keeps
+  listening, but factory settings also reset the preferences, which turns the extension off (measured 2026-12-11 on
+  5.2.5 and 5.3.1, plan item 29c). A `load_pre` handler watches for loads while the code runs; after one the result
+  has `notes` (a failure's message has them after it): the file open now, whether the file before had unsaved
+  changes, that this cannot be undone, and, when the extension stopped listening, that the user must enable it again.
+  The tool neither refuses such code nor turns the extension back on (the user's choice).
 - **B6 Changing the file.** `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material` and
   `frame_camera` check all their arguments before they change anything, need Object Mode (else `failed`: Edit and
   Sculpt Mode keep the edited data apart; `set_keyframes` also runs in Pose Mode, where animators pose), refuse data

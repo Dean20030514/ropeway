@@ -105,6 +105,21 @@ class PyRunTest(unittest.TestCase):
         self.assertEqual(pyrun.lean({"needs_restart": False, "count_total": 0}), {"needs_restart": False,
                                                                                   "count_total": 0})
 
+    def test_what_a_file_load_is_told_with(self):
+        # rule B5 (plan item 29c): nothing without a load; the file open now, whether unsaved changes were lost, that
+        # it cannot be undone, and that DazBlenderMCP must be enabled again when it stopped listening
+        self.assertEqual(pyrun.load_notes([], "C:/x.blend", True), [])
+        notes = pyrun.load_notes([False, True], r"C:\作品\scene.blend", True)
+        self.assertEqual(len(notes), 2, notes)
+        self.assertIn('Blender now has the file "C:\\作品\\scene.blend" open', notes[0])
+        self.assertIn("unsaved changes, which are lost", notes[1])
+        self.assertIn("cannot be undone", notes[1])
+        notes = pyrun.load_notes([False], "", False)
+        self.assertIn("a new, unsaved file open", notes[0])
+        self.assertIn("had no unsaved changes", notes[1])
+        self.assertIn("enable it again in Blender's Preferences > Add-ons", notes[2])
+        self.assertIn("x" * 500 + "...[cut]", pyrun.load_notes([True], "x" * 900, True)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -465,16 +465,29 @@ def run_blender_python(call):
         raise ToolError("disabled", "Running Python is off. The user can turn it on in Blender: 3D View sidebar > "
                                     "MCP > Allow AI Python (This Session).")
     namespace = {"__name__": "__dbmcp__", "bpy": bpy, "C": bpy.context, "D": bpy.data}
+    dirty = []  # B5: per file the code loads, whether the file open before had unsaved changes
+
+    @bpy.app.handlers.persistent  # kept when a file loads, in case the code loads more than one
+    def loading(*_args):
+        dirty.append(bool(bpy.data.is_dirty))
+
+    bpy.app.handlers.load_pre.append(loading)
     try:
         try:
             value, printed = pyrun.run(call.arguments["code"], namespace, describe)
         finally:
+            with contextlib.suppress(ValueError):
+                bpy.app.handlers.load_pre.remove(loading)
             push_undo(UNDO_NAME)
     except pyrun.CodeError as e:
-        raise ToolError("failed", e.text()) from None
+        notes = pyrun.load_notes(dirty, bpy.data.filepath, listen.is_listening())
+        raise ToolError("failed", e.text() + "".join("\n" + n for n in notes)) from None
     out = '{"value":' + value
     if printed:
         out += ',"printed":' + json.dumps(printed, ensure_ascii=False)
+    notes = pyrun.load_notes(dirty, bpy.data.filepath, listen.is_listening())
+    if notes:
+        out += ',"notes":' + json.dumps(notes, ensure_ascii=False)
     return [text(out + "}")]
 
 

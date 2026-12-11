@@ -1261,5 +1261,58 @@ class ShaderToolTest(unittest.TestCase):
         self.refused(world, ops, "no material named 'Hair'", material="Hair")
 
 
+class RawPythonTest(unittest.TestCase):
+    """Rule B5 (plan item 29c): run_blender_python on stand-ins says when the code loaded a file. What the loads do
+    to Blender (the scene, the undo history, factory settings turning the extension off) was measured live and is
+    checked by tests/blender/accept_item29.py."""
+
+    def world(self, texts=None):
+        world = World(texts)
+        world.bpy.app.handlers = types.SimpleNamespace(load_pre=[], persistent=lambda f: f)
+        world.data.is_dirty = True
+        world.listening = True
+        world.tools.run_blender_python.__globals__["_listen"] = lambda: types.SimpleNamespace(
+            state={"allow_python": True}, is_listening=lambda: world.listening, note=lambda _text: None)
+
+        def load(file="", factory=False):  # Blender runs load_pre, then replaces the file
+            for handler in list(world.bpy.app.handlers.load_pre):
+                handler(None)
+            world.data.filepath, world.data.is_dirty = file, False
+            if factory:
+                world.listening = False
+
+        world.bpy.ops.wm = types.SimpleNamespace(
+            read_homefile=lambda: load(), read_factory_settings=lambda: load(factory=True),
+            open_mainfile=lambda filepath: load(filepath))
+        return world
+
+    def run_code(self, world, code):
+        return reply(world.tools.run_blender_python(types.SimpleNamespace(arguments={"code": code})))
+
+    def test_a_load_is_told(self):
+        world = self.world()
+        self.assertEqual(self.run_code(world, "x = 1\nx + 1"), {"value": 2})  # nothing loaded: as before
+        out = self.run_code(world, "bpy.ops.wm.open_mainfile(filepath='C:/b.blend')\n'done'")
+        self.assertEqual(out["value"], "done")
+        self.assertIn('Blender now has the file "C:/b.blend" open', out["notes"][0])
+        self.assertIn("had unsaved changes, which are lost", out["notes"][1])
+        out = self.run_code(world, "bpy.ops.wm.read_homefile()")  # b.blend was just opened: nothing unsaved
+        self.assertIn("a new, unsaved file", out["notes"][0])
+        self.assertIn("had no unsaved changes", out["notes"][1])
+        self.assertEqual(len(out["notes"]), 2)
+        out = self.run_code(world, "bpy.ops.wm.read_factory_settings()")
+        self.assertIn("enable it again in Blender's Preferences > Add-ons", out["notes"][2])
+        self.assertEqual(world.bpy.app.handlers.load_pre, [])  # the watcher is gone after every call
+
+    def test_a_failure_after_a_load_is_told_too(self):
+        world = self.world()
+        with self.assertRaises(ToolError) as caught:
+            self.run_code(world, "bpy.ops.wm.open_mainfile(filepath='C:/b.blend')\nraise RuntimeError('boom')")
+        self.assertEqual(caught.exception.code, "failed")
+        self.assertIn("RuntimeError: boom (line 2)", caught.exception.message)
+        self.assertIn('Blender now has the file "C:/b.blend" open', caught.exception.message)
+        self.assertEqual(world.bpy.app.handlers.load_pre, [])
+
+
 if __name__ == "__main__":
     unittest.main()

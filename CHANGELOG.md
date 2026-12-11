@@ -17,6 +17,7 @@
 
 - 支持 Claude 桌面版（Windows）：`install.cmd` 把 `daz` 和 `blender` 登记进它的 `claude_desktop_config.json`（从微软商店装的和从官网安装程序装的都找得到；几份都有时改最近改过的那份），只替换这两项、别的设置和服务器不动，改之前留备份；`uninstall.cmd` 只删这两项。桌面版只在启动时读配置，开着时安装结果和自检会提醒完全退出再打开。`--clients` 用 `claude-desktop` 指它。
 - 重启和版本提醒：DAZ Studio 或 Blender 在两次调用之间重启过（上次用的那个已不在监听、换了一个在答），或同一个进程重新开始监听（比如重新启用了插件），工具结果的末尾会多一段提醒：场景可能和上次不同，没保存的改动可能已经丢了，先看看现在的场景再接着做。只是换用另一个仍在监听的实例不算。两边插件的版本和服务器不同时，每个实例提醒一次，并说明用同一个发布包重新安装。
+- Blender 的 `run_blender_python` 执行的代码载入了文件（回到启动文件、恢复出厂设置、打开别的文件）时，结果里会说明：现在开的是哪个文件、之前没保存的改动是否因此丢了、不能撤销。Blender 载入文件时不会问，没保存的改动直接丢掉；恢复出厂设置还会关掉 DazBlenderMCP 扩展，结果里会提醒到 Blender 的偏好设置里重新启用。这类代码照样执行，不会被拦。
 - 安装自检：发布包加 `status.cmd`（等同于 `install.cmd status`），只读，逐项打 ✓ 或 ✗，每个 ✗ 下面写怎么修，有问题时退出码为 1。查装着的 `dbmcp.exe` 是否和发布包里的相同、能不能运行；每个客户端的 `daz`、`blender` 有没有登记、是不是本项目、登记的服务器文件在不在、参数对不对；每个 Blender 的扩展装了、启用了、版本对不对；DAZ 插件在不在、是否相同、有没有被 Windows 拦下（读 Windows 的代码完整性日志，插件放进去以后有拦下它的记录就打 ✗，并按拦它的是智能应用控制还是别的应用控制策略给出修法；只用样例测过，没在开着智能应用控制的电脑上试过）；两边 Ferry 的版本；现在有没有在监听的 DAZ 和 Blender；开着 Windows 智能应用控制时提醒。服务器报“没有找到正在监听的 DAZ Studio/Blender”时会告诉你运行它。
 - `export_to_blender` 加 `simulation`：和 `animation` 一起用时，把 dForce 布料模拟的结果当顶点缓存送到 Blender。
 - `export_to_blender`（以及 `send_to_blender` 的 `export`）加 `update`：`"pose"` 只送姿势、滑杆值和动画，`"sliders"` 只给人物补上 `sliders` 指定的滑杆组，都更新 Blender 里已经导入的同一个人物，不再整个重送。要 Ferry 0.3.0 或更新，更旧的会拒绝并提示。`import_daz_package` 的结果用 `updated` 列出更新了哪个人物、改了什么。

@@ -13,7 +13,7 @@ with subdivision, the Daz pose applied):
   - at rest every point of every strand within 0.01 cm of Daz's;
   - in 3 random poses 99% of the roots within 0.05 cm of Daz's and every root within 0.5 cm (the tips follow each
     program's own way and are only reported). Relaxed from "every root within 0.05 cm" by the user on 2026-12-05
-    (plan.md "已答复" 11): Daz moves the 8 render strands of each guide as one rigid block with a transform no surface frame
+    (history.md "已答复" 11): Daz moves the 8 render strands of each guide as one rigid block with a transform no surface frame
     tried reproduces (tests/daz/probe_guides.dsa); binding each strand to its root's triangle gives a median of
     0.00005 cm and a maximum of 0.36 cm.
 Writes strands-check-<version>.json into the run folder.

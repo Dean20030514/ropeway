@@ -12,7 +12,7 @@ UVs, shape keys, vertex weights, drivers and custom properties, every armature's
 perf-<label>-<version>.json into the run folder.
 With --before: the fingerprint must equal the earlier one part by part (plan item 15: "导入结果与改前逐值相同");
 --accept 1 adds item 15's numbers (the exchange data, manifest and objects/ without the textures Daz made, under 1/3:
-user decision 2026-12-08, plan.md "已答复" 19; reading at most 0.5 s, the whole import 40% faster; the Daz write time
+user decision 2026-12-08, history.md "已答复" 19; reading at most 0.5 s, the whole import 40% faster; the Daz write time
 is checked from result.json: at most 2 s).
 """
 

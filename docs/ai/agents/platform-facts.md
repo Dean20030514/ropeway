@@ -395,7 +395,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   outline's vertices off by more than 0.001 cm from 68% to 11%, the largest error staying about 0.18 cm: Daz recomputes
   the normals when posed. Blender's own normals give, over the drawn vertices: shaved hair (0.005 cm) median 7e-5 cm,
   largest 0.0094 cm; outline (0.1 cm) median 0.0016 cm, largest 0.195 cm, at split vertices (plan item 8.2's acceptance
-  was changed for this, plan.md "已答复" 11).
+  was changed for this, history.md "已答复" 11).
 - Binary files from DAZ Script (`tests/daz/probe_binary.dsa`): DS 6.26 has ES2016 typed arrays; `DzFile.writeBytes()`
   writes an `ArrayBuffer` (returns its byte length) but 0 bytes for a typed array, and `new ByteArray()` is empty. Pass
   `typed.buffer` and compare the return value with `byteLength`. 3.3 million float32 points: 0.4 s to fill, 0.1 s to
@@ -412,13 +412,13 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   normals with an edge, on the cage or the subdivided cap; a few blocks turn 30–93 degrees away from the surface under
   their roots, and Daz's own rotation with a barycentric origin still leaves up to 0.2 cm. Binding each strand to its
   root's triangle (what the importer does) gives roots within 0.00005 cm (median), 0.015–0.043 cm (99%),
-  0.075–0.36 cm (max); plan item 8.2's pose acceptance for dForce hair was relaxed for this (plan.md "已答复" 11).
+  0.075–0.36 cm (max); plan item 8.2's pose acceptance for dForce hair was relaxed for this (history.md "已答复" 11).
 - Strands against Iray (`tests/daz/make_render_job.py --set strands`, `tests/blender/render_compare.py`, run
   20261205-113712-Render; Iray 4–23 s a shot): with a Principled Hair BSDF (colour parametrisation) fed Daz's colour,
   Cycles shows Pixie light and see-through (hair region 2.92–3.51 of Iray) and the Mohawk red (1.24–1.26); EEVEE
   shows the Mohawk flat and bright (4.47–5.41: no occlusion between strands). The colour parametrisation means the
   colour of a whole lock after multiple scattering; Daz's colour is the fibre surface's. With the recipe's surface
-  nodes in Cycles too and EEVEE's screen-space ray tracing on (the importer since 2026-12-05, plan.md "已答复" 11):
+  nodes in Cycles too and EEVEE's screen-space ray tracing on (the importer since 2026-12-05, history.md "已答复" 11):
   Pixie Cycles 1.13–1.18, EEVEE 0.87–1.00; the Mohawk Cycles 1.69, EEVEE 1.53–2.20, close to Iray's colours (Blender
   5.2.3 and 5.3.0 the same). `render_compare.py` keeps the old shading as a negative control. Blender 5.2 and 5.3
   start with EEVEE's ray tracing off and its method at "SCREEN".
@@ -810,7 +810,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   -ln(SSS Color) / distance with its distances times 0.01 (cm to m); Uber's diffuse weight is 1 - translucency weight
   (Scatter Only) or (1 - weight) times the base intensity (Scatter & Transmit).
 - `make_render_job.py` cases: `g9-laura` (Genesis 9 + Laura G9 All MAT) and `g3f-genevieve7` (Genesis 3 Female +
-  Genevieve 7 All Maps, in place of a Genesis 8 character: plan.md "已答复" 6). Every case is rendered at base
+  Genevieve 7 All Maps, in place of a Genesis 8 character: history.md "已答复" 6). Every case is rendered at base
   resolution, with a uniform dome (`uniform.hdr`, radiance 0.75) and no headlamp; shots: body (50 mm), face and eyes
   (85 mm), with Daz cameras that `render_compare.py` rebuilds in Blender.
 - Blender side: Iray PNGs are decoded with gamma 2.2, Blender PNGs as sRGB (Standard view transform); each renderer's

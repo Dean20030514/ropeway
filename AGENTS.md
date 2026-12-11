@@ -130,7 +130,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 - 2026-12-05: plan item 7 does not use DazScriptServer (third-party, AGPL, needs the shared API token). Its channel is
   a local mailbox folder; on the Daz side a small C++ plugin of our own (DS6 SDK) watches it. This reverses the
   "no C++ plugin, no DS6 SDK" part of the 2026-12-04 decision for the channel only: exporting and loading stay DAZ
-  Script, and without the plugin everything still works through files (plan.md "已答复" 8).
+  Script, and without the plugin everything still works through files (history.md "已答复" 8).
 - 2026-12-05: standing approval to copy each newly built plugin DLL into
   `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user's words: 同意编好的 DLL 每次装进 ...plugins). Qt 6.10.3
   msvc2022_64 devkit downloaded with approval to `%USERPROFILE%\Qt\6.10.3\msvc2022_64`.
@@ -140,18 +140,18 @@ Python tools use the standard library only; run them with `python -I` from the r
   expression sliders become a new item 9 (animation and packaging move to 10 and 11). Blender->Daz HD never writes
   `.dhdm` (PA-only feature, reverse-engineered format, EULA clause): base-resolution morph plus baked normal or
   displacement maps. Third-party G9 hair (Eirgrid, Mavick, BJ Shaved Hair V3) and the G8 Strand-Based Hair Mohawk may be
-  read in live tests on the same read-only terms (plan.md "已答复" 9–10).
+  read in live tests on the same read-only terms (history.md "已答复" 9–10).
 
 - 2026-12-06: plan item 9 makes face and body pose controls adjustable in Blender and adds an ARKit 52 name layer;
-  shape (`/Actor`) controls stay baked at export (plan.md "已答复" 12). The user keeps posing the original bones:
+  shape (`/Actor`) controls stay baked at export (history.md "已答复" 12). The user keeps posing the original bones:
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
-- 2026-12-07 (plan item 11, plan.md "已答复" 15): the public name is "Ferry" (no "Daz" or "Blender" in it); the
+- 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (no "Daz" or "Blender" in it); the
   repository folder, extension id `dbb_bridge`, `dsp_DazBlenderBridge.dll`, the `DBB_*` variables and the public
   interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd` (scripts into Daz's first content
   directory, the DLL into `plugins`, the extension into every Blender 5.2+); the plugin adds the menu items under
   `&File/Send To`; no DIM package; Blender extension through GitHub Releases only; GPLv3 section 7 linking exception
   for Daz Studio and its SDK, the release ships the prebuilt DLL.
-- 2026-12-08 (plan item 16, plan.md "已答复" 20): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only
+- 2026-12-08 (plan item 16, history.md "已答复" 20): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only
   installed locally); the GitHub repository is `ferry-3d`; commits carry the GitHub noreply address (history rewritten
   before the first push); immutable releases are on, so a Release is created as a draft, its files attached, then
   published; no code signing (the docs say Smart App Control blocks the plugin); no announcement posts for now.
@@ -165,7 +165,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | Looking up how an item 1–18 (or 19.1–20) was scoped, accepted or measured, or its known limitations (moved out of the plan: item 13.1, and 2026-12-10). |
+| `docs/ai/agents/history.md` | Looking up how an item 1–20 (or 21.0–21.1) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–23 or 25–27 (moved out of the plan: item 13.1, 2026-12-10 and 2026-12-11). |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, every acceptance command, isolated instances. |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |
 | `docs/调研-2026-12.md` | Choosing an approach, comparing with existing bridges, or deciding what to support (Chinese). |

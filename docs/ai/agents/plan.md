@@ -16,7 +16,7 @@
 
 - 没有 Git remote，提交都在本地；第 16 项剩下的推送步骤在下一个推送日 2026-12-20（“已答复”第 28 条）。
 - 第 1–20 项和 21.0、21.1 都已完成，提交号见下面各规划项。第 1–20 项的范围和验收原文、各项的完成记录（验收数字、偏离、已知局限）和第 1–20 项的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11 三次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
-- 本轮（“已答复”第 33、34 条）：第 23 项 → 21.2a–c → 第 24 项；第 22 项是待确认的草稿（“待答问题”第 1 条）。
+- 本轮（“已答复”第 33、34 条）：第 23 项（已完成）→ 21.2a–c → 第 24 项；第 22 项是待确认的草稿（“待答问题”第 1 条）。
 - 交换格式 0.12、插件 0.4.0 还没发布（`CHANGELOG.md`“未发布”）；真实环境装的是 0.3.0（格式 0.11）。
 - Ferry 0.3.0（随 16.4 重建的那份）经用户在对话里同意装在真实环境（2026-12-08）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
@@ -157,6 +157,7 @@
 
 ### 23. `live-testing.md` 瘦身
 
+- 状态：已完成（2026-12-11）。`live-testing.md` 43.3 KB → 8.6 KB，挪出的 91 行命令和 7 行 job 说明在 `acceptance-commands.md`（35.4 KB），原处留一行指向它；核对脚本确认原文每一行都还在（另加一行原文没有的再核对，变红）；AGENTS.md 17.3 KB。`history.md` 里“命令见 `live-testing.md`”的旧说法没改（归档原文），经那行指针能找到。
 - 2026-12-11 加入，同日用户确认草稿（“已答复”第 33、34 条，候选第 10 条）。只动文档，不改代码。本轮先做这一项（很快），再做 21.2，最后第 24 项。
 - 做法：“Drivers”一节表里除 `blender_run.py`、`daz_run.ps1` 两行外的各行（各规划项、探测和合成测试的命令），以及表下第 4、8.1 项的两段 job 说明，原样挪到新文件 `docs/ai/agents/acceptance-commands.md`；`live-testing.md` 留安全规则、两个驱动和它们的说明、独立实例、对真实配置的副作用、包装应用、Blender 几节。AGENTS.md 的按需阅读索引加新文件（重跑某一项的验收、探测或合成测试时读），`live-testing.md` 那行去掉“every acceptance command”；以后新规划项的验收命令写进新文件。
 - 验收：1. `live-testing.md` 不超过 15 KB，AGENTS.md 不超过 30,000 字节；2. 脚本核对挪动前原文的每一行都还在两个文件之一（标题和表头除外）；3. 其他文档指向这些命令的地方都还能找到（grep 核对）。
@@ -175,7 +176,7 @@
 
 每轮从这里和规划里待做的项选任务；选中的再起草范围和验收，用户在对话里确认后才排进规划。来源：`docs/安装与使用.md` 第 7 节的已知局限、`docs/调研-2026-12.md` 的需求统计、各项记录里留下的问题。
 
-- 规划里待做：21.2、第 23、24 项（本轮）；第 22 项（草稿待确认）；第 16 项的推送步骤（2026-12-20）。
+- 规划里待做：21.2、第 24 项（本轮）；第 22 项（草稿待确认）；第 16 项的推送步骤（2026-12-20）。
 - 功能：
   1. 在 Blender 里把 Mixamo、BVH 等动画套到 Genesis（含手指），并能回传 DAZ。2026-12-08 调研约 5 处需求，当轮没选（“已答复”第 24 条）。
   2. 灯光从 Blender 回 DAZ（19.3 只做相机）。
@@ -188,7 +189,7 @@
   9. Geograft 上同名形变的滑块联动：DAZ 里宿主和 Geograft 的同名形变是两个滑块，拨宿主的不带动 Geograft（第 8 项的已知局限，`history.md`）。
 - 发布：0.4.0（第 17–21 项的改动，格式 0.12）的发布包、验收和装进真实环境；“发布另问”（“已答复”第 24 条）。
 - 精修与简便化：
-  10. `live-testing.md` 瘦身：43 KB，其中驱动和验收命令一节 37 KB（第 13.1 项定的必读部分上限 30 KB）；已完成项的验收命令可以挪出去。
+  10. `live-testing.md` 瘦身：已排进第 23 项并完成（2026-12-11）。
   11. 第 17–21 项新加的代码和测试做一次重复审计（13.2 之后测试约 3.9 万行）。
   12. 清理 `work/`：27 GB 的旧实测输出（不进仓库，`history.md` 只记 run 编号）。
 - Rust 重构候选（全局约定每轮列出）：安装器已是第 22 项。`tools/daz_run.ps1`（264 行）能改成 Rust，但它是测试驱动，主要做 Windows 进程、注册表和文件比对，收益小。其余非 Rust 部分受宿主限制：DAZ 端只能是 DAZ Script，插件按 DS6 SDK 用 C++ 和 Qt，Blender 扩展和打包进去的 `src/dbb_format` 只能是 Python，`tools/` 和 `tests/` 的 Python 测的就是这份参考实现。

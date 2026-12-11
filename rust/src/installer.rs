@@ -17,7 +17,8 @@
 //! - A file that does not parse is left alone.
 //!
 //! With `--home` (tests), every outside location must be redirected too, or the step is refused. Otherwise the
-//! clients' own CLIs, Blender or the copy into Daz Studio's plugins folder would reach the user's real setup.
+//! clients' own CLIs, Blender or the copy into Daz Studio's plugins folder would reach the user's real setup. Claude
+//! desktop's folders are looked for under `<home>\AppData` then, never under the real %LOCALAPPDATA% or %APPDATA%.
 //! Messages for users are Simplified Chinese.
 
 use crate::toml::{self, Table, Toml};
@@ -28,7 +29,7 @@ use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NAMES: [&str; 2] = ["daz", "blender"]; // the registered server names, one per app (`--app`)
@@ -346,6 +347,7 @@ pub struct Env {
     pub running: Option<BTreeSet<String>>,
     pub blender_state: Option<PathBuf>,
     pub sac: Option<Option<u32>>,
+    pub desktop: Option<Option<SystemTime>>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -367,7 +369,38 @@ impl Env {
             running: None,
             blender_state: None,
             sac: None,
+            desktop: None,
         }
+    }
+
+    /// %LOCALAPPDATA% and %APPDATA%; in tests (--home) the folders under the home, so the real ones are never read.
+    fn app_data(&self) -> (PathBuf, PathBuf) {
+        let under = |sub: &str| self.home.join("AppData").join(sub);
+        if self.sandbox {
+            return (under("Local"), under("Roaming"));
+        }
+        (
+            var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| under("Local")),
+            var("APPDATA").map(PathBuf::from).unwrap_or_else(|| under("Roaming")),
+        )
+    }
+
+    /// When the Claude desktop app that runs now started (its first process), or None when it does not run. Never the
+    /// real processes in tests.
+    fn desktop_started(&self) -> Option<SystemTime> {
+        if let Some(started) = self.desktop {
+            return started;
+        }
+        if self.sandbox {
+            return None;
+        }
+        let found: Vec<Option<SystemTime>> = win::processes_named("claude.exe")
+            .into_iter()
+            .filter(|(path, _)| is_desktop_exe(path))
+            .map(|(_, started)| started)
+            .collect();
+        // a process whose start time cannot be read: as if it had started long ago
+        found.iter().map(|t| t.unwrap_or(SystemTime::UNIX_EPOCH)).min()
     }
 
     /// The mailbox the registered servers use: --mailbox (tests), else as the server finds it (rule M1).
@@ -721,12 +754,86 @@ fn codex_text_with(text: Option<&str>, entries: &Entries, cut: fn(&str) -> Step<
 
 /// `text` with the given entries under mcpServers; with no entries, our own entries removed.
 pub fn cursor_text(text: Option<&str>, entries: &Entries) -> Step<String> {
+    servers_json(text, entries, "mcp.json", true)
+}
+
+// Claude desktop: claude_desktop_config.json in one of the folders desktop_folders() lists
+
+const DESKTOP_CONFIG: &str = "claude_desktop_config.json";
+
+/// `text` with the given entries under mcpServers, as Anthropic documents them (command and args, no type); with no
+/// entries, our own entries removed. Every other key stays.
+pub fn desktop_text(text: Option<&str>, entries: &Entries) -> Step<String> {
+    servers_json(text, entries, DESKTOP_CONFIG, false)
+}
+
+/// Whether a claude.exe is the desktop app: the MSIX package's or the setup program's, not Claude Code's claude.exe
+/// (which the desktop app also keeps, under Claude-Data\claude_<id>\claude-code).
+pub fn is_desktop_exe(path: &str) -> bool {
+    let path = path.to_lowercase().replace('/', "\\");
+    path.ends_with("\\claude.exe") && (path.contains("\\windowsapps\\claude_") || path.contains("\\anthropicclaude\\"))
+}
+
+/// The folders, of those that exist, a Claude desktop app keeps its configuration in, in this order: the MSIX
+/// app's %LOCALAPPDATA%\Claude-Data\claude_<id> (the one it reads, measured 2026-12-10), the package's
+/// LocalCache\Roaming\Claude (where it kept it before), and %APPDATA%\Claude (the setup program's, as Anthropic
+/// documents it).
+fn desktop_folders(env: &Env) -> Vec<PathBuf> {
+    let (local, roaming) = env.app_data();
+    let starting = |folder: &Path, prefix: &str| -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with(prefix))
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.sort();
+        found
+    };
+    let mut out = starting(&local.join("Claude-Data"), "claude_");
+    out.extend(
+        starting(&local.join("Packages"), "claude_")
+            .into_iter()
+            .map(|p| p.join("LocalCache").join("Roaming").join("Claude"))
+            .filter(|p| p.is_dir()),
+    );
+    out.extend(Some(roaming.join("Claude")).filter(|p| p.is_dir()));
+    out
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// (the configuration the desktop app reads, the other ones there are): of the folders' files the one changed last
+/// (the first in order of those changed last), with none yet the first folder's; None without a folder.
+fn desktop_configs(env: &Env) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let folders = desktop_folders(env);
+    let files: Vec<PathBuf> = folders.iter().map(|f| f.join(DESKTOP_CONFIG)).filter(|p| p.is_file()).collect();
+    let chosen = files
+        .iter()
+        .rev()
+        .max_by_key(|p| modified(p))
+        .cloned()
+        .or_else(|| Some(folders.first()?.join(DESKTOP_CONFIG)))?;
+    let others = files.into_iter().filter(|p| *p != chosen).collect();
+    Some((chosen, others))
+}
+
+const DESKTOP_RESTART: &str = "完全退出 Claude 桌面版（也退出任务栏通知区域里它的图标）再打开";
+
+/// `text` with the given entries under mcpServers, `typed` with "type": "stdio"; with no entries, our own removed.
+fn servers_json(text: Option<&str>, entries: &Entries, file: &str, typed: bool) -> Step<String> {
     let mut data: Value = match text.filter(|t| !t.trim().is_empty()) {
         Some(t) => serde_json::from_str(t)
-            .map_err(|e| Refused(format!("mcp.json 不是标准 JSON（可能带注释：{e}），没有改动")))?,
+            .map_err(|e| Refused(format!("{file} 不是标准 JSON（可能带注释：{e}），没有改动")))?,
         None => json!({}),
     };
-    let shape = "mcp.json 的结构不是 {\"mcpServers\": {...}}，没有改动";
+    let shape = format!("{file} 的结构不是 {{\"mcpServers\": {{...}}}}，没有改动");
     let Some(object) = data.as_object_mut() else { return refused(shape) };
     let Some(servers) = object.entry("mcpServers").or_insert_with(|| json!({})).as_object_mut() else {
         return refused(shape);
@@ -741,7 +848,12 @@ pub fn cursor_text(text: Option<&str>, entries: &Entries) -> Step<String> {
         }
     } else {
         for (name, e) in entries {
-            servers.insert(name.clone(), json!({"type": "stdio", "command": e.command, "args": e.args}));
+            let entry = if typed {
+                json!({"type": "stdio", "command": e.command, "args": e.args})
+            } else {
+                json!({"command": e.command, "args": e.args})
+            };
+            servers.insert(name.clone(), entry);
         }
     }
     Ok(pyjson::indented(&data, 2) + "\n")
@@ -933,17 +1045,19 @@ fn dsh_servers(text: &str) -> Map<String, Value> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Client {
     Claude,
+    Desktop,
     Codex,
     Cursor,
     Dsh,
 }
 
-pub const CLIENTS: [Client; 4] = [Client::Claude, Client::Codex, Client::Cursor, Client::Dsh];
+pub const CLIENTS: [Client; 5] = [Client::Claude, Client::Desktop, Client::Codex, Client::Cursor, Client::Dsh];
 
 impl Client {
     pub fn key(self) -> &'static str {
         match self {
             Client::Claude => "claude",
+            Client::Desktop => "claude-desktop",
             Client::Codex => "codex",
             Client::Cursor => "cursor",
             Client::Dsh => "dsh",
@@ -953,6 +1067,7 @@ impl Client {
     pub fn label(self) -> &'static str {
         match self {
             Client::Claude => "Claude Code",
+            Client::Desktop => "Claude 桌面版",
             Client::Codex => "Codex",
             Client::Cursor => "Cursor（Grok Build）",
             Client::Dsh => "dsh",
@@ -965,12 +1080,14 @@ impl Client {
             Client::Dsh => var("DSH_HOME").map(PathBuf::from).unwrap_or_else(|| env.home.join(".dsh")),
             Client::Cursor => env.home.join(".cursor"),
             Client::Claude => var("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| env.home.clone()),
+            Client::Desktop => env.app_data().0, // not used: desktop_folders() looks in several
         }
     }
 
     pub fn detect(self, env: &Env) -> bool {
         match self {
             Client::Claude => env.which("claude").is_some(),
+            Client::Desktop => !desktop_folders(env).is_empty(),
             Client::Codex => self.folder(env).is_dir() || env.which("codex").is_some(),
             Client::Cursor => self.folder(env).is_dir() || env.which("cursor").is_some(),
             Client::Dsh => self.folder(env).is_dir(),
@@ -983,6 +1100,13 @@ impl Client {
             Client::Codex => Ok(vec![self.folder(env).join("config.toml")]),
             Client::Cursor => Ok(vec![self.folder(env).join("mcp.json")]),
             Client::Claude => Ok(vec![self.folder(env).join(".claude.json")]),
+            // install: the one it reads; uninstall: every one there is
+            Client::Desktop => match desktop_configs(env) {
+                Some((chosen, _)) if create => Ok(vec![chosen]),
+                Some((chosen, others)) => Ok(Some(chosen).into_iter().chain(others).filter(|p| p.is_file()).collect()),
+                None if create => refused("没找到 Claude 桌面版的配置文件夹：先打开一次 Claude 桌面版"),
+                None => Ok(Vec::new()),
+            },
             Client::Dsh => {
                 let folder = self.folder(env);
                 let mut profiles: Vec<String> = fs::read_dir(folder.join("profiles"))
@@ -1006,6 +1130,7 @@ impl Client {
         match self {
             Client::Codex => codex_text(text, entries),
             Client::Cursor => cursor_text(text, entries),
+            Client::Desktop => desktop_text(text, entries),
             _ => dsh_text(text, entries),
         }
     }
@@ -1016,7 +1141,7 @@ impl Client {
                 Some(t @ Toml::Table(_)) => toml::to_json(&t),
                 _ => Value::Null,
             },
-            Client::Cursor => {
+            Client::Cursor | Client::Desktop => {
                 serde_json::from_str::<Value>(text).ok().and_then(|d| d.get("mcpServers").cloned()).unwrap_or_default()
             }
             _ => return dsh_servers(text),
@@ -1065,6 +1190,9 @@ impl Client {
                     .to_string(),
             );
         }
+        if self == Client::Desktop && env.desktop_started().is_some() {
+            notes.push(format!("Claude 桌面版开着：{DESKTOP_RESTART}后才会用上"));
+        }
         Ok(notes)
     }
 
@@ -1086,6 +1214,9 @@ impl Client {
             }
             notes.push(show(&path));
         }
+        if self == Client::Desktop && !notes.is_empty() && env.desktop_started().is_some() {
+            notes.push(format!("Claude 桌面版开着：{DESKTOP_RESTART}后才会去掉"));
+        }
         Ok(notes)
     }
 
@@ -1095,6 +1226,24 @@ impl Client {
             let data = claude_read(env)?;
             let servers = data.get("mcpServers").and_then(Value::as_object).cloned().unwrap_or_default();
             return Ok((vec![(claude_config(env), servers)], claude_shadows(&data)));
+        }
+        if self == Client::Desktop {
+            let Some((chosen, others)) = desktop_configs(env) else { return Ok((Vec::new(), Vec::new())) };
+            let (text, _) = read_text(&chosen)?;
+            let servers = text.filter(|t| !t.is_empty()).map(|t| self.read_servers(&t)).unwrap_or_default();
+            let mut notes: Vec<String> = others
+                .iter()
+                .map(|p| format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它）", show(p)))
+                .collect();
+            if let (Some(started), Some(changed)) = (env.desktop_started(), modified(&chosen))
+                && changed > started
+            {
+                notes.push(format!(
+                    "Claude 桌面版是在 {} 改动之前打开的：{DESKTOP_RESTART}后才会用上现在的登记",
+                    show(&chosen)
+                ));
+            }
+            return Ok((vec![(chosen, servers)], notes));
         }
         let mut found = Vec::new();
         for path in self.paths(env, false)? {
@@ -2065,7 +2214,9 @@ fn finish(report: &Report, what: &str) -> u8 {
     } else if skipped > 0 {
         say(&format!("{what}完成，有 {skipped} 步跳过，见上面的 –。"));
     } else if what == "安装" {
-        say("安装完成。重开 AI 客户端（Claude Code、Codex、Cursor、dsh）后就能用 daz 和 blender 两个服务器。");
+        say(
+            "安装完成。重开 AI 客户端（Claude Code、Claude 桌面版、Codex、Cursor、dsh）后就能用 daz 和 blender 两个服务器。",
+        );
     } else {
         say(&format!("{what}完成。"));
     }
@@ -2078,7 +2229,7 @@ const USAGE: &str = "usage: dbmcp {install,uninstall,status} [--skip SKIP] [--cl
 const HELP: &str = "DazBlenderMCP 的安装、卸载和状态。
 
   --skip SKIP          跳过这些步骤，逗号分隔：clients,blender,daz
-  --clients CLIENTS    只处理这些客户端，逗号分隔：claude,codex,cursor,dsh
+  --clients CLIENTS    只处理这些客户端，逗号分隔：claude,claude-desktop,codex,cursor,dsh
   --blender BLENDER    只处理这个 blender.exe（可写多次）
   --daz-dir DAZ_DIR    DAZ Studio 6 的安装文件夹（默认从注册表读）
   --package PACKAGE    发布包文件夹（默认：dbmcp.exe 所在的文件夹）
@@ -2098,7 +2249,7 @@ pub fn main(argv: &[String]) -> u8 {
     let mut args = Args { action: argv[0].clone(), ..Args::default() };
     let mut env = Env::new(None);
     let (mut home, mut daz_plugins, mut mailbox, mut program_files) = (None, None, None, None);
-    let (mut content, mut running, mut blender_state, mut sac) = (Vec::new(), None, None, None);
+    let (mut content, mut running, mut blender_state, mut sac, mut desktop) = (Vec::new(), None, None, None, None);
     let mut rest = argv[1..].iter();
     while let Some(arg) = rest.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -2131,6 +2282,7 @@ pub fn main(argv: &[String]) -> u8 {
             "--test-running",
             "--test-blender-state",
             "--test-sac",
+            "--test-desktop",
         ];
         if !known.contains(&flag) {
             return usage_error(&format!("unrecognized arguments: {arg}"));
@@ -2151,6 +2303,14 @@ pub fn main(argv: &[String]) -> u8 {
             "--content-dir" => content.push(PathBuf::from(value)),
             "--test-running" => running = Some(list(&value).into_iter().filter(|n| !n.is_empty()).collect()),
             "--test-blender-state" => blender_state = Some(PathBuf::from(value)),
+            // when Claude desktop started, in seconds since 1970, or none: not running
+            "--test-desktop" => match value.as_str() {
+                "none" => desktop = Some(None),
+                n => match n.parse::<u64>() {
+                    Ok(s) => desktop = Some(Some(SystemTime::UNIX_EPOCH + Duration::from_secs(s))),
+                    Err(_) => return usage_error(&format!("argument --test-desktop: invalid value: '{n}'")),
+                },
+            },
             _ => match value.as_str() {
                 "none" => sac = Some(None),
                 n => match n.parse() {
@@ -2160,7 +2320,7 @@ pub fn main(argv: &[String]) -> u8 {
             },
         }
     }
-    if home.is_none() && (running.is_some() || blender_state.is_some() || sac.is_some()) {
+    if home.is_none() && (running.is_some() || blender_state.is_some() || sac.is_some() || desktop.is_some()) {
         return usage_error("the --test-* options need --home");
     }
     if home.is_some() {
@@ -2174,7 +2334,7 @@ pub fn main(argv: &[String]) -> u8 {
     if !content.is_empty() {
         env.content_dirs = Some(content);
     }
-    (env.running, env.blender_state, env.sac) = (running, blender_state, sac);
+    (env.running, env.blender_state, env.sac, env.desktop) = (running, blender_state, sac, desktop);
     let package = match &args.package {
         Some(p) => mailbox::absolute(Path::new(p)),
         None => env.exe.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -2409,6 +2569,112 @@ model = \"gpt-6-mini\"
     }
 
     #[test]
+    fn desktop_adds_replaces_and_removes_only_its_own() {
+        let old = r#"{"globalShortcut": "Ctrl+Space", "mcpServers": {"other": {"command": "x", "env": {"K": "v"}}, "daz": {"command": "uvx", "args": ["daz-mcp"]}}, "preferences": {"menuBarEnabled": false}}"#;
+        let new = desktop_text(Some(old), &ours()).unwrap();
+        let data: Value = serde_json::from_str(&new).unwrap();
+        // as Anthropic documents it: command and args, no type
+        assert_eq!(data["mcpServers"]["daz"], json!({"command": SERVER_EXE, "args": ["serve", "--app", "daz"]}));
+        assert_eq!(
+            data["mcpServers"]["blender"],
+            json!({"command": SERVER_EXE, "args": ["serve", "--app", "blender"]})
+        );
+        assert_eq!(data["mcpServers"]["other"], json!({"command": "x", "env": {"K": "v"}}));
+        assert_eq!(
+            (&data["globalShortcut"], &data["preferences"]),
+            (&json!("Ctrl+Space"), &json!({"menuBarEnabled": false}))
+        );
+        let removed: Value = serde_json::from_str(&desktop_text(Some(&new), &none()).unwrap()).unwrap();
+        let mut want: Value = serde_json::from_str(old).unwrap();
+        want["mcpServers"].as_object_mut().unwrap().shift_remove("daz"); // the other program's daz was replaced
+        assert_eq!(removed, want);
+        let theirs = r#"{"mcpServers": {"daz": {"command": "uvx"}}}"#;
+        assert_eq!(desktop_text(Some(theirs), &none()).unwrap(), theirs); // nothing of ours: untouched
+        for text in ["{\"mcpServers\": []}", "[]", "{ // x\n}"] {
+            assert!(matches!(desktop_text(Some(text), &ours()), Err(Refused(_))), "{text}");
+        }
+    }
+
+    #[test]
+    fn desktop_exe_is_told_from_claude_code() {
+        assert!(is_desktop_exe(r"C:\Program Files\WindowsApps\Claude_18.57950.1.0_x64__pzs8sxrjxfjjc\app\Claude.exe"));
+        assert!(is_desktop_exe(r"C:\Users\a\AppData\Local\AnthropicClaude\app-0.9.3\claude.exe"));
+        // the desktop app keeps Claude Code's own claude.exe too
+        assert!(!is_desktop_exe(
+            r"C:\Users\a\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\2.1.337\898e4a1935ae\claude.exe"
+        ));
+        assert!(!is_desktop_exe(r"C:\Users\a\.local\bin\claude.exe"));
+        assert!(!is_desktop_exe(r"C:\Program Files\WindowsApps\Claude_1.0_x64__p\app\resources\helper.exe"));
+    }
+
+    fn set_file(path: &Path, seconds: u64) {
+        fs::write(path, "{}").unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
+    }
+
+    #[test]
+    fn desktop_config_is_the_one_changed_last() {
+        let home = temp("desktop");
+        let env = sandbox(&home);
+        let local = home.join("AppData").join("Local");
+        let data = local.join("Claude-Data").join("claude_pzs8");
+        let package = local.join("Packages").join("Claude_pzs8").join("LocalCache").join("Roaming").join("Claude");
+        let classic = home.join("AppData").join("Roaming").join("Claude");
+        assert_eq!(desktop_configs(&env), None);
+        assert!(!Client::Desktop.detect(&env));
+        // a package without LocalCache\Roaming\Claude, another app's package: no folder of Claude desktop
+        fs::create_dir_all(local.join("Packages").join("Claude_pzs8")).unwrap();
+        fs::create_dir_all(local.join("Packages").join("Other_x").join("LocalCache").join("Roaming").join("Claude"))
+            .unwrap();
+        assert_eq!(desktop_configs(&env), None);
+        for folder in [&classic, &package, &data] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        assert!(Client::Desktop.detect(&env));
+        assert_eq!(desktop_configs(&env), Some((data.join(DESKTOP_CONFIG), vec![]))); // no file yet: the first folder
+        set_file(&classic.join(DESKTOP_CONFIG), 3_000);
+        assert_eq!(desktop_configs(&env), Some((classic.join(DESKTOP_CONFIG), vec![])));
+        set_file(&package.join(DESKTOP_CONFIG), 1_000);
+        set_file(&data.join(DESKTOP_CONFIG), 2_000);
+        let others = vec![data.join(DESKTOP_CONFIG), package.join(DESKTOP_CONFIG)];
+        assert_eq!(desktop_configs(&env), Some((classic.join(DESKTOP_CONFIG), others)));
+        set_file(&data.join(DESKTOP_CONFIG), 3_000); // as recent as %APPDATA%'s: the first in order
+        assert_eq!(desktop_configs(&env).unwrap().0, data.join(DESKTOP_CONFIG));
+        set_file(&package.join(DESKTOP_CONFIG), 4_000);
+        assert_eq!(desktop_configs(&env).unwrap().0, package.join(DESKTOP_CONFIG));
+        // install changes the one it reads; uninstall every one there is
+        assert_eq!(Client::Desktop.paths(&env, true).unwrap(), vec![package.join(DESKTOP_CONFIG)]);
+        assert_eq!(Client::Desktop.paths(&env, false).unwrap().len(), 3);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn desktop_opened_before_the_change_is_said() {
+        let home = temp("desktop open");
+        let mut env = sandbox(&home);
+        let folder = home.join("AppData").join("Local").join("Claude-Data").join("claude_x");
+        fs::create_dir_all(&folder).unwrap();
+        let config = folder.join(DESKTOP_CONFIG);
+        set_file(&config, 5_000);
+        let changed = modified(&config).unwrap();
+        let minute = Duration::from_secs(60);
+        for (started, said) in [(None, false), (Some(changed - minute), true), (Some(changed + minute), false)] {
+            env.desktop = Some(started);
+            let (found, notes) = Client::Desktop.registered(&env).unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(notes.iter().any(|n| n.contains("改动之前打开的")), said, "{started:?}");
+        }
+        env.desktop = Some(Some(changed));
+        let notes = Client::Desktop.install(&env, &ours()).unwrap();
+        assert!(notes.last().unwrap().starts_with("Claude 桌面版开着"), "{notes:?}");
+        env.desktop = Some(None);
+        let notes = Client::Desktop.uninstall(&env).unwrap();
+        assert_eq!(notes, vec![show(&config)]);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn our_registrations_old_and_new() {
         assert!(is_ours(&json!({"command": SERVER_EXE, "args": ["serve", "--app", "daz"]})));
         assert!(is_ours(&json!({"command": r"C:\USERS\ZHANG~1\.DAZBL~1\server\DBMCP.EXE"})));
@@ -2486,6 +2752,10 @@ model = \"gpt-6-mini\"
         assert!(matches!(daz_plugins(&env, None), Err(Refused(_))));
         assert_eq!(env.smart_app_control(), None); // the real registry is not read in tests
         assert_eq!(env.daz_content_dirs(), Vec::<PathBuf>::new());
+        // Claude desktop: its folders only under the home's AppData, and never the real processes
+        let (local, roaming) = env.app_data();
+        assert!(local.starts_with(&home) && roaming.starts_with(&home), "{local:?} {roaming:?}");
+        assert_eq!(env.desktop_started(), None);
         fs::remove_dir_all(home).unwrap();
     }
 

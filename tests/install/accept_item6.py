@@ -10,12 +10,13 @@ usage: python -I tests/install/accept_item6.py [--package <release folder>] [--n
 The release folder (default release/DazBlenderMCP-<version>, from tools/build_release.py) is copied into a folder
 whose path has spaces and Chinese, under work/install-runs/, next to a throwaway home and the folders the clients,
 Blender and Daz Studio are pointed at (CLAUDE_CONFIG_DIR, CODEX_HOME, DSH_HOME, BLENDER_USER_RESOURCES,
---daz-plugins). Old `daz` registrations (DazScriptServer's) and other entries are put there first. Then, through
+--daz-plugins; Claude desktop's configuration is under the throwaway home's AppData). Old `daz` registrations
+(DazScriptServer's) and other entries are put there first. Then, through
 install.cmd and uninstall.cmd as a user runs them:
   refusals   a package without dbmcp.exe (an antivirus took it); config files that do not parse; --home without
              the other locations redirected
   blender on a running Blender makes the Blender step skip, installing nothing
-  install    dbmcp.exe copied and all four clients registered with it, old `daz` replaced, other entries kept,
+  install    dbmcp.exe copied and all five clients registered with it, old `daz` replaced, other entries kept,
              backups made, the Claude Code
              project-local `daz` reported; `claude mcp list` connects; Blender 5.2 and 5.3 have the extension;
              status.cmd, the self-check, finds nothing wrong (plan item 26)
@@ -25,8 +26,8 @@ install.cmd and uninstall.cmd as a user runs them:
              the Daz step skips.
   uninstall  every registration, extension, the plugin and .dazblendermcp gone; the files equal their originals
              without the old `daz`; the project-local `daz` kept
-The user's real Claude Code, Codex, Cursor and dsh registrations, Blender profiles, Daz plugins folder and
-~/.dazblendermcp are compared before and after. --no-daz leaves out the Daz Studio run (it needs the release's DLL
+The user's real Claude Code, Claude desktop, Codex, Cursor and dsh registrations, Blender profiles, Daz plugins folder
+and ~/.dazblendermcp are compared before and after. --no-daz leaves out the Daz Studio run (it needs the release's DLL
 installed in Program Files, which needs the user's approval). --keep keeps the throwaway folders.
 Writes work/install-runs/item6-<time>.json; exit 0 = every check passed, 2 = usage, 3 = Daz or Blender is open.
 """
@@ -48,7 +49,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _support  # noqa: E402,F401  (puts src on sys.path)
 from dbmcp import __version__, mailbox  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
-from test_installer import CODEX, CODEX_WITHOUT_DAZ, DSH, DSH_WITHOUT_DAZ  # noqa: E402
+from test_installer import CODEX, CODEX_WITHOUT_DAZ, DESKTOP, DSH, DSH_WITHOUT_DAZ  # noqa: E402
 
 NAME = f"DazBlenderMCP-{__version__}"
 DRIVER = os.path.join(ROOT, "tools", "daz_run.ps1")
@@ -61,6 +62,8 @@ REAL_DLL = os.path.join(r"C:\Program Files\DAZ 3D\DAZStudio6\plugins", DLL)
 OLD = {"type": "stdio", "command": "npx", "args": ["-y", "daz-mcp-server@0.10.0"]}
 OTHER = {"type": "stdio", "command": r"C:\nonexistent\other-server.exe", "args": []}
 CURSOR = {"mcpServers": {"daz": {"command": "npx", "args": ["daz-mcp-server"]}, "other": {"command": "other.exe"}}}
+# Claude desktop (plan item 28): its other settings and servers, and an old `daz`
+DESKTOP_OLD = dict(DESKTOP, mcpServers=dict(DESKTOP["mcpServers"], daz={"command": "npx", "args": ["daz-mcp-server"]}))
 SANDBOX_REFUSAL = "测试模式（--home）下要同时"
 
 
@@ -141,6 +144,11 @@ class Paths:
     def dsh_patch(self, profile):
         return os.path.join(self.dsh, "profiles", profile, "cordis.patch.yml")
 
+    @property
+    def desktop_json(self):
+        # with --home the installer looks for Claude desktop under the home's AppData only
+        return os.path.join(self.home, "AppData", "Local", "Claude-Data", "claude_item6", "claude_desktop_config.json")
+
 
 def seed(p):
     """The state before the install: old `daz` registrations (DazScriptServer's) and entries of other servers."""
@@ -151,6 +159,7 @@ def seed(p):
                                     indent=2))
     write(p.codex_toml, CODEX)
     write(p.cursor_json, json.dumps(CURSOR, indent=2))
+    write(p.desktop_json, json.dumps(DESKTOP_OLD, ensure_ascii=False, indent=2))
     for profile in ("desktop", "web"):
         write(os.path.join(p.dsh, "profiles", profile, "cordis.yml"), "brand: deepseek\n")
     write(p.dsh_patch("desktop"), DSH)
@@ -221,6 +230,14 @@ def real_state():
     files = [os.path.join(home, ".codex", "config.toml"), os.path.join(home, ".cursor", "mcp.json"),
              *sorted(glob.glob(os.path.join(home, ".dsh", "profiles", "*", "cordis.patch.yml")))]
     state["files"] = {f: digest(f) if os.path.isfile(f) else None for f in files}
+    # Claude desktop rewrites its own configuration while it runs: compare the servers only
+    local = os.environ.get("LOCALAPPDATA", os.path.join(home, "AppData", "Local"))
+    roaming = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
+    desktop = [*glob.glob(os.path.join(local, "Claude-Data", "claude_*", "claude_desktop_config.json")),
+               *glob.glob(os.path.join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude",
+                                       "claude_desktop_config.json")),
+               *glob.glob(os.path.join(roaming, "Claude", "claude_desktop_config.json"))]
+    state["claude desktop"] = {f: (load_json(f) or {}).get("mcpServers") for f in sorted(desktop)}
     appdata = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
     for v in ("5.2", "5.3"):
         folder = os.path.join(appdata, "Blender Foundation", "Blender", v)
@@ -324,7 +341,8 @@ class Run:
         p, found = self.p, {app: [] for app in NAMES}
         sources = [("claude", (load_json(p.claude_json) or {}).get("mcpServers") or {}),
                    ("codex", tomllib.loads(read(p.codex_toml) or "").get("mcp_servers") or {}),
-                   ("cursor", (load_json(p.cursor_json) or {}).get("mcpServers") or {})]
+                   ("cursor", (load_json(p.cursor_json) or {}).get("mcpServers") or {}),
+                   ("claude desktop", (load_json(p.desktop_json) or {}).get("mcpServers") or {})]
         for profile in ("desktop", "web"):
             sources.append((f"dsh {profile}", dsh_servers(read(p.dsh_patch(profile)) or "")))
         for client, servers in sources:
@@ -354,10 +372,11 @@ class Run:
         for app in NAMES:
             clients = sorted(r["client"] for r in reg[app])
             # Cursor gets the 8.3 form of a path with spaces: compare files, not paths
-            ok = clients == ["claude", "codex", "cursor", "dsh desktop", "dsh web"] and all(
+            ok = clients == ["claude", "claude desktop", "codex", "cursor", "dsh desktop", "dsh web"] and all(
                 r["args"] == ["serve", "--app", app] and os.path.isfile(r["command"] or "")
                 and os.path.samefile(r["command"], server) for r in reg[app])
-            self.check(f"`{app}` registered in Claude Code, Codex, Cursor and both dsh profiles with that dbmcp.exe",
+            self.check(f"`{app}` registered in Claude Code, Claude desktop, Codex, Cursor and both dsh profiles with "
+                       "that dbmcp.exe",
                        ok, reg[app])
 
         claude = load_json(p.claude_json) or {}
@@ -375,6 +394,13 @@ class Run:
         cursor = load_json(p.cursor_json) or {}
         self.check("Cursor: `other` kept", cursor.get("mcpServers", {}).get("other") == CURSOR["mcpServers"]["other"],
                    cursor)
+        claude_desktop = load_json(p.desktop_json) or {}
+        servers = claude_desktop.get("mcpServers", {})
+        self.check("Claude desktop: the old `daz` replaced (command and args, no type), `other` and the other settings "
+                   "kept (plan item 28)",
+                   dict(claude_desktop, mcpServers=None) == dict(DESKTOP, mcpServers=None)
+                   and servers.get("other") == DESKTOP["mcpServers"]["other"]
+                   and all(sorted(servers.get(n, {})) == ["args", "command"] for n in NAMES), claude_desktop)
         desktop = read(p.dsh_patch("desktop")) or ""
         self.check("dsh: the other rows kept, the tool-call timeout set, tools loaded on demand (plan item 14)",
                    desktop.startswith(DSH_WITHOUT_DAZ.rstrip("\n")) and "daz-mcp-server" not in desktop
@@ -382,7 +408,8 @@ class Run:
                    and desktop.count("\n        toolLoading: on-demand\n") == len(NAMES), desktop)
         backups = {path: read(f"{path}.bak-{time.strftime('%Y%m%d')}-dbmcp") == original
                    for path, original in ((p.codex_toml, CODEX), (p.cursor_json, json.dumps(CURSOR, indent=2)),
-                                          (p.dsh_patch("desktop"), DSH))}
+                                          (p.dsh_patch("desktop"), DSH),
+                                          (p.desktop_json, json.dumps(DESKTOP_OLD, ensure_ascii=False, indent=2)))}
         self.check("a backup of each file that was there before, equal to the original", all(backups.values()),
                    backups)
 
@@ -405,7 +432,8 @@ class Run:
 
         code, out = run_script(p, "status.cmd", p.sandbox_args(), p.environ(), timeout=600)
         self.output("status", code, out)
-        wanted = ["✓ Claude Code：daz 和 blender 已登记", "✓ Codex：daz 和 blender 已登记",
+        wanted = ["✓ Claude Code：daz 和 blender 已登记", "✓ Claude 桌面版：daz 和 blender 已登记",
+                  "✓ Codex：daz 和 blender 已登记",
                   "✓ Cursor（Grok Build）：daz 和 blender 已登记", "✓ dsh（", "与发布包里的相同", "✓ DAZ Studio 插件：已安装",
                   *(f"✓ Blender {v[0]}.{v[1]}：扩展 {__version__} 已安装并启用" for v, _ in blenders),
                   "! 项目 ", "没有发现问题。"]
@@ -513,6 +541,8 @@ class Run:
         cursor = load_json(p.cursor_json) or {}
         self.check("Cursor: only `other` left", cursor.get("mcpServers") == {"other": CURSOR["mcpServers"]["other"]},
                    cursor)
+        self.check("Claude desktop: the configuration is the original without the old `daz`",
+                   load_json(p.desktop_json) == DESKTOP, load_json(p.desktop_json))
         self.check("dsh: the desktop patch is the original without the old `daz`; the one the installer made is gone",
                    read(p.dsh_patch("desktop")) == DSH_WITHOUT_DAZ and not os.path.exists(p.dsh_patch("web")),
                    read(p.dsh_patch("desktop")))

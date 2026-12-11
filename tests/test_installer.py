@@ -5,8 +5,9 @@
 """The Rust installer (plan item 30.2): `dbmcp install|uninstall|status` driven from the command line, in temporary
 homes whose paths have spaces and Chinese. Claude Code is a stand-in `claude.cmd` on PATH, so the JSON the exe hands
 to a batch file goes through cmd.exe as it would to the real npm shim. No Blender, no Daz Studio: Blender's state comes
-from `--test-blender-state`, running processes from `--test-running`. The configuration edits themselves are tested
-in rust/src/installer.rs."""
+from `--test-blender-state`, running processes from `--test-running`, a running Claude desktop from `--test-desktop`;
+Claude desktop's folders are under the temporary home's AppData. The configuration edits themselves are tested in
+rust/src/installer.rs."""
 
 import json
 import os
@@ -89,6 +90,18 @@ DSH = """# Cordis patch rows
         args: [ 'daz-mcp-server@0.10.0' ]
 """
 
+# Claude desktop's configuration: other settings and servers the installer keeps
+DESKTOP = {"globalShortcut": "Ctrl+Space", "mcpServers": {"other": {"command": "x", "env": {"K": "v"}}},
+           "preferences": {"menuBarEnabled": False, "名字": "张三"}}
+
+
+def desktop_folders(home):
+    """Claude desktop's folder that it reads (the MSIX app's Claude-Data) and the package's older one."""
+    local = os.path.join(home, "AppData", "Local")
+    return (os.path.join(local, "Claude-Data", "claude_pzs8sxrjxfjjc"),
+            os.path.join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude"))
+
+
 DSH_WITHOUT_DAZ = """# Cordis patch rows
 - id: ui-skin
   name: dsh-claude-style
@@ -170,7 +183,8 @@ class TestCommandLine(unittest.TestCase):
         home = temp_dir(self)
         for args, says in ((["status", "--nonsense"], "unrecognized arguments: --nonsense"),
                            (["status", "--skip"], "argument --skip: expected one argument"),
-                           (["status", "--test-sac", "1"], "the --test-* options need --home")):
+                           (["status", "--test-sac", "1"], "the --test-* options need --home"),
+                           (["status", "--test-desktop", "1"], "the --test-* options need --home")):
             code, out, err = run(args, environ(home))
             self.assertEqual(code, 2, (args, out, err))
             self.assertIn(says, err)
@@ -283,9 +297,15 @@ class TestInstallAndUninstall(unittest.TestCase):
         self.codex = os.path.join(self.home, ".codex", "config.toml")
         self.cursor = os.path.join(self.home, ".cursor", "mcp.json")
         self.dsh = os.path.join(self.home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+        reads, older = desktop_folders(self.home)
+        self.desktop = os.path.join(reads, "claude_desktop_config.json")
+        self.desktop_old = os.path.join(older, "claude_desktop_config.json")  # the desktop app no longer reads it
         for path, text in ((self.codex, CODEX), (self.cursor, '{"mcpServers": {"other": {"command": "x"}}}'),
-                           (self.dsh, DSH), (os.path.join(os.path.dirname(self.dsh), "cordis.yml"), "[]\n")):
+                           (self.dsh, DSH), (os.path.join(os.path.dirname(self.dsh), "cordis.yml"), "[]\n"),
+                           (self.desktop, json.dumps(DESKTOP, ensure_ascii=False, indent=2)),
+                           (self.desktop_old, '{"mcpServers": {}}')):
             write(path, text)
+        os.utime(self.desktop_old, (time.time() - 86400 * 40,) * 2)
         self.server = os.path.join(self.home, ".dazblendermcp", "server")
         self.installed = os.path.join(self.server, "dbmcp.exe")
         self.bin = stub_bin(self)
@@ -300,38 +320,46 @@ class TestInstallAndUninstall(unittest.TestCase):
         return code, out + err
 
     def configs(self):
-        return {p: read(p) for p in (self.codex, self.cursor, self.dsh, os.path.join(self.claude, ".claude.json"))}
+        return {p: read(p) for p in (self.codex, self.cursor, self.dsh, os.path.join(self.claude, ".claude.json"),
+                                     self.desktop, self.desktop_old)}
 
     def test_install_registers_everywhere_and_uninstall_takes_it_away(self):
         code, shown = self.action("install")
         self.assertEqual(code, 0, shown)
-        self.assertIn("  登记到：Claude Code、Codex、Cursor（Grok Build）、dsh", self.out)
+        self.assertIn("  登记到：Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）、dsh", self.out)
         self.assertIn("项目 E:/game 的本地登记 daz 会盖住这次的登记", self.out)
         self.assertEqual(os.listdir(self.server), ["dbmcp.exe"])
         with open(self.installed, "rb") as a, open(EXE, "rb") as b:
             self.assertEqual(a.read(), b.read())
         record = json.loads(read(os.path.join(self.home, ".dazblendermcp", "install.json")))
         self.assertEqual((record["version"], record["exe"]), (version(), self.installed))
-        self.assertEqual(sorted(record["clients"]), ["claude", "codex", "cursor", "dsh"])
+        self.assertEqual(sorted(record["clients"]), ["claude", "claude-desktop", "codex", "cursor", "dsh"])
         today = time.strftime("%Y%m%d")
         codex = tomllib.loads(read(self.codex))["mcp_servers"]
         cursor = json.loads(read(self.cursor))["mcpServers"]
         claude = json.loads(read(os.path.join(self.claude, ".claude.json")))["mcpServers"]
+        desktop = json.loads(read(self.desktop))
         dsh = read(self.dsh)
         for name in NAMES:
             args = ["serve", "--app", name]
             self.assertEqual((codex[name]["command"], codex[name]["args"]), (self.installed, args))
             self.assertEqual((codex[name]["startup_timeout_sec"], codex[name]["tool_timeout_sec"]), (30, 120))
             self.assertEqual(claude[name], {"type": "stdio", "command": self.installed, "args": args})
+            self.assertEqual(desktop["mcpServers"][name], {"command": self.installed, "args": args})
             self.assertEqual((cursor[name]["type"], cursor[name]["args"]), ("stdio", args))
             # Cursor gets the 8.3 form of a path with spaces, when the volume has one
             self.assertTrue(os.path.samefile(cursor[name]["command"], self.installed))
             for line in dsh_lines(name, self.installed, args):
                 self.assertIn(line + "\n", dsh)
         self.assertEqual(cursor["other"], {"command": "x"})
+        self.assertEqual({k: v for k, v in desktop.items() if k != "mcpServers"},
+                         {k: v for k, v in DESKTOP.items() if k != "mcpServers"})
+        self.assertEqual(desktop["mcpServers"]["other"], DESKTOP["mcpServers"]["other"])
+        self.assertEqual(read(self.desktop_old), '{"mcpServers": {}}')  # only the one it reads
         self.assertIn("替换了原来的 daz", self.out)
-        for path in (self.codex, self.cursor, self.dsh):  # backups of the files that changed
+        for path in (self.codex, self.cursor, self.dsh, self.desktop):  # backups of the files that changed
             self.assertTrue(os.path.isfile(f"{path}.bak-{today}-dbmcp"), path)
+        self.assertFalse(os.path.exists(f"{self.desktop_old}.bak-{today}-dbmcp"))
         # the JSON reached claude.cmd intact through cmd.exe: quotes, backslashes, spaces and Chinese
         with open(os.path.join(self.bin, "calls.jsonl"), encoding="utf-8") as f:
             calls = [json.loads(line) for line in f]
@@ -351,6 +379,8 @@ class TestInstallAndUninstall(unittest.TestCase):
         self.assertEqual(read(self.codex), CODEX_WITHOUT_DAZ)
         self.assertEqual(read(self.dsh), DSH_WITHOUT_DAZ)
         self.assertEqual(json.loads(read(self.cursor)), {"mcpServers": {"other": {"command": "x"}}})
+        self.assertEqual(json.loads(read(self.desktop)), DESKTOP)
+        self.assertEqual(read(self.desktop_old), '{"mcpServers": {}}')
         data = json.loads(read(os.path.join(self.claude, ".claude.json")))
         self.assertEqual(data["mcpServers"], {})
         self.assertIn("daz", data["projects"]["E:/game"]["mcpServers"])  # a project's own entry is only reported
@@ -417,6 +447,41 @@ class TestInstallAndUninstall(unittest.TestCase):
         self.assertEqual(self.action("install", "--clients", "codex")[0], 0)
         self.assertEqual(os.listdir(self.server), ["dbmcp.exe"])
 
+    def test_claude_desktop_open_is_told_to_restart(self):
+        # plan item 28: the desktop app reads its configuration when it starts
+        started = str(int(time.time()) - 3600)
+        code, shown = self.action("install", "--clients", "claude-desktop", "--test-desktop", started)
+        self.assertEqual(code, 0, shown)
+        self.assertIn("Claude 桌面版开着：完全退出 Claude 桌面版", self.out)
+        code, out, _ = run(["status", *self.common, "--test-desktop", started], self.env)
+        self.assertIn("! Claude 桌面版是在 ", out)
+        self.assertIn("改动之前打开的", out)
+        self.assertIn("✓ Claude 桌面版：daz 和 blender 已登记", out)
+        self.assertIn("! 另有一份 Claude 桌面版的配置", out)  # the package's older one
+        code, out, _ = run(["status", *self.common, "--test-desktop", str(int(time.time()) + 3600)], self.env)
+        self.assertNotIn("改动之前打开的", out)  # opened after the change
+        code, shown = self.action("uninstall", "--clients", "claude-desktop", "--test-desktop", started)
+        self.assertEqual(code, 0, shown)
+        self.assertIn("后才会去掉", self.out)
+        self.assertEqual(json.loads(read(self.desktop)), DESKTOP)
+
+    def test_claude_desktop_without_a_configuration_yet(self):
+        # installed from the setup program and never configured: %APPDATA%\Claude, no file
+        shutil.rmtree(os.path.join(self.home, "AppData"))
+        folder = os.path.join(self.home, "AppData", "Roaming", "Claude")
+        os.makedirs(folder)
+        code, shown = self.action("install", "--clients", "claude-desktop")
+        self.assertEqual(code, 0, shown)
+        data = json.loads(read(os.path.join(folder, "claude_desktop_config.json")))
+        self.assertEqual(sorted(data["mcpServers"]), ["blender", "daz"])
+        self.assertEqual(self.action("uninstall", "--clients", "claude-desktop")[0], 0)
+        self.assertEqual(json.loads(read(os.path.join(folder, "claude_desktop_config.json"))), {"mcpServers": {}})
+        shutil.rmtree(os.path.join(self.home, "AppData"))  # no Claude desktop: not detected, nothing written
+        code, shown = self.action("install", "--clients", "claude-desktop")
+        self.assertEqual(code, 0, shown)
+        self.assertIn("Claude 桌面版：没检测到，跳过", self.out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "AppData")))
+
     def test_a_file_that_does_not_parse_is_left_alone(self):
         write(self.cursor, '{ // comment\n}')
         code, shown = self.action("install")
@@ -427,7 +492,7 @@ class TestInstallAndUninstall(unittest.TestCase):
 
 
 class Setup:
-    """A whole installation in temporary folders, as the self-check (status) expects it: the server and the four
+    """A whole installation in temporary folders, as the self-check (status) expects it: the server and the five
     clients' registrations by install, a Blender 5.3 with the extension and Ferry 0.3.0, the Daz plugin and Ferry's
     Daz scripts. Each attribute is a path or state the tests break."""
 
@@ -438,6 +503,7 @@ class Setup:
         for folder in (self.claude, os.path.join(self.home, ".codex"), os.path.join(self.home, ".cursor")):
             os.makedirs(folder)
         write(os.path.join(self.home, ".dsh", "profiles", "desktop", "cordis.yml"), "[]\n")
+        os.makedirs(desktop_folders(self.home)[0])
         self.package = temp_dir(testcase, "dbmcp-pkg ")
         write(os.path.join(self.package, "daz", DLL), "the plugin")
         pf = temp_dir(testcase)
@@ -455,6 +521,7 @@ class Setup:
         self.blender = {"installed": True, "enabled": True, "version": self.version, "folder": "x",
                         "ferry": "0.3.0", "ferry_installed": True}
         self.sac: str | None = None  # --test-sac
+        self.desktop: str | None = None  # --test-desktop
         self.env = environ(self.home, self.claude, path=[stub_bin(testcase)])
         self.common = ["--home", self.home, "--program-files", pf, "--daz-plugins", self.plugins, "--mailbox",
                        self.mailbox, "--content-dir", content, "--package", self.package, "--test-running", ""]
@@ -470,7 +537,8 @@ class Setup:
         return {"codex": os.path.join(self.home, ".codex", "config.toml"),
                 "cursor": os.path.join(self.home, ".cursor", "mcp.json"),
                 "dsh": os.path.join(self.home, ".dsh", "profiles", "desktop", "cordis.patch.yml"),
-                "claude": os.path.join(self.claude, ".claude.json")}[client]
+                "claude": os.path.join(self.claude, ".claude.json"),
+                "desktop": os.path.join(desktop_folders(self.home)[0], "claude_desktop_config.json")}[client]
 
     def edit_json(self, client, change):
         data = json.loads(read(self.path(client)))
@@ -499,7 +567,8 @@ class Setup:
         state = os.path.join(self.home, "blender-state.json")
         write(state, json.dumps(self.blender))
         sac = [] if self.sac is None else ["--test-sac", self.sac]
-        code, out, err = run(["status", *self.common, "--test-blender-state", state, *sac], self.env)
+        desktop = [] if self.desktop is None else ["--test-desktop", self.desktop]
+        code, out, err = run(["status", *self.common, "--test-blender-state", state, *sac, *desktop], self.env)
         self.testcase.assertEqual(err, "")
         return code, out.splitlines()
 
@@ -541,6 +610,11 @@ PROBLEMS = [
     ("Claude Code's blender starts another copy of the server",
      set_entry("claude", "blender", command=lambda s: s.copy_of_the_server()),
      "Claude Code：blender 登记的是另一份服务器", "改成装着的这份"),
+    ("Claude desktop's daz is another program",
+     lambda s: s.edit_json("desktop", lambda v: v.update(daz={"command": "uvx", "args": ["daz-mcp-server"]})),
+     "Claude 桌面版：daz 登记的是别的程序（uvx）", "会换成本项目的"),
+    ("Claude desktop's blender is gone", lambda s: s.edit_json("desktop", lambda v: v.pop("blender")),
+     "Claude 桌面版：blender 没有登记", "运行 install.cmd"),
     ("Cursor's blender is the old Python server",
      set_entry("cursor", "blender", command=sys.executable,
                args=lambda s: ["-I", os.path.join(s.home, "old", "dbmcp_server.py"), "--app", "blender"]),
@@ -571,6 +645,12 @@ NOTES = [
     ("a Daz with an older plugin listens", lambda s: s.listen("0.1.0"),
      "! DAZ Studio（pid 4242）在监听，但插件是 0.1.0", "：重开 DAZ Studio"),
     ("Smart App Control on", lambda s: setattr(s, "sac", "1"), "! Windows 的智能应用控制开着", "dbmcp.exe 也可能被拦"),
+    ("Claude desktop opened before the change", lambda s: setattr(s, "desktop", "1000"), "! Claude 桌面版是在 ",
+     "后才会用上现在的登记"),
+    ("an older Claude desktop configuration",
+     lambda s: (write(os.path.join(desktop_folders(s.home)[1], "claude_desktop_config.json"), "{}"),
+                os.utime(os.path.join(desktop_folders(s.home)[1], "claude_desktop_config.json"), (1000, 1000))),
+     "! 另有一份 Claude 桌面版的配置", "桌面版不读它"),
     ("a Claude Code project registers its own daz",
      lambda s: s.replace(s.path("claude"), '"mcpServers"',
                          '"projects": {"E:/game": {"mcpServers": {"daz": {}}}}, "mcpServers"'),
@@ -585,13 +665,14 @@ class TestStatus(unittest.TestCase):
     def test_all_fine(self):
         s = Setup(self)
         s.listen(s.version)
-        before = {p: read(p) for p in map(s.path, ("codex", "cursor", "dsh", "claude"))}
+        before = {p: read(p) for p in map(s.path, ("codex", "cursor", "dsh", "claude", "desktop"))}
         code, lines = s.status()
         shown = "\n".join(lines)
         self.assertEqual(code, 0, shown)
         self.assertEqual(lines[-1], "没有发现问题。")
         self.assertFalse([x for x in lines if x.startswith(("✗", "!"))], shown)
         for start in (f"✓ 服务器 {s.version}：与发布包里的相同", "✓ Claude Code：daz 和 blender 已登记",
+                      "✓ Claude 桌面版：daz 和 blender 已登记",
                       "✓ Codex：daz 和 blender 已登记", "✓ Cursor（Grok Build）：daz 和 blender 已登记",
                       "✓ dsh：daz 和 blender 已登记", f"✓ Blender 5.3：扩展 {s.version} 已安装并启用",
                       "✓ Blender 5.3：Ferry 0.3.0", "✓ DAZ Studio 插件：已安装", "✓ DAZ Studio（",

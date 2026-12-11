@@ -2,14 +2,16 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The few Windows calls the installer needs (plan item 30.2): the registry (read only), UAC, running processes, the
-//! console, 8.3 paths, local time; and reparse tags for content search.
+//! The few Windows calls the installer needs (plan item 30.2): the registry (read only), UAC, running processes (their
+//! names, and for Claude desktop their paths and start times), the console, 8.3 paths, local time; and reparse tags for
+//! content search.
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, ERROR_MORE_DATA, GetLastError, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_CANCELLED, ERROR_MORE_DATA, FILETIME, GetLastError, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW,
@@ -24,7 +26,10 @@ use windows_sys::Win32::System::Registry::{
     RegEnumValueW, RegOpenKeyExW,
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{
+    GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, WaitForSingleObject,
+};
 use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 
 fn wide(text: &OsStr) -> Vec<u16> {
@@ -151,6 +156,52 @@ pub fn process_names() -> std::collections::BTreeSet<String> {
     names
 }
 
+/// (full path, start time) of each running process whose image is `name` (case ignored), of those this user may query.
+pub fn processes_named(name: &str) -> Vec<(String, Option<SystemTime>)> {
+    let mut out = Vec::new();
+    // SAFETY: the snapshot and each process handle are closed below; buffers and their lengths match.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            if from_wide(&entry.szExeFile).eq_ignore_ascii_case(name) {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
+                if !process.is_null() {
+                    let mut buf = vec![0u16; 32768];
+                    let mut size = buf.len() as u32;
+                    let path =
+                        if QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size) != 0 {
+                            from_wide(&buf[..size as usize])
+                        } else {
+                            String::new()
+                        };
+                    let mut times: [FILETIME; 4] = std::mem::zeroed();
+                    let [created, exited, kernel, user] = &mut times;
+                    let started = (GetProcessTimes(process, created, exited, kernel, user) != 0)
+                        .then(|| system_time(times[0].dwHighDateTime, times[0].dwLowDateTime));
+                    CloseHandle(process);
+                    out.push((path, started));
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    out
+}
+
+/// A FILETIME (100 ns intervals since 1601-01-01 UTC) as a SystemTime; earlier than 1970 reads as 1970.
+pub fn system_time(high: u32, low: u32) -> SystemTime {
+    const TICKS_TO_1970: u64 = 116_444_736_000_000_000;
+    let since = ((u64::from(high) << 32) | u64::from(low)).saturating_sub(TICKS_TO_1970);
+    UNIX_EPOCH + Duration::from_secs(since / 10_000_000) + Duration::from_nanos(since % 10_000_000 * 100)
+}
+
 /// Whether stdin is a console a person can answer on (not a pipe or NUL, which a tty test also calls a tty).
 pub fn stdin_is_console() -> bool {
     let mut mode = 0u32;
@@ -203,5 +254,31 @@ pub fn reparse_tag(path: &Path) -> Option<u32> {
         }
         FindClose(handle);
         (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0).then_some(data.dwReserved0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filetimes_read_as_system_times() {
+        let ticks = |t: u64| ((t >> 32) as u32, t as u32);
+        let (high, low) = ticks(116_444_736_000_000_000);
+        assert_eq!(system_time(high, low), UNIX_EPOCH);
+        let (high, low) = ticks(116_444_736_000_000_000 + 1_797_033_600 * 10_000_000 + 5); // 2026-12-11, 500 ns
+        assert_eq!(system_time(high, low), UNIX_EPOCH + Duration::from_secs(1_797_033_600) + Duration::from_nanos(500));
+        assert_eq!(system_time(0, 1), UNIX_EPOCH); // before 1970
+    }
+
+    #[test]
+    fn this_process_is_found_with_its_path_and_start() {
+        let me = std::env::current_exe().unwrap();
+        let name = me.file_name().unwrap().to_string_lossy().into_owned();
+        let found = processes_named(&name.to_uppercase()); // the name's case is ignored
+        let mine = found.iter().find(|(path, _)| Path::new(path) == me).expect("this test's own process");
+        let started = mine.1.expect("its start time");
+        let now = SystemTime::now();
+        assert!(started <= now && now.duration_since(started).unwrap() < Duration::from_secs(3600), "{started:?}");
     }
 }

@@ -164,7 +164,7 @@ Python tools use the standard library only; run them with `python -I` from the r
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | Looking up how an item 1–12 was scoped, accepted or measured, or its known limitations (moved out of the plan, item 13.1). |
+| `docs/ai/agents/history.md` | Looking up how an item 1–18 (or 19.1–19.2) was scoped, accepted or measured, or its known limitations (moved out of the plan: item 13.1, and 2026-12-10). |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, every acceptance command, isolated instances. |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |
 | `docs/调研-2026-12.md` | Choosing an approach, comparing with existing bridges, or deciding what to support (Chinese). |

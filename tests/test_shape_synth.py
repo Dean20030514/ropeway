@@ -57,6 +57,11 @@ class ShapeFigureTest(unittest.TestCase):
         self.assertAlmostEqual(centers["head"][1], 30.0 + 4.0 * -0.6)
         self.assertAlmostEqual(obj[1][1], 1.0 + synth.FIGURE_SCALE_PER_SIZE * -0.4)
         self.assertAlmostEqual(values["BendFixTall:Value"], 40.0 / 45.0 * -0.6)
+        # the eye shows its constant turn on top of the user's, and LookTall reads the eye as shown
+        self.assertAlmostEqual(by["eye"]["rotation"][1], synth.EYE_TURN)
+        self.assertAlmostEqual(values["LookTall:Value"], synth.EYE_TURN * synth.LOOK_PER_DEGREE * -0.6)
+        look = next(m for m in fig["morphs"] if m["name"] == "LookTall")
+        self.assertAlmostEqual(look["base"], synth.EYE_TURN * synth.LOOK_PER_DEGREE * A[synth.TALL])
 
     def test_negative_controls(self):
         _, at_a = synth.shape_figure_package(A)

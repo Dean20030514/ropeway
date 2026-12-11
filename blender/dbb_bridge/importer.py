@@ -585,9 +585,46 @@ def _figure_rig(mesh_obj):
     return None
 
 
+def _corrective_shift(mesh_obj):
+    """Flat offsets (Blender metres) that take `mesh_obj`'s rest shape to the one a package measures when the morphs
+    that read the pose and a shape slider are correctives there, at 0 rather than at their `base`: a package exported
+    without the shape groups (format/SPEC.md "Shapes and morphs", "Sliders"; Genesis 9's BaseAnime eye morphs read the
+    eyes' rest turn and Base Anime Head). None when the figure has no such morph away from 0 at rest."""
+    keys = mesh_obj.data.shape_keys
+    kept = kept_formulas(mesh_obj)
+    if keys is None or kept is None:
+        return None
+    controls = {c["id"]: c for c in kept.get("controls", [])}
+    memo = {}
+
+    def reads_bone(cid, seen=()):
+        if cid not in memo:
+            c = controls.get(cid)
+            memo[cid] = c is not None and cid not in seen and any(
+                "bone" in i["source"] or ("control" in i["source"] and reads_bone(i["source"]["control"], seen + (cid,)))
+                for i in c.get("inputs", []))
+        return memo[cid]
+
+    shift = None
+    for m in kept.get("morphs", []):
+        b = float(m.get("base", 0.0))
+        kb = keys.key_blocks.get(m["name"])
+        if abs(b) < 1e-12 or not m.get("control") or kb is None or kb == keys.reference_key or \
+                not reads_bone(m["control"]):
+            continue
+        n = 3 * len(kb.data)
+        a, r = np.empty(n, dtype=np.float32), np.empty(n, dtype=np.float32)
+        kb.data.foreach_get("co", a)
+        kb.relative_key.data.foreach_get("co", r)
+        d = -b * (a.astype(np.float64) - r)
+        shift = d if shift is None else shift + d
+    return shift
+
+
 def _fit_problem(mesh_obj, rig, fitted):
     """None when `mesh_obj` and `rig` are the figure `fitted` (Object.fitted_to) names: its bone centres and rest-shape
-    samples within FIT_TOLERANCE_CM; else what differs."""
+    samples within FIT_TOLERANCE_CM, its rest shape as imported or as a package exported without its shape groups
+    measures it (`_corrective_shift`); else what differs."""
     bones = rig.data.bones
     for name, c in fitted["centers"].items():
         bone = bones.get(name)
@@ -597,11 +634,16 @@ def _fit_problem(mesh_obj, rig, fitted):
             return f"joint {name} moved"
     co = _rest_coords(mesh_obj.data)
     tol = FIT_TOLERANCE_CM * axes.DAZ_TO_BLENDER_SCALE
-    for i, x, y, z in fitted["samples"]:
-        want = axes.point_to_blender((x, y, z))
-        if max(abs(co[3 * i + k] - want[k]) for k in range(3)) > tol:
-            return "another rest shape"
-    return None
+    want = [(i, axes.point_to_blender((x, y, z))) for i, x, y, z in fitted["samples"]]
+
+    def fits(shift):
+        return all(max(abs(co[3 * i + k] + (shift[3 * i + k] if shift is not None else 0.0) - w[k])
+                       for k in range(3)) <= tol for i, w in want)
+
+    if fits(None):
+        return None
+    shift = _corrective_shift(mesh_obj)
+    return None if shift is not None and fits(shift) else "another rest shape"
 
 
 def find_fitted_figure(context, fitted):

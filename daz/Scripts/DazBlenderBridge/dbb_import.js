@@ -46,6 +46,10 @@ const dbb = require("./dbb_export.js");
 const FORMAT = "dazblender-exchange";
 const FORMAT_VERSION = "0.12";
 const TOLERANCE = 1e-4; // degrees, cm or scale units: channels closer than this count as reached
+// degrees or cm: a value at most this far outside the limits of a channel is Blender's single precision, not a pose
+// (Genesis 9's face rigs move 0 to 0; 7e-4 cm there after a shape applied in Blender, plan item 21.2): the channel
+// stays at its limit, as a double click leaves it, without a warning
+const LIMIT_SLACK = 0.01;
 const CHANNELS = {
     rotation: { x: "getXRotControl", y: "getYRotControl", z: "getZRotControl" },
     translation: { x: "getXPosControl", y: "getYPosControl", z: "getZPosControl" },
@@ -258,6 +262,15 @@ function presetTarget(fig, url) {
     return node && getter && node[getter] ? { prop: node[getter](), own: false } : null;
 }
 
+function heldNear(prop, want) {
+    // true when the limits of `prop` keep it at most LIMIT_SLACK from `want` and it shows that limit
+    if (!prop.isClamped()) {
+        return false;
+    }
+    const edge = want < prop.getMin() ? prop.getMin() : want > prop.getMax() ? prop.getMax() : null;
+    return edge !== null && Math.abs(want - edge) <= LIMIT_SLACK && Math.abs(prop.getValue() - edge) <= TOLERANCE;
+}
+
 function applyPose(fig, asset, warnings) {
     // Daz loads the preset as a double click does: its values become the own values, and Daz adds what formulas give.
     // Then every channel must show what Blender showed (format/SPEC.md "DSON assets written by Blender to Daz"):
@@ -309,9 +322,11 @@ function applyPose(fig, asset, warnings) {
             }
         }
     }
-    // Every own value as the preset has it: Daz's own loading leaves locked channels as they were.
+    // Every own value as the preset has it: Daz's own loading leaves locked channels as they were. Not where the
+    // limits keep the channel within LIMIT_SLACK (Genesis 9's face rigs are locked too: set unlocked, the noise moved
+    // the face 0.001 cm from what a double click gives)
     targets.forEach(function (t) {
-        if (Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE) {
+        if (Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE && (t.own || !heldNear(t.prop, t.value))) {
             setRaw(t, t.value);
         }
     });
@@ -319,7 +334,7 @@ function applyPose(fig, asset, warnings) {
     for (let pass = 0; pass < 4; pass++) {
         let off = 0;
         targets.forEach(function (t) {
-            if (!t.own && Math.abs(t.shown - t.prop.getValue()) > TOLERANCE) {
+            if (!t.own && Math.abs(t.shown - t.prop.getValue()) > TOLERANCE && !heldNear(t.prop, t.shown)) {
                 off++;
                 setShown(t);
             }
@@ -332,7 +347,7 @@ function applyPose(fig, asset, warnings) {
     targets.forEach(function (t) {
         const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
         const want = t.own ? t.value : t.shown;
-        if (Math.abs(v - want) > TOLERANCE) {
+        if (Math.abs(v - want) > TOLERANCE && (t.own || !heldNear(t.prop, want))) {
             const limited = t.prop.isClamped() && (want < t.prop.getMin() || want > t.prop.getMax());
             warnings.push(asset.name + ": " + t.url.replace("name://@selection", "") + " is " + v.toFixed(4)
                 + " instead of " + want.toFixed(4) + (limited ? " (outside its limits " + t.prop.getMin() + " to "
@@ -515,14 +530,16 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
     for (let i = 0; i < n; i++) {
         Scene.setTime(timeOf(i));
         targets.forEach(function (t) {
-            if (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE) {
+            if (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE
+                && (t.own || !heldNear(t.prop, t.values[i]))) {
                 key(t, i, t.values[i]);
             }
         });
         for (let pass = 0; pass < 4; pass++) {
             let off = 0;
             targets.forEach(function (t) {
-                if (!t.own && Math.abs(t.shown[i] - t.prop.getValue()) > TOLERANCE && keyShown(t, i)) {
+                if (!t.own && Math.abs(t.shown[i] - t.prop.getValue()) > TOLERANCE && !heldNear(t.prop, t.shown[i])
+                    && keyShown(t, i)) {
                     off++;
                 }
             });
@@ -537,7 +554,7 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             t.raws.push(t.prop.getRawValue());
             const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
             const want = t.own ? t.values[i] : t.shown[i];
-            if (Math.abs(v - want) > TOLERANCE) {
+            if (Math.abs(v - want) > TOLERANCE && (t.own || !heldNear(t.prop, want))) {
                 if (!t.off) {
                     t.off = { frame: range.first + i, value: v, target: want, count: 0 };
                 }

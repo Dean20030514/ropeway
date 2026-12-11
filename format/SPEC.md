@@ -220,6 +220,12 @@ attached to the figure already in Blender.
   read their rest value.
 - A different rest shape means the figure was changed in Daz Studio (or exported with other morphs as shape keys)
   since it was imported: the Object's rest shape includes what the figure's shape moves, so it would not fit.
+- Exported without the shape groups the figure was imported with (a slider update, rule 26; a send with fewer groups
+  chosen), a morph that reads a bone at rest and a shape slider is a corrective there, at 0 in the rest shape, where
+  the import has it at its `base` (Genesis 9's BaseAnime eye morphs, 0.0968 with Base Anime Feminine). The reader
+  therefore also takes the rest shape with every morph of the import that has a `base` and whose control reads a bone
+  (through other controls too) moved from its `base` to 0; within 0.001 cm either way is a fit. Its own shape keys
+  give the moves.
 
 ## Pose updates
 
@@ -558,8 +564,12 @@ as in Daz). Everything a slider drives is exported live:
   and so on up (the general scales are uniform, so this is exact, see "Space and units"). The figure's scale is not
   part of it: it scales every bone.
 - Measured with every pose slider's own value at 0 and every shape slider at its `value` (the figure's shape as it
-  was sent): `Mesh.vertices`, the `shape` Morphs' deltas, `Bone.center` and
-  `Bone.end`. `BonePose`, `Object.world_matrix` and the sliders' `value` are what Daz shows: an importer gives each
+  was sent), every bone channel's own value 0 (the rest pose): `Mesh.vertices`, the `shape` Morphs' deltas,
+  `Bone.center` and `Bone.end`. There a bone channel shows what its formulas add (an offset channel's control, a
+  driven channel's), and a control reading it reads that: Genesis 9's eyes turn 3 degrees about Y at rest, so
+  `BaseAnime_facs_cbs_EyeLookOutRight` (the eye's turn / 30 times Base Anime Head) is in `Mesh.vertices` at 0.0968
+  with Base Anime Feminine at 0.968. An importer that works the rest values out again (Blender's "Apply Shape to Rest
+  Pose") reads the bones so. `BonePose`, `Object.world_matrix` and the sliders' `value` are what Daz shows: an importer gives each
   offset channel the BonePose value minus its control's value as the user's own part. An `expression` Morph whose
   control reads a shape slider is in `Mesh.vertices` at its control's value then, its `base` (the other correctives
   and expression morphs are not in it): its shape key takes the control's value less `base`, 0 with the shape as
@@ -715,7 +725,8 @@ Plan item 10.2: a `blender_to_daz` package with a `timeline` carries animated po
   and keys every frame with linear interpolation: the preset's own values, then each channel that does not show its
   `shown` value (else the preset's) the own value at which it does, as for a single pose. A property is keyed only
   from the first frame where its own value or what Daz shows would otherwise differ. Locked channels are unlocked for the moment;
-  channels their limits keep from the value are listed with the first such frame and the number of frames. The scene
+  channels their limits keep from the value (by more than 0.01, as for a single pose) are listed with the first such
+  frame and the number of frames. The scene
   ends at `current_frame`.
 
 ## Cameras
@@ -1610,8 +1621,11 @@ What the Blender exporter writes:
 - The Daz loader (`Load from Blender`) loads the preset as Daz does, sets every own value the preset holds (Daz's
   loading leaves locked channels as they were; they are unlocked for the moment), then gives each channel that does
   not show its `shown` value (else the preset's) the own value at which it does, read with the channel's limits off
-  for the moment (at a limit, what Daz shows minus the raw value is not what ERC adds). Without anything to correct
-  the scene is what a double click on the preset gives.
+  for the moment (at a limit, what Daz shows minus the raw value is not what ERC adds). A channel its limits keep at
+  most 0.01 (cm or degrees) from the value is left as a double click leaves it (no own value set, even when locked;
+  no correction, no warning):
+  Blender's single precision, not a pose (Genesis 9's face rigs move 0 to 0; 7e-4 cm there after a shape applied in
+  Blender, plan item 21.2). Without anything to correct the scene is what a double click on the preset gives.
 - Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"), shape sliders excepted. A
   bone with a scale channel has its scale divided by the channel's value in Blender (Daz multiplies its own shape
   scale back in). A joint centre the sliders

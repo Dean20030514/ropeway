@@ -962,6 +962,28 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   21.2a's apply the armature object holds the scale and the drift goes; the figure before and after applying differ by
   up to 1.8e-3 cm (8 seeds). 21.2a's test figure (`synth.shape_figure`, shorter chains than the person's hands) stays
   within its 2e-4 cm; on Genesis 9 the drift is inside 21.1's 0.02 cm.
+- Bases read the bones at rest (plan item 21.2 live acceptance, run 20261211-113019-Shape212): Genesis 9's eyes turn
+  3 degrees about Y at rest (constant offset channels), and the BaseAnime FACS eye morphs multiply the eye's look
+  (`facs_bs_EyeLookOutRight` = the eye's Y rotation / 30) by `BaseAnime_head_bs_Head`, a shape control: at Base Anime
+  Feminine 0.968 Daz measures `BaseAnime_facs_cbs_EyeLookOutLeft/Right` at 0.0968 in the rest shape. "Apply Shape to
+  Rest Pose" that read the bones as 0 gave those bases 0: the rest mesh 0.0042 cm off around the eyes (25 of 1938
+  fit samples over 0.001 cm), so Daz's pose update and the shirt's attach at that shape were refused as "another
+  rest shape" while every posed check passed (the driver gave the value the base had lost). Reading the offset and
+  driven channels at rest: 3.6e-5 cm (`shapes._rest_values`; the synthetic eye turn and LookTall in
+  `synth.shape_figure` red without it, 0.043 cm).
+- The same morphs in a package without the shape groups (the same run's `pkg-topup-v0`, a 14.3 slider update, which
+  rule 26 sends without them): `BaseAnime_head_bs_Head` is a constant there, so the eye morphs are correctives, at 0
+  in `update_of`'s samples, 0.0041 cm from the figure imported with the groups (25 samples over). 21.1 refused that
+  top-up even without an apply. The fit check now also tries the import's rest shape with its bone-reading morphs
+  moved from their `base` to 0 (`importer._corrective_shift`; `test_shape_sliders_synth.py` red without it).
+- Pose presets from a shape applied in Blender carry single-precision noise in channels the user never moved:
+  `lowerfacerig`/`upperfacerig` translation up to 2e-5 cm at four shapes, -5.0e-4/-6.7e-4 cm at one (back run
+  20261211-122221-Shape212b, the same from Blender 5.2 and 5.3). Genesis 9 limits those translations to 0 to 0, so
+  the loader warned "outside its limits". The channels are locked and hidden too (asset: `locked`, `visible` false),
+  so a double click leaves them at 0, while the loader set the own value unlocked: the face 1.0e-3 cm (vertices)
+  from the double click's (not warning alone left it so: run 20261211-122855-Shape212c). The loader now leaves a
+  channel its limits keep at most 0.01 (cm or degrees) from the value as a double click does: no own value, no
+  correction, no warning (`dbb_import.js` `LIMIT_SLACK`, `heldNear`).
 
 ## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
 

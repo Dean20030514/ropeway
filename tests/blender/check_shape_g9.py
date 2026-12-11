@@ -382,4 +382,5 @@ def main():
     _ext.finish(args, checks, info, os.path.join(run, f"shape-check-{version}.json"))
 
 
-main()
+if __name__ == "__main__":  # apply_shape_g9.py imports Figure from here
+    main()

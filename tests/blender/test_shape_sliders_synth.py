@@ -76,8 +76,8 @@ def main():
     checks["no_warnings"] = not report["warnings"]
     checks["pose_model_matches"] = report["pose_deviation_cm"]["ShapeFigure"] < 1e-9
     d = info["drivers"]
-    checks["drivers_made"] = d["expressions"] == 2 and d["offsets"] >= 1 and d["pivots"] >= 4 and \
-        d["scales"] == 4 and not d["correctives"]  # head, jaw, eye and the figure; BendFixTall reads a slider
+    checks["drivers_made"] = d["expressions"] == 3 and d["offsets"] >= 1 and d["pivots"] >= 4 and \
+        d["scales"] == 4 and not d["correctives"]  # head, jaw, eye and the figure; BendFixTall, LookTall read a slider
     checks["mouth_drivers_made"] = info["mouth_drivers"]["scales"] == 1  # the tongue's, the jaw's division in it
     checks["helpers"] = info["sliders"] == {"sliders": 3, "helper_bones": 6, "arkit": 0}  # and the tongue
     # Blender re-writes every driven value of an object that has a driver on anything but pose bones and custom
@@ -244,6 +244,35 @@ def main():
     # and a reference check of the model itself: the same pose on the shape sent differs
     checks["update_shape_matters"] = max_error(
         synth.shape_daz_vertices(objects, None, new_user)[0]["ShapeFigure"], want["ShapeFigure"]) > RED
+
+    # a pose update exported without the shape groups (plan item 21.2 acceptance 3): there LookTall, which reads the
+    # eye and Tall, is a corrective, at 0 in the rest shape update_of samples, not at its base: taken; with the
+    # importer's allowance for it off, refused; at another rest shape (Tall moved), refused
+    def without_shape_groups(name, own=None):
+        m, objs = synth.pose_update_package(*synth.shape_figure_package(own, new_user))
+        look = synth.EYE_TURN * synth.LOOK_PER_DEGREE * dict(synth.SHAPE_OWN, **(own or {}))[synth.TALL]
+        moved = {d[0]: d[1:] for d in synth.LOOK_DELTAS}
+        u = objs["ShapeFigure"]["update_of"]
+        u["samples"] = [[s[0]] + [x - look * dx for x, dx in zip(s[1:], moved.get(s[0], (0.0, 0.0, 0.0)))]
+                        for s in u["samples"]]
+        folder = os.path.join(tmp, name)
+        package.write_package(folder, m, objs)
+        try:
+            return importer.import_package(folder, bpy.context).get("update")
+        except importer.ImportError_ as e:
+            return f"refused: {e}"
+
+    info["update_without_shape_groups"] = without_shape_groups("update-no-shape")
+    checks["update_without_shape_groups_taken"] = info["update_without_shape_groups"] == "pose"
+    real_shift = importer._corrective_shift
+    importer._corrective_shift = lambda _obj: None
+    try:
+        info["negative_no_allowance"] = without_shape_groups("update-no-allowance")
+    finally:
+        importer._corrective_shift = real_shift
+    checks["negative_no_allowance"] = "another rest shape" in info["negative_no_allowance"]
+    info["other_shape_without_groups"] = without_shape_groups("update-other", {synth.TALL: 0.9})
+    checks["other_shape_without_groups_refused"] = info["other_shape_without_groups"].startswith("refused:")
 
     _ext.finish(args, checks, info)
 

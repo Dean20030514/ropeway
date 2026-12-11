@@ -1185,6 +1185,10 @@ HIP_Y_PER_TALL = 2.0  # the hip's Y translation, cm per Tall (as Genesis 9's Leg
 HEAD_SCALE_PER_SIZE, JAW_SCALE_PER_SIZE = 0.5, 0.25  # general scales: 1 + this * HeadSize (eye: none, under head)
 FIGURE_SCALE_PER_SIZE = -0.125  # the figure's general scale: 1 + this * Size
 BEND_FIX_PER_DEGREE = 1.0 / 45.0  # BendFixTall = spine's X rotation / 45 * Tall: a corrective gated by a shape
+# the eye turns 3 degrees about Y at rest, a constant offset channel (as Genesis 9's eyes); LookTall = the eye's Y
+# rotation as shown / 30 * Tall, so its base reads that turn (as Genesis 9's BaseAnime_facs_cbs_EyeLookOutRight)
+EYE_TURN, LOOK_PER_DEGREE = 3.0, 1.0 / 30.0
+LOOK_DELTAS = [[24 + k, 2.0, 0.0, 0.0] for k in range(4)]  # the head's ring
 # the user's pose: rotations by bone, the hip's own translation
 SHAPE_USER = {"rotation": {"hip": [0.0, 10.0, 0.0], "spine": [15.0, 0.0, 5.0], "head": [-10.0, 20.0, 0.0],
                            "jaw": [12.0, 0.0, 0.0], "eye": [0.0, 0.0, 8.0]}, "hip": [0.5, 0.0, 0.0]}
@@ -1201,9 +1205,11 @@ def _shape_object_matrix(scale):
 def shape_controls(own=None):
     """Controls of the shape figure: the shape sliders Tall, HeadSize and Size at their own values `own` (id -> value;
     SHAPE_OWN when None); the expression morph TallShape (= Tall); centres and ends that Tall moves; the hip's Y offset;
-    the general scales of head, jaw and the figure; BendFixTall, spine's X rotation times Tall."""
+    the general scales of head, jaw and the figure; BendFixTall, spine's X rotation times Tall; the eye's constant Y
+    turn and LookTall, which reads it."""
     own = dict(SHAPE_OWN, **(own or {}))
     spine_x = {"bone": "spine", "channel": "rotation", "axis": "x"}
+    eye_y = {"bone": "eye", "channel": "rotation", "axis": "y"}
     out = [
         dict(_ctl(TALL, "Tall", own[TALL], -1.0, 1.0, True, group=SHAPE_PEOPLE, slider=True), shape=True),
         dict(_ctl(HEAD_SIZE, "Head Size", own[HEAD_SIZE], -1.0, 1.0, True, group=SHAPE_PROPORTIONS, slider=True),
@@ -1221,6 +1227,10 @@ def shape_controls(own=None):
              "/General/Transforms/Scale"),
         _ctl("ShapeFigure:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(SIZE, FIGURE_SCALE_PER_SIZE)],
              "/General/Transforms/Scale"),
+        _ctl("eye:YRotate", "Y Rotate", EYE_TURN, -180.0, 180.0, False, [], "/General/Transforms/Rotation"),
+        _ctl("LookTall:Value", "Look Tall", 0.0, -10.0, 10.0, False, [
+            {"op": "add", "source": eye_y, "scalar": LOOK_PER_DEGREE, "addend": 0.0},
+            {"op": "multiply", "source": {"control": TALL}, "scalar": 1.0, "addend": 0.0}], TESTS),
     ]
     for name, _, c, e, c_per, e_per, *_ in SHAPE_BONES:
         if c_per:
@@ -1233,11 +1243,18 @@ def shape_controls(own=None):
 
 def shape_values(own=None, user=None, controls=None):
     """Control id -> value of the shape figure for the shape sliders' own values `own` and the user's pose `user`
-    (SHAPE_USER when None)."""
+    (SHAPE_USER when None): bone sources read the rotations as Daz shows them, the eye's constant turn added."""
     user = user or SHAPE_USER
     controls = {c["id"]: c for c in (controls or shape_controls())}
-    return formula.evaluate(controls, lambda s: user["rotation"][s["bone"]]["xyz".index(s["axis"])],
-                            dict(SHAPE_OWN, **(own or {})))
+    own = dict(SHAPE_OWN, **(own or {}))
+    turn = formula.evaluate(controls, lambda _s: 0.0, own, roots=["eye:YRotate"])["eye:YRotate"] \
+        if "eye:YRotate" in controls else 0.0
+
+    def read(s):
+        k = "xyz".index(s["axis"])
+        return user["rotation"][s["bone"]][k] + (turn if (s["bone"], s["axis"]) == ("eye", "y") else 0.0)
+
+    return formula.evaluate(controls, read, own)
 
 
 def shape_daz_pose(fig, own=None, user=None):
@@ -1250,10 +1267,11 @@ def shape_daz_pose(fig, own=None, user=None):
     shown = []
     for b in fig["skeleton"]:
         tr = list(user["hip"]) if b["name"] == "hip" else [0.0, 0.0, 0.0]
+        rot = list(user["rotation"][b["name"]])
         for d in fig["offset_channels"]:
-            if d["bone"] == b["name"] and d["channel"] == "translation":
-                tr["xyz".index(d["axis"])] += values[d["control"]]
-        shown.append({"bone": b["name"], "rotation": list(user["rotation"][b["name"]]), "translation": tr,
+            if d["bone"] == b["name"]:
+                (tr if d["channel"] == "translation" else rot)["xyz".index(d["axis"])] += values[d["control"]]
+        shown.append({"bone": b["name"], "rotation": rot, "translation": tr,
                       "scale": [1.0, 1.0, 1.0], "general_scale": scales.get(b["name"], 1.0)})
     centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"], values)
     return shown, centers, _shape_object_matrix(scales.get(None, 1.0)), values
@@ -1332,15 +1350,20 @@ def shape_figure(own=None, user=None):
     spine, head, jaw (turned 20 degrees about X) and eye (none of them inherit scale). Tall raises the rings (the
     expression morph TallShape, in the rest shape at its value: `base`), the centres and ends, and the hip (an offset);
     HeadSize scales head and jaw (the eye keeps its scale under the head); Size scales the figure; BendFixTall is a
-    corrective gated by Tall. The rest shape and the skeleton are at `own` (format/SPEC.md "Sliders")."""
+    corrective gated by Tall; the eye turns EYE_TURN degrees about Y (a constant offset channel) and LookTall reads that
+    turn, in the rest shape at its value there (`base`). The rest shape and the skeleton are at `own` (format/SPEC.md
+    "Sliders")."""
     own = dict(SHAPE_OWN, **(own or {}))
     user = user or SHAPE_USER
     tall = own[TALL]
+    look = EYE_TURN * LOOK_PER_DEGREE * tall  # LookTall at the rest pose, where the eye shows its turn
     rings = SHAPE_RINGS
     base_verts, faces, weights = _ring_mesh(rings)
     raise_by = [r[3] for r in rings]
     tall_deltas = [[4 * r + k, 0.0, raise_by[r], 0.0] for r in range(len(rings)) if raise_by[r] for k in range(4)]
     verts = [[v[0], v[1] + tall * raise_by[i // 4], v[2]] for i, v in enumerate(base_verts)]
+    for i, dx, dy, dz in LOOK_DELTAS:
+        verts[i] = [verts[i][0] + look * dx, verts[i][1] + look * dy, verts[i][2] + look * dz]
     skeleton = []
     for name, parent, c, e, c_per, e_per, inherits, orient, order in SHAPE_BONES:
         q = [1.0, 0.0, 0.0, 0.0]
@@ -1376,10 +1399,14 @@ def shape_figure(own=None, user=None):
             {"name": "BendFixTall", "label": "Bend Fix Tall", "group": TESTS, "kind": "expression", "value": 0.0,
              "min": -10.0, "max": 10.0, "source_url": None, "deltas": [[8 + k, 0.0, 0.0, 1.5] for k in range(4)],
              "control": "BendFixTall:Value"},
+            {"name": "LookTall", "label": "Look Tall", "group": TESTS, "kind": "expression", "value": 0.0,
+             "min": -10.0, "max": 10.0, "source_url": None, "deltas": [list(d) for d in LOOK_DELTAS],
+             "control": "LookTall:Value", "base": look},
         ],
         "controls": shape_controls(own),
         "driven_channels": [],
-        "offset_channels": [{"bone": "hip", "channel": "translation", "axis": "y", "control": "hip:YTranslate"}],
+        "offset_channels": [{"bone": "hip", "channel": "translation", "axis": "y", "control": "hip:YTranslate"},
+                            {"bone": "eye", "channel": "rotation", "axis": "y", "control": "eye:YRotate"}],
         "scale_channels": [{"bone": "head", "control": "head:Scale"}, {"bone": "jaw", "control": "jaw:Scale"},
                            {"bone": None, "control": "ShapeFigure:Scale"}],
         "driven_pivots": pivots,

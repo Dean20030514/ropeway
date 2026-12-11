@@ -17,7 +17,7 @@
 - 没有 Git remote，提交都在本地。
 - 第 1–12 项都已完成（提交号见下面各规划项）。各项的范围和验收原文、完成记录、验收数字、偏离和已知局限挪到了 `docs/ai/agents/history.md`（2026-12-07，第 13.1 项）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - Ferry 0.3.0（随 16.4 重建的那份）经用户在对话里同意装在真实环境（2026-12-08）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
-- 第 13–18 项的范围和验收原文、第 13–19.2 项的完成记录（验收数字、偏离、已知局限）2026-12-10 挪到 `docs/ai/agents/history.md`（“已答复”第 28 条）；下面每项只留提交号。
+- 第 13–18 项的范围和验收原文、第 13–19.3 项的完成记录（验收数字、偏离、已知局限）2026-12-10 挪到 `docs/ai/agents/history.md`（“已答复”第 28 条）；下面每项只留提交号。
   - 第 13 项已完成：13.1 5e237e2，13.2 bf7dd7c。
   - 第 14 项已完成：14.1 08ad548，14.2 4b242d6（验收 3 在 0.3.0 装进真实环境后通过，“已答复”第 21 条），14.3 25cf64e。
   - 第 15 项已完成：15.1 2dc0b9b，15.2 cb29ccb，15.3 68de911，15.4 5328150，15.5 8846f9c（规划外，“已答复”第 23 条）；写文件 2 秒的口径见“已答复”第 21 条。
@@ -25,7 +25,7 @@
   - 第 17 项已完成：17.1 758cf5e，17.2 70fa29e（交换格式升 0.12），17.3 6aeb0bd，17.4 5f2bab0（与 12d0cfe：欧拉分量在万向锁附近稳定分解）。
   - 第 18 项已完成：18.1 6503c64，18.2 549bf72、434907b；三处没达到的验收按偏离接受（“已答复”第 25 条）。
   - 19.1 已完成：d46cccb、f9856ed（偏离见“已答复”第 26 条）；19.2 已完成：32484a5、dbdaea3、ede25bd（含补近似项；偏离见第 27 条）。
-  - 19.3：已完成（2026-12-10）。Blender 端：`exporter.plan_cameras`/`export_cameras`、`plan_export(..., cameras=)`，对焦物体和对焦骨骼按沿视线的距离，动画逐帧，像素不方、全景相机、DAZ 不能打关键帧的值随帧变化时提示；一键发送只选相机。DAZ 端：`loadPackage` 按名字更新或新建相机，`setWSPos`/`setWSRot` 在父级下算好局部通道（逐帧也是），活动相机进视口、渲染尺寸用 `imageSize` 设，载入后逐项回读。合成测试（5.2、5.3）：投影 2e-3 像素内，三个负向对照变红。实测（`tests/blender/camera_back.py`、`tests/daz/camera_back.dsa`，`work/daz-runs/20261210-223641-CamBack`）：两个版本各 13 张 Iray 对 Cycles 最大 0.67 像素、中位 0.02；平移反向的负向对照 150.9 像素；静止相机第 0 帧与第 4 帧一致（负向对照 0.45 米）；已有相机原地更新、动画 3 帧、一键发送、撤销都通过。两处做法与原计划不同：渲染尺寸改设 `imageSize`（探测发现第 5 项记的“imageSize 单独设无效”不对，已改 `platform-facts.md`），相机自己的 Pixel Size 用 `setInt2Value(new DzInt2(w, h))` 可以设；DAZ 每次改值都自动打关键帧，“保持无关键帧”做不到，改为没动画的属性各关键帧都设成新值。比较时剔除有邻居的光落进质心窗口的标记（一张图里一个被半遮住的标记差 1.08 像素，其余 0.06 内），阈值仍是 1 像素。顺带两项已做（`set_environment` 那句、Burn Highlights/Crush Blacks 后备值）。
+  - 19.3 已完成（2026-12-10）：a2dcc68、6bfb697；验收第 2 条的比较口径改了一处，待用户确认（“待答问题”第 3 条）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 
@@ -154,6 +154,18 @@
   2. 实测（独立实例，5.2、5.3）：G9 带 Base Proportion、BaseFeminine/Masculine、一个角色控制器和 Base Shorts/Shirt，25 组身材 × 姿势与 DAZ 每个顶点和骨骼头 ≤ 0.001 cm（骨骼缩放不同处双四元数混合的顶点单列为已知局限并给出数字），修正形变 ≤ 1e-3；发送时的身材值下与改前 ≤ 0.0005 cm；导入时间、包大小、帧率写进记录。
   3. 第 12.4、14.2、14.3 项在拨过身材后照旧通过或明确拒绝。
 
+### 22. 安装器改用 Rust（草稿待确认）
+
+- 2026-12-10 加入（“已答复”第 28 条：用户选“排进规划”；全局约定“能用 Rust 就用 Rust”）。下面的范围、做法和验收是草稿，用户在对话里确认前不按它推进（“待答问题”第 4 条）。
+- 现状：`packaging/install.py`（519 行，只用标准库）由 `install.cmd` 找 Python 3.13 以上运行（`py`、`python`，再找 Blender 自带的）；装 DAZ 脚本、插件 DLL（UAC 提权复制）、每个 Blender 5.2+ 的扩展（调 Blender 命令行），记录在 `%LOCALAPPDATA%\Ferry\install.json`。
+- 做法：新建 `packaging/installer/`（一个 Rust crate），编出单个 `ferry-install.exe`，行为与 `install.py` 一一对应：`install`、`uninstall`、`status`，`--package`、`--skip`，测试用的重定向（`--data`、`--content-dir`、`--daz-plugins`、`BLENDER_USER_RESOURCES`），没重定向的步骤照旧拒绝，DAZ 或 Blender 开着时拒绝，提示中文；记录文件格式不变（0.3.0 用 `install.py` 装的能用 exe 卸载）。`install.cmd`、`uninstall.cmd` 改成直接调 exe，不再找 Python。`tools/build_release.py` 编 exe（`cargo build --release -j 4`）、放进发布包并核对版本。依赖开工时查最新稳定版。
+- 收益：用户不用有 Python（现在没有 Python 也没有 Blender 时装不了）；不再依赖 `chcp` 和 Python 的控制台编码。代价：多一套 Rust 构建（本机有 cargo 1.100.1；CI 要在 Windows runner 上编或交叉编译，耗额度）；exe 和 DLL 一样没有代码签名，SmartScreen 和 Smart App Control 可能拦（文档写明）；约 700–900 行 Rust 替换 519 行 Python。
+- 不做：图形界面、自动更新、DIM 包。
+- 验收：
+  1. `tests/test_installer.py` 的全部场景对 exe 也跑一遍（临时目录重定向），装上的文件、记录文件和退出码与 `install.py` 相同；负向对照：没重定向的步骤、DAZ 开着时都被拒。
+  2. 用 `install.py` 装的 0.3.0 记录，exe 能读出并卸载干净。
+  3. `tests/accept_release.py` 用新发布包通过（Blender 5.2、5.3，独立 DAZ 实例）。
+
 ## 已答复（用户在对话里选择；第 1–4 条 2026-12-04）
 
 1. 技术路线：自己写，DAZ 端纯 DAZ Script，Blender 端只面向 5.x 的扩展；官方桥和 Diffeomorphic 只作参考（不 fork Diffeomorphic，不移植官方 C++ 桥）。
@@ -253,3 +265,5 @@
 
 1. （已答，见“已答复”第 20 条）GitHub 仓库名：`ferry-3d`。
 2. （已答，见“已答复”第 24 条）第 17–21 项的草稿、身材滑块、交换格式、Blender 5.3.1。
+3. 19.3 验收第 2 条（Blender 回 DAZ 再渲染，标记点质心差 ≤ 1 像素）的比较口径：比较时只用“质心窗口里没有邻近标记的光”的标记（每张图 53–58 个里留 46–53 个）。不剔除时，两个版本各有一张一键发送的图里一个被邻居半遮住的标记差 1.08 像素，其余都在 0.67 像素内。接受这个口径，还是改测试场景让标记不互相遮挡后重跑？
+4. 第 22 项草稿：是否确认；`install.py` 在发布包里留作备用还是删掉；exe 叫 `ferry-install.exe` 是否可以；CI 怎样编 exe（每月定时在 Windows runner 上编，或只在本机编、发版前跑）。

@@ -1792,11 +1792,14 @@ def clothing_asset(content_dir="C:/Temp/DbbContent", package_dir="C:/Temp/DbbPac
             "face_groups": "figure", "content_type": "Follower/Wardrobe/Skirt"}
 
 
-def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False, clothing=False):
+def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False, clothing=False, shape=False):
     """A blender_to_daz manifest listing one morph and one pose preset (with `displacement`, a displacement map
-    first; with `clothing`, a clothing asset first)."""
+    first; with `clothing`, a clothing asset first; with `shape`, a shape preset first, plan item 21.2c)."""
     assets = [clothing_asset(content_dir)] if clothing else []
     assets += [displacement_asset(content_dir)] if displacement else []
+    assets += [{"type": "shape", "path": f"{content_dir}/People/Cube Figure/Shapes/DazBlenderBridge/Cube Figure shape.duf",
+                "content_dir": content_dir, "name": "Cube_Figure_shape", "target_geometry_url": None,
+                "target_label": "Cube Figure", "value": None}] if shape else []
     assets += [
         {
             "type": "morph",

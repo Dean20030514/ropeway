@@ -536,6 +536,24 @@ class RuleTest(unittest.TestCase):
         m["assets"] = m["assets"][:1]  # a package of maps alone is fine
         self.assertEqual(schema.validate_manifest(m), [])
 
+    def test_32_shape(self):
+        m = synth.blender_to_daz_manifest(shape=True)
+        self.assertEqual(schema.validate_manifest(m), [])
+        cases = [
+            (lambda a: a.__setitem__("target_geometry_url", "/data/x.dsf#x"), "has target_geometry_url and value null"),
+            (lambda a: a.__setitem__("value", 1.0), "has target_geometry_url and value null"),
+            (lambda a: a.__setitem__("path", a["path"][:-4] + ".dsf"), "a shape preset is a .duf file"),
+            (lambda a: a.__setitem__("material", "Skin"), "material is only for displacement assets"),
+            (lambda a: a.__setitem__("shown", {}), "shown is only for pose assets"),
+            (lambda a: a.__setitem__("type", "shapes"), "type"),
+        ]
+        for mutate, text in cases:
+            with self.subTest(text=text):
+                m = synth.blender_to_daz_manifest(shape=True)
+                mutate(m["assets"][0])
+                errors = schema.validate_manifest(m)
+                self.assertTrue(any(text in e for e in errors), f"{text!r} not in {errors}")
+
     def test_21_clothing(self):
         cases = [
             (lambda a, m: a.pop("projection"), "a clothing asset needs projection"),

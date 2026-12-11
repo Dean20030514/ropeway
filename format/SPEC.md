@@ -1,7 +1,8 @@
 # Exchange package format 0.12
 
 The format both plugins use. "Daz to Blender" writes a package from Daz Studio and Blender reads it; "Blender to Daz"
-writes DSON assets (`.dsf` morphs, `.duf` pose presets) and displacement maps (`.png`) into a content directory, and
+writes DSON assets (`.dsf` morphs, `.duf` shape and pose presets) and displacement maps (`.png`) into a content
+directory, and
 clothing made in Blender (`.duf` props) into the package, with a package that lists them, which Daz Studio reads.
 
 The reference implementation is `src/dbb_format/` (Python standard library only). The record tables below are parsed
@@ -87,7 +88,8 @@ A package is a folder:
   0.8-0.11 loaders did. And (plan item 21.1) shape sliders: `Control.shape`, `Morph.base`, `Object.scale_channels`
   (the ScaleChannel record) and `DrivenPivot.point` (see "Sliders"), rules 13, 14 and 26; the figure's
   `Object.world_matrix` applies after the scale rule of "Space and units" (it was inside it, which dropped a figure's
-  scale from bones that do not inherit scale).
+  scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
+  (rule 32; see "Sliders" and "DSON assets written by Blender to Daz").
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -582,9 +584,16 @@ as in Daz). Everything a slider drives is exported live:
   neither is not written (a warning). Its bone channels are own values: what Blender shows, measured about the joint
   centres where the sliders moved them, less what the figure's formulas add, so that Daz, once the sliders are set,
   shows the same pose (see "DSON assets written by Blender to Daz"). Shape sliders are not written (a pose preset
-  holds no shape, as Daz's own do not): the pose is for the shape the figure has in Daz, and a shape changed in
-  Blender is reported (plan item 21.2 sends shapes back). A bone's scale is written divided by its scale channel's
-  value in Blender, so that Daz's own shape scale comes on top.
+  holds no shape, as Daz's own do not). A bone's scale is written divided by its scale channel's value in Blender,
+  so that Daz's own shape scale comes on top.
+- Shapes back to Daz (plan item 21.2c): when the shape sliders' values differ from the shape the figure has in Daz
+  (the values it was sent with; once a shape was applied in Blender or sent back, the ones last sent: Blender
+  records them when it writes the package), "Blender to Daz" also writes a shape preset (`AssetEntry.type`
+  `shape`) with every shape slider's own value, 0 included, by modifier name as above; a shape slider that cannot be
+  named is left out (a warning) and keeps its value in Daz. It holds no joint centres, scales or rest shape: Daz's
+  own formulas move and scale the bones and morph the mesh at those values, as a "Daz to Blender" import at that
+  shape shows (see "Shapes and morphs": the rest shape holds no scale). The loader loads it before the pose, whose own
+  values are measured at the shape Blender has.
 
 ## Limits
 
@@ -1329,13 +1338,13 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `type` | string | yes | `morph`, `pose`, `displacement`, `clothing` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"); `clothing`: a `.duf` prop to fit to the figure (see "Clothing"). |
+| `type` | string | yes | `morph`, `pose`, `shape`, `displacement`, `clothing` | `morph`: a `.dsf` morph asset; `pose`: a `.duf` pose preset; `shape`: a `.duf` shape preset (see "Sliders"); `displacement`: a 16-bit greyscale `.png` displacement map for one material (see "Displacement maps"); `clothing`: a `.duf` prop to fit to the figure (see "Clothing"). |
 | `path` | string | yes | | Absolute path of the written file. |
 | `content_dir` | string | yes | | Absolute path of the Daz content directory the file was written into; for clothing, the one `saved_path` is in. |
-| `name` | string | yes | | Morph name, pose preset name, the map's file name without `.png`, or the clothing's node name. |
-| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's or the clothing's figure); null for poses. |
+| `name` | string | yes | | Morph name, pose or shape preset name, the map's file name without `.png`, or the clothing's node name. |
+| `target_geometry_url` | string\|null | yes | | `Source.geometry_url` of the figure it belongs to (morph `parent`, the map's or the clothing's figure); null for poses and shapes. |
 | `target_label` | string | yes | | Label of the target figure, to find it in the scene and in messages. |
-| `value` | number\|null | yes | | Morph value to set after loading; null for poses, maps and clothing. |
+| `value` | number\|null | yes | | Morph value to set after loading; null for poses, shapes, maps and clothing. |
 | `material` | string | no | | Displacement maps only: name of the figure's material that gets the map (`Material.name`). |
 | `displacement_min` | number | no | | Displacement maps only: displacement (cm, along the normal) of grey value 0. |
 | `displacement_max` | number | no | | Displacement maps only: displacement (cm) of grey value 65535. |
@@ -1504,6 +1513,7 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     negative; `sun_sky` has `latitude` -90..90, `longitude` -180..180, `time` 0..86399, `day`, `multiplier` and `haze`
     not negative; the tone mapper's `shutter_speed`, `f_stop`, `cm2_factor` and `gamma` are positive, `film_iso` not
     negative.
+32. Shape presets: a `shape` asset has `target_geometry_url` and `value` null, and its `path` ends in `.duf`.
 
 ## DSON assets written by "Blender to Daz"
 
@@ -1529,6 +1539,16 @@ Pose preset (`.duf`), written to `<content dir>/People/<figure label>/Poses/<aut
   (modifier values; the name URL-encoded, `Manic EF 01` as `Manic%20EF%2001`, and without `:/?#`), `keys`
   `[[0, value]]`. Channels: `rotation` x/y/z, `translation` x/y/z, `scale` x/y/z and `scale/general`. Values are own
   values, as in Daz's own presets (see "Poses" and "Own values" below).
+
+Shape preset (`.duf`, plan item 21.2c), written to `<content dir>/People/<figure label>/Shapes/<author>/<name>.duf`,
+shaped as the shape presets Daz Studio saves (checked read only against such files in the user's library, 2026-12-11):
+
+- `file_version` `0.6.0.0`; `asset_info` with `id`, `type` `preset_shape`, `contributor`, `revision`, `modified`.
+- `scene.animations`: one `name://@selection#<modifier>:?value/value` entry per shape slider (as the pose preset's
+  modifier values), `keys` `[[0, value]]`, the slider's own value, 0 included.
+- The Daz loader loads it before the pose presets, at frame 0 (Daz keys the current time when it is not 0, and a
+  shape is the same at every frame), as Daz does, then sets and checks every own value as it does a pose preset's
+  sliders; a shape slider with keys of its own gets frame 0's value only, with a warning.
 
 Static prop (`.duf`) of a clothing asset, written into the package (see "Clothing"), shaped like the scene files Daz
 Studio saves with a prop's geometry inside (`dson.prop_duf`):

@@ -373,7 +373,7 @@ RECORDS = {
         "control": F("string"),
     },
     "AssetEntry": {
-        "type": F("string", values=("morph", "pose", "displacement", "clothing")),
+        "type": F("string", values=("morph", "pose", "shape", "displacement", "clothing")),
         "path": F("string"),
         "content_dir": F("string"),
         "name": F("string"),
@@ -1187,9 +1187,14 @@ def _shown_rule(asset, path, timeline, errors):
 
 
 def _asset_rules(asset, path, errors):
-    """Rules 20 and 21: a displacement map names its figure and material and has its range and level; other assets
-    have none of those fields. Clothing: see _clothing_rules."""
+    """Rules 20, 21 and 32: a displacement map names its figure and material and has its range and level; other assets
+    have none of those fields. Clothing: see _clothing_rules. A shape preset is a .duf with no geometry URL or value."""
     _clothing_rules(asset, path, errors)
+    if asset["type"] == "shape":
+        if asset["target_geometry_url"] is not None or asset["value"] is not None:
+            errors.append(f"{path}: a shape asset has target_geometry_url and value null")
+        if not asset["path"].lower().endswith(".duf"):
+            errors.append(f"{path}.path: a shape preset is a .duf file")
     have = [k for k in DISPLACEMENT_FIELDS if k in asset]
     if asset["type"] != "displacement":
         if have:
@@ -1210,8 +1215,8 @@ def _asset_rules(asset, path, errors):
 
 
 def validate_manifest(manifest, strict=True):
-    """Table checks plus rules 1-3, 20, 21, 24, 28, the timeline's part of 22 and 30 but the parent's bones, which
-    need only the manifest."""
+    """Table checks plus rules 1-3, 20, 21, 24, 28, 32, the timeline's part of 22 and 30 but the parent's bones,
+    which need only the manifest."""
     errors = []
     check_record(manifest, "Manifest", "", errors, strict)
     if errors:

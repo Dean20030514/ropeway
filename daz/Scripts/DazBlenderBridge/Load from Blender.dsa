@@ -65,6 +65,10 @@
         r.morphs.forEach(function (m) {
             lines.push("Morph " + m.label + " on " + m.figure + (m.updated ? " (updated)" : "") + ": " + m.group + ", value " + m.value);
         });
+        (r.shapes || []).forEach(function (s) {
+            lines.push("Shape " + s.name + " on " + s.figure + ": " + s.sliders + " sliders"
+                + (s.unlocked ? ", " + s.unlocked + " locked channels set" : ""));
+        });
         r.poses.forEach(function (p) {
             lines.push("Pose " + p.name + " on " + p.figure + ": " + p.channels + " channels"
                 + (p.frames ? ", " + p.frames + " frames, " + p.changed + " channels keyed" : "")

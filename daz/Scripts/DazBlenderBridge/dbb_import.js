@@ -3,12 +3,13 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// "Blender to Daz" loader: brings the morphs, pose presets, displacement maps, clothing and cameras of a
-// blender_to_daz package (format/SPEC.md, format 0.12) into the current scene.
+// "Blender to Daz" loader: brings the morphs, shape presets, pose presets, displacement maps, clothing and cameras of
+// a blender_to_daz package (format/SPEC.md, format 0.12) into the current scene.
 // CommonJS module (Daz Studio 6.26 supports require()): const dbbIn = require("./dbb_import.js");
-//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, pose: true, maps: true, clothing: true,
-//                       cameras: true, camera: true })
+//   dbbIn.loadPackage({ manifest: "C:/.../manifest.json", morphs: true, shape: true, pose: true, maps: true,
+//                       clothing: true, cameras: true, camera: true })
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
+//           shapes: [{ name, figure, channels, sliders, changed, unlocked }],
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
 //           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved, smoothing, content_type }],
@@ -346,6 +347,32 @@ function applyPose(fig, asset, warnings) {
         sliders: targets.filter(function (t) { return t.own; }).length,
         changed: Object.keys(changed).length, unlocked: Object.keys(unlocked).length,
     };
+}
+
+function applyShape(fig, asset, warnings) {
+    // A shape preset (plan item 21.2c): every shape slider's own value, loaded and checked as a pose preset's sliders
+    // (applyPose), at frame 0: Daz keys the current time when it is not 0 (platform-facts.md "Daz: animation"), and a
+    // shape is the same at every frame. A slider with keys of its own gets frame 0's value only (a warning).
+    const duf = readJson(asset.path);
+    const keyed = [];
+    (duf.scene && duf.scene.animations || []).forEach(function (a) {
+        const t = presetTarget(fig, a.url);
+        if (t && t.prop.getNumKeys && t.prop.getNumKeys() > 1) {
+            keyed.push(a.url.replace("name://@selection", ""));
+        }
+    });
+    const time = Scene.getTime();
+    Scene.setTime(0);
+    try {
+        const r = applyPose(fig, asset, warnings);
+        if (keyed.length) {
+            warnings.push(asset.name + ": " + keyed.length + " shape sliders of " + fig.getLabel()
+                + " are animated; only frame 0 was set, e.g. " + keyed[0]);
+        }
+        return r;
+    } finally {
+        Scene.setTime(time);
+    }
 }
 
 // ---------------------------------------------------------------- animated poses (plan item 10.2)
@@ -1243,8 +1270,8 @@ function showCamera(cam, size, warnings) {
 
 function loadPackage(opts) {
     const t0 = Date.now();
-    const result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], maps: [], clothing: [], cameras: [],
-        warnings: [], timeline: null, scene: {}, timings: {} };
+    const result = { ok: false, manifest: opts.manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [],
+        cameras: [], warnings: [], timeline: null, scene: {}, timings: {} };
     const manifest = readManifest(opts.manifest);
     const packageDir = dbb.folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
@@ -1261,9 +1288,11 @@ function loadPackage(opts) {
         }
     };
     try {
-        ["morph", "pose", "displacement", "clothing"].forEach(function (type) {
+        // the shape before the pose: the pose's own values are for the shape Blender has (format/SPEC.md "Sliders")
+        ["morph", "shape", "pose", "displacement", "clothing"].forEach(function (type) {
             if ((type === "morph" && opts.morphs === false) || (type === "pose" && opts.pose === false)
-                || (type === "displacement" && opts.maps === false) || (type === "clothing" && opts.clothing === false)) {
+                || (type === "shape" && opts.shape === false) || (type === "displacement" && opts.maps === false)
+                || (type === "clothing" && opts.clothing === false)) {
                 return;
             }
             const loaded = [];
@@ -1274,6 +1303,8 @@ function loadPackage(opts) {
                         const r = loadMorph(fig, asset, packageDir, result.warnings);
                         r.value = asset.value;
                         loaded.push(r);
+                    } else if (type === "shape") {
+                        result.shapes.push(applyShape(fig, asset, result.warnings));
                     } else if (type === "pose" && timeline) {
                         useTimeline();
                         result.poses.push(applyAnimatedPose(fig, asset, timeline, range, result.warnings));
@@ -1327,8 +1358,8 @@ function loadPackage(opts) {
         }
         restoreSelection(saved);
     }
-    result.ok = failed === 0 && result.morphs.length + result.poses.length + result.maps.length
-        + result.clothing.length + result.cameras.length > 0;
+    result.ok = failed === 0 && result.morphs.length + result.shapes.length + result.poses.length
+        + result.maps.length + result.clothing.length + result.cameras.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }

@@ -635,7 +635,8 @@ def find_fitted_figure(context, fitted):
     if not fits:
         if any(DAZ_SHAPE in rig for _obj, rig in named):  # plan item 21.2
             return None, None, (f"{fitted['label']} in this scene has another shape ({why}): its shape was applied in "
-                                f"Blender, which Daz Studio does not have")
+                                f"Blender, which Daz Studio does not have, or sent to Daz Studio without being "
+                                f"applied in Blender")
         return None, None, (f"{fitted['label']} in this scene has another shape ({why}): changed in Daz Studio since, "
                             f"or exported with other morphs")
     if len(fits) > 1:
@@ -1222,16 +1223,30 @@ def changed_shapes(rig):
             if s.get("shape") and abs(float(rig.get(s["prop"], 0.0)) - float(s["value"])) > 1e-6]
 
 
-DAZ_SHAPE = "dbb_daz_shape"  # on a Daz armature: JSON, shape slider id -> value in Daz, once a shape was applied
+# on a Daz armature: JSON, shape slider id -> value in Daz, when Daz's shape is not the rest shape (set_daz_shape)
+DAZ_SHAPE = "dbb_daz_shape"
 
 
 def daz_shape(rig):
     """Shape slider id -> the value the figure has in Daz: the shape it was sent with, or once a shape was applied in
-    Blender (plan item 21.2, `shapes.apply_shape`) the one Daz was last known to have."""
+    Blender (plan item 21.2, `shapes.apply_shape`) or sent back to Daz (21.2c) the one Daz was last known to have."""
     raw = rig.get(DAZ_SHAPE)
     known = json.loads(raw) if raw else {}
     return {str(s["id"]): float(known.get(str(s["id"]), s["value"])) for s in rig.get("dbb_sliders", [])
             if s.get("shape")}
+
+
+def set_daz_shape(rig, values):
+    """Note that the figure has the shape slider values `values` (slider id -> value; the others stay as `daz_shape`
+    gives them) in Daz: a shape preset was sent (plan item 21.2c), or a shape applied in Blender keeps what Daz had
+    (`shapes.apply_shape`). Kept on `rig` only where it differs from the rest shape (the values sent)."""
+    known = daz_shape(rig)
+    known.update({str(k): float(v) for k, v in values.items() if str(k) in known})
+    rest = {str(s["id"]): float(s["value"]) for s in rig.get("dbb_sliders", []) if s.get("shape")}
+    if any(abs(v - rest[k]) > 1e-6 for k, v in known.items()):
+        rig[DAZ_SHAPE] = json.dumps(known, separators=(",", ":"))
+    elif DAZ_SHAPE in rig:
+        del rig[DAZ_SHAPE]
 
 
 def shapes_not_in_daz(rig):

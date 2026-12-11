@@ -27,8 +27,6 @@ Shape); applying then bakes the pose it gives the Daz bones onto their own chann
 alone: match_pose) and locks the shape again. One undo step (the operator) takes it back.
 """
 
-import json
-
 import bpy
 import numpy as np
 
@@ -345,10 +343,7 @@ def _apply(context, rig, p):
             s["value"] = shape[str(s["id"])]
             rig.id_properties_ui(s["prop"]).update(default=s["value"])
     rig["dbb_sliders"] = meta
-    if any(abs(daz[sid] - v) > TOLERANCE for sid, v in shape.items()):
-        rig[importer.DAZ_SHAPE] = json.dumps(daz, separators=(",", ":"))
-    elif importer.DAZ_SHAPE in rig:
-        del rig[importer.DAZ_SHAPE]
+    importer.set_daz_shape(rig, daz)
 
     report = importer.Report(None)
     drivers = {}

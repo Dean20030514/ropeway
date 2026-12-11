@@ -222,10 +222,10 @@ def _pose_values(bones, figure=None, morphs=None):
     return out
 
 
-def _preset(asset_id, animations, author, modified):
+def _preset(asset_id, animations, author, modified, type_="preset_pose"):
     return {
         "file_version": DUF_FILE_VERSION,
-        "asset_info": _asset_info(asset_id, "preset_pose", author, modified),
+        "asset_info": _asset_info(asset_id, type_, author, modified),
         "scene": {"animations": animations},
     }
 
@@ -239,6 +239,15 @@ def pose_duf(asset_id, bones, figure=None, morphs=None, author=DEFAULT_AUTHOR, m
     """
     animations = [{"url": url, "keys": [[0, value]]} for url, value in _pose_values(bones, figure, morphs)]
     return _preset(asset_id, animations, author, modified)
+
+
+def shape_duf(asset_id, morphs, author=DEFAULT_AUTHOR, modified=None):
+    """A DSON shape preset (dict; plan item 21.2c): `morphs`, modifier name to value, as Daz's own shape presets set
+    them (`asset_info.type` `preset_shape`, one `name://@selection#<modifier>:?value/value` entry each, 0 included)."""
+    if not morphs:
+        raise DsonError("a shape preset needs at least one value")
+    animations = [{"url": url, "keys": [[0, value]]} for url, value in _pose_values([], morphs=morphs)]
+    return _preset(asset_id, animations, author, modified, "preset_shape")
 
 
 CONSTANT_TOLERANCE = 1e-7  # degrees, cm or scale units: a series closer than this to its first value is one key

@@ -13,7 +13,8 @@ its sleeve and mouth, sent at synth.SHAPE_OWN. A random shape v1 is dialled and 
   rest meshes, armature world matrix, sliders and kept formulas are those of the figure sent from Daz at v1;
 - other shapes v2 dialled after it show what Daz shows; Reset goes back to v1; applying v1 then v2 gives what
   applying v2 at once gives (and what Daz sends at v2); one undo step takes the apply back;
-- the pose preset still reports a shape Daz does not have; applying the shape Daz has clears that;
+- an export would send the shape Daz does not have (a shape preset, plan item 21.2c); applying the shape Daz has
+  leaves nothing to send;
 - a pose update from Daz at the shape sent first is refused (the shape was applied in Blender), one at v1 is taken;
 - an object parented to a bone stays where it was;
 - negative controls: helper bones not moved with their bones, the other shape keys not moved with the rest mesh, the
@@ -219,9 +220,10 @@ def main():
         checks["nothing_to_apply"] = shapes.why_not(f["arm"]) is not None and \
             not bpy.ops.object.dbb_apply_shape.poll()
 
-    # E: Daz still has the shape sent: the pose preset says so
-    _values, warnings = exporter.slider_values(f["arm"])
-    checks["preset_reports_shape_not_in_daz"] = any("shape was changed" in w for w in warnings)
+    # E: Daz still has the shape sent: an export sends v1 in a shape preset (plan item 21.2c)
+    _by_name, sent, _w = exporter.shape_values(f["arm"])
+    checks["shape_preset_for_shape_not_in_daz"] = sorted(sent) == sorted(v1) and all(
+        abs(sent[c] - v) < 1e-9 for c, v in v1.items())
     checks["daz_shape_kept"] = importer.daz_shape(f["arm"]) == {c: float(v) for c, v in synth.SHAPE_OWN.items()}
 
     # F: pose updates from Daz
@@ -268,8 +270,7 @@ def main():
     put(k, synth.SHAPE_OWN, REST)
     checks["apply_back_finished"] = apply(k) == {"FINISHED"}
     checks["daz_shape_cleared"] = importer.DAZ_SHAPE not in k["arm"]
-    _values, warnings = exporter.slider_values(k["arm"])
-    checks["preset_quiet_at_daz_shape"] = not any("shape was changed" in w for w in warnings)
+    checks["no_shape_preset_at_daz_shape"] = exporter.shape_values(k["arm"]) == ({}, {}, [])
     remove(k)
     remove(f)
 

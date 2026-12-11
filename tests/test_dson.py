@@ -173,6 +173,39 @@ class PoseTest(unittest.TestCase):
                 dson.pose_duf("/p.duf", [], morphs={name: 1.0})
 
 
+class ShapePresetTest(unittest.TestCase):
+    """Plan item 21.2c: shaped as the shape presets Daz Studio saves (file_version 0.6.0.0, asset_info type
+    preset_shape, scene.animations of modifier values only, keys [[0, value]], 0 values included; read only from
+    Genesis 3 Female character shape presets in the user's library, 2026-12-11)."""
+
+    def test_shape(self):
+        d = dson.shape_duf("/People/P/Shapes/A/P%20shape.duf", {"Tall": 0.5, "Wide Hips": 0.0, "Size": -0.25},
+                           modified="2026-12-11T00:00:00Z")
+        self.assertEqual(set(d), {"file_version", "asset_info", "scene"})
+        self.assertEqual(d["file_version"], "0.6.0.0")
+        self.assertEqual(set(d["asset_info"]), ASSET_INFO)
+        self.assertEqual(d["asset_info"]["type"], "preset_shape")
+        self.assertEqual(set(d["scene"]), {"animations"})
+        anims = d["scene"]["animations"]
+        for a in anims:
+            self.assertEqual(set(a), {"url", "keys"})
+            self.assertTrue(MORPH_URL.match(a["url"]), a["url"])
+            self.assertEqual(len(a["keys"]), 1)
+            self.assertEqual(a["keys"][0][0], 0)
+        self.assertEqual({a["url"]: a["keys"][0][1] for a in anims}, {
+            "name://@selection#Tall:?value/value": 0.5, "name://@selection#Wide%20Hips:?value/value": 0.0,
+            "name://@selection#Size:?value/value": -0.25})
+
+    def test_bad_input(self):
+        with self.assertRaises(dson.DsonError):
+            dson.shape_duf("/p.duf", {})
+        for name in ("", "a:b", "a#b"):
+            with self.assertRaises(dson.DsonError, msg=repr(name)):
+                dson.shape_duf("/p.duf", {name: 1.0})
+        with self.assertRaises(dson.DsonError):
+            dson.shape_duf("/p.duf", {"Tall": float("nan")})
+
+
 class AnimatedPoseTest(unittest.TestCase):
     """Plan item 10.2 (format/SPEC.md "Animation"): one key per frame at frame / fps, one key for a constant."""
 

@@ -16,7 +16,8 @@ under the jaw, its own scale channel): its helper divides by the jaw's scale, wh
 (Genesis 9 Mouth's tongue was 1.1 cm off when the mouth's helper replaced the figure's); negative control: without that
 division. Also: Reset puts the shape back as sent; the ends are kept
 on the figure (plan item 21.2), not driven; the Rigify lock; a pose update keeps Blender's shape (plan item 14.2); the
-pose preset back to Daz holds no shape slider and the scale without its shape part.
+pose preset back to Daz holds no shape slider and the scale without its shape part; the changed shape goes in a shape
+preset (plan item 21.2c).
 """
 
 import importlib
@@ -190,9 +191,13 @@ def main():
 
     # the pose preset back to Daz: no shape slider, the head's scale without its shape part (format/SPEC.md "Sliders")
     put(far, user)
-    values, warnings = exporter.slider_values(arm)
+    values, _warnings = exporter.slider_values(arm)
     checks["preset_without_shape_sliders"] = values == {}
-    checks["preset_reports_shape_change"] = any("shape was changed" in w for w in warnings)
+    # the changed shape goes in a shape preset of its own (plan item 21.2c)
+    by_name, _sent, _w = exporter.shape_values(arm)
+    info["shape_preset_values"] = by_name
+    checks["shape_preset_for_changed_shape"] = set(by_name) == {c.split(":")[1] for c in far} and all(
+        abs(by_name[c.split(":")[1]] - v) < 1e-9 for c, v in far.items())
     own, problem = exporter.own_channels(arm, exporter.figure_formulas(arm), exporter.pose_channels(bpy.context, arm))
     by = {p["bone"]: p for p in own}
     info["own_scales"] = {b: [by[b]["scale"], by[b].get("general_scale")] for b in ("head", "jaw", "eye")}

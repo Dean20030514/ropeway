@@ -272,7 +272,7 @@ def slider_own_values(arm):
 def slider_values(arm):
     """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
     name, as Daz's own expression presets do (format/SPEC.md "Sliders"); shape sliders are not in it (a pose preset
-    holds no shape: the pose is for the shape the figure has in Daz), a shape changed in Blender is reported."""
+    holds no shape, as Daz's own do not: a shape preset goes with it, `shape_values`)."""
     figure = str(arm.get("dbb_name") or "")
     shapes = {str(s["id"]) for s in arm.get("dbb_sliders", []) if s.get("shape")}
     out, skipped = {}, []
@@ -286,12 +286,42 @@ def slider_values(arm):
             out[name] = value
     warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
                 f"Daz, e.g. {skipped[0]}"] if skipped else []
-    changed = importer.shapes_not_in_daz(arm)  # the rest shape may be one applied in Blender (plan item 21.2)
-    if changed:
-        warnings.append(f"{arm.name}: the shape was changed in Blender ({', '.join(changed[:4])}"
-                        f"{' ...' if len(changed) > 4 else ''}); a pose preset holds no shape, so Daz shows the pose on "
-                        "the shape the figure has there")
     return out, warnings
+
+
+def shape_values(arm):
+    """(Daz modifier name -> own value of every shape slider of the armature, slider id -> that value, warnings) when
+    the shape the sliders give differs from the one the figure has in Daz (importer.shapes_not_in_daz: the shape
+    sent, or last sent back), else ({}, {}, []). A shape preset sets them by modifier name, 0 included, as Daz's own
+    shape presets do (plan item 21.2c, format/SPEC.md "Sliders"); Daz's formulas then move the joints and scale the
+    bones and the figure."""
+    if not importer.shapes_not_in_daz(arm):
+        return {}, {}, []
+    figure = str(arm.get("dbb_name") or "")
+    by_name, sent, skipped = {}, {}, []
+    for s in arm.get("dbb_sliders", []):
+        if not s.get("shape"):
+            continue
+        sid = str(s["id"])
+        name = sliders.modifier_name(sid, figure)
+        if name is None:
+            skipped.append(sid)
+            continue
+        by_name[name] = sent[sid] = float(arm.get(s["prop"], 0.0))
+    warnings = [f"{arm.name}: {len(skipped)} shape sliders cannot be named in a Daz shape preset and keep their value "
+                f"in Daz, e.g. {skipped[0]}"] if skipped else []
+    return by_name, sent, warnings
+
+
+def shape_sent(obj, report):
+    """Note on the figure's armature that Daz has the shape `plan_export` put in `report` ("shape"), once its package
+    is written (importer.set_daz_shape; export_to_daz does it after write_export). Returns how many slider values."""
+    sent = (report or {}).get("shape", {}).get("sent")
+    if not sent:
+        return 0
+    _mesh, arm = figure_parts(obj)
+    importer.set_daz_shape(arm, sent)
+    return len(sent)
 
 
 def figure_formulas(arm):
@@ -444,8 +474,8 @@ def pose_animation(context, arm, first, last):
             near = None
             figure_scale = None
             if formulas is not None:
-                # the armature object holds the figure's scale at the shape sent (the shape sliders' part is on the
-                # bones, importer.figure_deform), the shape Daz keeps: a pose preset holds no shape
+                # the armature object holds the figure's scale at the rest shape; the shape sliders' part beyond it is
+                # on the bones (importer.figure_deform), and Daz gives it at the shape it has or is sent (21.2c)
                 own = slider_own_values(arm)
                 own.update({str(s["id"]): float(s["value"]) for s in arm.get("dbb_sliders", []) if s.get("shape")})
                 try:
@@ -621,6 +651,17 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
                                "content_dir": content_dir.replace("\\", "/"), "name": name,
                                "target_geometry_url": geometry_url, "target_label": obj_label,
                                "value": float(kb.value)})
+    if arm is not None:  # plan item 21.2c: the shape goes back first, the pose is for it
+        by_name, sent, warnings = shape_values(arm)
+        if by_name:
+            name = safe_name(f"{label} shape")
+            path = os.path.join(content_dir, "People", safe_folder(label), "Shapes", author, name + ".duf")
+            files.append((path, dson.shape_duf(dson.content_asset_id(content_dir, path), by_name, author=author)))
+            assets.append({"type": "shape", "path": path.replace("\\", "/"),
+                           "content_dir": content_dir.replace("\\", "/"), "name": name, "target_geometry_url": None,
+                           "target_label": label, "value": None})
+        if report is not None:
+            report["shape"] = {"sliders": len(by_name), "sent": sent, "warnings": warnings}
     timeline = None
     frames_out = None  # the scene frames an animation covers (the cameras are keyed over them too)
     if animation and not export_pose:
@@ -669,7 +710,8 @@ def plan_export(context, obj, content_dir, package_dir, shape_keys=(), group=DEF
         if not assets:
             raise ExportError_(result["warnings"][-1])
     if not assets:
-        raise ExportError_("nothing to export: pick a shape key, the pose or the sculpted detail")
+        raise ExportError_("nothing to export: pick a shape key, the pose or the sculpted detail (the shape goes "
+                           "when it differs from the one Daz has)")
     manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, PLUGIN_VERSION,
                                     assets=assets)
     if timeline is not None:
@@ -684,10 +726,12 @@ def export_to_daz(context, obj, content_dir, package_dir, **options):
     report = {}
     files, manifest = plan_export(context, obj, content_dir, package_dir, report=report, **options)
     write_export(files, manifest, package_dir)  # the package is validated before any asset is written
+    shape_sent(obj, report)
     mesh, _ = figure_parts(obj)
     warnings = [] if options.get("bake_detail") else [
         f"{mesh.name}: what is sculpted on {m.name} above the base level is not written (turn on \"Bake sculpted "
         "detail\")" for m in mesh.modifiers if m.type == "MULTIRES" and options.get("shape_keys")]
+    warnings += report.get("shape", {}).get("warnings", [])
     warnings += report.get("pose_warnings", [])
     if "bake" in report:
         warnings += report["bake"]["warnings"]

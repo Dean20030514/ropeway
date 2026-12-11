@@ -214,6 +214,31 @@ def main():
             and asset["saved_path"] == content_posix + "/People/Cube Figure/Clothing/DazBlenderBridge/Skirt.duf"
             and asset["path"].startswith(os.path.abspath(pkg).replace("\\", "/") + "/clothing/Skirt-"))
         info["asset"] = asset
+        # plan item 20: by default the smoothing Daz's own clothing has (G9 Base Shirt), the figure's face groups
+        checks["default_smoothing"] = asset.get("smoothing") == {
+            "type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
+        checks["default_face_groups_and_type"] = (asset.get("face_groups") == "figure"
+                                                  and asset.get("content_type") == "Follower/Wardrobe")
+        r3 = bpy.ops.export_scene.dbb_clothing_to_daz(
+            content_dir=content, package_dir=os.path.join(tmp, "pkg-o"), figure=arm.name, projection="dress_loose",
+            save_asset=False, send=False, smoothing_type="generic", smoothing_iterations=5, collide=False,
+            collision_iterations=7, keep_face_groups=True, content_type="Follower/Wardrobe/Skirt")
+        (a3,) = package.read_package(os.path.join(tmp, "pkg-o"), strict=True).manifest["assets"]
+        checks["options_written"] = r3 == {"FINISHED"} and a3["smoothing"] == {
+            "type": "generic", "iterations": 5, "collide": False, "collision_iterations": 0} and (
+            a3["face_groups"] == "blender" and a3["content_type"] == "Follower/Wardrobe/Skirt")
+        bpy.ops.export_scene.dbb_clothing_to_daz(
+            content_dir=content, package_dir=os.path.join(tmp, "pkg-n"), figure=arm.name, projection="dress_loose",
+            save_asset=False, send=False, smoothing=False)
+        (a4,) = package.read_package(os.path.join(tmp, "pkg-n"), strict=True).manifest["assets"]
+        checks["smoothing_off_is_null"] = a4["smoothing"] is None
+        msg, wrote = refused(clothing, skirt, arm, content, os.path.join(tmp, "pkg-r6"), save_asset=False,
+                             smoothing={"type": "generic", "iterations": 0, "collide": True,
+                                        "collision_iterations": 3})
+        checks["refuse_bad_smoothing"] = bool(msg) and "iterations" in msg and not wrote
+        msg, wrote = refused(clothing, skirt, arm, content, os.path.join(tmp, "pkg-r7"), save_asset=False,
+                             content_type="Prop")
+        checks["refuse_bad_content_type"] = bool(msg) and "content_type" in msg and not wrote
         duf = dson.read_dson(asset["path"])
         geo = duf["geometry_library"][0]
         got = geo["vertices"]["values"]

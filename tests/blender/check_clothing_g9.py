@@ -24,10 +24,19 @@ mesh from an OBJ, the same settings):
   - reload: the saved asset loaded onto Genesis 9 in a new scene follows it and matches the fitted item at rest and in
     pose 1 (0.001 cm), and with the body shape within 0.01 cm (auto-follow morphs are not saved with the asset: Daz
     projects the body shape onto it again when it is loaded).
+Plan item 20 (the item's mesh smoothing, read with Interactive Update on as Iray renders it):
+  - smoothing_set, reload_smoothing_collides_with_g9, content_type, face_groups: the modifier's values, collision item
+    Genesis 9, content type and face groups as the export options asked, after the fit and after reloading the asset;
+  - smoothing_fewer_inside: in rest and the 3 poses never more vertices inside the body than unsmoothed, fewer in all;
+  - not_more_inside_than_g9_base_shirt: in each state no larger share inside than Daz's G9 Base Shirt, smoothed;
+  - smoothing_rest_moves_only_edges: at rest smoothing moves the two open edges (and the rings next to them) only;
+  - recorded: the other face group setting on Daz's own fit (how far it deforms from this one), pose 3 with 10
+    collision iterations, and the fit with Genesis 9's navel morphs at 0.
 Writes clothing-check-<version>.json into the run folder.
 """
 
 import json
+import math
 import os
 import sys
 
@@ -48,6 +57,8 @@ MORPH_CM = 0.5
 UV_TOL = 1e-6
 POSES = ("pose1", "pose2", "pose3")
 STATES = ("rest",) + POSES + ("morph",)
+SEGMENTS = 32  # make_clothing_g9.SEGMENTS: vertex i is in ring i // 32, rings from the top down
+EDGE_ONLY_CM = 0.01
 
 
 def inside_share(tree, points):
@@ -102,6 +113,13 @@ def main():
     body_faces = recs["Genesis9"]["mesh"]["faces"]
     trees = {s: BVHTree.FromPolygons([Vector(v) for v in states[s]["Genesis9"]], body_faces) for s in STATES}
     loaded = {item["name"]: item for item in daz["loaded"]}
+    # plan item 20's yardstick: Daz's own G9 Base Shirt, smoothed, on the same body in the same states
+    shirt_inside = {s: list(inside_share(trees[s], states[s]["G9BaseShirt@smooth"])) for s in ("rest",) + POSES}
+    info["g9_base_shirt_inside"] = shirt_inside
+    info["g9_base_shirt"] = daz["describe"].get("G9BaseShirt")
+    checks["g9_base_shirt_same_body"] = daz.get("shirtBodySame") is True
+    info["navel"] = daz.get("navel")  # plan item 20: the 8.4 navel offset with the navel morphs at 0
+    checks["navel_control_ran"] = bool(daz.get("navel")) and all(f.get("ok") for f in daz["navel"]["fits"].values())
 
     for exp in expected["garments"]:
         n, base = exp["name"], exp["name"] + "Obj"
@@ -154,6 +172,51 @@ def main():
         checks[f"{n}_reload"] = not rl.get("error") and rl.get("describe", {}).get("follows") == "Genesis9" \
             and all(rl.get(k) is not None and rl[k] < tol for k, tol in
                     (("rest", TOL_CM), ("pose1", TOL_CM), ("morph", RELOAD_MORPH_CM)))
+
+        # plan item 20: the smoothing modifier as Daz's own clothing has it, in the fitted and the reloaded item
+        sm = exp["smoothing"]
+        want = {"enabled": True, "type": sm["type"], "iterations": sm["iterations"],
+                "collision_item": "Genesis 9" if sm["collide"] else None,
+                "collision_iterations": sm["collision_iterations"], "interactive_update": False}
+        reloaded = rl.get("describe", {})
+        checks[f"{n}_smoothing_set"] = fitted.get("smoothing") == want and d.get("smoothing") == want
+        checks[f"{n}_reload_smoothing_collides_with_g9"] = reloaded.get("smoothing") == want
+        checks[f"{n}_content_type"] = (fitted.get("content_type") == exp["content_type"] == d.get("content_type")
+                                       == reloaded.get("content_type"))
+        # kept: only its own group; transferred: the figure's groups (Daz keeps the mesh's own name in the list too)
+        groups = d.get("face_groups") or []
+        checks[f"{n}_face_groups"] = groups == [n] if exp["face_groups"] == "blender" else len(groups) > 1
+        info[f"{n}_face_groups"] = groups
+        # the other face group setting on Daz's own fit of the same OBJ: how much it changes the deformation
+        alt = daz.get("faceGroupEffect", {}).get(n, {})
+        info[f"{n}_other_face_groups"] = {
+            "setting": alt.get("face_groups"), "groups": alt.get("describe", {}).get("face_groups"),
+            "gap_to_this_setting_cm": alt.get("gap_to_obj"), "warnings": alt.get("warnings"),
+            "inside_smoothed": {s: list(inside_share(trees[s], states[s][n + "Alt@smooth"]))
+                                for s in ("rest",) + POSES if n + "Alt@smooth" in states[s]}}
+        # the shape Iray renders (smoothed) against the shape without smoothing and Daz's G9 Base Shirt
+        inside = {}
+        for s in ("rest",) + POSES:
+            inside[s] = {"smoothed": list(inside_share(trees[s], states[s][n + "@smooth"])),
+                         "plain": list(inside_share(trees[s], states[s][n])), "g9_base_shirt": shirt_inside[s]}
+        info[f"{n}_smoothing_inside"] = inside
+        checks[f"{n}_smoothing_fewer_inside"] = all(v["smoothed"][1] <= v["plain"][1] for v in inside.values()) \
+            and sum(v["smoothed"][1] for v in inside.values()) < sum(v["plain"][1] for v in inside.values())
+        checks[f"{n}_not_more_inside_than_g9_base_shirt"] = all(v["smoothed"][0] <= v["g9_base_shirt"][0]
+                                                                for v in inside.values())
+        if n + "@smooth_c10" in states["pose3"]:
+            info[f"{n}_pose3_inside_collision_iterations_10"] = list(
+                inside_share(trees["pose3"], states["pose3"][n + "@smooth_c10"]))
+        # at rest smoothing pulls in the two open edges (as it moves Daz's own shirt at rest); elsewhere it stays put
+        rings = len(exp["vertices"]) // SEGMENTS
+        moved = [math.dist(a, b) for a, b in zip(states["rest"][n + "@smooth"], states["rest"][n])]
+        edge = {0, 1, rings - 2, rings - 1}
+        inner = max(m for i, m in enumerate(moved) if i // SEGMENTS not in edge)
+        info[f"{n}_rest_fit_cm"].update({
+            "smoothed_max": max(math.dist(a, b) for a, b in zip(states["rest"][n + "@smooth"], exp["vertices"])),
+            "smoothing_moved_edges": max(m for i, m in enumerate(moved) if i // SEGMENTS in edge),
+            "smoothing_moved_inside_rings": inner})
+        checks[f"{n}_smoothing_rest_moves_only_edges"] = len(exp["vertices"]) % SEGMENTS == 0 and inner < EDGE_ONLY_CM
 
     # back to Blender: each state's package, evaluated as Blender shows it
     names = [e["name"] for e in expected["garments"]]

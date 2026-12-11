@@ -21,6 +21,7 @@
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const SHIRT = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
     const BODY_MORPH = "BaseMasculine_body_bs_Body";
     const out = { ok: false, tags: {}, errors: {}, timings: {} };
 
@@ -141,6 +142,16 @@
         if (level !== 0) { lod.setValue(level); o.forceCacheUpdate(node, false); }
         return flat;
     }
+    function smoothed(node) {
+        // plan item 20: the shape Iray renders. Its smoothing modifier's Interactive Update is off as Daz ships it,
+        // and the cached geometry is smoothed only while it is on (tests/daz/probe_smoothing.dsa): on while reading
+        const m = dbbIn ? dbbIn.smoother(node) : null;
+        if (!m) { return null; }
+        const iu = m.findProperty("Interactive Update");
+        const was = iu.getBoolValue();
+        iu.setBoolValue(true);
+        try { return cached(node); } finally { iu.setBoolValue(was); processEvents(); }
+    }
     function maxDiff(a, b) {
         if (!a || !b || a.length !== b.length) { return null; }
         let m = 0;
@@ -157,6 +168,13 @@
         for (let i = 0; i < shape.getNumMaterials(); i++) { r.materials.push(String(shape.getMaterial(i).getName())); }
         for (let i = 0; i < obj.getNumModifiers(); i++) { r.modifiers.push(String(obj.getModifier(i).getName())); }
         if (node.getFollowTarget) { const t = node.getFollowTarget(); r.follows = t ? String(t.getName()) : null; }
+        // plan item 20: face groups, smoothing modifier, content type
+        if (mesh.getNumFaceGroups) {
+            r.face_groups = [];
+            for (let i = 0; i < mesh.getNumFaceGroups(); i++) { r.face_groups.push(String(mesh.getFaceGroup(i).name)); }
+        }
+        if (dbbIn) { r.smoothing = dbbIn.smoothingOf(node); }
+        r.content_type = node.getPresentation && node.getPresentation() ? String(node.getPresentation().type) : null;
         if (node.inherits("DzFigure")) {
             r.bones = node.getAllBones().length;
             const sb = node.getSkinBinding();
@@ -237,7 +255,8 @@
                 const node = importObj(g.obj);
                 const template = g.projection === "figure" ? null : dbbIn.projectionTemplate(fig, g.projection);
                 const known = sceneKeys();
-                let item = dbbIn.transfer(fig, node, template);
+                // the same face group setting as the plugin's item: it changes how Daz deforms it (plan item 20)
+                let item = dbbIn.transfer(fig, node, template, g.face_groups === "blender");
                 if (!item) {
                     item = newNodes(known).filter(function (n) { return n.inherits("DzFigure"); })[0] || null;
                 }
@@ -265,7 +284,11 @@
             });
             step("truth_" + state, function () {
                 const s = { Genesis9: cached(fig) };
-                nodes.forEach(function (n) { s[String(n.getName())] = cached(n); });
+                nodes.forEach(function (n) {
+                    s[String(n.getName())] = cached(n);
+                    const sm = smoothed(n);
+                    if (sm) { s[String(n.getName()) + "@smooth"] = sm; }
+                });
                 truth.states[state] = s;
             });
         }
@@ -288,6 +311,66 @@
             morph.setValue(0);
             processEvents();
         }
+        // plan item 20's yardstick: Daz's own G9 Base Shirt (read only) in the same states, smoothed as Iray renders it
+        step("dazShirt", function () {
+            zeroPose(fig);
+            const known = sceneKeys();
+            selectOnly(fig);
+            App.getContentMgr().openFile(SHIRT, true);
+            processEvents();
+            const shirt = newNodes(known).filter(function (n) { return n.inherits("DzFigure"); })[0];
+            if (!shirt) { throw new Error("G9 Base Shirt not loaded"); }
+            res.describe.G9BaseShirt = describe(shirt);
+            ["rest"].concat(POSES.map(function (p) { return p.name; })).forEach(function (state, i) {
+                if (i > 0) { applyPose(fig, i - 1, values); } else { zeroPose(fig); }
+                const s = truth.states[state];
+                const body = cached(fig);
+                s["G9BaseShirt@smooth"] = smoothed(shirt);
+                res.shirtBodySame = res.shirtBodySame === false ? false : maxDiff(body, s.Genesis9) < 1e-6;
+                if (state === "pose3") {
+                    // what more collision iterations would buy (not a default: Daz's own clothing has 3)
+                    exp.garments.forEach(function (g) {
+                        const ci = dbbIn.smoother(Scene.findNode(g.name)).findProperty("Collision Iterations");
+                        const was = ci.getValue();
+                        ci.setValue(10);
+                        s[g.name + "@smooth_c10"] = smoothed(Scene.findNode(g.name));
+                        ci.setValue(was);
+                    });
+                }
+            });
+            zeroPose(fig);
+        });
+        // the other face group setting on the same OBJ, smoothed as the plugin does: what that setting changes
+        step("faceGroupEffect", function () {
+            zeroPose(fig);
+            const alts = [];
+            res.faceGroupEffect = {};
+            exp.garments.forEach(function (g) {
+                const node = importObj(g.obj);
+                const template = g.projection === "figure" ? null : dbbIn.projectionTemplate(fig, g.projection);
+                const known = sceneKeys();
+                const keep = g.face_groups !== "blender";
+                let item = dbbIn.transfer(fig, node, template, keep, true);
+                if (!item) { item = newNodes(known).filter(function (n) { return n.inherits("DzFigure"); })[0] || null; }
+                if (!item) { throw new Error("the Transfer Utility did not fit the OBJ of " + g.name); }
+                item.setName(g.name + "Alt");
+                const warnings = [];
+                dbbIn.smoothClothing(item, fig, g.smoothing, warnings);
+                res.faceGroupEffect[g.name] = { face_groups: keep ? "blender" : "figure", warnings: warnings,
+                    describe: describe(item), gap_to_obj: {} };
+                alts.push([g, item]);
+            });
+            ["rest"].concat(POSES.map(function (p) { return p.name; })).forEach(function (state, i) {
+                if (i > 0) { applyPose(fig, i - 1, values); } else { zeroPose(fig); }
+                alts.forEach(function (a) {
+                    const s = truth.states[state];
+                    s[a[0].name + "Alt"] = cached(a[1]);
+                    s[a[0].name + "Alt@smooth"] = smoothed(a[1]);
+                    res.faceGroupEffect[a[0].name].gap_to_obj[state] = maxDiff(s[a[0].name + "Alt"], s[a[0].name + "Obj"]);
+                });
+            });
+            zeroPose(fig);
+        });
         step("writeTruth", function () { dbb.writeText(R + "/truth.json", dbb.asciiJson(truth, false)); });
 
         // 3. the saved assets in a new scene
@@ -305,7 +388,7 @@
                     return n.inherits("DzFigure") && (String(n.getLabel()) === g.label || String(n.getName()) === g.name);
                 })[0];
                 if (!item) { r.error = "not loaded"; return; }
-                r.describe = describe(item);
+                r.describe = describe(item); // plan item 20: its smoothing collides with this Genesis 9
                 const want = truth.states;
                 r.rest = maxDiff(cached(item), want.rest && want.rest[g.name]);
                 applyPose(g9, 0, values);
@@ -317,6 +400,29 @@
                 r.morph = maxDiff(cached(item), want.morph && want.morph[g.name]);
                 c.setValue(0);
                 processEvents();
+            });
+        });
+        // 4. plan item 20's negative control for the 0.16 cm near the navel (8.4): fit again in a new scene with
+        // Genesis 9's navel morphs at 0. The saved assets are written again (temporary content directory).
+        step("navel", function () {
+            const g9 = loadG9();
+            const o = g9.getObject();
+            const morphs = [];
+            for (let i = 0; i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                if (/navel/i.test(String(m.getName())) && m.getValueControl) {
+                    const c = m.getValueControl();
+                    const was = c.getValue();
+                    c.setValue(0);
+                    morphs.push({ name: String(m.getName()), was: was, now: c.getValue() });
+                }
+            }
+            processEvents();
+            res.navel = { morphs: morphs, fits: {} };
+            exp.garments.forEach(function (g) {
+                const r = dbbIn.loadPackage({ manifest: g.manifest, morphs: false, pose: false });
+                res.navel.fits[g.name] = { ok: r.ok, fit_error: r.clothing.length ? r.clothing[0].fit_error : null,
+                    warnings: r.warnings };
             });
         });
     });

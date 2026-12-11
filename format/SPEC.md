@@ -81,7 +81,10 @@ A package is a folder:
   And (plan item 19.1) cameras: `Manifest.cameras` (the Camera and CameraAnimation records, rule 30; see
   "Cameras"); a `daz_to_blender` package may hold cameras only (rule 2). And (plan item 19.2) lights, the environment
   and the tone mapper: `Manifest.lights`, `environment` and `tone_mapping` (the Light, Environment, SunSky and
-  ToneMapping records, rule 31; see "Lights and environment"); a `daz_to_blender` package may hold them only.
+  ToneMapping records, rule 31; see "Lights and environment"); a `daz_to_blender` package may hold them only. And
+  (plan item 20) clothing's mesh smoothing, face groups and content type: `AssetEntry.smoothing` (the Smoothing
+  record), `face_groups` and `content_type` (rule 21; see "Clothing"); without `smoothing` the item gets none, as
+  0.8-0.11 loaders did.
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -437,6 +440,21 @@ An AssetEntry of `type` `clothing` lists it.
   within 0.16 cm and a skirt fitted from `G9 Dress Loose` within 0.058 cm, near the navel, the same as Daz's own
   Transfer Utility on the same mesh imported as OBJ. The fitted item's face groups are the figure's (the Transfer
   Utility replaces them); its material groups are kept.
+- `smoothing` (plan item 20): unless null or absent, the loader gives the fitted item a mesh smoothing modifier
+  (`DzMeshSmoothModifier`) as Daz's own clothing has: Enable Smoothing on, Smoothing Type (`base_shape_matching`
+  item 0, `generic` item 1, set by index since the labels are translated), Smoothing Iterations `iterations`, Collision
+  Item the figure when `collide` (none otherwise), Collision Iterations `collision_iterations`, Interactive Update off;
+  the other channels keep the modifier's defaults (Weight 0.5, Secondary Weight -0.5, Lock Distance 0.001 cm, Length
+  Influence 0.5, Collision Smoothing Interval 1). Genesis 9's G9 Base Shirt and G9 Base Shorts carry exactly these
+  with 2 iterations, the figure and 3 collision iterations, the Blender side's defaults. Iray renders the smoothing
+  while Interactive Update is off, but the geometry a script reads (`getCachedGeom`) is smoothed only while it is on
+  (DS 6.26, `tests/daz/probe_smoothing.dsa`): a "Daz to Blender" export never carries Daz's smoothing.
+- `face_groups`: `figure` (or absent) lets the Transfer Utility replace the item's face groups with the figure's
+  regions, as Daz's own clothing has (selecting the item in the viewport selects the figure's bone); `blender` keeps
+  the face groups written in the prop (Blender's face maps), so a click on the item no longer selects a bone.
+- `content_type`: the fitted item's content type (`DzPresentation` type), `Follower/Wardrobe` or a type under it as
+  Daz's own clothing uses (`Follower/Wardrobe/Shirt`, `Pant`, `Skirt`, `Dress`, `Full-Body`, `Footwear`, `Gloves`,
+  `Headwear`, `Outerwear/Top`, `Underwear/Bottom`, ...); a saved wearable keeps it. Absent: Daz's own default.
 
 ## Controls
 
@@ -1276,7 +1294,19 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `detail_level` | integer | no | | Displacement maps only: subdivision level the map was baked at (Catmull-Clark steps from the base mesh). |
 | `projection` | string | no | `figure`, `bodysuit_loose`, `bodysuit_tight`, `dress_loose`, `dress_tight`, `footwear`, `long_gloves` | Clothing only: what the Transfer Utility projects weights from: the figure itself or one of its projection templates (see "Clothing"). |
 | `saved_path` | string\|null | no | | Clothing only: absolute path of the wearable `.duf` the fitted item is saved as, inside `content_dir`; null to leave it unsaved. |
+| `smoothing` | Smoothing\|null | no | | Clothing only: the mesh smoothing modifier the fitted item gets; null or absent for none (see "Clothing"). |
+| `face_groups` | string | no | `figure`, `blender` | Clothing only: the figure's regions (default) or the prop's own face groups (see "Clothing"). |
+| `content_type` | string | no | | Clothing only: the fitted item's content type, `Follower/Wardrobe` or under it (see "Clothing"). |
 | `shown` | map<array<number>> | no | | Poses only: preset URL of a channel -> what Daz should show, where that differs from the preset's own value (formulas add to it): one value, or one per frame of the `timeline` (see "DSON assets written by Blender to Daz"). |
+
+### Smoothing
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `type` | string | yes | `base_shape_matching`, `generic` | Smoothing Type: item 0 or 1 of Daz's mesh smoothing modifier. |
+| `iterations` | integer | yes | | Smoothing Iterations, 1 to 100 (Daz's clothing: 2). |
+| `collide` | boolean | yes | | Collision Item: the figure the item is fitted to, or none. |
+| `collision_iterations` | integer | yes | | Collision Iterations, 0 to 100, at least 1 when `collide` (Daz's clothing: 3). |
 
 ### MailboxPresence
 
@@ -1371,9 +1401,11 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
 20. Assets: a `displacement` asset has `material`, `displacement_min`, `displacement_max` and `detail_level`, a
     `target_geometry_url` and `value` null; its `path` ends in `.png`; `displacement_min` < `displacement_max`;
     `detail_level` is 1 to 12. Other assets have none of these four fields.
-21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither), a
-    `target_geometry_url` and `value` null; `name` uses letters, digits and `_` only; `path` ends in `.duf`;
-    `saved_path` is null or a `.duf` path inside `content_dir`.
+21. Clothing: a `clothing` asset has `projection` and `saved_path` (other assets have neither, nor `smoothing`,
+    `face_groups` or `content_type`), a `target_geometry_url` and `value` null; `name` uses letters, digits and `_`
+    only; `path` ends in `.duf`; `saved_path` is null or a `.duf` path inside `content_dir`; `smoothing.iterations`
+    is 1 to 100 and `collision_iterations` 0 to 100, at least 1 with `collide`; `content_type` is
+    `Follower/Wardrobe` or a path under it (segments of letters, digits, spaces and `-`).
 22. Animation: a package with an object that has `animation` has a `timeline`; `timeline.fps` is positive and
     `frame_count` at least 1; `world_matrices` and every channel's `values` have one entry or `frame_count`; a channel
     names exactly one of `bone` (with `channel`, and `axis` unless `channel` is `general_scale`; a bone of the object's

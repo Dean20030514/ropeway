@@ -24,6 +24,11 @@ TEXTURE_DIR = "textures"
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 # AssetEntry.projection of clothing: the figure itself or a kind of projection template (format/SPEC.md "Clothing")
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
+# Smoothing.type (Daz's mesh smoothing modifier's Smoothing Type items, in order) and AssetEntry.face_groups of clothing
+# (format/SPEC.md "Clothing")
+SMOOTHING_TYPES = ("base_shape_matching", "generic")
+FACE_GROUPS = ("figure", "blender")
+CONTENT_TYPE_ROOT = "Follower/Wardrobe"
 ABSOLUTE_PATH_PATTERN = re.compile(r"^([A-Za-z]:/|/)")
 VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 CREATED_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
@@ -373,7 +378,16 @@ RECORDS = {
         "detail_level": F("integer", "no"),
         "projection": F("string", "no", PROJECTIONS),
         "saved_path": F("string|null", "no"),
+        "smoothing": F("Smoothing|null", "no"),
+        "face_groups": F("string", "no", FACE_GROUPS),
+        "content_type": F("string", "no"),
         "shown": F("map<array<number>>", "no"),
+    },
+    "Smoothing": {
+        "type": F("string", values=SMOOTHING_TYPES),
+        "iterations": F("integer"),
+        "collide": F("boolean"),
+        "collision_iterations": F("integer"),
     },
     "MailboxPresence": {
         "format": F("string", values=(MAILBOX_FORMAT,)),
@@ -1078,7 +1092,9 @@ MAX_DETAIL_LEVEL = 12  # the most Daz's "SubD Displacement Level" takes (DS 6.26
 
 
 CLOTHING_FIELDS = ("projection", "saved_path")
+CLOTHING_OPTIONAL = ("smoothing", "face_groups", "content_type")
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
+CONTENT_TYPE_PATTERN = re.compile(r"^Follower/Wardrobe(/[A-Za-z0-9][A-Za-z0-9 \-]*)*$")
 
 
 def _inside(path, folder):
@@ -1087,9 +1103,9 @@ def _inside(path, folder):
 
 
 def _clothing_rules(asset, path, errors):
-    """Rule 21: clothing has a projection and a saved path (inside content_dir) and names its figure; other assets
-    have neither field."""
-    have = [k for k in CLOTHING_FIELDS if k in asset]
+    """Rule 21: clothing has a projection and a saved path (inside content_dir) and names its figure, and may have
+    smoothing, face_groups and a content type; other assets have none of these fields."""
+    have = [k for k in CLOTHING_FIELDS + CLOTHING_OPTIONAL if k in asset]
     if asset["type"] != "clothing":
         if have:
             errors.append(f"{path}: {have[0]} is only for clothing assets")
@@ -1107,6 +1123,15 @@ def _clothing_rules(asset, path, errors):
     saved = asset["saved_path"]
     if saved is not None and (not saved.lower().endswith(".duf") or not _inside(saved, asset["content_dir"])):
         errors.append(f"{path}.saved_path: expected a .duf file inside content_dir")
+    smooth = asset.get("smoothing")
+    if smooth is not None:
+        if not 1 <= smooth["iterations"] <= 100:
+            errors.append(f"{path}.smoothing.iterations: expected 1 to 100")
+        if not 0 <= smooth["collision_iterations"] <= 100 or (smooth["collide"] and smooth["collision_iterations"] < 1):
+            errors.append(f"{path}.smoothing.collision_iterations: expected 0 to 100, at least 1 when collide")
+    if "content_type" in asset and not CONTENT_TYPE_PATTERN.match(asset["content_type"]):
+        errors.append(f"{path}.content_type: expected {CONTENT_TYPE_ROOT} or a type under it, e.g. "
+                      f"{CONTENT_TYPE_ROOT}/Shirt")
 
 
 # AssetEntry.shown keys: a pose preset's URL of a bone's or the figure node's channel (format/SPEC.md "DSON assets

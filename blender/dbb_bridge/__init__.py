@@ -153,6 +153,25 @@ TRANSLATIONS = {
         ("*", "Long Gloves"): "长手套",
         ("*", "Daz's long gloves template"): "Daz 的长手套模板",
         ("*", "Save as Daz Asset"): "存成 Daz 资产",
+        ("*", "Daz Mesh Smoothing"): "DAZ 网格平滑",
+        ("*", "Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
+              "poses and pushes it out of the figure (Iray renders it)"):
+            "给穿好的服装加 DAZ 的网格平滑（DAZ 自带服装都有）：摆姿势时把服装抚平并推出身体（Iray 渲染时生效）",
+        ("*", "Daz Smoothing Type"): "DAZ 平滑类型",
+        ("*", "Base Shape Matching"): "保持原形（Base Shape Matching）",
+        ("*", "Keeps the clothing's own shape, as Daz's own clothing does"): "保持服装原来的形状，DAZ 自带服装用这种",
+        ("*", "Generic (Daz)"): "通用（Generic）",
+        ("*", "Plain smoothing: evens out a low-poly mesh but changes its shape"): "普通平滑：能抚平低面数网格，但会改变形状",
+        ("*", "Daz Smoothing Iterations"): "DAZ 平滑迭代次数",
+        ("*", "Collide with the Daz Figure"): "与 DAZ 人物碰撞",
+        ("*", "Push the clothing out of the figure it is fitted to"): "把服装推出所穿的人物",
+        ("*", "Daz Collision Iterations"): "DAZ 碰撞迭代次数",
+        ("*", "Keep Blender's Face Groups"): "保留 Blender 的面组",
+        ("*", "Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
+              "selects the figure's bone under it"):
+            "保留服装自己的面组；不勾时 DAZ 换成人物的面组，在 DAZ 里点服装会选中下面的骨骼",
+        ("*", "Daz Content Type"): "DAZ 内容类型",
+        ("*", "The kind of clothing, as Daz's content library sorts it"): "服装种类，DAZ 内容库按它分类",
         ("*", "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)"):
             "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
         ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
@@ -521,6 +540,23 @@ class DBB_OT_export_clothing(bpy.types.Operator):
     save_asset: BoolProperty(
         name="Save as Daz Asset", default=True,
         description="Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)")
+    # plan item 20: the options a Blender session remembers for the next export, as for every operator
+    smoothing: BoolProperty(
+        name="Daz Mesh Smoothing", default=True,
+        description="Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the "
+                    "clothing in poses and pushes it out of the figure (Iray renders it)")
+    smoothing_type: EnumProperty(name="Daz Smoothing Type", default="base_shape_matching",
+                                 items=list(clothing.SMOOTHING_TYPES))
+    smoothing_iterations: IntProperty(name="Daz Smoothing Iterations", default=2, min=1, max=100, soft_max=10)
+    collide: BoolProperty(name="Collide with the Daz Figure", default=True,
+                          description="Push the clothing out of the figure it is fitted to")
+    collision_iterations: IntProperty(name="Daz Collision Iterations", default=3, min=1, max=100, soft_max=10)
+    keep_face_groups: BoolProperty(
+        name="Keep Blender's Face Groups", default=False,
+        description="Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing "
+                    "in Daz selects the figure's bone under it")
+    content_type: EnumProperty(name="Daz Content Type", default="Follower/Wardrobe", items=list(clothing.CONTENT_TYPES),
+                               description="The kind of clothing, as Daz's content library sorts it")
     send: BoolProperty(
         name="Send to Daz Studio", default=True,
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
@@ -549,6 +585,18 @@ class DBB_OT_export_clothing(bpy.types.Operator):
         layout = self.layout
         layout.prop_search(self, "figure", context.scene, "objects")
         layout.prop(self, "projection")
+        layout.prop(self, "content_type")
+        box = layout.box()
+        box.prop(self, "smoothing")
+        col = box.column()
+        col.enabled = self.smoothing
+        col.prop(self, "smoothing_type")
+        col.prop(self, "smoothing_iterations")
+        col.prop(self, "collide")
+        row = col.row()
+        row.enabled = self.collide
+        row.prop(self, "collision_iterations")
+        layout.prop(self, "keep_face_groups")
         layout.prop(self, "content_dir")
         layout.prop(self, "package_dir")
         layout.prop(self, "save_asset")
@@ -557,10 +605,15 @@ class DBB_OT_export_clothing(bpy.types.Operator):
     def execute(self, context):
         content_dir = bpy.path.abspath(self.content_dir).rstrip("\\/")
         package_dir = bpy.path.abspath(self.package_dir).rstrip("\\/")
+        smoothing = None
+        if self.smoothing:
+            smoothing = {"type": self.smoothing_type, "iterations": self.smoothing_iterations, "collide": self.collide,
+                         "collision_iterations": self.collision_iterations if self.collide else 0}
         try:
             result = clothing.export_clothing(
                 context, context.active_object, bpy.data.objects.get(self.figure), content_dir, package_dir,
-                projection=self.projection, save_asset=self.save_asset)
+                projection=self.projection, save_asset=self.save_asset, smoothing=smoothing,
+                face_groups="blender" if self.keep_face_groups else "figure", content_type=self.content_type)
         except Exception as e:  # every refusal is a message, not a traceback
             self.report({"ERROR"}, f"{e}")
             return {"CANCELLED"}

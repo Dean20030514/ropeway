@@ -29,6 +29,19 @@ PROJECTIONS = (
     ("long_gloves", "Long Gloves", "Daz's long gloves template"),
 )
 assert {p[0] for p in PROJECTIONS} == set(schema.PROJECTIONS)
+# AssetEntry.smoothing: what Daz's own clothing carries (G9 Base Shirt and Base Shorts, tests/daz/probe_smoothing.dsa)
+DEFAULT_SMOOTHING = {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
+SMOOTHING_TYPES = (
+    ("base_shape_matching", "Base Shape Matching", "Keeps the clothing's own shape, as Daz's own clothing does"),
+    ("generic", "Generic (Daz)", "Plain smoothing: evens out a low-poly mesh but changes its shape"),
+)
+assert {s[0] for s in SMOOTHING_TYPES} == set(schema.SMOOTHING_TYPES)
+# AssetEntry.content_type: the types Daz's own clothing uses (read from the content library's .dsf files)
+CONTENT_TYPES = tuple((t, t.split("/", 2)[2] if t.count("/") > 1 else "Wardrobe", "Daz content type " + t) for t in (
+    "Follower/Wardrobe", "Follower/Wardrobe/Shirt", "Follower/Wardrobe/Pant", "Follower/Wardrobe/Skirt",
+    "Follower/Wardrobe/Dress", "Follower/Wardrobe/Full-Body", "Follower/Wardrobe/Outerwear/Top",
+    "Follower/Wardrobe/Outerwear/Bottom", "Follower/Wardrobe/Underwear/Top", "Follower/Wardrobe/Underwear/Bottom",
+    "Follower/Wardrobe/Footwear", "Follower/Wardrobe/Socks", "Follower/Wardrobe/Gloves", "Follower/Wardrobe/Headwear"))
 DEFAULT_MATERIAL = "Default"
 POSE_TOLERANCE_CM = 0.01  # how far the pose may move the figure's mesh before the clothing is refused
 
@@ -298,8 +311,11 @@ def clothing_mesh(context, obj, fig_mesh, warnings):
 # ------------------------------------------------------------------ export
 
 def plan_clothing(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True,
-                  author=dson.DEFAULT_AUTHOR):
-    """Check everything and build what would be written: ([(path, dson dict)], manifest, warnings)."""
+                  author=dson.DEFAULT_AUTHOR, smoothing=DEFAULT_SMOOTHING, face_groups="figure",
+                  content_type="Follower/Wardrobe"):
+    """Check everything and build what would be written: ([(path, dson dict)], manifest, warnings). `smoothing`
+    (a Smoothing record, or None for no smoothing modifier), `face_groups` and `content_type` go into the AssetEntry
+    (format/SPEC.md "Clothing")."""
     if obj is None or obj.type != "MESH":
         raise ClothingError("select the mesh to send to Daz as clothing")
     if obj.get("dbb_id") or obj.get("dbb_geometry_url"):
@@ -338,9 +354,14 @@ def plan_clothing(context, obj, figure, content_dir, package_dir, projection="fi
         saved = saved.replace("\\", "/")
     asset = {"type": "clothing", "path": path.replace("\\", "/"), "content_dir": content_dir.replace("\\", "/"),
              "name": name, "target_geometry_url": fig_mesh["dbb_geometry_url"], "target_label": label,
-             "value": None, "projection": projection, "saved_path": saved}
+             "value": None, "projection": projection, "saved_path": saved,
+             "smoothing": dict(smoothing) if smoothing else None, "face_groups": face_groups,
+             "content_type": content_type}
     manifest = package.new_manifest("blender_to_daz", "Blender", bpy.app.version_string, exporter.PLUGIN_VERSION,
                                     assets=[asset])
+    errors = schema.validate_manifest(manifest)
+    if errors:  # options out of range (the dialog keeps them in range; scripts may not)
+        raise ClothingError("; ".join(errors[:3]))
     return [(path, data)], manifest, warnings
 
 

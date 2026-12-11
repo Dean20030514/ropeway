@@ -11,7 +11,7 @@
 // returns { ok, manifest, morphs: [{ name, label, group, figure, value, updated, mapped }],
 //           poses: [{ name, figure, channels, sliders, changed, unlocked }],
 //           maps: [{ name, figure, material, file, gamma, strength, min, max, subd_level, render_level, replaced }],
-//           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved }],
+//           clothing: [{ name, label, figure, vertices, bones, template, fit_error, saved, smoothing, content_type }],
 //           cameras: [{ id, name, label, created, animated, frames, problems }],
 //           timeline, scene: { camera, render_size } (camera: the viewport's now, unless camera: false),
 //           warnings: [...], timings: {...} }.
@@ -688,7 +688,7 @@ function maxDistance(a, b) {
     return m;
 }
 
-function transfer(fig, prop, template) {
+function transfer(fig, prop, template, keepFaceGroups, smooth) {
     // Daz's Transfer Utility from the figure to the prop, every setting explicit: the script object's defaults differ
     // from the dialog's (DS 6.26: no binding, no fitting, no face groups)
     const tu = new DzTransferUtility();
@@ -701,7 +701,8 @@ function transfer(fig, prop, template) {
     }
     tu.setTransferTemplateMorphs(false);
     tu.setTransferBinding(true);
-    tu.setTransferFaceGroups(true);
+    tu.setTransferFaceGroups(!keepFaceGroups);
+    tu.setAddSmoothModifier(!!smooth); // its channels are set after the fit (smoothClothing)
     tu.setTransferRegionGroups(true);
     tu.setTransferSelectionMap(true);
     tu.setTransferMorphs(false);
@@ -719,6 +720,86 @@ function transfer(fig, prop, template) {
         out = null;
     }
     return out;
+}
+
+// AssetEntry.smoothing.type -> the Smoothing Type item (labels are translated: set by index)
+const SMOOTHING_TYPES = { base_shape_matching: 0, generic: 1 };
+
+function smoother(node) {
+    const obj = node.getObject();
+    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+        if (obj.getModifier(i).inherits("DzMeshSmoothModifier")) {
+            return obj.getModifier(i);
+        }
+    }
+    return null;
+}
+
+function smoothingOf(node) {
+    // what the item's smoothing modifier holds, as a Smoothing record plus the channels Ferry leaves alone
+    const m = smoother(node);
+    if (!m) {
+        return null;
+    }
+    const v = function (name) {
+        const p = m.findProperty(name);
+        return p ? (p.inherits("DzBoolProperty") ? p.getBoolValue() : p.getValue()) : null;
+    };
+    const types = Object.keys(SMOOTHING_TYPES);
+    const c = m.getCollisionItem ? m.getCollisionItem() : null;
+    return {
+        enabled: v("Enable Smoothing"), type: types[v("Smoothing Type")] || null, iterations: v("Smoothing Iterations"),
+        collision_item: c ? String(c.getLabel()) : null, collision_iterations: v("Collision Iterations"),
+        interactive_update: v("Interactive Update"),
+    };
+}
+
+function smoothClothing(item, fig, s, warnings) {
+    // format/SPEC.md "Clothing": the mesh smoothing modifier as Daz's own clothing has it, Interactive Update off
+    // (Iray renders the smoothing anyway; tests/daz/probe_smoothing.dsa)
+    let m = smoother(item);
+    if (!m) {
+        m = new DzMeshSmoothModifier();
+        item.getObject().addModifier(m);
+    }
+    const set = function (name, value) {
+        const p = m.findProperty(name);
+        if (!p) {
+            throw new Error("the mesh smoothing modifier has no " + name);
+        }
+        if (p.inherits("DzBoolProperty")) {
+            p.setBoolValue(value);
+        } else {
+            p.setValue(value);
+        }
+    };
+    set("Enable Smoothing", true);
+    set("Smoothing Type", SMOOTHING_TYPES[s.type]);
+    set("Smoothing Iterations", s.iterations);
+    set("Collision Iterations", s.collision_iterations);
+    set("Interactive Update", false);
+    m.setCollisionItem(s.collide ? fig : null);
+    const got = smoothingOf(item);
+    if (!got || !got.enabled || got.type !== s.type || got.iterations !== s.iterations
+        || got.collision_iterations !== s.collision_iterations
+        || got.collision_item !== (s.collide ? String(fig.getLabel()) : null)) {
+        warnings.push(String(item.getLabel()) + ": Daz did not take the smoothing settings ("
+            + JSON.stringify(got) + ")");
+    }
+}
+
+function setContentType(item, type, warnings) {
+    // format/SPEC.md "Clothing": the node's presentation type, which a saved wearable keeps
+    let pres = item.getPresentation();
+    if (!pres) {
+        pres = new DzPresentation();
+        item.setPresentation(pres);
+    }
+    pres.type = type;
+    const got = item.getPresentation() ? String(item.getPresentation().type) : null;
+    if (got !== type) {
+        warnings.push(String(item.getLabel()) + ": Daz kept the content type " + got + ", not " + type);
+    }
 }
 
 function saveClothing(item, asset, author, warnings) {
@@ -792,7 +873,7 @@ function fitClothing(fig, asset, warnings) {
         dbb.setRestPose(fig, saved);
         dbb.settle();
         const modelled = worldPoints(prop);
-        item = transfer(fig, prop, template);
+        item = transfer(fig, prop, template, asset.face_groups === "blender", asset.smoothing);
         if (!item) {
             // the result is a new figure fitted to this one, labelled with the prop's name (DS 6.26)
             item = sceneNodes().filter(function (n) {
@@ -812,7 +893,14 @@ function fitClothing(fig, asset, warnings) {
         if (String(item.getLabel()) !== label) {
             item.setLabel(label); // and labels it with the prop's name: back to the Blender object's name
         }
+        // read while the smoothing modifier's Interactive Update is off: the shape without smoothing, as fitted
         fitError = maxDistance(worldPoints(item), modelled);
+        if (asset.smoothing) {
+            smoothClothing(item, fig, asset.smoothing, warnings);
+        }
+        if (asset.content_type) {
+            setContentType(item, asset.content_type, warnings);
+        }
     } finally {
         dbb.restorePose(saved);
         dbb.settle();
@@ -824,7 +912,8 @@ function fitClothing(fig, asset, warnings) {
     const info = {
         name: asset.name, label: label, figure: String(fig.getLabel()), vertices: item.getObject().getCurrentShape()
             .getGeometry().getNumVertices(), bones: item.getAllBones ? item.getAllBones().length : 0, template: template,
-        fit_error: fitError, saved: null,
+        fit_error: fitError, saved: null, smoothing: smoothingOf(item),
+        content_type: item.getPresentation() ? String(item.getPresentation().type) : null,
     };
     if (asset.saved_path) {
         info.saved = saveClothing(item, asset, author, warnings);
@@ -1245,6 +1334,9 @@ module.exports = {
     channelOf: channelOf,
     transfer: transfer, // for tests: the same Transfer Utility settings on another mesh
     projectionTemplate: projectionTemplate,
+    smoother: smoother, // for tests: a node's mesh smoothing modifier
+    smoothingOf: smoothingOf, // and what it holds
+    smoothClothing: smoothClothing, // for tests: the smoothing a fitted item gets
     PLUGIN_VERSION: "0.3.0",
     FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (DazBlenderMCP checks it)
 };

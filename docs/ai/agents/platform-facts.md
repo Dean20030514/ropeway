@@ -286,8 +286,8 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Genesis 9 Toon Eye Socket: 400 vertices, 116 paired, 398 hidden body faces (25124 welded faces); Toon Base Shorts
   graft: 318 vertices, 106 paired, no hidden faces. Both targets and the socket carry a push modifier
   (`ToonShellOffset`) at 0 with zero weights; the shorts' Toon Outline prop has 0 vertices and a push `Offset` of 0.1
-  (the exporter warns about non-zero push modifiers). G9 Base Shorts has a mesh smoothing modifier with
-  `Enable Smoothing` 0.
+  (the exporter warns about non-zero push modifiers). G9 Base Shorts has a mesh smoothing modifier, on (an earlier
+  note here said `Enable Smoothing` 0; see "Daz: mesh smoothing").
 - A fitted figure can carry pose-driven correctives of its own: G9 Base Shorts has `body_cbs_thigh_z24n_l` (1 in the
   test's pose3), `body_cbs_thigh_z24p_r`, `body_cbs_thigh_z90n_lr` and `body_cbs_thigh_x90n_lr`, which Genesis 9 does
   not have. Without them posed shorts differed from Blender by up to 0.45 cm while the skinning itself was exact (a
@@ -469,7 +469,9 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Live acceptance (plan item 8.4), in order: `tests/daz/export_g9_rest.dsa` (Instance ClothFig), then
   `python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py -- --src <run>/pkg-rest --out
   work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `-Job work\clothing-g9\job.json`,
-  `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`.
+  `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`. Plan item 20
+  extends it (smoothing, content type, face groups, the G9 Base Shirt yardstick, the navel control): the fit
+  needs a G9 rest package in the current format, so export it again after a format change.
 
 ## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`, `tests/daz/undo_timeline.dsa`)
 
@@ -868,6 +870,50 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   Daz's model to 7e-4 px on 800 px images, not 1e-6.
 - In this DAZ Script engine `rec.list = []; rec.list.push(x)` inside a `step()` closure failed with "Cannot call
   method 'push' of null" (tests/daz/link_camera.dsa); building a local array and assigning it works.
+
+## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
+
+- G9 Base Shirt and G9 Base Shorts each carry one `DzMeshSmoothModifier` (after their morphs and skin binding):
+  Enable Smoothing on, Smoothing Type item 0 (items "Base Shape Matching", "Generic"), Smoothing Iterations 2,
+  Interactive Update off, Collision Item Genesis 9, Collision Iterations 3; hidden: Weight 0.5, Secondary Weight -0.5,
+  Lock Distance 0.001 cm, Length Influence 0.5, Collision Smoothing Interval 1. A `new DzMeshSmoothModifier()` has the
+  same values with no collision item. Property names are not translated (labels are); `getCollisionItem()`,
+  `setCollisionItem(node)` and `DzTransferUtility.setAddSmoothModifier(bool)` exist.
+- Interactive Update off: `getCachedGeom()` after `forceCacheUpdate` and `processEvents()` is exactly the unsmoothed
+  shape (0 cm from Enable Smoothing off); turned on, the smoothed one (rest: up to 0.14 cm; tests/daz/export_graft.dsa's
+  pose3: 1.08 cm shirt, 1.39 cm shorts). Iray renders the smoothing either way: renders with Interactive Update off and
+  on are the same within the noise (mean 5.9e-7), both 358 channel values away from smoothing off. So anything reading
+  the geometry from a script (Ferry's exporter, Diffeomorphic issue #98) misses Daz's smoothing unless it turns
+  Interactive Update on.
+- What it buys (body vertices more than 0.1 cm inside, as `check_clothing_g9.py` counts): pose3 G9 Base Shirt 49 of
+  8038 unsmoothed, 0 smoothed; G9 Base Shorts 61 of 8256, 9; at rest 0/0 and 2/0. A "Daz to Blender" package holds
+  the same shapes with Interactive Update on or off (rest shape and skinning; Blender poses it with no smoothing), so
+  Daz clothing in Blender shows the unsmoothed counts.
+- `DzNode.getPresentation()` gives a `DzPresentation` whose `type` is the content type (`Follower/Wardrobe/Shirt`,
+  `Follower/Wardrobe/Pant`); it has no `setType`. The types Daz's own clothing uses (node_library `presentation` of the
+  content library's `.dsf`, read only): `Follower/Wardrobe`, `.../Shirt`, `Pant`, `Skirt`, `Dress`, `Full-Body`,
+  `Footwear` (and `/Left`, `/Right`), `Shoes`, `Socks`, `Gloves`, `Glove`, `Headwear`, `Outerwear/Top`,
+  `Outerwear/Bottom`, `Underwear/Top`, `Underwear/Bottom`.
+- The G9 Base Shirt's `.duf` holds the modifier instance (`"url": "#DzMeshSmoothModifier"`, extra
+  `studio/modifier/smoothing`) with only the Collision Item channel, `name://@selection:`; the rest comes from its
+  `.dsf`.
+- Plan item 20's fit (`fit_clothing_g9.dsa`, run 20261210-231949-ClothFit, the 8.4 top and skirt, Daz's settings):
+  - `DzTransferUtility.setAddSmoothModifier(true)` adds one modifier; the loader then sets it by property name and
+    `setCollisionItem(figure)`; Daz saves it with the wearable and a reloaded asset collides with the new scene's
+    Genesis 9. `node.getPresentation().type = "Follower/Wardrobe/Skirt"` sticks and is saved.
+  - Vertices more than 0.1 cm inside, smoothed against not: top pose3 0 of 352 against 10, skirt pose3 1 of 544
+    against 5 (rest, pose1, pose2: 0 both). The skirt's one is 3.75 cm inside a thigh at mid-thigh, where the leg
+    sweeps through the loose skirt; 10 collision iterations (4.09 cm) and the other face group setting (4.04 cm)
+    leave it in. The G9 Base Shirt smoothed: 0 in all four.
+  - At rest smoothing pulls in the open edges: top 0.26 cm on its upper and lower edge rows, skirt 0.24 cm on its hem;
+    rows away from the edges move under 0.002 cm.
+  - `setTransferFaceGroups(false)` (keep the mesh's own face group) changes how Daz deforms an item fitted with the
+    Dress Loose projection template: 1.09 cm in pose3, 0.16 cm in poses 1 and 2, 0 at rest from the same mesh with
+    the figure's face groups. Fitted with the figure's own weights (no template) it changes nothing (under 1e-5 cm).
+    With face groups transferred the list still holds the mesh's own group name next to the figure's.
+  - The 0.16 cm the top is off where it was modelled (8.4, near the navel) is Genesis 9's `body_bs_Navel_HD3`, at 1
+    in the default figure: with it at 0 the fit is 3e-5 cm off (skirt 0.058 -> 1.5e-5 cm). The other navel morphs in
+    the default figure are at 0.
 
 ## Daz: cameras from Blender (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 19.3, `tests/daz/probe_camera_load.dsa`, `tests/daz/camera_back.dsa`)
 

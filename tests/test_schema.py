@@ -544,6 +544,18 @@ class RuleTest(unittest.TestCase):
             (lambda a, m: m["assets"][1].__setitem__("projection", "figure"), "projection is only for clothing"),
             (lambda a, m: m["assets"][2].__setitem__("saved_path", None), "saved_path is only for clothing"),
             (lambda a, m: a.__setitem__("material", "Skin"), "material is only for displacement assets"),
+            (lambda a, m: m["assets"][1].__setitem__("smoothing", None), "smoothing is only for clothing"),
+            (lambda a, m: m["assets"][2].__setitem__("content_type", "Follower/Wardrobe"),
+             "content_type is only for clothing"),
+            (lambda a, m: a["smoothing"].__setitem__("iterations", 0), "smoothing.iterations: expected 1 to 100"),
+            (lambda a, m: a["smoothing"].__setitem__("collision_iterations", 0), "at least 1 when collide"),
+            (lambda a, m: a["smoothing"].__setitem__("collision_iterations", 101), "expected 0 to 100"),
+            (lambda a, m: a["smoothing"].__setitem__("type", "laplacian"), "smoothing.type"),
+            (lambda a, m: a["smoothing"].pop("collide"), "collide"),
+            (lambda a, m: a.__setitem__("face_groups", "none"), "face_groups"),
+            (lambda a, m: a.__setitem__("content_type", "Prop"), "content_type: expected Follower/Wardrobe"),
+            (lambda a, m: a.__setitem__("content_type", "Follower/Wardrobe/"), "content_type: expected"),
+            (lambda a, m: a.__setitem__("content_type", "Follower/Wardrobe/../Prop"), "content_type: expected"),
         ]
         for mutate, text in cases:
             with self.subTest(text=text):
@@ -555,6 +567,14 @@ class RuleTest(unittest.TestCase):
             m = synth.blender_to_daz_manifest(clothing=True)
             m["assets"] = [synth.clothing_asset(saved=saved)]
             self.assertEqual(schema.validate_manifest(m), [])
+        a = synth.clothing_asset()  # smoothing null, no collision, no optional fields: fine
+        a["smoothing"] = {"type": "generic", "iterations": 1, "collide": False, "collision_iterations": 0}
+        m["assets"] = [a]
+        self.assertEqual(schema.validate_manifest(m), [])
+        for k in ("smoothing", "face_groups", "content_type"):
+            a.pop(k)
+        a["smoothing"] = None
+        self.assertEqual(schema.validate_manifest(m), [])
 
     def test_22_animation(self):
         def channel(i):

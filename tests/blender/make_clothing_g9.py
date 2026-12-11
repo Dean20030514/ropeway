@@ -43,9 +43,12 @@ THIGHS = re.compile(r"^[lr]_thigh\w*$")
 GARMENTS = (
     # below the armpits: Genesis 9's upper arms touch the torso at 128 cm in its rest pose
     {"name": "DbbTop", "projection": "figure", "top": 122.0, "bottom": 102.0, "rings": 11, "legs": False,
-     "flare": 0.0, "materials": (("TopFabric", (0.6, 0.1, 0.1)), ("TopTrim", (0.9, 0.9, 0.85))), "trim_row": 0},
+     "flare": 0.0, "materials": (("TopFabric", (0.6, 0.1, 0.1)), ("TopTrim", (0.9, 0.9, 0.85))), "trim_row": 0,
+     "content_type": "Follower/Wardrobe/Shirt", "face_groups": "figure"},
     {"name": "DbbSkirt", "projection": "dress_loose", "top": 100.0, "bottom": 60.0, "rings": 17, "legs": True,
-     "flare": 6.0, "materials": (("SkirtFabric", (0.1, 0.2, 0.5)), ("SkirtHem", (0.05, 0.05, 0.05))), "trim_row": -1},
+     "flare": 6.0, "materials": (("SkirtFabric", (0.1, 0.2, 0.5)), ("SkirtHem", (0.05, 0.05, 0.05))), "trim_row": -1,
+     # plan item 20: the skirt keeps its own face group
+     "content_type": "Follower/Wardrobe/Skirt", "face_groups": "blender"},
 )
 
 
@@ -231,7 +234,8 @@ def main():
         obj, axis = make_garment(g, body, fig_mesh)
         pkg = os.path.join(out, "pkg-" + g["name"])
         res = clothing.export_clothing(bpy.context, obj, arm, content, pkg, projection=g["projection"],
-                                       save_asset=True)
+                                       save_asset=True, content_type=g["content_type"],
+                                       face_groups=g["face_groups"])
         asset = res["assets"][0]
         obj_path = os.path.join(out, g["name"] + "Obj.obj")
         with open(obj_path, "w", encoding="ascii", newline="\n") as f:
@@ -240,7 +244,8 @@ def main():
         exp.update({"name": asset["name"], "label": obj.name, "projection": g["projection"],
                     "manifest": os.path.join(pkg, "manifest.json").replace("\\", "/"),
                     "obj": obj_path.replace("\\", "/"), "saved_path": asset["saved_path"],
-                    "body_vertices": len(body), "warnings": res["warnings"]})
+                    "body_vertices": len(body), "warnings": res["warnings"], "smoothing": asset["smoothing"],
+                    "content_type": asset["content_type"], "face_groups": asset["face_groups"]})
         garments.append(exp)
         info[g["name"]] = {"faces": len(exp["faces"]), "vertices": exp["vertex_count"],
                            "outward_faces": exp["outward_faces"], "body_vertices": len(body),

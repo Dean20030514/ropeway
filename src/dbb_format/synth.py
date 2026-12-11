@@ -1361,7 +1361,9 @@ def clothing_asset(content_dir="C:/Temp/DbbContent", package_dir="C:/Temp/DbbPac
             "content_dir": content_dir, "name": "Skirt",
             "target_geometry_url": "/data/DazBlenderBridge/Tests/CubeFigure.dsf#CubeFigure-1",
             "target_label": "Cube Figure", "value": None, "projection": "dress_loose",
-            "saved_path": f"{content_dir}/People/Cube Figure/Clothing/DazBlenderBridge/Skirt.duf" if saved else None}
+            "saved_path": f"{content_dir}/People/Cube Figure/Clothing/DazBlenderBridge/Skirt.duf" if saved else None,
+            "smoothing": {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3},
+            "face_groups": "figure", "content_type": "Follower/Wardrobe/Skirt"}
 
 
 def blender_to_daz_manifest(content_dir="C:/Temp/DbbContent", displacement=False, clothing=False):

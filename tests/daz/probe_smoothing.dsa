@@ -1,0 +1,296 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 20 probe (read only content): loads Genesis 9 with the G9 Base Shirt and G9 Base Shorts and records
+//   (1) every modifier of each garment, and of its mesh smoothing modifier every property (name, label, class, value,
+//       enum items) and its collision item; whether DzMeshSmoothModifier, setCollisionItem and the Transfer Utility's
+//       setAddSmoothModifier exist;
+//   (2) at rest and in tests/daz/export_graft.dsa's pose3, the cached vertices of the body and of each garment as
+//       loaded, with Interactive Update flipped, and with smoothing off (truth.json), and the largest move between
+//       them (result.json);
+//   (3) a package with dbb_export.js in pose3 as loaded and with Interactive Update flipped (pkg-pose3-loaded,
+//       pkg-pose3-flipped), to see which shape an export carries (Diffeomorphic issue #98: smoothing missing while
+//       Interactive Update is off).
+//   (4) with job.json's hdr (a uniform dome, e.g. tests/blender/camera_back.py's work/camera-back/uniform.hdr):
+//       Iray renders of pose3 with smoothing off (twice), on as loaded and on with Interactive Update on.
+// tests/blender/check_smoothing_probe.py counts the garment vertices inside the body in each state and compares the
+// renders.
+// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_smoothing.dsa -Instance Smooth
+//          [-Job <json with "hdr">] -TimeoutSec 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const GARMENTS = {
+        shirt: LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf",
+        shorts: LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shorts.duf",
+    };
+    const out = { ok: false, errors: {}, timings: {}, api: {}, garments: {}, moves: {}, exports: {} };
+    const truth = { states: {} };
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, { "truth.json": truth });
+    }
+
+    function settle() { processEvents(); dbb.settle(); }
+    function cached(node) {
+        settle();
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const flat = new Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = g.getVertex(i); flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z; }
+        return flat;
+    }
+    function maxMove(a, b) {
+        if (!a || !b || a.length !== b.length) { return null; }
+        let m = 0;
+        for (let i = 0; i < a.length; i += 3) { m = Math.max(m, Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2])); }
+        return m;
+    }
+    function value(p) {
+        if (p.inherits("DzEnumProperty")) {
+            const items = [];
+            for (let i = 0; i < p.getNumItems(); i++) { items.push(String(p.getItem(i))); }
+            return { index: p.getValue(), items: items };
+        }
+        if (p.inherits("DzNodeProperty")) { const n = p.getValue(); return n ? String(n.getLabel()) : null; }
+        if (p.inherits("DzBoolProperty")) { return p.getBoolValue(); }
+        if (p.getValue) { try { return p.getValue(); } catch (e) { return "?" + e; } }
+        return null;
+    }
+    function describe(mod) {
+        const props = [];
+        for (let i = 0; i < mod.getNumProperties(); i++) {
+            const p = mod.getProperty(i);
+            props.push({ name: String(p.name), label: String(p.getLabel()), cls: String(p.className()), value: value(p),
+                hidden: p.isHidden ? p.isHidden() : null, path: p.getPath ? String(p.getPath()) : null });
+        }
+        const d = { cls: String(mod.className()), name: String(mod.name), label: String(mod.getLabel()), props: props };
+        ["getCollisionItem", "setCollisionItem", "getSmoothingType", "getNumSmoothingIterations"].forEach(function (k) {
+            d[k] = typeof mod[k];
+        });
+        if (typeof mod.getCollisionItem === "function") {
+            const c = mod.getCollisionItem();
+            d.collision = c ? String(c.getLabel()) : null;
+        }
+        return d;
+    }
+    function smoother(node) {
+        const o = node.getObject();
+        for (let i = 0; i < o.getNumModifiers(); i++) {
+            const m = o.getModifier(i);
+            if (m.inherits("DzMeshSmoothModifier")) { return m; }
+        }
+        return null;
+    }
+    function prop(mod, label) {
+        for (let i = 0; i < mod.getNumProperties(); i++) {
+            const p = mod.getProperty(i);
+            if (String(p.getLabel()) === label || String(p.name) === label) { return p; }
+        }
+        return null;
+    }
+
+    let fig = null;
+    const items = {};
+    step("load", function () {
+        Scene.clear();
+        App.getContentMgr().openFile(G9, false);
+        settle();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        Object.keys(GARMENTS).forEach(function (key) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            const known = {};
+            for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+            App.getContentMgr().openFile(GARMENTS[key], true);
+            settle();
+            for (let i = 0; i < Scene.getNumNodes(); i++) {
+                const n = Scene.getNode(i);
+                if (!known[String(n.elementID)] && n.inherits("DzFigure")) { items[key] = n; }
+            }
+            if (!items[key]) { throw new Error(key + " not loaded"); }
+        });
+    });
+    if (!fig) { finish(); return; }
+
+    step("api", function () {
+        out.api.DzMeshSmoothModifier = typeof DzMeshSmoothModifier;
+        const tu = new DzTransferUtility();
+        out.api.setAddSmoothModifier = typeof tu.setAddSmoothModifier;
+        out.api.getAddSmoothModifier = typeof tu.getAddSmoothModifier;
+        try {
+            const m = new DzMeshSmoothModifier();
+            out.api.new_smoother = describe(m);
+        } catch (e) {
+            out.api.new_smoother = "error: " + e;
+        }
+    });
+    Object.keys(items).forEach(function (key) {
+        step("describe_" + key, function () {
+            const o = items[key].getObject();
+            const mods = [];
+            for (let i = 0; i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                mods.push({ cls: String(m.className()), name: String(m.name), label: String(m.getLabel()) });
+            }
+            const s = smoother(items[key]);
+            out.garments[key] = { label: String(items[key].getLabel()), modifiers: mods, smoother: s ? describe(s) : null,
+                vertices: o.getCurrentShape().getGeometry().getNumVertices() };
+            // the content type a saved wearable would carry (plan item 20: by the kind of clothing)
+            const pres = items[key].getPresentation ? items[key].getPresentation() : undefined;
+            out.garments[key].presentation = pres === undefined ? "no getPresentation" : pres
+                ? { type: String(pres.type !== undefined ? pres.type : pres.getType ? pres.getType() : "?"),
+                    setType: typeof pres.setType, cls: String(pres.className ? pres.className() : "") } : null;
+            out.garments[key].DzPresentation = typeof DzPresentation;
+        });
+    });
+
+    function record(state) {
+        const s = { Genesis9: cached(fig) };
+        const moves = {};
+        Object.keys(items).forEach(function (key) {
+            const node = items[key];
+            const m = smoother(node);
+            s[key + "_loaded"] = cached(node);
+            if (m) {
+                const iu = prop(m, "Interactive Update");
+                const en = prop(m, "Enable Smoothing");
+                if (iu) {
+                    const was = iu.getBoolValue();
+                    iu.setBoolValue(!was);
+                    s[key + "_flipped"] = cached(node);
+                    iu.setBoolValue(was);
+                }
+                if (en) {
+                    const was = en.getBoolValue();
+                    en.setBoolValue(false);
+                    s[key + "_off"] = cached(node);
+                    if (iu) {
+                        const w = iu.getBoolValue();
+                        iu.setBoolValue(true);
+                        en.setBoolValue(true);
+                        s[key + "_on_iu"] = cached(node);
+                        iu.setBoolValue(w);
+                    }
+                    en.setBoolValue(was);
+                }
+                s[key + "_again"] = cached(node);
+            }
+            moves[key] = {};
+            ["flipped", "off", "on_iu", "again"].forEach(function (k) {
+                moves[key]["loaded_vs_" + k] = maxMove(s[key + "_loaded"], s[key + "_" + k]);
+            });
+            moves[key].off_vs_on_iu = maxMove(s[key + "_off"], s[key + "_on_iu"]);
+        });
+        truth.states[state] = s;
+        out.moves[state] = moves;
+    }
+    step("rest", function () { record("rest"); });
+
+    step("pose3", function () {
+        let seed = 12345;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        const bones = fig.getAllBones();
+        [10, 30, 45].forEach(function (amp) {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(amp * rnd());
+                b.getYRotControl().setValue(amp * rnd());
+                b.getZRotControl().setValue(amp * rnd());
+            });
+        });
+        const hip = fig.findBone("hip");
+        hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+        settle();
+        record("pose3");
+    });
+
+    function exportAs(name, flip) {
+        step("export_" + name, function () {
+            const iu = Object.keys(items).map(function (key) {
+                const m = smoother(items[key]);
+                return m ? prop(m, "Interactive Update") : null;
+            });
+            const was = iu.map(function (p) { return p ? p.getBoolValue() : null; });
+            if (flip) { iu.forEach(function (p, i) { if (p) { p.setBoolValue(!was[i]); } }); }
+            try {
+                const r = dbb.exportPackage({ folder: dir + "/pkg-pose3-" + name, nodes: [fig], morphs: [],
+                    activeMorphs: false });
+                out.exports[name] = { ok: r.ok, warnings: r.warnings, objects: (r.objects || []).map(function (o) {
+                    return { id: o.id, label: o.label, vertices: o.vertices };
+                }), iu: iu.map(function (p) { return p ? p.getBoolValue() : null; }) };
+            } finally {
+                if (flip) { iu.forEach(function (p, i) { if (p) { p.setBoolValue(was[i]); } }); }
+            }
+        });
+    }
+    exportAs("loaded", false);
+    exportAs("flipped", true);
+
+    // (4) with job.hdr: whether Iray renders the smoothing while Interactive Update is off. Pose3, a camera on the
+    // torso; renders with smoothing off (twice: the noise floor), on as loaded (Interactive Update off) and on with
+    // Interactive Update on. tests/blender/check_smoothing_probe.py compares them.
+    if (job.hdr) {
+        const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+        out.renders = {};
+        step("render", function () {
+            iray.configureIray({ hdr: job.hdr, environment: 0.75, cm2Factor: 5e-5, maxSamples: job.maxSamples || 32,
+                maxTimeSec: 60, drawDome: false }, out.renders);
+            const cam = new DzBasicCamera();
+            cam.setName("dbb_smooth_cam");
+            cam.setLabel("dbb_smooth_cam");
+            Scene.addNode(cam);
+            // in front of the garments' bounding box, aimed at its centre, far enough for all of it
+            const lo = [Infinity, Infinity, Infinity];
+            const hi = [-Infinity, -Infinity, -Infinity];
+            Object.keys(items).forEach(function (key) {
+                const pts = cached(items[key]);
+                for (let i = 0; i < pts.length; i++) {
+                    lo[i % 3] = Math.min(lo[i % 3], pts[i]);
+                    hi[i % 3] = Math.max(hi[i % 3], pts[i]);
+                }
+            });
+            const c = new DzVec3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+            const size = Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+            cam.setWSPos(new DzVec3(c.x, c.y, hi[2] + 2.0 * size));
+            cam.aimAt(c);
+            out.renders.box = [lo, hi];
+            const mods = Object.keys(items).map(function (key) { return smoother(items[key]); });
+            function setAll(label, v) {
+                mods.forEach(function (m) { if (m) { prop(m, label).setBoolValue(v); } });
+                settle();
+            }
+            const shots = [["off_a", false, false], ["off_b", false, false], ["on_iu_off", true, false],
+                ["on_iu_on", true, true], ["on_iu_off_again", true, false]];
+            const was = mods.map(function (m) { return m ? [prop(m, "Enable Smoothing").getBoolValue(),
+                prop(m, "Interactive Update").getBoolValue()] : null; });
+            shots.forEach(function (s) {
+                setAll("Enable Smoothing", s[1]);
+                setAll("Interactive Update", s[2]);
+                const log = {};
+                iray.render(cam, dir + "/render-" + s[0] + ".png", log, [320, 320]);
+                out.renders[s[0]] = log;
+            });
+            mods.forEach(function (m, i) {
+                if (m) { prop(m, "Enable Smoothing").setBoolValue(was[i][0]); prop(m, "Interactive Update").setBoolValue(was[i][1]); }
+            });
+        });
+    }
+    finish();
+})();

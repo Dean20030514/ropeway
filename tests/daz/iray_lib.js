@@ -98,8 +98,9 @@ function configureIray(opts, log) {
     return tm;
 }
 
-// The render options' imageSize alone is ignored: the "General Render" element's Pixel Size and Aspect Ratio
-// properties are what the render uses.
+// The render options' imageSize is what the render uses, General Render's Pixel Size follows it (2026-12-10,
+// tests/daz/probe_camera_load.dsa step render_size_2; plan item 5 thought otherwise). The setters before it change
+// nothing in DS 6.26 and stay because plan item 5's and 19's runs were made with them.
 function setImageSize(opts, w, h, log) {
     const general = renderHolders();
     setProp(general, "Constrain Proportions", false, log);

@@ -73,7 +73,7 @@ class Check(check_item5b.Check):
         pose = next(a for a in manifest["assets"] if a["type"] == "pose")
         t = manifest.get("timeline") or {}
         return manifest, pose, preset_series(pose["path"], t.get("fps", 30), t.get("start_frame", 0),
-                                             t.get("frame_count", 1))
+                                             t.get("frame_count", 1), pose.get("shown"))
 
     # ------------------------------------------------------------ steps
 

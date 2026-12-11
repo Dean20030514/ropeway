@@ -23,13 +23,20 @@ def read_preset(path):
         return json.load(f)
 
 
-def preset_series(path, fps, first, count):
+def preset_series(path, fps, first, count, shown=None):
     """URL -> its value at each frame first .. first + count - 1 (None where a key is missing): a property with one
-    key holds that value at every frame, the others one key [frame / fps, value] per frame."""
+    key holds that value at every frame, the others one key [frame / fps, value] per frame. Since exchange format
+    0.12 the preset holds own values; with the pose asset's `shown` (DazBlenderBridge SPEC rule 28: one value, or one
+    per frame of the timeline) a URL in it gets what Daz Studio shows instead. Without `shown` the preset's own
+    values, as the Blender side compares two presets with each other."""
+    shown = shown or {}
     out = {}
     for a in read_preset(path)["scene"]["animations"]:
         keys = a["keys"]
-        if len(keys) == 1:
+        if a["url"] in shown:
+            values = shown[a["url"]]
+            out[a["url"]] = list(values) * count if len(values) == 1 else list(values)
+        elif len(keys) == 1:
             out[a["url"]] = [keys[0][1]] * count
         else:
             by_frame = {round(t * fps): v for t, v in keys}

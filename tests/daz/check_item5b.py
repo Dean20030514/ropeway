@@ -52,12 +52,16 @@ def same_path(a, b):
     return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))
 
 
-def pose_values(duf_path):
-    """fingerprint key -> value of every channel a pose preset sets (name://@selection[/<bone>]:?<channel>/<axis>/value
-    for the figure's own node and its bones; slider morphs as ~<modifier>/<modifier>)."""
+def pose_values(duf_path, shown=None):
+    """fingerprint key -> the value Daz Studio shows for every channel a pose preset sets
+    (name://@selection[/<bone>]:?<channel>/<axis>/value for the figure's own node and its bones; slider morphs as
+    ~<modifier>/<modifier>). Since exchange format 0.12 the preset holds own values, and the pose asset's `shown`
+    (DazBlenderBridge SPEC rule 28) gives what Daz shows where formulas add to them: that value wins."""
+    shown = shown or {}
     out = {}
     for a in read_json(duf_path)["scene"]["animations"]:
-        url, value = a["url"], a["keys"][0][1]
+        url = a["url"]
+        value = shown[url][0] if url in shown else a["keys"][0][1]
         target, _, channel = url.partition(":?")
         part = target[len("name://@selection"):]
         if part.startswith("#"):
@@ -215,7 +219,7 @@ class Check(base.Check):
                    {k: d[k] for k in ("morphs", "poses", "content_directories", "warnings", "undo")})
         values = fp1["values"]
         dialled = lookup(values, self.root_path, ("morph", self.expect["morph"]))
-        want = pose_values(pose_asset["path"])
+        want = pose_values(pose_asset["path"], pose_asset.get("shown"))
         off = {f"{k[0]}/{k[1]}": [v, lookup(values, self.root_path, k)] for k, v in want.items()
                if lookup(values, self.root_path, k) is None or abs(lookup(values, self.root_path, k) - v) > 0.01}
         self.record["figure"]["pose"] = {"channels": len(want), "off": dict(list(off.items())[:20])}

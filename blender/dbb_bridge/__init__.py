@@ -784,7 +784,7 @@ class DBB_PT_link(bpy.types.Panel):
 
 
 class DBB_OT_reset_sliders(bpy.types.Operator):
-    """Set every Daz slider and ARKit name of the figure to 0"""
+    """Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz"""
 
     bl_idname = "object.dbb_reset_sliders"
     bl_label = "Reset Daz Sliders"
@@ -796,8 +796,16 @@ class DBB_OT_reset_sliders(bpy.types.Operator):
 
     def execute(self, context):
         rig = importer.slider_rig(context.active_object)
+        locked = importer.shape_lock(rig)
+        if locked and bpy.data.objects.get(locked) is None:  # the Rigify rig that locked the shape is gone
+            importer.unlock_shapes(rig)
+            locked = None
         for s in slider_items(rig):
-            rig[s["prop"]] = 0.0
+            if s.get("shape"):
+                if not locked:
+                    rig[s["prop"]] = float(s["value"])
+            else:
+                rig[s["prop"]] = 0.0
         rig.update_tag()
         return {"FINISHED"}
 
@@ -1062,6 +1070,9 @@ class DBB_PT_sliders(bpy.types.Panel):
         if not groups:
             layout.label(text="No slider matches")
             return
+        locked = importer.shape_lock(rig)
+        if locked:  # plan item 21.1: the Rigify rig was made at this shape
+            layout.label(text=f"Shape locked: {locked} was made at this shape", icon="LOCKED")
         for key, items in groups.items():
             title = f"{key.replace('/Pose Controls/', '', 1)} ({len(items)})"
             if text or wm.dbb_slider_nonzero:  # a search shows what it found without opening groups

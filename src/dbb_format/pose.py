@@ -8,11 +8,13 @@ A bone's posed transform maps rest-space points (figure space at the rest shape)
 
     W_bone = W_parent * T(center + translation) * L * S * T(-center)
 
-with W_parent the parent bone's transform (the figure's `Object.world_matrix` for root bones), L the local rotation
-`O R O^-1` (rotation.local_rotation) and S the scale `O diag(scale * general_scale) O^-1`. A bone that does not
-inherit scale (`inherits_scale` false: every Genesis 9 bone but the hip) keeps where this puts its centre, but its
-linear part is the rotation of W_parent's (polar decomposition) times L * S: the parent's scale moves it without
-scaling it. This is what `BonePose.world_matrix` holds as Daz evaluates it; `deviation` compares the two.
+with W_parent the parent bone's transform (identity for root bones), L the local rotation `O R O^-1`
+(rotation.local_rotation) and S the scale `O diag(scale * general_scale) O^-1`. A bone that does not inherit scale
+(`inherits_scale` false: every Genesis 9 bone but the hip) keeps where this puts its centre, but its linear part is the
+rotation of W_parent's (polar decomposition) times L * S: the parent's scale moves it without scaling it. The figure's
+own transform (`Object.world_matrix`, its scale included) then applies to every bone: a figure scaled to 0.9 keeps every
+Genesis 9 bone at world scale 0.9 (measured in Daz Studio 6.26, 2026-12-11, tests/daz/probe_shape_baked.dsa). This is
+what `BonePose.world_matrix` holds as Daz evaluates it; `deviation` compares the two.
 `channels_from_world` goes the other way ("Blender to Daz" pose presets).
 """
 
@@ -136,9 +138,11 @@ def world_matrices(skeleton, pose, object_matrix=IDENTITY, centers=None):
     centers = centers or {}
     out = {}
     for bone in skeleton:
-        parent = out[bone["parent"]] if bone["parent"] is not None else object_matrix
+        parent = out[bone["parent"]] if bone["parent"] is not None else IDENTITY
         c = centers.get(bone["name"])
         out[bone["name"]] = compose(bone, parent, local_matrix(bone, by_bone[bone["name"]], c), c)
+    if object_matrix is not IDENTITY:
+        out = {k: mat_mul(object_matrix, v) for k, v in out.items()}
     return out
 
 
@@ -154,13 +158,15 @@ def local_from_world(bone, parent, world):
     return _with_linear(a, c, moved)
 
 
-def current_centers(skeleton, driven_pivots, values):
-    """Bone name -> joint centre as `values` (control id -> value) put it, for the bones of `driven_pivots`
-    (format/SPEC.md "Sliders"); other bones keep `Bone.center`."""
+def current_centers(skeleton, driven_pivots, values, point="center"):
+    """Bone name -> joint centre (`point` "end": bone end) as `values` (control id -> value) put it, for the bones of
+    `driven_pivots` (format/SPEC.md "Sliders"); other bones keep `Bone.center` (`Bone.end`). Ends move no vertex."""
     by_name = {b["name"]: b for b in skeleton}
     out = {}
     for p in driven_pivots:
-        c = out.setdefault(p["bone"], [float(v) for v in by_name[p["bone"]]["center"]])
+        if p.get("point", "center") != point:
+            continue
+        c = out.setdefault(p["bone"], [float(v) for v in by_name[p["bone"]][point]])
         c["xyz".index(p["axis"])] = float(values[p["control"]])
     return out
 
@@ -211,9 +217,12 @@ def channels_from_world(skeleton, world_by_bone, object_matrix=IDENTITY, near=No
     out = {}
     world = {}
     near = near or {}
+    to_figure = None if object_matrix is IDENTITY else mat_inverse(object_matrix)
     for bone in skeleton:
-        parent = world[bone["parent"]] if bone["parent"] is not None else object_matrix
+        parent = world[bone["parent"]] if bone["parent"] is not None else IDENTITY
         w = world_by_bone.get(bone["name"])
+        if w is not None and to_figure is not None:
+            w = mat_mul(to_figure, w)
         if w is None:
             w = compose(bone, parent, IDENTITY)
         world[bone["name"]] = w

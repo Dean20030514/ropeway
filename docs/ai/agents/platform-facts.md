@@ -220,6 +220,41 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Run 20261206-042628-Sliders (check, same export, stretch off): 25 native and 25 Rigify combinations pass in 5.2.5
   and 5.3.0 (worst 0.00033 and 0.00041 cm); 3 negative controls fail as expected. The largest scale left on a Rigify
   combination's Daz bone is 7.3e-5 away from 1 (fingers).
+- No driver on an armature object except on `pose.bones[...]` and custom properties (Blender 5.2.5 and 5.3.1, plan
+  item 21.1, 2026-12-11). Any other driven path of an object (here `delta_scale`) makes the depsgraph add a
+  DRIVER_UNSHARE operation that writes every driven value of the object back as it stands, the pose bones' included,
+  but only the drivers of "maybe shared" paths wait for it (`data_path_maybe_shared` in
+  `deg_builder_relations_drivers.cc`): a pose bone driver that ran first loses its value, at random. A figure scale
+  driven on `delta_scale` put 13 of 100 random shape combinations 0.05-1.97 cm off (7 of 100 with the scale not even
+  changing), a second `view_layer.update()` corrected each; with the scale on a helper bone 0 of 200. The figure scale
+  is a helper bone at the origin that the root bones follow (Armature constraint); `test_shape_sliders_synth.py`
+  checks the armature's driver paths.
+- Shape keys that follow a figure's (`_drive_from`) get the full slider range: a shape slider's morph is driven to its
+  value less its `base`, below 0 when the slider is below the value sent (follower clamped at 0: sleeve 4.7 cm off).
+- Single precision: the synthetic shape figure (40 cm, turned and scaled) is up to 1.1e-4 cm off `pose.py`; scaling
+  only the armature object (mesh mathematically the same) moves its deformed vertices by up to 9e-5 cm.
+- On Genesis 9 the shape sliders' helper constraints cost about 0.014 cm (Blender 5.2.5 and 5.3.1 alike; export run
+  20261211-050145-Shape211, Daz check 20261211-052108-Shape211c): at the shape sent, against the exporter before 21.1
+  (shape baked, no helpers), Genesis 9 0.0069 cm, Genesis 9 Mouth 0.0138 cm (tongue05), G9 Base Shirt 0.0030 cm; over
+  25 shape x pose combinations against Daz, vertices 0.011-0.0175 cm and bone heads 0.007-0.013 cm, about the same in
+  every combination (the rest pose of the shape sent included). It is float32 error of local-space constraints along
+  the deep chains (lips, fingers, tongue): a deep bone's pose matrix bottom row drifts (w 0.999996 at l_index3 against
+  0.9999992 without the constraints). Muting the 286 centre constraints (143 bones) leaves 0.0008 cm (mouth 0.0014);
+  also moving the 121 helper scales onto the bones' own scale channels (no Copy Scale) leaves 6e-5 cm. Setting the
+  centre helpers' location exactly to 0 changes nothing. The constraints cannot simply be switched off at the shape
+  sent: 12 helper scales are not 1 there (feet 0.849 with the Proportion foot size sent). Accepted at 0.02 cm (plan.md
+  "已答复" 32).
+- A fitted figure can have bones of its own with scale channels of its own under the figure's scaled bones (Genesis 9
+  Mouth: tongue01-05 under the jaw, their scale from the head size controls through the mouth's own copies of them).
+  Built per record, the mouth's helpers replaced the figure's and lost the division by the figure bones' scales: the
+  tongue 1.11 cm off at the shape sent. Helpers are built per figure chain (`importer.owned_scale_helpers`: a fitted
+  figure's own bones with every scale channel of the chain); `test_shape_sliders_synth.py`'s mouth guards it (0.51 cm
+  off without the division).
+- Costs measured on Genesis 9 (Kat 0.6, Base Feminine 0.3, Proportion head size 0.4 and foot size -0.3 sent) with
+  every shape group ticked (17 groups, 117 shape sliders): package 61.6 MB against 39.9 MB with the shape baked
+  (objects 34.1 against 12.3 MB); import 3.9 s against 1.0 s; bones animated 278-284 fps against 706-808, with a shape
+  slider animated too 276-296 fps; Daz export 7.1 s against 3.6 s. The dialog's line for People/Masculine: 5 controls,
+  529 shape keys, 135.4 MB, 394 helper bones.
 
 ## Slider values back to Daz (DS 6.26, Blender 5.2.5 and 5.3.0, plan item 9.2)
 
@@ -894,6 +929,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   bones of different scales hit the dual-quaternion difference above (0.51 cm with IK stretch).
 - Cost on the bones: Genesis 9's 145 pose bones with location and scale driven by one animated property (870 simple
   expression drivers) play at 972 fps against 1105 without (5.2.5), 923 against 1228 (5.3.1).
+- The probe above counted the figure node's properties only. The 21.1 exporter, which also walks the morphs' value
+  properties, finds 117 visible shape controls on the same Genesis 9 with Base Shorts and Shirt (33 on the figure
+  node, 84 morph values; run 20261211-050145-Shape211) in 17 groups; 35 of them move nothing of Genesis 9 itself and
+  stay baked with a warning (the probe's 30 eyelash and toon-eye shapes among them).
 
 ## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
 

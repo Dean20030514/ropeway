@@ -288,7 +288,7 @@ def _horner(p, var, num):
 def input_expression(inp, var, scale=1.0, digits=None):
     if inp["op"] == "spline":
         return spline_expression(inp["keys"], inp["interpolation"], var, scale, digits)
-    if inp["op"] in ("add", "multiply"):
+    if inp["op"] in ("add", "multiply", "divide"):  # "divide": product_node's, not a format op
         k = inp["scalar"] * scale
         term = var if k == 1.0 else f"{num(k, digits)}*{var}"
         return term if inp["addend"] == 0 else f"({term}+{num(inp['addend'], digits)})"
@@ -323,7 +323,7 @@ def folded_expression(folded, cid, var_of, digits=DIGITS, cut=frozenset()):
     n = folded[cid]
     if isinstance(n, float):
         return num(n, digits)
-    adds, mults = [], []
+    adds, mults, divs = [], [], []
     if n.get("own"):
         var, scale = var_of({"slider": cid})
         adds.append(var if scale == 1.0 else f"{num(scale, digits)}*{var}")
@@ -338,12 +338,19 @@ def folded_expression(folded, cid, var_of, digits=DIGITS, cut=frozenset()):
         else:
             var, scale = var_of(src)
         e = input_expression(inp, var, scale, digits)
-        (mults if inp["op"] == "multiply" else adds).append(e)
+        if inp["op"] == "divide":
+            divs.append(e)
+        else:
+            (mults if inp["op"] == "multiply" else adds).append(e)
     parts = ([num(n["value"], digits)] if n["value"] != 0 else []) + adds
     expr = "+".join(parts) if parts else "0.0"
     factors = ([num(n["factor"], digits)] if n["factor"] != 1.0 else []) + mults
-    if factors:
+    if factors and expr == "1.0":  # a product (product_node)
+        expr = "*".join(atom(f) for f in factors)
+    elif factors:
         expr = "*".join([atom(expr)] + [atom(f) for f in factors])
+    if divs:
+        expr = atom(expr) + "".join(f"/{atom(d)}" for d in divs)
     if n["clamped"]:
         expr = f"clamp({expr},{num(n['min'], digits)},{num(n['max'], digits)})"
     return expr
@@ -364,6 +371,53 @@ def sum_node(folded, terms, constant=0.0):
         return float(constant)
     return {"value": float(constant), "own": False, "factor": 1.0, "clamped": False, "min": 0.0, "max": 0.0,
             "inputs": inputs}
+
+
+def product_node(folded, factors, divisors=()):
+    """A node like those of `fold` for the product of the controls `factors` divided by the controls `divisors` (ids):
+    what an importer scales a bone by (format/SPEC.md "Sliders", scale channels). Constant controls are folded into a
+    constant factor; a float when nothing is live. Its inputs use the op "divide", which only such nodes have."""
+    k, inputs = 1.0, []
+    for op, ids in (("multiply", factors), ("divide", divisors)):
+        for cid in ids:
+            n = folded[cid]
+            if isinstance(n, float):
+                if op == "divide" and n == 0.0:
+                    raise FormulaError(f"control {cid!r} is 0 and divides")
+                k = k * n if op == "multiply" else k / n
+            else:
+                inputs.append({"op": op, "source": {"control": cid}, "scalar": 1.0, "addend": 0.0})
+    if not inputs:
+        return float(k)
+    return {"value": 1.0, "own": False, "factor": float(k), "clamped": False, "min": 0.0, "max": 0.0,
+            "inputs": inputs}
+
+
+def node_value(node, values):
+    """The value of a node of `fold` (or `sum_node`, `product_node`) for control values `values` (id -> value) and
+    bone sources read as 0: what a driver made from it gives. Splines of bones are not supported (ValueError)."""
+    if isinstance(node, float):
+        return node
+    total = node["value"]
+    factor = node["factor"]
+    if node["own"]:
+        raise ValueError("a slider's own node: read its value from `values`")
+    for inp in node["inputs"]:
+        src = inp["source"]
+        if "control" not in src:
+            raise ValueError("node_value reads controls only")
+        x = input_value(inp, values[src["control"]]) if inp["op"] != "divide" else \
+            inp["scalar"] * values[src["control"]] + inp["addend"]
+        if inp["op"] == "multiply":
+            factor *= x
+        elif inp["op"] == "divide":
+            factor /= x
+        else:
+            total += x
+    v = total * factor
+    if node["clamped"]:
+        v = min(max(v, node["min"]), node["max"])
+    return v
 
 
 def variable_name(i):
@@ -393,12 +447,12 @@ def _split(folded, cid, parts=2):
     make `cid` read those instead; its own value, constant, factor, multiply inputs and clamp stay. Returns the new
     ids, [] when there is nothing to share out. Changes `folded` (plan_drivers passes its own copy)."""
     n = folded[cid]
-    adds = [inp for inp in n["inputs"] if inp["op"] != "multiply"]
+    adds = [inp for inp in n["inputs"] if inp["op"] not in ("multiply", "divide")]
     if len(adds) < 2:
         return []
     base = cid if isinstance(cid, str) else "/".join(str(x) for x in cid)
     size = -(-len(adds) // parts)
-    ids, inputs = [], [inp for inp in n["inputs"] if inp["op"] == "multiply"]
+    ids, inputs = [], [inp for inp in n["inputs"] if inp["op"] in ("multiply", "divide")]
     for k in range(0, len(adds), size):
         pid = f"{base}#{k // size + 1}"
         folded[pid] = {"value": 0.0, "own": False, "factor": 1.0, "clamped": False, "min": 0.0, "max": 0.0,

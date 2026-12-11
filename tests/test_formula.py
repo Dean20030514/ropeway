@@ -403,6 +403,31 @@ class SliderTest(unittest.TestCase):
         self.assertGreater(abs(run_drivers(broken, cut, ["y"], own, {})["y"] - F.evaluate(g, lambda s: 0.0, own)["y"]),
                            1.0)
 
+    def test_product_node(self):
+        # a bone's scale over its parent's (plan item 21.1): a product of controls divided by others
+        g = slider_graph()
+        g["head"] = control(1.0, [add("preset", 0.5)], 0, 10, clamped=False)
+        g["jaw"] = control(1.0, [add("smile", 0.25), add("long", 0.01)], 0, 10, clamped=False)
+        folded = F.fold(g, ["head", "jaw", "dial"], SLIDERS)
+        nodes = {"jaw/head": F.product_node(folded, ["jaw", "dial"], ["head"]),
+                 "1/head": F.product_node(folded, [], ["head"]), "dial": F.product_node(folded, ["dial"])}
+        self.assertEqual(nodes["dial"], 0.3)
+        folded.update(nodes)
+        targets = ["jaw/head", "1/head"]
+        drivers, cut = F.plan_drivers(folded, targets, slider_key)
+        self.assertTrue(drivers["1/head"][0].startswith("1.0/"), drivers["1/head"][0])
+        rng = random.Random(4)
+        for _ in range(100):
+            own = {"preset": rng.uniform(0, 1), "smile": rng.uniform(-1, 1), "wide": rng.uniform(-1.5, 1.5)}
+            want = F.evaluate(g, lambda s: 0.0, own)
+            got = run_drivers(drivers, cut, targets, own, {k: 0.0 for k in SCALES})
+            self.assertAlmostEqual(got["jaw/head"], want["jaw"] * 0.3 / want["head"], delta=1e-6)
+            self.assertAlmostEqual(got["1/head"], 1.0 / want["head"], delta=1e-9)
+            self.assertAlmostEqual(F.node_value(folded["jaw/head"], want), want["jaw"] * 0.3 / want["head"],
+                                   delta=1e-9)
+        with self.assertRaises(F.FormulaError):
+            F.product_node({"z": 0.0}, [], ["z"])
+
     def test_single_input_too_long_fails(self):
         keys = [[k * 3.0 - 60.0, (k % 7) / 7.0 + k / 1000.0] for k in range(41)]
         g = {"y": control(0.0, [{"op": "spline", "source": bone("forearm", "y"), "keys": keys,

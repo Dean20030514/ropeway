@@ -488,14 +488,14 @@ const FITTED_SAMPLES = 2048;
 
 function fittedToOf(f, sliders, extra) {
     // Object.fitted_to (plan item 12.4) naming the reference figure of family item f (measured, not written): bone
-    // centres as exportFigureData() reads them (sliders at 0) and evenly spaced vertices of its rest shape, and the
-    // vertices `extra` (indices) lists too
+    // centres as exportFigureData() reads them (pose sliders at 0) and evenly spaced vertices of its rest shape, and
+    // the vertices `extra` (indices) lists too
     const node = f.entry.node;
     const nv = f.rest.length / 3;
     const centers = {};
     const saved = [];
     try {
-        Object.keys(sliders || {}).forEach(function (id) { setRaw(sliders[id].prop, 0, saved); });
+        zeroPoseSliders(sliders, saved);
         sortedBones(node).forEach(function (b) { centers[String(b.getName())] = vec3(b.getOrigin()); });
     } finally {
         restorePose(saved);
@@ -624,6 +624,50 @@ function makeDrivenTest(isSource) {
     return function (prop) { return test(prop, 0); };
 }
 
+function makeDriverKeys(keyOf) {
+    // keys(prop): { key: true } for every property prop takes its value from (ERC links, a link, a follow link), or
+    // one of theirs, and so on, prop itself included, that keyOf(p) gives a key for. One walk for all the keys, where
+    // makeDrivenTest() would walk once per key (shapeGroups()).
+    const memo = {};
+
+    function keys(prop, depth) {
+        if (!prop || depth > 16) {
+            return {};
+        }
+        const owner = prop.getOwner ? prop.getOwner() : null;
+        const id = (owner ? nodeKey(owner) : "?") + "|" + prop.getName();
+        if (memo[id] !== undefined) {
+            return memo[id];
+        }
+        const out = {};
+        memo[id] = out; // cycle guard: what a cycle adds is left out
+        const own = keyOf(prop);
+        if (own) {
+            out[own] = true;
+        }
+        const drivers = [];
+        const n = prop.getNumControllers ? prop.getNumControllers() : 0;
+        for (let i = 0; i < n; i++) {
+            const c = prop.getController(i);
+            if (c && c.getProperty) {
+                drivers.push(c.getProperty());
+            }
+        }
+        if (prop.isLinked && prop.isLinked() && prop.getLinkProperty) {
+            drivers.push(prop.getLinkProperty());
+        }
+        if (prop.getFollowProperty) {
+            drivers.push(prop.getFollowProperty());
+        }
+        drivers.forEach(function (p) {
+            Object.keys(keys(p, depth + 1)).forEach(function (k) { out[k] = true; });
+        });
+        return out;
+    }
+
+    return function (prop) { return keys(prop, 0); };
+}
+
 function controlIdOf(prop) {
     // format/SPEC.md Control.id: <owner>:<property>
     const o = prop.getOwner ? prop.getOwner() : null;
@@ -646,17 +690,26 @@ function resolveProperty(prop) {
 
 function sliderGroupOf(path) {
     // the group a control is offered under in Send to Blender: /Pose Controls/Head/<group> for the face,
-    // /Pose Controls/<group> for the body; null outside /Pose Controls (shapes under /Actor are never sliders)
+    // /Pose Controls/<group> for the body, /Actor/<group>/<subgroup> for the shape (plan item 21.1: Genesis 9's
+    // /Actor/Head/Face, /Actor/People/Feminine, ...); null elsewhere
     const parts = String(path).split("/");
-    if (parts[1] !== "Pose Controls" || parts.length < 3) {
+    if (parts.length < 3) {
         return null;
     }
-    return parts.slice(0, parts[2] === "Head" && parts.length > 3 ? 4 : 3).join("/");
+    if (parts[1] === "Pose Controls") {
+        return parts.slice(0, parts[2] === "Head" && parts.length > 3 ? 4 : 3).join("/");
+    }
+    return parts[1] === "Actor" ? parts.slice(0, Math.min(parts.length, 4)).join("/") : null;
+}
+
+function isShapeKey(key) {
+    // a shape group's key (sliderGroupOf): its sliders are shape sliders (format/SPEC.md "Sliders", Control.shape)
+    return String(key).indexOf("/Actor/") === 0;
 }
 
 function sliderCandidates(figure) {
-    // the visible numeric properties of a figure node and of its morphs under /Pose Controls:
-    // [{ prop (resolved), id, label, group (its path), key (sliderGroupOf) }]
+    // the visible numeric properties of a figure node and of its morphs under /Pose Controls and /Actor:
+    // [{ prop (resolved), id, label, group (its path), key (sliderGroupOf), shape (a shape group's) }]
     const out = [];
     const seen = {};
     function add(p) {
@@ -674,7 +727,7 @@ function sliderCandidates(figure) {
             return;
         }
         seen[id] = true;
-        out.push({ prop: r, id: id, label: String(p.getLabel()), group: path, key: key });
+        out.push({ prop: r, id: id, label: String(p.getLabel()), group: path, key: key, shape: isShapeKey(key) });
     }
     for (let i = 0; i < figure.getNumProperties(); i++) {
         add(figure.getProperty(i));
@@ -687,15 +740,186 @@ function sliderCandidates(figure) {
 }
 
 function sliderGroups(nodes) {
-    // the slider groups of the figures that would be exported (not fitted to another one): [{ key, count }], sorted
+    // the pose control groups of the figures that would be exported (not fitted to another one): [{ key, count }],
+    // sorted; the shape groups are shapeGroups()'s
     const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
     const counts = {};
     entries.forEach(function (e) {
         if (e.type === "figure" && !e.conform && !isStrands(e.node)) {
-            sliderCandidates(e.node).forEach(function (c) { counts[c.key] = (counts[c.key] || 0) + 1; });
+            sliderCandidates(e.node).forEach(function (c) {
+                if (!c.shape) {
+                    counts[c.key] = (counts[c.key] || 0) + 1;
+                }
+            });
         }
     });
     return Object.keys(counts).sort().map(function (k) { return { key: k, count: counts[k] }; });
+}
+
+const SHAPE_KEY_BYTES = 12; // a Blender shape key holds every vertex: 3 float32 each
+
+function scaleHelperBones(bones, scaled) {
+    // the bones Blender gives a scale helper when `scaled` (name -> true) get scale channels: those and the bones that
+    // do not inherit scale under one (src/dbb_format/sliders.py scale_helpers); bones: [{ name, parent, inherits }]
+    const by = {};
+    bones.forEach(function (b) { by[b.name] = b; });
+    const memo = {};
+    function dynamic(name, depth) {
+        const b = by[name];
+        if (!b || depth > 256) {
+            return false;
+        }
+        if (memo[name] === undefined) {
+            memo[name] = !!scaled[name] || (b.inherits && !!b.parent && dynamic(b.parent, depth + 1));
+        }
+        return memo[name];
+    }
+    const out = {};
+    bones.forEach(function (b) {
+        if (scaled[b.name] || (!b.inherits && b.parent && dynamic(b.parent, 0))) {
+            out[b.name] = true;
+        }
+    });
+    return out;
+}
+
+function shapeGroups(nodes) {
+    // the shape groups of the figures that would be exported (not fitted to another one), for Send to Blender's
+    // dialog (plan item 21.1): [{ key, count, morphs, bytes, helpers }], sorted by key, only groups with a shape
+    // control that moves something of the figure itself (the others act on fitted figures only and stay baked, as
+    // exportPackage() leaves them). count: those controls; morphs: the shape keys they drive (the figure's and its
+    // fitted figures' morphs with deltas); bytes: what those shape keys take in Blender; helpers: the helper bones
+    // Blender adds for them (format/SPEC.md "Sliders"; the Blender importer's add_slider_helpers). A shape key or bone
+    // that several groups drive counts in each. Fitted figures' projected morphs that Daz has not made yet are not
+    // counted.
+    const entries = collectEntries(nodes && nodes.length ? nodes : Scene.getSelectedNodeList(), []);
+    const byKey = {};
+    entries.forEach(function (e) { byKey[nodeKey(e.node)] = e; });
+    function rootOf(e) {
+        for (let k = 0; e && e.conform && k < 8; k++) {
+            e = byKey[nodeKey(e.conform)] || null;
+        }
+        return e;
+    }
+    const groups = {};
+    function group(key) {
+        if (!groups[key]) {
+            groups[key] = { key: key, used: {}, morphs: 0, bytes: 0, piv: {}, off: {}, fig: 0 };
+        }
+        return groups[key];
+    }
+    entries.forEach(function (e) {
+        if (e.type !== "figure" || e.conform || isStrands(e.node)) {
+            return;
+        }
+        const keyOfId = {};
+        sliderCandidates(e.node).forEach(function (c) {
+            if (c.shape) {
+                keyOfId[c.id] = c.key;
+            }
+        });
+        if (!Object.keys(keyOfId).length) {
+            return;
+        }
+        const driversOf = makeDriverKeys(function (p) {
+            const id = controlIdOf(resolveProperty(p));
+            return keyOfId[id] ? id : null;
+        });
+        const isPoseDriven = makePoseDrivenTest();
+        const used = {};
+        function groupsOf(prop, onlyUsed) {
+            // the groups of the shape controls prop reads; onlyUsed: of those that move the figure itself, else they
+            // are marked as such
+            const out = {};
+            Object.keys(driversOf(prop)).forEach(function (id) {
+                if (onlyUsed && !used[id]) {
+                    return;
+                }
+                if (!onlyUsed) {
+                    used[id] = true;
+                    group(keyOfId[id]).used[id] = true;
+                }
+                out[keyOfId[id]] = true;
+            });
+            return Object.keys(out).map(group);
+        }
+        function morphsOfEntry(f, onlyUsed) {
+            const geo = f.node.inherits("DzGeometryShellNode") || isStrands(f.node) ? null : geometryOf(f.node);
+            if (!geo) {
+                return;
+            }
+            const nv = geo.mesh.getNumVertices();
+            morphsOf(geo.obj).forEach(function (m) {
+                const ctl = m.getValueControl();
+                if (Object.keys(driversOf(ctl)).length && hasDeltas(m, nv)) {
+                    groupsOf(ctl, onlyUsed).forEach(function (g) { g.morphs++; g.bytes += nv * SHAPE_KEY_BYTES; });
+                }
+            });
+        }
+        // the figure itself: its morphs, bone channels, centres, ends and scale; bone names qualified by the figure
+        // (two figures of the same kind)
+        morphsOfEntry(e, false);
+        const fk = nodeKey(e.node) + "|";
+        const bones = [];
+        const scaled = {};
+        let rootBones = 0;
+        sortedBones(e.node).forEach(function (b) {
+            const bone = fk + String(b.getName());
+            const p = b.getNodeParent();
+            const parent = p && p.inherits("DzBone") ? fk + String(p.getName()) : null;
+            bones.push({ name: bone, parent: parent, inherits: !!b.inheritsScale() });
+            rootBones += parent ? 0 : 1;
+            CHANNEL_GETTERS.forEach(function (g) {
+                const c = b[g[0]]();
+                if (!c || !c.getNumControllers()) {
+                    return;
+                }
+                const gs = groupsOf(c, false);
+                if (!gs.length || isPoseDriven(c)) {
+                    return; // a driven channel: the bone itself, no helper
+                }
+                gs.forEach(function (gr) {
+                    if (g[1] !== "scale") {
+                        gr.off[bone] = true;
+                    } else if (g[2] === "general") {
+                        (scaled[gr.key] = scaled[gr.key] || {})[bone] = true;
+                    }
+                });
+            });
+            PIVOT_GETTERS.forEach(function (g) {
+                const c = b[g[0]] ? b[g[0]]() : null;
+                if (c && c.getNumControllers && c.getNumControllers()) {
+                    groupsOf(c, false).forEach(function (gr) { gr.piv[bone] = true; });
+                }
+            });
+            END_GETTERS.forEach(function (g) {
+                const c = b[g[0]] ? b[g[0]]() : null;
+                if (c && c.getNumControllers && c.getNumControllers()) {
+                    groupsOf(c, false); // no helper, but the control moves the figure
+                }
+            });
+        });
+        const fs = e.node.getScaleControl ? e.node.getScaleControl() : null;
+        if (fs && fs.getNumControllers && fs.getNumControllers() && !isPoseDriven(fs)) {
+            groupsOf(fs, false).forEach(function (gr) { gr.fig += rootBones; });
+        }
+        // the bones a group's scales give a scale helper: those it scales and those that do not inherit scale under one
+        Object.keys(scaled).forEach(function (k) {
+            Object.keys(scaleHelperBones(bones, scaled[k])).forEach(function (n) { groups[k].off[n] = true; });
+        });
+        // its fitted figures: the shape keys of the controls that move the figure
+        entries.forEach(function (f) {
+            if (f.conform && rootOf(f) === e) {
+                morphsOfEntry(f, true);
+            }
+        });
+    });
+    return Object.keys(groups).sort().filter(function (k) { return Object.keys(groups[k].used).length; })
+        .map(function (k) {
+            const g = groups[k];
+            return { key: k, count: Object.keys(g.used).length, morphs: g.morphs, bytes: g.bytes,
+                helpers: 2 * Object.keys(g.piv).length + Object.keys(g.off).length + g.fig };
+        });
 }
 
 function setRaw(prop, value, saved) {
@@ -710,6 +934,16 @@ function setRaw(prop, value, saved) {
     }
     saved.push([prop, raw, locked]);
     change(prop, value);
+}
+
+function zeroPoseSliders(sliders, saved) {
+    // the pose sliders' own values at 0, for measuring the rest shape and the skeleton; shape sliders stay at their
+    // value (format/SPEC.md "Sliders"). sliders: control id -> { prop, shape, ... }; saved is for restorePose()
+    Object.keys(sliders || {}).forEach(function (id) {
+        if (!sliders[id].shape) {
+            setRaw(sliders[id].prop, 0, saved);
+        }
+    });
 }
 
 // ---------------------------------------------------------------- keys the exporter must not leave behind
@@ -812,6 +1046,7 @@ function followed(prop) {
 }
 
 const PIVOT_GETTERS = [["getOriginXControl", "x"], ["getOriginYControl", "y"], ["getOriginZControl", "z"]];
+const END_GETTERS = [["getEndXControl", "x"], ["getEndYControl", "y"], ["getEndZControl", "z"]];
 const CONSTANT_PART = 1e-6; // degrees or cm: a constant formula that adds no more than this to a channel adds nothing
 
 function exportControls(figure, morphs, nv, warnings, ctx) {
@@ -859,9 +1094,13 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     function record(prop, id, value, clamped, inputs) {
         const lo = prop.getMin ? prop.getMin() : 0, hi = prop.getMax ? prop.getMax() : 0;
         const s = sliders[id];
-        return { id: id, label: s ? s.label : String(prop.getLabel()),
+        const out = { id: id, label: s ? s.label : String(prop.getLabel()),
             group: s ? s.group : String(prop.getPath ? prop.getPath() : ""), value: value, min: Math.min(lo, hi),
             max: Math.max(lo, hi), clamped: clamped, slider: !!s, inputs: inputs };
+        if (s && s.shape) {
+            out.shape = true;
+        }
+        return out;
     }
     function constant(prop, id) {
         return record(prop, id, prop.getValue(), false, []);
@@ -970,18 +1209,20 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     }
     const flags = {};
     function flagsOf(id) {
-        // { slider, bone }: whether the exported control is a slider or reads one, and whether it reads a bone,
-        // directly or through other controls (format/SPEC.md rules 13 and 14 check the same)
+        // { slider, shape, bone }: whether the exported control is a slider or reads one, a shape slider or reads
+        // one, and whether it reads a bone, directly or through other controls (format/SPEC.md rules 13 and 14 check
+        // the same)
         if (flags[id]) {
             return flags[id];
         }
-        flags[id] = { slider: false, bone: false }; // cycle guard
+        flags[id] = { slider: false, shape: false, bone: false }; // cycle guard
         const c = controls[id];
-        const f = { slider: !!(c && c.slider), bone: false };
+        const f = { slider: !!(c && c.slider), shape: !!(c && c.shape), bone: false };
         (c ? c.inputs : []).forEach(function (inp) {
             if (inp.source.control !== undefined) {
                 const s = flagsOf(inp.source.control);
                 f.slider = f.slider || s.slider;
+                f.shape = f.shape || s.shape;
                 f.bone = f.bone || s.bone;
             } else {
                 f.bone = true;
@@ -994,6 +1235,7 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
     const roots = [];
     const correctives = {};
     const kinds = {};
+    const bases = {}; // expression morphs that read a shape slider: in the rest shape at their value (Morph.base)
     morphs.forEach(function (m) {
         const ctl = m.getValueControl();
         const name = String(m.getName());
@@ -1009,12 +1251,36 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
         }
         correctives[name] = id;
         kinds[name] = flagsOf(id).slider ? "expression" : "corrective";
+        if (flagsOf(id).shape) {
+            bases[name] = true;
+        }
         roots.push(id);
     });
     const driven = [];
     const offsets = [];
     const pivots = [];
+    const scales = [];
     const targetBones = ctx.targetBones || {};
+    function scaleChannel(c, bone, axis) {
+        // a scale that a slider gives but not the pose: the general one a scale channel (format/SPEC.md "Sliders"),
+        // a per-axis one stays at its value in BonePose (Genesis 9's shape controls have none)
+        const where = bone === null ? "the figure's" : bone;
+        if (!isSliderDriven(c) || isPoseDriven(c)) {
+            return;
+        }
+        if (axis !== "general") {
+            warnings.push(label + ": " + where + " scale " + axis + " follows a slider; its current value is used");
+            return;
+        }
+        const id = idOf(c);
+        controls[id] = null;
+        controls[id] = formulaOf(c, id); // the whole scale: own value kept, unlike an offset channel's
+        if (constOf(id) !== null || flagsOf(id).bone) {
+            return;
+        }
+        scales.push({ bone: bone, control: id });
+        roots.push(id);
+    }
     sortedBones(figure).forEach(function (b) {
         const bone = String(b.getName());
         if (fitted && targetBones[bone]) {
@@ -1025,14 +1291,12 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             if (!c || !c.getNumControllers()) {
                 return;
             }
-            const pose = isPoseDriven(c);
-            const live = pose || isSliderDriven(c);
             if (g[1] === "scale") {
-                if (live && !pose) {
-                    warnings.push(label + ": " + bone + " scale " + g[2] + " follows a slider; its current value is used");
-                }
+                scaleChannel(c, bone, g[2]);
                 return;
             }
+            const pose = isPoseDriven(c);
+            const live = pose || isSliderDriven(c);
             // a formula neither the pose nor a slider moves adds the same in every pose: left out when that is 0
             // (getValue() is the own value then; checked first, as most such channels add nothing)
             if (!live && Math.abs(c.getValue() - rawValue(c)) <= CONSTANT_PART) {
@@ -1078,10 +1342,39 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
             pivots.push({ bone: bone, axis: g[1], control: id });
             roots.push(id);
         });
+        // ends a shape slider moves: written for plan item 21.2, they move no vertex (format/SPEC.md "Sliders")
+        END_GETTERS.forEach(function (g) {
+            const p = b[g[0]] ? b[g[0]]() : null;
+            if (!p || !p.getNumControllers || !p.getNumControllers() || !isSliderDriven(p)) {
+                return;
+            }
+            const id = idOf(p);
+            controls[id] = null;
+            controls[id] = formulaOf(p, id);
+            if (constOf(id) !== null || !flagsOf(id).shape) {
+                return;
+            }
+            pivots.push({ bone: bone, axis: g[1], control: id, point: "end" });
+            roots.push(id);
+        });
     });
-    if (!fitted) {
-        Object.keys(sliders).forEach(function (id) {
-            roots.push(visit(sliders[id].prop).control);
+    if (!fitted && figure.getScaleControl) {
+        // the figure node's scale (13 of Genesis 9's shape controls), about the node's origin: Blender scales the
+        // skeleton about the armature's origin, so a figure whose centre is elsewhere keeps the scale it has
+        const fs = figure.getScaleControl();
+        const o = figure.getOrigin ? vec3(figure.getOrigin()) : [0, 0, 0];
+        const fsLive = fs && fs.getNumControllers && fs.getNumControllers() && isSliderDriven(fs) && !isPoseDriven(fs);
+        if (fsLive && Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) > CONSTANT_PART) {
+            warnings.push(label + ": the figure's scale follows a slider but its centre is not at its origin; "
+                + "its current value is used");
+        } else if (fs) {
+            scaleChannel(fs, null, "general");
+        }
+        [["getXScaleControl", "x"], ["getYScaleControl", "y"], ["getZScaleControl", "z"]].forEach(function (g) {
+            const c = figure[g[0]] ? figure[g[0]]() : null;
+            if (c && c.getNumControllers && c.getNumControllers()) {
+                scaleChannel(c, null, g[1]);
+            }
         });
     }
     // only what the roots read
@@ -1100,7 +1393,26 @@ function exportControls(figure, morphs, nv, warnings, ctx) {
         out.push(controls[id]);
     }
     roots.forEach(reach);
-    return { controls: out, driven: driven, offsets: offsets, pivots: pivots, correctives: correctives, kinds: kinds };
+    // the sliders: pose sliders always; a shape slider only when something of this figure reads it (directly or
+    // through other controls, pose sliders included): shape controls that act on fitted figures only stay baked
+    // (Genesis 9's eyelash and toon-eye shapes, plan.md "已答复" 29), `unused` for the caller to leave out of the
+    // fitted figures' sliders
+    const unused = [];
+    if (!fitted) {
+        const ids = Object.keys(sliders);
+        ids.forEach(function (id) {
+            if (!sliders[id].shape) {
+                reach(visit(sliders[id].prop).control);
+            }
+        });
+        ids.forEach(function (id) {
+            if (sliders[id].shape && !keep[id]) {
+                unused.push(id);
+            }
+        });
+    }
+    return { controls: out, driven: driven, offsets: offsets, pivots: pivots, scales: scales, correctives: correctives,
+        kinds: kinds, bases: bases, unused: unused };
 }
 
 function readDeltas(morph, nv, cache) {
@@ -1299,28 +1611,32 @@ function restorePose(saved) {
 function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     // family: [{ entry, geo, morphs, rest(Float64Array), records: [], corr }], the root figure first, then its
     // followers; corr: what exportControls() found for that figure, or null; sliders: the root's (control id ->
-    // { prop, ... }). Everything is measured with the root figure in its rest pose and the sliders at 0, so the rest
-    // shape is what Daz shows with every bone channel and slider at 0 (correctives that are not exported at their rest
-    // values included) whatever the current pose and expression. Morph values are switched to measure what each
-    // exported shape morph does (including morphs it drives through formulas); the pose and the values are restored
-    // afterwards. Sets f.rest (rest shape) and f.records (Morph records). restOnly (a pose update): the rest shape
-    // alone, the morphs a whole export would carry at 0 as there, and no records. zero (a slider update): the pose
-    // controls set to 0 for the measuring instead of the sliders (every one that could be a slider).
+    // { prop, ... }). Everything is measured with the root figure in its rest pose and the pose sliders at 0, so the
+    // rest shape is what Daz shows with every bone channel and pose slider at 0 and the shape as it is (correctives
+    // that are not exported at their rest values included) whatever the current pose and expression. Morph values are
+    // switched to measure what each exported shape morph does (including morphs it drives through formulas); the pose
+    // and the values are restored afterwards. Sets f.rest (rest shape) and f.records (Morph records). restOnly (a
+    // pose update): the rest shape alone, the morphs a whole export would carry at 0 as there, and no records. zero
+    // (a slider update): the pose controls set to 0 for the measuring instead of the sliders (every one that could be
+    // a slider).
     sliders = sliders || {};
     zero = zero || sliders;
     const isPoseDriven = makePoseDrivenTest();
     const isSliderDriven = makeSliderDrivenTest(sliders);
     // the root's correctives and expression morphs; on followers also every follower's own (a geograft follows its
-    // target's), with their kinds (the root's first)
-    const rootSet = {}, anySet = {}, kindOf = {};
+    // target's), with their kinds (the root's first); those that read a shape slider stay in the rest shape at their
+    // value there, their `base` (format/SPEC.md "Sliders")
+    const rootSet = {}, anySet = {}, kindOf = {}, basedSet = {};
     family.forEach(function (f, fi) {
         Object.keys(f.corr ? f.corr.correctives : {}).forEach(function (n) {
             anySet[n] = true;
             kindOf[n] = kindOf[n] || f.corr.kinds[n];
+            if (f.corr.bases && f.corr.bases[n]) { basedSet[n] = true; }
             if (fi === 0) { rootSet[n] = true; }
         });
     });
     function exportedIn(fi, m) { return !!(fi === 0 ? rootSet : anySet)[String(m.getName())]; }
+    function basedIn(fi, m) { return exportedIn(fi, m) && !!basedSet[String(m.getName())]; }
     const wantedNames = {};
     (opts.morphs || []).forEach(function (n) { wantedNames[String(n)] = true; });
 
@@ -1361,16 +1677,17 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
     const pose = [];
     try {
         setRestPose(family[0].entry.node, pose);
-        Object.keys(zero).forEach(function (id) { setRaw(zero[id].prop, 0, pose); });
+        zeroPoseSliders(zero, pose);
         toggles.forEach(function (t) { change(t.ctl, 0); });
         const v0 = readValues(family);
 
         // rest shape: base geometry plus every morph at its rest-pose value with the exported morphs at 0 (exported
-        // correctives left out: their shape keys follow the pose)
+        // correctives left out: their shape keys follow the pose; those that read a shape slider are in at their
+        // value, their shape keys taking what the shape adds to it)
         family.forEach(function (f, fi) {
             const nv = f.rest.length / 3; // 0 for strands (no mesh)
             v0[fi].forEach(function (value, mi) {
-                if (value === 0 || exportedIn(fi, f.morphs[mi])) {
+                if (value === 0 || (exportedIn(fi, f.morphs[mi]) && !basedIn(fi, f.morphs[mi]))) {
                     return;
                 }
                 const deltas = readDeltas(f.morphs[mi], nv, deltaCache);
@@ -1445,7 +1762,7 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
         // morph without one follows the morph of the same name on the figure it is fitted to
         (restOnly ? [] : family).forEach(function (f, fi) {
             const nv = f.rest.length / 3;
-            f.morphs.forEach(function (m) {
+            f.morphs.forEach(function (m, mi) {
                 const name = String(m.getName());
                 if (!exportedIn(fi, m)) {
                     return;
@@ -1455,7 +1772,7 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
                     return;
                 }
                 const ctl = m.getValueControl();
-                f.records.push({
+                const rec = {
                     name: name,
                     label: String(ctl.getLabel()),
                     group: String(ctl.getPath ? ctl.getPath() : "") || "/Morphs",
@@ -1466,7 +1783,11 @@ function processFamilyMorphs(family, opts, warnings, sliders, restOnly, zero) {
                     source_url: assetUrl(m),
                     deltas: deltas.map(function (d) { return d.slice(); }),
                     control: f.corr && f.corr.correctives[name] !== undefined ? f.corr.correctives[name] : null,
-                });
+                };
+                if (basedIn(fi, m) && rec.kind === "expression") {
+                    rec.base = v0[fi][mi];
+                }
+                f.records.push(rec);
             });
         });
     } finally {
@@ -1707,15 +2028,16 @@ function sortedBones(figure) {
 }
 
 function exportFigureData(node, nv, warnings, sliders, noWeights) {
-    // sliders: the root figure's (control id -> { prop, ... }); centres and end points are read with them at 0, the
-    // pose as Daz shows it (format/SPEC.md "Sliders"); noWeights (a pose update): the skinning method without weights
+    // sliders: the root figure's (control id -> { prop, ... }); centres and end points are read with the pose sliders
+    // at 0 and the shape sliders as they are, the pose as Daz shows it (format/SPEC.md "Sliders"); noWeights (a pose
+    // update): the skinning method without weights
     const bones = sortedBones(node);
     const skeleton = [];
     const pose = [];
     const atZero = {};
     const saved = [];
     try {
-        Object.keys(sliders || {}).forEach(function (id) { setRaw(sliders[id].prop, 0, saved); });
+        zeroPoseSliders(sliders, saved);
         bones.forEach(function (b) { atZero[b.getName()] = [vec3(b.getOrigin()), vec3(b.getEndPoint())]; });
     } finally {
         restorePose(saved);
@@ -2100,7 +2422,7 @@ function exportHD(node, root, folder, id, mesh, worldMatrix, warnings, sliders) 
     let n = 0;
     try {
         setRestPose(root, pose);
-        Object.keys(sliders || {}).forEach(function (sid) { setRaw(sliders[sid].prop, 0, pose); });
+        zeroPoseSliders(sliders, pose);
         change(lod, 1); // "High Resolution"
         change(view, level);
         obj.forceCacheUpdate(node, false);
@@ -3016,10 +3338,15 @@ function exportPackageNow(opts) {
         return rootKey;
     }
 
-    // sliders: every root figure's visible pose controls in the groups opts.sliders names (format/SPEC.md "Sliders";
-    // none without opts.sliders)
+    // sliders: every root figure's visible pose controls in the groups opts.sliders names, and its shape controls in
+    // the shape groups it names (format/SPEC.md "Sliders"; none without opts.sliders)
     const sliderKeys = {};
     (opts.sliders || []).forEach(function (k) { sliderKeys[String(k)] = true; });
+    if (slidersOnly && Object.keys(sliderKeys).some(isShapeKey)) {
+        return { ok: false, folder: folder, objects: [], warnings: warnings.concat(["sliders only: shape groups "
+            + "cannot be added to a figure already in Blender; send the whole figure with them ticked"]),
+            timings: timings };
+    }
     const slidersOf = {};
     const candidatesOf = {}; // a slider update measures the rest shape with every one of them at 0
     const none = [];
@@ -3030,7 +3357,7 @@ function exportPackageNow(opts) {
         const chosen = {};
         const all = {};
         sliderCandidates(e.node).forEach(function (c) {
-            all[c.id] = { prop: c.prop, label: c.label, group: c.group };
+            all[c.id] = { prop: c.prop, label: c.label, group: c.group, shape: c.shape };
             if (sliderKeys[c.key]) {
                 chosen[c.id] = all[c.id];
             }
@@ -3075,10 +3402,23 @@ function exportPackageNow(opts) {
         return out;
     }
     const figures = entries.filter(function (e) { return e.type === "figure" && opts.correctives !== false; });
-    figures.forEach(function (e) {
+    // the root figures first: their shape sliders that move nothing of the figure itself are left out before the
+    // fitted figures read the sliders (they stay baked, format/SPEC.md "Sliders")
+    figures.filter(function (e) { return !e.conform; }).concat(figures.filter(function (e) { return !!e.conform; }))
+        .forEach(function (e) {
         // fitted figures are read again below; this pass only finds their own correctives to prime
         const corr = controlsOf(e, e.conform || e.reference ? [] : warnings);
         corrOf[nodeKey(e.node)] = corr;
+        if (!e.conform && corr.unused.length) {
+            const chosen = slidersOf[nodeKey(e.node)] || {};
+            const labels = corr.unused.map(function (id) { return chosen[id] ? chosen[id].label : id; });
+            corr.unused.forEach(function (id) { delete chosen[id]; });
+            if (!e.reference) {
+                warnings.push(e.node.getLabel() + ": " + labels.length + " shape control(s) move nothing of the "
+                    + "figure itself and stay baked: " + labels.slice(0, 8).join(", ")
+                    + (labels.length > 8 ? ", ..." : ""));
+            }
+        }
         if (!e.conform) {
             Array.prototype.push.apply(correctiveNames, Object.keys(corr.correctives));
         } else if (Object.keys(corr.correctives).length) {
@@ -3279,6 +3619,12 @@ function exportPackageNow(opts) {
                 record.driven_channels = corr ? corr.driven : [];
                 record.offset_channels = corr ? corr.offsets : [];
                 record.driven_pivots = corr ? corr.pivots : [];
+                if (corr && corr.scales.length && slidersOnly) { // format/SPEC.md rule 26
+                    warnings.push(record.label + ": sliders only: the scales the added sliders give are not added; "
+                        + "their current values are used");
+                } else if (corr && corr.scales.length) {
+                    record.scale_channels = corr.scales;
+                }
             }
             if (anim && anim.byKey[nodeKey(node)]) {
                 record.animation = anim.byKey[nodeKey(node)];
@@ -3354,6 +3700,7 @@ module.exports = {
     FORMAT_VERSION: FORMAT_VERSION,
     exportPackage: exportPackage,
     sliderGroups: sliderGroups,
+    shapeGroups: shapeGroups,
     sceneCameras: sceneCameras,
     cameraRecord: cameraRecord, // dbb_import.js reads back the cameras it loads
     sceneLights: sceneLights,

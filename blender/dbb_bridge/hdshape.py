@@ -47,18 +47,24 @@ CHANNELS = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_
 
 
 def _rest_pose(rig):
-    """Puts rig at rest; returns what _put_back_pose() needs. The channels themselves are kept: a matrix_basis set back
-    is decomposed again, off in the last digits."""
-    saved = [(pb, [tuple(getattr(pb, c)) for c in CHANNELS]) for pb in rig.pose.bones] if rig else []
-    for pb, _ in saved:
+    """Puts rig at rest, its constraints muted (shape sliders' helpers move and scale bones at the shape sent, plan
+    item 21.1); returns what _put_back_pose() needs. The channels themselves are kept: a matrix_basis set back is
+    decomposed again, off in the last digits."""
+    saved = [(pb, [tuple(getattr(pb, c)) for c in CHANNELS], [(con, con.mute) for con in pb.constraints])
+             for pb in rig.pose.bones] if rig else []
+    for pb, _, cons in saved:
         pb.matrix_basis.identity()
+        for con, _ in cons:
+            con.mute = True
     return saved
 
 
 def _put_back_pose(saved):
-    for pb, values in saved:
+    for pb, values, cons in saved:
         for c, v in zip(CHANNELS, values):
             setattr(pb, c, v)
+        for con, mute in cons:
+            con.mute = mute
 
 
 def evaluated_points(context, obj):

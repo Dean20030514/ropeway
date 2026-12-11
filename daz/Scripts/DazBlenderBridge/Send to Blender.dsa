@@ -12,8 +12,9 @@
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
 // animation, simulation, poseOnly, allCameras, allLights, send, mailbox, contentDirs } to DzScript.execute(); nothing
 // is shown
-// then, and nothing is sent unless send is true. sliders: the pose control groups to keep adjustable (dbb_export.js
-// sliderGroups() keys; none when left out); animation: export the play range frame by frame; simulation (with
+// then, and nothing is sent unless send is true. sliders: the pose control and shape groups to keep adjustable
+// (dbb_export.js sliderGroups() and shapeGroups() keys; none when left out); animation: export the play range frame
+// by frame; simulation (with
 // animation): the shape of every simulated object at every frame (dForce results); poseOnly (plan item 14.2): only the
 // pose, slider values and animation of figures already in Blender (format/SPEC.md "Pose updates"); slidersOnly (plan
 // item 14.3): the groups in sliders added to figures already in Blender (format/SPEC.md "Slider updates"); allCameras
@@ -60,6 +61,14 @@
         });
         return off;
     }
+    // the shape groups ticked last time (plan item 21.1); a shape group starts unticked
+    function shapesOn() {
+        const on = {};
+        String(settings.getStringValue("shapesOn", "")).split("\n").forEach(function (k) {
+            if (k) { on[k] = true; }
+        });
+        return on;
+    }
     // the dialog was accepted at least once (it saves every setting then)
     function hasSaved() {
         return String(settings.getStringValue("folderParent", "")) !== "";
@@ -71,7 +80,8 @@
         return { folder: settings.getStringValue("folderParent", "") + "/" + selectedName(poseOnly),
             morphs: parseList(settings.getStringValue("morphs", "")), activeMorphs: settings.getBoolValue("activeMorphs", false),
             hd: settings.getBoolValue("hd", false),
-            sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; }),
+            sliders: dbb.sliderGroups(null).map(function (g) { return g.key; }).filter(function (k) { return !off[k]; })
+                .concat(Object.keys(shapesOn())), // a shape group the figures do not have is left out by the export
             animation: animation, simulation: animation && settings.getBoolValue("simulation", true),
             allCameras: !poseOnly && settings.getBoolValue("allCameras", false),
             allLights: !poseOnly && settings.getBoolValue("allLights", false),
@@ -133,6 +143,27 @@
             dlg.addWidget(box);
         }
 
+        // plan item 21.1: shape (/Actor) groups kept adjustable on the figure's own skeleton, with what each costs in
+        // Blender (dbb_export.js shapeGroups()); unticked until the user ticks one
+        const shapes = dbb.shapeGroups(null);
+        const on = shapesOn();
+        const shapeBoxes = [];
+        if (shapes.length) {
+            const box = new DzGroupBox(dlg);
+            box.title = "Shape controls to keep adjustable in Blender (the others are baked at their current value)";
+            const grid = new DzGridLayout(box);
+            const columns = 2;
+            shapes.forEach(function (g, i) {
+                const cb = new DzCheckBox(box);
+                cb.text = g.key.replace(/^\/Actor\//, "") + " (" + g.count + "): " + g.morphs + " shape keys, "
+                    + (g.bytes / 1048576).toFixed(1) + " MB, " + g.helpers + " helper bones";
+                cb.checked = !!on[g.key];
+                grid.addWidget(cb, Math.floor(i / columns), i % columns);
+                shapeBoxes.push({ key: g.key, box: cb });
+            });
+            dlg.addWidget(box);
+        }
+
         const hdBox = new DzCheckBox(dlg);
         hdBox.text = "Export HD detail (the subdivided shape of HD morphs that are on; large files)";
         hdBox.checked = settings.getBoolValue("hd", false);
@@ -179,6 +210,8 @@
             const kind = slidersBox.checked ? "sliders" : poseBox.checked;
             hdBox.enabled = camBox.enabled = lightBox.enabled = !kind;
             animBox.enabled = !slidersBox.checked;
+            // a slider update adds pose controls only (format/SPEC.md "Slider updates")
+            shapeBoxes.forEach(function (g) { g.box.enabled = !slidersBox.checked; });
             simBox.enabled = !kind && animBox.checked;
             activeBox.enabled = morphEdit.enabled = !slidersBox.checked;
             // the suggested folder follows; one the user typed stays
@@ -224,11 +257,19 @@
         // a top-up's groups join those the figure has: later pose sends measure the figure with them all at 0
         groupBoxes.forEach(function (g) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !g.box.checked; });
         settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
+        const ticked = function (g) { return g.box.checked; };
+        const keyOf = function (g) { return g.key; };
+        if (!slidersOnly) {
+            // groups the figures do not have now stay remembered for those that have them
+            shapeBoxes.forEach(function (g) { on[g.key] = g.box.checked; });
+            settings.setStringValue("shapesOn", Object.keys(on).filter(function (k) { return on[k]; }).join("\n"));
+        }
         const poseOnly = poseBox.checked;
         const update = poseOnly || slidersOnly;
         return { folder: folder, morphs: parseList(morphEdit.text), activeMorphs: activeBox.checked,
             hd: hdBox.checked && !update,
-            sliders: groupBoxes.filter(function (g) { return g.box.checked; }).map(function (g) { return g.key; }),
+            sliders: groupBoxes.filter(ticked).map(keyOf)
+                .concat(slidersOnly ? [] : shapeBoxes.filter(ticked).map(keyOf)),
             animation: animBox.checked && !slidersOnly, simulation: animBox.checked && simBox.checked && !update,
             allCameras: camBox.checked && !update, allLights: lightBox.checked && !update, poseOnly: poseOnly,
             slidersOnly: slidersOnly,

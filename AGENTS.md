@@ -53,7 +53,8 @@ starting work; the index at the end lists what else to read and when.
   Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
   `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly, slidersOnly, allCameras, allLights, contentDirs})` and its result (`ok`, `folder`,
   `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
-  `sliderGroups(nodes)` (`[{key, count}]`), `sceneCameras()`, `sceneLights()`; `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
+  `sliderGroups(nodes)` (`[{key, count}]`), `shapeGroups(nodes)` (`[{key, count, morphs, bytes, helpers}]`; its keys go
+  in `sliders` too), `sceneCameras()`, `sceneLights()`; `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
   result, `readManifest`, `FORMAT_VERSION` (`tests/test_daz_versions.py`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
   apply_daz_pose, subdivision, animation, set_timeline, set_camera, set_world)` and its result keys (`objects[]` with `object`, `vertices`,
   `faces`, `morphs`, `attached_to` when attached to a figure already in Blender, `updated` for a pose or slider update; `warnings`, `timings`, `scene`, `materials`, `animation`,

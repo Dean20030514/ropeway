@@ -188,6 +188,20 @@ class InheritsScaleTest(unittest.TestCase):
         self.assertEqual(rest["foot"]["rotation"], [0.0, 0.0, 0.0])
         self.assertEqual(rest["foot"]["scale"], [1.0, 1.0, 1.0])
 
+    def test_figure_scale_reaches_every_bone(self):
+        # Daz Studio 6.26 (2026-12-11): Genesis 9 scaled to 0.9 has every bone, those that do not inherit scale too,
+        # at world scale 0.9; only a parent bone's own scale stays out of a child that does not inherit it
+        sk = self.chain(False)
+        pa = dict(bone_pose("a", rot=(0, 0, 90)), general_scale=2.0)
+        obj = mat_mul_all(pose.translation((5.0, 0.0, 0.0)), [[0.9, 0, 0, 0], [0, 0.9, 0, 0], [0, 0, 0.9, 0],
+                                                              [0, 0, 0, 1.0]])
+        world = pose.world_matrices(sk, [pa, bone_pose("b")], obj)
+        self.assertTrue(close([axes.transform_point(world["b"], (0, 10, 0))], [(5.0 - 18.0, 0.0, 0.0)], 1e-9))
+        self.assertTrue(close([axes.transform_point(world["b"], (0, 20, 0))], [(5.0 - 27.0, 0.0, 0.0)], 1e-9))
+        got = pose.channels_from_world(sk, world, obj)
+        self.assertAlmostEqual(got["a"]["scale"][0], 2.0, delta=1e-9)
+        self.assertEqual(got["b"]["scale"], [1.0, 1.0, 1.0])
+
 
 class PivotTest(unittest.TestCase):
     """Joint centres that sliders move (format/SPEC.md "Sliders")."""

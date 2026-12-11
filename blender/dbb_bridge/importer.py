@@ -17,7 +17,7 @@ from itertools import accumulate, chain
 
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from . import cameras, hair, hdshape, lighting, shading
 from .dbb_format import arkit, axes, dson, formula, package, pose, shells, sliders
@@ -330,12 +330,15 @@ FORMULAS = "dbb_formulas"  # on a figure's mesh object: what its drivers are mad
 
 def store_formulas(obj, rec):
     """Keeps on the mesh object of the figure record `rec` what add_correctives drives it from (format/SPEC.md "Slider
-    updates"): controls, morph kinds, driven channels, offsets, centres, skeleton and pose channels."""
+    updates"): controls, morph kinds (and bases), driven channels, offsets, scales, centres and ends (plan item 21.2
+    makes the rest skeleton from them), skeleton and pose channels."""
     obj[FORMULAS] = json.dumps({
         "controls": rec.get("controls", []),
-        "morphs": [{"name": m["name"], "kind": m["kind"], "control": m["control"]} for m in rec["morphs"]
-                   if m["kind"] != "shape"],
+        "morphs": [dict({"name": m["name"], "kind": m["kind"], "control": m["control"]},
+                        **({"base": m["base"]} if "base" in m else {}))
+                   for m in rec["morphs"] if m["kind"] != "shape"],
         "driven_channels": rec.get("driven_channels", []), "offset_channels": rec.get("offset_channels", []),
+        "scale_channels": rec.get("scale_channels", []),
         "driven_pivots": rec.get("driven_pivots", []), "skeleton": rec.get("skeleton", []),
         "pose": [{"bone": p["bone"], "rotation": p["rotation"], "translation": p["translation"]}
                  for p in rec.get("pose", [])],
@@ -543,6 +546,8 @@ def _drive_from(target_obj, obj, rec, only=None):
             continue
         if only is not None:
             kb.driver_remove("value")
+        # the figure's key can leave the follower's own range: a key below its base (a shape slider) is negative
+        kb.slider_min, kb.slider_max = -SHAPE_KEY_LIMIT, SHAPE_KEY_LIMIT
         drv = new_driver(kb, "value").driver
         drv.type = "AVERAGE"
         var = drv.variables.new()
@@ -978,9 +983,11 @@ helper_name = sliders.helper_name  # the helper bone that carries a bone's slide
 LIMITS_CONSTRAINT = "DBB Limits"  # the Limit Rotation constraint with a bone's Daz limits (plan item 17.3)
 # Ferry's constraints at the end of a Daz bone's stack (after Rigify's), in this order: the slider parts, then the
 # limits (Daz clamps what the user dialled plus what formulas add), then the moved joint centre (a clamp after it
-# would keep the translation of the unclamped turn about the moved centre)
-FERRY_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", LIMITS_CONSTRAINT,
-               f"{SLIDER_CONSTRAINT} Centre", f"{SLIDER_CONSTRAINT} Centre Back")
+# would keep the translation of the unclamped turn about the moved centre), then on a root bone the figure's scale
+# (about the armature's origin, as Daz scales the figure node)
+FERRY_ORDER = (f"{SLIDER_CONSTRAINT} Rotation", f"{SLIDER_CONSTRAINT} Location", f"{SLIDER_CONSTRAINT} Scale",
+               LIMITS_CONSTRAINT, f"{SLIDER_CONSTRAINT} Centre", f"{SLIDER_CONSTRAINT} Centre Back",
+               f"{SLIDER_CONSTRAINT} Figure")
 
 
 def order_constraints(pb):
@@ -1078,8 +1085,10 @@ def slider_rig(obj):
 
 def add_sliders(rig, recs):
     """The sliders of a figure and its followers as custom properties of the armature object, at 0 until
-    `set_slider_values` (so that the HD shape is fitted to the rest shape), listed in rig["dbb_sliders"] for the
-    sidebar. Followers read the figure's sliders: one property per control id. Returns how many."""
+    `set_slider_values` (so that the HD shape is fitted to the rest shape), shape sliders at their value from the
+    start (the rest shape is measured with them there, format/SPEC.md "Sliders"; their default too), listed in
+    rig["dbb_sliders"] for the sidebar (`shape` true for shape sliders). Followers read the figure's sliders: one
+    property per control id. Returns how many."""
     meta, seen = [], set()
     for rec in recs:
         for c in rec.get("controls", []):
@@ -1087,16 +1096,17 @@ def add_sliders(rig, recs):
                 continue
             seen.add(c["id"])
             name = sliders.property_name(c["id"])
-            rig[name] = 0.0
+            shape = bool(c.get("shape"))
+            rig[name] = float(c["value"]) if shape else 0.0
             lo, hi = float(c["min"]), float(c["max"])
             ui = rig.id_properties_ui(name)
-            ui.update(default=0.0, description=f"{c['label']} ({c['group']})")
+            ui.update(default=float(c["value"]) if shape else 0.0, description=f"{c['label']} ({c['group']})")
             if hi > lo:
                 ui.update(soft_min=lo, soft_max=hi)
                 if c["clamped"]:
                     ui.update(min=lo, max=hi)
             meta.append({"prop": name, "id": c["id"], "label": c["label"], "group": c["group"],
-                         "key": sliders.group_key(c["group"]), "value": float(c["value"])})
+                         "key": sliders.group_key(c["group"]), "value": float(c["value"]), "shape": shape})
     if meta:
         rig["dbb_sliders"] = meta
     return len(meta)
@@ -1156,11 +1166,84 @@ def arkit_slots(rig):
     return frozenset(t["id"] for t in arkit_layer(rig)["targets"])
 
 
+FIGURE_SCALE_SENT = "dbb_figure_scale"  # on a Daz armature: its figure's scale channel value as sent (plan item 21.1)
+
+
+def figure_deform(rig):
+    """The figure scale's part of the armature's pose (its "figure" helper's move, `add_slider_helpers`) as a Matrix,
+    or None: every bone's posed matrix is this times what the rest of its pose gives."""
+    for b in rig.data.bones:
+        if b.parent is None and "dbb_center" in b:
+            pb = rig.pose.bones.get(helper_name(b.name, "figure"))
+            if pb is not None:
+                return pb.matrix @ pb.bone.matrix_local.inverted()
+    return None
+
+
+def place_figure(rig, rec):
+    """The armature object at the world matrix of the figure record `rec` (a pose update). When the figure's scale is
+    driven (its "figure" helper, `add_correctives`), its own scale is `rec`'s divided by what the scale channel gives
+    in `rec` and times what it gave when sent first: the shape stays Blender's (format/SPEC.md "Pose updates")."""
+    rig.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
+    sent = rig.get(FIGURE_SCALE_SENT)
+    cid = next((s["control"] for s in rec.get("scale_channels", []) if s["bone"] is None), None)
+    if sent and cid:
+        try:
+            now = control_values(rec).get(cid)
+        except formula.FormulaError:
+            now = None
+        if now:
+            rig.scale = rig.scale * (float(sent) / float(now))
+
+
 def set_slider_values(rig):
     """Every slider at the value it had in Daz."""
     for s in rig.get("dbb_sliders", []):
         rig[s["prop"]] = s["value"]
     rig.update_tag()
+
+
+SHAPE_LOCK = "dbb_shape_lock"  # on a Daz armature: the Rigify rig made at its shape as sent (plan item 21.1)
+
+
+def changed_shapes(rig):
+    """Labels of the shape sliders of `rig` not at the value they were sent with."""
+    return [s["label"] for s in rig.get("dbb_sliders", [])
+            if s.get("shape") and abs(float(rig.get(s["prop"], 0.0)) - float(s["value"])) > 1e-6]
+
+
+def shape_lock(rig):
+    """The name of the Rigify rig that locks the shape sliders of `rig` (`lock_shapes`), or None."""
+    return rig.get(SHAPE_LOCK) or None if rig is not None else None
+
+
+def lock_shapes(rig, by):
+    """Pin every shape slider of `rig` at its value (a driver that holds it): a Rigify rig `by` was made from the rest
+    skeleton, which these sliders would move away from (plan item 21.2 rebuilds both). Returns how many."""
+    n = 0
+    for s in rig.get("dbb_sliders", []):
+        if not s.get("shape"):
+            continue
+        path = prop_path(s["prop"])
+        rig.driver_remove(path)
+        drv = new_driver(rig, path).driver
+        drv.type = "SCRIPTED"
+        drv.expression = formula.num(float(rig.get(s["prop"], s["value"])))
+        n += 1
+    if n:
+        rig[SHAPE_LOCK] = by
+    return n
+
+
+def unlock_shapes(rig):
+    """Remove `lock_shapes`'s pins (the Rigify rig is gone). Returns how many."""
+    n = 0
+    for s in rig.get("dbb_sliders", []):
+        if s.get("shape") and rig.driver_remove(prop_path(s["prop"])):
+            n += 1
+    if SHAPE_LOCK in rig:
+        del rig[SHAPE_LOCK]
+    return n
 
 
 def add_slider_helpers(context, rig, recs):
@@ -1169,6 +1252,12 @@ def add_slider_helpers(context, rig, recs):
     (Copy Rotation, Add, the bone's Euler order) and location (Copy Location, offset), local to local, which drivers
     set to what the sliders add; a bone whose centre the sliders move is wrapped in its helpers' moves to the new
     centre and back (Copy Transforms, Before then After Original). Measured in tests/blender/probe_slider_rig.py.
+    A bone that scale channels scale (or that does not inherit scale under one) multiplies its scale by its "offset"
+    helper's (Copy Scale, offset; plan item 21.1, `sliders.scale_helpers`). A root bone of a figure whose scale is a
+    scale channel follows its "figure" helper, a bone at the armature's origin that drivers scale (Armature
+    constraint, last): the whole skeleton scales about the origin as Daz scales the figure node. Not a driver on the
+    armature object: Blender (5.2, 5.3) then re-writes every driven value of the object before its drivers on pose
+    bones may have run, at random (DRIVER_UNSHARE; docs/ai/agents/platform-facts.md).
     Rigify's constraint goes before these (rigify_rig.attach). Helpers and constraints a bone has already are kept
     (a slider update adds to them). Returns how many bones have helpers."""
     names, roles = slider_helper_roles(rig, recs)
@@ -1182,9 +1271,14 @@ def add_slider_helpers(context, rig, recs):
         for name, role in missing:
             src = ebs[name]
             eb = ebs.new(helper_name(name, role))
-            eb.head = src.head.copy()
-            eb.tail = src.head + (src.tail - src.head) * 0.25
-            eb.roll = src.roll
+            if role == "figure":  # at the origin, along Z: its scale about its head is the figure's
+                eb.head = Vector((0.0, 0.0, 0.0))
+                eb.tail = Vector((0.0, 0.0, max((src.tail - src.head).length * 0.25, 0.01)))
+                eb.roll = 0.0
+            else:
+                eb.head = src.head.copy()
+                eb.tail = src.head + (src.tail - src.head) * 0.25
+                eb.roll = src.roll
             eb.use_deform = False
             coll.assign(eb)
 
@@ -1200,14 +1294,22 @@ def add_slider_helpers(context, rig, recs):
             wanted.append(("COPY_ROTATION", "offset", "Rotation", {"mix_mode": "ADD", "euler_order": pb.rotation_mode}))
         if name in roles.loc:
             wanted.append(("COPY_LOCATION", "offset", "Location", {"use_offset": True}))
+        if name in roles.scl:  # multiplied (use_add off): the helper's scale is a factor
+            wanted.append(("COPY_SCALE", "offset", "Scale", {"use_offset": True, "use_add": False}))
         if name in roles.piv:
             wanted += [("COPY_TRANSFORMS", "pivot+", "Centre", {"mix_mode": "BEFORE_FULL"}),
                        ("COPY_TRANSFORMS", "pivot-", "Centre Back", {"mix_mode": "AFTER_FULL"})]
+        if name in roles.fig:
+            wanted.append(("ARMATURE", "figure", "Figure", {}))
         for kind, role, label, settings in wanted:
             if pb.constraints.get(f"{SLIDER_CONSTRAINT} {label}") is not None:
                 continue
             c = pb.constraints.new(kind)
             c.name = f"{SLIDER_CONSTRAINT} {label}"
+            if kind == "ARMATURE":  # the helper's move (pose times rest inverse), applied to the bone as posed
+                t = c.targets.new()
+                t.target, t.subtarget, t.weight = rig, helper_name(pb.name, role), 1.0
+                continue
             c.target, c.subtarget = rig, helper_name(pb.name, role)
             c.owner_space = c.target_space = "LOCAL"
             for k, v in settings.items():
@@ -1217,44 +1319,101 @@ def add_slider_helpers(context, rig, recs):
 
 
 class _Roles:
-    """The helper roles of a bone (add_slider_helpers): "offset" for offset channels, "pivot+" and "pivot-" for moved
-    centres."""
+    """The helper roles of a bone (add_slider_helpers): "offset" for offset channels and scales, "pivot+" and "pivot-"
+    for moved centres, "figure" for the figure's scale on a root bone."""
 
-    def __init__(self, rot, loc, piv):
-        self.rot, self.loc, self.piv = rot, loc, piv
+    def __init__(self, rot, loc, piv, scl=(), fig=()):
+        self.rot, self.loc, self.piv, self.scl, self.fig = rot, loc, piv, set(scl), set(fig)
 
     def __call__(self, name):
-        return (["offset"] if name in self.rot or name in self.loc else []) + \
-            (["pivot+", "pivot-"] if name in self.piv else [])
+        return (["offset"] if name in self.rot or name in self.loc or name in self.scl else []) + \
+            (["pivot+", "pivot-"] if name in self.piv else []) + (["figure"] if name in self.fig else [])
+
+
+def rig_bones(rig):
+    """The Daz bones of `rig` as `sliders.scale_helpers` takes them (name, parent, inherits_scale), helpers left out."""
+    out = []
+    for b in rig.data.bones:
+        if "dbb_center" not in b:
+            continue
+        parent = b.get("dbb_parent") or None
+        out.append({"name": b.name, "parent": parent, "inherits_scale": bool(b.get("dbb_inherits_scale", True))})
+    return out
+
+
+def scale_helpers(rig, recs):
+    """Bone name -> (factors, divisors) of the bones of `rig` the scale channels of `recs` give a scale helper
+    (`sliders.scale_helpers`), followers' bones included."""
+    channels = [s for rec in recs for s in rec.get("scale_channels", [])]
+    return sliders.scale_helpers(rig_bones(rig), channels) if channels else {}
+
+
+def owned_scale_helpers(rig, chain):
+    """`scale_helpers` of the bones the figure `chain[0]` owns, from the scale channels of `chain` (`_fitted_chain`):
+    its skeleton's bones, for a fitted figure those the figures it is fitted to lack (theirs follow them). A fitted
+    figure's own bone under a bone its figure scales divides by that scale (Genesis 9 Mouth's tongue, plan item 21.1);
+    each helper is made from one figure's controls, as the last driver made on it would win."""
+    channels = [s for r in chain for s in r.get("scale_channels", [])]
+    if not channels:
+        return {}
+    theirs = {b["name"] for r in chain[1:] for b in r["skeleton"]}
+    own = {b["name"] for b in chain[0]["skeleton"]} - theirs
+    return {n: e for n, e in sliders.scale_helpers(rig_bones(rig), channels).items() if n in own}
+
+
+def _chain_controls(chain):
+    """Control id -> Control of a figure and the figures it is fitted to, the nearest figure's first."""
+    out = {}
+    for r in reversed(chain):
+        out.update({c["id"]: c for c in r.get("controls", [])})
+    return out
 
 
 def slider_helper_roles(rig, recs):
-    """(names, roles): the bones of `rig` that the offsets and centres of `recs` give helpers, and roles(name)."""
+    """(names, roles): the bones of `rig` that the offsets, centres and scales of `recs` give helpers, and
+    roles(name). Bone ends (`point` "end") give none: they are kept for plan item 21.2."""
     rot, loc, piv = set(), set(), set()
     for rec in recs:
         for d in rec.get("offset_channels", []):
             (rot if d["channel"] == "rotation" else loc).add(d["bone"])
         for p in rec.get("driven_pivots", []):
-            piv.add(p["bone"])
-    return [n for n in rig.data.bones.keys() if n in rot | loc | piv], _Roles(rot, loc, piv)
+            if p.get("point", "center") == "center":
+                piv.add(p["bone"])
+    scl = set(scale_helpers(rig, recs))
+    fig = set()
+    if any(s["bone"] is None for rec in recs for s in rec.get("scale_channels", [])):
+        fig = {b["name"] for b in rig_bones(rig) if b["parent"] is None}
+    return [n for n in rig.data.bones.keys() if n in rot | loc | piv | scl | fig], _Roles(rot, loc, piv, scl, fig)
 
 
-def control_values(rec, chain=None):
+def control_values(rec, chain=None, roots=None):
     """Every control's value in the package's pose (bone sources read from its rotation channels; a fitted figure's
-    also from the figures it is fitted to, `chain` as `_fitted_chain` gives it)."""
+    also from the figures it is fitted to, `chain` as `_fitted_chain` gives it). With `roots` (ids): those and what
+    they read, also controls of the figures it is fitted to (`_chain_controls`)."""
     rot = {b: p["rotation"] for b, p in _by_bone(chain or [rec], "pose").items()}
-    return formula.evaluate({c["id"]: c for c in rec.get("controls", [])},
-                            lambda s: rot[s["bone"]]["xyz".index(s["axis"])] if s["channel"] == "rotation" else 0.0)
+    controls = _chain_controls(chain or [rec]) if roots else {c["id"]: c for c in rec.get("controls", [])}
+    return formula.evaluate(controls, lambda s: rot[s["bone"]]["xyz".index(s["axis"])]
+                            if s["channel"] == "rotation" else 0.0, roots=roots)
 
 
-def apply_user_channels(rig, rec, values):
+def apply_user_channels(rig, rec, values, chain=None):
     """After apply_pose: the bones with slider parts keep only the user's part on their own channels (the package's
     channels minus what the sliders add); the helpers add the rest. `values`: control values (`control_values`). A
     bone without a helper keeps the whole value (a pose update for a figure imported before its constant offsets,
-    plan item 17.2)."""
+    plan item 17.2). A bone with a scale helper (`owned_scale_helpers`, `chain` as `_fitted_chain` gives it) keeps its
+    scale divided by what the helper gives at `values`, so that it shows the scale sent there (plan item 21.1)."""
     offsets = {k: v for k, v in sliders.channel_offsets(rec.get("offset_channels", []), values).items()
                if helper_name(k[0], "offset") in rig.pose.bones}
-    names = {b for b, _ in offsets} | {p["bone"] for p in rec.get("driven_pivots", [])}
+    owned = owned_scale_helpers(rig, chain or [rec])
+    need = {cid for f, d in owned.values() for cid in f + d} - set(values)
+    if need:  # the scales of the figure it is fitted to
+        values = dict(values, **control_values(rec, chain, roots=sorted(need)))
+    for name, entry in owned.items():
+        pb = rig.pose.bones.get(name)
+        if pb is not None and helper_name(name, "offset") in rig.pose.bones:
+            pb.scale = pb.scale / sliders.helper_scale(entry, values)
+    names = {b for b, _ in offsets} | {p["bone"] for p in rec.get("driven_pivots", [])
+                                       if p.get("point", "center") == "center"}
     skeleton = {b["name"]: b for b in rec["skeleton"]}
     posed = {p["bone"]: p for p in rec["pose"]}
     for name in names:
@@ -1281,22 +1440,28 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     `driven_only` (a pose update, plan item 14.2): only the driven bone channels, their drivers (and the hidden
     properties they read) made anew, as a driven channel's control holds the user's own part as a constant.
     `rebuild` (a slider update, plan item 14.3): every driver made anew, the old ones removed first."""
-    counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots",
+    counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots", "scales",
                             "intermediates"), 0)
     fresh = driven_only or rebuild  # drivers the import made are there: remove them first
     controls = {c["id"]: c for c in rec.get("controls", [])}
     keyed = [m for m in rec["morphs"] if m["kind"] in ("corrective", "expression") and m["control"]]
     driven = rec.get("driven_channels", [])
     offsets = rec.get("offset_channels", [])
-    pivots = rec.get("driven_pivots", [])
+    pivots = [p for p in rec.get("driven_pivots", []) if p.get("point", "center") == "center"]  # ends: plan 21.2
+    scales = rec.get("scale_channels", [])
+    owned = owned_scale_helpers(rig, chain or [rec])
     if driven_only:
-        keyed, offsets, pivots = [], [], []
-    if not (keyed or driven or offsets or pivots):
+        keyed, offsets, pivots, scales, owned = [], [], [], [], {}
+    if not (keyed or driven or offsets or pivots or scales or owned):
         return counts
+    scale_ids = sorted({cid for f, d in owned.values() for cid in f + d})
+    if set(scale_ids) - set(controls):  # a fitted figure's own bones divide by its figure's scales
+        controls = _chain_controls(chain or [rec])
     bones = _by_bone(chain or [rec], "skeleton")
     try:
-        folded = formula.fold(controls, [m["control"] for m in keyed] + [d["control"] for d in driven + offsets + pivots],
-                              sliders.slider_ids(rec.get("controls", [])))
+        folded = formula.fold(controls, [m["control"] for m in keyed] +
+                              [d["control"] for d in driven + offsets + pivots + scales] + scale_ids,
+                              sliders.slider_ids(controls.values()))
     except formula.FormulaError as e:
         report.warn(f"{rec['label']}: controls not driven: {e}")
         return counts
@@ -1317,8 +1482,42 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     keys = mesh_obj.data.shape_keys
     for m in keyed:
         kb = keys.key_blocks.get(m["name"]) if keys else None
-        if kb is not None:
-            jobs.append((m["control"], (kb, "value", None), f"{m['kind']} {m['name']}", m["kind"] + "s"))
+        if kb is None:
+            continue
+        nid = m["control"]
+        if m.get("base"):  # in the rest shape at its base (a shape slider's morph, format/SPEC.md "Sliders")
+            nid = ("key", m["name"])
+            folded[nid] = formula.sum_node(folded, [(1.0, m["control"])], -float(m["base"]))
+        jobs.append((nid, (kb, "value", None), f"{m['kind']} {m['name']}", m["kind"] + "s"))
+    # scales (plan item 21.1): each helper's from the scale controls, the figure's on its root bones' "figure" helpers
+    for name, (factors, divisors) in owned.items():
+        owner = rig.pose.bones.get(helper_name(name, "offset"))
+        if owner is None:
+            continue
+        nid = ("scale", name)
+        try:
+            folded[nid] = formula.product_node(folded, factors, divisors)
+        except formula.FormulaError as e:
+            report.warn(f"{rec['label']}: {name} scale not driven: {e}")
+            continue
+        for i in range(3):
+            jobs.append((nid, (owner, "scale", i), f"{name} scale", "scales" if i == 0 else None))
+    figure_scale = next((s["control"] for s in scales if s["bone"] is None), None)
+    if figure_scale is not None:
+        # the armature object holds the scale as sent: the helpers scale by the control's value over that
+        sent = control_values(rec, chain).get(figure_scale) or 0.0
+        helpers = [rig.pose.bones.get(helper_name(b["name"], "figure")) for b in rig_bones(rig) if b["parent"] is None]
+        helpers = [pb for pb in helpers if pb is not None]
+        if abs(sent) > 1e-9 and helpers:
+            rig[FIGURE_SCALE_SENT] = float(sent)
+            node = formula.product_node(folded, [figure_scale])
+            folded[("scale", None)] = node / sent if isinstance(node, float) else dict(node, factor=node["factor"] / sent)
+            for k, owner in enumerate(helpers):
+                for i in range(3):
+                    jobs.append((("scale", None), (owner, "scale", i), "figure scale",
+                                 "scales" if i == 0 and k == 0 else None))
+        elif helpers:
+            report.warn(f"{rec['label']}: the figure's scale is 0 and is not driven")
     posed = {p["bone"]: p for p in rec["pose"]}
     by = defaultdict(dict)  # (kind, bone, channel) -> Daz axis -> control id
     for kind, items in (("driven", driven), ("offset", offsets)):
@@ -1664,7 +1863,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             apply_pose(rig, rec, world, order)
             for frec in family[rec["id"]]:  # bones with slider parts: the user's part on their channels
                 if values[frec["id"]] is not None:
-                    apply_user_channels(rig, frec, values[frec["id"]])
+                    apply_user_channels(rig, frec, values[frec["id"]], _fitted_chain(frec, objects))
     if apply_daz_pose:
         for rid, (_mesh, rig) in attached.items():
             root = objects[ATTACHED_ROOT + rig.name]

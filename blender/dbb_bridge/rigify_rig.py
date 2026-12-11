@@ -140,6 +140,11 @@ def check(daz_rig):
         return problems + ["select the armature of a figure imported from Daz"]
     if daz_rig.get("dbb_rigify") and bpy.data.objects.get(daz_rig["dbb_rigify"]):
         problems.append(f"{daz_rig.name} already has the Rigify rig {daz_rig['dbb_rigify']}")
+    from . import importer  # imported here, as _Matcher does
+    changed = importer.changed_shapes(daz_rig)
+    if changed:  # the rig is made from the rest skeleton, which is at the shape sent (plan item 21.1)
+        problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz "
+                        f"({', '.join(changed[:4])}{' ...' if len(changed) > 4 else ''}): Reset Daz Sliders first")
     layout, follow = plan()
     names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
     missing = sorted(n for n in names if n not in daz_rig.data.bones)
@@ -464,10 +469,12 @@ def add_rigify(context, daz_rig):
     count = attach(context, daz_rig, rig)
     from . import importer  # imported here, as _Matcher does
     limits_off = importer.set_limits(daz_rig, False) if importer.limits_state(daz_rig) else 0
+    shapes_locked = importer.lock_shapes(daz_rig, rig.name)  # plan item 21.1; 21.2 rebuilds the rig instead
     meta.hide_set(True)
     _activate(context, rig, "POSE")
     return {"metarig": meta.name, "rig": rig.name, "followed": count, "ik_stretch_off": switches,
-            "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted}
+            "rigify_enabled": enabled, "daz_limits_off": limits_off, "finger_twist": twisted,
+            "shapes_locked": shapes_locked}
 
 
 # ---------------------------------------------------------------- the Daz bones' animation onto the controls (10.4)

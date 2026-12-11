@@ -71,6 +71,80 @@ def channel_offsets(offset_channels, values):
     return out
 
 
+def shape_ids(controls):
+    """Ids of the shape slider controls (`Control.shape`, plan item 21.1) among Control records."""
+    return [c["id"] for c in controls if c.get("shape")]
+
+
+def scale_helpers(bones, scale_channels):
+    """Bone name -> (factors, divisors): control ids whose product divided by the divisors' product a bone is scaled
+    by in an application whose bones inherit their parent's scale fully, so that it shows Daz's general scales
+    (format/SPEC.md "Sliders"): a bone of `scale_channels` (bone not None) by its control; a bone that does not inherit
+    scale divided by its parent's scale, the product of the scale controls of the parent and, while they inherit
+    scale, of its ancestors. Only bones with a factor or a divisor are listed; constant parts are left out (an
+    importer puts the scale as sent on the bone itself and divides it by the helper's then). `bones`: dicts with
+    `name`, `parent` and `inherits_scale` (parents first or not)."""
+    sc = {s["bone"]: s["control"] for s in scale_channels if s["bone"] is not None}
+    if not sc:
+        return {}
+    by = {b["name"]: b for b in bones}
+    dynamic = {}  # bone -> scale controls in its scale relative to the figure
+
+    def of(name, seen=()):
+        if name not in dynamic:
+            b = by.get(name)
+            if b is None or name in seen:
+                return []
+            parent = b["parent"] if b["parent"] in by else None
+            up = of(parent, seen + (name,)) if parent and b["inherits_scale"] else []
+            dynamic[name] = up + ([sc[name]] if name in sc else [])
+        return dynamic[name]
+
+    out = {}
+    for b in bones:
+        parent = b["parent"] if b["parent"] in by else None
+        factors = [sc[b["name"]]] if b["name"] in sc else []
+        divisors = list(of(parent)) if parent and not b["inherits_scale"] else []
+        if factors or divisors:
+            out[b["name"]] = (factors, divisors)
+    return out
+
+
+def helper_scale(entry, values):
+    """The value of a `scale_helpers` entry (factors, divisors) for control values `values` (id -> value)."""
+    v = 1.0
+    for cid in entry[0]:
+        v *= float(values[cid])
+    for cid in entry[1]:
+        v /= float(values[cid])
+    return v
+
+
+def scale_values(formulas, own=None):
+    """Bone name (None: the figure) -> (value, own value) of each of the figure's scale channels (`formulas`:
+    `controls` and `scale_channels`, format/SPEC.md "Sliders"): the general scale Daz shows for the sliders' own values
+    `own` (id -> value; their `value` when None), and the channel's own value (its control's `value`). Scale controls
+    read no bone."""
+    channels = formulas.get("scale_channels") or []
+    if not channels:
+        return {}
+    controls = {c["id"]: c for c in formulas.get("controls", [])}
+    values = formula.evaluate(controls, lambda _s: 0.0, own, roots=[s["control"] for s in channels])
+    return {s["bone"]: (float(values[s["control"]]), float(controls[s["control"]]["value"])) for s in channels}
+
+
+def own_scale(channels, scale):
+    """BonePose-like `channels` (`scale`, `general_scale`) with the own values a pose preset holds for a channel whose
+    general scale a scale channel gives, `scale` = (value, own value) of `scale_values`: the per-axis scale divided by
+    the value (what Daz's shape gives it comes on top), the general scale its own value."""
+    value, own_value = scale
+    out = dict(channels)
+    if abs(value) > 1e-12:
+        out["scale"] = [float(s) / value for s in channels["scale"]]
+    out["general_scale"] = own_value
+    return out
+
+
 def own_pose(pose, formulas, own=None):
     """The own values of a pose, as a pose preset holds them (format/SPEC.md "DSON assets written by Blender to Daz"):
     Daz takes a preset's channel values as the channels' own values and adds what their formulas give. `pose`:
@@ -79,7 +153,8 @@ def own_pose(pose, formulas, own=None):
     own value. A channel a formula drives gets the own value at which Daz shows the pose's value, clamp((own + sum of
     the other inputs) * product of the multiply inputs), the inputs read from `pose` (bone rotations as Daz shows
     them) and the sliders at `own` (an offset channel's control `value` counts as an input: a constant's); a driven
-    channel whose control shows the value with its own `value` (the user's part as exported) keeps that. Returns (new BonePose dicts, number of channel values changed); raises FormulaError
+    channel whose control shows the value with its own `value` (the user's part as exported) keeps that; a bone of
+    `scale_channels` its scale as `own_scale` gives it. Returns (new BonePose dicts, number of channel values changed); raises FormulaError
     on a cycle, an unknown control or a bone source `pose` lacks."""
     controls = {c["id"]: c for c in formulas.get("controls", [])}
     by_bone = {p["bone"]: p for p in pose}
@@ -119,4 +194,9 @@ def own_pose(pose, formulas, own=None):
         if abs(raw - shown) > SAME:
             changed += 1
         out[d["bone"]][d["channel"]][k] = raw
+    for bone, scale in scale_values(formulas, own).items():  # shape sliders' scales (plan item 21.1)
+        if bone in out and "scale" in out[bone]:
+            before = list(out[bone]["scale"])
+            out[bone] = own_scale(out[bone], scale)
+            changed += any(abs(a - b) > SAME for a, b in zip(before, out[bone]["scale"]))
     return [out[p["bone"]] for p in pose], changed

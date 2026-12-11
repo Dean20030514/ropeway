@@ -271,10 +271,14 @@ def slider_own_values(arm):
 
 def slider_values(arm):
     """(Daz modifier name -> own value of each slider of the armature, warnings). A pose preset sets them by modifier
-    name, as Daz's own expression presets do (format/SPEC.md "Sliders")."""
+    name, as Daz's own expression presets do (format/SPEC.md "Sliders"); shape sliders are not in it (a pose preset
+    holds no shape: the pose is for the shape the figure has in Daz), a shape changed in Blender is reported."""
     figure = str(arm.get("dbb_name") or "")
+    shapes = {str(s["id"]) for s in arm.get("dbb_sliders", []) if s.get("shape")}
     out, skipped = {}, []
     for sid, value in slider_own_values(arm).items():
+        if sid in shapes:
+            continue
         name = sliders.modifier_name(sid, figure)
         if name is None:
             skipped.append(sid)
@@ -282,6 +286,11 @@ def slider_values(arm):
             out[name] = value
     warnings = [f"{arm.name}: {len(skipped)} sliders cannot be named in a Daz pose preset and keep their value in "
                 f"Daz, e.g. {skipped[0]}"] if skipped else []
+    changed = importer.changed_shapes(arm)
+    if changed:
+        warnings.append(f"{arm.name}: the shape was changed in Blender ({', '.join(changed[:4])}"
+                        f"{' ...' if len(changed) > 4 else ''}); a pose preset holds no shape, so Daz shows the pose on "
+                        "the shape the figure has there")
     return out, warnings
 
 
@@ -316,11 +325,13 @@ def pose_channels(context, arm):
     the sliders' parts included, measured about the joint centres where the sliders moved them. Of the two channel
     triples of a rotation it takes the one Blender's drivers read (rotation mode Auto, rotation.channels_near with
     the bone's own Euler channels, not what constraints add), so correctives in Daz see the values they had in
-    Blender."""
+    Blender. The figure's scale its shape sliders give (importer.figure_deform) is the figure node's, not the bones'."""
     context.view_layer.update()
     centres = moved_centres(context, arm)
     skeleton, world, near = [], {}, {}
     names = set()
+    figure = importer.figure_deform(arm)
+    unfigure = figure.inverted() if figure is not None else None
     for bone in _ordered_bones(arm):
         parent = bone.get("dbb_parent") or None
         skeleton.append({
@@ -337,6 +348,8 @@ def pose_channels(context, arm):
         pb = arm.pose.bones[bone.name]
         # rest -> posed in armature space, Blender units; then Daz figure space
         moved = pb.matrix @ bone.matrix_local.inverted()
+        if unfigure is not None:
+            moved = unfigure @ moved
         world[bone.name] = axes.matrix_to_daz(importer.to_lists(moved))
         if pb.rotation_mode in EULER_MODES:
             # the drivers' reference is the bone's own channels; the sliders' offsets (Copy Rotation, Add) are not
@@ -429,12 +442,23 @@ def pose_animation(context, arm, first, last):
                             "without the figure node's rotation order; import it from Daz again)")
         else:
             near = None
+            figure_scale = None
+            if formulas is not None:
+                # the armature object holds the figure's scale at the shape sent (the shape sliders' part is on the
+                # bones, importer.figure_deform), the shape Daz keeps: a pose preset holds no shape
+                own = slider_own_values(arm)
+                own.update({str(s["id"]): float(s["value"]) for s in arm.get("dbb_sliders", []) if s.get("shape")})
+                try:
+                    figure_scale = sliders.scale_values(formulas, own).get(None)
+                except formula.FormulaError:
+                    figure_scale = None
             for fr, m in zip(frames, matrices):
                 try:
                     ch = pose.channels_from_world(skeleton, {"figure": m}, near={"figure": near} if near else None)
                 except ValueError as e:
                     raise ExportError_(f"{arm.name}: {e}") from None
-                fr["figure"] = ch["figure"]
+                # a figure scale its shape sliders give: Daz adds it to the node's own scale (plan item 21.1)
+                fr["figure"] = sliders.own_scale(ch["figure"], figure_scale) if figure_scale else ch["figure"]
                 near = ch["figure"]["rotation"]
     return frames, shown, warnings
 

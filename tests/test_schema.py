@@ -37,6 +37,12 @@ def _slider_update_sample():
     return {"manifest": manifest, "objects": objects}
 
 
+def _shape_sample():
+    """Shape sliders (plan item 21.1): the shape figure and its sleeve."""
+    manifest, objects = synth.shape_figure_package()
+    return {"manifest": manifest, "objects": objects}
+
+
 def _roots():
     """(label, root, validate, key, record) for both package directions, a pose update and the mailbox messages."""
     d2b = _support.sample_d2b()
@@ -46,6 +52,7 @@ def _roots():
         ("daz_to_blender", d2b, _support.validate_root, "manifest", "Manifest"),
         ("daz_to_blender pose update", _update_sample(), _support.validate_root, "manifest", "Manifest"),
         ("daz_to_blender slider update", _slider_update_sample(), _support.validate_root, "manifest", "Manifest"),
+        ("daz_to_blender shape sliders", _shape_sample(), _support.validate_root, "manifest", "Manifest"),
         ("blender_to_daz", b2d, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),
          "manifest", "Manifest"),
         ("blender_to_daz clothing", cloth, lambda r, strict=True: schema.validate_manifest(r["manifest"], strict),

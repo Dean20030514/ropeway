@@ -1162,6 +1162,319 @@ def slider_update_package(objects, groups):
     return whole_package({u["id"]: u for u in out})
 
 
+# ----------------------------------------------- shape sliders (plan item 21.1, format/SPEC.md "Sliders")
+
+SHAPE_PEOPLE, SHAPE_PROPORTIONS = "/Actor/People/Tests", "/Actor/Proportions/Tests"
+TALL, HEAD_SIZE, SIZE = "ShapeFigure:Tall", "ShapeFigure:HeadSize", "ShapeFigure:Size"
+SHAPE_OWN = {TALL: 0.4, HEAD_SIZE: 0.2, SIZE: 0.5}  # the shape sliders' own values when sent
+# rings of 4 vertices (half width, base height at Tall 0), their bones, and how far Tall raises them (cm per unit)
+SHAPE_RINGS = [(4.0, 0.0, {"hip": 1.0}, 0.0), (4.0, 10.0, {"hip": 1.0}, 0.0),
+               (4.0, 20.0, {"hip": 0.5, "spine": 0.5}, 2.0), (4.0, 30.0, {"spine": 0.5, "head": 0.5}, 4.0),
+               (3.0, 34.0, {"head": 0.5, "jaw": 0.5}, 4.0), (2.0, 36.0, {"eye": 1.0}, 4.0),
+               (3.0, 38.0, {"head": 1.0}, 4.0)]
+# bones: (name, parent, centre at Tall 0, end at Tall 0, how far Tall raises the centre, the end (cm per unit),
+# inherits scale, orientation, rotation order)
+SHAPE_BONES = [
+    ("hip", None, (0.0, 10.0, 0.0), (0.0, 20.0, 0.0), 0.0, 2.0, True, None, "YZX"),
+    ("spine", "hip", (0.0, 20.0, 0.0), (0.0, 30.0, 0.0), 2.0, 4.0, False, None, "YZX"),
+    ("head", "spine", (0.0, 30.0, 0.0), (0.0, 38.0, 0.0), 4.0, 4.0, False, None, "YZX"),
+    ("jaw", "head", (0.0, 33.0, 2.0), (0.0, 33.0, 6.0), 4.0, 4.0, False, ("X", 20.0), "XYZ"),
+    ("eye", "head", (2.0, 36.0, 3.0), (2.0, 36.0, 5.0), 4.0, 4.0, False, None, "XYZ"),
+]
+HIP_Y_PER_TALL = 2.0  # the hip's Y translation, cm per Tall (as Genesis 9's LegsLength moves the hip)
+HEAD_SCALE_PER_SIZE, JAW_SCALE_PER_SIZE = 0.5, 0.25  # general scales: 1 + this * HeadSize (eye: none, under head)
+FIGURE_SCALE_PER_SIZE = -0.125  # the figure's general scale: 1 + this * Size
+BEND_FIX_PER_DEGREE = 1.0 / 45.0  # BendFixTall = spine's X rotation / 45 * Tall: a corrective gated by a shape
+# the user's pose: rotations by bone, the hip's own translation
+SHAPE_USER = {"rotation": {"hip": [0.0, 10.0, 0.0], "spine": [15.0, 0.0, 5.0], "head": [-10.0, 20.0, 0.0],
+                           "jaw": [12.0, 0.0, 0.0], "eye": [0.0, 0.0, 8.0]}, "hip": [0.5, 0.0, 0.0]}
+
+
+def _shape_object_matrix(scale):
+    """The shape figure's world matrix: moved and turned 30 degrees about Y, scaled by its general scale `scale`
+    about its origin."""
+    r = axes.quat_to_matrix([math.cos(math.radians(15.0)), 0.0, math.sin(math.radians(15.0)), 0.0])
+    s = [[scale, 0.0, 0.0, 0.0], [0.0, scale, 0.0, 0.0], [0.0, 0.0, scale, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    return pose.mat_mul(pose.mat_mul(_translate([3.0, 0.0, -2.0]), r), s)
+
+
+def shape_controls(own=None):
+    """Controls of the shape figure: the shape sliders Tall, HeadSize and Size at their own values `own` (id -> value;
+    SHAPE_OWN when None); the expression morph TallShape (= Tall); centres and ends that Tall moves; the hip's Y offset;
+    the general scales of head, jaw and the figure; BendFixTall, spine's X rotation times Tall."""
+    own = dict(SHAPE_OWN, **(own or {}))
+    spine_x = {"bone": "spine", "channel": "rotation", "axis": "x"}
+    out = [
+        dict(_ctl(TALL, "Tall", own[TALL], -1.0, 1.0, True, group=SHAPE_PEOPLE, slider=True), shape=True),
+        dict(_ctl(HEAD_SIZE, "Head Size", own[HEAD_SIZE], -1.0, 1.0, True, group=SHAPE_PROPORTIONS, slider=True),
+             shape=True),
+        dict(_ctl(SIZE, "Size", own[SIZE], -1.0, 1.0, True, group=SHAPE_PROPORTIONS, slider=True), shape=True),
+        _ctl("TallShape:Value", "Tall Shape", 0.0, 0.0, 1.0, False, [_add(TALL, 1.0)], "/Morphs/Tests"),
+        _ctl("BendFixTall:Value", "Bend Fix Tall", 0.0, -10.0, 10.0, False, [
+            {"op": "add", "source": spine_x, "scalar": BEND_FIX_PER_DEGREE, "addend": 0.0},
+            {"op": "multiply", "source": {"control": TALL}, "scalar": 1.0, "addend": 0.0}], TESTS),
+        _ctl("hip:YTranslate", "Y Translate", 0.0, -100.0, 100.0, False, [_add(TALL, HIP_Y_PER_TALL)],
+             "/General/Transforms/Translation"),
+        _ctl("head:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(HEAD_SIZE, HEAD_SCALE_PER_SIZE)],
+             "/General/Transforms/Scale"),
+        _ctl("jaw:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(HEAD_SIZE, JAW_SCALE_PER_SIZE)],
+             "/General/Transforms/Scale"),
+        _ctl("ShapeFigure:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(SIZE, FIGURE_SCALE_PER_SIZE)],
+             "/General/Transforms/Scale"),
+    ]
+    for name, _, c, e, c_per, e_per, *_ in SHAPE_BONES:
+        if c_per:
+            out.append(_ctl(f"{name}:YOrigin", "Center Point Y", c[1], -1000.0, 1000.0, False, [_add(TALL, c_per)],
+                            "/Joint Editor/Center Point"))
+        out.append(_ctl(f"{name}:YEnd", "End Point Y", e[1], -1000.0, 1000.0, False, [_add(TALL, e_per)],
+                        "/Joint Editor/End Point"))
+    return out
+
+
+def shape_values(own=None, user=None, controls=None):
+    """Control id -> value of the shape figure for the shape sliders' own values `own` and the user's pose `user`
+    (SHAPE_USER when None)."""
+    user = user or SHAPE_USER
+    controls = {c["id"]: c for c in (controls or shape_controls())}
+    return formula.evaluate(controls, lambda s: user["rotation"][s["bone"]]["xyz".index(s["axis"])],
+                            dict(SHAPE_OWN, **(own or {})))
+
+
+def shape_daz_pose(fig, own=None, user=None):
+    """(BonePose dicts without world matrices, centres moved by the shape, object matrix, control values): what Daz
+    shows of the shape figure record `fig` once its shape sliders have the own values `own` and the user posed `user`
+    (format/SPEC.md "Sliders": offsets added, general scales from their controls, centres from their controls)."""
+    user = user or SHAPE_USER
+    values = shape_values(own, user, fig["controls"])
+    scales = {s["bone"]: values[s["control"]] for s in fig.get("scale_channels", [])}
+    shown = []
+    for b in fig["skeleton"]:
+        tr = list(user["hip"]) if b["name"] == "hip" else [0.0, 0.0, 0.0]
+        for d in fig["offset_channels"]:
+            if d["bone"] == b["name"] and d["channel"] == "translation":
+                tr["xyz".index(d["axis"])] += values[d["control"]]
+        shown.append({"bone": b["name"], "rotation": list(user["rotation"][b["name"]]), "translation": tr,
+                      "scale": [1.0, 1.0, 1.0], "general_scale": scales.get(b["name"], 1.0)})
+    centers = pose.current_centers(fig["skeleton"], fig["driven_pivots"], values)
+    return shown, centers, _shape_object_matrix(scales.get(None, 1.0)), values
+
+
+def shape_daz_world(objects, own=None, user=None):
+    """(bone name -> world matrix, control values of the shape figure): what Daz shows of the bones of the shape figure
+    and of the bones its fitted figures (`objects`) have of their own (the mouth's tongue: posed by `user` where it
+    names them, its general scale from its own figure's scale channel and controls), for the own values `own`."""
+    user = user or SHAPE_USER
+    fig = objects["ShapeFigure"]
+    shown, centers, obj, values = shape_daz_pose(fig, own, user)
+    skeleton, have = list(fig["skeleton"]), {b["name"] for b in fig["skeleton"]}
+    for oid, o in objects.items():
+        extra = [b for b in o["skeleton"] if b["name"] not in have] if oid != fig["id"] else []
+        if not extra:
+            continue
+        own_values = formula.evaluate({c["id"]: c for c in o["controls"]}, lambda _s: 0.0,
+                                      dict(SHAPE_OWN, **(own or {})))
+        scales = {s["bone"]: own_values[s["control"]] for s in o.get("scale_channels", [])}
+        for b in extra:
+            skeleton.append(b)
+            have.add(b["name"])
+            shown.append({"bone": b["name"], "rotation": list(user["rotation"].get(b["name"], [0.0, 0.0, 0.0])),
+                          "translation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0],
+                          "general_scale": scales.get(b["name"], 1.0)})
+    return pose.world_matrices(skeleton, shown, obj, centers), values
+
+
+def shape_daz_vertices(objects, own=None, user=None):
+    """Object id -> what Daz shows (cm, world space) of the shape figure and its fitted figures (`objects`, as
+    shape_figure_package gives them) for the shape sliders' own values `own` and the user's pose `user`: each rest
+    shape with its expression morphs at their control's value less `base` (a follower's from its figure's), moved by
+    linear blend skinning with the world matrices of pose.py (`shape_daz_world`). Also the world matrices by bone."""
+    fig = objects["ShapeFigure"]
+    world, values = shape_daz_world(objects, own, user)
+    controls = {m["name"]: m["control"] for m in fig["morphs"] if m["control"]}
+    out = {}
+    for oid, o in objects.items():
+        verts = [list(v) for v in o["mesh"]["vertices"]]
+        for m in o["morphs"]:
+            v = values[m["control"] or controls[m["name"]]] - m.get("base", 0.0)
+            for i, dx, dy, dz in m["deltas"]:
+                verts[i] = [verts[i][0] + v * dx, verts[i][1] + v * dy, verts[i][2] + v * dz]
+        posed = [[0.0, 0.0, 0.0] for _ in verts]
+        for bone, entries in o["skin"]["weights"].items():
+            for i, w in entries:
+                q = axes.transform_point(world[bone], verts[i])
+                posed[i] = [posed[i][k] + w * q[k] for k in range(3)]
+        out[oid] = posed
+    return out, world
+
+
+def _ring_mesh(rings, scale=1.0):
+    verts, weights = [], {}
+    for r, (h, y, bones, _) in enumerate(rings):
+        for k, (x, z) in enumerate(((-h, -h), (h, -h), (h, h), (-h, h))):
+            verts.append([x * scale, y, z * scale])
+            for b, w in bones.items():
+                weights.setdefault(b, []).append([4 * r + k, w])
+    faces = [[4 * r + k, 4 * r + (k + 1) % 4, 4 * r + 4 + (k + 1) % 4, 4 * r + 4 + k]
+             for r in range(len(rings) - 1) for k in range(4)]
+    return verts, faces, weights
+
+
+def _shape_mesh(verts, faces, name):
+    return {"vertex_count": len(verts), "vertices": verts, "faces": faces, "face_groups": [name],
+            "face_group_indices": [0] * len(faces), "face_materials": [0] * len(faces),
+            "uv_sets": [_uv_set("Default", faces)], "active_uv_set": "Default", "subd_viewport_level": 0,
+            "subd_render_level": 0}
+
+
+def shape_figure(own=None, user=None):
+    """The shape figure (plan item 21.1 acceptance 1) as Daz exports it with its shape sliders at the own values `own`
+    (SHAPE_OWN when None) and posed `user` (SHAPE_USER when None): a column of rings with bones hip (inherits scale),
+    spine, head, jaw (turned 20 degrees about X) and eye (none of them inherit scale). Tall raises the rings (the
+    expression morph TallShape, in the rest shape at its value: `base`), the centres and ends, and the hip (an offset);
+    HeadSize scales head and jaw (the eye keeps its scale under the head); Size scales the figure; BendFixTall is a
+    corrective gated by Tall. The rest shape and the skeleton are at `own` (format/SPEC.md "Sliders")."""
+    own = dict(SHAPE_OWN, **(own or {}))
+    user = user or SHAPE_USER
+    tall = own[TALL]
+    rings = SHAPE_RINGS
+    base_verts, faces, weights = _ring_mesh(rings)
+    raise_by = [r[3] for r in rings]
+    tall_deltas = [[4 * r + k, 0.0, raise_by[r], 0.0] for r in range(len(rings)) if raise_by[r] for k in range(4)]
+    verts = [[v[0], v[1] + tall * raise_by[i // 4], v[2]] for i, v in enumerate(base_verts)]
+    skeleton = []
+    for name, parent, c, e, c_per, e_per, inherits, orient, order in SHAPE_BONES:
+        q = [1.0, 0.0, 0.0, 0.0]
+        if orient:
+            a = math.radians(orient[1]) / 2.0
+            q = [math.cos(a), math.sin(a), 0.0, 0.0]
+        skeleton.append({"name": name, "label": name.title(), "parent": parent,
+                         "center": [c[0], c[1] + tall * c_per, c[2]], "end": [e[0], e[1] + tall * e_per, e[2]],
+                         "orientation": q, "rotation_order": order, "inherits_scale": inherits})
+    pivots = []
+    for name, _, _, _, c_per, _, *_ in SHAPE_BONES:
+        if c_per:
+            pivots.append({"bone": name, "axis": "y", "control": f"{name}:YOrigin"})
+        pivots.append({"bone": name, "axis": "y", "control": f"{name}:YEnd", "point": "end"})
+    fig = {
+        "id": "ShapeFigure", "type": "figure", "name": "ShapeFigure", "label": "Shape Figure", "parent": None,
+        "conform_target": None, "graft": None,
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/ShapeFigure.dsf#ShapeFigure",
+                   "geometry_url": "/data/DazBlenderBridge/Tests/ShapeFigure.dsf#ShapeFigure-1",
+                   "vertex_count": len(verts)},
+        "world_matrix": None,
+        "node": {"center": [0.0, 0.0, 0.0], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "XYZ"},
+        "mesh": _shape_mesh(verts, faces, "Body"),
+        "materials": [{"name": "Skin", "shader": "PBRSkin", "properties": {"Base Color": {"value": [0.8, 0.6, 0.5],
+                                                                                         "image": None}}}],
+        "skeleton": skeleton,
+        "skin": {"method": "linear", "weights": weights},
+        "pose": [],
+        "morphs": [
+            {"name": "TallShape", "label": "Tall Shape", "group": "/Morphs/Tests", "kind": "expression", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "deltas": tall_deltas, "control": "TallShape:Value",
+             "base": tall},
+            {"name": "BendFixTall", "label": "Bend Fix Tall", "group": TESTS, "kind": "expression", "value": 0.0,
+             "min": -10.0, "max": 10.0, "source_url": None, "deltas": [[8 + k, 0.0, 0.0, 1.5] for k in range(4)],
+             "control": "BendFixTall:Value"},
+        ],
+        "controls": shape_controls(own),
+        "driven_channels": [],
+        "offset_channels": [{"bone": "hip", "channel": "translation", "axis": "y", "control": "hip:YTranslate"}],
+        "scale_channels": [{"bone": "head", "control": "head:Scale"}, {"bone": "jaw", "control": "jaw:Scale"},
+                           {"bone": None, "control": "ShapeFigure:Scale"}],
+        "driven_pivots": pivots,
+    }
+    shown, centers, obj, _ = shape_daz_pose(fig, own, user)
+    world = pose.world_matrices(skeleton, shown, obj, centers)
+    fig["world_matrix"] = [list(r) for r in obj]
+    fig["pose"] = [dict(p, world_matrix=[list(r) for r in world[p["bone"]]]) for p in shown]
+    return fig
+
+
+def shape_sleeve(fig):
+    """A sleeve fitted to the shape figure record `fig`: rings 2 and 3 of it, 1.25 times as wide, on the hip, spine
+    and head; it follows TallShape (with the same `base`) and BendFixTall."""
+    rings = [(h * 1.25, y, bones, per) for h, y, bones, per in SHAPE_RINGS[2:4]]
+    base_verts, faces, weights = _ring_mesh(rings)
+    body = {m["name"]: m for m in fig["morphs"]}
+    tall = body["TallShape"]["base"]
+    verts = [[v[0], v[1] + tall * rings[i // 4][3], v[2]] for i, v in enumerate(base_verts)]
+    names = ("hip", "spine", "head")
+    return {
+        "id": "ShapeSleeve", "type": "figure", "name": "ShapeSleeve", "label": "Shape Sleeve",
+        "parent": "ShapeFigure", "conform_target": "ShapeFigure", "graft": None,
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/ShapeSleeve.dsf#ShapeSleeve",
+                   "geometry_url": "/data/DazBlenderBridge/Tests/ShapeSleeve.dsf#ShapeSleeve-1",
+                   "vertex_count": len(verts)},
+        "world_matrix": [list(r) for r in fig["world_matrix"]],
+        "mesh": _shape_mesh(verts, faces, "Sleeve"),
+        "materials": [{"name": "Cloth", "shader": "Iray Uber", "properties": {"Base Color": {"value": [0.2, 0.5, 0.2],
+                                                                                            "image": None}}}],
+        "skeleton": [dict(b) for b in fig["skeleton"] if b["name"] in names],
+        "skin": {"method": "linear", "weights": weights},
+        "pose": [dict(p) for p in fig["pose"] if p["bone"] in names],
+        "morphs": [
+            {"name": "TallShape", "label": "Tall Shape", "group": "/Morphs/Tests", "kind": "expression", "value": 0.0,
+             "min": 0.0, "max": 1.0, "source_url": None, "control": None, "base": tall,
+             "deltas": [[4 * r + k, 0.0, rings[r][3], 0.0] for r in range(2) for k in range(4)]},
+            {"name": "BendFixTall", "label": "Bend Fix Tall", "group": TESTS, "kind": "expression", "value": 0.0,
+             "min": -10.0, "max": 10.0, "source_url": None, "control": None,
+             "deltas": [[k, 0.0, 0.0, 1.5] for k in range(4)]},
+        ],
+        "controls": [], "driven_channels": [], "offset_channels": [], "driven_pivots": [],
+    }
+
+
+MOUTH_TONGUE = ("tongue", "jaw", (0.0, 33.0, 3.0), (0.0, 33.0, 5.5))  # the mouth's own bone: name, parent, centre, end
+TONGUE_SCALE_PER_SIZE = 0.5  # its general scale: 1 + this * HeadSize, through a control of the mouth's own
+
+
+def shape_mouth(fig, own=None, user=None):
+    """A mouth fitted to the shape figure record `fig`, as Genesis 9 Mouth is: hip, spine, head and jaw follow the
+    figure's; a bone of its own, tongue (under the jaw, not inheriting scale), with a scale channel of its own that
+    reads the figure's HeadSize (copied into its controls, as Daz exports a fitted figure's sliders); a quad on the
+    tongue. Its own bone divides by the jaw's scale in Blender, which only the figure's controls give."""
+    name, parent, c, e = MOUTH_TONGUE
+    names = ("hip", "spine", "head", "jaw")
+    tongue = {"name": name, "label": "Tongue", "parent": parent, "center": list(c), "end": list(e),
+              "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "XYZ", "inherits_scale": False}
+    controls = [next(dict(x) for x in fig["controls"] if x["id"] == HEAD_SIZE),
+                _ctl("tongue:Scale", "Scale", 1.0, 0.0, 10.0, False, [_add(HEAD_SIZE, TONGUE_SCALE_PER_SIZE)],
+                     "/General/Transforms/Scale")]
+    verts = [[x, c[1], c[2] + 1.0 + z] for x, z in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))]
+    faces = [[0, 1, 2, 3]]
+    mouth = {
+        "id": "ShapeMouth", "type": "figure", "name": "ShapeMouth", "label": "Shape Mouth",
+        "parent": "ShapeFigure", "conform_target": "ShapeFigure", "graft": None,
+        "source": {"asset_url": "/data/DazBlenderBridge/Tests/ShapeMouth.dsf#ShapeMouth",
+                   "geometry_url": "/data/DazBlenderBridge/Tests/ShapeMouth.dsf#ShapeMouth-1",
+                   "vertex_count": len(verts)},
+        "world_matrix": [list(r) for r in fig["world_matrix"]],
+        "mesh": _shape_mesh(verts, faces, "Mouth"),
+        "materials": [{"name": "Tongue", "shader": "PBRSkin", "properties": {"Base Color": {"value": [0.7, 0.3, 0.3],
+                                                                                           "image": None}}}],
+        "skeleton": [dict(b) for b in fig["skeleton"] if b["name"] in names] + [tongue],
+        "skin": {"method": "linear", "weights": {name: [[i, 1.0] for i in range(len(verts))]}},
+        "pose": [dict(p) for p in fig["pose"] if p["bone"] in names],
+        "morphs": [], "controls": controls, "driven_channels": [], "offset_channels": [], "driven_pivots": [],
+        "scale_channels": [{"bone": name, "control": "tongue:Scale"}],
+    }
+    world, _ = shape_daz_world({fig["id"]: fig, mouth["id"]: mouth}, own, user)
+    scale = 1.0 + TONGUE_SCALE_PER_SIZE * dict(SHAPE_OWN, **(own or {}))[HEAD_SIZE]
+    rot = (user or SHAPE_USER)["rotation"].get(name, [0.0, 0.0, 0.0])
+    mouth["pose"].append({"bone": name, "rotation": list(rot), "translation": [0.0, 0.0, 0.0],
+                          "scale": [1.0, 1.0, 1.0], "general_scale": scale,
+                          "world_matrix": [list(r) for r in world[name]]})
+    return mouth
+
+
+def shape_figure_package(own=None, user=None):
+    """(manifest, objects) of the shape figure, its sleeve and its mouth as Daz exports them with the shape sliders at
+    `own`."""
+    fig = shape_figure(own, user)
+    return whole_package({fig["id"]: fig, "ShapeSleeve": shape_sleeve(fig), "ShapeMouth": shape_mouth(fig, own, user)})
+
+
 # a "simulated" cube figure (plan item 10.3, format/SPEC.md "Vertex caches"): every vertex wobbles around its rest
 # position, a shape no bone or morph gives
 CACHE_WOBBLE_CM = 0.6

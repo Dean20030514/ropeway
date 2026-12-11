@@ -20,10 +20,9 @@ import time
 
 import bpy
 import numpy as np
-from mathutils import Matrix
 
 from . import importer, rigify_rig
-from .dbb_format import arkit, axes, formula, sliders
+from .dbb_format import arkit, formula, sliders
 from .dbb_format import animation as A
 
 SHOWN = 8  # names listed in a warning
@@ -75,8 +74,9 @@ def _family(rec, ordered, objects):
 
 
 def _set_sliders(rig, family, report):
-    """Every slider of the update that the armature has takes its value (also the value the sidebar resets to).
-    Returns how many."""
+    """Every slider of the update that the armature has takes its value (also the value the sidebar resets to), except
+    shape sliders: the shape stays what the user set in Blender, the rest shape the one sent first (format/SPEC.md
+    "Pose updates", plan item 21.1). Returns how many."""
     meta = {s["id"]: s for s in rig.get("dbb_sliders", [])}
     done, lost, seen = 0, [], set()
     for rec in family:
@@ -87,6 +87,8 @@ def _set_sliders(rig, family, report):
             name = sliders.property_name(c["id"])
             if name not in rig or c["id"] not in meta:
                 lost.append(c["id"])
+                continue
+            if c.get("shape") or meta[c["id"]].get("shape"):
                 continue
             rig[name] = float(c["value"])
             meta[c["id"]]["value"] = float(c["value"])
@@ -130,12 +132,13 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
         importer.add_limits(rig, frec, own.get(frec["id"], set()) - set(moved))
     importer.apply_pose(rig, rec, world, keep)
     for frec in family:
+        chain = importer._fitted_chain(frec, objects)
         try:
-            values = importer.control_values(frec, importer._fitted_chain(frec, objects))
+            values = importer.control_values(frec, chain)
         except formula.FormulaError as e:
             report.warn(f"{frec['label']}: controls not evaluated: {e}")
             continue
-        importer.apply_user_channels(rig, frec, values)
+        importer.apply_user_channels(rig, frec, values, chain)
     if rec.get("driven_channels"):  # a fitted figure has none (format/SPEC.md "Controls")
         importer.add_correctives(rig, mesh_obj, rec, report, importer._fitted_chain(rec, objects), driven_only=True)
     return len(keep)
@@ -179,7 +182,7 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
         aside += [_set_aside(o.data.shape_keys, f"{o.name}'s shape keys", report) for o in _meshes(rig)
                   if o.data.shape_keys is not None]
         entry["updated"]["set_aside"] = [n for n in aside if n]
-        rig.matrix_world = Matrix(axes.matrix_to_blender(rec["world_matrix"]))
+        importer.place_figure(rig, rec)
         entry["updated"]["sliders"] = _set_sliders(rig, family, report)
         entry["updated"]["bones"] = _pose(rig, mesh_obj, rec, family, objects, report)
         _keep_pose(rig, mesh_obj, family)
@@ -242,15 +245,17 @@ def _channel_key(d):
 
 
 def _pivot_key(d):
-    return d["bone"], d["axis"]
+    return d["bone"], d["axis"], d.get("point", "center")
 
 
 def merge_formulas(kept, rec):
     """The formulas kept on a mesh (importer.kept_formulas) with those of the slider update `rec` merged in, as a record
-    add_correctives reads (with rec's id, name, label and conform_target)."""
+    add_correctives reads (with rec's id, name, label and conform_target). The kept scale channels and bone ends stay
+    (a slider update has none, rule 26)."""
     out = dict(kept)
     out["controls"] = merge_controls(kept["controls"], rec["controls"])
-    out["morphs"] = _merge_by(kept["morphs"], [{"name": m["name"], "kind": m["kind"], "control": m["control"]}
+    out["morphs"] = _merge_by(kept["morphs"], [dict({"name": m["name"], "kind": m["kind"], "control": m["control"]},
+                                                    **({"base": m["base"]} if "base" in m else {}))
                                                for m in rec["morphs"]], lambda m: m["name"])
     for k in ("driven_channels", "offset_channels"):
         out[k] = _merge_by(kept[k], rec[k], _channel_key)

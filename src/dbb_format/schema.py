@@ -118,6 +118,7 @@ RECORDS = {
         "controls": F("array<Control>", "figure"),
         "driven_channels": F("array<DrivenChannel>", "figure"),
         "offset_channels": F("array<DrivenChannel>", "figure"),
+        "scale_channels": F("array<ScaleChannel>", "no"),
         "driven_pivots": F("array<DrivenPivot>", "figure"),
         "animation": F("Animation|null", "no"),
         "node": F("Node|null", "no"),
@@ -327,6 +328,7 @@ RECORDS = {
         "source_url": F("string|null"),
         "deltas": F("array<delta>"),
         "control": F("string|null"),
+        "base": F("number", "no"),
     },
     "Control": {
         "id": F("string"),
@@ -337,6 +339,7 @@ RECORDS = {
         "max": F("number"),
         "clamped": F("boolean"),
         "slider": F("boolean"),
+        "shape": F("boolean", "no"),
         "inputs": F("array<Input>"),
     },
     "Input": {
@@ -362,6 +365,11 @@ RECORDS = {
     "DrivenPivot": {
         "bone": F("string"),
         "axis": F("string", values=("x", "y", "z")),
+        "control": F("string"),
+        "point": F("string", "no", ("center", "end")),
+    },
+    "ScaleChannel": {
+        "bone": F("string|null"),
         "control": F("string"),
     },
     "AssetEntry": {
@@ -752,6 +760,8 @@ def _object_rules(obj, path, errors):
             errors.append(f"{mpath}.control: {ctl!r} is not a control of the object")
         elif ctl is not None and deps is not None and (morph["kind"] == "expression") != deps[ctl][0]:
             errors.append(f"{mpath}.control: an expression morph's control reads a slider, a corrective's does not")
+        if "base" in morph and morph["kind"] != "expression":
+            errors.append(f"{mpath}.base: only an expression morph has a base")
         if morph["min"] > morph["max"]:
             errors.append(f"{mpath}: min is greater than max")
         indices = list(map(itemgetter(0), morph["deltas"]))
@@ -830,6 +840,9 @@ def _update_rules(obj, path, errors):
             errors.append(f"{path}.animation: a slider update has none")
         if obj["conform_target"] is None and not any(c["slider"] for c in obj.get("controls") or []):
             errors.append(f"{path}.controls: a slider update of a figure has at least one slider")
+        if any(c.get("shape") for c in obj.get("controls") or []) or obj.get("scale_channels") \
+                or any(p.get("point") == "end" for p in obj.get("driven_pivots") or []):
+            errors.append(f"{path}: a slider update adds no shape sliders, scale channels or bone ends")
     if obj["parent"] is not None or obj.get("graft") is not None:
         errors.append(f"{path}: an update has parent and graft null")
     extra = [k for k in ("fitted_to", "shell", "strands", "hd", "cache") if obj.get(k) is not None]
@@ -1011,6 +1024,8 @@ def _control_rules(obj, bones, path, errors):
         controls[c["id"]] = c
         if c["min"] > c["max"]:
             errors.append(f"{cpath}: min is greater than max")
+        if c.get("shape") and not c["slider"]:
+            errors.append(f"{cpath}.shape: only a slider is a shape slider")
     for i, c in enumerate(obj["controls"]):
         for j, inp in enumerate(c["inputs"]):
             ipath = f"{path}.controls[{i}].inputs[{j}]"
@@ -1067,15 +1082,30 @@ def _control_rules(obj, bones, path, errors):
             elif key_ == "offset_channels" and deps is not None and deps[d["control"]][1]:
                 errors.append(f"{dpath}.control: an offset channel's control reads no bone")
     seen = set()
+    for i, s in enumerate(obj.get("scale_channels") or []):
+        spath = f"{path}.scale_channels[{i}]"
+        if s["bone"] in seen:
+            errors.append(f"{spath}: {s['bone'] or 'the figure'} appears twice")
+        seen.add(s["bone"])
+        if s["bone"] is not None and s["bone"] not in bones:
+            errors.append(f"{spath}.bone: {s['bone']!r} is not a bone")
+        if s["control"] not in controls:
+            errors.append(f"{spath}.control: {s['control']!r} is not a control")
+        elif deps is not None and deps[s["control"]] != (True, False):
+            errors.append(f"{spath}.control: a scale channel's control reads a slider and no bone")
+    seen = set()
     for i, p in enumerate(obj["driven_pivots"]):
         ppath = f"{path}.driven_pivots[{i}]"
-        if (p["bone"], p["axis"]) in seen:
-            errors.append(f"{ppath}: {p['bone']} {p['axis']} appears twice")
-        seen.add((p["bone"], p["axis"]))
+        point = p.get("point", "center")
+        if (p["bone"], p["axis"], point) in seen:
+            errors.append(f"{ppath}: {p['bone']} {p['axis']} {point} appears twice")
+        seen.add((p["bone"], p["axis"], point))
         if p["bone"] not in bones:
             errors.append(f"{ppath}.bone: {p['bone']!r} is not a bone")
         if p["control"] not in controls:
             errors.append(f"{ppath}.control: {p['control']!r} is not a control")
+        elif point == "end" and deps is not None and not deps[p["control"]][0]:
+            errors.append(f"{ppath}.control: a bone end's control reads a slider")
     return deps
 
 

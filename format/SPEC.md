@@ -84,7 +84,10 @@ A package is a folder:
   ToneMapping records, rule 31; see "Lights and environment"); a `daz_to_blender` package may hold them only. And
   (plan item 20) clothing's mesh smoothing, face groups and content type: `AssetEntry.smoothing` (the Smoothing
   record), `face_groups` and `content_type` (rule 21; see "Clothing"); without `smoothing` the item gets none, as
-  0.8-0.11 loaders did.
+  0.8-0.11 loaders did. And (plan item 21.1) shape sliders: `Control.shape`, `Morph.base`, `Object.scale_channels`
+  (the ScaleChannel record) and `DrivenPivot.point` (see "Sliders"), rules 13, 14 and 26; the figure's
+  `Object.world_matrix` applies after the scale rule of "Space and units" (it was inside it, which dropped a figure's
+  scale from bones that do not inherit scale).
 - Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
   withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
   until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
@@ -137,33 +140,38 @@ Block before anything else, so the record tables, the rules and every program af
   `src/dbb_format/rotation.py` implements this; `tests/daz/check_probe.py` compares it with Daz.
 - `Object.world_matrix` and `BonePose.world_matrix` map rest-shape points (`Mesh.vertices`, `Bone.center`) to world
   space: Daz's `getWSTransform()` (which acts on points relative to the node's centre) times a translation by
-  `-center`. A bone's matrix follows from its channels as
-  `W = W_parent * T(center + translation) * (O R O^-1) * (O S O^-1) * T(-center)`, with `S` the scale channels times
-  the general scale, the translation in the parent's frame, and the figure's `Object.world_matrix` as `W_parent` of
-  the root bones. `center` is the joint centre as it is: `Bone.center`, moved where sliders move it (`driven_pivots`,
+  `-center`. A bone's matrix is `Object.world_matrix * W`, with `W` following from its channels as
+  `W = W_parent * T(center + translation) * (O R O^-1) * (O S O^-1) * T(-center)`: `S` the scale channels times
+  the general scale, the translation in the parent's frame, `W_parent` the parent's `W` (the identity for root
+  bones). `center` is the joint centre as it is: `Bone.center`, moved where sliders move it (`driven_pivots`,
   see "Sliders"). A bone whose `Bone.inherits_scale` is false (every Genesis 9 bone but `hip`) puts its centre where
   this formula does, but its linear part is `Q * (O R O^-1) * (O S O^-1)` with `Q` the rotation of `W_parent`'s linear
-  part (polar decomposition): a scaled parent moves it without scaling it. `src/dbb_format/pose.py` implements this;
-  measured on Genesis 9 in Daz Studio 6.26 (138 bones, 3 poses) within 2.1e-5 cm, and with scaled bones (2026-12-06,
+  part (polar decomposition): a scaled parent moves it without scaling it. The figure's own scale (in
+  `Object.world_matrix`) reaches every bone: Genesis 9 scaled to 0.9 has every bone at world scale 0.9 (2026-12-11).
+  `src/dbb_format/pose.py` implements this;
+  measured on Genesis 9 in Daz Studio 6.26 (138 bones, 3 poses) within 2.1e-5 cm, with scaled bones (2026-12-06,
   2 poses, per-axis and general scale on the hip, spine, arm and leg) within 2.7e-5 cm (full inheritance: 17.7 cm
-  off). Before 0.9 `inherits_scale` was not modelled; packages hold the same records either way.
+  off), and with the shapes of three characters (figure scaled to 0.915-0.951, 112 bones scaled) within 3e-5 cm.
+  Before 0.9 `inherits_scale` was not modelled; packages hold the same records either way.
 
 ## Shapes and morphs
 
 - `Mesh.vertices` is the rest shape at the base resolution, in the geometry's original vertex order: what Daz Studio
   shows (before skinning) with the figure's bone channels at rest (rotations and translations 0, scales 1; what other
-  properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence), the sliders' own values at 0 (see
-  "Sliders") and the morphs listed in `Object.morphs` at 0. Every other morph is applied at its value in that rest
+  properties add to a channel through ERC stays, e.g. Genesis 9's eye convergence), the pose sliders' own values at 0
+  and the shape sliders at their `value` (see "Sliders"), and the morphs listed in `Object.morphs` at 0, except those
+  with a `base`, which are at it. Every other morph is applied at its value in that rest
   pose, pose-driven correctives (JCMs) that are not exported included. A fitted object's rest shape is measured with
   its figure in the rest pose. The rest shape does not depend on the current pose.
 - Each `shape` Morph's `deltas` are offsets from `Mesh.vertices`: the change of the rest shape when its control goes
   from 0 to 1, including every morph that control drives through formulas (exported correctives and expression
   morphs excluded). A `corrective` or `expression` Morph's `deltas` are the morph's own offsets, applied at the value
-  of its control (see "Controls" and "Sliders"). A fitted object carries a Morph of the same name when the morph of
+  of its control less its `base` (see "Controls" and "Sliders"). A fitted object carries a Morph of the same name when the morph of
   the figure it is fitted to moves it (projected morphs); importers drive it from that figure's (`conform_target`,
   rule 13, or the figure `fitted_to` names): a geograft on clothing follows the clothing, which follows the body.
 - Setting every `shape` Morph's shape key to its `value` and every `corrective` and `expression` one to its control's
-  value in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before skinning.
+  value less its `base` in the rest pose (sliders at their `value`) reproduces the shape Daz Studio shows before
+  skinning.
 - The original vertex order and `Source.vertex_count` are what let "Blender to Daz" write morphs Daz accepts: an
   exporter refuses a mesh whose vertex count differs from `Source.vertex_count`.
 
@@ -218,11 +226,13 @@ animation of figures already imported, without their meshes.
 
 - Writer: each figure asked for (a fitted figure stands for the figure it is fitted to, through every follow link)
   and the figures fitted to it, each an Object with `update` `"pose"`. An update carries `skeleton`, `pose`,
-  `controls`, `driven_channels`, `offset_channels`, `driven_pivots`, `world_matrix`, `node` and `animation` as a whole
+  `controls`, `driven_channels`, `offset_channels`, `scale_channels`, `driven_pivots`, `world_matrix`, `node` and
+  `animation` as a whole
   export has them, and no geometry: a `mesh` without vertices (`Source.vertex_count` 0), no `materials`, `morphs` or
   skin weights. The figure itself (`conform_target` null) has `update_of`, a FittedTo naming it as it is in the
   reader's scene: name, label, `asset_url`, vertex count, bone centres and rest-shape vertices, measured as a whole
-  export with the same settings measures them (morphs exported as shape keys at 0, sliders at 0). Props, geografts,
+  export with the same settings measures them (morphs exported as shape keys at 0, pose sliders at 0, shape controls at
+  their values). Props, geografts,
   shells and strands are left out (the writer says so). Every Object of a package with an update is an update. The
   fitted figures' controls may lack links Daz makes only when a morph is dialled (see "Sliders"); after a whole export
   in the same session they are there.
@@ -231,7 +241,8 @@ animation of figures already imported, without their meshes.
   when several fit). When one is not found the reader changes nothing and says to send the whole figure first. On the
   figure's armature: the armature object takes `world_matrix`; every bone of the update and of the figures fitted to
   it that the armature has takes its `pose` as on import (bones with slider parts the user's part); every slider
-  Control the armature has a property for takes its `value`. The `driven_channels` are driven anew from the update's
+  Control the armature has a property for takes its `value`, except shape sliders: the shape stays what the user set
+  in Blender, and the pose's own parts go onto it. The `driven_channels` are driven anew from the update's
   controls: their controls hold the user's own part as a constant (see "Controls"), so the drivers of the import
   would keep the twist, eyelid and pectoral turns sent then. Bones and sliders it lacks are reported, with how many
   and their names; so are a fitted figure's own bones whose centres differ from the armature's, except those its
@@ -258,8 +269,9 @@ with the clothing fitted to them, without sending the figures again.
   "Controls"), keeping of the morphs only the expression morphs (a fitted figure's: also those that follow the
   figure's). It has no vertices, `materials`, skin weights or `animation`; `Source.vertex_count` is the vertex count of
   the mesh the morphs belong to. The figure itself has `update_of`, measured with every pose control that could be a
-  slider at 0 (a whole export measures its rest shape with its own sliders at 0 and the other controls at their
-  values), its samples including every vertex its morphs move; it has at least one slider.
+  slider at 0 (a whole export measures its rest shape with its own pose sliders at 0 and the other controls at their
+  values), its samples including every vertex its morphs move; it has at least one slider. Shape groups are not added
+  this way (rule 26): their rest skeleton and scale would have to change with them; the writer refuses them.
 - Reader: the figure is found as for a pose update; each fitted figure among the meshes its armature deforms, by
   name, `asset_url` and vertex count (one not found is reported and left out). The reader keeps what each mesh was
   imported with: its controls, morph kinds, driven channels, offsets and centres (an import that does not keep them
@@ -500,7 +512,9 @@ is
 ## Sliders
 
 Sliders are the Daz controls the user keeps setting after the import (plan item 9): the visible face and body pose
-controls (`/Pose Controls/...`) of the groups the exporter was asked for. A Control with `slider` true is one.
+controls (`/Pose Controls/...`) of the groups the exporter was asked for, and since 0.12 (plan item 21.1) the shape
+controls (`/Actor/...`: a character's shape and proportions) of the shape groups it was asked for, which have `shape`
+true. A Control with `slider` true is one.
 Importers give it a property the user sets, starting at `value`, with the control's `min` and `max` (hard limits when
 `clamped`), and take that property as the control's own value in its formula (inputs from other sliders come on top,
 as in Daz). Everything a slider drives is exported live:
@@ -520,17 +534,34 @@ as in Daz). Everything a slider drives is exported live:
   holds only that part.
 - Joint centres whose property depends on a slider are `driven_pivots`: the control's value is the centre's
   coordinate on `axis` (cm, the object's rest space like `Bone.center`; Daz `getOriginX/Y/ZControl()`), and
-  `Bone.center` holds that coordinate with the sliders at 0. A centre moved by Δ gives
+  `Bone.center` holds that coordinate as measured below (pose sliders at 0, shape sliders at their `value`). A centre
+  moved by Δ (the control's value less that coordinate) gives
   `W_parent * T(center + Δ + translation) * L * S * T(-center - Δ)`, which is the transform about `Bone.center` with
   `T(Δ) * (T(translation) L S) * T(-Δ)` as its local part (see "Space and units"). The control may read bones as
   well: Genesis 9 Mouth's tongue centres read the head's and the right toes' joint correctives (`body_cbs_head_x25p`,
   `body_cbs_toes_x60n_r`) besides expression morphs such as `facs_bs_JawOpen`; those links appear once Daz has made
   the projected morphs, so exporters read fitted figures' formulas after that. Joint
-  centres that depend on the pose but on no slider are not written. Bone ends (`getEndX/Y/ZControl()`) are not
-  written: they move no vertex.
-- Measured with every slider's own value at 0: `Mesh.vertices`, the `shape` Morphs' deltas, `Bone.center` and
+  centres that depend on the pose but on no slider are not written. Bone ends (`getEndX/Y/ZControl()`) that a shape
+  slider moves are `driven_pivots` with `point` `end` (`Bone.end`'s coordinate); they move no vertex, and are there so
+  that the rest skeleton can be made again for other shape values (plan item 21.2). Other ends are not written.
+- General scales (`general_scale` of a bone, `scale/general` of the figure node) that depend on a slider but not on
+  the pose are `scale_channels` (shape controls scale bones and the figure: Genesis 9's Proportion and character
+  controls): the control's value is the whole general scale, the user's own value included (`value` the own value,
+  not zeroed, unlike an offset channel's). A bone's is in `BonePose.general_scale`, the figure's in
+  `Object.world_matrix`; the figure scales about its origin (the writer leaves a figure whose centre is elsewhere
+  baked, with a warning). Per-axis scales that sliders drive are not written: their value at the export stays in
+  `BonePose` (a warning; Genesis 9's shape controls have none). Importers scale the bone by the control's value; an
+  importer whose bones all inherit scale divides a bone that does not inherit scale by the general scale its parent
+  passes on: the parent's own from `scale_channels`, times what the parent itself is passed while it inherits scale,
+  and so on up (the general scales are uniform, so this is exact, see "Space and units"). The figure's scale is not
+  part of it: it scales every bone.
+- Measured with every pose slider's own value at 0 and every shape slider at its `value` (the figure's shape as it
+  was sent): `Mesh.vertices`, the `shape` Morphs' deltas, `Bone.center` and
   `Bone.end`. `BonePose`, `Object.world_matrix` and the sliders' `value` are what Daz shows: an importer gives each
-  offset channel the BonePose value minus its control's value as the user's own part.
+  offset channel the BonePose value minus its control's value as the user's own part. An `expression` Morph whose
+  control reads a shape slider is in `Mesh.vertices` at its control's value then, its `base` (the other correctives
+  and expression morphs are not in it): its shape key takes the control's value less `base`, 0 with the shape as
+  sent. A fitted object's Morph that follows one with a `base` has the same `base`.
 - Daz clamps a channel's sum to its limits (Genesis 9 limits every rotation): since 0.12 importers clamp the rotation
   channels after the offsets ("Limits"); translation limits are not modelled. Not modelled either: Daz multiplies the
   whole sum by `multiply` inputs; importers add the control's value to the user's own part without it.
@@ -540,14 +571,20 @@ as in Daz). Everything a slider drives is exported live:
   figure's formulas with the slider and ignores the property's own value (Genesis 9 Mouth's `facs_ctrl_TongueTwist`,
   which twists the tongue by 7 to 54 times Genesis 9's; `tests/daz/probe_tongue.dsa`). The sliders their controls read are among their controls
   under the same ids, and importers give each slider id one property per armature.
-- Shape controls (`/Actor/...`: a character's shape and proportions) are never sliders: they stay in the rest shape
-  and the skeleton (plan item 9).
+- Shape controls in groups the exporter was not asked for stay in the rest shape and the skeleton (plan item 9), and
+  so do those that move nothing of the figure itself (Genesis 9's eyelash and toon-eye shapes act on fitted figures
+  only: they are not sliders, plan.md "已答复" 29). Shape sliders move centres and ends (24 of Genesis 9's shape
+  controls, linearly), scale bones and the figure, and translate a bone (the hip, through LegsLength); no shape
+  control changes a bone's orientation (plan item 21.0, `docs/ai/agents/platform-facts.md`).
 - Back to Daz (plan item 9.2): the pose preset "Blender to Daz" writes sets every slider's own value by modifier name,
   `name://@selection#<modifier>:?value/value` as in Daz's own expression presets: `<figure node>:<property>` is set
   through `<property>`, `<modifier>:Value` through `<modifier>` (`sliders.modifier_name`); a slider whose id is
   neither is not written (a warning). Its bone channels are own values: what Blender shows, measured about the joint
   centres where the sliders moved them, less what the figure's formulas add, so that Daz, once the sliders are set,
-  shows the same pose (see "DSON assets written by Blender to Daz").
+  shows the same pose (see "DSON assets written by Blender to Daz"). Shape sliders are not written (a pose preset
+  holds no shape, as Daz's own do not): the pose is for the shape the figure has in Daz, and a shape changed in
+  Blender is reported (plan item 21.2 sends shapes back). A bone's scale is written divided by its scale channel's
+  value in Blender, so that Daz's own shape scale comes on top.
 
 ## Limits
 
@@ -649,7 +686,7 @@ one value per frame.
 - Importers key the values at whole frames, linear between them. Blender's importer sets the scene's frame rate and
   frame range to the timeline's unless asked not to; then frame `f` lands at `f / fps` seconds of the scene.
 - An animated property the writer cannot carry (a slider in a group that is not exported, a morph that is not exported,
-  a figure's `/Actor` shape controls, which stay baked) is reported in the writer's warnings.
+  a figure's `/Actor` shape controls that are not sliders, which stay baked) is reported in the writer's warnings.
 - `Object.node` (written by Daz Studio for every object: `getOrigin()`, `getOrientation()`, `getRotationOrder()`) is
   what the way back needs to turn an object transform into the node's own channels, as `Bone` is for a bone.
 
@@ -941,7 +978,8 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `controls` | array<Control> | figure | | Formulas the correctives, expression morphs and driven bones read, and the sliders (see "Controls" and "Sliders"). |
 | `driven_channels` | array<DrivenChannel> | figure | | Bone channels whose value is a control's. |
 | `offset_channels` | array<DrivenChannel> | figure | | Bone channels to which a control adds (see "Sliders"). |
-| `driven_pivots` | array<DrivenPivot> | figure | | Joint centres a control moves (see "Sliders"). |
+| `scale_channels` | array<ScaleChannel> | no | | General scales of bones and of the figure that a control gives (shape sliders, see "Sliders"); none when absent. |
+| `driven_pivots` | array<DrivenPivot> | figure | | Joint centres (and bone ends) a control moves (see "Sliders"). |
 | `animation` | Animation\|null | no | | What changes over `Manifest.timeline` (see "Animation"); absent or null when not exported. |
 | `node` | Node\|null | no | | How the node's own translation, rotation and scale channels are measured (see "Animation"); absent or null in packages written before it. |
 | `cache` | VertexCache\|null | no | | The shape Daz shows at every frame of `Manifest.timeline` (see "Vertex caches"); absent or null when not exported. |
@@ -1225,6 +1263,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `source_url` | string\|null | yes | | DSON URL of the modifier asset, or null. |
 | `deltas` | array<delta> | yes | | Sparse offsets from `Mesh.vertices`; each vertex at most once. |
 | `control` | string\|null | yes | | For a `corrective` or `expression`: id of the control whose value it takes; null for a fitted object's morph that follows the morph of the same name on its `conform_target`. Null for a `shape`. |
+| `base` | number | no | | For an `expression` Morph whose control reads a shape slider: the value at which it is in `Mesh.vertices`; its shape key takes the control's value less this (see "Sliders"). 0 when absent. |
 
 ### Control
 
@@ -1238,6 +1277,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `max` | number | yes | | Maximum. |
 | `clamped` | boolean | yes | | Whether the value is clamped to `min`..`max`. |
 | `slider` | boolean | yes | | True for a slider (see "Sliders"): its own value is a property the user sets, starting at `value`. |
+| `shape` | boolean | no | | True for a shape slider (`/Actor`, see "Sliders"): the rest shape and the skeleton are measured with it at `value` rather than 0. False when absent. |
 | `inputs` | array<Input> | yes | | ERC inputs; empty for a constant. |
 
 ### Input
@@ -1276,6 +1316,14 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `bone` | string | yes | | Bone name. |
 | `axis` | string | yes | `x`, `y`, `z` | The coordinate of the joint centre (the object's rest space, as `Bone.center`). |
 | `control` | string | yes | | Id of the control whose value is that coordinate, in cm. |
+| `point` | string | no | `center`, `end` | `end`: the coordinate of the bone end instead (as `Bone.end`; shape sliders only, see "Sliders"). `center` when absent. |
+
+### ScaleChannel
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `bone` | string\|null | yes | | Bone name; null for the figure node itself. |
+| `control` | string | yes | | Id of the control whose value is that general scale, the user's own value included (see "Sliders"). |
 
 ### AssetEntry
 
@@ -1379,9 +1427,12 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     has none when the object has a `conform_target` whose figure has a Morph of the same name, or has `fitted_to`
     (the figure's Morphs are not in the package; the reader checks what it has). An `expression`
     Morph's control reads a slider (is one, or reads one through others), a `corrective` Morph's control does not.
-14. Driven channels, offset channels and driven pivots: the bone is in the skeleton and `control` names a control; no
-    channel appears twice in `driven_channels` and `offset_channels` together, and no bone and axis twice in
-    `driven_pivots`; the controls of offset channels read no bone (directly or through others).
+    Only an `expression` Morph has a `base`, and only a Control with `slider` true has `shape` true.
+14. Driven channels, offset channels, scale channels and driven pivots: the bone is in the skeleton (a scale channel's
+    may be null) and `control` names a control; no channel appears twice in `driven_channels` and `offset_channels`
+    together, no bone (or null) twice in `scale_channels`, and no bone, axis and point twice in `driven_pivots`; the
+    controls of offset and scale channels read no bone (directly or through others), those of scale channels and of
+    ends read a slider.
 15. Mailbox messages: `format_version` is compatible with the mailbox version `0.2`; `id` matches the id pattern;
     `created`, `started` and `updated` are UTC times with `Z`; a request's `manifest` is an absolute path with `/`
     ending in `/manifest.json`; `pid` is positive.
@@ -1425,7 +1476,8 @@ The validator (`src/dbb_format/schema.py`) checks these besides the tables:
     `fitted_to`, `shell`, `strands`, `hd` or `cache`; it has `update_of` exactly when its `conform_target` is null,
     which follows rule 25's checks of `fitted_to`. A pose update has no `morphs`. A slider update has `morphs` of kind
     `expression` only, whose vertex indices are below `Source.vertex_count` (at least 1), no `animation`, and, when its
-    `conform_target` is null, at least one slider Control. A package with updates has no cameras, lights,
+    `conform_target` is null, at least one slider Control; it has no shape slider, `scale_channels` or ends in
+    `driven_pivots`. A package with updates has no cameras, lights,
     environment or tone mapping.
 27. Array files: every Object has `objects/<id>.bin`; in its object file each field "Array files" lists holds a Block
     (an array there is refused); `offset` and `count` are not negative, `offset` is a multiple of 4 (8 for
@@ -1540,7 +1592,9 @@ What the Blender exporter writes:
   not show its `shown` value (else the preset's) the own value at which it does, read with the channel's limits off
   for the moment (at a limit, what Daz shows minus the raw value is not what ERC adds). Without anything to correct
   the scene is what a double click on the preset gives.
-- Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"). A joint centre the sliders
+- Sliders (plan item 9.2): the preset also holds each slider's own value (see "Sliders"), shape sliders excepted. A
+  bone with a scale channel has its scale divided by the channel's value in Blender (Daz multiplies its own shape
+  scale back in). A joint centre the sliders
   moved (the bone's "pivot+" helper) is the centre the
   bone's channels are measured about; the Euler triple is picked as above (what its "offset" helper adds is not in
   the reference, plan item 10.2). Bones of fitted figures stay out as above: a tongue the sliders move follows them in Daz, a

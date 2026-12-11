@@ -183,12 +183,18 @@ session as text when it has one (user decision, 2026-12-05).
   adapted from DazBlenderBridge adds Ferry's copyright line. `tests/test_license_headers.py` checks tracked and new
   files and prints the lines a file lacks.
 
+- 2026-12-10 (plan items 27-30): the MCP server and the installer are to be rewritten in Rust as one program,
+  `dbmcp.exe` (plan item 30, after item 27), with the crates `serde_json`, `flate2` and `windows-sys` only and no MCP
+  SDK. This replaces the 2026-12-05 "Python standard library only" for the server when item 30 lands; until then the
+  Python rules above apply. The Blender extension and the Python modules it ships (`records.py`, `mailbox.py`,
+  `pyrun.py`) stay Python.
+
 ## Read on demand
 
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-14) was done, measured or decided: the plan keeps one table row per item, this file the full text (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-26, except 16) was done, measured or decided: the plan keeps one table row per item, this file the full text (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

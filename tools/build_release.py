@@ -9,16 +9,21 @@ Usage: python -I tools/build_release.py [--no-blender-build]
   is refused, since the tool script is compiled into it.
 - The Blender extension zip is rebuilt with tools/build_blender_ext.py --zip (heavy: starts Blender 5.3 in a throwaway
   profile), unless --no-blender-build is given and dist/ already has this version's zip.
-- Refuses unless daz/plugin/CMakeLists.txt has the server's version and CHANGELOG.md has an entry for it.
-- Writes SHA256SUMS.txt inside the package, <zip>.sha256 next to the zip, and <name>-notes.md (this version's
+- dbmcp.exe, the server and the installer, is built here: cargo build --release in rust/ (plan item 30).
+- Refuses unless daz/plugin/CMakeLists.txt and rust/Cargo.toml have the version of src/dbmcp and CHANGELOG.md has an
+  entry for it.
+- Writes THIRD-PARTY-LICENSES.txt (the license of each crate compiled into dbmcp.exe, and of Rust's standard library)
+  and SHA256SUMS.txt inside the package, <zip>.sha256 next to the zip, and <name>-notes.md (this version's
   CHANGELOG.md entry, for the GitHub release). Installs nothing.
 Exit code 0 = built.
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import zipfile
 
@@ -33,13 +38,17 @@ import build_blender_ext  # noqa: E402
 NAME = f"DazBlenderMCP-{__version__}"
 DLL = os.path.join(ROOT, "build", "daz-plugin", "Release", "dsp_DazBlenderMCP.dll")
 EXT_ZIP = os.path.join(ROOT, "dist", f"{build_blender_ext.EXT_ID}-{__version__}.zip")
+EXE = os.path.join(ROOT, "build", "rust", "release", "dbmcp.exe")
 CMAKE = os.path.join(ROOT, "daz", "plugin", "CMakeLists.txt")
+CARGO = os.path.join(ROOT, "rust", "Cargo.toml")
+NOTICES = os.path.join(ROOT, "THIRD-PARTY-NOTICES.md")
+TARGET = "x86_64-pc-windows-msvc"
 CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 TOP_FILES = {  # package path: repository path
     "install.cmd": "packaging/install.cmd",
     "uninstall.cmd": "packaging/uninstall.cmd",
     "status.cmd": "packaging/status.cmd",
-    "install.py": "packaging/install.py",
+
     "安装与使用.md": "docs/安装与使用.md",
     "CHANGELOG.md": "CHANGELOG.md",
     "LICENSE": "LICENSE",
@@ -59,6 +68,12 @@ def cmake_version(text):
     return found.group(1) if found else None
 
 
+def cargo_version(text):
+    """The version of Cargo.toml's [package], or None."""
+    found = re.search(r'^\[package\][^\[]*?^version = "([^"]+)"', text, re.M | re.S)
+    return found.group(1) if found else None
+
+
 def changelog_entry(text, version):
     """The body of CHANGELOG.md's '## <version>' section, up to the next '## ' heading; None if missing or empty."""
     body = None
@@ -73,14 +88,73 @@ def changelog_entry(text, version):
     return "\n".join(body or []).strip() or None
 
 
-def version_problems(version, cmake_text, changelog_text):
-    """What keeps a release of this version from being built: a plugin of another version, no changelog entry."""
+def version_problems(version, cmake_text, cargo_text, changelog_text):
+    """What keeps a release of this version from being built: a plugin or an exe of another version, no changelog
+    entry."""
     problems = []
     if cmake_version(cmake_text) != version:
         problems.append(f"daz/plugin/CMakeLists.txt has version {cmake_version(cmake_text)}, the server {version}")
+    if cargo_version(cargo_text) != version:
+        problems.append(f"rust/Cargo.toml has version {cargo_version(cargo_text)}, the server {version}")
     if not changelog_entry(changelog_text, version):
         problems.append(f"CHANGELOG.md has no entry for {version}")
     return problems
+
+
+def crates():
+    """(name, version, license expression, source folder) of each crate compiled into dbmcp.exe, by name."""
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform",
+                                      TARGET], cwd=os.path.join(ROOT, "rust"), capture_output=True, text=True,
+                                     check=True).stdout)
+    packages = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    found, todo = set(), [meta["resolve"]["root"]]
+    while todo:  # what dbmcp needs to build and run, not its dev-dependencies
+        for dep in nodes[todo.pop()]["deps"]:
+            if dep["pkg"] not in found and any(k["kind"] in (None, "build") for k in dep["dep_kinds"]):
+                found.add(dep["pkg"])
+                todo.append(dep["pkg"])
+    rows = [(p["name"], p["version"], p["license"], os.path.dirname(p["manifest_path"]))
+            for p in (packages[i] for i in found)]
+    return sorted(rows)
+
+
+def notice_problems(notices_text, rows):
+    """What the crate table of THIRD-PARTY-NOTICES.md lacks or lists too many of, against `rows` from crates()."""
+    listed = set(re.findall(r"^\| ([\w-]+) \| (\d[^ |]*) \| ([^|]+?) \|$", notices_text, re.M))
+    wanted = {(name, version, expression) for name, version, expression, _ in rows}
+    return ([f"THIRD-PARTY-NOTICES.md lacks the crate {n} {v} ({e})" for n, v, e in sorted(wanted - listed)]
+            + [f"THIRD-PARTY-NOTICES.md lists the crate {n} {v}, which dbmcp.exe does not have"
+               for n, v, _ in sorted(listed - wanted)])
+
+
+def license_file(folder):
+    """The license file a crate is distributed under here: its MIT one when it offers MIT, else its only one."""
+    names = sorted(n for n in os.listdir(folder) if n.upper().startswith(("LICENSE", "COPYING")))
+    mit = [n for n in names if "MIT" in n.upper()]
+    if mit:
+        return os.path.join(folder, mit[0])
+    if len(names) == 1:
+        return os.path.join(folder, names[0])
+    raise RuntimeError(f"{folder}: no MIT license and not one license file ({names})")
+
+
+def licenses_text():
+    """THIRD-PARTY-LICENSES.txt: Rust's standard library and each crate compiled into dbmcp.exe, with its license."""
+    sysroot = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True, check=True).stdout.strip()
+    rustc = subprocess.run(["rustc", "--version"], capture_output=True, text=True, check=True).stdout.split()[1]
+    parts = ["dbmcp.exe is built from DazBlenderMCP's source (GPL-3.0-or-later, see LICENSE) with Rust's standard\n"
+             "library and the crates below compiled into it. Each is listed with its license expression and the text\n"
+             "of the license it is distributed under here (MIT where it offers MIT).\n"]
+    with open(os.path.join(sysroot, "share", "doc", "rust", "licenses", "MIT.txt"), encoding="utf-8") as f:
+        mit = f.read().strip().replace("Copyright (c) <year> <copyright holders>",
+                                       "Copyright (c) The Rust Project Contributors")
+    assert "<copyright holders>" not in mit
+    parts.append(f"Rust standard library {rustc} (MIT OR Apache-2.0)\n\n{mit}\n")
+    for name, version, expression, folder in crates():
+        with open(license_file(folder), encoding="utf-8") as f:
+            parts.append(f"{name} {version} ({expression})\n\n{f.read().strip()}\n")
+    return ("\n" + "=" * 80 + "\n\n").join(parts)
 
 
 def newest_mtime(folder):
@@ -100,11 +174,9 @@ def assemble(out):
     os.makedirs(dest)
     for rel, src in TOP_FILES.items():
         shutil.copyfile(os.path.join(ROOT, src), os.path.join(dest, rel))
-    server = os.path.join(dest, "server")
-    shutil.copytree(os.path.join(ROOT, "src", "dbmcp"), os.path.join(server, "dbmcp"),
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    for script in ("dbmcp_server.py", "dbmcp_install.py"):
-        shutil.copyfile(os.path.join(ROOT, "src", script), os.path.join(server, script))
+    shutil.copyfile(EXE, os.path.join(dest, "dbmcp.exe"))
+    with open(os.path.join(dest, "THIRD-PARTY-LICENSES.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(licenses_text())
     os.makedirs(os.path.join(dest, "daz"))
     shutil.copyfile(DLL, os.path.join(dest, "daz", os.path.basename(DLL)))
     os.makedirs(os.path.join(dest, "blender"))
@@ -130,7 +202,8 @@ def make_zip(folder):
 
 def main(argv):
     changelog = read(CHANGELOG)
-    problems = version_problems(__version__, read(CMAKE), changelog)
+    problems = version_problems(__version__, read(CMAKE), read(CARGO), changelog)
+    problems += notice_problems(read(NOTICES), crates())
     if problems:
         print("\n".join(problems))
         return 2
@@ -140,6 +213,8 @@ def main(argv):
     if os.path.getmtime(DLL) < newest_mtime(os.path.join(ROOT, "daz", "plugin")):
         print("the Daz plugin is older than its sources: run python -I tools/build_daz_plugin.py first")
         return 2
+    if subprocess.run(["cargo", "build", "--release", "-j", "4"], cwd=os.path.join(ROOT, "rust")).returncode:
+        return 1
     if "--no-blender-build" not in argv or not os.path.isfile(EXT_ZIP):
         if build_blender_ext.main(["--zip"]):
             return 1

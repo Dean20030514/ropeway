@@ -2,9 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The server writes what the Python server wrote, byte for byte (plan item 30): the fixed sessions of
-tests/parity_session.py against tests/golden/session-<app>.txt, recorded from the Python server. With DBMCP_EXE naming
-dbmcp.exe they run against it, else against src/dbmcp/server.py (which keeps the recording true)."""
+"""dbmcp.exe writes what the Python server it replaced wrote, byte for byte (plan item 30): the fixed sessions of
+tests/parity_session.py against tests/golden/session-<app>.txt, recorded from the Python server (0.2.0)."""
 
 import os
 import unittest

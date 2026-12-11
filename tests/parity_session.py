@@ -2,12 +2,14 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Fixed sessions with a server process, for checking dbmcp.exe byte for byte against the Python server (plan item 30).
+"""Fixed sessions with a server process: dbmcp.exe writes byte for byte what the Python server it replaced wrote
+(plan item 30).
 
 A session records every line the server writes to stdout, in order, then replaces what differs between runs: the
 mailbox and content folders, times, confirmation tokens and the self-check's command (which names the program that
-runs). `python -I tests/parity_session.py --record` writes tests/golden/session-<app>.txt from the Python server;
-tests/test_parity.py runs the sessions again, against dbmcp.exe when DBMCP_EXE names it, and compares.
+runs). tests/golden/session-<app>.txt were recorded from the Python server (0.2.0); tests/test_parity.py runs the
+sessions again against dbmcp.exe and compares. `python -I tests/parity_session.py --record` writes them again from
+dbmcp.exe: only for a deliberate change of what the server writes.
 
 Each step is one line to the server; a legacy ping follows it, and the step ends at the ping's answer (the server
 reads stdin in order, so everything a step answers at once comes before it); a tools/call step first waits for its
@@ -35,7 +37,6 @@ import fakeapp  # noqa: E402
 from dbmcp import catalog, mailbox  # noqa: E402
 
 GOLDEN = os.path.join(_support.TESTS, "golden")
-SERVER = os.path.join(_support.SRC, "dbmcp_server.py")
 MODERN = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
 EXTRA_TOOLS = [
     catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}}),
@@ -59,9 +60,8 @@ NUMBERS = {"floats": [0.1, 1e-05, 1.5e-07, 123456789012345.6, 1e16, 2.5e+20, -0.
            "empty": {}, "nested": [[], [{}], {"a": None, "b": True}]}
 
 
-def server_command(app, root, tools_file, exe=None):
-    start = [exe, "serve"] if exe else [sys.executable, "-I", SERVER]
-    return [*start, "--app", app, "--mailbox", root, "--catalog", tools_file]
+def server_command(app, root, tools_file, exe):
+    return [exe, "serve", "--app", app, "--mailbox", root, "--catalog", tools_file]
 
 
 def same_id(a, b):
@@ -284,8 +284,8 @@ def blender_session(s):
     s.tool(9, "get_scene_summary")
 
 
-def run(app, exe=None):
-    """The normalized text of the session for `app`, against dbmcp.exe (`exe`) or the Python server."""
+def run(app, exe=_support.EXE):
+    """The normalized text of the session for `app`, against dbmcp.exe (`exe`)."""
     work = tempfile.mkdtemp(prefix="dbmcp-parity-")
     root, lib = os.path.join(work, "mailbox"), os.path.join(work, "library")
     os.makedirs(lib)
@@ -365,7 +365,8 @@ def daz_with_apps_started(s, root, lib, stop, threads, listeners):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Record the golden sessions of tests/test_parity.py.")
-    p.add_argument("--record", action="store_true", help="write tests/golden/session-<app>.txt from the Python server")
+    p.add_argument("--record", action="store_true",
+                   help="write tests/golden/session-<app>.txt from dbmcp.exe (a deliberate change only)")
     args = p.parse_args(argv)
     if not args.record:
         p.error("nothing to do: tests/test_parity.py runs the sessions")

@@ -8,7 +8,6 @@ import json
 import os
 import queue
 import subprocess
-import sys
 import threading
 import time
 import unittest
@@ -16,8 +15,7 @@ import unittest
 import _support
 from dbmcp import catalog, mailbox
 
-SERVER = os.path.join(_support.SRC, "dbmcp_server.py")
-NOISY = os.path.join(_support.TESTS, "noisy_server.py")
+
 MODERN = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
 
 
@@ -48,12 +46,11 @@ def stdout_problems(raw):
 class Proc:
     """A server process; `lines` collects its stdout lines (bytes) as they come."""
 
-    def __init__(self, test, root, script=SERVER, extra=()):
+    def __init__(self, test, root):
         tools_file = os.path.join(root, "extra-tools.json")
         with open(tools_file, "w", encoding="utf-8") as f:
             json.dump([catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}})], f)
-        start = [_support.EXE, "serve"] if _support.EXE and script == SERVER else [sys.executable, "-I", script]
-        args = [*start, *extra, "--app", "daz", "--mailbox", root, "--catalog", tools_file]
+        args = [_support.EXE, "serve", "--app", "daz", "--mailbox", root, "--catalog", tools_file]
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   env=minimal_env())
         self.raw = bytearray()
@@ -169,29 +166,6 @@ class StdioTest(unittest.TestCase):
         proc.p.wait(5)
         self.assertLess(time.monotonic() - t0, 1.0)
         self.assertEqual(os.listdir(inbox), [])
-
-    @unittest.skipIf(_support.EXE, "the Python server's guard of file descriptor 1; dbmcp.exe writes stdout in one place")
-    def test_stray_output_cannot_reach_stdout(self):
-        # rule S1: print() and writes to fd 1 inside the server go to stderr
-        proc = Proc(self, self.root, script=NOISY)
-        proc.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        self.assertIsNotNone(proc.response(1))
-        proc.close_stdin()
-        proc.p.wait(5)
-        proc.reader.join(2)
-        self.assertEqual(stdout_problems(bytes(proc.raw)), [])
-        assert proc.p.stderr is not None
-        self.assertIn(b"noise from fd 1", proc.p.stderr.read())
-        # negative control: without the guard the same noise corrupts stdout, and the check says so
-        other = _support.mailbox_root(self)
-        bad = Proc(self, other, script=NOISY, extra=("--no-guard",))
-        bad.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        self.assertIsNotNone(bad.response(1))
-        bad.close_stdin()
-        bad.p.wait(5)
-        bad.reader.join(2)
-        problems = stdout_problems(bytes(bad.raw))
-        self.assertTrue(any("noise" in p for p in problems), problems)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
 //! Speaks revision 2026-07-28 (stateless: every request carries `_meta`, `server/discover`) and, through `initialize`,
 //! the older revisions 2025-11-25, 2025-06-18 and 2025-03-26. The revision is decided per request, never latched.
 //! Tools that run in Daz Studio or Blender go through the mailbox on a worker thread, so cancellations and other
-//! requests are still read. Every message is what the Python server (src/dbmcp/server.py) wrote, byte for byte.
+//! requests are still read. Every message is what the Python server it replaced (0.2.0) wrote, byte for byte.
 
 use crate::catalog;
 use crate::content;
@@ -46,7 +46,7 @@ const MAX_LEASE_CHARS: usize = 200;
 pub const PROGRESS_EVERY_S: f64 = 5.0; // S17
 const JOB_TTL_S: f64 = 1800.0; // S17: a finished job's result is kept this long
 const MAX_JOBS: usize = 50;
-const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what tests/test_server.py set on the Python server
+const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what tests/test_server.py sets on the server
 
 /// rule S18: the composite tool -> (the first step here, the second in the other app, the argument choosing the other)
 fn sends(name: &str) -> (&'static str, &'static str, &'static str) {

@@ -11,13 +11,17 @@ param([ValidateSet('daz', 'blender')][string]$App = 'daz')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path -replace '\\', '/'
 $python = (Get-Command python).Source -replace '\\', '/'
+# dbmcp.exe (plan item 30): DBMCP_EXE, else the debug build tools/check.py makes
+$exe = if ($env:DBMCP_EXE) { $env:DBMCP_EXE } else { "$repo/build/rust/debug/dbmcp.exe" }
+$exe = $exe -replace '\\', '/'
+if (-not (Test-Path $exe)) { Write-Output "no dbmcp.exe at ${exe}: run cargo build -j 4 in rust\"; exit 2 }
 $root = Join-Path $env:TEMP ('dbmcp-claude-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $root | Out-Null
 $rootFwd = $root -replace '\\', '/'
 $stop = Join-Path $root 'stop'
 $config = Join-Path $root 'mcp.json'
 $name = "dbmcp-$App"
-@{ mcpServers = @{ $name = @{ command = $python; args = @('-I', "$repo/src/dbmcp_server.py", '--app', $App, '--mailbox', $rootFwd) } } } |
+@{ mcpServers = @{ $name = @{ command = $exe; args = @('serve', '--app', $App, '--mailbox', $rootFwd) } } } |
     ConvertTo-Json -Depth 5 | Set-Content -Path $config -Encoding utf8NoBOM
 $fakeArgs = @('-I', "$repo/tests/fakeapp.py", '--app', $App, '--root', $rootFwd, '--stop-file', ($stop -replace '\\', '/'),
     '--max-seconds', '240')

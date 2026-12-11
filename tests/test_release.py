@@ -36,8 +36,10 @@ odd
 class ReleaseTest(unittest.TestCase):
     def test_versions_agree(self):
         cmake, log = build_release.read(build_release.CMAKE), build_release.read(build_release.CHANGELOG)
+        cargo = build_release.read(build_release.CARGO)
         self.assertEqual(build_release.cmake_version(cmake), __version__)
-        self.assertEqual(build_release.version_problems(__version__, cmake, log), [])
+        self.assertEqual(build_release.cargo_version(cargo), __version__)
+        self.assertEqual(build_release.version_problems(__version__, cmake, cargo, log), [])
 
     def test_changelog_entry(self):
         entry = build_release.changelog_entry
@@ -50,12 +52,27 @@ class ReleaseTest(unittest.TestCase):
 
     def test_version_problems(self):
         cmake = "cmake_minimum_required(VERSION 3.28)\nproject(DazBlenderMCPPlugin VERSION 0.1.0 LANGUAGES CXX)\n"
-        self.assertEqual(build_release.version_problems("0.1.0", cmake, LOG), [])
-        self.assertEqual(build_release.version_problems("0.2.0", cmake, LOG),
-                         ["daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0"])
-        self.assertEqual(build_release.version_problems("0.1.0", cmake, "# 更新日志\n"),
+        cargo = '[package]\nname = "dbmcp"\nversion = "0.1.0"\n\n[dependencies]\nflate2 = { version = "1.1.11" }\n'
+        self.assertEqual(build_release.version_problems("0.1.0", cmake, cargo, LOG), [])
+        self.assertEqual(build_release.version_problems("0.2.0", cmake, cargo, LOG),
+                         ["daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0",
+                          "rust/Cargo.toml has version 0.1.0, the server 0.2.0"])
+        self.assertEqual(build_release.version_problems("0.1.0", cmake, cargo, "# 更新日志\n"),
                          ["CHANGELOG.md has no entry for 0.1.0"])
-        self.assertEqual(len(build_release.version_problems("0.4.0", "project(X)\n", LOG)), 2)
+        self.assertEqual(len(build_release.version_problems("0.4.0", "project(X)\n", "[x]\n", LOG)), 3)
+        # a dependency's version is not the package's
+        self.assertIsNone(build_release.cargo_version('[dependencies]\nversion = "9.9.9"\n[package]\nname = "x"\n'))
+
+    def test_notices_list_the_crates_in_the_exe(self):
+        rows = build_release.crates()
+        self.assertIn("serde_json", [name for name, *_ in rows])
+        self.assertEqual(build_release.notice_problems(build_release.read(build_release.NOTICES), rows), [])
+        table = "| crate | 版本 | 许可 |\n|---|---|---|\n| a-b | 1.0.2 | MIT OR Apache-2.0 |\n| c | 0.1.0 | Zlib |\n"
+        self.assertEqual(build_release.notice_problems(
+            table + "| DazBlenderBridge | GPL-3.0-or-later | x |\n",
+            [("a-b", "1.0.2", "MIT OR Apache-2.0", ""), ("d", "2.0.0", "MIT", "")]),
+            ["THIRD-PARTY-NOTICES.md lacks the crate d 2.0.0 (MIT)",
+             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which dbmcp.exe does not have"])
 
     def test_package_files(self):
         self.assertEqual(build_release.TOP_FILES["CHANGELOG.md"], "CHANGELOG.md")

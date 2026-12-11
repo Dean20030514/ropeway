@@ -6,6 +6,7 @@
 
 ### 改动
 
+- 不再需要 Python：MCP 服务器和安装程序改用 Rust 写成，合成一个程序 `dbmcp.exe`，放在发布包里。服务器回复客户端的内容和原来逐字节相同，工具、参数和结果都不变。从 0.2.0 更新时运行新版本的 `install.cmd`，各客户端里的登记会换成 `dbmcp.exe`，旧的 Python 版服务器文件一并删掉；`install.cmd` 不再有 `--python` 参数。AI 客户端开着、服务器正被用着时也能更新（旧的先挪开，客户端重开后用新的）。`dbmcp.exe` 没有数字签名：开着 Windows 的智能应用控制时可能不让它运行，杀毒软件也可能把它删掉，这时 `install.cmd` 会说发布包里没有它。发布包新增 `THIRD-PARTY-LICENSES.txt`，列出编进 `dbmcp.exe` 的组件的许可。
 - 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 DazBlenderBridge 0.2.0 或更新。更旧的会直接拒绝并提示装 Ferry 0.2.0 或更新，它把 DAZ 脚本和 Blender 扩展一起装好。
 - 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
 - 在 Blender 5.3.1 上重新测过（最低仍是 5.2.5）。撤销删除可能崩溃的问题（Blender 的缺陷 #167406）在 5.3.1 里仍在，删之前先保存。

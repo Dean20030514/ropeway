@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 pub const INDEX_TTL_S: f64 = 600.0; // a library changes when the user installs something
@@ -189,15 +189,29 @@ struct Entry {
 #[derive(Default)]
 struct State {
     key: Option<Vec<String>>,
-    built: Option<Instant>,
+    built: Option<f64>,
     files: Vec<Entry>,
     types: HashMap<PathBuf, Option<String>>,
 }
 
-/// The .duf files of a set of content directories, rebuilt when older than INDEX_TTL_S. Thread safe.
-#[derive(Default)]
+/// Seconds on a monotonic clock, as Python's time.monotonic.
+fn monotonic() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
+}
+
+/// The .duf files of a set of content directories, rebuilt when older than `ttl_s`. Thread safe.
 pub struct Index {
     state: Mutex<State>,
+    ttl_s: f64,
+    max_headers: usize,
+    clock: Box<dyn Fn() -> f64 + Send + Sync>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Index { state: Mutex::default(), ttl_s: INDEX_TTL_S, max_headers: MAX_HEADERS, clock: Box::new(monotonic) }
+    }
 }
 
 impl Index {
@@ -223,7 +237,8 @@ impl Index {
         let (hits, total): (Vec<(usize, String)>, usize) = {
             let mut st = self.state.lock().unwrap();
             let key = directories.to_vec();
-            let stale = st.built.is_none_or(|b| b.elapsed().as_secs_f64() > INDEX_TTL_S);
+            let now = (self.clock)();
+            let stale = st.built.is_none_or(|b| now - b > self.ttl_s);
             if st.key.as_ref() != Some(&key) || stale {
                 let mut files = Vec::new();
                 for (i, d) in directories.iter().enumerate() {
@@ -233,7 +248,7 @@ impl Index {
                         files.push(Entry { dir: i, rel, lower, name });
                     }
                 }
-                *st = State { key: Some(key), built: Some(Instant::now()), files, types: HashMap::new() };
+                *st = State { key: Some(key), built: Some(now), files, types: HashMap::new() };
             }
             let mut hits: Vec<&Entry> =
                 st.files.iter().filter(|f| words.iter().all(|w| f.lower.contains(w.as_str()))).collect();
@@ -249,7 +264,7 @@ impl Index {
         let mut results = Vec::new();
         let mut opened = 0;
         for (i, rel) in &hits {
-            if results.len() >= max_results || opened >= MAX_HEADERS {
+            if results.len() >= max_results || opened >= self.max_headers {
                 break;
             }
             let path = Path::new(&directories[*i]).join(rel.trim_start_matches('/'));
@@ -372,6 +387,206 @@ mod tests {
         assert_eq!(walk(&lib), vec!["/People/Linked/a.duf".to_string(), "/People/Real/a.duf".to_string()]);
         fs::remove_dir(&junction).unwrap(); // the junction only, not what it points to
         fs::remove_dir_all(&lib).unwrap();
+    }
+
+    fn put(base: &Path, rel: &str, data: &[u8], gz: bool) -> PathBuf {
+        let path = base.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, if gz { gzip(data) } else { data.to_vec() }).unwrap();
+        path
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    fn duf(asset_type: Option<&str>, pad: usize) -> Vec<u8> {
+        let info = match asset_type {
+            Some(t) => json!({"id": "/x.duf", "type": t}),
+            None => json!({"id": "/x.duf"}),
+        };
+        // letters from a pseudo-random sequence: a long filler that gzip cannot squeeze to a few bytes
+        let mut x: u32 = 1;
+        let filler: String = (0..pad)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                char::from(b'a' + ((x >> 16) % 26) as u8)
+            })
+            .collect();
+        json!({"file_version": "0.6.0.0", "asset_info": info, "filler": filler}).to_string().into_bytes()
+    }
+
+    /// A temporary library, removed when dropped.
+    struct Library(PathBuf);
+
+    impl Library {
+        fn new() -> Library {
+            let id = format!("dbmcp-content-{}-{}", std::process::id(), crate::mailbox::random_hex(4));
+            let path = std::env::temp_dir().join(id);
+            fs::create_dir_all(&path).unwrap();
+            Library(path)
+        }
+
+        fn dir(&self) -> String {
+            self.0.display().to_string()
+        }
+    }
+
+    impl Drop for Library {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn paths(found: &Map<String, Value>) -> Vec<String> {
+        found["results"].as_array().unwrap().iter().map(|r| r["path"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn read_type_from_the_first_bytes() {
+        // rule S15: the asset type from the first bytes, gzip or plain
+        let lib = Library::new();
+        let at = |rel: &str, data: &[u8], gz: bool| read_type(&put(&lib.0, rel, data, gz));
+        assert_eq!(at("a.duf", &duf(Some("preset_pose"), 0), false).as_deref(), Some("preset_pose"));
+        assert_eq!(at("b.duf", &duf(Some("wearable"), 0), true).as_deref(), Some("wearable"));
+        assert_eq!(at("c.duf", &duf(None, 0), false), None); // no type: no kind
+        assert_eq!(at("d.duf", b"\x1f\x8bnot gzip at all", false), None);
+        assert_eq!(read_type(&lib.0.join("missing.duf")), None);
+        let whole = gzip(&duf(Some("figure"), 200_000));
+        assert!(whole.len() > 100_000);
+        let cut = &whole[..3000]; // a cut gzip stream still has its head
+        assert_eq!(at("e.duf", cut, false).as_deref(), Some("figure"));
+        let kinds: Vec<Option<&str>> =
+            [Some("preset_pose"), Some("prop"), Some("preset_puppeteer"), None].into_iter().map(kind_of).collect();
+        assert_eq!(kinds, vec![Some("pose"), Some("prop"), Some("other"), None]);
+    }
+
+    #[test]
+    fn walk_finds_user_facing_files() {
+        // rule S15: user-facing .duf files only; Daz Studio's data and Poser's Runtime folders are left out at the top
+        let lib = Library::new();
+        for rel in [
+            "People/Genesis 9/Genesis 9.duf",
+            "People/Genesis 9/G9.DUF",
+            "People/x.dsf",
+            "data/a/b.duf",
+            "Runtime/Libraries/c.duf",
+            ".git/d.duf",
+            "Props/.hidden/e.duf",
+            "Props/data/f.duf",
+            "top.duf",
+        ] {
+            put(&lib.0, rel, b"", false);
+        }
+        let mut found = walk(&lib.0);
+        found.sort();
+        assert_eq!(found, vec!["/People/Genesis 9/G9.DUF", "/People/Genesis 9/Genesis 9.duf", "/Props/data/f.duf"]);
+        assert_eq!(walk(&lib.0.join("missing")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn search_ranks_and_reads_types_only_for_hits() {
+        // rule S15: every word in the path, file-name words first, then shorter paths; types read only for hits
+        let (lib, other) = (Library::new(), Library::new());
+        put(&lib.0, "People/Genesis 9/Poses/Sitting/Sit 01.duf", &duf(Some("preset_pose"), 0), true);
+        put(&lib.0, "People/Genesis 9/Poses/Sit.duf", &duf(Some("preset_pose"), 0), false);
+        put(&lib.0, "People/Genesis 9/Genesis 9.duf", &duf(Some("figure"), 0), false);
+        put(&lib.0, "People/Genesis 9/Clothing/Sit Skirt.duf", &duf(Some("wearable"), 0), false);
+        put(&other.0, "Props/Chair Sit.duf", &duf(Some("prop"), 0), false);
+        let both = [lib.dir(), other.dir()];
+        let index = Index::default();
+        let found = index.search(&both, "SIT genesis", None, 25);
+        assert_eq!(
+            paths(&found),
+            vec![
+                "/People/Genesis 9/Poses/Sit.duf",
+                "/People/Genesis 9/Clothing/Sit Skirt.duf",
+                "/People/Genesis 9/Poses/Sitting/Sit 01.duf"
+            ]
+        );
+        let counts: Vec<&Value> = ["files_indexed", "matched", "opened", "more"].iter().map(|k| &found[*k]).collect();
+        assert_eq!(counts, vec![&json!(5), &json!(3), &json!(3), &json!(false)]);
+        // rule S20: the kind, the type only when the kind does not say it, the directory only when there are several
+        let rows: Vec<Value> = found["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let mut r = r.as_object().unwrap().clone();
+                r.shift_remove("path");
+                Value::Object(r)
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                json!({"kind": "pose", "directory": 0}),
+                json!({"kind": "wearable", "directory": 0}),
+                json!({"kind": "pose", "directory": 0})
+            ]
+        );
+        let chairs = index.search(&both, "sit", Some("prop"), 25);
+        assert_eq!(chairs["results"], json!([{"path": "/Props/Chair Sit.duf", "kind": "prop", "directory": 1}]));
+        let one = [other.dir()];
+        assert_eq!(
+            index.search(&one, "chair", None, 25)["results"],
+            json!([{"path": "/Props/Chair Sit.duf", "kind": "prop"}])
+        );
+        // rule S20: no type for kind character: real base figures and character presets both say character
+        let g9 = index.search(&[lib.dir()], "genesis", Some("character"), 25);
+        assert_eq!(g9["results"], json!([{"path": "/People/Genesis 9/Genesis 9.duf", "kind": "character"}]));
+        put(&other.0, "Props/Chair Odd.duf", &duf(Some("something_new"), 0), false);
+        put(&other.0, "Props/Chair None.duf", &duf(None, 0), false);
+        assert_eq!(
+            Index::default().search(&one, "chair odd", None, 25)["results"], // a new index: the list is kept
+            json!([{"path": "/Props/Chair Odd.duf", "kind": "other", "type": "something_new"}])
+        );
+        assert_eq!(
+            Index::default().search(&one, "chair none", None, 25)["results"],
+            json!([{"path": "/Props/Chair None.duf", "kind": null, "type": null}])
+        );
+        let first = index.search(&both, "sit", None, 1);
+        assert_eq!((first["results"].as_array().unwrap().len(), &first["more"]), (1, &json!(true)));
+        assert_eq!(index.search(&[lib.dir()], "zebra", None, 25)["results"], json!([]));
+        let capped = Index { max_headers: 2, ..Index::default() }; // a kind no file has: the opening stops
+        let capped = capped.search(&both, "sit", Some("camera"), 25);
+        assert_eq!((&capped["opened"], &capped["results"], &capped["more"]), (&json!(2), &json!([]), &json!(true)));
+    }
+
+    #[test]
+    fn the_file_list_is_kept_for_its_ttl() {
+        // rule S15: the file list is kept for INDEX_TTL_S per set of directories
+        use std::sync::Arc;
+        let now = Arc::new(Mutex::new(0.0));
+        let clock = Arc::clone(&now);
+        let index = Index { ttl_s: 600.0, clock: Box::new(move || *clock.lock().unwrap()), ..Index::default() };
+        let (lib, other) = (Library::new(), Library::new());
+        let indexed = |dirs: &[String], query: &str| index.search(dirs, query, None, 25)["files_indexed"].clone();
+        put(&lib.0, "a.duf", b"", false);
+        put(&lib.0, "A/a.duf", b"", false);
+        assert_eq!(indexed(&[lib.dir()], "a"), json!(1));
+        put(&lib.0, "A/b.duf", b"", false);
+        *now.lock().unwrap() = 599.0;
+        assert_eq!(indexed(&[lib.dir()], "a"), json!(1));
+        *now.lock().unwrap() = 601.0;
+        assert_eq!(indexed(&[lib.dir()], "a"), json!(2));
+        assert_eq!(indexed(&[lib.dir(), other.dir()], "a"), json!(2)); // new directories: rebuilt
+        put(&other.0, "B/c.duf", b"", false);
+        assert_eq!(indexed(&[other.dir()], "c"), json!(1));
+    }
+
+    #[test]
+    fn search_content_offers_these_kinds() {
+        // rule S15: the kinds search_content's schema offers (src/dbmcp/catalog.py CONTENT_KINDS) are KINDS and other
+        let tools: Value = serde_json::from_str(include_str!("../../protocol/tools-daz.json")).unwrap();
+        let search = tools["tools"].as_array().unwrap().iter().find(|t| t["name"] == "search_content").unwrap();
+        let mut kinds: Vec<&str> = KINDS.iter().map(|(k, _)| *k).collect();
+        kinds.sort();
+        kinds.push("other");
+        assert_eq!(search["inputSchema"]["properties"]["kind"]["enum"], json!(kinds));
     }
 
     #[test]

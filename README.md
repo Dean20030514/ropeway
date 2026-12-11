@@ -2,7 +2,7 @@
 
 让 AI 助手经 MCP 操作 DAZ Studio 6 和 Blender 5.x（“AI to DAZ”和“AI to Blender”）。用自己的本机通道，不依赖 DazScriptServer 及其所有 DAZ 实例共用的 API 令牌，也不依赖其他第三方桥。
 
-> **English:** MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer. One Python program (standard library only) is registered as two servers, `daz` and `blender`; DAZ Studio 6.26+ gets a C++ plugin and Blender 5.2+ an extension. Windows only. To install, download `DazBlenderMCP-<version>.zip` from Releases, close DAZ Studio and Blender, and run `install.cmd`. The documentation is in Chinese.
+> **English:** MCP servers for DAZ Studio 6 and Blender 5.x over a local mailbox, without DazScriptServer. One program, `dbmcp.exe` (Rust), is the installer and is registered as two servers, `daz` and `blender`; DAZ Studio 6.26+ gets a C++ plugin and Blender 5.2+ an extension. Windows only. To install, download `DazBlenderMCP-<version>.zip` from Releases, close DAZ Studio and Blender, and run `install.cmd`. The documentation is in Chinese.
 
 ## 状态
 
@@ -79,7 +79,7 @@
 
 ## 试一试（开发用）
 
-只需要 Python 3.13 或更新版本，不装任何依赖。
+需要 Python 3.13 或更新版本（测试和构建脚本只用标准库）和 Rust（`rustup` 装的稳定版）。下面这条先编译 `dbmcp.exe`（MCP 服务器和安装程序）并跑它的单元测试，再拿它跑全部测试：
 
 ```powershell
 python -I tools/check.py
@@ -97,7 +97,7 @@ python -I tools/build_daz_plugin.py
 python -I tools/build_blender_ext.py --zip
 ```
 
-生成发布包（先编好 DAZ 端插件；会用 Blender 5.3 重新打包扩展；只生成到 `release/`，不安装）：
+生成发布包（先编好 DAZ 端插件；会编译发布版 `dbmcp.exe`、用 Blender 5.3 重新打包扩展；只生成到 `release/`，不安装）：
 
 ```powershell
 python -I tools/build_release.py

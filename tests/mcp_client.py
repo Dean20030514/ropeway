@@ -11,20 +11,20 @@ import json
 import os
 import struct
 import subprocess
-import sys
 import threading
 import time
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVER = os.path.join(ROOT, "src", "dbmcp_server.py")
+# dbmcp.exe (plan item 30): DBMCP_EXE, else the debug build tools/check.py makes
+SERVER = os.environ.get("DBMCP_EXE") or os.path.join(ROOT, "build", "rust", "debug", "dbmcp.exe")
 
 
 class Client:
     def __init__(self, root, log, app="daz", name="live-check", cmd=None):
         """With `cmd` (a registered command line), start that instead, with `root` as its DBMCP_MAILBOX."""
         env = None if cmd is None else dict(os.environ, DBMCP_MAILBOX=root)
-        cmd = cmd or [sys.executable, "-I", SERVER, "--app", app, "--mailbox", root]
+        cmd = cmd or [SERVER, "serve", "--app", app, "--mailbox", root]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=env)
         self.responses = {}
         self.notifications = []  # (seconds since start, message) of what the server sends unasked

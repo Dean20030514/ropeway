@@ -1,6 +1,6 @@
 # 规划
 
-> 状态：第 1–14 项已完成（2026-12-05 至 12-07）。第 15–22 项 2026-12-07 已确认；到 2026-12-08：第 15、17–22 项完成（第 17 项换装了 Blender 5.3.1）；到 2026-12-09：第 23 项完成（实测已合并重跑；审阅发现的缺陷 B 已实测，怎么改待用户决定），第 24、25 项完成，第 26 项完成（12-09 在用户真实环境只读自检过一次）；第 16 项推送日之前的部分完成（12-08 补了许可声明头，做完了发布预备），推送日（12-10）的步骤待做；第 23–26 项和第 16 项的“发布预备”2026-12-08 起草，同日已确认。第 27–30 项 2026-12-10 起草，同日已确认，按 27 → 30 → 28 → 29 做；12-10 没有发布 0.2.0，第 16 项推送日的步骤留到 12-20。第 27 项 12-10 完成（`6dec938`）；第 30 项进行中，30.1（Rust 服务器）、30.2（Rust 安装程序）12-11 完成。各批规划的确认经过见文末的“已答复”。
+> 状态：第 1–14 项已完成（2026-12-05 至 12-07）。第 15–22 项 2026-12-07 已确认；到 2026-12-08：第 15、17–22 项完成（第 17 项换装了 Blender 5.3.1）；到 2026-12-09：第 23 项完成（实测已合并重跑；审阅发现的缺陷 B 已实测，怎么改待用户决定），第 24、25 项完成，第 26 项完成（12-09 在用户真实环境只读自检过一次）；第 16 项推送日之前的部分完成（12-08 补了许可声明头，做完了发布预备），推送日（12-10）的步骤待做；第 23–26 项和第 16 项的“发布预备”2026-12-08 起草，同日已确认。第 27–30 项 2026-12-10 起草，同日已确认，按 27 → 30 → 28 → 29 做；12-10 没有发布 0.2.0，第 16 项推送日的步骤留到 12-20。第 27 项 12-10 完成（`6dec938`）；第 30 项进行中，30.1（Rust 服务器）、30.2（Rust 安装程序）12-11 完成，30.3（打包、文档、删掉 Python 版）12-11 提交，实测验收待做。各批规划的确认经过见文末的“已答复”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -199,6 +199,13 @@
   - 测试：Rust 单元测试共 45 项（安装部分移植了 `TestCodex`、`TestCursor`、`TestDsh`、防护、提权失败、找 Blender、注册表解析）；新的 `tests/test_installer_exe.py`（12 项，`tools/check.py` 的 exe 测试清单里）从命令行驱动 exe：完整安装和卸载、替换旧 Python 版、运行中的 exe、解析不了的文件、防护、自检的 17 种问题和 6 种提示。Claude Code 用 PATH 上的 `claude.cmd` 替身，验证 JSON 参数经 cmd.exe 原样到达。`test_installer.py` 测的是 Python 安装程序，留到 30.3 删 Python 代码时一起删。
   - 顺带修了 30.1：`serde_json` 默认读数字会差最后一位（`6.626e-34` 读成 `6.626000000000001e-34`），开 `float_roundtrip`；对照会话加了这个数和浮点数的边界值，重录 `session-daz.txt`（负向对照：关掉这个特性对照失败）。内容搜索改成和 `os.walk` 一样走进目录联接（单元测试，负向对照过）。
   - 留给 30.3：`NaN`/`Infinity` 和超出 64 位的整数（同上）；`accept_item6.py` 和真实安装还是 Python 版的流程，随打包一起改。
+- 进展（2026-12-11，30.3 打包、文档、删掉 Python 版）：
+  - 发布包：`dbmcp.exe` 放在包的根目录，`install.cmd`、`status.cmd`、`uninstall.cmd` 直接调它；包里没有它时说明原因（可能被杀毒软件或智能应用控制删掉）并退出 2。`packaging/install.py` 删掉。`tools/build_release.py` 先 `cargo build --release -j 4`，核对 `rust/Cargo.toml` 的版本，生成 `THIRD-PARTY-LICENSES.txt`（Rust 标准库和编进 exe 的 18 个 crate 的许可全文，从各 crate 的源码读，提供 MIT 的按 MIT 分发），并核对 `THIRD-PARTY-NOTICES.md` 的 crate 表和编进 exe 的一致（`test_release` 也查，负向对照是一组多一个、少一个的假数据）。
+  - 删掉：`src/dbmcp/server.py`、`content.py`、`installer.py`、`src/dbmcp_server.py`、`src/dbmcp_install.py`、`tests/noisy_server.py`。`catalog.py` 留着：它是 exe 编进去的工具定义的来源（`tools/export_catalog.py`），删不删在第 30 项收尾时问。内容搜索的种类表从 `content.py` 挪进 `catalog.py`（`CONTENT_KINDS`），Rust 单元测试查它和 `content.rs` 的 `KINDS` 一致。
+  - 测试：全部对着 exe 跑（`DBMCP_EXE`，默认 `build/rust/debug/dbmcp.exe`）；`tools/check.py` 先编 exe、跑 Rust 单元测试，再在三个 Python 下跑全部测试，不再有“Python 版”一轮。删掉或换掉的测试：Python 服务器的 fd 1 防护测试（防护随 Python 版一起没了，SPEC S1 改成 exe 只从一处写标准输出）；`test_content.py` 的 4 项移植成 Rust 单元测试，照旧点名规则 S15、S20；Python 安装程序的 `test_installer.py` 由 30.2 的 exe 测试（改名为 `test_installer.py`）和 Rust 单元测试取代。`parity_session.py --record` 改成从 exe 录，只在有意改动回复时用。
+  - `accept_item6.py` 改成装 exe：“Python 太旧被拒”换成“发布包里没有 dbmcp.exe”，`--python` 去掉，登记查 `dbmcp.exe serve --app <app>`（按文件比，Cursor 拿到的是 8.3 短路径）；`check_item6_daz.py`、`claude_code_check.ps1`、`claude_item11.py`、`mcp_client.py` 改成启动 exe。
+  - 文档：AGENTS.md 的命令和相关规则，SPEC（服务器启动命令、S1、内容种类表的位置），README，《安装与使用》（去掉 Python 要求、`--python` 和“用哪个 Python”，手动登记写 exe，已知问题加上 exe 没签名），更新日志（记在 0.3.0 下；Rust 版进哪个版本收尾时问），THIRD-PARTY-NOTICES。
+  - 已知差异，不修：应用回复里的 `NaN`、`Infinity` exe 读不了。只有 Blender 端会写出它们（DAZ 的 `JSON.stringify` 写成 null），也只影响服务器要读回复内容的地方：预览里有它时不发令牌，覆盖或删除就做不成，属于安全的失败；发送两步的第一步结果里有它时报“没有 manifest”。超出 64 位的整数读成浮点数，写回时会丢位数。Python 版能读，但它写出的 `NaN` 本来也不是合法的 JSON。
 
 ## 已答复（2026-12-05，用户在对话里对 8 个待答问题选择“按你的推荐定”）
 

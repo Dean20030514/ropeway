@@ -28,9 +28,7 @@ for _p in (os.path.join(ROOT, "tests"), os.path.join(ROOT, "tests", "blender"), 
     sys.path.insert(0, _p)
 import accept_item4b as item4b  # noqa: E402
 from accept_item3 import blender_exe, blender_pids, profile_snapshot  # noqa: E402
-from mcp_client import png_size  # noqa: E402
-
-SERVER = os.path.join(ROOT, "src", "dbmcp_server.py")
+from mcp_client import SERVER, png_size  # noqa: E402
 
 
 class Run(item4b.Run):
@@ -85,8 +83,8 @@ def main(argv):
             return 1  # the finally below writes the record
         config = os.path.join(run.dir, "mcp.json")
         with open(config, "w", encoding="utf-8") as f:
-            json.dump({"mcpServers": {"blender": {"command": sys.executable,
-                                                  "args": ["-I", SERVER, "--app", "blender", "--mailbox", root]}}}, f)
+            json.dump({"mcpServers": {"blender": {"command": SERVER,
+                                                  "args": ["serve", "--app", "blender", "--mailbox", root]}}}, f)
         file = os.path.join(inst.folder, "render-claude.png")
         prompt = (f"用 blender 的 render_image 工具以 Cycles 引擎渲染当前场景，max_seconds 设为 {seconds}，文件存到 "
                   f"{file} 。拿到最终结果后，用一行回答：渲染文件的路径和渲染用了多少秒。")

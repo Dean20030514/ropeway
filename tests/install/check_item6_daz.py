@@ -53,7 +53,7 @@ def main(run):
     neg = job.get("negative")
     if neg:  # the package's installer while this Daz Studio runs: the Daz step waits, nothing is copied
         os.makedirs(neg["plugins"], exist_ok=True)
-        r = subprocess.run([sys.executable, "-I", neg["install_py"], "install", "--skip", "clients,blender",
+        r = subprocess.run([neg["exe"], "install", "--skip", "clients,blender",
                             "--home", neg["home"], "--daz-plugins", neg["plugins"]], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=300)
         out = r.stdout + r.stderr

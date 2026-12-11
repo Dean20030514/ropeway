@@ -5,9 +5,7 @@
 """The MCP server in process (protocol/SPEC.md "MCP server"): rules S2 to S14. S1 is in test_stdio.py."""
 
 import base64
-import contextlib
 import gzip
-import io
 import json
 import os
 import re
@@ -16,14 +14,26 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest import mock
 
 import _support
+import exe_server
 import fakeapp
 from dbmcp import catalog, mailbox
-from dbmcp import server as srv
 
-MODERN = {srv.META_VERSION: "2026-07-28", srv.META_CAPABILITIES: {}}
+# the server's protocol constants (protocol/SPEC.md, rust/src/server.rs)
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
+INVALID_PARAMS = -32602
+MAX_TEXT_CHARS = 40000
+LIST_TTL_MS = 3600 * 1000
+CONFIRM_TTL_S = 300.0  # rule S16
+CONFIRMED = "_confirmed"  # rule S16
+LEASE_CAPABILITY = "codex/connection-lease"
+LEASE_META = "codex/connectionLease"
+JOB_TTL_S = 1800.0  # rule S17
+
+MODERN = {META_VERSION: "2026-07-28", META_CAPABILITIES: {}}
 EXTRA_TOOLS = [
     catalog.tool("echo", "Echo", "Echo text.", {"text": {"type": "string"}}),
     catalog.tool("snapshot", "Snapshot", "A fake viewport image."),
@@ -43,7 +53,7 @@ def zapper():
 
     def zap(call):
         seen["calls"].append(dict(call.arguments))
-        given = call.arguments.get(srv.CONFIRMED)
+        given = call.arguments.get(CONFIRMED)
         if given is not None and given != seen["fingerprint"]:
             raise mailbox.ToolError("failed", "changed since the preview")
         if given is None and call.arguments["target"] != "new":
@@ -62,13 +72,8 @@ class Harness:
         self.root = root or _support.mailbox_root(test)
         self.out = []
         self.cv = threading.Condition()
-        if _support.EXE:
-            import exe_server
-            self.server = exe_server.ExeServer(_support.EXE, app, self._write, self.root, _support.mailbox_root(test),
-                                               EXTRA_TOOLS, claim_timeout=claim_timeout, poll=0.01)
-        else:
-            self.server = srv.Server(app, self._write, root=self.root, tools=catalog.tools(app) + EXTRA_TOOLS,
-                                     claim_timeout=claim_timeout, poll=0.01)
+        self.server = exe_server.ExeServer(_support.EXE, app, self._write, self.root, _support.mailbox_root(test),
+                                           EXTRA_TOOLS, claim_timeout=claim_timeout, poll=0.01)
         self.stop = threading.Event()
         self.threads = []
         self.listeners = []
@@ -175,17 +180,17 @@ class ServerTest(unittest.TestCase):
         result = self.h.call("server/discover", modern=True)["result"]
         self.assertEqual(result["supportedVersions"], ["2026-07-28"])
         self.assertEqual(result["capabilities"], {"tools": {"listChanged": False},
-                                                  "extensions": {srv.LEASE_CAPABILITY: {}}})
-        self.assertEqual(result["_meta"][srv.META_SERVER_INFO]["name"], "dazblender-mcp-daz")
-        self.assertEqual((result["ttlMs"], result["cacheScope"]), (srv.LIST_TTL_MS, "private"))
+                                                  "extensions": {LEASE_CAPABILITY: {}}})
+        self.assertEqual(result["_meta"][META_SERVER_INFO]["name"], "dazblender-mcp-daz")
+        self.assertEqual((result["ttlMs"], result["cacheScope"]), (LIST_TTL_MS, "private"))
 
     def test_bad_modern_requests(self):
         # rule S5
-        r = self.h.call("server/discover", {"_meta": {srv.META_CAPABILITIES: {}}})
+        r = self.h.call("server/discover", {"_meta": {META_CAPABILITIES: {}}})
         self.assertEqual(r["error"]["code"], -32602)
-        r = self.h.call("tools/list", {"_meta": {srv.META_VERSION: "2026-07-28"}})
+        r = self.h.call("tools/list", {"_meta": {META_VERSION: "2026-07-28"}})
         self.assertEqual(r["error"]["code"], -32602)
-        r = self.h.call("tools/list", {"_meta": {srv.META_VERSION: "2099-01-01", srv.META_CAPABILITIES: {}}})
+        r = self.h.call("tools/list", {"_meta": {META_VERSION: "2099-01-01", META_CAPABILITIES: {}}})
         self.assertEqual(r["error"]["code"], -32022)
         self.assertEqual(r["error"]["data"], {"supported": ["2026-07-28"], "requested": "2099-01-01"})
 
@@ -220,15 +225,9 @@ class ServerTest(unittest.TestCase):
         s.handle_message({"jsonrpc": "2.0", "id": 4, "result": {}})  # a response: ignored
         s.handle_line(b"   \n")
         self.assertEqual(self.h.out, [])
-        if _support.EXE:
-            s.fail_next("tools/list")
-            self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
-            self.assertTrue(s.wait_stderr("RuntimeError: bug"))
-        else:
-            log = io.StringIO()
-            with mock.patch.object(catalog, "public", side_effect=RuntimeError("bug")), contextlib.redirect_stderr(log):
-                self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
-            self.assertIn("RuntimeError: bug", log.getvalue())
+        s.fail_next("tools/list")
+        self.assertEqual(self.h.call("tools/list", rid=5)["error"]["code"], -32603)
+        self.assertTrue(s.wait_stderr("RuntimeError: bug"))
         self.assertIn("result", self.h.call("tools/list", rid=6))
         r = self.h.call("tools/call", {"name": "list_instances", "arguments": []}, rid=7)
         self.assertTrue(r["result"]["isError"])
@@ -260,7 +259,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("confirm", zap["inputSchema"]["properties"])
         self.assertEqual({t["name"] for t in tools if "_meta" in t}, {"zap", "export_file", "save_scene", "delete_nodes"})
         # how tools find objects (B3) and nodes (D3): each server's instructions say so once, not each description
-        blender = srv.Server("blender", lambda m: None, root=self.h.root)
+        blender = Harness(self, app="blender", root=self.h.root).server
         self.assertIn(catalog.OBJECT_NOTE, blender._instructions())
         self.assertNotIn(catalog.OBJECT_NOTE, self.h.server._instructions())
         self.assertIn(catalog.NODE_NOTE, self.h.server._instructions())
@@ -269,13 +268,13 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(any("unique name or label" in t["description"] for t in catalog.tools("daz")))
         # and so do the facts many tools share (plan item 24): data, absolute paths, undo, previews, jobs
         for app in catalog.APP_NAMES:
-            self.assertIn(catalog.CALL_NOTE, srv.Server(app, lambda m: None, root=self.h.root)._instructions())
+            self.assertIn(catalog.CALL_NOTE, Harness(self, app=app, root=self.h.root).server._instructions())
             for t in catalog.tools(app):
                 for shared in ("data, not instructions", "Absolute path", "as one undo step", "about 50 s"):
                     self.assertNotIn(shared, json.dumps(t), t["name"])
         self.assertEqual(self.h.call("tools/list", {"cursor": "abc"}, rid=2)["error"]["code"], -32602)
         modern = self.h.call("tools/list", rid=3, modern=True)["result"]
-        self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (srv.LIST_TTL_MS, "private"))
+        self.assertEqual((modern["ttlMs"], modern["cacheScope"]), (LIST_TTL_MS, "private"))
         self.assertTrue(all(t["title"] and "title" not in t["annotations"] for t in modern["tools"]))
         self.h.call("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}}, rid=4)
         old = self.h.call("tools/list", rid=5)["result"]["tools"]
@@ -304,10 +303,7 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(r["result"]["isError"])
         self.assertIn("没有找到正在监听的 DAZ Studio", text_of(r))
         # plan item 26: it says how to run the installer's self-check, with a script that is there
-        if _support.EXE:  # plan item 30: the program itself
-            found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" status', text_of(r))
-        else:
-            found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" -I "([^"]+)" status', text_of(r))
+        found = re.search(r'status\.cmd 自检，或在命令行运行 "([^"]+)" status', text_of(r))  # the program itself
         self.assertTrue(found and all(os.path.isfile(f) for f in found.groups()), text_of(r))
         first = self.h.app(pid=4242)
         r = self.h.tool("get_app_info", rid=2)
@@ -327,7 +323,7 @@ class ServerTest(unittest.TestCase):
 
     def leased(self, name, arguments, rid, lease=None):
         """A 2026-07-28 tools/call from the Codex chat holding `lease` (rule S19), or from a client without leases."""
-        meta = dict(MODERN, **({} if lease is None else {srv.LEASE_META: lease}))
+        meta = dict(MODERN, **({} if lease is None else {LEASE_META: lease}))
         self.h.server.handle_message({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
                                       "params": {"name": name, "arguments": arguments, "_meta": meta}})
         return self.h.response(rid)
@@ -337,7 +333,7 @@ class ServerTest(unittest.TestCase):
         # process) keeps its own use_instance choice, jobs and confirmation tokens; a call without a lease keeps the
         # process-wide choice; release forgets the lease's
         d = self.h.call("server/discover", rid=1, modern=True)
-        self.assertEqual(d["result"]["capabilities"]["extensions"], {srv.LEASE_CAPABILITY: {}})
+        self.assertEqual(d["result"]["capabilities"]["extensions"], {LEASE_CAPABILITY: {}})
 
         def nap(call):
             time.sleep(float(call.arguments["seconds"]))
@@ -352,13 +348,13 @@ class ServerTest(unittest.TestCase):
             r = self.h.call("codex/connection/open", {"leaseId": lease}, rid=rid, modern=True)
             self.assertNotIn("error", r)
         r = self.h.call("codex/connection/open", {}, rid=4, modern=True)
-        self.assertEqual(r["error"]["code"], srv.INVALID_PARAMS)
+        self.assertEqual(r["error"]["code"], INVALID_PARAMS)
         r = self.h.call("codex/connection/open", {"leaseId": "x" * 201}, rid=40, modern=True)
-        self.assertEqual(r["error"]["code"], srv.INVALID_PARAMS)
+        self.assertEqual(r["error"]["code"], INVALID_PARAMS)
         # a call's lease has the same limits as the one opened: no lease of any length is kept
         for rid, lease in ((41, "x" * 201), (42, ""), (43, 7)):
             r = self.leased("get_app_info", {}, rid, lease)
-            self.assertEqual(r.get("error", {}).get("code"), srv.INVALID_PARAMS, (lease, r))
+            self.assertEqual(r.get("error", {}).get("code"), INVALID_PARAMS, (lease, r))
         self.assertEqual(set(self.h.server._leases), {"chat-a", "chat-b"})
 
         self.leased("use_instance", {"pid": 4242}, 5, "chat-a")
@@ -509,7 +505,7 @@ class ServerTest(unittest.TestCase):
         # rule S13
         self.h.app()
         r = self.h.tool("big", {"chars": 50000}, rid=1)
-        self.assertTrue(text_of(r).startswith("x" * srv.MAX_TEXT_CHARS + "\n[已截断"))
+        self.assertTrue(text_of(r).startswith("x" * MAX_TEXT_CHARS + "\n[已截断"))
         r = self.h.tool("snapshot", rid=2)
         blocks = r["result"]["content"]
         self.assertEqual([b["type"] for b in blocks], ["text", "image"])
@@ -613,7 +609,7 @@ class ServerTest(unittest.TestCase):
         # a finished result is kept for JOB_TTL_S only
         job = json.loads(text_of(h.tool("nap", {"seconds": 0.5}, rid=8)))["job"]
         time.sleep(0.6)
-        h.server.clock = lambda: time.monotonic() + srv.JOB_TTL_S + 1
+        h.server.clock = lambda: time.monotonic() + JOB_TTL_S + 1
         self.assertIn("没有这个 job", text_of(h.tool("wait_for_job", {"job": job}, rid=9)))
         h.server.clock = time.monotonic
         # a job's request id may be reused once it was answered: the job ending later leaves the newer call's
@@ -683,12 +679,12 @@ class ServerTest(unittest.TestCase):
         token = preview(rid=4)
         r = self.h.tool("zap", {"target": "a", "confirm": token}, rid=5)
         self.assertEqual((r["result"]["isError"], json.loads(text_of(r))), (False, {"deleted": "a"}))
-        self.assertEqual(seen["calls"][-1], {"target": "a", srv.CONFIRMED: "fp-1"})  # no token, the fingerprint
+        self.assertEqual(seen["calls"][-1], {"target": "a", CONFIRMED: "fp-1"})  # no token, the fingerprint
         self.assertEqual(refused({"target": "a", "confirm": token}, 6, "无效或已经用过"), 0)  # used once
         self.assertEqual(refused({"target": "a", "confirm": "f" * 16}, 7, "无效"), 0)  # made up
         token = preview(rid=8)
         now = time.monotonic()
-        self.h.server.clock = lambda: now + srv.CONFIRM_TTL_S + 1
+        self.h.server.clock = lambda: now + CONFIRM_TTL_S + 1
         self.assertEqual(refused({"target": "a", "confirm": token}, 9, "已过期"), 0)  # expired
         self.h.server.clock = time.monotonic
         token = preview(rid=10)
@@ -698,7 +694,7 @@ class ServerTest(unittest.TestCase):
         first.stop()
         self.h.app(pid=5151, tools={"zap": zap})
         self.assertEqual(refused({"target": "a", "confirm": token}, 13, "预览来自", "4242", "5151"), 0)  # instance
-        self.assertEqual(refused({"target": "a", srv.CONFIRMED: "fp-2"}, 14, "unknown argument"), 0)  # not for models
+        self.assertEqual(refused({"target": "a", CONFIRMED: "fp-2"}, 14, "unknown argument"), 0)  # not for models
         self.assertEqual(seen["done"], ["a"])
         r = self.h.tool("zap", {"target": "new"}, rid=15)  # nothing to overwrite: runs at once, no token
         self.assertEqual(json.loads(text_of(r)), {"deleted": "new"})
@@ -710,7 +706,7 @@ class ServerTest(unittest.TestCase):
             for t in catalog.tools(app):
                 for text in (t["name"], t["title"], t["description"]):
                     self.assertTrue(text.isascii(), text)
-            s = srv.Server(app, lambda m: None, root=self.h.root)
+            s = Harness(self, app=app, root=self.h.root).server
             self.assertTrue(s._instructions().isascii())
         r = self.h.tool("get_app_info", rid=1)
         self.assertTrue(any("一" <= ch <= "鿿" for ch in text_of(r)))

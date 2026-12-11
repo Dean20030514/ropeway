@@ -10,14 +10,39 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 | DAZ Studio SDK（DS6 SDK 6.26） | DAZ 3D 的 SDK 许可 | 编译插件时只用到 SDK 的头文件和宏，SDK 本身不放进仓库、不随包分发。 |
 | Qt 6（Core、Gui、Widgets 等） | LGPL-3.0 | 插件运行时链接 DAZ Studio 自带的 Qt 库，发布包不含 Qt。 |
 | Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dazblender_mcp` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
-| Python 3.13 及以上 | PSF License | MCP 服务器和安装脚本只用标准库，由用户安装的 Python（或 Blender 自带的 Python）运行，发布包不含 Python。 |
+
 | DazBlenderBridge | GPL-3.0-or-later | `export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender` 四个工具调用用户另装的 DazBlenderBridge，发布包不含它。 |
+
+## 编进 dbmcp.exe 的组件
+
+MCP 服务器和安装程序 `dbmcp.exe` 用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `tools/build_release.py` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发）。
+
+| crate | 版本 | 许可 |
+|---|---|---|
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 |
+| foldhash | 0.2.0 | Zlib |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
+| memchr | 2.8.4 | Unlicense OR MIT |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| simd-adler32 | 0.3.10 | MIT |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
+| zlib-rs | 0.6.9 | Zlib |
+| zmij | 1.0.23 | MIT |
 
 ## 从 DazBlenderBridge 改写来的代码
 
 以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later，发布名 Ferry），各文件开头注明了来源，许可声明里另带 Ferry 的版权行：
 
-- `server/dbmcp/mailbox.py`：信箱的写入、在线和认领规则（来自 `src/dbb_format/mailbox.py`）。
+- `src/dbmcp/mailbox.py`（随 Blender 扩展分发）：信箱的写入、在线和认领规则（来自 `src/dbb_format/mailbox.py`）。
 - DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `029c519`）。
 
 仓库里另有几个构建和测试脚本改写自 DazBlenderBridge，不随发布包分发。

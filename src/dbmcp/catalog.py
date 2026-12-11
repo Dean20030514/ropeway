@@ -19,7 +19,7 @@ are in the schema, not repeated in words.
 import copy
 import re
 
-from . import content, mailbox
+from . import mailbox
 
 APP_NAMES = mailbox.APPS  # display names, also written into presences (M6)
 DEFAULT_TIMEOUT_S = 600.0  # S17: how long the server waits for a reply at most, past the call's own answer
@@ -117,6 +117,9 @@ BAKE_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's displacement map size
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 STUDIO_LIGHTS = ("city", "courtyard", "forest", "interior", "night", "studio", "sunrise", "sunset")  # Blender's HDRIs
 EXPORT_FORMATS = (".fbx", ".glb", ".gltf", ".obj", ".usd", ".usda", ".usdc", ".usdz")
+# search_content's kinds of asset (rule S15): KINDS in rust/src/content.rs, sorted, which checks they agree
+CONTENT_KINDS = ("camera", "character", "light", "material", "pose", "prop", "render_settings", "scene", "shape",
+                 "wearable")
 DAZ_ENV_MODES = ("dome_and_scene", "dome_only", "sun_sky_only", "scene_only")  # Iray's Environment Mode, in order
 FILE = {"type": "string", "minLength": 4, "maxLength": 500}
 IMAGE_FILE = dict(FILE, minLength=5)  # render_image's file
@@ -189,7 +192,7 @@ def _daz_tools():
              "best first, with kind; the path names its figure (a Genesis 3 pose does not fit Genesis 9). Names only: try "
              "product or figure names ('genesis 9 pose sit').",
              {"query": {"type": "string", "minLength": 1, "maxLength": 200},
-              "kind": {"type": "string", "enum": sorted(content.KINDS) + ["other"]},
+              "kind": {"type": "string", "enum": [*CONTENT_KINDS, "other"]},
               "max_results": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}},
              required=("query",), runs="local"),
         tool("load_content", "Load Daz content",

@@ -65,8 +65,8 @@ class SendTest(unittest.TestCase):
         self.blender = Harness(self, app="blender", root=self.daz.root)
 
     def sender(self, harness):
-        """The process that sends the requests of `harness`'s server: dbmcp.exe's own (plan item 30), else this one."""
-        return harness.server.proc.pid if _support.EXE else os.getpid()
+        """The process that sends the requests of `harness`'s server: dbmcp.exe's own."""
+        return harness.server.proc.pid
 
     def apps(self, daz=None, blender=None, blender_pid=BLENDER_PID, **kw):
         self.daz.app(pid=DAZ_PID, tools=daz)

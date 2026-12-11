@@ -1,8 +1,9 @@
 # DazBlenderMCP protocol
 
-How the MCP server (`src/dbmcp/server.py`) talks to MCP clients over stdio, and to Daz Studio and Blender through a
-local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py` (both
-ends) and `src/dbmcp/records.py` (the tables below; `tests/test_spec_sync.py` keeps them equal).
+How the MCP server (`dbmcp.exe`, `rust/src/`) talks to MCP clients over stdio, and to Daz Studio and Blender through
+a local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py`
+(both ends; the Blender extension and the tests' fake apps run it) and `src/dbmcp/records.py` (the tables below;
+`tests/test_spec_sync.py` keeps them equal).
 
 Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
 side); every rule is covered by a test that names it, in `tests/test_*.py` or in a live check under `tests/daz/` or
@@ -117,12 +118,12 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
 
 ## MCP server
 
-One program, started once per client and app: `python -I src/dbmcp_server.py --app daz|blender [--mailbox <folder>]`.
+One program, started once per client and app: `dbmcp.exe serve --app daz|blender [--mailbox <folder>]`.
 
 - **S1 stdio.** One JSON-RPC message per line, UTF-8, LF, no newline inside a message. Standard output carries MCP
-  messages only: the server moves file descriptor 1 and `sys.stdout` to standard error before it serves, so a stray
-  print cannot corrupt the stream; logs go to standard error. When standard input closes the server cancels calls in
-  flight (M9) and exits within about 0.2 s (Claude Code on Windows ends the process 300 ms after closing it).
+  messages only: the server writes it from one place, the writer of its messages; logs and panics go to standard
+  error. When standard input closes the server cancels calls in flight (M9) and exits within about 0.2 s (Claude Code
+  on Windows ends the process 300 ms after closing it).
 - **S2 Revisions.** Revision 2026-07-28 and, through `initialize`, 2025-11-25, 2025-06-18 and 2025-03-26. Each
   request is judged alone: `initialize` and requests without `io.modelcontextprotocol/protocolVersion` in `_meta`
   follow the older rules, requests with it follow 2026-07-28. Nothing latches: a client may probe with
@@ -185,9 +186,9 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   and keeps that list for 10 minutes per set of directories. A file matches when its path relative to its directory
   holds every word of `query`, ignoring case; matches are ordered by how many of the words are in the file name, then
   by shorter path, then by path. The `asset_info.type` of a match, read from its first 16 KB (gzip or plain), gives its
-  `kind` (the table in `src/dbmcp/content.py`; `other` for the rest, none when the file names no type); a call opens at
-  most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path` relative to
-  its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
+  `kind` (the table `KINDS` in `rust/src/content.rs`; `other` for the rest, none when the file names no type); a call
+  opens at most 400 files. The result gives `directories`, `files_indexed`, `matched`, `more` and `results` (`path`
+  relative to its directory, as `load_content` takes it, `kind`, the asset `type` only when the kind is `other` or none
   (a base figure and a character preset both say `character` in the files; the path tells them apart), and the
   `directory` index only when there are several), and a note in Chinese when nothing matched; S20 applies. The figure
   a file is made for is in its path: Daz content puts it in the folder under a top-level `People` folder
@@ -253,8 +254,8 @@ One program, started once per client and app: `python -I src/dbmcp_server.py --a
   false, `visible`, `visible_in_render`, `show_viewport`, `show_render` and `enabled` when true, and `<name>_total`
   when it equals the length of the list `<name>` beside it; list items stay as they are (an empty material slot is
   still null), and so do the values of `value`, `default` and `custom_properties`, which are data
-  (`src/dbmcp/pyrun.py` `lean`, and the same in the Daz tool script). Each server's `instructions` say so in one
-  sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
+  (`src/dbmcp/pyrun.py` `lean`, `lean` in `rust/src/content.rs` and the same in the Daz tool script). Each server's
+  `instructions` say so in one sentence (S9). What each tool leaves out besides is in its rule: D3, D18, S15, B3.
 
 ## DAZ Studio side
 

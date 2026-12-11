@@ -28,7 +28,6 @@ import unittest
 
 import _support
 from dbmcp import __version__, catalog, mailbox, pyrun
-from dbmcp import server as srv
 from dbmcp.mailbox import ToolError
 
 sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
@@ -199,7 +198,7 @@ class BlenderExtensionTest(unittest.TestCase):
                             for n in catalog.STUDIO_LIGHTS))
         # rules B16 to B18 with S16: the formats export_file writes, and the argument that carries the fingerprint
         self.assertEqual(tuple(files["EXPORTERS"]), catalog.EXPORT_FORMATS)
-        self.assertEqual(files["CONFIRMED"], srv.CONFIRMED)
+        self.assertEqual(files["CONFIRMED"], "_confirmed")  # the server's (rust/src/server.rs, SPEC.md S16)
         self.assertLessEqual({"filepath", "check_existing", "export_use_gltfpack", "overwrite_textures", "batch_mode",
                               "use_selection", "export_selected_objects", "selected_objects_only"}, files["FIXED"])
         # rules B20 and B21: the ops of set_modifiers and edit_shader, their limits, and the keys an op may have are

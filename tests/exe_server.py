@@ -2,13 +2,14 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The Rust server (dbmcp.exe, plan item 30) behind the interface tests/test_server.py uses on the Python Server.
+"""dbmcp.exe (plan item 30) behind the interface tests/test_server.py was written against: the Python server's, which
+ran in the test's own process until plan item 30.3 removed it.
 
-Messages go to the process's stdin; its stdout goes to `write` as the Python server's messages do. What the tests set
-on the Python server (detach_s, progress_every_s, clock, selected, a failing request) and read from it (_leases) goes
-through the exe's hidden `dbmcp/test` method, which only `--test-hooks` turns on; its answers never reach `write`.
-After each message the proxy waits for an answer to `dbmcp/test`: the exe reads stdin in order, so every answer the
-message gets at once (all but tools/call's) has been written by then, as the in-process server's had.
+Messages go to the process's stdin; its stdout goes to `write`. What the tests set on the server (detach_s,
+progress_every_s, clock, selected, a failing request) and read from it (_leases) goes through the exe's hidden
+`dbmcp/test` method, which only `--test-hooks` turns on; its answers never reach `write`. After each message the proxy
+waits for an answer to `dbmcp/test`: the exe reads stdin in order, so every answer the message gets at once (all but
+tools/call's) has been written by then, as the in-process server's had.
 """
 
 import itertools

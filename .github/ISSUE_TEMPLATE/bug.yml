@@ -14,7 +14,7 @@ body:
     attributes:
       label: Ferry 版本
       description: Blender 里 编辑 > 偏好设置 > 插件 中 Ferry 的版本，或发布包的文件名。
-      placeholder: "0.3.0"
+      placeholder: "0.4.0"
     validations:
       required: true
   - type: dropdown

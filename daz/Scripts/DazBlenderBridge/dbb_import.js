@@ -1390,6 +1390,6 @@ module.exports = {
     smoother: smoother, // for tests: a node's mesh smoothing modifier
     smoothingOf: smoothingOf, // and what it holds
     smoothClothing: smoothClothing, // for tests: the smoothing a fitted item gets
-    PLUGIN_VERSION: "0.3.0",
+    PLUGIN_VERSION: "0.4.0",
     FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (DazBlenderMCP checks it)
 };

@@ -24,7 +24,7 @@ from mathutils import Vector
 from . import bake, cameras as camera_export, hdshape, importer
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
 
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.4.0"
 DEFAULT_GROUP = "/Morphs/DazBlenderBridge"
 
 

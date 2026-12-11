@@ -794,6 +794,11 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   `Load from Blender.dsa`; the Daz instance still loads the DLL from Program Files, so that one must be the release's.
   That mapped folder is under `work/`, so `check_link_g9.py`'s "no content directory under work/" check exempts the
   job's `content` folder only (any other folder under `work/` still fails it).
+- An upgrade (plan item 24, release run 20261211-124236, Blender 5.2.5 and 5.3.1): 0.4.0's `install.cmd` over 0.3.0
+  (`blender --command extension install-file -r user_default -e` with the newer zip) replaces the extension in place:
+  one copy per profile, enabled, its add-on preferences (a content directory set, "Listen for Daz Studio" off) kept.
+  The scripts are copied over the old ones; a file only the older release had would stay, and the record would no
+  longer list it (`install_scripts`; plan.md candidate 14).
 
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 

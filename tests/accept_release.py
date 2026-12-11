@@ -7,11 +7,17 @@
 work/release-runs/<time>/ so nothing reaches the user's real Daz Studio content, plugins folder or Blender profiles.
 
 Run: python -I tests/accept_release.py [--zip <release zip>] [--g9 <package folder>] [--no-daz]
+                                        [--upgrade-from <older release zip>]
+(--g9 defaults to the newest live G9 package, pkg-sim else pkg-anim, in the repository's format version)
 (heavy: Blender 5.2 and 5.3 several times, then one isolated Daz for the menu check and one for the G9 round trip)
 
 1. The zip matches its .sha256 and is unzipped into <run>/pkg.
+   With --upgrade-from (plan item 24 acceptance 3): the older release is unzipped into <run>/old and installed the
+   same way first, and each profile's extension preferences are set (tests/blender/ext_prefs.py).
 2. install.cmd --data/--content-dir/--daz-plugins into <run>, BLENDER_USER_RESOURCES=<run>/blender (one profile per
    version, as the installer's test mode lays them out); install.cmd status shows each Blender with the extension on.
+   After an older release: each profile holds one copy of the extension, at the new version, enabled, with the
+   preferences set before; the record states the new version.
 3. Acceptance 3, per Blender version: the installed extension (enabled by the preferences the installer wrote, loaded
    from the profile) imports a G9 package; the repository's extension imports it in a throwaway profile; the meshes,
    materials, shape keys and evaluated vertex positions at the first and last frame must be identical.
@@ -106,6 +112,24 @@ def blender_dump(version, package, prefix, profiles=None):
     return r.returncode, info
 
 
+def ext_prefs(version, profiles, out, set_dir=None):
+    """(exit code, what tests/blender/ext_prefs.py reports) for the extension installed in profiles/<version>."""
+    env = dict(os.environ, DBB_BLENDER_PROFILES=profiles)
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", version,
+                        os.path.join(ROOT, "tests", "blender", "ext_prefs.py"), "--", "--out", out,
+                        *(["--set", set_dir] if set_dir else [])], cwd=ROOT, env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    print(r.stdout[-1500:])
+    if not os.path.isfile(out):
+        return r.returncode, None
+    with open(out, encoding="utf-8") as f:
+        return r.returncode, json.load(f)
+
+
+def same_path(a, b):
+    return bool(a) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 def compare_dumps(a_prefix, a, b_prefix, b):
     """(identical, detail)"""
     import array
@@ -129,6 +153,21 @@ def newest(pattern):
     return found[-1] if found else None
 
 
+def default_g9():
+    """The newest G9 package of a live run (dForce simulation, else animation) in the repository's format version: an
+    older one the release cannot read."""
+    sys.path.insert(0, os.path.join(ROOT, "src"))
+    from dbb_format import schema
+    for pattern in (os.path.join("*-Sim*", "pkg-sim"), os.path.join("*-Anim*", "pkg-anim")):
+        found = sorted(glob.glob(os.path.join(ROOT, "work", "daz-runs", pattern, "manifest.json")),
+                       key=os.path.getmtime, reverse=True)
+        for path in found:
+            with open(path, encoding="utf-8") as f:
+                if json.load(f).get("format_version") == schema.FORMAT_VERSION:
+                    return os.path.dirname(path)
+    return ""
+
+
 def main(argv):
     opt = lambda name: argv[argv.index(name) + 1] if name in argv else None  # noqa: E731
     busy = running()
@@ -140,10 +179,14 @@ def main(argv):
         print(_real_daz.refusal(real))
         return 2
     zip_path = os.path.abspath(opt("--zip") or newest(os.path.join(ROOT, "release", "Ferry-*.zip")) or "")
-    g9 = os.path.abspath(opt("--g9") or os.path.dirname(
-        newest(os.path.join(ROOT, "work", "daz-runs", "*-Sim*", "pkg-sim", "manifest.json")) or ""))
+    g9 = os.path.abspath(opt("--g9") or default_g9())
     if not os.path.isfile(zip_path) or not os.path.isfile(os.path.join(g9, "manifest.json")):
         print(f"need a release zip ({zip_path or 'none'}; python -I tools/build_release.py) and a G9 package ({g9})")
+        return 2
+    old_zip = opt("--upgrade-from")
+    old_zip = os.path.abspath(old_zip) if old_zip else None
+    if old_zip and not os.path.isfile(old_zip):
+        print(f"no older release zip at {old_zip}")
         return 2
     run = os.path.join(ROOT, "work", "release-runs", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     os.makedirs(run)
@@ -164,6 +207,23 @@ def main(argv):
         os.makedirs(d)
     redirect = ["--data", data, "--content-dir", content, "--daz-plugins", plugins]
     env = dict(os.environ, FERRY_NO_PAUSE="1", BLENDER_USER_RESOURCES=profiles)
+    marker = os.path.join(run, "prefs-content-dir")
+    if old_zip:  # plan item 24 acceptance 3: the older release first, its preferences set
+        with zipfile.ZipFile(old_zip) as z:
+            z.extractall(os.path.join(run, "old"))
+        old_pkg = glob.glob(os.path.join(run, "old", "Ferry-*"))[0]
+        with open(os.path.join(old_pkg, "VERSION"), encoding="utf-8") as f:
+            old_version = f.read().strip()
+        info["upgrade_from"] = f"{old_zip} ({old_version})"
+        code, out = run_cmd(old_pkg, "install.cmd", ["--yes", *redirect], env, os.path.join(run, "install-old.txt"))
+        checks["old_install_exit_0"] = code == 0
+        for v in VERSIONS:
+            tag = v.replace(".", "")
+            code, before = ext_prefs(v, profiles, os.path.join(run, f"prefs-old-{tag}.json"), marker)
+            info[f"blender_{tag}_before_upgrade"] = before
+            checks[f"blender_{tag}_old_prefs_set"] = code == 0 and bool(before) and \
+                before.get("version") == old_version and same_path(before.get("content_dir"), marker) and \
+                before.get("listen_for_daz") is False
     code, out = run_cmd(pkg, "install.cmd", ["--yes", *redirect], env, os.path.join(run, "install.txt"))
     checks["install_exit_0"] = code == 0
     checks["install_all_steps_done"] = all(f"✓ {s}" in out for s in ("DAZ 脚本", "DAZ 插件", "Blender 扩展"))
@@ -174,6 +234,26 @@ def main(argv):
         digest(os.path.join(plugins, DLL)) == digest(os.path.join(pkg, "daz", DLL))
     code, out = run_cmd(pkg, "install.cmd", ["status", *redirect], env, os.path.join(run, "status.txt"))
     checks["status_shows_each_blender_enabled"] = code == 0 and all(f"Blender {v}：已安装并启用" in out for v in VERSIONS)
+    if old_zip:
+        with open(os.path.join(pkg, "VERSION"), encoding="utf-8") as f:
+            new_version = f.read().strip()
+        try:
+            with open(os.path.join(data, "install.json"), encoding="utf-8") as f:
+                record = json.load(f)
+        except (OSError, ValueError):
+            record = {}
+        checks["record_has_new_version"] = record.get("version") == new_version
+        shipped_dir = os.path.join(pkg, "Content", "Scripts", "DazBlenderBridge")
+        checks["scripts_are_the_new_ones"] = os.path.isdir(scripts) and all(
+            digest(os.path.join(scripts, n)) == digest(os.path.join(shipped_dir, n)) for n in shipped)
+        for v in VERSIONS:
+            tag = v.replace(".", "")
+            code, after = ext_prefs(v, profiles, os.path.join(run, f"prefs-new-{tag}.json"))
+            info[f"blender_{tag}_after_upgrade"] = after
+            checks[f"blender_{tag}_upgraded_in_place"] = code == 0 and bool(after) and after.get("enabled") and \
+                after.get("version") == new_version and after.get("copies") == 1
+            checks[f"blender_{tag}_prefs_kept"] = bool(after) and same_path(after.get("content_dir"), marker) and \
+                after.get("listen_for_daz") is False
 
     # 3. acceptance 3: the installed extension imports exactly as the repository's
     for v in VERSIONS:

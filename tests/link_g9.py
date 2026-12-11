@@ -89,7 +89,7 @@ def check_plugin_after(run, started, mailbox):
                 ids.append(json.load(f)["request_id"])
     root = mailbox.replace("\\", "/")
     checks = {
-        "plugin_started": "plugin 0.3.0 started" in lines,
+        "plugin_started": "plugin 0.4.0 started" in lines,
         "plugin_listened_on_test_mailbox": any(ln.startswith(f"listening on {root} (script ") for ln in lines),
         "plugin_loaded_each_request": len(ids) == 2 and all(
             f"loading request {i}" in lines and any(ln.startswith(f"request {i} done in ") for ln in lines) for i in ids),

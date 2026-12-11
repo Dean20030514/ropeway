@@ -114,6 +114,7 @@
   - 真实安装（同一答复）：04:35 在包外跑本次发布包（`17c0416` 构建，`dbmcp.exe` SHA-256 `81C89EA7…`）的 `dbmcp.exe install --yes --skip daz`，退出码 0；装前把 10 处（Claude Code、桌面版、Codex、Cursor、两份 dsh 配置，旧服务器文件夹和 `install.json`，两个 Blender 扩展）备份到 `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211-043502`。服务器从 12-09 的 Python 版换成 `dbmcp.exe`（文件夹里旧的 Python 文件已删）；五个客户端都登记它；Blender 5.2、5.3 的扩展更新。DAZ 插件没动（仍是 `ACE111A4`，与包里相同）。自检退出码 0，“没有发现问题”，两条 !：`Packages` 里那份旧配置；桌面版在改动前打开。按真实桌面版配置里的命令起服务器：握手、`tools/list`（daz 24、blender 25 个工具）都正常，DAZ、Blender 没开时 `get_app_info` 回“没有找到正在监听的 …”。输出在 `work\desktop-measure\`。
   - 顺带发现：dsh 的 desktop 配置里，旧的 Python 版登记被 dsh 改写成多行的 `args: [ … ]`，`dsh_servers` 只读单行，认不出它是旧版，安装时多报一句“替换了原来的 daz, blender”（结果正确：别的条目都在，只是 `mcp-daz`、`mcp-blender` 挪到了末尾）。只影响从 Python 版升级（0.2.0 没公开发布过，只有本机）；新登记的 `command` 就是 `dbmcp.exe`，`is_ours` 认它时不看 `args`。不修。
   - 剩下：用户完全退出桌面版再打开，打开自己的 DAZ Studio 和 Blender，在桌面版的一次聊天里调两边的 `get_app_info`。
+  - 2026-12-11 用户重启了桌面版（08:49 启动，晚于 04:35 的安装），打开自己的 DAZ Studio 和 Blender 后，经用户要求在桌面版的“代码”标签页（走 Claude Code 的登记，命令同是 `%USERPROFILE%\.dazblendermcp\server\dbmcp.exe`）里调了两边的 `get_app_info`：DAZ Studio 6.26.2026.30901、插件 0.2.0；Blender 5.3.1、扩展 0.2.0；没有版本提醒。两个程序没开时两边都回“没有找到正在监听的 …”，带自检命令。桌面版的 MCP 日志文件夹（`Claude-Data\claude_*\logs`）是空的，没法从日志看出聊天那边的连接。还剩：在桌面版的一次聊天（不是“代码”标签页）里调一次，确认走桌面版自己的登记。
 
 ### 29. 按调研结果简便化（用户选了 a–d 四条都做，写在 Rust 的服务器和安装程序里；2026-12-11 完成）
 

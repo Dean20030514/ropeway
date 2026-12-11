@@ -478,7 +478,7 @@
     - 另测得：用 Dress Loose 投影模板时，保留 Blender 面组（`setTransferFaceGroups(false)`）在 DAZ 里变形不同（pose3 1.09 cm，pose1、2 0.16 cm，静止 0）；权重来自人物时不变（1e-5 cm 以下）。
     - 按用户答复：保留面组又用投影模板时，Blender 导出对话框显示提示，导出和 DAZ 载入各给一条警告（合成测试有负向对照；run 20261210-234129-ClothFit 里只有裙子收到，两版 72 项检查全过，裙子 pose3 那 1 个顶点按已接受的偏离计）。
   - 21.0：探测完成（2026-12-10）。`probe_shape_controls.dsa`（run 20261210-232947-Shape）逐个把 64 个 `/Actor` 控制拨到 0.5 和 1：34 个动 G9 本体（24 个动关节中心和末端，28 个改骨骼整体缩放，13 个改人物缩放，8 个动一根骨骼的 Y 平移，0 个改朝向，0 个分轴缩放；中心、末端和通道值都线性，顶点只在形变和缩放同时作用处不线性，最多 0.83 cm）。`probe_shape_scale.dsa` + `check_shape_scale.py`（run 20261210-233348-ShapeScale，Blender 5.2.5、5.3.1）：5 个 Proportion 控制在 Blender 按自身 ÷ 父骨骼缩放补偿后静止时差 ≤ 0.0001 cm（双四元数和线性蒙皮一样；负向对照不补偿 37.2 cm）。145 根骨骼 870 个驱动：1105 → 972 fps（5.2.5），1228 → 923 fps（5.3.1）。
-  - 21.1：已完成（2026-12-11，本地提交）；偏离用户同日接受（plan.md“已答复”第 30–32 条）。
+  - 21.1：已完成（2026-12-11，6b6ae58）；偏离用户同日接受（plan.md“已答复”第 30–32 条）。
     - 范围
       - DAZ 端：`shapeGroups(nodes)`（每组 `count`、`morphs`、`bytes`、`helpers`），组键并进 `sliders`；发送对话框单列 “Shape controls to keep adjustable in Blender”，默认不勾。
       - 勾了的组导出时：静止网格和骨架按姿势滑块为 0、身材滑块为发送值来测（方案 B）；表情形变带 `base`；中心和末端（`DrivenPivot.point`）、骨骼和人物的整体缩放（`scale_channels`）都写成公式。

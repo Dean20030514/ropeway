@@ -28,7 +28,7 @@
   - 19.3 已完成（2026-12-10）：a2dcc68、6bfb697；验收第 2 条的比较口径改了一处，用户接受（“已答复”第 29 条）。
   - 第 20 项已完成（2026-12-10）：6bf028e 及其后的面组提示；验收 2 裙子一条按偏离接受（“已答复”第 29 条）；记录在 `history.md`。
   - 21.0 已完成（2026-12-10）：32bab13；结果在 `platform-facts.md`“Daz: shape (`/Actor`) controls”和 `history.md`。
-  - 21.1 已完成（2026-12-11）；验收 2 的顶点、骨骼容差按偏离改为 0.02 cm（“已答复”第 32 条）；记录在 `history.md`。下一项 21.2 的验收还没定，开工前先请用户定。
+  - 21.1 已完成（2026-12-11）：6b6ae58；验收 2 的顶点、骨骼容差按偏离改为 0.02 cm（“已答复”第 32 条）；记录在 `history.md`。下一项 21.2 的验收还没定，开工前先请用户定。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 

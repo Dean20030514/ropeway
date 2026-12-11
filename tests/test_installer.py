@@ -5,10 +5,11 @@
 """The Rust installer (plan item 30.2): `dbmcp install|uninstall|status` driven from the command line, in temporary
 homes whose paths have spaces and Chinese. Claude Code is a stand-in `claude.cmd` on PATH, so the JSON the exe hands
 to a batch file goes through cmd.exe as it would to the real npm shim. No Blender, no Daz Studio: Blender's state comes
-from `--test-blender-state`, running processes from `--test-running`, a running Claude desktop from `--test-desktop`;
-Claude desktop's folders are under the temporary home's AppData. The configuration edits themselves are tested in
-rust/src/installer.rs."""
+from `--test-blender-state`, running processes from `--test-running`, a running Claude desktop from `--test-desktop`,
+Windows' Code Integrity block events from `--test-ci-events`; Claude desktop's folders are under the temporary home's
+AppData. The configuration edits themselves are tested in rust/src/installer.rs."""
 
+import datetime
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ import tempfile
 import time
 import tomllib
 import unittest
+from xml.sax.saxutils import escape
 
 import _support
 from dbmcp import mailbox
@@ -184,7 +186,8 @@ class TestCommandLine(unittest.TestCase):
         for args, says in ((["status", "--nonsense"], "unrecognized arguments: --nonsense"),
                            (["status", "--skip"], "argument --skip: expected one argument"),
                            (["status", "--test-sac", "1"], "the --test-* options need --home"),
-                           (["status", "--test-desktop", "1"], "the --test-* options need --home")):
+                           (["status", "--test-desktop", "1"], "the --test-* options need --home"),
+                           (["status", "--test-ci-events", "x.json"], "the --test-* options need --home")):
             code, out, err = run(args, environ(home))
             self.assertEqual(code, 2, (args, out, err))
             self.assertIn(says, err)
@@ -522,6 +525,7 @@ class Setup:
                         "ferry": "0.3.0", "ferry_installed": True}
         self.sac: str | None = None  # --test-sac
         self.desktop: str | None = None  # --test-desktop
+        self.ci: list[str] | None = None  # --test-ci-events: Code Integrity block events, as XML
         self.env = environ(self.home, self.claude, path=[stub_bin(testcase)])
         self.common = ["--home", self.home, "--program-files", pf, "--daz-plugins", self.plugins, "--mailbox",
                        self.mailbox, "--content-dir", content, "--package", self.package, "--test-running", ""]
@@ -568,9 +572,30 @@ class Setup:
         write(state, json.dumps(self.blender))
         sac = [] if self.sac is None else ["--test-sac", self.sac]
         desktop = [] if self.desktop is None else ["--test-desktop", self.desktop]
-        code, out, err = run(["status", *self.common, "--test-blender-state", state, *sac, *desktop], self.env)
+        ci = []
+        if self.ci is not None:
+            ci = ["--test-ci-events", os.path.join(self.home, "ci-events.json")]
+            write(ci[1], json.dumps(self.ci))
+        code, out, err = run(["status", *self.common, "--test-blender-state", state, *sac, *desktop, *ci], self.env)
         self.testcase.assertEqual(err, "")
         return code, out.splitlines()
+
+
+SAC_POLICY = "VerifiedAndReputableDesktop"  # Smart App Control's policy while it enforces
+
+
+def ci_block(s, policy=SAC_POLICY, after_s=60.0, file=None):
+    """(XML, when) of a Code Integrity block event (3077) naming the installed Daz plugin `after_s` after the file was
+    written (plan item 29b). Made after this machine's template of the event, not a real one: Smart App Control is off
+    here. Windows writes the file as \\Device\\HarddiskVolumeN\\ and the rest of the path."""
+    dll = os.path.join(s.plugins, DLL)
+    at = max(os.path.getmtime(dll), os.path.getctime(dll)) + after_s  # getctime: when it was created, on Windows
+    when = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "0Z"
+    fields = (("FileNameLength", "77"), ("File Name", file or "\\Device\\HarddiskVolume3" + dll[2:]),
+              ("Status", "0xc0e90002"), ("PolicyName", policy))
+    data = "".join(f"<Data Name='{k}'>{escape(v)}</Data>" for k, v in fields)
+    return (f"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>3077</EventID>"
+            f"<Version>5</Version><TimeCreated SystemTime='{when}'/></System><EventData>{data}</EventData></Event>"), at
 
 
 def no_codex_block(s):
@@ -633,6 +658,13 @@ PROBLEMS = [
      "DAZ Studio 插件：和这个发布包里的不同", "关掉 DAZ Studio 后运行这个发布包的 install.cmd"),
     ("Ferry's Daz scripts are too old", lambda s: s.ferry_daz("0.1.0"), "Ferry 0.1.0 太旧",
      "它把 DAZ 脚本和 Blender 扩展一起装好"),
+    # plan item 29b: sample events only, Smart App Control is off on this machine
+    ("Smart App Control blocked the Daz plugin", lambda s: setattr(s, "ci", [ci_block(s)[0]]),
+     "被智能应用控制拦下，DAZ Studio 载入不了它", "智能应用控制不给单个程序开例外"),
+    ("an App Control policy blocked the Daz plugin", lambda s: setattr(s, "ci", [ci_block(s, "Contoso & Lockdown")[0]]),
+     "被应用控制策略 Contoso & Lockdown 拦下", "请管理员放行这个文件"),
+    ("an unnamed policy blocked the Daz plugin", lambda s: setattr(s, "ci", [ci_block(s, "")[0]]),
+     "被Windows 的应用控制拦下", "是别的应用控制策略的话，请管理员放行"),
 ]
 
 # (what, how, the line that is printed): worth knowing, not a problem (exit 0)
@@ -703,6 +735,32 @@ class TestStatus(unittest.TestCase):
                 shown = "\n".join(lines)
                 self.assertTrue(any(x.startswith(start) and says in x for x in lines), shown)
                 self.assertEqual((code, lines[-1]), (0, "没有发现问题。"), shown)
+
+    def test_a_blocked_plugin_is_told_only_while_it_applies(self):
+        # plan item 29b: Code Integrity's block event (3077) naming the installed plugin, with its local time
+        s = Setup(self)
+        xml, at = ci_block(s)
+        other = ci_block(s, file="\\Device\\HarddiskVolume3\\Other\\plugins\\" + DLL)[0]
+        s.ci = [other, ci_block(s, after_s=-60)[0], xml]
+        code, lines = s.status()
+        shown = "\n".join(lines)
+        told = [x for x in lines if "拦下" in x]
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+        self.assertEqual(told, [f"✗ DAZ Studio 插件：{when} 被智能应用控制拦下，DAZ Studio 载入不了它，DAZ 这边的工具都用不了"
+                                "（代码完整性事件 3077）"], shown)
+        self.assertEqual(code, 1, shown)
+        for what, events, sac in (("before the plugin was written", [ci_block(s, after_s=-60)[0]], None),
+                                  ("another copy of the plugin", [other], None),
+                                  ("Smart App Control turned off since", [xml], "0"),
+                                  ("an event naming no file", [xml.replace("'File Name'", "'Other'")], None),
+                                  ("no events", [], None)):
+            with self.subTest(what):
+                s.ci, s.sac = events, sac
+                code, lines = s.status()
+                self.assertEqual((code, [x for x in lines if "拦下" in x]), (0, []), "\n".join(lines))
+        s.ci, s.sac = [ci_block(s, "Contoso")[0]], "0"  # another policy's block stands with Smart App Control off
+        code, lines = s.status()
+        self.assertEqual((code, sum("被应用控制策略 Contoso 拦下" in x for x in lines)), (1, 1), "\n".join(lines))
 
     def test_smart_app_control_state(self):
         # Microsoft's "Test your app with Smart App Control": 0 off, 1 on (enforcement), 2 evaluation (blocks nothing)

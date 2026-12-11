@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The few Windows calls the installer needs (plan item 30.2): the registry (read only), UAC, running processes (their
-//! names, and for Claude desktop their paths and start times), the console, 8.3 paths, local time; and reparse tags for
-//! content search.
+//! names, and for Claude desktop their paths and start times), the console, 8.3 paths, local time, events of a log
+//! (Code Integrity's, plan item 29b); and reparse tags for content search.
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -14,12 +14,16 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_CANCELLED, ERROR_MORE_DATA, FILETIME, GetLastError, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW,
-    GetShortPathNameW, WIN32_FIND_DATAW,
+    FILE_ATTRIBUTE_REPARSE_POINT, FileTimeToLocalFileTime, FindClose, FindExInfoBasic, FindExSearchNameMatch,
+    FindFirstFileExW, GetShortPathNameW, WIN32_FIND_DATAW,
 };
 use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::EventLog::{
+    EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender,
+    EvtRenderEventXml,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
@@ -195,11 +199,74 @@ pub fn processes_named(name: &str) -> Vec<(String, Option<SystemTime>)> {
     out
 }
 
+const TICKS_TO_1970: u64 = 116_444_736_000_000_000; // FILETIME's 100 ns intervals from 1601 to 1970
+
 /// A FILETIME (100 ns intervals since 1601-01-01 UTC) as a SystemTime; earlier than 1970 reads as 1970.
 pub fn system_time(high: u32, low: u32) -> SystemTime {
-    const TICKS_TO_1970: u64 = 116_444_736_000_000_000;
     let since = ((u64::from(high) << 32) | u64::from(low)).saturating_sub(TICKS_TO_1970);
     UNIX_EPOCH + Duration::from_secs(since / 10_000_000) + Duration::from_nanos(since % 10_000_000 * 100)
+}
+
+/// `t` shifted into local time (still counted from 1970), to show it as the clock on the wall read; `t` itself when
+/// Windows cannot convert it.
+pub fn to_local(t: SystemTime) -> SystemTime {
+    let ticks = (t.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() / 100) as u64 + TICKS_TO_1970;
+    let utc = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let mut local = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: two valid FILETIMEs.
+    if unsafe { FileTimeToLocalFileTime(&utc, &mut local) } == 0 {
+        return t;
+    }
+    system_time(local.dwHighDateTime, local.dwLowDateTime)
+}
+
+/// Up to `max` events with id `id` from the event log channel `channel`, newest first, each as its XML. Err: Windows'
+/// error code when the log cannot be read.
+pub fn events(channel: &str, id: u32, max: usize) -> Result<Vec<String>, u32> {
+    let path = wide(OsStr::new(channel));
+    let query = wide(OsStr::new(&format!("*[System[(EventID={id})]]")));
+    // SAFETY: NUL-terminated strings; every handle EvtQuery and EvtNext give is closed below.
+    unsafe {
+        let results = EvtQuery(0, path.as_ptr(), query.as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+        if results == 0 {
+            return Err(GetLastError());
+        }
+        let mut out = Vec::new();
+        let mut batch: [EVT_HANDLE; 16] = [0; 16];
+        let mut returned = 0u32;
+        while out.len() < max
+            && EvtNext(results, batch.len() as u32, batch.as_mut_ptr(), INFINITE, 0, &mut returned) != 0
+        {
+            for &event in &batch[..returned as usize] {
+                if out.len() < max
+                    && let Some(xml) = render_xml(event)
+                {
+                    out.push(xml);
+                }
+                EvtClose(event);
+            }
+        }
+        EvtClose(results);
+        Ok(out)
+    }
+}
+
+/// An event's XML (EvtRenderEventXml), or None.
+///
+/// # Safety
+/// `event` is an open event handle.
+unsafe fn render_xml(event: EVT_HANDLE) -> Option<String> {
+    let (mut used, mut count) = (0u32, 0u32);
+    // SAFETY: the first call only asks for the size (ERROR_INSUFFICIENT_BUFFER); the second gets a buffer that large.
+    unsafe {
+        EvtRender(0, event, EvtRenderEventXml, 0, std::ptr::null_mut(), &mut used, &mut count);
+        let mut buf = vec![0u16; (used as usize).div_ceil(2)];
+        let size = (buf.len() * 2) as u32;
+        if EvtRender(0, event, EvtRenderEventXml, size, buf.as_mut_ptr().cast(), &mut used, &mut count) == 0 {
+            return None;
+        }
+        Some(from_wide(&buf))
+    }
 }
 
 /// Whether stdin is a console a person can answer on (not a pipe or NUL, which a tty test also calls a tty).
@@ -266,7 +333,7 @@ mod tests {
         let ticks = |t: u64| ((t >> 32) as u32, t as u32);
         let (high, low) = ticks(116_444_736_000_000_000);
         assert_eq!(system_time(high, low), UNIX_EPOCH);
-        let (high, low) = ticks(116_444_736_000_000_000 + 1_797_033_600 * 10_000_000 + 5); // 2026-12-11, 500 ns
+        let (high, low) = ticks(116_444_736_000_000_000 + 1_797_033_600 * 10_000_000 + 5); // 2026-12-12, 500 ns
         assert_eq!(system_time(high, low), UNIX_EPOCH + Duration::from_secs(1_797_033_600) + Duration::from_nanos(500));
         assert_eq!(system_time(0, 1), UNIX_EPOCH); // before 1970
     }
@@ -280,5 +347,28 @@ mod tests {
         let started = mine.1.expect("its start time");
         let now = SystemTime::now();
         assert!(started <= now && now.duration_since(started).unwrap() < Duration::from_secs(3600), "{started:?}");
+    }
+
+    #[test]
+    fn events_are_read_newest_first_as_xml() {
+        // 6013 (the system's uptime) is in every Windows' System log, once a day
+        let found = events("System", 6013, 3).expect("the System log");
+        assert!(!found.is_empty() && found.len() <= 3, "{}", found.len());
+        let time = |x: &String| x.split("SystemTime='").nth(1).map(|t| t[..27].to_string()).unwrap_or_default();
+        for xml in &found {
+            assert!(xml.starts_with("<Event ") && xml.contains("6013</EventID>") && xml.ends_with("</Event>"), "{xml}");
+        }
+        let times: Vec<String> = found.iter().map(time).collect();
+        assert!(times.windows(2).all(|w| w[0] >= w[1]), "{times:?}");
+        assert!(events("No-Such-Log/Operational", 1, 1).is_err());
+    }
+
+    #[test]
+    fn local_time_is_a_whole_number_of_quarter_hours_away() {
+        let t = UNIX_EPOCH + Duration::from_secs(1_797_033_600);
+        let local = to_local(t);
+        let shift =
+            local.duration_since(t).map(|d| d.as_secs() as i64).unwrap_or_else(|e| -(e.duration().as_secs() as i64));
+        assert!(shift.abs() <= 14 * 3600 && shift % 900 == 0, "{shift}");
     }
 }

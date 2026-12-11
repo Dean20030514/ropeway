@@ -45,6 +45,10 @@ const FERRY_LEAST: [u128; 3] = [0, 2, 0]; // Ferry for the link tools
 const FERRY_UPDATES: [u128; 3] = [0, 3, 0]; // for send_to_blender's `update`
 pub const FERRY_SCRIPT: &str = r"Scripts\DazBlenderBridge\dbb_export.js"; // in a Daz content directory
 const SAC_KEY: &str = r"SYSTEM\CurrentControlSet\Control\CI\Policy"; // Smart App Control's state (HKLM)
+const CI_LOG: &str = "Microsoft-Windows-CodeIntegrity/Operational"; // Windows' Code Integrity events (plan item 29b)
+const CI_BLOCKED: u32 = 3077; // "did not meet the signing level requirements or violated code integrity policy"
+const CI_LOOKED_AT: usize = 200; // the newest block events the self-check reads
+const SAC_POLICY: &str = "VerifiedAndReputable"; // how Smart App Control's policy names start (…Desktop: enforcing)
 
 /// What a Blender's profile holds: our extension (installed, enabled, its version) and Ferry's (`ferry`: its exporter's
 /// PLUGIN_VERSION, or its manifest's version, when enabled; `ferry_installed` when it is in user_default or enabled).
@@ -348,6 +352,7 @@ pub struct Env {
     pub blender_state: Option<PathBuf>,
     pub sac: Option<Option<u32>>,
     pub desktop: Option<Option<SystemTime>>,
+    pub ci_events: Option<PathBuf>, // a JSON list of event XML texts standing for Code Integrity's block events
 }
 
 fn var(name: &str) -> Option<String> {
@@ -370,6 +375,7 @@ impl Env {
             blender_state: None,
             sac: None,
             desktop: None,
+            ci_events: None,
         }
     }
 
@@ -431,6 +437,18 @@ impl Env {
             return None;
         }
         sac_from(&win::registry_values(true, SAC_KEY))
+    }
+
+    /// The newest Code Integrity block events (3077) as XML, newest first; none when the log cannot be read. Read
+    /// only; in tests the ones `--test-ci-events` gives, else none.
+    fn ci_blocks(&self) -> Vec<String> {
+        if let Some(file) = &self.ci_events {
+            return fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        }
+        if self.sandbox {
+            return Vec::new();
+        }
+        win::events(CI_LOG, CI_BLOCKED, CI_LOOKED_AT).unwrap_or_default()
     }
 
     fn data(&self) -> PathBuf {
@@ -556,6 +574,119 @@ pub fn sac_from(values: &[(String, win::RegValue)]) -> Option<u32> {
         win::RegValue::Number(n) => Some(*n),
         _ => None,
     })
+}
+
+/// A Code Integrity block event (3077) as the self-check needs it (plan item 29b): when, the file Windows did not let
+/// load (written `\Device\HarddiskVolumeN\…`), and the friendly name of the policy that blocked it (none in the
+/// event's version 0).
+#[derive(Debug, PartialEq)]
+pub struct CiBlock {
+    pub time: Option<SystemTime>,
+    pub file: String,
+    pub policy: String,
+}
+
+/// An event's XML as a CiBlock; None when it names no file.
+pub fn ci_block(xml: &str) -> Option<CiBlock> {
+    let time = xml.split("<TimeCreated SystemTime=").nth(1).and_then(|rest| {
+        let quote = rest.chars().next()?;
+        utc_time(rest[1..].split(quote).next()?)
+    });
+    Some(CiBlock {
+        time,
+        file: event_data(xml, "File Name")?,
+        policy: event_data(xml, "PolicyName").unwrap_or_default(),
+    })
+}
+
+/// The text of `<Data Name='name'>…</Data>` in an event's XML (either quote), entities undone.
+fn event_data(xml: &str, name: &str) -> Option<String> {
+    ['\'', '"'].iter().find_map(|q| {
+        let open = format!("<Data Name={q}{name}{q}>");
+        let rest = &xml[xml.find(&open)? + open.len()..];
+        Some(xml_text(&rest[..rest.find("</Data>")?]))
+    })
+}
+
+fn xml_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let entity = rest[i + 1..].find(';').map(|e| &rest[i + 1..i + 1 + e]);
+        let ch = entity.and_then(|e| match e {
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "amp" => Some('&'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => match e.strip_prefix("#x").or_else(|| e.strip_prefix("#X")) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok().and_then(char::from_u32),
+                None => e.strip_prefix('#').and_then(|d| d.parse().ok()).and_then(char::from_u32),
+            },
+        });
+        match (ch, entity) {
+            (Some(c), Some(e)) => {
+                out.push(c);
+                rest = &rest[i + e.len() + 2..];
+            }
+            _ => {
+                out.push('&');
+                rest = &rest[i + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// An event's SystemTime ("2026-12-11T04:35:02.1234567Z", UTC) as a SystemTime.
+pub fn utc_time(text: &str) -> Option<SystemTime> {
+    let (date, clock) = text.strip_suffix('Z')?.split_once('T')?;
+    let (hms, fraction) = clock.split_once('.').unwrap_or((clock, ""));
+    let numbers = |s: &str, sep: char| -> Option<Vec<i64>> {
+        s.split(sep).map(|n| n.parse().ok().filter(|_| n.bytes().all(|b| b.is_ascii_digit()))).collect()
+    };
+    let (date, hms) = (numbers(date, '-')?, numbers(hms, ':')?);
+    let ([y, m, d], [h, mi, s]) = (<[i64; 3]>::try_from(date).ok()?, <[i64; 3]>::try_from(hms).ok()?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    if !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let nanos: u32 = format!("{fraction:0<9}")[..9].parse().ok()?;
+    let secs = u64::try_from(days_from_civil(y, m, d) * 86400 + h * 3600 + mi * 60 + s).ok()?;
+    Some(SystemTime::UNIX_EPOCH + Duration::new(secs, nanos))
+}
+
+/// Days since 1970-01-01 of a date of the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// The date of a day counted from 1970-01-01 (civil_from_days).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// `t` as the local "YYYY-MM-DD HH:MM", for messages.
+fn shown_time(t: SystemTime) -> String {
+    let secs = win::to_local(t).duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    let s = secs.rem_euclid(86_400);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", s / 3600, s / 60 % 60)
 }
 
 // ---- registrations ---------------------------------------------------------------------------------------------------
@@ -2125,6 +2256,9 @@ fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Op
         let same = if src.is_some() { "，与发布包里的相同" } else { "" };
         report.add(Kind::Ok, format!("DAZ Studio 插件：已安装（{}）{same}", show(&dst)), &[]);
     }
+    if dst.is_file() {
+        check_blocked(env, report, &dst);
+    }
     let found = ferry_in_daz(env);
     let where_ = match &found {
         Some((_, path)) => format!("DAZ Studio（{}）", show(path)),
@@ -2135,6 +2269,47 @@ fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Op
         &where_,
         found.as_ref().map(|(v, _)| v.as_str()),
         "装 Ferry 0.3.0 或更新的版本（它把 DAZ 脚本和 Blender 扩展一起装好）",
+    );
+}
+
+/// Plan item 29b: Code Integrity blocked the installed plugin (an event 3077 naming it, from when the file was put
+/// there on), so Daz Studio could not load it. Smart App Control's blocks no longer apply once it is off.
+fn check_blocked(env: &Env, report: &mut Report, dll: &Path) {
+    // a copy keeps the package's modification time; its creation time is when the install wrote it
+    let written = fs::metadata(dll).ok().and_then(|m| m.modified().ok().max(m.created().ok()));
+    let shown = show(dll);
+    // the event writes the file as \Device\HarddiskVolumeN\…: compare what follows the drive
+    let tail = match shown.as_bytes() {
+        [_, b':', ..] => &shown[2..],
+        _ => shown.as_str(),
+    }
+    .to_lowercase();
+    let block =
+        env.ci_blocks().iter().filter_map(|x| ci_block(x)).find(|b| {
+            b.file.to_lowercase().ends_with(&tail) && !matches!((b.time, written), (Some(t), Some(w)) if t < w)
+        });
+    let Some(block) = block else { return };
+    let sac = block.policy.starts_with(SAC_POLICY);
+    if sac && env.smart_app_control() == Some(0) {
+        return;
+    }
+    let when = block.time.map(|t| format!("{} ", shown_time(t))).unwrap_or_default();
+    let by = match block.policy.as_str() {
+        _ if sac => "智能应用控制".to_string(),
+        "" => "Windows 的应用控制".to_string(),
+        other => format!("应用控制策略 {other} "),
+    };
+    const SAC_FIX: &str = "智能应用控制不给单个程序开例外：要么等有数字签名的版本，要么在 Windows 安全中心 → 应用和浏览器控制 → \
+                           智能应用控制设置里把它关掉（关掉后它也不再拦别的没签名的程序）";
+    const ADMIN_FIX: &str = "请管理员放行这个文件，或者等有数字签名的版本";
+    let fix = match block.policy.as_str() {
+        _ if sac => format!("{SAC_FIX}；之后重开 DAZ Studio"),
+        "" => format!("是智能应用控制拦的话，{SAC_FIX}；是别的应用控制策略的话，{ADMIN_FIX}。之后重开 DAZ Studio"),
+        _ => format!("{ADMIN_FIX}；之后重开 DAZ Studio"),
+    };
+    report.fail(
+        format!("DAZ Studio 插件：{when}被{by}拦下，DAZ Studio 载入不了它，DAZ 这边的工具都用不了（代码完整性事件 {CI_BLOCKED}）"),
+        fix,
     );
 }
 
@@ -2250,6 +2425,7 @@ pub fn main(argv: &[String]) -> u8 {
     let mut env = Env::new(None);
     let (mut home, mut daz_plugins, mut mailbox, mut program_files) = (None, None, None, None);
     let (mut content, mut running, mut blender_state, mut sac, mut desktop) = (Vec::new(), None, None, None, None);
+    let mut ci_events = None;
     let mut rest = argv[1..].iter();
     while let Some(arg) = rest.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -2283,6 +2459,7 @@ pub fn main(argv: &[String]) -> u8 {
             "--test-blender-state",
             "--test-sac",
             "--test-desktop",
+            "--test-ci-events",
         ];
         if !known.contains(&flag) {
             return usage_error(&format!("unrecognized arguments: {arg}"));
@@ -2303,6 +2480,7 @@ pub fn main(argv: &[String]) -> u8 {
             "--content-dir" => content.push(PathBuf::from(value)),
             "--test-running" => running = Some(list(&value).into_iter().filter(|n| !n.is_empty()).collect()),
             "--test-blender-state" => blender_state = Some(PathBuf::from(value)),
+            "--test-ci-events" => ci_events = Some(PathBuf::from(value)), // a JSON list of event XML texts
             // when Claude desktop started, in seconds since 1970, or none: not running
             "--test-desktop" => match value.as_str() {
                 "none" => desktop = Some(None),
@@ -2320,7 +2498,8 @@ pub fn main(argv: &[String]) -> u8 {
             },
         }
     }
-    if home.is_none() && (running.is_some() || blender_state.is_some() || sac.is_some() || desktop.is_some()) {
+    let tests_only = running.is_some() || blender_state.is_some() || sac.is_some() || desktop.is_some();
+    if home.is_none() && (tests_only || ci_events.is_some()) {
         return usage_error("the --test-* options need --home");
     }
     if home.is_some() {
@@ -2335,6 +2514,7 @@ pub fn main(argv: &[String]) -> u8 {
         env.content_dirs = Some(content);
     }
     (env.running, env.blender_state, env.sac, env.desktop) = (running, blender_state, sac, desktop);
+    env.ci_events = ci_events;
     let package = match &args.package {
         Some(p) => mailbox::absolute(Path::new(p)),
         None => env.exe.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -2860,6 +3040,69 @@ model = \"gpt-6-mini\"
         assert_eq!(state(vec![("VerifiedAndReputablePolicyState", Number(1)), ("Other", Text("x".into()))]), Some(1));
         assert_eq!(state(vec![]), None);
         assert_eq!(state(vec![("VerifiedAndReputablePolicyState", Text("1".into()))]), None);
+    }
+
+    const UNIX_EPOCH: SystemTime = SystemTime::UNIX_EPOCH;
+
+    /// A Code Integrity block event as Windows writes it (made after this machine's template of event 3077: version 5
+    /// with PolicyName, version 0 without), `q` its attribute quote. Not a real event: Smart App Control is off here.
+    fn block_xml(file: &str, policy: Option<&str>, time: &str, q: char) -> String {
+        let data = |name: &str, value: &str| format!("<Data Name={q}{name}{q}>{value}</Data>");
+        let mut fields = vec![data("FileNameLength", "70"), data("File Name", file), data("Status", "0xc0e90002")];
+        if let Some(p) = policy {
+            fields.extend([data("PolicyNameLength", "27"), data("PolicyName", p), data("PolicyIDLength", "4")]);
+        }
+        format!(
+            "<Event xmlns={q}http://schemas.microsoft.com/win/2004/08/events/event{q}><System><Provider \
+             Name={q}Microsoft-Windows-CodeIntegrity{q}/><EventID>3077</EventID><Version>{}</Version>\
+             <TimeCreated SystemTime={q}{time}{q}/></System><EventData>{}</EventData></Event>",
+            if policy.is_some() { 5 } else { 0 },
+            fields.join("")
+        )
+    }
+
+    #[test]
+    fn code_integrity_blocks_are_read_from_their_xml() {
+        // plan item 29b
+        let file = r"\Device\HarddiskVolume3\Program Files\DAZ 3D &amp; co\plugins\dsp_DazBlenderMCP.dll";
+        let at = UNIX_EPOCH + Duration::new(1_796_963_702, 123_456_700); // 2026-12-11 is day 20798
+        for q in ['\'', '"'] {
+            let block =
+                ci_block(&block_xml(file, Some("VerifiedAndReputableDesktop"), "2026-12-11T04:35:02.1234567Z", q));
+            assert_eq!(
+                block,
+                Some(CiBlock {
+                    time: Some(at),
+                    file: r"\Device\HarddiskVolume3\Program Files\DAZ 3D & co\plugins\dsp_DazBlenderMCP.dll".into(),
+                    policy: "VerifiedAndReputableDesktop".into()
+                })
+            );
+        }
+        let old = ci_block(&block_xml("x.dll", None, "bad", '\'')).unwrap(); // version 0, a time it cannot read
+        assert_eq!((old.file.as_str(), old.policy.as_str(), old.time), ("x.dll", "", None));
+        assert_eq!(ci_block("<Event><EventData><Data Name='Status'>0</Data></EventData></Event>"), None);
+        assert_eq!(xml_text("a &lt;b&gt; &amp;amp; &#x41;&#66; &bogus; &"), "a <b> &amp; AB &bogus; &");
+    }
+
+    #[test]
+    fn event_times_and_dates() {
+        assert_eq!(utc_time("1970-01-01T00:00:00Z"), Some(UNIX_EPOCH));
+        assert_eq!(utc_time("2026-12-11T04:35:02.5Z"), Some(UNIX_EPOCH + Duration::new(1_796_963_702, 500_000_000)));
+        for bad in [
+            "2026-13-01T00:00:00Z",
+            "2026-12-11 04:35:02Z",
+            "2026-12-11T04:35:02",
+            "2026-12-11T04:35:02.1a3Z",
+            "2026-12-11T04:35Z",
+            "-2026-12-11T04:35:02Z",
+            "1969-12-31T23:59:59Z",
+        ] {
+            assert_eq!(utc_time(bad), None, "{bad}");
+        }
+        for (y, m, d) in [(1970, 1, 1), (2000, 3, 1), (2024, 2, 29), (2026, 12, 11), (2100, 12, 31), (1600, 1, 1)] {
+            assert_eq!(civil_from_days(days_from_civil(y, m, d)), (y, m, d));
+        }
+        assert_eq!(days_from_civil(2026, 12, 11), 20_798); // 56 years with 14 leap days, then 344 days
     }
 
     #[test]

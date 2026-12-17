@@ -21,20 +21,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 
 _ext.install()
-from _checks import chunk  # noqa: E402
+from _checks import chunk, displacement, inside_share  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 POKE_CM = 0.1  # as check_clothing_g9.py (which runs when imported)
-
-
-def inside_share(tree, points):
-    """(share, count) of points more than POKE_CM inside the body: behind the nearest body face."""
-    count = 0
-    for p in points:
-        loc, normal, _, dist = tree.find_nearest(Vector(p))
-        if loc is not None and dist > POKE_CM and (Vector(p) - loc).dot(normal) < 0:
-            count += 1
-    return count / len(points), count
 
 
 def main():
@@ -48,12 +38,12 @@ def main():
     info = {"inside": {}, "package_moves": {}}
     for state, s in truth["states"].items():
         tree = BVHTree.FromPolygons([Vector(v) for v in chunk(s["Genesis9"])], faces)
-        info["inside"][state] = {k: list(inside_share(tree, chunk(v))) for k, v in s.items() if k != "Genesis9"}
+        info["inside"][state] = {k: list(inside_share(tree, chunk(v), POKE_CM))
+                                 for k, v in s.items() if k != "Genesis9"}
     for oid in ("G9BaseShirt", "EssentialShortsG9"):
         a = recs["loaded"][oid]["mesh"]["vertices"]
         b = recs["flipped"][oid]["mesh"]["vertices"]
-        info["package_moves"][oid] = max(((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2) ** 0.5
-                                         for x, y in zip(a, b))
+        info["package_moves"][oid] = displacement(a, b)
     shots = ("off_a", "off_b", "on_iu_off", "on_iu_on", "on_iu_off_again")
     if all(os.path.exists(os.path.join(run, f"render-{s}.png")) for s in shots):
         pix = {}

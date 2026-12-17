@@ -144,9 +144,8 @@
         });
         return true;
     });
-    let tm = null;
     const ready = loaded && step("iray", function () {
-        tm = iray.configureIray({ hdr: job.hdr, environment: job.environment, cm2Factor: job.cm2Factor,
+        iray.configureIray({ hdr: job.hdr, environment: job.environment, cm2Factor: job.cm2Factor,
             maxSamples: job.maxSamples, maxTimeSec: job.maxTimeSec, drawDome: false }, out.settings);
         return true;
     });

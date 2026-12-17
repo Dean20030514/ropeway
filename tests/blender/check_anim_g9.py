@@ -24,7 +24,6 @@ Checks (tolerance 0.01 mm = 0.001 cm; morph values 0.001):
 Writes anim-check-<version>.json into the run folder.
 """
 
-import json
 import os
 import sys
 import time
@@ -34,6 +33,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import chunk, curves_of, evaluated_vertices, folder_size, max_error, posed_bone_points  # noqa: E402
+from _support import carried, load_json  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -41,18 +41,6 @@ TOL_VALUE = 1e-3
 NEGATIVE = 10 * TOL_CM
 SLIDER = "Genesis9:body_ctrl_WaistBend"
 SHAPE = "head_bs_AsymmetryNoseWingSizeRight"
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def carried(rec, p):
-    """Daz: rest point p (cm, figure rest space) under a bone's record [m11..m34, ox, oy, oz]."""
-    m, o = rec[:12], rec[12:15]
-    d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
-    return [m[4 * r] * d[0] + m[4 * r + 1] * d[1] + m[4 * r + 2] * d[2] + m[4 * r + 3] for r in range(3)]
 
 
 def same_objects(a, b, added=(), added_bone=()):
@@ -160,9 +148,9 @@ class Scene:
 def main():
     args = _ext.script_args()
     run = os.path.abspath(args["run"])
-    daz = load(os.path.join(run, "result.json"))
+    daz = load_json(os.path.join(run, "result.json"))
     tl = daz["info"]["timeline"]
-    truth = {f: load(os.path.join(run, "truth", f"frame-{f}.json")) for f in daz["info"]["truthFrames"]}
+    truth = {f: load_json(os.path.join(run, "truth", f"frame-{f}.json")) for f in daz["info"]["truthFrames"]}
     version = bpy.app.version_string
     checks, info = {}, {"blender": version}
 

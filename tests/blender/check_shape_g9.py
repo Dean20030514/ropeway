@@ -32,7 +32,6 @@ Writes shape-combos-<Blender version>.json, shape-<Blender version>/<label>.f32 
 into the run folder.
 """
 
-import array
 import json
 import math
 import os
@@ -44,7 +43,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import chunk, evaluated_vertices, folder_size, max_error, posed_bone_points  # noqa: E402
+from _checks import chunk, evaluated_vertices, folder_size, max_error, posed_bone_points, write_f32  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3  # Blender against Blender through the same helpers (12.4, 14.3)
@@ -223,7 +222,6 @@ def main():
                             k: {"ok": v["ok"], "total_ms": v["timings"].get("total"), "warnings": v["warnings"][:12]}
                             for k, v in daz["exports"].items() if v}}
     rng = random.Random(SEED)
-    pose2 = None
 
     # ---- regression at the shape sent: the exporter before plan item 21.1, and this one without shape groups
     old = Figure(run, "pkg-old")
@@ -281,13 +279,8 @@ def main():
         for pi, rot in enumerate(poses):
             label = f"s{si}-p{pi}"
             fig.put(shape, rot)
-            verts = array.array("f")
             got = fig.vertices()
-            for oid, _ in objects:
-                for p in got[oid]:
-                    verts.extend(p)
-            with open(os.path.join(out_dir, label + ".f32"), "wb") as f:
-                verts.tofile(f)
+            write_f32(os.path.join(out_dir, label + ".f32"), (got[oid] for oid, _ in objects))
             combos.append({"label": label, "sliders": fig.shape_values(), "rotations": rot, "values": fig.values(),
                            "bones": fig.bones(), "mixed": fig.mixed(),
                            "vertex_file": os.path.join(os.path.basename(out_dir), label + ".f32")})

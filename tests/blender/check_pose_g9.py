@@ -23,7 +23,6 @@ Checks (tolerance 0.01 mm = 0.001 cm):
 Reported, not checked: the update import times. Writes pose-check-<version>.json into the run folder.
 """
 
-import json
 import os
 import sys
 import time
@@ -34,6 +33,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import chunk, evaluated_vertices, folder_size, max_error  # noqa: E402
+from _support import load_json  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -41,11 +41,6 @@ NEGATIVE = 10 * TOL_CM
 POSES = ("pose1", "pose2", "pose3")
 SLIDER_VALUES = {"Genesis9:body_ctrl_WaistBend": 0.3, "Genesis9:facs_ctrl_vW": 0.4,
                  "Genesis9:body_ctrl_rThumbFist": 0.7}  # pose k: value * k / 3, as pose_g9.dsa dials them
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
 
 
 def fresh(rigify=False):
@@ -107,7 +102,7 @@ def missing_warnings(report):
 def main():
     args = _ext.script_args()
     run = os.path.abspath(args["run"])
-    daz = load(os.path.join(run, "result.json"))
+    daz = load_json(os.path.join(run, "result.json"))
     family = daz["info"]["family"]
     figure = family[0]
     version = ".".join(str(n) for n in bpy.app.version)
@@ -136,7 +131,7 @@ def main():
     checks["menu_script_package"] = same_objects(os.path.join(run, "pkg-pose1"), os.path.join(run, "pkg-pose-action"))
 
     # --- three poses one after the other onto Genesis 9 imported whole at rest
-    truth = {p: load(os.path.join(run, "truth", f"{p}.json")) for p in POSES}
+    truth = {p: load_json(os.path.join(run, "truth", f"{p}.json")) for p in POSES}
     importer = fresh()
     t = time.monotonic()
     rw = importer.import_package(os.path.join(run, "pkg-whole"), bpy.context, subdivision=False)
@@ -181,7 +176,7 @@ def main():
 
     # --- the animation onto Genesis 9 imported whole at rest
     frames = daz["info"]["animFrames"]
-    anim_truth = {f: load(os.path.join(run, "truth", f"frame-{f}.json")) for f in frames}
+    anim_truth = {f: load_json(os.path.join(run, "truth", f"frame-{f}.json")) for f in frames}
     importer = fresh()
     importer.import_package(os.path.join(run, "pkg-whole"), bpy.context, subdivision=False)
     (arm,) = armatures()

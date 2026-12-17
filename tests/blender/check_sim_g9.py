@@ -19,7 +19,6 @@ Records export, simulation and import times, package and cache sizes and playbac
 Writes sim-check-<version>.json into the run folder.
 """
 
-import json
 import os
 import sys
 import time
@@ -29,16 +28,12 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import chunk, evaluated_vertices, folder_size, max_error  # noqa: E402
+from _support import load_json  # noqa: E402
 from dbb_format import package, pointcache  # noqa: E402
 
 TOL_CM = 1e-3
 NEGATIVE = 10 * TOL_CM
 STABLE_CM = 30.0  # the simulated shirt within this of the posed one at every frame
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
 
 
 def same_files(a, b, sub):
@@ -97,11 +92,11 @@ class Scene:
 def main():
     args = _ext.script_args()
     run = os.path.abspath(args["run"])
-    daz = load(os.path.join(run, "result.json"))
+    daz = load_json(os.path.join(run, "result.json"))
     tl = daz["info"]["timeline"]
     shirt = tl["shirt"]
     frames = list(range(tl["first"], tl["last"] + 1))
-    truth = {f: load(os.path.join(run, "truth", f"frame-{f}.json")) for f in frames}
+    truth = {f: load_json(os.path.join(run, "truth", f"frame-{f}.json")) for f in frames}
     family = daz["info"]["family"]
 
     def ids_at(f):

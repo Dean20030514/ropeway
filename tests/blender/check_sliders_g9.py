@@ -32,7 +32,6 @@ Writes sliders-combos-<Blender version>.json and sliders-<Blender version>/<labe
 tests/daz/sliders_g9.dsa (mode "check") and tests/daz/check_sliders_g9.py compare with Daz.
 """
 
-import array
 import json
 import math
 import os
@@ -46,7 +45,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, folder_size, posed_bone_points  # noqa: E402
+from _checks import blend_size, evaluated_vertices, folder_size, posed_bone_points, write_f32  # noqa: E402
 from dbb_format import axes, package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-3
@@ -59,13 +58,6 @@ LIMITS = "DBB Limits"  # importer.LIMITS_CONSTRAINT
 LIMIT_POSES = (("head", "y"), ("l_upperarm", "z"), ("l_index2", "z"))  # plan item 17.3: bone, Daz axis
 LIMIT_MARGIN = 20.0  # degrees past the upper limit
 FPS_FRAMES = 60
-
-
-def blend_size(path):
-    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
-    size = os.path.getsize(path)
-    os.remove(path)
-    return size
 
 
 def topo(arm, names):
@@ -227,12 +219,7 @@ class Figure:
 
     def snapshot(self, out_dir, label, mode, daz=None, expect="pass", posed=None):
         bpy.context.view_layer.update()
-        verts = array.array("f")
-        for _, o in self.objects:
-            for p in evaluated_vertices(o):
-                verts.extend(p)
-        with open(os.path.join(out_dir, label + ".f32"), "wb") as f:
-            verts.tofile(f)
+        verts = write_f32(os.path.join(out_dir, label + ".f32"), (evaluated_vertices(o) for _, o in self.objects))
         points = {}
         for name, (key, b) in self.bones.items():
             head, _, end = posed_bone_points(self.arm, name, b["end"])

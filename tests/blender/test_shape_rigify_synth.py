@@ -36,7 +36,8 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, random_rigify_pose  # noqa: E402
+from _checks import (armature_op, converted_error, deform_error, deform_matrices, frames_state,  # noqa: E402
+                     key_random_rigify, kept_error, random_rigify_pose)
 from dbb_format import package, sliders, synth  # noqa: E402
 
 ANIM_TOL_CM = 1e-3  # plan.md 21.2 acceptance 1 (10.4's FK measure)
@@ -87,12 +88,7 @@ def main():
             bpy.data.objects.remove(o)
 
     def op(f, name):
-        # as the panel's button: the armature active, no context override (Rigify's metarig operator would take the
-        # overridden object for the one it adds)
-        if bpy.context.object and bpy.context.object.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-        bpy.context.view_layer.objects.active = f["arm"]
-        return getattr(bpy.ops.object, name)()
+        return armature_op(f["arm"], name)
 
     def dial(f, shape):
         for cid, v in shape.items():
@@ -101,51 +97,7 @@ def main():
         bpy.context.view_layer.update()
 
     def deform(f):
-        """Daz bone -> the matrix it moves its vertices by (world), now."""
-        arm = f["arm"]
-        return {pb.name: arm.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() for pb in arm.pose.bones
-                if pb.bone.use_deform}
-
-    def deform_error(f, a, b):
-        """Largest distance (cm) between where the matrices `a` and `b` (deform) put each bone's head, tail and a point
-        one length along its X axis (10.4's FK measure, rigify_rig._points)."""
-        worst, where = 0.0, None
-        for name, m in a.items():
-            bone = f["arm"].data.bones[name]
-            for p in (bone.matrix_local @ Vector(v) for v in ((0, 0, 0), (0, bone.length, 0), (bone.length, 0, 0))):
-                d = ((m @ p) - (b[name] @ p)).length * 100.0
-                if d > worst:
-                    worst, where = d, name
-        return worst, where
-
-    def converted_error(f, frames):
-        """10.4's FK measure: at each frame, the Daz bones as the Rigify rig moves them against their own keys (which
-        the conversion muted: transfer_animation's mute_native)."""
-        cons = [c for pb in f["arm"].pose.bones for c in pb.constraints if c.name == rigify_rig.CONSTRAINT]
-        bag = rigify_rig._channelbag(f["arm"])
-        muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
-        worst = (0.0, None)
-        for k in frames:
-            scene.frame_set(k)
-            driven = deform(f)
-            for c in cons + muted:
-                c.mute = not c.mute
-            scene.frame_set(k)
-            own = deform(f)
-            for c in cons + muted:
-                c.mute = not c.mute
-            scene.frame_set(k)
-            e = deform_error(f, own, driven)
-            if e[0] > worst[0]:
-                worst = (e[0], f"{e[1]}@{k}")
-        return worst
-
-    def frames_state(f, frames):
-        out = {}
-        for k in frames:
-            scene.frame_set(k)
-            out[k] = (deform(f), evaluated_vertices(f["mesh"]))
-        return out
+        return deform_matrices(f["arm"])
 
     def rest_error(f):
         """With the rig's action off and every control at rest: how far (cm) the Daz bones are from their rest."""
@@ -196,35 +148,22 @@ def main():
     f = load(None, "anim")
     checks["imported"] = not f["warnings"]
     rig = f["rig"]
-    for k in range(1, FRAMES + 1):
-        random_rigify_pose(rig, seed - 22 + k, AMPLITUDE)
-        for pb in rig.pose.bones:
-            if pb.name.startswith(rigify_rig.MECHANISM):
-                continue
-            rigify_rig._key(pb, k)
-            if "IK_FK" in pb:
-                pb.keyframe_insert('["IK_FK"]', frame=k)
+    frames = list(range(1, FRAMES + 1))
+    key_random_rigify(rig, rigify_rig, seed - 22, frames, AMPLITUDE)
     old_action = rig.animation_data.action.name
     scene.frame_set(1)
     checks["locked_at_first"] = importer.shape_lock(f["arm"]) == rig.name
     checks["unlocked"] = op(f, "dbb_unlock_shape") == {"FINISHED"} and importer.shape_lock(f["arm"]) is None
     dial(f, v1)
-    frames = list(range(1, FRAMES + 1))
-    before = frames_state(f, frames)
+    before = frames_state(f["arm"], f["mesh"], scene, frames)
     scene.frame_set(3)
     checks["apply_finished"] = op(f, "dbb_apply_shape") == {"FINISHED"}
     info["frame_after_apply"] = scene.frame_current
     checks["same_rig_object"] = f["arm"].get("dbb_rigify") == rig.name and bpy.data.objects.get(rig.name) is rig
-    after = frames_state(f, frames)
-    worst = {"bones": (0.0, None), "vertices": 0.0}
-    for k in frames:
-        e = deform_error(f, before[k][0], after[k][0])
-        if e[0] > worst["bones"][0]:
-            worst["bones"] = (e[0], f"{e[1]}@{k}")
-        worst["vertices"] = max(worst["vertices"], max_error(before[k][1], after[k][1]))
+    worst = kept_error(f["arm"], before, frames_state(f["arm"], f["mesh"], scene, frames))
     info["animation_cm"] = worst
     checks["animation_kept"] = worst["bones"][0] < KEPT_TOL_CM and worst["vertices"] < KEPT_TOL_CM
-    info["converted_cm"] = converted_error(f, frames)
+    info["converted_cm"] = converted_error(f["arm"], rigify_rig, scene, frames)
     checks["animation_converted"] = info["converted_cm"][0] < ANIM_TOL_CM
     checks["locked_at_v1"] = importer.shape_lock(f["arm"]) == rig.name and all(
         abs(f["arm"][props[c]] - v) < 1e-9 for c, v in v1.items())
@@ -258,9 +197,9 @@ def main():
     bpy.ops.ed.undo_push(message="dialled")
     checks["apply_static_finished"] = op(s, "dbb_apply_shape") == {"FINISHED"}
     bpy.ops.ed.undo_push(message="Apply Shape to Rest Pose")
-    info["static_pose_cm"] = deform_error(s, pose_before, deform(s))
+    info["static_pose_cm"] = deform_error(s["arm"], pose_before, deform(s))
     checks["static_pose_kept"] = info["static_pose_cm"][0] < KEPT_TOL_CM
-    info["static_converted_cm"] = converted_error(s, [scene.frame_current])
+    info["static_converted_cm"] = converted_error(s["arm"], rigify_rig, scene, [scene.frame_current])
     checks["static_pose_converted"] = info["static_converted_cm"][0] < ANIM_TOL_CM
     moved = max((s["arm"].data.bones[n].head_local - h).length for n, h in rest_before.items()) * 100.0
     info["undo"] = str(bpy.ops.ed.undo())
@@ -309,7 +248,7 @@ def main():
         ok = op(t, "dbb_apply_shape") == {"FINISHED"}
     finally:
         rigify_rig.attach = real_attach
-    info["negative_old_twist_cm"] = deform_error(t, pose_before, deform(t))
+    info["negative_old_twist_cm"] = deform_error(t["arm"], pose_before, deform(t))
     checks["negative_old_twist"] = ok and info["negative_old_twist_cm"][0] > RED
     remove(t)
 

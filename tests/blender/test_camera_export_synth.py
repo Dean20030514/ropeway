@@ -31,7 +31,7 @@ import tempfile
 import bpy
 
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
@@ -223,7 +223,7 @@ def main():
         anim.data.dof.focus_distance = dist
         anim.data.dof.keyframe_insert("focus_distance", frame=f)
     scene.frame_set(4)
-    files, manifest = exporter.plan_cameras(bpy.context, [anim], os.path.join(tmp_root, "anim"), animation=True)
+    _, manifest = exporter.plan_cameras(bpy.context, [anim], os.path.join(tmp_root, "anim"), animation=True)
     rec = manifest["cameras"][0]
     a = rec.get("animation") or {}
     checks["animation_entries"] = len(a.get("world_matrices", [])) == 10 and len(a.get("focal_length", [])) == 10 \
@@ -232,7 +232,7 @@ def main():
         manifest["timeline"]["start_frame"] == 1 and manifest["timeline"]["current_frame"] == 4 and \
         scene.frame_current == 4
     checks["animation_valid"] = not schema.validate_package_data(manifest, {}, True)
-    pts = points_for(rng, anim)
+    points_for(rng, anim)  # not used: drawn so that what the rng gives below stays as it was
     frame_err = []
     for i in range(10):
         scene.frame_set(1 + i)

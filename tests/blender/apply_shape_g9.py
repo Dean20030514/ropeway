@@ -42,10 +42,8 @@ Run: cargo xtask blender-run --version all tests/blender/apply_shape_g9.py -- --
 the run folder.
 """
 
-import array
 import importlib
 import json
-import math
 import os
 import random
 import sys
@@ -57,7 +55,10 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import evaluated_vertices, max_error, random_rigify_pose, to_daz  # noqa: E402
+from _checks import (IK_BENT_TOL_CM, IK_STRAIGHT_TOL_CM, OwnPose, armature_op, blend_size,  # noqa: E402
+                     converted_error, deform_error, deform_matrices, evaluated_vertices, frames_state,
+                     ik_joints_by_bend, judged_by_bend, kept_error, key_random_rigify, max_error, switch_all, to_daz,
+                     write_f32)
 from check_shape_g9 import SHAPE_TOL_CM, Figure, bone_errors, daz_vertices, errors, random_pose  # noqa: E402
 
 REST_TOL_CM = 1e-3  # plan.md 21.2 acceptance 2: the rest bones against the figure Daz sends at that shape
@@ -65,11 +66,6 @@ ANIM_TOL_CM = 1e-3  # 10.4's FK measure
 ALIGN_TOL_CM = 1e-3
 MOVED_CM = 1.0  # an IK control moved 5 cm moves its limb by more than this
 STILL_CM = 1e-4
-STRAIGHT_DEG = 0.5  # plan item 26.1's limits, as tests/blender/test_rigify_ik_synth.py has them
-IK_BENT_TOL_CM = 1e-2
-IK_STRAIGHT_TOL_CM = 0.2
-LIMBS = {"l_arm": ("l_upperarm", "l_forearm", "l_hand"), "r_arm": ("r_upperarm", "r_forearm", "r_hand"),
-         "l_leg": ("l_thigh", "l_shin", "l_foot"), "r_leg": ("r_thigh", "r_shin", "r_foot")}
 SEED = 20261212
 AMPLITUDES = (15.0, 25.0, 35.0)
 FRAMES = 6
@@ -81,11 +77,7 @@ def module(name):
 
 
 def op(fig, name):
-    """An operator of the Daz armature, as the panel's button runs it (the armature active, no override)."""
-    if bpy.context.object and bpy.context.object.mode != "OBJECT":
-        bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.context.view_layer.objects.active = fig.arm
-    return getattr(bpy.ops.object, name)()
+    return armature_op(fig.arm, name)
 
 
 def rest_points(arm):
@@ -112,14 +104,6 @@ def moved(a, b):
     return max((a[n] - b[n]).length for n in a)
 
 
-def blend_size(folder, name):
-    path = os.path.join(folder, name + ".blend")
-    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
-    size = os.path.getsize(path)
-    os.remove(path)
-    return size
-
-
 def pose_update(fig, folder):
     """(update, "imported" for a package that is neither, or "refused: <message>"; report)."""
     try:
@@ -143,14 +127,13 @@ def main():
     checks["shapes_from_daz"] = count == 5
 
     # ---- acceptance 2: each shape applied against the figure Daz sends at it, and sent back
-    sents, skels, truth_v0, poses, rows, combos, objects = [], [], None, None, [], [], None
+    sents, truth_v0, poses, rows, combos, objects = [], None, None, [], [], None
     for i in range(count):
         truth = Figure(run, f"pkg-v{i}")
         if poses is None:
             poses = [random_pose(rng, a, truth.skel) for a in AMPLITUDES]
         sent, skel = dict(truth.sent), truth.skel
         sents.append(sent)
-        skels.append(skel)
         want_rest = rest_points(truth.arm)
         want = []
         for rot in poses:
@@ -161,12 +144,12 @@ def main():
         fig = Figure(run, "pkg-shape")
         fig.set_shape(sent)
         if i == 0:
-            before_bytes = blend_size(out_dir, "before")
+            before_bytes = blend_size(os.path.join(out_dir, "before.blend"))
         t = time.monotonic()
         applied = op(fig, "dbb_apply_shape") == {"FINISHED"}
         row = {"label": f"v{i}", "applied": applied, "apply_s": round(time.monotonic() - t, 2)}
         if i == 0:
-            info["blend_bytes"] = {"dialled": before_bytes, "applied": blend_size(out_dir, "after")}
+            info["blend_bytes"] = {"dialled": before_bytes, "applied": blend_size(os.path.join(out_dir, "after.blend"))}
         row["rest_cm"] = rest_error(rest_points(fig.arm), want_rest)
         fig.skel = skel  # the rest centres and ends are v<i>'s now
         posed = {"vertices": 0.0, "bones": 0.0}
@@ -185,14 +168,9 @@ def main():
                          "noted": fig.importer.shapes_not_in_daz(fig.arm) == []}
         if objects is None:
             objects = [[oid, len(o.data.vertices)] for oid, o in fig.objects]
-        verts = array.array("f")
         got = fig.vertices()
-        for oid, _ in objects:
-            for p in got[oid]:
-                verts.extend(p)
         vertex_file = os.path.join(os.path.basename(out_dir), f"v{i}.f32")
-        with open(os.path.join(run, vertex_file), "wb") as f:
-            verts.tofile(f)
+        write_f32(os.path.join(run, vertex_file), (got[oid] for oid, _ in objects))
         combos.append({"label": f"v{i}", "package": f"pkg-v{i}", "manifest": os.path.join(pkg, "manifest.json"),
                        "sliders": fig.shape_values(), "rotations": poses[-1], "values": {}, "bones": fig.bones(),
                        "mixed": fig.mixed(), "vertex_file": vertex_file,
@@ -224,102 +202,23 @@ def main():
         sc = bpy.context.scene
         sc.frame_start, sc.frame_end = 1, FRAMES
         r = bpy.data.objects[rr.add_rigify(bpy.context, f.arm)["rig"]]
-        for k in frames:
-            random_rigify_pose(r, SEED + k, RIGIFY_AMPLITUDE)
-            for pb in r.pose.bones:
-                if pb.name.startswith(rr.MECHANISM):
-                    continue
-                rr._key(pb, k)
-                if rr.SWITCH in pb:
-                    pb.keyframe_insert(f'["{rr.SWITCH}"]', frame=k)
+        key_random_rigify(r, rr, SEED, frames, RIGIFY_AMPLITUDE)
         sc.frame_set(1)
         return f, r, rr, sc
 
-    def deform(arm):
-        return {pb.name: arm.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() for pb in arm.pose.bones
-                if pb.bone.use_deform}
-
-    def deform_error(arm, a, b, joints=None):
-        """Largest distance (cm, bone) of points on the bones (head, tail, a side point) between two `deform` records;
-        with `joints` (bone names) only those bones' heads."""
-        worst = (0.0, None)
-        for name, m in a.items():
-            if joints is not None and name not in joints:
-                continue
-            bone = arm.data.bones[name]
-            pts = ((0, 0, 0),) if joints is not None else ((0, 0, 0), (0, bone.length, 0), (bone.length, 0, 0))
-            for p in (bone.matrix_local @ Vector(v) for v in pts):
-                d = ((m @ p) - (b[name] @ p)).length * 100.0
-                if d > worst[0]:
-                    worst = (d, name)
-        return worst
-
-    def switch_all(r, rr, value):
-        for pb in r.pose.bones:
-            if rr.SWITCH in pb:
-                pb[rr.SWITCH] = value
-        r.update_tag()  # a custom property set from Python tags nothing (platform-facts.md, Rigify)
-
-    def converted_error(arm, r, rr, sc, value):
-        """10.4's measure, every limb at `value` (1 FK, 0 IK): the Daz bones as the rig moves them against their own
-        keys (muted by the conversion) at every frame; at IK the heads of the bones the rig moves (the joints: the
-        limbs' twist at IK is Rigify's). ((worst cm, where), number of muted curves)."""
+    def by_switch(arm, r, rr, sc, value):
+        """10.4's measure, every limb at `value` (1 FK, 0 IK), at every frame; at IK the heads of the bones the rig
+        moves (the joints: the limbs' twist at IK is Rigify's). ((worst cm, where), number of muted curves)."""
         switch_all(r, rr, value)
         joints = {pb.name for pb in rr.followed_bones(arm)} if value == 0.0 else None
-        cons = [c for pb in arm.pose.bones for c in pb.constraints if c.name == rr.CONSTRAINT]
-        bag = rr._channelbag(arm)
-        muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
-        worst = (0.0, None)
-        for k in frames:
-            sc.frame_set(k)
-            driven = deform(arm)
-            for c in cons + muted:
-                c.mute = not c.mute
-            sc.frame_set(k)
-            own = deform(arm)
-            for c in cons + muted:
-                c.mute = not c.mute
-            sc.frame_set(k)
-            e = deform_error(arm, own, driven, joints)
-            if e[0] > worst[0]:
-                worst = (e[0], f"{e[1]}@{k}")
+        worst = converted_error(arm, rr, sc, frames, joints)
         switch_all(r, rr, 1.0)
-        return worst, len(muted)
+        return worst, len(OwnPose(arm, rr).muted)
 
     def ik_by_bend(arm, r, rr, sc):
-        """Recorded, not judged (plan item 26.1's split): at IK the worst joint (cm, where) of the limbs the Daz bones
-        bend by STRAIGHT_DEG or more (and of the bones outside the limbs), and of the limbs they hold straighter, where
-        Blender's IK solver stops short (platform-facts.md "Rigify and Daz animation")."""
-        switch_all(r, rr, 0.0)
-        followed = {pb.name for pb in rr.followed_bones(arm)}
-        limb_of = {}
-        for limb, (up, lo, end) in LIMBS.items():
-            for n in (up, lo, end) + tuple(c.name for c in arm.data.bones[end].children_recursive):
-                limb_of[n] = limb
-        cons = [c for pb in arm.pose.bones for c in pb.constraints if c.name == rr.CONSTRAINT]
-        bag = rr._channelbag(arm)
-        muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
-        out = {"bent": (0.0, None), "straight": (0.0, None)}
-        for k in frames:
-            sc.frame_set(k)
-            driven = {n: arm.matrix_world @ arm.pose.bones[n].head for n in followed}
-            for c in cons + muted:
-                c.mute = not c.mute
-            sc.frame_set(k)
-            p = arm.pose.bones
-            mine = {n: arm.matrix_world @ p[n].head for n in followed}
-            straight = {limb for limb, (up, lo, end) in LIMBS.items()
-                        if math.degrees((p[lo].head - p[up].head).angle(p[end].head - p[lo].head)) < STRAIGHT_DEG}
-            for c in cons + muted:
-                c.mute = not c.mute
-            for n in followed:
-                key = "straight" if limb_of.get(n) in straight else "bent"
-                e = (driven[n] - mine[n]).length * 100.0
-                if e > out[key][0]:
-                    out[key] = (e, f"{n}@{k}")
-        sc.frame_set(1)
-        switch_all(r, rr, 1.0)
-        return out
+        """26.1's split: at IK the worst joint (cm, where) of the limbs the Daz bones bend by STRAIGHT_DEG or more (and
+        of the bones outside the limbs), and of the limbs they hold straighter."""
+        return judged_by_bend(ik_joints_by_bend(arm, r, rr, sc, frames)[0])
 
     def rest_alignment(arm, r, rr):
         """With the rig's action off and every control at rest: how far (cm, bone) the Daz bones are from where they
@@ -331,7 +230,7 @@ def main():
             pb.matrix_basis = Matrix.Identity(4)
         switch_all(r, rr, 1.0)
         bpy.context.view_layer.update()
-        with_rig = deform(arm)
+        with_rig = deform_matrices(arm)
         cons = [c for pb in arm.pose.bones for c in pb.constraints if c.name == rr.CONSTRAINT]
         followed = rr.followed_bones(arm)
         saved = [(pb, pb.matrix_basis.copy()) for pb in followed]
@@ -340,7 +239,7 @@ def main():
         for pb in followed:
             pb.matrix_basis = Matrix.Identity(4)
         bpy.context.view_layer.update()
-        without = deform(arm)
+        without = deform_matrices(arm)
         for c in cons:
             c.mute = False
         for pb, m in saved:
@@ -354,41 +253,27 @@ def main():
     baked = rigify_rig.bake_to_daz(bpy.context, base_fig.arm)
     rigify_rig.rebuild(bpy.context, base_fig.arm)
     rigify_rig.transfer_animation(bpy.context, base_fig.arm, *baked["frames"])
-    baseline = {"fk": converted_error(base_fig.arm, base_rig, rigify_rig, scene, 1.0)[0],
-                "ik_joints": converted_error(base_fig.arm, base_rig, rigify_rig, scene, 0.0)[0],
+    baseline = {"fk": by_switch(base_fig.arm, base_rig, rigify_rig, scene, 1.0)[0],
+                "ik_joints": by_switch(base_fig.arm, base_rig, rigify_rig, scene, 0.0)[0],
                 "ik_by_bend": ik_by_bend(base_fig.arm, base_rig, rigify_rig, scene),
                 "rest_alignment": rest_alignment(base_fig.arm, base_rig, rigify_rig)}
 
     fig, rig, rigify_rig, scene = animated_rigify("pkg-shape")
 
-    def frames_state():
-        out = {}
-        for k in frames:
-            scene.frame_set(k)
-            out[k] = (deform(fig.arm), evaluated_vertices(fig.mesh))
-        return out
-
     rig_info = {"unlocked": op(fig, "dbb_unlock_shape") == {"FINISHED"}, "baseline_cm": baseline}
     fig.set_shape(sents[1])
-    before = frames_state()
+    before = frames_state(fig.arm, fig.mesh, scene, frames)
     scene.frame_set(3)
     t = time.monotonic()
     rig_info["applied"] = op(fig, "dbb_apply_shape") == {"FINISHED"}
     rig_info["apply_s"] = round(time.monotonic() - t, 2)
-    after = frames_state()
-    kept = {"bones": (0.0, None), "vertices": 0.0}
-    for k in frames:
-        e = deform_error(fig.arm, before[k][0], after[k][0])
-        if e[0] > kept["bones"][0]:
-            kept["bones"] = (e[0], f"{e[1]}@{k}")
-        kept["vertices"] = max(kept["vertices"], max_error(before[k][1], after[k][1]))
-    rig_info["kept_cm"] = kept
-    converted, rig_info["muted_curves"] = converted_error(fig.arm, rig, rigify_rig, scene, 1.0)
+    kept = rig_info["kept_cm"] = kept_error(fig.arm, before, frames_state(fig.arm, fig.mesh, scene, frames))
+    converted, rig_info["muted_curves"] = by_switch(fig.arm, rig, rigify_rig, scene, 1.0)
     rig_info["converted_cm"] = converted
-    rig_info["ik_joints_cm"] = converted_error(fig.arm, rig, rigify_rig, scene, 0.0)[0]
+    rig_info["ik_joints_cm"] = by_switch(fig.arm, rig, rigify_rig, scene, 0.0)[0]
     rig_info["ik_by_bend_cm"] = ik_by_bend(fig.arm, rig, rigify_rig, scene)
     rig_info["locked"] = fig.importer.shape_lock(fig.arm) == rig.name
-    rig_info["blend_bytes"] = blend_size(out_dir, "rigify")
+    rig_info["blend_bytes"] = blend_size(os.path.join(out_dir, "rigify.blend"))
     # IK/FK switching on the rig made again: each limb's main IK control moves it at IK and not at FK
     pbs = rig.pose.bones
     buttons = rigify_rig.snap_buttons(rig)

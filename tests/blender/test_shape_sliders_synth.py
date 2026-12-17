@@ -21,7 +21,6 @@ preset (plan item 21.2c).
 """
 
 import importlib
-import math
 import os
 import random
 import re
@@ -32,7 +31,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import bone_error, evaluated_vertices, max_error  # noqa: E402
+from _checks import bone_error, evaluated_vertices, max_error, put_shape_pose  # noqa: E402
 from dbb_format import package, sliders, synth  # noqa: E402
 
 # single precision: this 40 cm figure, turned and scaled, shows up to 1.1e-4 cm (5.7e-5 at the shape sent); plan item
@@ -40,16 +39,6 @@ from dbb_format import package, sliders, synth  # noqa: E402
 TOL_CM = 2e-4
 COMBOS = 20
 RED = 100 * TOL_CM  # a negative control is off by more than this
-
-
-def random_shape(rng):
-    return {synth.TALL: rng.uniform(-1.0, 1.0), synth.HEAD_SIZE: rng.uniform(-1.0, 1.0),
-            synth.SIZE: rng.uniform(-1.0, 1.0)}
-
-
-def random_pose(rng, amplitude=35.0):
-    rot = {b: [rng.uniform(-amplitude, amplitude) for _ in range(3)] for b in ("hip", "spine", "head", "jaw", "eye")}
-    return {"rotation": rot, "hip": [rng.uniform(-3.0, 3.0) for _ in range(3)]}
 
 
 def main():
@@ -99,19 +88,7 @@ def main():
         synth.SHAPE_OWN[synth.TALL]]
 
     def put(shape, user):
-        for cid, v in shape.items():
-            arm[props[cid]] = v
-        for name, rot in user["rotation"].items():
-            pb = arm.pose.bones[name]
-            euler = [0.0, 0.0, 0.0]
-            for k, a in enumerate("xyz"):
-                idx, sign = importer.channel_map(bones[name])[a]
-                euler[idx] = sign * math.radians(rot[k])
-            pb.rotation_euler = euler
-        tmap = importer.translation_map(bones["hip"])
-        arm.pose.bones["hip"].location = [sum(tmap[i][k] * user["hip"][k] for k in range(3)) for i in range(3)]
-        arm.update_tag()
-        bpy.context.view_layer.update()
+        put_shape_pose(importer, arm, props, bones, shape, user)
 
     def errors(shape, user):
         want, world = synth.shape_daz_vertices(objects, shape, user)
@@ -129,7 +106,7 @@ def main():
     rng = random.Random(2112)
     worst, off = 0.0, []
     for _ in range(COMBOS):
-        shape, user = random_shape(rng), random_pose(rng)
+        shape, user = synth.random_shape(rng), synth.random_shape_pose(rng)
         e = errors(shape, user)
         worst = max(worst, *e.values())
         if max(e.values()) >= TOL_CM:
@@ -140,7 +117,7 @@ def main():
 
     # negative controls, at a shape far from the one sent
     far = {synth.TALL: -0.9, synth.HEAD_SIZE: 0.95, synth.SIZE: -0.6}
-    user = random_pose(rng)
+    user = synth.random_shape_pose(rng)
     info["far_error_cm"] = error(far, user)
     checks["far"] = info["far_error_cm"] < TOL_CM
 
@@ -227,7 +204,7 @@ def main():
     # a pose update (plan item 14.2) onto the dialled shape: the new pose on Blender's shape
     dialled = {synth.TALL: -0.5, synth.HEAD_SIZE: 0.6, synth.SIZE: 0.3}
     put(dialled, user)
-    new_user = random_pose(rng)
+    new_user = synth.random_shape_pose(rng)
     upd = os.path.join(tmp, "update")
     package.write_package(upd, *synth.pose_update_package(*synth.shape_figure_package(user=new_user)))
     r = importer.import_package(upd, bpy.context)

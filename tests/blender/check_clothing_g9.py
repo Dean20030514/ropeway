@@ -47,7 +47,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
-from _checks import chunk, evaluated_vertices, max_error  # noqa: E402
+from _checks import chunk, displacement, evaluated_vertices, inside_share, max_error  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
@@ -63,20 +63,6 @@ EDGE_ONLY_CM = 0.01
 # accepted by the user 2026-12-10 (plan.md "已答复" 29): the skirt keeps one vertex in a thigh in pose 3, where the leg
 # sweeps through it; more than that fails again
 ACCEPTED_INSIDE = {"DbbSkirt": {"pose3": 1}}
-
-
-def inside_share(tree, points):
-    """(share, count) of points more than POKE_CM inside the body: behind the nearest body face."""
-    count = 0
-    for p in points:
-        loc, normal, _, dist = tree.find_nearest(Vector(p))
-        if loc is not None and dist > POKE_CM and (Vector(p) - loc).dot(normal) < 0:
-            count += 1
-    return count / len(points), count
-
-
-def displacement(a, b):
-    return max(((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2) ** 0.5 for x, y in zip(a, b))
 
 
 def mesh_checks(rec, exp):
@@ -118,7 +104,8 @@ def main():
     trees = {s: BVHTree.FromPolygons([Vector(v) for v in states[s]["Genesis9"]], body_faces) for s in STATES}
     loaded = {item["name"]: item for item in daz["loaded"]}
     # plan item 20's yardstick: Daz's own G9 Base Shirt, smoothed, on the same body in the same states
-    shirt_inside = {s: list(inside_share(trees[s], states[s]["G9BaseShirt@smooth"])) for s in ("rest",) + POSES}
+    shirt_inside = {s: list(inside_share(trees[s], states[s]["G9BaseShirt@smooth"], POKE_CM))
+                    for s in ("rest",) + POSES}
     info["g9_base_shirt_inside"] = shirt_inside
     info["g9_base_shirt"] = daz["describe"].get("G9BaseShirt")
     checks["g9_base_shirt_same_body"] = daz.get("shirtBodySame") is True
@@ -159,8 +146,8 @@ def main():
         for s in STATES:
             ours, theirs = states[s][n], states[s][base]
             gap = max_error(ours, theirs) if len(ours) == len(theirs) else float("inf")
-            share, count = inside_share(trees[s], ours)
-            share_tu, count_tu = inside_share(trees[s], theirs)
+            share, count = inside_share(trees[s], ours, POKE_CM)
+            share_tu, count_tu = inside_share(trees[s], theirs, POKE_CM)
             info[f"{n}_{s}_inside"] = {"plugin": share, "plugin_vertices": count, "daz_tu": share_tu,
                                        "daz_tu_vertices": count_tu, "vertices": len(ours), "gap_to_daz_tu_cm": gap}
             checks[f"{n}_same_as_daz_tu_{s}"] = gap < TOL_CM and count == count_tu
@@ -196,13 +183,13 @@ def main():
         info[f"{n}_other_face_groups"] = {
             "setting": alt.get("face_groups"), "groups": alt.get("describe", {}).get("face_groups"),
             "gap_to_this_setting_cm": alt.get("gap_to_obj"), "warnings": alt.get("warnings"),
-            "inside_smoothed": {s: list(inside_share(trees[s], states[s][n + "Alt@smooth"]))
+            "inside_smoothed": {s: list(inside_share(trees[s], states[s][n + "Alt@smooth"], POKE_CM))
                                 for s in ("rest",) + POSES if n + "Alt@smooth" in states[s]}}
         # the shape Iray renders (smoothed) against the shape without smoothing and Daz's G9 Base Shirt
         inside = {}
         for s in ("rest",) + POSES:
-            inside[s] = {"smoothed": list(inside_share(trees[s], states[s][n + "@smooth"])),
-                         "plain": list(inside_share(trees[s], states[s][n])), "g9_base_shirt": shirt_inside[s]}
+            inside[s] = {"smoothed": list(inside_share(trees[s], states[s][n + "@smooth"], POKE_CM)),
+                         "plain": list(inside_share(trees[s], states[s][n], POKE_CM)), "g9_base_shirt": shirt_inside[s]}
         info[f"{n}_smoothing_inside"] = inside
         checks[f"{n}_smoothing_fewer_inside"] = all(v["smoothed"][1] <= v["plain"][1] for v in inside.values()) \
             and sum(v["smoothed"][1] for v in inside.values()) < sum(v["plain"][1] for v in inside.values())
@@ -211,7 +198,7 @@ def main():
             for s, v in inside.items())
         if n + "@smooth_c10" in states["pose3"]:
             info[f"{n}_pose3_inside_collision_iterations_10"] = list(
-                inside_share(trees["pose3"], states["pose3"][n + "@smooth_c10"]))
+                inside_share(trees["pose3"], states["pose3"][n + "@smooth_c10"], POKE_CM))
         # at rest smoothing pulls in the two open edges (as it moves Daz's own shirt at rest); elsewhere it stays put
         rings = len(exp["vertices"]) // SEGMENTS
         moved = [math.dist(a, b) for a, b in zip(states["rest"][n + "@smooth"], states["rest"][n])]

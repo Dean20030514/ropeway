@@ -62,22 +62,33 @@ def build_cameras(context, manifest, collection, parent_of, report):
         obj = bpy.data.objects.new(rec["label"], data)
         obj["dbb_camera"] = rec["name"]
         collection.objects.link(obj)
-        target = parent_of(rec["parent"]) if rec.get("parent") else None
-        bone = rec.get("parent_bone")
-        if target is not None:
-            obj.parent = target
-            if bone and target.type == "ARMATURE" and bone in target.data.bones:
-                obj.parent_type = "BONE"
-                obj.parent_bone = bone
-            elif bone:
-                report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
-        obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"]))
+        place(obj, rec, parent_of, report)
         out[rec["id"]] = obj
         report.cameras[rec["id"]] = {"object": obj.name, "active": bool(rec["active"]),
-                                     "render_size": list(rec["render_size"]),
-                                     "parent": obj.parent.name if obj.parent else None,
-                                     "parent_bone": obj.parent_bone if obj.parent_type == "BONE" else None}
+                                     "render_size": list(rec["render_size"]), **parent_entry(obj)}
     return out
+
+
+def place(obj, rec, parent_of, report):
+    """Parent the camera or light `obj` as its record `rec` says (to the object `parent_of` gives for the parent's
+    id; to its bone when that is an armature that has it, warned otherwise), then put it at the record's world
+    matrix."""
+    target = parent_of(rec["parent"]) if rec.get("parent") else None
+    bone = rec.get("parent_bone")
+    if target is not None:
+        obj.parent = target
+        if bone and target.type == "ARMATURE" and bone in target.data.bones:
+            obj.parent_type = "BONE"
+            obj.parent_bone = bone
+        elif bone:
+            report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
+    obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"]))
+
+
+def parent_entry(obj):
+    """The `parent` and `parent_bone` of a camera's or light's report entry."""
+    return {"parent": obj.parent.name if obj.parent else None,
+            "parent_bone": obj.parent_bone if obj.parent_type == "BONE" else None}
 
 
 def set_scene_camera(context, manifest, made, report):

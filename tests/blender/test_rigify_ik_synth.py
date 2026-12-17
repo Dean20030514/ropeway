@@ -28,7 +28,6 @@ degrees, frame 1: an elbow bent 61 degrees, 15 cm off).
 
 import importlib
 import json
-import math
 import os
 import sys
 import tempfile
@@ -39,21 +38,19 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import random_rigify_pose  # noqa: E402
+from _checks import (IK_BENT_TOL_CM, IK_STRAIGHT_TOL_CM, STRAIGHT_DEG, OwnPose, ik_joints_by_bend,  # noqa: E402
+                     judged_by_bend, key_random_rigify, rigify_limb_of)
 from dbb_format import package, synth  # noqa: E402
 
 SEEDS = ((20261212, 15.0), (3000, 15.0), (1, 15.0))  # (seed, amplitude in degrees); 15 is apply_shape_g9.py's
 FRAMES = 6
 FK_TOL_CM = 1e-3
-IK_TOL_CM = 1e-2  # plan item 26.1: 10.4's measure on Daz's own animation
-STRAIGHT_DEG = 0.5
-STRAIGHT_TOL_CM = 0.2
+IK_TOL_CM = IK_BENT_TOL_CM  # plan item 26.1: 10.4's measure on Daz's own animation
+STRAIGHT_TOL_CM = IK_STRAIGHT_TOL_CM
 # converted twice: the alignment's own rounds end apart by up to 0.001 cm (SEEDS), as the FK controls under them
 # differ by float noise; before 26.1, 9.8 cm
 SAME_TOL_CM = IK_TOL_CM
 RED_CM = 1.0
-LIMBS = {"l_arm": ("l_upperarm", "l_forearm", "l_hand"), "r_arm": ("r_upperarm", "r_forearm", "r_hand"),
-         "l_leg": ("l_thigh", "l_shin", "l_foot"), "r_leg": ("r_thigh", "r_shin", "r_foot")}
 
 
 def main():
@@ -67,7 +64,6 @@ def main():
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = 1, FRAMES
     frames = list(range(1, FRAMES + 1))
-    limb_of = {}  # Daz bone -> its limb (LIMBS), from the hand or foot down too (at_ik fills it)
 
     def animated(seed, amplitude):
         """The stick person with its Rigify rig keyed at random, baked to the Daz bones, the rig made again."""
@@ -76,88 +72,22 @@ def main():
         r = importer.import_package(folder, bpy.context)
         arm = bpy.data.objects[r["armatures"]["StickPerson"]]
         rig = bpy.data.objects[rr.add_rigify(bpy.context, arm)["rig"]]
-        for k in frames:
-            random_rigify_pose(rig, seed + k, amplitude)
-            for b in rig.pose.bones:
-                if b.name.startswith(rr.MECHANISM):
-                    continue
-                rr._key(b, k)
-                if rr.SWITCH in b:
-                    b.keyframe_insert(f'["{rr.SWITCH}"]', frame=k)
+        key_random_rigify(rig, rr, seed, frames, amplitude)
         scene.frame_set(1)
         baked = rr.bake_to_daz(bpy.context, arm)
         rr.rebuild(bpy.context, arm)
         return arm, rig, r["collection"], baked["frames"]
 
-    def own(arm):
-        """The Daz bones' own pose, the rig's constraints and the muted keys toggled (a context manager)."""
-        cons = [c for b in arm.pose.bones for c in b.constraints if c.name == rr.CONSTRAINT]
-        bag = rr._channelbag(arm)
-        muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
-
-        class Toggle:
-            def __enter__(self):
-                for x in cons + muted:
-                    x.mute = not x.mute
-
-            def __exit__(self, *_):
-                for x in cons + muted:
-                    x.mute = not x.mute
-        return Toggle(), muted
-
     def at_ik(arm, rig):
-        """With the limbs at IK, per frame: each limb's (bend in degrees of the Daz bones' own pose, worst head in cm,
-        bone), the worst head of the other followed bones; and per frame where the rig puts the followed bones'
-        heads."""
-        followed = {b.name for b in rr.followed_bones(arm)}
-        for limb, (upper, lower, end) in LIMBS.items():
-            for name in (upper, lower, end) + tuple(c.name for c in arm.data.bones[end].children_recursive):
-                limb_of[name] = limb
-        toggle, _ = own(arm)
-        for b in rig.pose.bones:
-            if rr.SWITCH in b:
-                b[rr.SWITCH] = 0.0
-        rig.update_tag()
-        out, heads = {}, {}
-        for k in frames:
-            scene.frame_set(k)
-            driven = heads[k] = {n: arm.matrix_world @ arm.pose.bones[n].head for n in followed}
-            with toggle:
-                scene.frame_set(k)
-                mine = {n: arm.matrix_world @ arm.pose.bones[n].head for n in followed}
-                pbs = arm.pose.bones
-                bends = {limb: math.degrees((pbs[lo].head - pbs[up].head).angle(pbs[end].head - pbs[lo].head))
-                         for limb, (up, lo, end) in LIMBS.items()}
-            row = {limb: [round(bends[limb], 3), 0.0, None] for limb in LIMBS}
-            row["other"] = [None, 0.0, None]
-            for n in followed:
-                e = (driven[n] - mine[n]).length * 100.0
-                cell = row[limb_of.get(n, "other")]
-                if e > cell[1]:
-                    cell[1], cell[2] = e, n
-            out[str(k)] = row
-        for b in rig.pose.bones:
-            if rr.SWITCH in b:
-                b[rr.SWITCH] = 1.0
-        rig.update_tag()
-        scene.frame_set(1)
-        return out, heads
+        return ik_joints_by_bend(arm, rig, rr, scene, frames)
 
     def judged(rows):
-        """(worst bent limb or other bone cm, where; worst straight limb cm, where)."""
-        bent, straight = (0.0, None), (0.0, None)
-        for k, row in rows.items():
-            for limb, (bend, err, bone) in row.items():
-                if limb != "other" and bend < STRAIGHT_DEG:
-                    straight = max(straight, (err, f"{bone}@{k}"), key=lambda t: t[0])
-                else:
-                    bent = max(bent, (err, f"{bone}@{k}"), key=lambda t: t[0])
-        return bent, straight
+        j = judged_by_bend(rows)
+        return j["bent"], j["straight"]
 
     def again(arm, span, align=None):
         """Convert the Daz bones' animation once more (their keys unmuted first), `_align_ik` replaced by `align`."""
-        _, muted = own(arm)
-        for fc in muted:
+        for fc in OwnPose(arm, rr).muted:
             fc.mute = False
         was = rr._align_ik
         rr._align_ik = align or was
@@ -178,9 +108,10 @@ def main():
                     rig.pose.bones[name].matrix_basis = Matrix.Identity(4)
         return 0, 0.0
 
-    def moved_bent(rows, heads, heads2):
+    def moved_bent(arm, rows, heads, heads2):
         """Worst distance (cm, where) between two conversions' heads, the limbs held straighter than STRAIGHT_DEG left
         out (their joints vary with where the solver starts by up to STRAIGHT_TOL_CM, as the judged error does)."""
+        limb_of = rigify_limb_of(arm)
         worst = (0.0, None)
         for k in frames:
             straight = {limb for limb, (bend, _e, _b) in rows[str(k)].items() if limb != "other" and bend < STRAIGHT_DEG}
@@ -199,7 +130,7 @@ def main():
         bent, straight = worse(bent, b, seed), worse(straight, s, seed)
         # converted again: the rig now holds the first conversion's keys where it held the random ones
         again(arm, span)
-        moved = moved_bent(rows, heads, at_ik(arm, rig)[1])
+        moved = moved_bent(arm, rows, heads, at_ik(arm, rig)[1])
         same = worse(same, moved, seed)
         # the negative control: the IK controls not aligned
         again(arm, span, align=at_rest)

@@ -46,6 +46,7 @@ def _guard_writes(exporter):
     exporter.write_export = guarded
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.append(os.path.join(ROOT, "tests"))  # _support (after the rest: its names shadow none)
 
 import build_blender_ext  # noqa: E402
 

@@ -16,6 +16,7 @@ rest. The acceptance is tests/blender/test_rigify_ik_synth.py.
 """
 
 import importlib
+import json
 import math
 import os
 import sys
@@ -23,11 +24,11 @@ import tempfile
 
 import addon_utils
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from _checks import random_rigify_pose  # noqa: E402
+from _checks import RIGIFY_LIMBS, OwnPose, random_rigify_pose, switch_all  # noqa: E402
 from dbb_format import package, synth  # noqa: E402
 
 FRAMES = 6
@@ -53,7 +54,6 @@ def main():
     buttons = rr.snap_buttons(rig)
     limbs = []
     for _op, props in buttons:
-        import json
         limbs.append({"prop_bone": props.get("prop_bone"), "fk": json.loads(props.get("fk_bones") or "[]"),
                       "ik": json.loads(props.get("ik_bones") or "[]"), "ctrl": json.loads(props.get("ctrl_bones") or "[]"),
                       "extra": json.loads(props.get("extra_ctrls") or "[]")})
@@ -130,10 +130,9 @@ def main():
     def align(context, rig_, props, rounds=rounds, tolerance=2e-6):
         done, left = real_align(context, rig_, props, rounds=rounds, tolerance=tolerance)
         # the same distance measured again once the call has returned (the round kept put back)
-        import json as _json
         bones_ = rig_.pose.bones
-        fk_ = [bones_[n] for n in _json.loads(props.get("fk_bones") or "[]")]
-        ik_ = [bones_[n] for n in _json.loads(props.get("ik_bones") or "[]")]
+        fk_ = [bones_[n] for n in json.loads(props.get("fk_bones") or "[]")]
+        ik_ = [bones_[n] for n in json.loads(props.get("ik_bones") or "[]")]
         context.view_layer.update()
         again = max((ik_[0].head - fk_[0].head).length, (ik_[0].tail - fk_[0].tail).length,
                     (ik_[1].tail - fk_[1].tail).length)
@@ -151,32 +150,21 @@ def main():
                                              "ik_joint_error_where", "ik_rounds") if k in report}
 
     # per frame and followed bone: the Daz bone heads at IK against their own keys
-    cons = [c for b in arm.pose.bones for c in b.constraints if c.name == rr.CONSTRAINT]
-    bag = rr._channelbag(arm)
-    muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
+    own_pose = OwnPose(arm, rr)
     followed = {b.name for b in rr.followed_bones(arm)}
 
     def heads():
         return {b.name: (arm.matrix_world @ b.head) for b in arm.pose.bones if b.name in followed}
 
-    def switch_all(value):
-        for b in rig.pose.bones:
-            if rr.SWITCH in b:
-                b[rr.SWITCH] = value
-        rig.update_tag()
-
     per_frame = {}
     for value, label in ((1.0, "fk"), (0.0, "ik")):
-        switch_all(value)
+        switch_all(rig, rr, value)
         for k in frames:
             scene.frame_set(k)
             driven = heads()
-            for c in cons + muted:
-                c.mute = not c.mute
-            scene.frame_set(k)
-            own = heads()
-            for c in cons + muted:
-                c.mute = not c.mute
+            with own_pose:
+                scene.frame_set(k)
+                own = heads()
             scene.frame_set(k)
             errs = sorted(((driven[n] - own[n]).length * 100.0, n) for n in own)[-4:]
             per_frame.setdefault(str(k), {})[label] = [[round(e, 4), n] for e, n in reversed(errs)]
@@ -184,31 +172,27 @@ def main():
 
     # at IK: does a frame's result depend on the frame evaluated before it (the IK solver starting from the last
     # result)? And how bent is each limb (degrees between its two bones, from the Daz bones' own pose)?
-    chains = {"l_arm": ("l_upperarm", "l_forearm", "l_hand"), "r_arm": ("r_upperarm", "r_forearm", "r_hand"),
-              "l_leg": ("l_thigh", "l_shin", "l_foot"), "r_leg": ("r_thigh", "r_shin", "r_foot")}
-    switch_all(0.0)
+    chains = RIGIFY_LIMBS
+    switch_all(rig, rr, 0.0)
     spread, bend = {}, {}
     for k in frames:
         seen = {}
         for prev in frames:
             scene.frame_set(prev)
             scene.frame_set(k)
-            for c, (a, b, _t) in chains.items():
+            for c, (_a, b, _t) in chains.items():
                 if b in arm.pose.bones:
                     seen.setdefault(c, []).append(arm.matrix_world @ arm.pose.bones[b].head)
         spread[str(k)] = {c: round(max((p - v[0]).length for p in v) * 100.0, 5) for c, v in seen.items()}
-        for c in cons + muted:
-            c.mute = not c.mute
-        scene.frame_set(k)
-        pbs = arm.pose.bones
-        bend[str(k)] = {c: round(math.degrees((pbs[b].head - pbs[a].head).angle(pbs[t].head - pbs[b].head)), 2)
-                        for c, (a, b, t) in chains.items() if t in pbs}
-        for c in cons + muted:
-            c.mute = not c.mute
+        with own_pose:
+            scene.frame_set(k)
+            pbs = arm.pose.bones
+            bend[str(k)] = {c: round(math.degrees((pbs[b].head - pbs[a].head).angle(pbs[t].head - pbs[b].head)), 2)
+                            for c, (a, b, t) in chains.items() if t in pbs}
     # the MCH IK chain's middle joint against the FK chain's, with the switches at FK and at IK, at every frame
     mch = {}
     for value in (1.0, 0.0):
-        switch_all(value)
+        switch_all(rig, rr, value)
         for k in frames:
             scene.frame_set(k)
             for limb in limbs:
@@ -240,7 +224,7 @@ def main():
 
     # at IK: the side the middle joint lies off the line from root to tip, solved, against the side the lower IK bone's
     # start (rest and its own rotation) leans to: the cosine between them, the solved bend, the parent of the lower bone
-    switch_all(0.0)
+    switch_all(rig, rr, 0.0)
     sides = {}
     for k in frames:
         scene.frame_set(k)
@@ -257,50 +241,44 @@ def main():
             cos = off.normalized().dot(pred.normalized()) if off.length > 1e-9 and pred.length > 1e-9 else None
             sides.setdefault(str(k), {})[limb["prop_bone"]] = [None if cos is None else round(cos, 3),
                                                                hinge(up, lo)[0], lo.parent.name]
-    switch_all(1.0)
+    switch_all(rig, rr, 1.0)
     info["sides"] = sides
 
     # the Daz bones' own pose (the conversion muted): how far each limb's last bone (hand, foot) sits from where its
     # parent's frame puts it at rest (cm): a dislocated wrist or ankle, which a chain without stretch cannot show
-    for c in cons + muted:
-        c.mute = not c.mute
     apb = arm.pose.bones
     dislocated = {}
-    for k in frames:
-        scene.frame_set(k)
-        for c, (a, b, t) in chains.items():
-            if t not in apb:
-                continue
-            parent, child = apb[b], apb[t]
-            rest = parent.bone.matrix_local.inverted() @ child.bone.head_local
-            posed = parent.matrix.inverted() @ child.head
-            dislocated.setdefault(str(k), {})[c] = round((posed - rest).length * 100.0, 4)
-    for c in cons + muted:
-        c.mute = not c.mute
+    with own_pose:
+        for k in frames:
+            scene.frame_set(k)
+            for c, (_a, b, t) in chains.items():
+                if t not in apb:
+                    continue
+                parent, child = apb[b], apb[t]
+                rest = parent.bone.matrix_local.inverted() @ child.bone.head_local
+                posed = parent.matrix.inverted() @ child.head
+                dislocated.setdefault(str(k), {})[c] = round((posed - rest).length * 100.0, 4)
     scene.frame_set(1)
     info["dislocated_cm"] = dislocated
 
     # at rest, at IK: the rig's action off, every control (not the mechanism) at rest, the limbs at IK: how far the
     # Daz bones' heads are from where they rest without the rig (cm, bone)
-    from mathutils import Matrix
     rig.animation_data.action = None
     for b in rig.pose.bones:
         if not b.name.startswith(rr.MECHANISM):
             b.matrix_basis = Matrix.Identity(4)
-    switch_all(0.0)
+    switch_all(rig, rr, 0.0)
     bpy.context.view_layer.update()
     driven = heads()
-    for c in cons:
-        c.mute = True
-    for c in muted:
-        c.mute = True
+    for x in own_pose.items:
+        x.mute = True
     for b in arm.pose.bones:
         if b.name in followed:
             b.matrix_basis = Matrix.Identity(4)
     bpy.context.view_layer.update()
     own = heads()
     info["rest_at_ik_cm"] = sorted(((round((driven[n] - own[n]).length * 100.0, 5), n) for n in own))[-3:]
-    switch_all(1.0)
+    switch_all(rig, rr, 1.0)
     info["ik_middle_joint_spread_cm"] = spread
     info["bend_deg"] = bend
     _ext.finish(args, {"ran": True}, info)

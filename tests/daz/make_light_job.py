@@ -99,18 +99,43 @@ def plane_shot(name, level, tonemapper, environment, lights, size=SIZE):
             "emitter": None, "environment": environment, "tonemapper": tonemapper, "lights": lights, "size": size}
 
 
+PHOTOMETRIC = {"Photometric Mode": True, "Intensity": 1.0, "Color": [1.0, 1.0, 1.0], "Temperature": 6500.0}
+
+
+def ph(**extra):
+    """A photometric light's properties, `extra` changed or added."""
+    return dict(PHOTOMETRIC, **extra)
+
+
+def level_shots(name, est, lights, levels=LEVELS):
+    """The plane lit by `lights`, one shot at each exposure of `levels` for `est` (what the light is estimated to
+    give)."""
+    return [plane_shot(name, i, dict(LINEAR_TM, **{"cm2 Factor": TARGET_PIXEL / (est * LINEAR_SCALE) * f}),
+                       SCENE_ONLY, lights) for i, f in enumerate(levels)]
+
+
+def dome_view_shots(domes, tonemapper, **extra):
+    """The dome alone (the "dirs" map) seen from its centre along each of VIEWS, for each dome of `domes` (name ->
+    its rotation properties); `extra` added to each shot."""
+    out = []
+    for dname, props in domes.items():
+        for vname, rot in VIEWS.items():
+            shot = {"name": f"dome-{dname}{vname}@0", "group": f"dome-{dname}{vname}", "level": 0,
+                    "camera": {"pos": [0.0, 0.0, 0.0], "rotate": rot, "focal": 50.0}, "plane": False,
+                    "emitter": None,
+                    "environment": dict({"Environment Mode": "Dome Only", "map": "dirs",
+                                         "Environment Intensity": 1.0, "Draw Dome": True}, **props),
+                    "tonemapper": tonemapper, "lights": [], "size": 32}
+            shot.update(extra)
+            out.append(shot)
+    return out
+
+
 def light_shots():
     out = []
 
-    def add(name, est, lights, levels=LEVELS):
-        for i, f in enumerate(levels):
-            cm2 = TARGET_PIXEL / (est * LINEAR_SCALE) * f
-            out.append(plane_shot(name, i, dict(LINEAR_TM, **{"cm2 Factor": cm2}), SCENE_ONLY, lights))
-
-    photometric = {"Photometric Mode": True, "Intensity": 1.0, "Color": [1.0, 1.0, 1.0], "Temperature": 6500.0}
-
-    def ph(**extra):
-        return dict(photometric, **extra)
+    def add(*shot):
+        out.extend(level_shots(*shot))
     for kind in ("point", "spot", "distant"):
         for flux in (1500.0, 6000.0):
             for height in ((100.0, 200.0) if kind != "distant" else (100.0,)):
@@ -207,14 +232,7 @@ def dome_shots():
     out = []
     domes = {"rot0": {}, "rot90": {"Dome Rotation": 90.0},
              "orient": {"Dome Orientation X": 30.0, "Dome Orientation Y": 60.0}}
-    for dname, props in domes.items():
-        for vname, rot in VIEWS.items():
-            out.append({"name": f"dome-{dname}{vname}@0", "group": f"dome-{dname}{vname}", "level": 0,
-                        "camera": {"pos": [0.0, 0.0, 0.0], "rotate": rot, "focal": 50.0}, "plane": False,
-                        "emitter": None,
-                        "environment": dict({"Environment Mode": "Dome Only", "map": "dirs",
-                                             "Environment Intensity": 1.0, "Draw Dome": True}, **props),
-                        "tonemapper": dict(LINEAR_TM, **{"cm2 Factor": 3e-5}), "lights": [], "size": 32})
+    out += dome_view_shots(domes, dict(LINEAR_TM, **{"cm2 Factor": 3e-5}))
     return out
 
 
@@ -224,10 +242,8 @@ def followup_shots():
     Beam Distribution; Dome Orientation Z and how Rotation and Orientation combine; the sun and sky."""
     out = []
 
-    def add(name, est, lights, levels=LEVELS):
-        for i, f in enumerate(levels):
-            cm2 = TARGET_PIXEL / (est * LINEAR_SCALE) * f
-            out.append(plane_shot(name, i, dict(LINEAR_TM, **{"cm2 Factor": cm2}), SCENE_ONLY, lights))
+    def add(*shot):
+        out.extend(level_shots(*shot))
     plain = {"Photometric Mode": False, "Color": [1.0, 1.0, 1.0], "Intensity": 1.0, "Intensity Scale": 1000.0}
     for name, geometry, dims in (("plain-rect-20x20", "Rectangle", (20.0, 20.0)), ("plain-disc-40", "Disc", (40.0, 40.0)),
                                  ("plain-sphere-30", "Sphere", (30.0, 30.0)), ("plain-rect-60x60", "Rectangle", (60.0, 60.0))):
@@ -248,14 +264,7 @@ def followup_shots():
     domes = {"orientz": {"Dome Orientation Z": 40.0},
              "orientxyz": {"Dome Orientation X": 30.0, "Dome Orientation Y": 60.0, "Dome Orientation Z": 40.0},
              "rot90x30": {"Dome Rotation": 90.0, "Dome Orientation X": 30.0}}
-    for dname, props in domes.items():
-        for vname, rot in VIEWS.items():
-            out.append({"name": f"dome-{dname}{vname}@0", "group": f"dome-{dname}{vname}", "level": 0,
-                        "camera": {"pos": [0.0, 0.0, 0.0], "rotate": rot, "focal": 50.0}, "plane": False,
-                        "emitter": None,
-                        "environment": dict({"Environment Mode": "Dome Only", "map": "dirs",
-                                             "Environment Intensity": 1.0, "Draw Dome": True}, **props),
-                        "tonemapper": dict(LINEAR_TM, **{"cm2 Factor": 3e-5}), "lights": [], "size": 32})
+    out += dome_view_shots(domes, dict(LINEAR_TM, **{"cm2 Factor": 3e-5}))
     # the sun and sky at noon and at 9:00 (Daz's default place and day): a 12 mm camera looking up finds the sun's
     # disc; the plane under the same sky gives its light
     sky_levels = (1e2, 1e1, 1.0, 0.1, 0.01, 1e-3, 1e-4, 1e-5)
@@ -371,9 +380,6 @@ def accept_shots():
         shot.update(check=check, predicted_irradiance=e)
         out.append(shot)
 
-    def ph(**extra):
-        return dict({"Photometric Mode": True, "Intensity": 1.0, "Color": [1.0, 1.0, 1.0], "Temperature": 6500.0},
-                    **extra)
     spot = {"Spread Angle": 60.0, "Beam Exponent": 4.0}
     shapes = {"point": ("point", {}), "spot": ("spot", spot), "rectangle": ("point", {"Light Geometry": "Rectangle",
               "Width": 60.0, "Height": 20.0}), "disc": ("point", {"Light Geometry": "Disc", "Width": 40.0,
@@ -482,16 +488,8 @@ def accept_shots():
         out.append(shot)
     domes = {"rot0": {}, "rot90x30": {"Dome Rotation": 90.0, "Dome Orientation X": 30.0},
              "orientxyz": {"Dome Orientation X": 30.0, "Dome Orientation Y": 60.0, "Dome Orientation Z": 40.0}}
-    for dname, props in domes.items():
-        for vname, rot in VIEWS.items():
-            out.append({"name": f"dome-{dname}{vname}@0", "group": f"dome-{dname}{vname}", "level": 0,
-                        "camera": {"pos": [0.0, 0.0, 0.0], "rotate": rot, "focal": 50.0}, "plane": False,
-                        "emitter": None,
-                        "environment": dict({"Environment Mode": "Dome Only", "map": "dirs",
-                                             "Environment Intensity": 1.0, "Draw Dome": True}, **props),
-                        # the map reaches 0.9 in a channel: kept under Iray's clipping
-                        "tonemapper": dict(ACCEPT_TM, **{"cm2 Factor": 0.8 / s1}), "lights": [], "size": 32,
-                        "check": "dome"})
+    # the map reaches 0.9 in a channel: kept under Iray's clipping
+    out += dome_view_shots(domes, dict(ACCEPT_TM, **{"cm2 Factor": 0.8 / s1}), check="dome")
     # the sun and sky (lights.sky_world): the plane at the times lights.SKY_TABLE was measured at (noon, 9:00, a
     # March day, a June day), at elevations between its rows (3-85 degrees, other days and latitudes), the sky alone
     # (SS Sun Disk Intensity 0) and half the sun. Every shot sets every sun-sky property any shot changes: Daz keeps

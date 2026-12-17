@@ -255,13 +255,8 @@ def _edit(ebs, bones):
 
 def _scale_curves(rig, k):
     """Scale the keys of the armature object's scale F-curves by `k` (an animated figure's world, as imported)."""
-    ad = rig.animation_data
-    if ad is None or ad.action is None:
-        return 0
-    from bpy_extras import anim_utils
-    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
     n = 0
-    for fc in (bag.fcurves if bag else []):
+    for fc in rigify_rig._curves(rig):
         if fc.data_path != "scale":
             continue
         for kp in fc.keyframe_points:

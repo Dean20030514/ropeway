@@ -13,7 +13,7 @@ import bpy
 
 from mathutils import Matrix
 
-from .dbb_format import camera as C
+from . import cameras
 from .dbb_format import lights as L
 from .dbb_format import package
 
@@ -26,42 +26,42 @@ def _nodes(owner):
     return owner.node_tree
 
 
+def _emission(data):
+    """The light's node tree and its Emission node (None when it has none)."""
+    nt = _nodes(data)
+    return nt, next((n for n in nt.nodes if n.type == "EMISSION"), None)
+
+
+def _spot_falloff(nt, z, spec):
+    """Iray's spot falloff ((cos t - cos a) / (1 - cos a))^e as a socket, from `z` (a socket) the shining direction's
+    z in the light's space (it shines down -Z)."""
+    ca = spec["spot_cos"]
+    # cos t = -z; (cos t - cos a) / (1 - cos a) = z * (-1 / (1 - cos a)) - cos a / (1 - cos a)
+    lin = nt.nodes.new("ShaderNodeMath")
+    lin.operation = "MULTIPLY_ADD"
+    nt.links.new(z, lin.inputs[0])
+    lin.inputs[1].default_value = -1.0 / (1.0 - ca)
+    lin.inputs[2].default_value = -ca / (1.0 - ca)
+    return _math(nt, "POWER", _math(nt, "MAXIMUM", lin.outputs[0], 0.0), spec["beam_exponent"])
+
+
 def _spot_profile(data, spec):
     """Iray's spot falloff ((cos t - cos a) / (1 - cos a))^e on the light's emission (Cycles; the cone itself cuts at
     a). The light's Normal texture coordinate is the direction it shines in, in its own space (it shines down -Z)."""
-    nt = _nodes(data)
-    emission = next((n for n in nt.nodes if n.type == "EMISSION"), None)
+    nt, emission = _emission(data)
     if emission is None:
         return
     coord = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(coord.outputs["Normal"], sep.inputs[0])
-    value = sep.outputs["Z"]
-    ca = spec["spot_cos"]
-    # cos t = -z; (cos t - cos a) / (1 - cos a) = z * (-1 / (1 - cos a)) - cos a / (1 - cos a)
-    lin = nt.nodes.new("ShaderNodeMath")
-    lin.operation = "MULTIPLY_ADD"
-    nt.links.new(value, lin.inputs[0])
-    lin.inputs[1].default_value = -1.0 / (1.0 - ca)
-    lin.inputs[2].default_value = -ca / (1.0 - ca)
-    clamp = nt.nodes.new("ShaderNodeMath")
-    clamp.operation = "MAXIMUM"
-    nt.links.new(lin.outputs[0], clamp.inputs[0])
-    clamp.inputs[1].default_value = 0.0
-    power = nt.nodes.new("ShaderNodeMath")
-    power.operation = "POWER"
-    nt.links.new(clamp.outputs[0], power.inputs[0])
-    power.inputs[1].default_value = spec["beam_exponent"]
-    nt.links.new(power.outputs[0], emission.inputs["Strength"])
+    nt.links.new(_spot_falloff(nt, sep.outputs["Z"], spec), emission.inputs["Strength"])
 
 
-def _math(nt, op, a, b=None):
+def _math(nt, op, a, b):
     """A Math node's output: op of a and b (sockets or numbers)."""
     n = nt.nodes.new("ShaderNodeMath")
     n.operation = op
     for i, v in enumerate((a, b)):
-        if v is None:
-            continue
         if isinstance(v, (int, float)):
             n.inputs[i].default_value = v
         else:
@@ -73,8 +73,7 @@ def _spot_area_profile(data, spec):
     """An area light shining as Iray's spot does from every point of it: its emission is the spot's falloff by the
     direction it shines in (Geometry > Incoming in the light's space: an area light's Normal is its face's) over
     cos t, since an area light's intensity already has cos t in it (Cycles)."""
-    nt = _nodes(data)
-    emission = next((n for n in nt.nodes if n.type == "EMISSION"), None)
+    nt, emission = _emission(data)
     if emission is None:
         return
     geo = nt.nodes.new("ShaderNodeNewGeometry")
@@ -88,14 +87,7 @@ def _spot_area_profile(data, spec):
     nt.links.new(local.outputs[0], unit.inputs[0])
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(unit.outputs[0], sep.inputs[0])
-    ca = spec["spot_cos"]
-    # cos t = -z, as in _spot_profile
-    lin = nt.nodes.new("ShaderNodeMath")
-    lin.operation = "MULTIPLY_ADD"
-    nt.links.new(sep.outputs["Z"], lin.inputs[0])
-    lin.inputs[1].default_value = -1.0 / (1.0 - ca)
-    lin.inputs[2].default_value = -ca / (1.0 - ca)
-    falloff = _math(nt, "POWER", _math(nt, "MAXIMUM", lin.outputs[0], 0.0), spec["beam_exponent"])
+    falloff = _spot_falloff(nt, sep.outputs["Z"], spec)
     cos_t = _math(nt, "MAXIMUM", _math(nt, "MULTIPLY", sep.outputs["Z"], -1.0), 1e-3)
     nt.links.new(_math(nt, "DIVIDE", falloff, cos_t), emission.inputs["Strength"])
 
@@ -152,8 +144,7 @@ def _tube_object(rec, spec, collection, name):
 
 def _ies_profile(data, path, scale):
     """An IES light profile on the light's emission, scaled (Cycles)."""
-    nt = _nodes(data)
-    emission = next((n for n in nt.nodes if n.type == "EMISSION"), None)
+    nt, emission = _emission(data)
     if emission is None:
         return
     ies = nt.nodes.new("ShaderNodeTexIES")
@@ -243,17 +234,8 @@ def build_lights(context, manifest, collection, parent_of, report):
             else:
                 report.warn(f"{rec['label']}: light profile not used ({path}: not found, not an IES file or not "
                             "type C photometry)")
-        target = parent_of(rec["parent"]) if rec.get("parent") else None
-        bone = rec.get("parent_bone")
-        if target is not None:
-            obj.parent = target
-            if bone and target.type == "ARMATURE" and bone in target.data.bones:
-                obj.parent_type = "BONE"
-                obj.parent_bone = bone
-            elif bone:
-                report.warn(f"{rec['label']}: parented to {target.name}, which has no bone {bone}")
         # a light shines down its local -Z and keeps its own axes through the change of axes, as a camera does
-        obj.matrix_world = Matrix(C.blender_matrix(rec["world_matrix"]))
+        cameras.place(obj, rec, parent_of, report)
         if spec["back"] and not tube:  # Two Sided: each side emits as much (a tube's inside: its own faces)
             back = _light_object(rec, spec, collection, rec["label"] + " (back)")
             back.parent = obj
@@ -261,9 +243,7 @@ def build_lights(context, manifest, collection, parent_of, report):
             back.matrix_basis = Matrix.Rotation(math.pi, 4, "X")
             made.append(back)
         out[rec["id"]] = made
-        report.lights[rec["id"]] = {"objects": [o.name for o in made],
-                                    "parent": obj.parent.name if obj.parent else None,
-                                    "parent_bone": obj.parent_bone if obj.parent_type == "BONE" else None}
+        report.lights[rec["id"]] = {"objects": [o.name for o in made], **cameras.parent_entry(obj)}
     return out
 
 

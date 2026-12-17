@@ -26,24 +26,13 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
+sys.path.insert(0, os.path.dirname(HERE))
+from _support import carried, load_json  # noqa: E402  (puts src/ on sys.path)
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 0.02
 TOL_VALUE = 1e-3
 COMBOS = 25
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def carried(rec, p):
-    """Daz: rest point p (cm, figure rest space) under a bone's record [m11..m34, ox, oy, oz]."""
-    m, o = rec[:12], rec[12:15]
-    d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
-    return [m[4 * r] * d[0] + m[4 * r + 1] * d[1] + m[4 * r + 2] * d[2] + m[4 * r + 3] for r in range(3)]
 
 
 def compare(entry, daz, export_run, data, skeleton):
@@ -93,12 +82,12 @@ def main():
         print(__doc__)
         return 2
     run = sys.argv[1]
-    job = load(os.path.join(run, "job.json"))
-    result = load(os.path.join(run, "result.json"))
+    job = load_json(os.path.join(run, "job.json"))
+    result = load_json(os.path.join(run, "result.json"))
     report, ok = {}, bool(job.get("combos"))
     for path in job["combos"]:
         base = os.path.basename(path)[:-len(".json")]
-        data = load(path)
+        data = load_json(path)
         export_run = data["run"]
         pkg = package.read_package(os.path.join(export_run, data["package"]))
         skeleton = {f"{o['id']}/{b['name']}": b for o in pkg.object_list() if o["type"] == "figure"
@@ -111,7 +100,7 @@ def main():
             if not os.path.isfile(daz_path):
                 problems.append(f"{entry['label']}: no Daz record")
                 continue
-            c = compare(entry, load(daz_path), export_run, data, skeleton)
+            c = compare(entry, load_json(daz_path), export_run, data, skeleton)
             vert = max(c["vertex_cm"].values()) if c["vertex_cm"] else float("inf")
             rest = entry["label"].endswith("-p0")
             passed = not c["missing"] and vert <= TOL_CM and c["bone_cm"] <= TOL_CM and c["value"] <= TOL_VALUE and (

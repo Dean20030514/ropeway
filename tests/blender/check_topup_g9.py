@@ -18,7 +18,6 @@ Checks (tolerance 0.01 mm = 0.001 cm):
 Writes topup-check-<version>.json into the run folder.
 """
 
-import json
 import os
 import sys
 import time
@@ -28,16 +27,12 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import chunk, evaluated_vertices, folder_size, max_error  # noqa: E402
+from _support import load_json  # noqa: E402
 from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-3
 NEGATIVE = 10 * TOL_CM
 WAIST = "Genesis9:body_ctrl_WaistBend"  # dialled to 0.3 before the whole send, one of its sliders
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
 
 
 def fresh():
@@ -107,7 +102,7 @@ def scene_state():
 def main():
     args = _ext.script_args()
     run = os.path.abspath(args["run"])
-    daz = load(os.path.join(run, "result.json"))
+    daz = load_json(os.path.join(run, "result.json"))
     family = daz["info"]["family"]
     top = daz["info"]["topUp"]
     dialled = top["dialled"]
@@ -136,7 +131,7 @@ def main():
         info["package_error"] = f"{type(e).__name__}: {e}"
     checks["menu_script_package"] = same_objects(os.path.join(run, "pkg-top"), os.path.join(run, "pkg-top-action"))
 
-    truths = {k: load(os.path.join(run, "truth", f"value{k}.json")) for k in (1, 2, 3)}
+    truths = {k: load_json(os.path.join(run, "truth", f"value{k}.json")) for k in (1, 2, 3)}
     importer = fresh()
     t = time.monotonic()
     importer.import_package(os.path.join(run, "pkg-whole"), bpy.context)

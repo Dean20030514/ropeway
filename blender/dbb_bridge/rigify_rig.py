@@ -818,11 +818,7 @@ def _align_ik(context, rig, props, rounds=12, tolerance=2e-6):
 
 
 def _curves(id_data):
-    ad = id_data.animation_data
-    if ad is None or ad.action is None:
-        return []
-    from bpy_extras import anim_utils
-    bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+    bag = _channelbag(id_data)
     return list(bag.fcurves) if bag else []
 
 

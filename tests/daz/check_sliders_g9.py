@@ -36,24 +36,13 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
+sys.path.insert(0, os.path.dirname(HERE))
+from _support import carried, load_json  # noqa: E402  (puts src/ on sys.path)
 from dbb_format import package  # noqa: E402
 
 TOL = 1e-3
 NEGATIVE = 10 * TOL
 TOL_OWN = 1e-6  # a slider's own value (Daz keeps single precision)
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def carried(rec, p):
-    """Daz: rest point p (cm, figure rest space) under a bone's record [m11..m34, ox, oy, oz]."""
-    m, o = rec[:12], rec[12:15]
-    d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
-    return [m[4 * r] * d[0] + m[4 * r + 1] * d[1] + m[4 * r + 2] * d[2] + m[4 * r + 3] for r in range(3)]
 
 
 def compare(entry, daz, export_run, data, skeletons):
@@ -109,15 +98,15 @@ def main():
         print(__doc__)
         return 2
     run = sys.argv[1]
-    job = load(os.path.join(run, "job.json"))
-    result = load(os.path.join(run, "result.json"))
+    job = load_json(os.path.join(run, "job.json"))
+    result = load_json(os.path.join(run, "result.json"))
     report, ok = {}, True
     for path in job["combos"]:
         base = os.path.basename(path)[:-len(".json")]
-        data = load(path)
+        data = load_json(path)
         export_run = data["run"]
         roundtrip = data.get("kind") == "roundtrip"
-        truth = None if roundtrip else load(os.path.join(export_run, "truth-export.json"))
+        truth = None if roundtrip else load_json(os.path.join(export_run, "truth-export.json"))
         skeletons = {}
         for name in sorted({e["package"] for e in data["combos"]}):
             pkg = package.read_package(os.path.join(export_run, name))
@@ -145,7 +134,7 @@ def main():
                 if entry["daz"] == "truth":
                     daz = truth
                 elif os.path.isfile(daz_path):
-                    daz = load(daz_path)
+                    daz = load_json(daz_path)
                 else:
                     problems.append(f"{prefix}{entry['label']}: no Daz record {entry['daz']}")
                     continue

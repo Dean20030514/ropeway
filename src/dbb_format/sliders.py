@@ -71,11 +71,6 @@ def channel_offsets(offset_channels, values):
     return out
 
 
-def shape_ids(controls):
-    """Ids of the shape slider controls (`Control.shape`, plan item 21.1) among Control records."""
-    return [c["id"] for c in controls if c.get("shape")]
-
-
 def scale_helpers(bones, scale_channels):
     """Bone name -> (factors, divisors): control ids whose product divided by the divisors' product a bone is scaled
     by in an application whose bones inherit their parent's scale fully, so that it shows Daz's general scales

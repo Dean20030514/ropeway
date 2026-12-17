@@ -29,6 +29,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402
 from _checks import folder_size  # noqa: E402
+from _support import load_json  # noqa: E402
 
 RUNS = 3
 
@@ -56,11 +57,6 @@ def memory_mb():
     if not k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(m), m.cb):
         return None, None
     return round(m.WorkingSetSize / 2 ** 20, 1), round(m.PeakWorkingSetSize / 2 ** 20, 1)
-
-
-def load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
 
 
 def sha(data):
@@ -186,7 +182,7 @@ def main():
     run = os.path.abspath(args["run"])
     label = args.get("label", "before")
     version = ".".join(str(n) for n in bpy.app.version)
-    daz = load(os.path.join(run, "result.json"))
+    daz = load_json(os.path.join(run, "result.json"))
     folder = os.path.join(run, "pkg-perf-1")
     checks, info = {}, {"blender": bpy.app.version_string, "label": label, "package": folder,
                         "package_bytes": folder_size(folder), "exchange_bytes": exchange_size(folder),
@@ -212,7 +208,7 @@ def main():
     info["fingerprint"] = fingerprint()
     checks["imported"] = any(o.type == "ARMATURE" for o in bpy.data.objects)
     if args.get("before"):
-        prev = load(args["before"].format(version=version))["info"]
+        prev = load_json(args["before"].format(version=version))["info"]
         diff = differences(prev["fingerprint"], info["fingerprint"])
         info["differences"] = diff[:40]
         prev_exchange = prev.get("exchange_bytes") or exchange_size(prev["package"])

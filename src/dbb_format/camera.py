@@ -27,7 +27,7 @@ DOF_FSTOP_SCALE = 10.0  # Daz's F/Stop over the Cycles f-stop that blurs as much
 SHIFT_PER_FOCAL = 1.0 / 20.0  # frame mm per Lens Shift mm: this much per focal length mm ...
 SHIFT_PER_FRAME = 1.0 / 2160.0  # ... less this much per Frame Width mm (measured 1.7333, 2.4833, 4.2333 at 35, 50
 # and 85 mm with a 36 mm frame, 2.4889 at 50 mm with a 24 mm frame; all within 0.001)
-_C = ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))  # axes: Daz to Blender
+_C = axes._C  # axes: Daz to Blender
 
 
 def shift_offset(focal, frame_width):

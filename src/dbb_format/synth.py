@@ -1194,6 +1194,19 @@ SHAPE_USER = {"rotation": {"hip": [0.0, 10.0, 0.0], "spine": [15.0, 0.0, 5.0], "
                            "jaw": [12.0, 0.0, 0.0], "eye": [0.0, 0.0, 8.0]}, "hip": [0.5, 0.0, 0.0]}
 
 
+def random_shape(rng):
+    """Random values in [-1, 1] for the three shape sliders (drawn TALL, HEAD_SIZE, SIZE)."""
+    return {TALL: rng.uniform(-1.0, 1.0), HEAD_SIZE: rng.uniform(-1.0, 1.0), SIZE: rng.uniform(-1.0, 1.0)}
+
+
+def random_shape_pose(rng, amplitude=35.0):
+    """A random pose as SHAPE_USER has it: each of its bones turned by up to `amplitude` degrees about each axis, the
+    hip moved by up to 3 cm."""
+    return {"rotation": {b: [rng.uniform(-amplitude, amplitude) for _ in range(3)]
+                         for b in ("hip", "spine", "head", "jaw", "eye")},
+            "hip": [rng.uniform(-3.0, 3.0) for _ in range(3)]}
+
+
 def _shape_object_matrix(scale):
     """The shape figure's world matrix: moved and turned 30 degrees about Y, scaled by its general scale `scale`
     about its origin."""

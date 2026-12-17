@@ -222,6 +222,17 @@
   - 负向对照：`tools-daz.json` 里 `get_scene_summary` 的 `max_nodes` 默认值 200 改成 201，`arguments_match_the_snapshot` 变红；还原后通过。
   - 顺带：本文件“工具定义预算”一条还写着第 34 项后的数，按第 46 项的记录改成 Blender ≤ 24,015、≤ 20,430。
   - `cargo xtask check` 通过：dbmcp 50 个单元测试加 16 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 152 个。
+- 2026-12-17 第四批（服务器和两步发送）：
+  - 做了什么：`tests/test_server.py`、`test_send.py` 改写成 `rust/tests/server.rs`、`send.rs`，只给它们用的 `tests/exe_server.py` 一起删掉。`rust/tests/common/harness.rs` 接替 `exe_server.py` 和原来的 `Harness`：带 `--test-hooks` 起 exe，stdout 读线程把隐藏方法 `dbmcp/test` 的回复和别的消息分开放，stderr 另收；假 DAZ/Blender 用信箱 crate 的 `Listener` 在测试进程里每 10 ms 跑一拍，处理函数、进程号、忙碌状态、插件版本照原来的关键字给。`tooldefs.py` 删掉只有它们用的 `tool()`、`CONFIRM`、`ASK_USER` 和三段共有说明（`CALL_NOTE`、`NODE_NOTE`、`OBJECT_NOTE`，搬成 `server.rs` 的常量），以及早已没人用的 `instructions()`、`JOB_WAIT_S`（`long_call.py` 的注释改指 `tools-daz.json`）。`long_call.py` 只有第 11 项的两个实测驱动在用，随它们那一批改。
+  - 对照表：`test_server.py` 的 26 个、`test_send.py` 的 11 个测试 → 去掉 `test_` 前缀的同名 Rust 测试（如 `test_connection_leases` → `connection_leases`，`test_send_to_blender_is_the_two_calls` → `send_to_blender_is_the_two_calls`），断言逐条对应，规则编号照原来的注释写。
+  - 和原版的出入：
+    - 原来直接取 `r["result"]["isError"]`、`os.listdir(...)`，字段或目录不在就出错；Rust 版用 `ok()`（`isError` 在且为 false）、`empty_dir()`（目录在且为空），一样严。
+    - 时钟：原来给一个函数，`exe_server.py` 换算成偏移再交给 exe；Rust 版直接给偏移（确认令牌过期那处从“现在”算，原来从预览时算，差几毫秒，结果相同）。
+    - 假工具抛 `ToolError` 改成返回 `Outcome::Error`；`busy` 返回字典的改成 `Busy::Reason`，返回别的真值（`"rendering"`、`True`）的改成 `Busy::Plain`，和 `mailbox.pyd` 原来的换算一样。
+    - 查共有说明时原来在 `json.dumps(t)` 里找，现在在 serde_json 的紧凑输出里找；工具定义全是 ASCII（S14），这几个短语两种写法一样。图片的 base64 手写解码（不加依赖）。
+    - 比原来多查两处：`instances` 读回设下的 `selected`；`cancelling_a_job` 查假渲染看到的 `.stop` 标记至少 3 个。
+  - 负向对照：去掉服务器合并两步结果时删掉 `next` 的那行（`server.rs` 的 `m.shift_remove("next")`），`send_to_blender_is_the_two_calls` 变红；确认令牌有效期 300 秒改成 3000，`confirmation` 变红（`expires_in_s` 3000 对 300）；还原后通过。
+  - `cargo xtask check` 通过：dbmcp 50 个单元测试加 53 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 115 个。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

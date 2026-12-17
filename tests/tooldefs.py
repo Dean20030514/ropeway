@@ -16,7 +16,6 @@ tool does first (clients search the start of it), then only what the schema cann
 are in the schema, not repeated in words. The constants below come from the schemas and descriptions, so a test that
 compares the Daz tool script or the Blender extension with them compares it with what the server offers.
 
-`tool()` builds the extra tools some tests give the server (`dbmcp.exe serve --catalog <file>`), and
 `check_arguments()` is the reference of the argument check (rule S9's invalid arguments), which the exe's
 rust/src/catalog.rs follows word for word.
 """
@@ -53,11 +52,6 @@ def tools(app):
     return copy.deepcopy(_DATA[app]["tools"])
 
 
-def instructions(app):
-    """The server's MCP `instructions` (rule S9)."""
-    return _DATA[app]["instructions"]
-
-
 def _tool(app, name):
     return next(t for t in _DATA[app]["tools"] if t["name"] == name)
 
@@ -74,7 +68,6 @@ def _listed(app, name, pattern, sep):
 
 DEFAULT_TIMEOUT_S = _tool("daz", "get_app_info")["_timeout_s"]  # S17: the longest wait for a reply past the answer
 MAX_RENDER_SECONDS = _props("daz", "render_image")["max_seconds"]["maximum"]  # past about 50 s a call is a job (S17)
-JOB_WAIT_S = _props("daz", "wait_for_job")["wait_s"]["maximum"]  # S17: below the 50 s after which a call is a job
 MAX_KEYS = _props("blender", "set_keyframes")["keys"]["items"]["properties"]["frames"]["maxItems"]
 BLENDER_KINDS = tuple(_props("blender", "create_object")["kind"]["enum"])
 RENAME_KINDS = tuple(_props("blender", "rename_items")["renames"]["items"]["properties"]["kind"]["enum"])
@@ -88,45 +81,6 @@ PROJECTIONS = tuple(_props("blender", "export_to_daz")["projection"]["enum"])
 DAZ_ENV_MODES = tuple(_props("daz", "set_environment")["mode"]["enum"])  # Iray's Environment Mode, in order
 STUDIO_LIGHTS = _listed("blender", "set_world", r"Blender's own: ([a-z, ]+)\.", ", ")  # Blender's HDRIs
 EXPORT_FORMATS = _listed("blender", "export_file", r"picks the format: ([.a-z ]+)\.", " ")
-
-# What many tools have in common: once in each server's instructions, not in each tool (rule S9)
-CALL_NOTE = ("Paths are absolute unless a tool says otherwise. Tools that change a scene do it as one undo step and "
-             "check every change first: if one is invalid, nothing changes. A call that would overwrite or delete "
-             "answers a preview first, and one still running after about 50 s answers a job; each says in next what "
-             "to do. Read results leave out what is null, empty, false (true for visible and enabled flags) or a total "
-             "equal to the items listed.")
-NODE_NOTE = ("Daz tools take a node as '#<id>', a path from get_scene_summary ('Genesis 9/l_upperarm'), or a unique "
-             "name or label.")
-OBJECT_NOTE = "Blender tools find objects by exact name, else by a unique case-insensitive match."
-
-CONFIRM = {"type": "string", "maxLength": 64}  # the token from the preview call (rule S16)
-ASK_USER = {"anthropic/requiresUserInteraction": True}  # Claude Code asks before each call, in auto modes too
-
-
-def tool(name, title, description, properties=None, required=(), read_only=True, destructive=False, idempotent=True,
-         runs="app", timeout_s=DEFAULT_TIMEOUT_S, confirm=False, detach=True, stop=False):
-    """A tool definition in the form of the server's, for the extra tools tests give it. `stop`: the tool stops when
-    asked (rule M17), as render_image does. `confirm`: the tool
-    overwrites or deletes only after a preview (rule S16): it gets the `confirm` argument, is destructive and not
-    idempotent, and asks Claude Code's user before each call. `detach` false: the call never becomes a job (S17)."""
-    schema = {"type": "object", "properties": dict(properties or {}), "additionalProperties": False}
-    if confirm:
-        schema["properties"]["confirm"] = CONFIRM
-        read_only, destructive, idempotent = False, True, False
-    if required:
-        schema["required"] = list(required)
-    out = {
-        "name": name, "title": title, "description": description, "inputSchema": schema,
-        "annotations": {"title": title, "readOnlyHint": read_only, "destructiveHint": destructive,
-                        "idempotentHint": idempotent, "openWorldHint": False},
-        "_runs": runs, "_timeout_s": float(timeout_s), "_confirm": confirm, "_detach": detach,
-    }
-    if stop:
-        out["_stop"] = True
-    if confirm:
-        out["_meta"] = dict(ASK_USER)
-    return out
-
 
 MAX_ERRORS = 20
 TYPE_TESTS = {

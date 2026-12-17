@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod fake;
+pub mod harness;
 
 use dbmcp_mailbox::listener::{Busy, Call, Listener, Outcome};
 use dbmcp_mailbox::mailbox;
@@ -30,6 +31,25 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The 2026-07-28 revision's per-request `_meta` (rule S2).
 pub fn modern() -> Value {
     json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}})
+}
+
+/// Python's truth of a JSON value (what the Python tests' `x or {}` meant).
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// The tool definitions of the server for `app` in protocol/tools-<app>.json, in their order, with our "_" keys.
+pub fn tools(app: &str) -> Vec<Value> {
+    let path = repo().join("protocol").join(format!("tools-{app}.json"));
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("protocol/tools-<app>.json")).unwrap();
+    data["tools"].as_array().expect("tools").clone()
 }
 
 /// The repository's root folder.
@@ -63,7 +83,7 @@ impl Drop for TempDir {
 
 // ---------------------------------------------------------------- extra tools for `serve --catalog`
 
-/// What tests/tooldefs.py's `tool()` took as keywords.
+/// The keywords of `tool_with` (they were tests/tooldefs.py's `tool()`'s until plan item 37).
 pub struct ToolOpts {
     pub required: &'static [&'static str],
     pub read_only: bool,

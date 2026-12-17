@@ -469,9 +469,9 @@ fn the_normalizing_matches_the_python_patterns() {
         format!(r#"{{"serverInfo":{{"name":"daz","version":"{v}"}},"d":"version {v}",\"plugin_version\":\"{v}\"}}"#,
             v = common::VERSION).into_bytes()];
     let got = normalize(&lines, &[]);
-    let want = format!("{}\n{}\n<self-check>\n{}", r#"{"t":"<time>","x":"2026-12-17T09:01:51Z"}"#,
-        r#"\"confirm\": \"<token>\" \"confirm\":\"0123456789ABCDEF\" confirm（<token>）"#,
-        format!(r#"{{"serverInfo":{{"name":"daz","version":"<version>"}},"d":"version {}",\"plugin_version\":\"<version>\"}}"#,
-            common::VERSION));
+    let want = format!(concat!(r#"{{"t":"<time>","x":"2026-12-17T09:01:51Z"}}"#, "\n",
+        r#"\"confirm\": \"<token>\" \"confirm\":\"0123456789ABCDEF\" confirm（<token>）"#, "\n<self-check>\n",
+        r#"{{"serverInfo":{{"name":"daz","version":"<version>"}},"d":"version {}",\"plugin_version\":\"<version>\"}}"#),
+        common::VERSION);
     assert_eq!(got, want);
 }

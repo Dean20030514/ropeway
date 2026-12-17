@@ -48,7 +48,7 @@ const JOB_TTL_S: f64 = 1800.0; // S17: a finished job's result is kept this long
 const MAX_JOBS: usize = 50;
 const MAX_TOLD: usize = 100; // S21: instances remembered as told of another plugin version
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what tests/test_server.py sets on the server
+const TEST_METHOD: &str = "dbmcp/test"; // with --test-hooks only: what rust/tests/server.rs sets on the server
 
 /// rule S18: the composite tool -> (the first step here, the second in the other app, the argument choosing the other)
 fn sends(name: &str) -> (&'static str, &'static str, &'static str) {
@@ -484,7 +484,7 @@ impl Server {
         };
         let modern = self.era(method, params)?;
         if lock(&self.settings).fail_next.take_if(|m| m == method).is_some() {
-            return Err(Stop::Internal("RuntimeError".into(), "bug".into())); // what tests/test_server.py patches in
+            return Err(Stop::Internal("RuntimeError".into(), "bug".into())); // what rust/tests/server.rs asks for with fail_next
         }
         match method {
             "initialize" => self.initialize(request_id, params),

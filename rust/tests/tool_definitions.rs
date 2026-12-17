@@ -172,7 +172,7 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// What tests/tooldefs.py's `tool()` built from a definition's own fields.
+/// What `common::tool_with` (until plan item 37 tests/tooldefs.py's `tool()`) builds from a definition's own fields.
 fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
     let field = |k: &str| t.get(k).cloned().ok_or_else(|| format!("KeyError({k:?})"));
     let (name, title, description) = (field("name")?, field("title")?, field("description")?);
@@ -219,7 +219,7 @@ fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
     Ok(out)
 }
 
-/// How the definition `t` differs from what tooldefs.py's `tool()` built from its own fields, with rule S18's
+/// How the definition `t` differs from what `common::tool_with` builds from its own fields, with rule S18's
 /// `_export` naming an app tool of the same server; empty when it has the server's form.
 fn form_problems(t: &Value, tools: &[Value]) -> Vec<String> {
     let t = t.as_object().expect("a definition is an object");
@@ -256,7 +256,7 @@ fn form_problems(t: &Value, tools: &[Value]) -> Vec<String> {
     let keys: BTreeSet<&String> = t.keys().chain(rebuilt.keys()).collect();
     for k in keys {
         if t.get(k) != rebuilt.get(k) {
-            problems.push(format!("{k}: {:?}, where tooldefs.tool() gave {:?}", t.get(k), rebuilt.get(k)));
+            problems.push(format!("{k}: {:?}, where tool_with() gives {:?}", t.get(k), rebuilt.get(k)));
         }
     }
     problems
@@ -319,7 +319,7 @@ fn the_layout_check_sees_a_duplicate_key_and_another_indent() {
 
 #[test]
 fn definitions_have_the_servers_form() {
-    // what tooldefs.py's tool() built and the server relies on (the annotations, additionalProperties, a confirm tool's
+    // what tool_with() builds and the server relies on (the annotations, additionalProperties, a confirm tool's
     // token and _meta, rule S18's _export), now that nothing builds the files
     for app in apps() {
         let tools = tools(app);

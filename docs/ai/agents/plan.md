@@ -203,6 +203,21 @@
 
 - 范围：`daz/plugin/src/DbbMailbox.*`（259 行，只用 Qt 做文件读写和 JSON，不调 DS6 SDK）改成 Rust 静态库，经 C ABI 链进 DLL；监视、菜单和 DAZ 主线程那部分（DS6 SDK）留在 C++。开工前定：用 `cxx` 还是纯 `extern "C"`，CMake 怎样调 cargo（Corrosion 或自定义命令），CRT 和 panic 处理（Rust 的 panic 越过 `extern "C"` 会直接让 DAZ 退出，要 `catch_unwind`）。DazBlenderMCP 的 C++ 副本 `DbmcpMailbox.*` 怎样跟，写成文字问它的会话。调研的看法是这部分收益小（DLL 构建多一套 Rust，逻辑只有约 200 行），排期按用户的选择不变。
 - 2026-12-17 DazBlenderMCP 会话来信：它的第 43 项（`DbmcpMailbox` 改 Rust 静态库）是同一件事，代码仍各自一份；谁先开工，就把定下的做法（C 接口、CMake 调 cargo、CRT、`catch_unwind`）告诉对方。
+- 2026-12-17 定范围（用户在对话里确认草稿，“已答复”第 45 条；做法照 DazBlenderMCP 调研第二十四、二十五节和本项目调研第 16 节）：
+  - 范围：删掉 `DbbMailbox.cpp`（199 行）和 C++ 测试 `DbbMailboxTest.cpp`（200 行）的现有内容，换成 Rust crate `daz/plugin/mailbox`（`dbb-mailbox`，静态库，加进 Cargo 工作区）。`DbbMailbox.h` 留成很薄的 C++ 包装（QString 与 UTF-8 互转后调 C 接口），`DbbPlugin.cpp` 基本不动；定时器、菜单、DAZ 主线程那部分照旧是 C++。行为不变：信箱格式 0.2、在场文件、认领标记、回复都和现在一样，SPEC.md “Mailbox” 只改参考实现的列表。纯替换，不夹带功能改动。
+  - 做法：
+    1. 纯 `extern "C"`，不用 `cxx`：十来个函数，传 UTF-8 指针加长度，Rust 分配的字符串由 Rust 的函数释放。
+    2. 只用 Rust 标准库：认领标记用 `create_new`（Windows 上即 `CREATE_NEW`），JSON 只写不读、自己写；DLL 里不加第三方 crate。
+    3. CMake 用 `add_custom_command`/`add_custom_target` 调 `cargo build --release`，不加 Corrosion；系统库清单配置时用 `rustc --print native-static-libs` 取，去掉 `msvcrt`，运行库交给 C++ 目标（`/MD`，不开 `+crt-static`）；不加 `/WHOLEARCHIVE`，一个 DLL 只链这一个 Rust 静态库。
+    4. 每个导出函数包 `catch_unwind`，出错返回错误码和消息（没接住的 panic 越过 `extern "C"` 会直接结束 DAZ）。
+  - 测试：C++ 测试的用例改写成 Rust 测试（随 `cargo xtask check` 跑）；另留一个很小的 C++ 测试，经头文件把每个 C 函数调一次（含中文路径）；给 Python 校验器的样本由它经 C 接口调 Rust 库写出。`build-daz-plugin` 先编 Rust 库再编 DLL。
+  - 验收：
+    1. `cargo xtask check` 全过；负向对照：认领改成非独占时并发认领的测试变红，去掉 `catch_unwind` 时会 panic 的测试让测试进程中止，在场文件改坏一个字段时 Python 校验器报错。
+    2. `cargo xtask build-daz-plugin` 编出 DLL 并过 C++ 测试，导出函数不变；记下 DLL 大小和导入表的变化（只能多出系统 DLL，不能有调试版运行库）。
+    3. 实测（独立 DAZ 实例）：新 DLL 按常设同意复制进 `plugins`（用户点 UAC），复制前后都先给 DazBlenderMCP 会话发消息、等它的 DAZ 测试跑完；`tests/link_g9.py --plugin`、`--quick --plugin`、`quick_action.dsa {"plugin": true}` 通过（在场文件、认领、回复、关掉 DAZ 时删掉在场文件）。
+    4. 旧实现删干净：`git grep` 不再有旧文件名（`history.md` 除外），AGENTS.md、SPEC.md、`acceptance-commands.md` 跟着改。
+  - 验收后真实 `plugins` 里装回 0.4.0 的 DLL（SHA256 29DED2AC…，与 `%LOCALAPPDATA%\Ferry\install.json` 对得上）。
+  - 定下的做法写成文字发给 DazBlenderMCP 会话（只发消息，不改它的文件）。
 
 ### 29. 交换格式库改用 Rust（R3，范围开工前定）
 
@@ -263,7 +278,7 @@
 
 ## 已答复（用户在对话里选择）
 
-第 1–35 条（已完成各项的答复）2026-12-11、2026-12-16 和 2026-12-17 原样挪到 `docs/ai/agents/history.md` 的“已答复”一节，编号不变；这里留下与第 16 项和进行中的第 25–32 项有关的第 36–44 条。
+第 1–35 条（已完成各项的答复）2026-12-11、2026-12-16 和 2026-12-17 原样挪到 `docs/ai/agents/history.md` 的“已答复”一节，编号不变；这里留下与第 16 项和进行中的第 25–32 项有关的第 36–45 条。
 
 36. 2026-12-16 这一轮（用户在对话里选择）：
    - 本轮任务：“第 22 项 Rust 安装器”“候选 1 Mixamo/BVH 套到 Genesis”“精修：候选 11、13”“Rust R2：开发工具换 Rust”，四项全选。范围和验收起草后经用户在对话里确认再排进规划。
@@ -293,6 +308,8 @@
     - 套用方式：“改成直接算”，没选“照规划用约束”。
     - 参考姿势：“对齐源的静止姿势”，没选“固定摆成 T 姿势”。
     - 写进第 27 项。
+
+45. 第 28 项草稿（2026-12-17，用户在对话里选择）：“确认，按草稿做”，写进第 28 项。验收后真实 `plugins` 里装回 0.4.0 的 DLL；没选“确认，但留新 DLL”。
 
 ## 待答问题
 

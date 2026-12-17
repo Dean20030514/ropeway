@@ -6,7 +6,7 @@
 
 ## 状态
 
-0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过，Blender 5.3.1 出来后又在 5.3.1 上重跑了主要的验收。还没公开发布。正在做的 0.3.0 两边各加两个工具（表里标着 0.3.0），还在实测。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
+0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过，Blender 5.3.1、5.2.6 出来后又分别在 5.3.1、5.2.6 上重跑了主要的验收。还没公开发布。正在做的 0.3.0 两边各加两个工具（表里标着 0.3.0），还在实测。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
 
 ## 工具
 

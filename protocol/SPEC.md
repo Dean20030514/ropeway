@@ -452,7 +452,15 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   Daz Studio: DazBlenderBridge before 32484a5 took lights among the nodes, and with `all_cameras` every light, as
   cameras. `morphs`, `active_morphs` and `hd` are
   passed on; `sliders` names pose control groups by key (`/Pose Controls/Head/Expressions`), by key without `/Pose
-  Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups.
+  Controls/`, or `all`, case ignored, and an unknown one is `invalid_arguments` listing the figures' groups. It also
+  names shape groups (plan item 33: DazBlenderBridge 0.4.0's `shapeGroups`, its plan item 21.1) by key
+  (`/Actor/Head/Face`, the leading `/` optional; written with it, the shape group comes before a pose control group of
+  the same name), which `all` leaves out (each makes the package about half again as big and the import about 4 times
+  slower); the exporter takes both kinds in `sliders`. `shapeGroups` measures every shape key, so it is asked only for
+  a name that is not a pose control group, and the unknown name's message then lists the shape groups too. A shape
+  group with Daz scripts without `shapeGroups` is `failed`, telling the user to install Ferry 0.4.0 or later, and with
+  `update` `sliders` (shape groups cannot be added to a figure already in Blender; the exporter refuses it too, as
+  nothing exported) `invalid_arguments`, both before anything is written.
   `animation` (default false) has the exporter add the play range frame by frame (exchange format 0.10, its
   "Animation"); `simulation` (default false, with `animation` only, else `invalid_arguments`) adds what dForce
   simulated as vertex caches (DazBlenderBridge's plan item 10.3). `update` (plan item 25) has the exporter write
@@ -489,9 +497,10 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   path without `..` of a package's `manifest.json` or of its folder. Before anything changes it refuses as
   `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
   loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
-  `figure` that is not a figure, a package with nothing left to load once `morphs`, `pose`, `maps` and `clothing`
-  (each default true) are applied, and clothing whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/
-  <name>` in the package's content directory) already exists, unless `replace` is true. `figure` is passed on (without
+  `figure` that is not a figure, a package with nothing left to load once `morphs`, `shape` (a shape preset, plan item
+  33), `pose`, `maps` and `clothing` (each default true, and each passed on to the loader) are applied, and clothing
+  whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's content directory)
+  already exists, unless `replace` is true. `figure` is passed on (without
   it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
   named `DazBlenderMCP load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
   presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
@@ -512,7 +521,9 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   `manifest`, the format version, DazBlenderBridge's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
   content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
-  null without one), poses (figure, channels, sliders, changed, unlocked; for an animated preset its frames, keys, up
+  null without one), shapes (the shape presets, loaded before the poses, as their rows; DazBlenderBridge 0.4.0, its
+  plan item 21.2c; left out with an older loader), poses (figure, channels, sliders, changed, unlocked; for an
+  animated preset its frames, keys, up
   to 10 channels Daz Studio does not show at the preset's value, with the first such frame, how many frames, the value
   shown, the target and whether a limit is the reason, and their total), maps (figure, material, file,
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
@@ -833,7 +844,12 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
   Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
-  required. `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
+  required. With DazBlenderBridge 0.4.0 (its plan item 21.2c) such a call also sends the figure's shape as a shape
+  preset, before the pose, when shape sliders differ from what Daz Studio sent (the exporter's `plan_export` decides,
+  for any call on a figure with an armature). Once the package is written its `shape_sent` notes on the armature that
+  Daz Studio has that shape, so the next call does not send it again and Daz Studio's pose updates for it are not
+  refused; an exporter without `shape_sent` is not asked, and a warning says the shape goes again, as it does when
+  noting fails. `animation` (with `pose`, default false) has the pose preset keyed at every frame from `frame_start` to
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
   each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
@@ -868,8 +884,10 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   file and, with DazBlenderBridge 0.4.0, its `smoothing`, `face_groups` and `content_type` as the manifest has them,
   a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
-  it), the bake (maps, level, size, largest displacement in cm, seconds), up to 20 warnings and
-  their total (with sculpting on a Multires modifier that `shape_keys` does not send), seconds and the next step.
+  it), the bake (maps, level, size, largest displacement in cm, seconds), the shape when one went (`shape`: how many
+  sliders and up to 50 of them with their values), up to 20 warnings and
+  their total (with sculpting on a Multires modifier that `shape_keys` does not send, and shape sliders a preset cannot
+  name, which keep their value in Daz Studio), seconds and the next step.
 - **B15 World.** `set_world` sets the scene's world as one undo step (B6, Object Mode): `color` (as B10's colors,
   without alpha), or `hdri`, an absolute path without `..` of an existing file or the name of one of Blender's own
   studio light HDRIs in its `datafiles/studiolights/world` (`city`, `courtyard`, `forest`, `interior`, `night`,

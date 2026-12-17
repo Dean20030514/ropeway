@@ -1642,21 +1642,44 @@
         return folder;
     }
 
-    // `sliders` as the exporter's group keys: "all", a key ("/Pose Controls/Head/Expressions") or one without its
-    // "/Pose Controls/" (as DazBlenderBridge's dialog shows it), any case
-    function sliderKeys(wanted, groups) {
+    // `sliders` as the exporter's group keys: "all" (the pose control groups), a pose control group's key
+    // ("/Pose Controls/Head/Expressions") or one without its "/Pose Controls/" (as DazBlenderBridge's dialog shows
+    // it), or a shape group's key ("/Actor/Head/Face", its leading "/" optional; never in "all"), any case. Shape groups
+    // came with DazBlenderBridge's shapeGroups (Ferry 0.4.0, its plan item 21.1), which measures every shape key: it is
+    // asked only for a shape group or for the list of groups when a name is unknown.
+    function sliderKeys(wanted, bridge, nodes) {
         function bare(k) {
-            return String(k).replace(/^\/?Pose Controls\//i, "").toLowerCase();
+            return String(k).trim().replace(/^\/+/, "").replace(/^Pose Controls\//i, "").toLowerCase();
         }
-        var keys = groups.map(function (g) { return String(g.key); });
+        var keys = bridge.sliderGroups(nodes).map(function (g) { return String(g.key); });
+        var shapes = null;
+        function shapeKeys() {
+            if (shapes === null) {
+                shapes = typeof bridge.shapeGroups === "function"
+                    ? bridge.shapeGroups(nodes).map(function (g) { return String(g.key); }) : [];
+            }
+            return shapes;
+        }
         var out = [];
         wanted.forEach(function (w) {
-            var found = String(w).trim().toLowerCase() === "all" ? keys
-                : keys.filter(function (k) { return bare(k) === bare(String(w).trim()); });
+            var name = bare(w);
+            var shape = /^\/actor\//i.test(String(w).trim());  // written as a shape group's key: that comes first
+            var found = shape ? [] : name === "all" ? keys : keys.filter(function (k) { return bare(k) === name; });
+            if (!found.length && /^actor\//.test(name)) {
+                if (typeof bridge.shapeGroups !== "function") {
+                    fail("failed", "shape groups (" + clip(String(w).trim()) + ") need DazBlenderBridge 0.4.0 or later; " +
+                         "its Daz scripts installed in Daz Studio (version " + clip(String(bridge.PLUGIN_VERSION)) +
+                         ") send none. The user can install Ferry 0.4.0 or later, which installs DazBlenderBridge's " +
+                         "Daz scripts and Blender extension together, and try again.");
+                }
+                found = shapeKeys().filter(function (k) { return bare(k) === name; });
+            }
             if (!found.length) {
+                var listed = shapeKeys();
                 fail("invalid_arguments", "no slider group " + JSON.stringify(clip(w)) + "; the figures have " +
                      (keys.length ? clip(keys.map(function (k) { return k.replace(/^\/Pose Controls\//, ""); })
-                                        .join(", "), 2000) : "none"));
+                                        .join(", "), 2000) : "none") +
+                     (listed.length ? "; shape groups (never in \"all\"): " + clip(listed.join(", "), 2000) : ""));
             }
             found.forEach(function (k) {
                 if (out.indexOf(k) < 0) {
@@ -1727,7 +1750,13 @@
                 alone.push(record({node: pathOf(n), figure: pathOf(target)}));
             }
         });
-        var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge.sliderGroups(nodes)) : [];
+        var sliders = args.sliders !== undefined ? sliderKeys(args.sliders, bridge, nodes) : [];
+        // the exporter refuses these too, after its other work, as "nothing exported"
+        var shapeSliders = sliders.filter(function (k) { return k.indexOf("/Actor/") === 0; });
+        if (update === "sliders" && shapeSliders.length) {
+            fail("invalid_arguments", "update \"sliders\" cannot add shape groups (" + clip(shapeSliders.join(", "), 500) +
+                 ") to a figure already in Blender: send the figure whole, without update, with them in sliders");
+        }
         var parent = folder.replace(/\/[^\/]*$/, "");  // made only now that everything has been checked
         if (!new DzDir(parent).exists() && !new DzDir(parent).mkpath(parent)) {
             fail("failed", "cannot make the folder " + clip(parent, 500));
@@ -1791,7 +1820,8 @@
 
     // ---- load_from_blender (rule D12, plan item 5b)
 
-    var LOAD_KINDS = {morph: "morphs", pose: "pose", displacement: "maps", clothing: "clothing"};  // asset type: arg
+    // asset type: argument (shape: a shape preset, DazBlenderBridge 0.4.0's plan item 21.2c)
+    var LOAD_KINDS = {morph: "morphs", shape: "shape", pose: "pose", displacement: "maps", clothing: "clothing"};
     var BRIDGE_AUTHOR = "DazBlenderBridge";  // the Blender exporter's author: the data folder clothing is saved in
 
     // an absolute manifest.json, or the folder that holds it
@@ -1932,7 +1962,7 @@
         var assets = (manifest.assets || []).filter(function (a) { return args[LOAD_KINDS[a.type]] !== false; });
         if (!assets.length) {
             fail("invalid_arguments", "nothing to load: the package has " + ((manifest.assets || []).length ?
-                 "only what morphs, pose, maps and clothing turned off" : "no assets"));
+                 "only what morphs, shape, pose, maps and clothing turned off" : "no assets"));
         }
         var existing = clothingInTheWay(assets);
         if (existing.length && !args.replace) {
@@ -1951,8 +1981,8 @@
         try {
             withUndo("load_from_blender", function () {
                 r = bridge.loadPackage({manifest: file, figure: figure, morphs: args.morphs !== false,
-                                        pose: args.pose !== false, maps: args.maps !== false,
-                                        clothing: args.clothing !== false});
+                                        shape: args.shape !== false, pose: args.pose !== false,
+                                        maps: args.maps !== false, clothing: args.clothing !== false});
                 if (!r || !r.ok) {
                     throw new Error("loadPackage did not load everything");  // withUndo cancels: the scene is put back
                 }
@@ -1982,6 +2012,9 @@
             bridge_version: String(bridge.PLUGIN_VERSION), morphs: firstRows(r.morphs, morphRow),
             timeline: t ? {fps: t.fps, start_frame: t.start_frame, frame_count: t.frame_count,
                            current_frame: t.current_frame} : null,
+            // the shape presets, loaded before the poses (DazBlenderBridge 0.4.0; undefined, left out by JSON, from an
+            // older one, which has none)
+            shapes: r.shapes !== undefined ? firstRows(r.shapes, poseRow) : undefined,
             poses: firstRows(r.poses, poseRow), maps: firstRows(r.maps, mapRow),
             clothing: firstRows(r.clothing, clothingRow), content_directories: dirs, replaced: existing.slice(0, 20),
             warnings: someWarnings(warnings), warnings_total: warnings.length, seconds: secondsSince(started),

@@ -340,6 +340,59 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(set(row(older, "C:/Lib")), {"type", "name", "target", "file"})
         self.assertNotIn("face_groups", row(dict(asset, type="morph", value=1.0), "C:/Lib"))
 
+    def test_shape_sent(self):
+        """Rule B14 (plan item 33): the shape DazBlenderBridge 0.4.0's plan_export wrote (report "shape", its plan item
+        21.2c) becomes the result's shape and is noted with its shape_sent once the package is written, so the next
+        export does not send it again; an exporter without shape_sent is not asked (a warning says the shape goes
+        again), nor is one when no shape went; the shape's own warnings join the export's."""
+        text = source("bridge.py")
+        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "shape_sent"]
+        namespace = {"MAX_ROWS": 2, "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n])}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        shape_sent = namespace["shape_sent"]
+        noted = []
+
+        class New:  # DazBlenderBridge e410500
+            PLUGIN_VERSION = "0.4.0"
+
+            @staticmethod
+            def shape_sent(obj, report):
+                noted.append((obj, report))
+                return len(report["shape"]["sent"])
+
+        report = {"shape": {"sliders": 3, "sent": {"c": 0.123456, "a": 1, "b": 0.0}, "warnings": []}}
+        self.assertEqual(shape_sent(New, "Genesis 9", report), ({"sliders": 3, "sent": {"a": 1.0, "b": 0.0}}, []))
+        self.assertEqual(noted, [("Genesis 9", report)])
+        noted.clear()
+        for nothing in ({}, {"shape": {"sliders": 0, "sent": {}, "warnings": ["w"]}}):  # no shape went
+            self.assertEqual(shape_sent(New, "Genesis 9", nothing), (None, []))
+        self.assertEqual(noted, [])
+
+        class Without:  # an exporter that writes the shape and has no shape_sent
+            PLUGIN_VERSION = "0.3.9"
+        out, warnings = shape_sent(Without, "Genesis 9", report)
+        self.assertEqual(out["sliders"], 3)
+        self.assertEqual(warnings, ["DazBlenderBridge 0.3.9 does not note the shape it sent: the next export sends it "
+                                    "again"])
+
+        class Failing(New):
+            @staticmethod
+            def shape_sent(obj, report):
+                raise KeyError("dbb_daz_shape")
+        out, warnings = shape_sent(Failing, "Genesis 9", report)
+        self.assertEqual(out["sliders"], 3)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("noting it on the armature failed (KeyError: 'dbb_daz_shape'): the next export sends it again",
+                      warnings[0])
+        # export_to_daz: the shape's warnings join the plan's (before the pose's, as DazBlenderBridge's own export
+        # does), shape_sent runs only after write_export, never for clothing, and its shape goes into the result
+        self.assertIn('warnings += (report.get("shape") or {}).get("warnings", [])', text)
+        lines = text.splitlines()
+        write = next(i for i, s in enumerate(lines) if "exporter.write_export(files, manifest, folder)" in s)
+        call = next(i for i, s in enumerate(lines) if "(None, []) if wear else shape_sent(exporter, obj, report)" in s)
+        self.assertLess(write, call)
+        self.assertIn('out["shape"] = shape', text)
+
     def test_camera_and_light_rows(self):
         """Rule B13: a camera or light DazBlenderBridge 0.4.0 made (its report's "cameras" and "lights", by package
         id; a light's "objects" are two for a two-sided one) carries its package id in its row of import_daz_package's

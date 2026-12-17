@@ -558,6 +558,10 @@
      "type": "boolean",
      "default": true
     },
+    "shape": {
+     "type": "boolean",
+     "default": true
+    },
     "pose": {
      "type": "boolean",
      "default": true
@@ -1743,6 +1747,10 @@
        "maxLength": 500
       },
       "morphs": {
+       "type": "boolean",
+       "default": true
+      },
+      "shape": {
        "type": "boolean",
        "default": true
       },

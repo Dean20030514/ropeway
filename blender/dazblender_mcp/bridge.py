@@ -474,6 +474,29 @@ def asset_row(asset, content_dir):
     return row
 
 
+def shape_sent(exporter, obj, report):
+    """B14 (plan item 33): the shape DazBlenderBridge 0.4.0's plan_export wrote into the package (its plan item 21.2c:
+    the shape sliders that differ from what Daz sent) as the result's `shape`, or None when it wrote none, and the
+    warnings of noting it: once the package is written its shape_sent notes on the figure's armature that Daz has that
+    shape, so the next export does not send it again and Daz's pose updates for it are not refused. An exporter
+    without shape_sent is not asked."""
+    shape = report.get("shape") or {}
+    if not shape.get("sliders"):
+        return None, []
+    sent = shape.get("sent") or {}
+    out = {"sliders": shape["sliders"],
+           "sent": {str(k): round(float(v), 4) for k, v in sorted(sent.items())[:MAX_ROWS]}}
+    if not hasattr(exporter, "shape_sent"):
+        return out, [f"DazBlenderBridge {tools.clip(getattr(exporter, 'PLUGIN_VERSION', '?'))} does not note the shape "
+                     "it sent: the next export sends it again"]
+    try:
+        exporter.shape_sent(obj, report)
+    except Exception as e:
+        return out, [f"the shape went to Daz, but noting it on the armature failed ({type(e).__name__}: "
+                     f"{tools.clip(e, 200)}): the next export sends it again"]
+    return out, []
+
+
 def export_to_daz(call):
     a = call.arguments
     t0 = time.monotonic()
@@ -529,6 +552,7 @@ def export_to_daz(call):
             if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
                 warnings += [f"{mesh.name}: what is sculpted on {m.name} above the base level is not sent (give "
                              "bake_detail: true)" for m in mesh.modifiers if m.type == "MULTIRES"]
+            warnings += (report.get("shape") or {}).get("warnings", [])  # shape sliders a preset cannot name
             warnings += report.get("pose_warnings", [])
             warnings += report.get("bake", {}).get("warnings", [])
     except expected as e:
@@ -560,6 +584,8 @@ def export_to_daz(call):
         raise ToolError("failed", f"DazBlenderBridge could not write the package: {type(e).__name__}: "
                                   f"{tools.clip(e, 1000)} (files it wrote may be in {folder} and in "
                                   f"{content_dir})") from None
+    shape, more = (None, []) if wear else shape_sent(exporter, obj, report)
+    warnings += more
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
@@ -577,4 +603,6 @@ def export_to_daz(call):
         bake = report["bake"]
         out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),
                        "max_cm": round(float(bake.get("max_cm", 0.0)), 4), "seconds": bake.get("seconds")}
+    if shape is not None:  # B14: the shape sliders that went (DazBlenderBridge 0.4.0)
+        out["shape"] = shape
     return tools.reply(out)

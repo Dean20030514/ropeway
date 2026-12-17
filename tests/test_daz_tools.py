@@ -1012,6 +1012,60 @@ class DazScriptTest(unittest.TestCase):
         got = self.ok("export_to_blender", {"folder": out + "/whole"}, **dict(base, bridge=dict(bridge, version="0.2.0")))
         self.assertEqual((got["bridge"][-1]["poseOnly"], got["bridge"][-1]["slidersOnly"]), (False, False))
 
+    def test_export_to_blender_shape_groups(self):
+        # rule D11 (plan item 33): sliders also names shape groups (Ferry 0.4.0's shapeGroups, keys "/Actor/...", the
+        # leading "/" optional), which "all" leaves out; shapeGroups is asked only when a name needs it; an update
+        # "sliders" with a shape group, and a shape group with an exporter without shapeGroups, are refused before
+        # anything is exported
+        tmp = self.folder()
+        lib, out = tmp + "/lib", tmp + "/out"
+        for d in (lib + "/Scripts/DazBlenderBridge", out):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_export.js", "w").close()
+        groups = [{"key": "/Pose Controls/Head/Expressions", "count": 40}, {"key": "/Pose Controls/Actor/Body", "count": 1}]
+        shapes = [{"key": "/Actor/Head/Face", "count": 30, "morphs": 55, "bytes": 7000000, "helpers": 4},
+                  {"key": "/Actor/Body", "count": 20, "morphs": 30, "bytes": 4000000, "helpers": 0}]
+        objects = [{"id": "genesis9", "type": "figure", "label": "Genesis 9", "vertices": 25182, "morphs": 0, "hd": 0}]
+        bridge = {"groups": groups, "shapes": shapes, "version": "0.4.0",
+                  "result": {"ok": True, "objects": objects, "warnings": []}}
+        base: dict[str, Any] = {"documents": tmp + "/docs", "content": {"dirs": [lib], "loads": {}}, "bridge": bridge}
+
+        got = self.ok("export_to_blender", {"folder": out + "/both", "sliders": ["/actor/head/FACE", "Head/Expressions",
+                                                                                "Actor/Head/Face"]}, **base)
+        self.assertEqual([c["call"] for c in got["bridge"]], ["require", "sliderGroups", "shapeGroups", "exportPackage"])
+        self.assertEqual(got["bridge"][-1]["sliders"], ["/Actor/Head/Face", "/Pose Controls/Head/Expressions"])
+        self.assertEqual(json.loads(got["out"]["content"][0]["text"])["sliders"],
+                         ["/Actor/Head/Face", "/Pose Controls/Head/Expressions"])
+        # written as a shape group's key it is the shape group, else a pose control group of that name comes first
+        got = self.ok("export_to_blender", {"folder": out + "/body", "sliders": ["/Actor/Body", "Actor/Body"]}, **base)
+        self.assertEqual(got["bridge"][-1]["sliders"], ["/Actor/Body", "/Pose Controls/Actor/Body"])
+        # "all" is the pose control groups only, and shapeGroups (which measures every shape key) is not asked
+        got = self.ok("export_to_blender", {"folder": out + "/all", "sliders": ["all"]}, **base)
+        self.assertEqual([c["call"] for c in got["bridge"]], ["require", "sliderGroups", "exportPackage"])
+        self.assertEqual(got["bridge"][-1]["sliders"], ["/Pose Controls/Head/Expressions", "/Pose Controls/Actor/Body"])
+
+        # refused before anything is exported or written
+        older = dict(bridge, shapes=False, version="0.3.0")
+        for args, code, words, extra in [
+                ({"sliders": ["Face"]}, "invalid_arguments", "the figures have Head/Expressions, Actor/Body; shape "
+                 "groups (never in \"all\"): /Actor/Head/Face, /Actor/Body", {}),
+                ({"sliders": ["/Actor/Legs"]}, "invalid_arguments", "no slider group \"/Actor/Legs\"", {}),
+                ({"update": "sliders", "sliders": ["Head/Expressions", "/Actor/Head/Face"]}, "invalid_arguments",
+                 "update \"sliders\" cannot add shape groups (/Actor/Head/Face) to a figure already in Blender: send "
+                 "the figure whole, without update", {}),
+                ({"sliders": ["/Actor/Head/Face"]}, "failed", "shape groups (/Actor/Head/Face) need DazBlenderBridge "
+                 "0.4.0 or later; its Daz scripts installed in Daz Studio (version 0.3.0) send none", {"bridge": older}),
+                ({"sliders": ["Face"]}, "invalid_arguments", "the figures have Head/Expressions, Actor/Body",
+                 {"bridge": older})]:
+            got = self.run_tool("export_to_blender", dict(args, folder=out + "/refused"), **dict(base, **extra))
+            self.assertEqual(got["out"]["error"]["code"], code, args)
+            self.assertIn(words, got["out"]["error"]["message"], args)
+            self.assertNotIn("exportPackage", [c["call"] for c in got["bridge"]], args)
+            self.assertEqual(got["cursor"], [], args)
+        self.assertNotIn("shape groups", self.error("export_to_blender", {"folder": out + "/refused", "sliders": ["Face"]},
+                                                    **dict(base, bridge=older))["message"])
+        self.assertFalse(os.path.exists(out + "/refused"))
+
     def test_export_to_blender_all_cameras(self):
         # rule D11: all_cameras has DazBlenderBridge's exporter add every camera in the scene (its allCameras, commit
         # f9856ed), also with no node given or selected; an exporter without it (no sceneCameras) is refused before
@@ -1210,6 +1264,49 @@ class DazScriptTest(unittest.TestCase):
         self.assertIn("the saved clothing stays in " + saved,
                       self.error("load_from_blender", {"manifest": pkg, "replace": True},
                                  **dict(base, bridge={"load": {"result": failed}}))["message"])
+
+    def test_load_from_blender_shape(self):
+        # rule D12 (plan item 33): a shape preset from Blender (Ferry 0.4.0, its plan item 21.2c) is loaded unless
+        # shape is false (passed on as the loader's shape), and its rows come back as `shapes`; an older loader's
+        # result has no shapes, and the result then has none either
+        tmp = self.folder()
+        lib, content, pkg = tmp + "/lib", tmp + "/content", tmp + "/pkg"
+        for d in (lib + "/Scripts/DazBlenderBridge", content, pkg):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_import.js", "w").close()
+        shape = {"type": "shape", "name": "Genesis 9 shape", "content_dir": content,
+                 "path": content + "/People/Genesis 9/Shapes/DazBlenderBridge/Genesis 9 shape.duf"}
+        pose = {"type": "pose", "name": "Pose", "content_dir": content, "path": content + "/People/p.duf"}
+        with open(pkg + "/manifest.json", "w", encoding="utf-8") as f:
+            json.dump({"format": "dazblender-exchange", "format_version": "0.12", "direction": "blender_to_daz",
+                       "assets": [shape, pose]}, f)
+        row = {"name": "Genesis 9 shape", "figure": "Genesis 9", "channels": 0, "sliders": 25, "changed": 3,
+               "unlocked": 1}
+        result = {"ok": True, "warnings": [], "morphs": [], "shapes": [dict(row, extra=1)],
+                  "poses": [{"name": "Pose", "figure": "Genesis 9", "channels": 300, "sliders": 12, "changed": 40,
+                             "unlocked": 0}], "maps": [], "clothing": []}
+        base: dict[str, Any] = {"content": {"dirs": [lib], "loads": {}},
+                                "bridge": {"version": "0.4.0", "load": {"result": result}}}
+
+        got = self.ok("load_from_blender", {"manifest": pkg}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(r["shapes"], [row])
+        self.assertEqual(list(r).index("shapes") + 1, list(r).index("poses"))  # the shape is loaded first
+        self.assertIs(got["bridge"][-1]["shape"], True)
+        got = self.ok("load_from_blender", {"manifest": pkg, "shape": False}, **base)
+        self.assertIs(got["bridge"][-1]["shape"], False)
+        # the shape alone is something to load; with it off too there is nothing
+        got = self.ok("load_from_blender", {"manifest": pkg, "pose": False}, **base)
+        self.assertEqual([c["call"] for c in got["bridge"]], ["require", "readManifest", "loadPackage"])
+        e = self.error("load_from_blender", {"manifest": pkg, "pose": False, "shape": False}, **base)
+        self.assertEqual(e["code"], "invalid_arguments")
+        self.assertIn("nothing to load: the package has only what morphs, shape, pose, maps and clothing turned off",
+                      e["message"])
+        # an older loader: no shapes in its result, none in ours
+        older = {k: v for k, v in result.items() if k != "shapes"}
+        r = self.text("load_from_blender", {"manifest": pkg}, **dict(base, bridge={"load": {"result": older}}))
+        self.assertNotIn("shapes", r)
+        self.assertEqual(r["poses"][0]["channels"], 300)
 
     def test_load_from_blender_animation(self):
         # rule D12: an animated package (DazBlenderBridge's plan item 10.2) sets Daz Studio's timeline; the result gives

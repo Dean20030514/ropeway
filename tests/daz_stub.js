@@ -578,8 +578,9 @@ class DzDir {
 }
 Object.assign(DzDir, {Dirs: 0x001, Files: 0x002, NoDotAndDotDot: 0x1000});
 
-// DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], result:
-// {ok, objects, warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.3.0", null: none)}.
+// DazBlenderBridge's dbb_export.js (plan item 5a), as the case's `bridge` says: {groups: [{key, count}], shapes:
+// [{key, count, morphs, bytes, helpers}] (shapeGroups, Ferry 0.4.0; false: no shapeGroups), result: {ok, objects,
+// warnings}, throws: "message", version: both modules' PLUGIN_VERSION (default "0.3.0", null: none)}.
 // exportPackage writes a manifest and one object file per object.
 const bridgeSpec = spec.bridge || {};
 const bridgeCalls = [];
@@ -600,6 +601,11 @@ const bridgeModule = withVersion({
     sliderGroups: (nodes) => {
         bridgeCalls.push({call: "sliderGroups", nodes: nodes.map((n) => n.getName())});
         return (bridgeSpec.groups || []).map((g) => Object.assign({}, g));
+    },
+    // the shape groups (DazBlenderBridge's commit 6b6ae58, its plan item 21.1), keys like "/Actor/Head/Face"
+    shapeGroups: (nodes) => {
+        bridgeCalls.push({call: "shapeGroups", nodes: nodes.map((n) => n.getName())});
+        return (bridgeSpec.shapes || []).map((g) => Object.assign({}, g));
     },
     exportPackage: (opts) => {
         bridgeCalls.push({call: "exportPackage", folder: opts.folder, nodes: opts.nodes.map((n) => n.getName()),
@@ -638,6 +644,9 @@ if (bridgeSpec.cameras === false) {
 if (bridgeSpec.lights === false) {
     delete bridgeModule.sceneLights;
 }
+if (bridgeSpec.shapes === false) {
+    delete bridgeModule.shapeGroups;
+}
 
 // DazBlenderBridge's dbb_import.js (plan item 5b), as the case's `bridge.load` says: {result: <loadPackage's result>,
 // readError: "message" (readManifest throws it), throws: "message"}. readManifest returns the file's JSON; loadPackage
@@ -662,8 +671,8 @@ const importModule = withVersion({
     },
     loadPackage: (opts) => {
         bridgeCalls.push({call: "loadPackage", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
-                          morphs: opts.morphs, pose: opts.pose, maps: opts.maps, clothing: opts.clothing,
-                          busyCursor: busyCursor, undo: undo.slice()});
+                          morphs: opts.morphs, shape: "shape" in opts ? opts.shape : "absent", pose: opts.pose,
+                          maps: opts.maps, clothing: opts.clothing, busyCursor: busyCursor, undo: undo.slice()});
         if (loadSpec.timeline) {
             Object.assign(timeline, JSON.parse(JSON.stringify(loadSpec.timeline)));
         }

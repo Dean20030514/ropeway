@@ -743,7 +743,7 @@
     {
       "name": "export_to_blender",
       "title": "Export Daz nodes for Blender",
-      "description": "Export nodes (default: selected) with their fitted clothing and hair as a DazBlenderBridge package for the Blender server's import_daz_package. Returns its manifest path. Morphs are baked at their values; morphs (names or labels) and active_morphs (all not at 0) also become shape keys; hd adds the HD shape (large); sliders keeps pose control groups adjustable ('all', 'Head/Expressions'); animation adds the play range per frame, simulation its dForce results. Clothing without its figure goes alone and attaches to that figure in Blender. folder: new or empty, outside content directories (default: under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it (DazBlenderBridge 0.3.0+). Cameras and lights among the nodes go too, all_cameras and all_lights add every one in the scene (0.4.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
+      "description": "Export nodes (default: selected) with their fitted clothing and hair as a DazBlenderBridge package for the Blender server's import_daz_package. Returns its manifest path. Morphs are baked at their values; morphs (names or labels) and active_morphs (all not at 0) also become shape keys; hd adds the HD shape (large); sliders keeps pose control groups adjustable ('all', 'Head/Expressions') and shape groups ('/Actor/Head/Face', not in 'all', 0.4.0+); animation adds the play range per frame, simulation its dForce results. Clothing without its figure goes alone and attaches to that figure in Blender. folder: new or empty, outside content directories (default: under DazBlenderMCP/exports in the documents folder). update 'pose' sends only the pose, slider values and animation to the same figure already imported in Blender, 'sliders' adds the sliders groups to it (DazBlenderBridge 0.3.0+). Cameras and lights among the nodes go too, all_cameras and all_lights add every one in the scene (0.4.0+). Takes 10-30 s. Needs DazBlenderBridge 0.2.0+.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -830,7 +830,7 @@
     {
       "name": "load_from_blender",
       "title": "Load a package from Blender",
-      "description": "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their Blender values (earlier ones updated), pose, displacement maps, and clothing fitted by the Transfer Utility and saved as a wearable in the package's content directory (existing ones need replace). figure (default: selected) must be in the scene. Animated packages key the pose per frame and set the timeline. On failure the scene is put back. Reports whether the content directory is mapped (else morphs are lost on reopening). Undo leaves loaded morphs at 0 and keeps fitted clothing.",
+      "description": "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their Blender values (earlier ones updated), the shape (shape sliders changed in Blender), pose, displacement maps, and clothing fitted by the Transfer Utility and saved as a wearable in the package's content directory (existing ones need replace). figure (default: selected) must be in the scene. Animated packages key the pose per frame and set the timeline. On failure the scene is put back. Reports whether the content directory is mapped (else morphs are lost on reopening). Undo leaves loaded morphs at 0 and keeps fitted clothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -846,6 +846,10 @@
             "maxLength": 500
           },
           "morphs": {
+            "type": "boolean",
+            "default": true
+          },
+          "shape": {
             "type": "boolean",
             "default": true
           },

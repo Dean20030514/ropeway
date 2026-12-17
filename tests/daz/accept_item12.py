@@ -5,7 +5,7 @@
 """Plan item 12 acceptance: send_to_blender and send_to_daz with both programs open (heavy: one Daz run with Genesis 9,
 and Blender 5.3, or 5.2 with --blender 5.2, started from its check).
 
-usage: python -I tests/daz/accept_item12.py [--bridge <repo>] [--blender 5.2|5.3]
+usage: python -I tests/daz/accept_item12.py [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll in
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins): it refuses to run against another copy. Item 12 changes only the
@@ -37,7 +37,11 @@ def main(argv, check=CHECK, item="12"):
     (accept_item25.py)."""
     bridge = os.path.join(os.path.dirname(ROOT), "DazBlenderBridge")
     version = "5.3"
+    repo_scripts = False  # --repo-scripts: the repository's tool script (daz_run.ps1 -RepoScripts), accept_item33.py
     while argv:
+        if argv[0] == "--repo-scripts":
+            repo_scripts, argv = True, argv[1:]
+            continue
         if argv[0] == "--bridge" and len(argv) >= 2:
             bridge = os.path.abspath(argv[1])
         elif argv[0] == "--blender" and argv[1:2] in (["5.2"], ["5.3"]):
@@ -61,8 +65,9 @@ def main(argv, check=CHECK, item="12"):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")
         return 2
     started = time.strftime("%Y%m%d-%H%M%S")
-    record = {"started": started, "plugin_sha256": digest(BUILT), "bridge": bridge, "blender": version, "checks": []}
-    if drive("main", bridge, False, record, check_script=check, instance="Item" + item,
+    record = {"started": started, "plugin_sha256": digest(BUILT), "bridge": bridge, "blender": version,
+              "repo_scripts": repo_scripts, "checks": []}
+    if drive("main", bridge, repo_scripts, record, check_script=check, instance="Item" + item,
              job_extra={"blender": version}) == 3:
         return 3
     for c in record["checks"]:

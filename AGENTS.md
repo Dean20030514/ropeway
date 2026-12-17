@@ -153,59 +153,51 @@ session as text when it has one (user decision, 2026-12-05).
   or any other third-party bridge. The DazBlenderBridge plan (item 7) designs its local mailbox channel so this project
   can reuse it.
 - 2026-12-05 (the user chose the recommended answers to the plan's eight questions; plan-history.md "已答复"):
-  - The MCP server is Python standard library only (no `mcp` SDK, no virtual environment), stdio, and speaks both
-    protocol revisions 2025-11-25 (`initialize`) and 2026-07-28 (`_meta`, `server/discover`).
+  - The MCP server uses no MCP SDK, runs on stdio and speaks both protocol revisions 2025-11-25 (`initialize`) and
+    2026-07-28 (`_meta`, `server/discover`). Its language: 2026-12-10 below.
   - One program, registered as two MCP servers (Daz and Blender) selected by a start argument.
   - Daz Studio 6.26 and later; Blender 5.2 LTS minimum, every change tested on 5.2 and 5.3.
-  - Changed later that day (plan-history.md "已答复" 1): the Daz side listens through our own C++ plugin
-    `dsp_DazBlenderMCP.dll` (DS6 SDK), reusing DazBlenderBridge's `DbbMailbox` core with a header naming its source;
-    the tools themselves are DAZ Script. No resident DAZ Script loop. (Was: resident loop first, plugin later.)
+  - The Daz side listens through our own C++ plugin `dsp_DazBlenderMCP.dll` (DS6 SDK), reusing DazBlenderBridge's
+    `DbbMailbox` core with a header naming its source; the tools themselves are DAZ Script, with no resident DAZ
+    Script loop (changed the same day, plan-history.md "已答复" 1).
+  - Raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in the Daz or Blender
+    side's settings for the session, and the client's own per-call approval still applies.
 - 2026-12-05: this repository's `protocol/SPEC.md` stands alone ("各自一份，规则相同"): it shares DazBlenderBridge's
   writing and presence rules, which are kept in step by hand; its own mailbox folder is
   `%USERPROFILE%\.dazblendermcp\mailbox` (not `%TEMP%`: MSIX clients may redirect AppData). Plan item 1.
   Re-confirmed the same day after DazBlenderBridge's mailbox 0.2 adopted our claim marker ("继续各自一份"): the
   folders, inbox layout, messages and versions still differ.
-  - Raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in the Daz or Blender
-    side's settings for the session, and the client's own per-call approval still applies.
-  - Clients: Claude Code, Codex and Cursor first.
-  - Order: the Daz side (plan item 2) before the Blender side (item 3).
 
 - 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items
   (DazBlenderBridge's exporter poses the figure; its own export adds the same ones). Accepted and recorded (SPEC.md
   D11); do not remove them after the export or ask DazBlenderBridge to.
 - 2026-12-06: undoing a `load_from_blender` step leaves the loaded morph on the figure and auto-follow morphs on fitted
-  items, all at 0, and the fitted clothing. Accepted and recorded (SPEC.md D12, the tool's description). Changed later
-  that day: first accepted was the clothing's unfitted mesh coming back at the scene root; told about it as text,
-  DazBlenderBridge's loader (its commit `a087fd2`) fits clothing outside the undo history, and the user accepted that
-  the fitted clothing stays instead. The acceptance asserts the new behaviour.
+  items, all at 0, and the fitted clothing (DazBlenderBridge's loader fits clothing outside the undo history, its
+  commit `a087fd2`). Accepted and recorded (SPEC.md D12, the tool's description); the acceptance asserts it.
 
 - 2026-12-07 (plan item 6; plan-history.md "2026-12-07 定范围"): a release zip with `install.cmd`/`uninstall.cmd` that does
   every step by default (`--skip` opts out); the server is copied to `%USERPROFILE%\.dazblendermcp\server` and
-  registered with an absolute Python path as `daz` and `blender`, replacing same-name registrations (DazScriptServer
-  is abandoned); the Blender Lab connector is left alone. GPLv3 section 7 linking exception for Daz Studio and its SDK
-  (`LICENSE-EXCEPTION.txt`). Done the same day after acceptance: the real install, removing the `E:/game` Claude Code
-  local `daz`, rewriting the dsh skill `daz-studio` and removing `dsp_DazScriptServer-ds6.26-windows.dll` (backups in
-  `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261207\`; its token and registry settings untouched). The user's
+  registered by its absolute path as `daz` and `blender`, replacing same-name registrations (DazScriptServer is
+  abandoned); the Blender Lab connector is left alone. GPLv3 section 7 linking exception for Daz Studio and its SDK
+  (`LICENSE-EXCEPTION.txt`). The real install that day removed the `E:/game` Claude Code local `daz`, rewrote the dsh
+  skill `daz-studio` and removed `dsp_DazScriptServer-ds6.26-windows.dll` (backups in
+  `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261207\`; its token and registry settings untouched): the user's
   real Daz no longer loads DazScriptServer.
 - 2026-12-08 (plan item 16): every source file starts with a license header in Ferry's style (its commit `4dd1899`):
   SPDX GPL-3.0-or-later, `Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors`, the section 7 line; a file
   adapted from DazBlenderBridge adds Ferry's copyright line. `tests/test_license_headers.py` checks tracked and new
   files and prints the lines a file lacks.
 
-- 2026-12-10 (plan items 27-30): the MCP server and the installer are to be rewritten in Rust as one program,
-  `dbmcp.exe` (plan item 30, after item 27), with the crates `serde_json`, `flate2` and `windows-sys` only and no MCP
-  SDK. This replaces the 2026-12-05 "Python standard library only" for the server when item 30 lands; until then the
-  Python rules above apply. The Blender extension and the Python modules it ships (`records.py`, `mailbox.py`,
-  `pyrun.py`) stay Python.
-  Landed in plan item 30.3 (2026-12-11): the Python server and installer are deleted. Plan item 30.4 (user decision
-  2026-12-11, "删掉，改以 JSON 为源"): `src/dbmcp/catalog.py` is deleted too; `protocol/tools-<app>.json` are the
-  source of the tool definitions the exe embeds.
+- 2026-12-10 (plan items 27-30, landed in item 30.3 on 2026-12-11): the MCP server and the installer are one Rust
+  program, `dbmcp.exe`, with the crates `serde_json`, `flate2` and `windows-sys` only and no MCP SDK; the Python
+  server and installer are deleted. Item 30.4 (user decision 2026-12-11, "删掉，改以 JSON 为源"):
+  `protocol/tools-<app>.json` are the source of the tool definitions the exe embeds.
 - 2026-12-16 (plan.md "已答复（2026-12-16）"): no release work (version numbers, the release package, the GitHub
   repository, tags, code signing, public CI) until the user asks for a release; plan items 16 and 38 are paused. The
-  user also chose to replace with Rust the extension's `records.py` and `mailbox.py` (a `.pyd`, plan item 42; PyO3 and
-  its crates are allowed in that crate only), the Daz plugin's mailbox core (a static library, item 43) and the
-  release `.cmd` files (`dbmcp.exe`, item 44). This changes the 2026-12-10 "stay Python"; `dbmcp.exe` keeps the three
-  crates. Until each item lands, the rules above apply.
+  extension's `records.py` and `mailbox.py` are to become Rust (a `.pyd`, plan item 42; PyO3 and its crates are
+  allowed in that crate only), as are the Daz plugin's mailbox core (a static library, item 43) and the release `.cmd`
+  files (`dbmcp.exe`, item 44); `dbmcp.exe` keeps the three crates, and `pyrun.py` stays Python. Until each item
+  lands, the code stays as it is and the rules above apply.
 
 ## Read on demand
 

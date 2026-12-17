@@ -297,7 +297,7 @@ plugin runs that script once per request with the request as its argument and re
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`tests/daz/accept_item2.py`), D6 to D10 too (`tests/daz/accept_item4a.py`), D11 with B13
 (`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`), D13 to D16 with S16
-(`tests/daz/accept_item9b.py`), D17 with B19 (`tests/daz/accept_item13.py`, `tests/blender/accept_item13.py`), D11's
+(`tests/daz/accept_item9b.py`), D17 with B19 (`tests/daz/accept_item13.py`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`tests/daz/accept_item19.py`), D18 and D19 with D8's and
 D17's addresses (`tests/daz/accept_item22.py`), and D2's busy reasons for a dialog (`accept_item2.py`'s `modal`); D3
 to D19 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
@@ -673,8 +673,8 @@ The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later;
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
 enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `tests/blender/accept_item5a.py` B13,
-`accept_item5b.py` B14, `accept_item9a.py` B15 to B18 with S16, `accept_item13.py` B19 and B3's animation,
-`accept_item22.py` B20 with S16 and B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
+`accept_item5b.py` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender 13` B19 and B3's
+animation, `tests/blender/accept_item22.py` B20 with S16 and B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 

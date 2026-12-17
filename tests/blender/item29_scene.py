@@ -5,7 +5,7 @@
 """Plan item 29 live checks, inside Blender: install the extension into this run's throwaway profile, save
 `first.blend` (open, with a "First Marker") and `other.blend` (with an "Other Marker"), then listen.
 
-Started by tests/blender/accept_item29.py only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
+Started by `cargo xtask accept blender 29` only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
 install anywhere else): blender --factory-startup --no-window-focus --python item29_scene.py. DBMCP_TEST_DIR is this
 Blender's folder in the run. A test timer plays the user through trigger files there: `allow-python` clicks the
 sidebar switch, `enable` enables the extension again (after factory settings turned it off), `state` writes what

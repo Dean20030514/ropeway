@@ -104,7 +104,11 @@ fn source_files(root: &Path) -> Vec<String> {
 fn every_source_file_starts_with_the_header() {
     let root = util::root();
     let files = source_files(&root);
-    assert!(files.len() > 100, "{} files", files.len());
+    // the listing found the repository's files: a few that stay in their host's language (a count shrinks as plan
+    // item 37 replaces Python with Rust, which this check does not read)
+    let kept = ["blender/dazblender_mcp/__init__.py", "src/dbmcp/__init__.py", "daz/plugin/scripts/dbmcp_tools.dsa", "daz/plugin/src/DbmcpPlugin.cpp"];
+    let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
+    assert!(missing.is_empty(), "{} files listed, without {missing:?}", files.len());
     let mut bad = Vec::new();
     for path in &files {
         match fs::read_to_string(root.join(path)) {

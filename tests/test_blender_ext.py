@@ -1493,7 +1493,7 @@ class ShaderToolTest(unittest.TestCase):
 class RawPythonTest(unittest.TestCase):
     """Rule B5 (plan item 29c): run_blender_python on stand-ins says when the code loaded a file. What the loads do
     to Blender (the scene, the undo history, factory settings turning the extension off) was measured live and is
-    checked by tests/blender/accept_item29.py."""
+    checked by `cargo xtask accept blender 29`."""
 
     def world(self, texts=None):
         world = World(texts)

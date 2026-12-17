@@ -145,6 +145,15 @@ impl Client {
         self.shared.0.lock().unwrap().responses.contains_key(&id.to_string())
     }
 
+    /// (when, params) of the notifications/progress the server sent for `token`.
+    pub fn progress(&self, token: &str) -> Vec<(Instant, Value)> {
+        let state = self.shared.0.lock().unwrap();
+        state.notifications.iter()
+            .filter(|(_, m)| m["method"] == "notifications/progress" && m["params"]["progressToken"] == token)
+            .map(|(t, m)| (*t, m["params"].clone()))
+            .collect()
+    }
+
     /// Closes the server's stdin and waits up to 10 s for it to end, else kills it.
     pub fn close(&self) {
         self.stdin.lock().unwrap().take();

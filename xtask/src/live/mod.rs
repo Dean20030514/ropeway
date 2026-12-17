@@ -9,6 +9,7 @@
 
 pub mod blender;
 pub mod client;
+pub mod long_call;
 
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;

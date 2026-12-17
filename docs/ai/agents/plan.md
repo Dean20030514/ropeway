@@ -269,6 +269,13 @@
   - 对照：第 46 项 51 条检查，名字和顺序照原样，在 Blender 5.2.6、5.3.1 上各跑一次带窗口和后台，全过，用时 784 秒，记录在 `work\blender-runs\item46-20261217-111246`，和 Python 记录 `item46-20261217-063440` 逐条比过，完全相同。拆分后重跑第 4b 项 102 条全过（`item4b-20261217-111105`），和 Python 记录相同。
   - 和原版的出入：Python 版每次查子进程都启动一个 PowerShell 跑 CIM 查询（约 1 秒），Rust 版每 50 毫秒取一次进程快照。子进程渲染比进程内多出的时间从 1.9–4.1 秒降到 1.4–2.3 秒，取消后停下用的时间从 8.1–10.8 秒变成 7.4–8.7 秒，都在宽限期内。
   - 负向对照：把子进程渲染预期的 PNG 尺寸改成 320×181，只跑 5.3 的后台阶段，“a Cycles render with max_seconds over 50 runs in a child Blender ...” 变红（14 条通过、1 条失败）。还原后重新编译。
+- 2026-12-17 实测第四批（第 9a、11、13、29 项，Blender）：
+  - 做了什么：`tests/blender/accept_item9a.py`、`accept_item11.py`、`claude_item11.py`、`accept_item13.py`、`accept_item29.py` 改写成 `xtask/src/accept/blender9a.rs`、`blender11.rs`、`blender11claude.rs`、`blender13.rs`、`blender29.rs`（`cargo xtask accept blender 9a|11|11-claude|13|29`），删掉 Python 版，没有别的文件导入它们。长调用的共用部分 `tests/long_call.py` 改写成 `xtask/src/live/long_call.rs`，为此 `Client` 加了 `progress()`；Daz 第 11 项的检查还在用 Python 版，等它改完再删。`--versions` 的解析拆成 `blender_versions()`（第 11、29 项没有 `--only`）。文档：acceptance.md 四行、SPEC.md 两处、`item29_scene.py` 和 `tests/test_blender_ext.py` 里的说明。
+  - 对照：Blender 5.2.6、5.3.1，9a 117 条、13 条 42 条、29 条 37 条、11-claude 8 条全过（`item9a-20261217-113403`、`item13-20261217-113907`、`item29-20261217-114026`、`claude-item11-20261217-114109`）。和最近一次完整的 Python 记录（`item9a-20261208-214144`、`item13-20261208-214330`、`item29-20261211-054538`、`claude-item11-20261207-094606`）逐条比过，检查名里的版本号 5.2.5、5.3.0 换成 5.2.6、5.3.1 后完全相同。
+  - 第 11 项 27 条：第一次（`item11-20261217-113532`）5.3.1 上 “the presence stayed fresh and said busy during the whole render” 不过：渲染期间 presence 最长 13.1 秒没更新，阈值 7.5 秒，同一次 5.2.6 是 5.15 秒。只跑 5.3 重跑（`item11-20261217-114353`）全过，最长 5.16 秒。判断逻辑和 Python 版相同。第 46 项以后这次 90 秒的渲染走子进程（Blender 日志里有 `Saved copy as "scene.blend"`），而 Python 版最近的记录（12-07）早于第 46 项，所以子进程渲染时偶发的心跳中断是新出现的。记为待查，阈值没有放宽。
+  - 负向对照：9a 把 save_file 预期的 `overwritten` 改成 false，只跑 5.3 后台（8 过 1 不过）；13 把后台 keys 的个数改成 [6, 3]（5 过 1 不过）；29 把提示词“已不在监听”改坏，只跑 5.3（17 过 2 不过）；第 11 项的心跳检查在上面第一次实测时自己变红过。11-claude 没做负向对照（要用 Claude 额度），它解析 stream-json 的部分有单元测试。都已还原并重新编译。
+  - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查，job 对象）。9a、13 两个文件允许了 clippy 的 `approx_constant`：0.7071、1.5708、0.7854 是 Python 版发送和比对的值，换成常量会改变发出去的数。第 29 项的窗口位置用 `Run::launch` 的 (60, 60, 1100×700)，Python 版是 (80, 80, 1000×650)。
+  - 测试改动：`xtask/src/license_headers.rs` 的 `every_source_file_starts_with_the_header` 原先要求列出的文件超过 100 个，用来确认 `git ls-files` 确实列出了仓库文件。这批删掉 5 个 Python 文件后只剩 99 个（`.rs` 不在这项检查里），测试变红。改成要求列表里有四份留在宿主语言里的文件（Blender 扩展和 `src/dbmcp` 的 `__init__.py`、`dbmcp_tools.dsa`、`DbmcpPlugin.cpp`），这样之后每批删 Python 都不会再碰到它。负向对照：把其中一份换成不存在的文件名，测试变红。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

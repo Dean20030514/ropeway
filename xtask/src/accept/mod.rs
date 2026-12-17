@@ -7,9 +7,14 @@
 //! tests/install/accept_item6.py, batch by batch). Each is heavy: one at a time, never in a subagent. The command and
 //! isolation of each: docs/ai/agents/acceptance.md. Exit code 0 = every check passed, 2 = it could not start.
 
+mod blender11;
+mod blender11claude;
+mod blender13;
+mod blender29;
 mod blender3;
-mod blender4b;
 mod blender46;
+mod blender4b;
+mod blender9a;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -20,6 +25,16 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]
       plan item 4b: the tools that change a scene, each undone in one step (rules B2, B6-B12, S9)
+  blender 9a [--only window,background] [--versions 5.2,5.3]
+      plan item 9a: set_world, export_file, save_file, delete_objects and the confirmation (rules B15-B18, S16)
+  blender 11 [--versions 5.2,5.3] [--seconds 90]
+      plan item 11: a Cycles render past 50 s answers a job, wait_for_job gives its result (rule S17, B2, B11)
+  blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90]
+      plan item 11 with Claude Code: one claude -p (uses Claude quota) waits for the render's job
+  blender 13 [--only window,background] [--versions 5.2,5.3]
+      plan item 13: set_keyframes, read back through bpy and undone in one step (rule B19, with B3, B6, B8)
+  blender 29 [--versions 5.2,5.3]
+      plan item 29: notes after code that loads a file, and on a Blender that restarted (rules B5, S21)
   blender 46 [--only window,background] [--versions 5.2,5.3]
       plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)";
 
@@ -34,6 +49,11 @@ pub fn main(args: &[String]) -> u8 {
     let run = match (side, item) {
         ("blender", "3") => blender3::main,
         ("blender", "4b") => blender4b::main,
+        ("blender", "9a") => blender9a::main,
+        ("blender", "11") => blender11::main,
+        ("blender", "11-claude") => blender11claude::main,
+        ("blender", "13") => blender13::main,
+        ("blender", "29") => blender29::main,
         ("blender", "46") => blender46::main,
         _ => {
             println!("{USAGE}");
@@ -54,12 +74,14 @@ pub fn list(args: &mut Vec<String>, name: &str, default: &[&str]) -> Result<Vec<
 /// `--only window,background` and `--versions 5.2,5.3` of a Blender acceptance, every version installed; else the
 /// exit code 2 (a bad option, or a Blender that is not there), said.
 pub fn blender_options(mut args: Vec<String>) -> Result<(Vec<String>, Vec<String>), u8> {
-    let parsed = list(&mut args, "--only", &["window", "background"])
-        .and_then(|only| Ok((only, list(&mut args, "--versions", &["5.2", "5.3"])?)));
-    let (only, versions) = parsed.map_err(|e| {
-        println!("{e}");
-        2u8
-    })?;
+    let only = list(&mut args, "--only", &["window", "background"]).map_err(said)?;
+    Ok((only, blender_versions(args)?))
+}
+
+/// `--versions 5.2,5.3` of a Blender acceptance, every version installed, no other option left; else the exit code 2,
+/// said.
+pub fn blender_versions(mut args: Vec<String>) -> Result<Vec<String>, u8> {
+    let versions = list(&mut args, "--versions", &["5.2", "5.3"]).map_err(said)?;
     if leftover(&args) {
         return Err(2);
     }
@@ -69,7 +91,12 @@ pub fn blender_options(mut args: Vec<String>) -> Result<(Vec<String>, Vec<String
         println!("Blender {} not found: {}", names.join(", "), blender_exe(first).display());
         return Err(2);
     }
-    Ok((only, versions))
+    Ok(versions)
+}
+
+fn said(e: String) -> u8 {
+    println!("{e}");
+    2
 }
 
 /// Options left over: say which and give the usage.

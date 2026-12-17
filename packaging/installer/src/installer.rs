@@ -225,17 +225,32 @@ fn command_line(args: &[String]) -> String {
     args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ")
 }
 
+/// The exit code of a hidden command given a path that is not the plugin DLL: ERROR_INVALID_PARAMETER.
+pub const NOT_THE_DLL: i32 = 87;
+
 /// What this program does when [`World::elevate`] started it as administrator: copies or removes the plugin DLL, and
-/// only a file of that name. None when `argv` is not one of these hidden commands.
-pub fn elevated(argv: &[String]) -> Option<u8> {
+/// only a file of that name. None when `argv` is not one of these hidden commands; else the exit code: 0, the Windows
+/// error code of what failed (the starting program puts it in its message), or [`NOT_THE_DLL`].
+pub fn elevated(argv: &[String]) -> Option<i32> {
     let dll = |p: &str| Path::new(p).file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(DLL));
-    let code = |ok: bool| if ok { 0 } else { 1 };
+    let code = |done: io::Result<()>| done.map_or_else(|e| e.raw_os_error().filter(|&c| c != 0).unwrap_or(1), |()| 0);
     match argv {
         [command, src, dst] if command == COPY_PLUGIN => {
-            Some(code(dll(src) && dll(dst) && copyfile(Path::new(src), Path::new(dst)).is_ok()))
+            Some(if dll(src) && dll(dst) { code(copyfile(Path::new(src), Path::new(dst))) } else { NOT_THE_DLL })
         }
-        [command, dst] if command == REMOVE_PLUGIN => Some(code(dll(dst) && force_remove(Path::new(dst)).is_ok())),
+        [command, dst] if command == REMOVE_PLUGIN => {
+            Some(if dll(dst) { code(force_remove(Path::new(dst))) } else { NOT_THE_DLL })
+        }
         _ => None,
+    }
+}
+
+/// What the administrator process said, for a message: its exit code read as a Windows error.
+fn child_said(code: u32) -> String {
+    if code == 0 {
+        "管理员进程报告成功".into()
+    } else {
+        format!("管理员进程：{}", io::Error::from_raw_os_error(code as i32))
     }
 }
 
@@ -760,10 +775,11 @@ fn daz_plugins(env: &Env) -> Step<PathBuf> {
     Ok(root.join("plugins"))
 }
 
-/// Runs a hidden command as administrator; `what` names the outcome in the refusal ("装上", "删掉").
-fn elevate(env: &Env, args: &[String], what: &str) -> Step<()> {
+/// Runs a hidden command as administrator; `what` names the outcome in the refusal ("装上", "删掉"). Its exit code
+/// (the result itself is checked on disk).
+fn elevate(env: &Env, args: &[String], what: &str) -> Step<u32> {
     match env.world.elevate(args) {
-        Ok(Some(_)) => Ok(()), // the result is checked on disk
+        Ok(Some(code)) => Ok(code),
         Ok(None) => refused(format!("没有得到管理员权限（UAC 被拒绝），插件没有{what}")),
         Err(code) => refused(format!(
             "没能请求管理员权限（{}），插件没有{what}",
@@ -783,15 +799,16 @@ fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>) ->
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
     }
     guard_daz_closed(env)?;
-    match copyfile(&src, &dst) {
-        Ok(()) => {}
+    let child = match copyfile(&src, &dst) {
+        Ok(()) => None,
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            elevate(env, &[COPY_PLUGIN.into(), show(&src), show(&dst)], "装上")?;
+            Some(elevate(env, &[COPY_PLUGIN.into(), show(&src), show(&dst)], "装上")?)
         }
         Err(e) => return Err(os_error(&e, &dst)),
-    }
+    };
     if !dst.is_file() || sha256(&dst)? != sha256(&src)? {
-        return refused(format!("插件没有复制到 {}", show(&dst)));
+        let why = child.map(|c| format!("（{}）", child_said(c))).unwrap_or_default();
+        return refused(format!("插件没有复制到 {}{why}", show(&dst)));
     }
     Ok(vec![format!("{}（DAZ Studio 下次启动时加载）", show(&dst))])
 }
@@ -803,15 +820,14 @@ fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<Stri
         return Ok(Vec::new());
     }
     guard_daz_closed(env)?;
-    match fs::remove_file(&dst) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            elevate(env, &[REMOVE_PLUGIN.into(), show(&dst)], "删掉")?;
-        }
+    let child = match fs::remove_file(&dst) {
+        Ok(()) => None,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Some(elevate(env, &[REMOVE_PLUGIN.into(), show(&dst)], "删掉")?),
         Err(e) => return Err(os_error(&e, &dst)),
-    }
+    };
     if dst.is_file() {
-        return refused(format!("{} 没有删掉", show(&dst)));
+        let why = child.map(|c| format!("（{}）", child_said(c))).unwrap_or_default();
+        return refused(format!("{} 没有删掉{why}", show(&dst)));
     }
     record.shift_remove("plugin");
     Ok(vec![show(&dst)])

@@ -591,17 +591,28 @@ fn the_hidden_commands_touch_the_plugin_dll_only() {
     fs::create_dir_all(dst.parent().unwrap()).unwrap();
     let a = |v: &[&Path]| v.iter().map(|p| show(p)).collect::<Vec<String>>();
     let with = |cmd: &str, v: &[&Path]| elevated(&[vec![cmd.to_string()], a(v)].concat());
-    assert_eq!(with(COPY_PLUGIN, &[&other, &dst]), Some(1));
+    assert_eq!(with(COPY_PLUGIN, &[&other, &dst]), Some(NOT_THE_DLL));
     assert!(!dst.exists());
-    assert_eq!(with(COPY_PLUGIN, &[&src, &dst.with_file_name("x.dll")]), Some(1));
+    assert_eq!(with(COPY_PLUGIN, &[&src, &dst.with_file_name("x.dll")]), Some(NOT_THE_DLL));
     assert_eq!(with(COPY_PLUGIN, &[&src, &dst]), Some(0));
     assert_eq!(fs::read(&dst).unwrap(), b"MZ plugin");
-    assert_eq!(with(REMOVE_PLUGIN, &[&other]), Some(1));
+    assert_eq!(with(REMOVE_PLUGIN, &[&other]), Some(NOT_THE_DLL));
     assert!(other.exists());
     assert_eq!(with(REMOVE_PLUGIN, &[&dst]), Some(0));
     assert!(!dst.exists());
+    // what failed comes back as its OS error code (here: no such file), for the starting program's message
+    let gone = io::Error::from(io::ErrorKind::NotFound);
+    let code = with(REMOVE_PLUGIN, &[&dst]).unwrap();
+    assert!(code != 0 && code != NOT_THE_DLL && io::Error::from_raw_os_error(code).kind() == gone.kind(), "{code}");
     assert_eq!(elevated(&["install".into()]), None);
     assert_eq!(elevated(&[COPY_PLUGIN.into(), show(&src)]), None);
+}
+
+#[test]
+fn the_administrator_process_is_quoted_in_the_message() {
+    assert_eq!(child_said(0), "管理员进程报告成功");
+    let said = child_said(5);
+    assert!(said.starts_with("管理员进程：") && said.contains("os error 5"), "{said}");
 }
 
 #[test]

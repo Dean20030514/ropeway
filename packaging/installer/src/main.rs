@@ -23,7 +23,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if let Some(code) = installer::elevated(&argv) {
-        return ExitCode::from(code);
+        std::process::exit(code); // a Windows error code can be past 255, which ExitCode cannot carry
     }
     let args = match installer::parse(&argv) {
         Ok(args) => args,

@@ -21,7 +21,8 @@ Acceptance 2, for each shape v<i>: pkg-shape imported, its shape sliders set to 
   shape not changed): with every limb at FK within ANIM_TOL_CM beyond the baseline's (the hands' deepest chains carry
   float32 there), at IK (the joints) within SHAPE_TOL_CM of the baseline's (plan.md "已答复" 35: the baseline's own IK
   error with this random animation is recorded, not judged); each limb's main IK control moves it at IK and not at
-  FK; with the controls at rest the Daz bones where they rest without the rig (ALIGN_TOL_CM).
+  FK; with the controls at rest the Daz bones where they rest without the rig (ALIGN_TOL_CM). Recorded too: the IK
+  joints split into limbs bent STRAIGHT_DEG or more and straighter ones (plan item 26.1's measure).
 Acceptance 3, with v0 applied:
   - 14.2: pkg-pose-sent (Daz at the shape sent) refused, saying the shape was applied in Blender; pkg-pose-v0 taken,
     the shape kept, and what Daz showed in that pose (truth-pose-v0.json) within SHAPE_TOL_CM (vertices that
@@ -42,6 +43,7 @@ the run folder.
 import array
 import importlib
 import json
+import math
 import os
 import random
 import sys
@@ -61,6 +63,9 @@ ANIM_TOL_CM = 1e-3  # 10.4's FK measure
 ALIGN_TOL_CM = 1e-3
 MOVED_CM = 1.0  # an IK control moved 5 cm moves its limb by more than this
 STILL_CM = 1e-4
+STRAIGHT_DEG = 0.5  # tests/blender/test_rigify_ik_synth.py's
+LIMBS = {"l_arm": ("l_upperarm", "l_forearm", "l_hand"), "r_arm": ("r_upperarm", "r_forearm", "r_hand"),
+         "l_leg": ("l_thigh", "l_shin", "l_foot"), "r_leg": ("r_thigh", "r_shin", "r_foot")}
 SEED = 20261212
 AMPLITUDES = (15.0, 25.0, 35.0)
 FRAMES = 6
@@ -277,6 +282,41 @@ def main():
         switch_all(r, rr, 1.0)
         return worst, len(muted)
 
+    def ik_by_bend(arm, r, rr, sc):
+        """Recorded, not judged (plan item 26.1's split): at IK the worst joint (cm, where) of the limbs the Daz bones
+        bend by STRAIGHT_DEG or more (and of the bones outside the limbs), and of the limbs they hold straighter, where
+        Blender's IK solver stops short (platform-facts.md "Rigify and Daz animation")."""
+        switch_all(r, rr, 0.0)
+        followed = {pb.name for pb in rr.followed_bones(arm)}
+        limb_of = {}
+        for limb, (up, lo, end) in LIMBS.items():
+            for n in (up, lo, end) + tuple(c.name for c in arm.data.bones[end].children_recursive):
+                limb_of[n] = limb
+        cons = [c for pb in arm.pose.bones for c in pb.constraints if c.name == rr.CONSTRAINT]
+        bag = rr._channelbag(arm)
+        muted = [fc for fc in (bag.fcurves if bag else []) if fc.mute]
+        out = {"bent": (0.0, None), "straight": (0.0, None)}
+        for k in frames:
+            sc.frame_set(k)
+            driven = {n: arm.matrix_world @ arm.pose.bones[n].head for n in followed}
+            for c in cons + muted:
+                c.mute = not c.mute
+            sc.frame_set(k)
+            p = arm.pose.bones
+            mine = {n: arm.matrix_world @ p[n].head for n in followed}
+            straight = {limb for limb, (up, lo, end) in LIMBS.items()
+                        if math.degrees((p[lo].head - p[up].head).angle(p[end].head - p[lo].head)) < STRAIGHT_DEG}
+            for c in cons + muted:
+                c.mute = not c.mute
+            for n in followed:
+                key = "straight" if limb_of.get(n) in straight else "bent"
+                e = (driven[n] - mine[n]).length * 100.0
+                if e > out[key][0]:
+                    out[key] = (e, f"{n}@{k}")
+        sc.frame_set(1)
+        switch_all(r, rr, 1.0)
+        return out
+
     def rest_alignment(arm, r, rr):
         """With the rig's action off and every control at rest: how far (cm, bone) the Daz bones are from where they
         rest without the rig (its constraints muted, their own channels at rest; the bones' Daz scales stay on the
@@ -312,6 +352,7 @@ def main():
     rigify_rig.transfer_animation(bpy.context, base_fig.arm, *baked["frames"])
     baseline = {"fk": converted_error(base_fig.arm, base_rig, rigify_rig, scene, 1.0)[0],
                 "ik_joints": converted_error(base_fig.arm, base_rig, rigify_rig, scene, 0.0)[0],
+                "ik_by_bend": ik_by_bend(base_fig.arm, base_rig, rigify_rig, scene),
                 "rest_alignment": rest_alignment(base_fig.arm, base_rig, rigify_rig)}
 
     fig, rig, rigify_rig, scene = animated_rigify("pkg-shape")
@@ -341,6 +382,7 @@ def main():
     converted, rig_info["muted_curves"] = converted_error(fig.arm, rig, rigify_rig, scene, 1.0)
     rig_info["converted_cm"] = converted
     ik_joints = rig_info["ik_joints_cm"] = converted_error(fig.arm, rig, rigify_rig, scene, 0.0)[0]
+    rig_info["ik_by_bend_cm"] = ik_by_bend(fig.arm, rig, rigify_rig, scene)
     rig_info["locked"] = fig.importer.shape_lock(fig.arm) == rig.name
     rig_info["blend_bytes"] = blend_size(out_dir, "rigify")
     # IK/FK switching on the rig made again: each limb's main IK control moves it at IK and not at FK

@@ -152,6 +152,7 @@
 ### 26. 精修：Rigify IK 偏差的根因、重复审计
 
 - 26.1 原候选第 13 条：查 10.4 的转换在随机 IK 动画上差约 3 cm 的根因。基线：`tests/blender/apply_shape_g9.py`（G9 `pkg-v1`，随机 Rigify 动画烘到 DAZ 骨骼、重建、转回）在 IK 状态下 l_upperarm 第 6 帧关节差 3.03 cm，FK 0.0027 cm；10.4 实测用的 DAZ 原生动画在 IK 下 ≤ 0.01 cm；没修过（“已答复”第 35 条）。先用合成人物（`test_shape_rigify_synth.py` 那种）在无头 Blender 里复现，再按调研列出的机制逐个对照（第 16 节）。查到后能修就修，修不了记为已知局限，写明数字和原因。修了的验收：随机 IK 动画下 IK 状态的关节与 DAZ 骨骼 ≤ 0.01 cm（10.4 实测 DAZ 原生动画的口径），做不到的部分写明原因；撤掉修复时变红；10.4、21.2b 的合成验收照旧通过。
+- 26.1 根因已查清并修好（2026-12-17）：`_align_ik` 先设第一个 IK 控制器、后放主控制器，第一个控制器从前面帧的关键帧留下的目标位置起步；改成先放主控制器。新验收 `tests/blender/test_rigify_ik_synth.py` 在 5.2.6、5.3.1 通过，撤掉修复时变红；G9 基线的 IK 从 3.03 cm 降到 0.0136 cm（弯曲的肢体 0.0043 cm）。数字、已知局限和试过没保留的做法在 `history.md`。待用户定：`apply_shape_g9.py` 的 `rigify_ik_fk`（应用体型后与基线之差 ≤ 0.02 cm）现在差在接近伸直的腿上（0.040 cm），判定怎么改；往静止弯曲反方向弯的肢体可能卡在伸直处（幅度 45° 时 60 帧有 1 帧，15° 时 120 帧没有），要不要继续处理。10.4 的 G9 验收要重新导出 10.1 的动画（清理时删了）。
 - 26.2 原候选第 11 条：第 17–21 项新加的代码和测试做一次重复审计（13.2 之后测试约 3.9 万行；2026-12-16 是 4.0 万行：Python 2.64 万，其中在 Blender 里跑的 1.61 万，DAZ Script 1.39 万）：重复的辅助函数（载入 G9 包、顶点和骨骼比对、随机身材和姿势、找 run 目录）、死代码、只用一次的抽象，合并进现有的共享模块（`tests/_support.py`、`tests/blender/_ext.py` 等）。不改行为：`check` 和受影响的合成测试在 5.2、5.3 照旧通过，测试数不减（合并掉的写明）；行数变化写进记录；只改到实机验收脚本的共用部分时跑它们的合成部分，实机部分写明没重跑。
 
 ### 27. Mixamo、BVH 动画套到 Genesis
@@ -177,10 +178,12 @@
 ### 28. 插件信箱改用 Rust（R4，范围开工前定）
 
 - 范围：`daz/plugin/src/DbbMailbox.*`（259 行，只用 Qt 做文件读写和 JSON，不调 DS6 SDK）改成 Rust 静态库，经 C ABI 链进 DLL；监视、菜单和 DAZ 主线程那部分（DS6 SDK）留在 C++。开工前定：用 `cxx` 还是纯 `extern "C"`，CMake 怎样调 cargo（Corrosion 或自定义命令），CRT 和 panic 处理（Rust 的 panic 越过 `extern "C"` 会直接让 DAZ 退出，要 `catch_unwind`）。DazBlenderMCP 的 C++ 副本 `DbmcpMailbox.*` 怎样跟，写成文字问它的会话。调研的看法是这部分收益小（DLL 构建多一套 Rust，逻辑只有约 200 行），排期按用户的选择不变。
+- 2026-12-17 DazBlenderMCP 会话来信：它的第 43 项（`DbmcpMailbox` 改 Rust 静态库）是同一件事，代码仍各自一份；谁先开工，就把定下的做法（C 接口、CMake 调 cargo、CRT、`catch_unwind`）告诉对方。
 
 ### 29. 交换格式库改用 Rust（R3，范围开工前定）
 
 - 范围：`src/dbb_format`（7759 行，不调 `bpy`），连同 `tools/validate.py`、`tools/fake_ifacialmocap.py`，做成 PyO3 的 Python 扩展模块，以 wheel 打进 Blender 扩展（`blender_manifest.toml` 的 `wheels`、`platforms`，Windows 和 Linux 各一个 abi3 wheel）。开工前先测：照搬现有的列表接口几乎没有收益、可能更慢，要改成整块的字节缓冲接口才快，先做一次对照测量再定范围和分批。已知的代价：Windows 上 Blender 开着时 `.pyd` 被锁，更新扩展会失败（我们的安装器本来就要求关掉 Blender）；Smart App Control 拦未签名的 `.pyd`（与 DLL 相同）；DazBlenderMCP 调这里的公共接口；不在 Blender 里跑的 1.03 万行 Python 测试要一起改写。
+- 2026-12-17 DazBlenderMCP 会话发来它直接用到的名字（它的 main 57ce219，经它的用户同意；第 25.2 项也用）：开工前对照，保留这些名字，或先把替代用法写成文字发给它，它改好再删。扩展运行时（按启用的 `dbb_bridge` 模块名导入）：`dbb_format.schema` 的 `FORMAT`、`FORMAT_VERSION`、`is_compatible`，`dbb_format.dson.DsonError`；`exporter.plan_export`、`plan_cameras`、`write_export`、`shape_sent`、`figure_parts`、`PLUGIN_VERSION`、`ExportError_`，`clothing.plan_clothing`、`ClothingError`，`importer.import_package`（按签名探测可选参数）。它的实测脚本：`dbb_format.dson.read_dson`、`dbb_format.axes` 的 `point_to_daz`、`DAZ_TO_BLENDER_SCALE`；从本仓库 `src` 直接导入 `dbb_format.package.write_package(folder, manifest, objects)` 和 `dbb_format.synth` 的 `cube_figure_package`、`camera`、`look_at`、`add_cube_lights`；按正则读 `src/dbb_format/schema.py` 的 `FORMAT_VERSION = "..."` 一行；把 `python -I tools/validate.py <包>` 当脚本跑；`tools/build_blender_ext.py` 的 `assemble(repo)`、`EXT_ID`，以及好几项检查里“这个文件在不在”的判断。
 
 ## 候选（还没排进规划；2026-12-17 整理）
 

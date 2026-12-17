@@ -65,7 +65,10 @@ starting work; the index at the end lists what else to read and when.
   write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
   writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
   `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`
-  (found in its code and tests 2026-12-07). Renaming one, changing its parameters or its result's structure, or bumping the
+  (found in its code and tests 2026-12-07); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
+  `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
+  `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, the `FORMAT_VERSION = "..."` line of `schema.py`
+  (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz-run`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
@@ -167,7 +170,7 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and 2026-12-17). |
+| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1, 26.1) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and 2026-12-17). |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |

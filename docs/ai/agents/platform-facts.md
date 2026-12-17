@@ -642,6 +642,18 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Blender's IK solver (legacy, 500 iterations) stops about 2e-7 m from its target; with a near-straight leg that moves
   the knee by up to about 6e-5 m, differently each round of alignment (not converging): the check allows 0.01 cm at
   IK joints (user decision 2026-12-07).
+- Plan item 26.1 (Blender 5.2.6 and 5.3.1, the stick person, `tests/blender/test_rigify_ik_synth.py`,
+  `probe_rigify_ik.py`): the chain's first IK control (`upper_arm_ik`, `thigh_ik`) hangs from `MCH-*_ik_swing`,
+  which aims at the chain's target. Set before the main control is placed, it starts from wherever the controls'
+  earlier keys left the target: joints up to 9.8 cm off at IK on random animation, and a second conversion of the
+  same animation 9.8 cm from the first. Place the main control first.
+- The legacy solver starts from the pose before the IK (the controls' keys; the lower `MCH-*_ik` bone at rest, not
+  keyed), not from the last result. A chain about straight stops short: up to 0.099 cm at a knee bent 0.02 degrees,
+  0.08 cm at 0.06. Bent the other way round from how the rig rests it can stop straight: an elbow bent 61 degrees came
+  out 15 cm off (random animation, 45 degrees; 1 of 60 frames, none of 120 at 15 degrees). A constant start bend of the
+  lower `MCH-*_ik` bones of 30 degrees left no such frame in 180 (15 degrees left one, 3.3 cm), but the random
+  animation was made on a rig with it too, it moves the Daz bones at rest at IK by 0.005 cm (0.0006 without), and it
+  changes every rig: not kept. Neither was turning the first control half a turn when a round stalled (no help).
 - G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
 - Hands (plan item 14.2 found it, 17.4 fixed it; `tests/blender/test_rigify_hands_synth.py`): Rigify's
   `super_finger` makes the first segment's ORG bone copy the transforms of its stretch bone `MCH-<f>.01`, which hangs

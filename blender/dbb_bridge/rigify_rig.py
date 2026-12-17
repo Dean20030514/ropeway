@@ -742,9 +742,9 @@ def _align_ik(context, rig, props, rounds=12, tolerance=2e-6):
     centimetres (the feet of a walking, turning figure by tens). Rigify's IK chains bend their middle joint as a hinge
     and Daz's elbows and knees also bend sideways and twist, so the chain matches at the joints (shoulder, elbow,
     wrist; hip, knee, ankle) and the hand, foot and toes match whole; the upper and lower limb bones' twist is
-    Rigify's. The extra controls (heel roll, spin) go to rest and the chain's first control starts as the first FK
-    bone, the main IK control and the tail controls (toes) go where their rest relation to the bones they move puts
-    them; then, round by round until the middle joint and the chain's tip are within `tolerance` (rig units) of FK,
+    Rigify's. The extra controls (heel roll, spin) go to rest, the main IK control and the tail controls (toes) go
+    where their rest relation to the bones they move puts them, and then the chain's first control starts as the first
+    FK bone; then, round by round until the middle joint and the chain's tip are within `tolerance` (rig units) of FK,
     the main IK control moves by what still lies between the chain's target and its FK bone, the first control turns
     about the line from the chain's root to its tip until the middle joint lies where FK has it, and the tail
     controls move by what lies between them and their FK bones; the round that came closest is kept. Returns the
@@ -773,8 +773,12 @@ def _align_ik(context, rig, props, rounds=12, tolerance=2e-6):
     context.view_layer.update()
     want = [b.matrix.copy() for b in fk]
     joint = fk[0].tail.copy()
-    _set_pose(rig, ctrl[0], want[0])
+    # the main control first: the first control hangs from Rigify's swing bone, which turns toward the chain's target,
+    # and set before it the first control would start from wherever the controls' earlier keys left the target (plan
+    # item 26.1: joints up to 9.8 cm off on random animation, and elsewhere when the same animation was converted again)
     place(ctrl[-1], ik[-1], want[len(ik) - 1])
+    context.view_layer.update()
+    _set_pose(rig, ctrl[0], want[0])
     for i, t in enumerate(tails):
         if len(ik) + i < len(want):
             place(t, t, want[len(ik) + i])

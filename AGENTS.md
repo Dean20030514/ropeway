@@ -199,6 +199,12 @@ session as text when it has one (user decision, 2026-12-05).
   Landed in plan item 30.3 (2026-12-11): the Python server and installer are deleted. Plan item 30.4 (user decision
   2026-12-11, "删掉，改以 JSON 为源"): `src/dbmcp/catalog.py` is deleted too; `protocol/tools-<app>.json` are the
   source of the tool definitions the exe embeds.
+- 2026-12-16 (plan.md "已答复（2026-12-16）"): no release work (version numbers, the release package, the GitHub
+  repository, tags, code signing, public CI) until the user asks for a release; plan items 16 and 38 are paused. The
+  user also chose to replace with Rust the extension's `records.py` and `mailbox.py` (a `.pyd`, plan item 42; PyO3 and
+  its crates are allowed in that crate only), the Daz plugin's mailbox core (a static library, item 43) and the
+  release `.cmd` files (`dbmcp.exe`, item 44). This changes the 2026-12-10 "stay Python"; `dbmcp.exe` keeps the three
+  crates. Until each item lands, the rules above apply.
 
 ## Read on demand
 

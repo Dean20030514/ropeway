@@ -209,6 +209,12 @@
   - 负向对照：临时加一个没有文件头的 `.py`、给 SPEC 加一条没人测的规则 M99，两个测试都变红；还原后通过。
   - 发现（没改，交给用户）：文件头检查不含 `.rs`（写它时还没有 Rust 代码）。按现在的规则查，30 个 `.rs` 里有 13 个对不上：改自 Ferry 的 xtask 模块写的是 “Adapted from Ferry's xtask”，`mailbox.rs`、`listener.rs` 写的是小写的 “adapted from DazBlenderBridge's”，规则只认 “Adapted from DazBlenderBridge”。
   - `cargo xtask check` 通过：xtask 47 个 Rust 测试，三个 Python 各 164 个。
+- 2026-12-17 第二批（stdio 和对照会话）：
+  - 做了什么：`tests/test_stdio.py`、`test_parity.py`、`parity_session.py` 改写成 dbmcp 包的集成测试 `rust/tests/stdio.rs`、`parity.rs`，Python 版删掉。公共部分在 `rust/tests/common/`：起 exe 的 `Proc`（读线程按行收 stdout）、临时目录、给 `serve --catalog` 的额外工具（照 `tooldefs.tool()` 的键序）、用信箱 crate 的 Listener 起假程序的 `Fake`。假工具从 `xtask/src/fakeapp.rs` 挪到 `rust/tests/common/fake.rs`，xtask 用 `#[path]` 引同一份，不留两份。金样不变。重录改成 `$env:DBMCP_RECORD_GOLDEN=1; cargo test --package dbmcp --test parity`，重录一次金样零差异。
+  - 对照表：`test_session_over_stdio` → `session_over_stdio`，`test_stdin_close_withdraws_calls_in_flight` → `stdin_close_withdraws_calls_in_flight`，`test_daz_session`、`test_blender_session` → `daz_session_writes_the_golden_bytes`、`blender_session_writes_the_golden_bytes`，断言逐条对应；对照会话的每一步、假程序的回复和归一化规则照搬。另加两个守护测试：`the_stdout_check_sees_a_bad_line`、`the_normalizing_matches_the_python_patterns`（手写的匹配对照原来的正则）。
+  - 和原版的出入：假程序 get_app_info 原样转出的那段 JSON 里，浮点数照 Python 的写法给（`PYTHON_FLOATS`，用 Python 核对过），其余回复服务器会重新写，用 serde_json 写；路径替换用 serde_json 的转义（原来是 Python 的 `ensure_ascii`，路径是 ASCII 时两者一样）。
+  - 负向对照：去掉服务器 stdin 关闭时的撤回（`server.rs` 的 `e.set()`），`stdin_close_withdraws_calls_in_flight` 变红（收件箱里还剩 1 个）；金样改一个字节，`blender_session_writes_the_golden_bytes` 变红并指出第 1 行第 62 个字符；还原后通过。
+  - `cargo xtask check` 通过：dbmcp 50 个单元测试加 6 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 160 个。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

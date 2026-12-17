@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The MCP server in process (protocol/SPEC.md "MCP server"): rules S2 to S14. S1 is in test_stdio.py."""
+"""The MCP server in process (protocol/SPEC.md "MCP server"): rules S2 to S14. S1 is in rust/tests/stdio.rs."""
 
 import base64
 import gzip

@@ -4,20 +4,20 @@
 
 //! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]`:
 //! a stand-in for Daz Studio or Blender, for tests and manual tries only (plan item 42; it replaces
-//! tests/fakeapp.py). It listens on the mailbox through the mailbox crate's listener and answers with fake tools,
-//! every 20 ms, until the stop file appears, N seconds pass (default 60) or, with --stdin-stop, stdin closes.
+//! tests/fakeapp.py). It listens on the mailbox through the mailbox crate's listener and answers with the fake tools
+//! of rust/tests/common/fake.rs, every 20 ms, until the stop file appears, N seconds pass (default 60) or, with
+//! --stdin-stop, stdin closes.
 
+use crate::fake::{self, TOOLS, program};
 use crate::util::{self, take_flag, take_value};
 use dbmcp_mailbox::listener::{Aborted, Busy, Call, Listener, Outcome};
 use dbmcp_mailbox::mailbox;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-
-pub const TOOLS: [&str; 8] = ["bad_result", "big", "crash", "echo", "fail", "get_app_info", "sleep", "snapshot"];
 
 /// dbmcp.exe's version (rust/Cargo.toml): the fake plugins are of the server's version, so that no call gets the
 /// note of rule S21.
@@ -30,77 +30,9 @@ pub fn server_version(root: &Path) -> String {
         .to_string()
 }
 
-/// The Program record of the fake `app`.
-pub fn program(app: &str, version: &str) -> Value {
-    match app {
-        "daz" => json!({"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": version}),
-        _ => json!({"app": "Blender", "app_version": "5.2.0", "plugin_version": version}),
-    }
-}
-
-/// A valid PNG of one colour.
-pub fn tiny_png(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
-    fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
-        out.extend((data.len() as u32).to_be_bytes());
-        let mut crc = flate2::Crc::new();
-        crc.update(kind);
-        crc.update(data);
-        out.extend(kind);
-        out.extend(data);
-        out.extend(crc.sum().to_be_bytes());
-    }
-    let mut header = Vec::new();
-    header.extend(width.to_be_bytes());
-    header.extend(height.to_be_bytes());
-    header.extend([8, 2, 0, 0, 0]);
-    let mut row = vec![0u8];
-    for _ in 0..width {
-        row.extend(rgb);
-    }
-    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    for _ in 0..height {
-        encoder.write_all(&row).expect("writing to memory");
-    }
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    chunk(&mut png, b"IHDR", &header);
-    chunk(&mut png, b"IDAT", &encoder.finish().expect("writing to memory"));
-    chunk(&mut png, b"IEND", b"");
-    png
-}
-
-fn text(value: &str) -> Value {
-    json!({"type": "text", "text": value})
-}
-
-/// The fake tools of a program whose Program record is `program`.
+/// The fake tools (rust/tests/common/fake.rs, shared with the black-box tests).
 pub fn run(program: &Value, call: &Call<'_>) -> Result<Outcome, Aborted> {
-    let a = call.arguments;
-    let content = |blocks: Value| Ok(Outcome::Content(blocks));
-    match call.tool {
-        "get_app_info" => {
-            let info = json!({"app": program["app"], "app_version": program["app_version"],
-                "plugin_version": program["plugin_version"], "pid": std::process::id(), "scene": "fake-scene.duf",
-                "raw_script": false});
-            content(json!([text(&info.to_string())]))
-        }
-        "echo" => content(json!([text(a["text"].as_str().unwrap_or(""))])),
-        "sleep" => {
-            std::thread::sleep(Duration::from_secs_f64(a["seconds"].as_f64().unwrap_or(1.0).max(0.0)));
-            content(json!([text("slept")]))
-        }
-        "snapshot" => {
-            let written = call.results_dir().and_then(|d| std::fs::write(d.join("shot.png"), tiny_png(2, 2, [255, 0, 0])));
-            match written {
-                Ok(()) => content(json!([text("viewport"), {"type": "image", "file": "shot.png", "mime_type": "image/png"}])),
-                Err(e) => Ok(Outcome::Error("failed".into(), format!("OSError: {e}"))),
-            }
-        }
-        "fail" => Ok(Outcome::Error("failed".into(), a["message"].as_str().unwrap_or("the fake tool failed").into())),
-        "crash" => Ok(Outcome::Error("failed".into(), "RuntimeError: boom".into())),
-        "bad_result" => content(json!([{"type": "image", "file": "../outside.png", "mime_type": "image/png"}])),
-        "big" => content(json!([text(&"x".repeat(a["chars"].as_u64().unwrap_or(100_000) as usize))])),
-        other => Ok(Outcome::Error("unknown_tool".into(), format!("unknown tool {other}"))),
-    }
+    Ok(fake::run(program, call).unwrap_or_else(|| Outcome::Error("unknown_tool".into(), format!("unknown tool {}", call.tool))))
 }
 
 pub fn main(args: &[String]) -> u8 {
@@ -176,7 +108,9 @@ pub fn main(args: &[String]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::{text, tiny_png};
     use crate::util::tests::scratch;
+    use serde_json::json;
 
     #[test]
     fn the_png_is_one_colour_and_valid() {

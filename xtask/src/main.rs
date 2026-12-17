@@ -17,6 +17,8 @@ mod codex_lease;
 mod daz_plugin;
 mod daz_run;
 mod fakeapp;
+#[path = "../../rust/tests/common/fake.rs"]
+mod fake;
 mod job;
 #[cfg(test)]
 mod license_headers;

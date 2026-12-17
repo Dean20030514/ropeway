@@ -72,9 +72,11 @@ and what the Blender extension ships, uses the standard library only; run it wit
 | The installer, from the repository | `build\rust\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,claude-desktop,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. Claude desktop's folders are then looked for under `<home>\AppData`. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`, `--test-desktop`, `--test-ci-events`) |
 | Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout `tests/tooldefs.py` `text_of` writes; `tests/test_tool_definitions.py` checks it, the form and the budget); a changed argument also needs `python -I tests/test_tool_definitions.py --update` |
 
-`tests/test_parity.py` holds `dbmcp.exe` to the bytes of `tests/golden/session-<app>.txt`, first recorded from the
-Python server it replaced (0.2.0); since plan item 40 results are compact JSON. Record them again from the exe with `python -I tests/parity_session.py --record` only
-for a deliberate change of what the server writes, and say so in the commit.
+`rust/tests/parity.rs` holds `dbmcp.exe` to the bytes of `tests/golden/session-<app>.txt`, first recorded from the
+Python server it replaced (0.2.0); since plan item 40 results are compact JSON. Record them again from the exe with
+`$env:DBMCP_RECORD_GOLDEN=1; cargo test --package dbmcp --test parity` only for a deliberate change of what the
+server writes, and say so in the commit. The black-box tests of `dbmcp.exe` are moving from `tests/test_*.py` to
+`rust/tests/*.rs` (plan item 37); their fake Daz Studio or Blender is `rust/tests/common/`.
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 

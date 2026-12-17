@@ -261,6 +261,14 @@
   - 第一次重跑时（`item4b-20261217-105954`）窗口阶段 95 条全过，后台 Blender 却装不上扩展：跑到一半我改了 xtask 的源文件，场景脚本里嵌套的 `cargo xtask build-blender-ext` 于是去重编正在运行的 `xtask.exe`，被拒绝访问。Python 驱动跑的时候 `xtask.exe` 不在运行，所以没有这个问题。这条约束写进了 `acceptance.md`：`accept` 运行期间不改 xtask 的源文件。
   - 和原版的出入：与第一批相同（细节按 JSON 写，panic 记成失败的检查，job 对象，不认识的选项）。另外，组里中途出错时，失败检查的细节是 panic 的文字（如 `Problem: …`、`no "x" in …`），Python 版是 `类型名: 信息`。
   - 负向对照：把预期的 `non_manifold` 去掉 `Wire Thing`，只跑后台阶段，check_scene 的前两条变红（8 条通过、2 条失败），细节里写着 `non_manifold: ["Open Plane"] -> ["Open Plane","Wire Thing"]`。还原后重新编译。
+- 2026-12-17 实测第三批（第 46 项，Blender；共用部分拆出）：
+  - 做了什么：
+    - 各驱动共用的部分从 `blender4b.rs` 拆到 `xtask/src/accept/scene.rs`：`Tester`（check、group、tool、data、py、state、after_undo、refused）、`STATE`、`diff` 等小函数、`watch_presence`、场景脚本路径，再加两个各驱动都要的步骤：`allow_python`（侧栏开关打开 Python）和 `quits`（退出，`quit.blend` 落在运行文件夹里）。第 4b 项自己的检查改成接收 `t: &mut Tester` 的普通函数，后面的驱动照这个写。各驱动的 `window_run` 仍各写各的：邮箱目录名、服务器日志名、收尾的检查各不相同。
+    - `tests/blender/accept_item46.py` 改写成 `xtask/src/accept/blender46.rs`（`cargo xtask accept blender 46`），删掉 Python 版，没有别的文件导入它。为它加了 `win::processes`（进程和父进程）、`Client::with_args`（`--test-hooks`）、`Client::send`、`Client::answered`。
+    - `protocol/SPEC.md` 的 Blender 一节还写着 `tests/blender/accept_item3.py` 和 `accept_item4b.py`，是第一、二批漏改的，这次改成新命令。
+  - 对照：第 46 项 51 条检查，名字和顺序照原样，在 Blender 5.2.6、5.3.1 上各跑一次带窗口和后台，全过，用时 784 秒，记录在 `work\blender-runs\item46-20261217-111246`，和 Python 记录 `item46-20261217-063440` 逐条比过，完全相同。拆分后重跑第 4b 项 102 条全过（`item4b-20261217-111105`），和 Python 记录相同。
+  - 和原版的出入：Python 版每次查子进程都启动一个 PowerShell 跑 CIM 查询（约 1 秒），Rust 版每 50 毫秒取一次进程快照。子进程渲染比进程内多出的时间从 1.9–4.1 秒降到 1.4–2.3 秒，取消后停下用的时间从 8.1–10.8 秒变成 7.4–8.7 秒，都在宽限期内。
+  - 负向对照：把子进程渲染预期的 PNG 尺寸改成 320×181，只跑 5.3 的后台阶段，“a Cycles render with max_seconds over 50 runs in a child Blender ...” 变红（14 条通过、1 条失败）。还原后重新编译。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

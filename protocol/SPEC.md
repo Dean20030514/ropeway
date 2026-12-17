@@ -671,10 +671,10 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`tests/blender/accept_item3.py`
-B1 to B5 and B2's busy reasons, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14,
-`accept_item9a.py` B15 to B18 with S16, `accept_item13.py` B19 and B3's animation, `accept_item22.py` B20 with S16 and
-B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
+enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`cargo xtask accept blender 3`
+B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `tests/blender/accept_item5a.py` B13,
+`accept_item5b.py` B14, `accept_item9a.py` B15 to B18 with S16, `accept_item13.py` B19 and B3's animation,
+`accept_item22.py` B20 with S16 and B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
@@ -695,7 +695,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   a render does not look like a Blender that ended; it only writes files and never calls Blender's API, which is for
   the main thread only. It gets to run because
   Blender lets other threads run while an operator such as a render runs (a 5.3 s Cycles render left at most 0.26 s
-  between beats, measured 2026-12-06 in background Blender 5.3.0; `tests/blender/accept_item4b.py` checks it with a
+  between beats, measured 2026-12-06 in background Blender 5.3.0; `cargo xtask accept blender 4b` checks it with a
   window); one long call that keeps Python's lock would still stop it, and
   `run_blender_python` asks for short calls. An error in the timer becomes a status line, never an exception that
   would unregister the timer.

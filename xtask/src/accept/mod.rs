@@ -9,6 +9,8 @@
 
 mod blender3;
 mod blender4b;
+mod blender46;
+mod scene;
 
 use crate::live::blender::blender_exe;
 use crate::util;
@@ -17,7 +19,9 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
   blender 3 [--only window,background] [--versions 5.2,5.3]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]
-      plan item 4b: the tools that change a scene, each undone in one step (rules B2, B6-B12, S9)";
+      plan item 4b: the tools that change a scene, each undone in one step (rules B2, B6-B12, S9)
+  blender 46 [--only window,background] [--versions 5.2,5.3]
+      plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)";
 
 pub fn main(args: &[String]) -> u8 {
     let (side, item, rest) = match args {
@@ -30,6 +34,7 @@ pub fn main(args: &[String]) -> u8 {
     let run = match (side, item) {
         ("blender", "3") => blender3::main,
         ("blender", "4b") => blender4b::main,
+        ("blender", "46") => blender46::main,
         _ => {
             println!("{USAGE}");
             return 2;

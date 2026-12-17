@@ -81,7 +81,7 @@ starting work; the index at the end lists what else to read and when.
 ## Commands
 
 The dev tools are the `xtask` crate (`cargo xtask <command>`, alias in `.cargo/config.toml`; Rust stable; only
-`serde_json`, `flate2` and `windows-sys`, as in DazBlenderMCP). Python tools use the standard library only; run them
+`serde_json`, `flate2` and `windows-sys`, as in DazBlenderMCP, plus `pyo3` in `crates/dbb-format-py` only). Python tools use the standard library only; run them
 with `python -I`. Run both from the repository root. Exit code 0 = pass.
 
 | When | Command |
@@ -165,6 +165,10 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 - 2026-12-08 (plan items 17-21, plan.md "已答复" 24): body shape (`/Actor`) controls may become adjustable sliders in
   stages (item 21), reversing the "shape controls stay baked" part of 2026-12-06; this round's format changes go into
   one bump to 0.12 (plugins 0.4.0), since 0.3.0 ships format 0.11.
+- 2026-12-17 (plan item 29, plan.md "已答复" 46): `src/dbb_format` moves to Rust in four batches (29.1-29.4): a pure
+  crate `crates/dbb-format` and a PyO3 module `crates/dbb-format-py` (the only crate allowed `pyo3`). The compiled
+  module goes straight into the extension's package folder (Windows `.pyd` and Linux `.abi3.so` in one zip), not as a
+  wheel. Python names and module paths stay. `tests/daz/*.py` and the top-level drivers are not part of it.
 
 ## Read on demand
 

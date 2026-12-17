@@ -61,7 +61,7 @@ and what the Blender extension ships, uses the standard library only; run it wit
 |---|---|
 | Before every commit | `cargo xtask check` (builds `dbmcp.exe` and the mailbox module `src\dbmcp\mailbox.pyd` and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
 | Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `build\rust\debug\dbmcp.exe`), `cargo test --workspace` |
-| One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (tests start `DBMCP_EXE`, else `build\rust\debug\dbmcp.exe`, and import `src\dbmcp\mailbox.pyd`: run `cargo xtask check` once first) |
+| One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (the tests import `src\dbmcp\mailbox.pyd`: run `cargo xtask check` once first) |
 | Run the server by hand | `build\rust\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]` |
 | Claude Code end to end (plan item 1 acceptance) | `cargo xtask claude-code-check [--app daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
@@ -75,8 +75,8 @@ and what the Blender extension ships, uses the standard library only; run it wit
 `rust/tests/parity.rs` holds `dbmcp.exe` to the bytes of `tests/golden/session-<app>.txt`, first recorded from the
 Python server it replaced (0.2.0); since plan item 40 results are compact JSON. Record them again from the exe with
 `$env:DBMCP_RECORD_GOLDEN=1; cargo test --package dbmcp --test parity` only for a deliberate change of what the
-server writes, and say so in the commit. The black-box tests of `dbmcp.exe` are moving from `tests/test_*.py` to
-`rust/tests/*.rs` (plan item 37); their fake Daz Studio or Blender is `rust/tests/common/`.
+server writes, and say so in the commit. The black-box tests of `dbmcp.exe` are `rust/tests/*.rs`, with a fake Daz
+Studio or Blender in `rust/tests/common/` (plan item 37); `tests/test_*.py` test what stays Python or loads into it.
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 

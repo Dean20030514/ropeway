@@ -8,8 +8,8 @@ Blender extension's mailbox module `mailbox.pyd` (`pyd/`), through which the ext
 listen.
 
 Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
-side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust unit tests or in a live check
-under `tests/daz/` or `tests/blender/` (`xtask/src/spec_sync.rs` checks that too).
+side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust tests (unit or `rust/tests/`)
+or in a live check under `tests/daz/` or `tests/blender/` (`xtask/src/spec_sync.rs` checks that too).
 
 ## Relation to DazBlenderBridge
 

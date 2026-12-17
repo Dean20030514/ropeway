@@ -49,7 +49,56 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _support  # noqa: E402,F401  (puts src on sys.path)
 from dbmcp import __version__, mailbox  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
-from test_installer import CODEX, CODEX_WITHOUT_DAZ, DESKTOP, DSH, DSH_WITHOUT_DAZ  # noqa: E402
+
+# The old registrations the installer replaces and what it keeps, the same as rust/tests/installer.rs (they were
+# tests/test_installer.py's until plan item 37)
+CODEX = """model = "gpt-6"
+
+[mcp_servers.node_repl]
+command = 'C:\\Tools\\node_repl.exe'
+args = []
+
+# the old Daz bridge
+[mcp_servers.daz]
+command = "uvx"
+args = ["daz-mcp-server@0.10.0"]
+
+[mcp_servers.daz.env]
+DAZ_PORT = "18811"
+"""
+
+CODEX_WITHOUT_DAZ = """model = "gpt-6"
+
+[mcp_servers.node_repl]
+command = 'C:\\Tools\\node_repl.exe'
+args = []
+
+# the old Daz bridge
+"""
+
+DSH = """# Cordis patch rows
+- id: ui-skin
+  name: dsh-claude-style
+
+# DAZ Studio bridge through DazScriptServer.
+- insert:
+    - id: mcp-daz
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: daz
+        command: 'C:\\Python314\\Scripts\\uvx.exe'
+        args: [ 'daz-mcp-server@0.10.0' ]
+"""
+
+DSH_WITHOUT_DAZ = """# Cordis patch rows
+- id: ui-skin
+  name: dsh-claude-style
+
+"""
+
+# Claude desktop's configuration: other settings and servers the installer keeps
+DESKTOP = {"globalShortcut": "Ctrl+Space", "mcpServers": {"other": {"command": "x", "env": {"K": "v"}}},
+           "preferences": {"menuBarEnabled": False, "名字": "张三"}}
 
 NAME = f"DazBlenderMCP-{__version__}"
 DRIVER = ["cargo", "xtask", "daz-run"]  # run with cwd=ROOT (plan item 36)

@@ -233,6 +233,16 @@
     - 比原来多查两处：`instances` 读回设下的 `selected`；`cancelling_a_job` 查假渲染看到的 `.stop` 标记至少 3 个。
   - 负向对照：去掉服务器合并两步结果时删掉 `next` 的那行（`server.rs` 的 `m.shift_remove("next")`），`send_to_blender_is_the_two_calls` 变红；确认令牌有效期 300 秒改成 3000，`confirmation` 变红（`expires_in_s` 3000 对 300）；还原后通过。
   - `cargo xtask check` 通过：dbmcp 50 个单元测试加 53 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 115 个。
+- 2026-12-17 第五批（安装程序）：
+  - 做了什么：`tests/test_installer.py` 改写成 `rust/tests/installer.rs`，单元级黑盒测试到此全部是 Rust。假的 `claude` 原来是一段 Python，现在 `claude.cmd` 调测试程序自己的 `stub_claude`（只认 `claude.cmd` 设的环境变量，平时一启动就返回），经 cmd.exe 收到的参数照样记进 `calls.jsonl`、照样改 `.claude.json`。`tests/install/accept_item6.py` 原来从 `test_installer` 导入五个配置常量，现在把它们原样写在自己里面（逐字比过），它随现场驱动那一批改。`tests/_support.py` 删掉从此没人用的 `EXE`；`AGENTS.md` 的命令表和测试说明、`protocol/SPEC.md` 说规则由哪些测试覆盖的那句跟着改。`.cargo/config.toml` 加 `[env] RUST_TEST_THREADS = "4"`：libtest 默认按 CPU 线程数（本机 32）同时跑测试，集成测试每个都要起 exe，按全局规则限到 4 个。
+  - 对照表：`TestCommandLine` 2 个、`TestPackageScripts` 2 个、`TestGuards` 2 个、`TestInstallAndUninstall` 6 个、`TestStatus` 5 个，共 17 个测试 → 去掉 `test_` 前缀的同名 Rust 测试；`setUp` 和 `Setup` 变成 `Scripts`、`Flow`、`Setup` 三个结构；`PROBLEMS` 23 条、`NOTES` 8 条照原样逐条搬，`subTest` 换成 `sub_tests`（每条都跑，最后列出没通过的几条）。另加 `the_dates_read_as_pythons`，用 Python `datetime` 算好的几个值核对手写的日期换算。
+  - 和原版的出入：
+    - Codex 的 `config.toml` 原来用 `tomllib` 读出两个服务器的命令、参数和两个超时；现在整份文本逐字节比（原样留下的部分加安装程序的那一段，路径按 TOML 规范转义），比原来严。
+    - 旧版（Python）登记里的 `python.exe` 原来用跑测试的解释器，现在是临时主目录里一个空的 `python.exe`：安装程序认旧版服务器只看参数里的 `dbmcp_server.py`。
+    - 本地日期（备份文件名里的 `%Y%m%d`）和事件的本地时间原来用 `time.strftime`/`time.localtime`，现在用 `GetLocalTime` 和它与 UTC 的差，不调安装程序用的 `FileTimeToLocalFileTime`；事件的 UTC 时间、`saxutils.escape`、`os.path.samefile`（换成 canonicalize 后比）、`os.utime`（`File::set_times`）都在测试里手写，不加依赖。
+    - 跑程序时 stdout 照原来严格按 UTF-8 解码；stderr 改成宽松解码。原来跑三个 `.cmd` 时根本不看 stderr，cmd.exe 自己的提示是控制台代码页。
+  - 负向对照：`TOOL_TIMEOUT_S` 120 改成 121，`install_registers_everywhere_and_uninstall_takes_it_away` 变红（Codex 那段文本不同）；智能应用控制的提示从“状态为 1”改成“至少为 1”，`smart_app_control_state` 变红（状态 2 时也提示了）；还原后 `git diff` 里 `rust/src/installer.rs` 没有改动，两个测试都通过。
+  - `cargo xtask check` 通过：dbmcp 50 个单元测试加 72 个集成测试（安装程序 19 个），mailbox 46 个，xtask 47 个；三个 Python 各 98 个（少的 17 个就是搬走的安装程序测试），用时 148 秒（上一批 235 秒）。之后 stderr 改成宽松解码，单独重跑安装程序测试 19 个通过，`cargo clippy --package dbmcp --tests` 没有警告。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

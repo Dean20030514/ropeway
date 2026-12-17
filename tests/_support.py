@@ -27,10 +27,6 @@ for _p in (SRC, TESTS):
 
 from dbmcp import ToolError, image, mailbox, text  # noqa: E402
 
-# dbmcp.exe, the server and the installer (plan item 30): DBMCP_EXE, else the debug build `cargo xtask check` makes
-EXE = os.environ.get("DBMCP_EXE") or os.path.join(ROOT, "build", "rust", "debug", "dbmcp.exe")
-
-
 def assemble_extension(out):
     """`cargo xtask build-blender-ext --out <out>` (plan item 36): the assembled extension's folder. DBMCP_XTASK, the
     program `cargo xtask check` runs the tests from, else cargo on PATH."""

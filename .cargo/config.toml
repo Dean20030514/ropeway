@@ -10,3 +10,8 @@ xtask = "run --quiet --package xtask --"
 jobs = 4 # global rule: build tools use at most 4 workers
 # Build output goes under the repository's ignored build folder: build\rust\debug\dbmcp.exe and so on.
 target-dir = "build/rust"
+
+[env]
+# the same rule for the test programs: libtest runs as many tests at once as the machine has threads (32 here), and the
+# integration tests (rust/tests) each start dbmcp.exe and more
+RUST_TEST_THREADS = "4"

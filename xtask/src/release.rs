@@ -194,6 +194,7 @@ pub fn crates_from(meta: &Value) -> Result<Vec<Crate>, String> {
     }
     let mut rows: Vec<Crate> = found
         .iter()
+        .filter(|id| !members.contains(id.as_str())) // the repository's own crates (mailbox/, plan item 42)
         .filter_map(|id| packages.get(id.as_str()))
         .map(|p| Crate {
             name: p["name"].as_str().unwrap_or_default().to_string(),
@@ -502,8 +503,8 @@ odd
         assert!(read_repo("docs/安装与使用.md").contains(&format!("DazBlenderMCP-{}.zip", version())));
     }
 
-    /// cargo metadata's shape for: dbmcp -> serde_json (normal) -> itoa; -> cc (build); -> a dev-dependency; the
-    /// workspace's xtask, which dbmcp does not use.
+    /// cargo metadata's shape for: dbmcp -> serde_json (normal) -> itoa; -> cc (build); -> a dev-dependency; ->
+    /// the workspace's mailbox crate -> memchr; the workspace's xtask, which dbmcp does not use.
     #[test]
     fn the_crates_are_what_dbmcp_is_built_from() {
         let pkg = |id: &str, name: &str| {
@@ -512,19 +513,23 @@ odd
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         let meta = serde_json::json!({
-            "workspace_members": ["dbmcp", "xtask"],
+            "workspace_members": ["dbmcp", "mailbox", "xtask"],
             "packages": [pkg("dbmcp", "dbmcp"), pkg("xtask", "xtask"), pkg("json", "serde_json"), pkg("itoa", "itoa"),
-                         pkg("dev", "devonly"), pkg("cc", "cc"), pkg("only", "xtask-only")],
+                         pkg("dev", "devonly"), pkg("cc", "cc"), pkg("only", "xtask-only"),
+                         pkg("mailbox", "dbmcp-mailbox"), pkg("memchr", "memchr")],
             "resolve": {"root": null, "nodes": [
-                {"id": "dbmcp", "deps": [dep("json", Value::Null), dep("dev", "dev".into()), dep("cc", "build".into())]},
+                {"id": "dbmcp", "deps": [dep("json", Value::Null), dep("dev", "dev".into()), dep("cc", "build".into()),
+                                         dep("mailbox", Value::Null)]},
                 {"id": "xtask", "deps": [dep("only", Value::Null)]},
                 {"id": "json", "deps": [dep("itoa", Value::Null)]},
+                {"id": "mailbox", "deps": [dep("memchr", Value::Null)]},
                 {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []}, {"id": "only", "deps": []},
+                {"id": "memchr", "deps": []},
             ]},
         });
         let rows = crates_from(&meta).unwrap();
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["cc", "itoa", "serde_json"]);
+        assert_eq!(names, ["cc", "itoa", "memchr", "serde_json"]);
         assert_eq!(rows[1].folder, Path::new("/src/itoa"));
     }
 

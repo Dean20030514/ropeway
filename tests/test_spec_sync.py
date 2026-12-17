@@ -22,10 +22,10 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 TEST_FILES = [os.path.join(TESTS, n) for n in os.listdir(TESTS) if n.startswith("test_") and n.endswith(".py")]
 for _live in ("daz", "blender"):
     TEST_FILES += [os.path.join(TESTS, _live, n) for n in os.listdir(os.path.join(TESTS, _live)) if n.endswith(".py")]
-# plan item 30: the Rust server's unit tests, the part of each file from #[cfg(test)] on (rust/src/records.rs checks
-# its RECORDS against SPEC.md's tables itself)
-RUST_SRC = os.path.join(_support.ROOT, "rust", "src")
-RUST_FILES = [os.path.join(RUST_SRC, n) for n in os.listdir(RUST_SRC) if n.endswith(".rs")]
+# plan item 30: the Rust server's unit tests, the part of each file from #[cfg(test)] on (mailbox/src/records.rs
+# checks its RECORDS against SPEC.md's tables itself); plan item 42: the mailbox crate's
+RUST_SRCS = [os.path.join(_support.ROOT, d, "src") for d in ("rust", "mailbox")]
+RUST_FILES = [os.path.join(s, n) for s in RUST_SRCS for n in os.listdir(s) if n.endswith(".rs")]
 
 
 def parse_tables(text):

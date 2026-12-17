@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "dbmcp-mailbox"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "DazBlenderMCP's mailbox (protocol/SPEC.md): its records, the server's side and the listening side"
+publish = false
+
+# Shared by dbmcp.exe, the Blender extension's module and xtask (plan item 42): serde_json only, so that dbmcp.exe
+# keeps its three crates. preserve_order and float_roundtrip as in rust/Cargo.toml.
+[dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

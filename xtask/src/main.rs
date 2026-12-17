@@ -24,21 +24,14 @@ mod util;
 mod win;
 mod zip;
 
-// The server's own code where a check must agree with it: its mailbox record checks for the samples the plugin's
-// test writes (build-daz-plugin), its presence reading (the client checks wait for their fake apps), its tool
-// definitions and argument checks (tool-choice-check).
+// The server's own code where a check must agree with it: its tool definitions and argument checks
+// (tool-choice-check). The mailbox crate (plan item 42) gives the record checks for the samples the plugin's test
+// writes (build-daz-plugin) and the presence reading (the client checks wait for their fake apps).
 #[allow(dead_code)]
 #[path = "../../rust/src/catalog.rs"]
 mod catalog;
-#[allow(dead_code)]
-#[path = "../../rust/src/mailbox.rs"]
-mod mailbox;
-#[allow(dead_code)]
-#[path = "../../rust/src/records.rs"]
-mod records;
-#[allow(dead_code)]
-#[path = "../../rust/src/text.rs"]
-mod text;
+
+use dbmcp_mailbox::{mailbox, records, text};
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
   check [--only-this-python]

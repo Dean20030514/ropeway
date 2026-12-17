@@ -7,12 +7,14 @@
 //! the same rules as src/dbmcp/mailbox.py, whose `Listener` the Blender extension keeps using. Adapted, through that
 //! file, from DazBlenderBridge's mailbox (same author, GPL-3.0-or-later).
 //!
-//!     <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
-//!     <root>/inbox/<app>-<pid>/<id>.json   Request for that program
-//!     <root>/inbox/<app>-<pid>/<id>.claim  Marker: whoever creates it first owns the request (M7)
-//!     <root>/inbox/<app>-<pid>/<id>.stop   Marker: the sender asks the receiver to stop request <id> (M17)
-//!     <root>/replies/<id>.json             Reply to request <id>
-//!     <root>/results/<id>/<file>           Files that the reply's image blocks name
+//! ```text
+//! <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
+//! <root>/inbox/<app>-<pid>/<id>.json   Request for that program
+//! <root>/inbox/<app>-<pid>/<id>.claim  Marker: whoever creates it first owns the request (M7)
+//! <root>/inbox/<app>-<pid>/<id>.stop   Marker: the sender asks the receiver to stop request <id> (M17)
+//! <root>/replies/<id>.json             Reply to request <id>
+//! <root>/results/<id>/<file>           Files that the reply's image blocks name
+//! ```
 
 use crate::text;
 use crate::records;

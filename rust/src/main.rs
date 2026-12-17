@@ -11,12 +11,11 @@
 mod catalog;
 mod content;
 mod installer;
-mod mailbox;
-mod records;
 mod server;
-mod text;
 mod toml;
 mod win;
+
+use dbmcp_mailbox::{mailbox, text};
 
 use serde_json::Value;
 use std::path::PathBuf;

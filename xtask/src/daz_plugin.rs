@@ -9,8 +9,9 @@
 //!   --out  build folder (default: build/daz-plugin)
 //! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH). Heavy: a native build, 4
 //! workers. The test writes one presence and one reply into a temporary folder; they must pass the mailbox validator
-//! of `src/dbb_format` (run with Python until plan item 29). Exit code 0 = built and tested, 1 = a step failed, 2 = a
-//! tool or folder is missing.
+//! of `src/dbb_format` (run with Python until plan item 29). A full build that passed leaves `STAMP` in the build
+//! folder for `cargo xtask build-release`. Exit code 0 = built and tested, 1 = a step failed, 2 = a tool or folder is
+//! missing.
 
 use crate::util::{self, TempDir, take_value, walk};
 use std::path::{Path, PathBuf};
@@ -168,7 +169,44 @@ pub fn main(args: &[String]) -> u8 {
         println!("sample: {e}");
     }
     println!("samples: {}", if errors.is_empty() { "ok (presence and reply pass the Python validator)" } else { "FAIL" });
+    if errors.is_empty()
+        && with_sdk(&out)
+        && let Err(e) = write_stamp(&out)
+    {
+        println!("writing {STAMP}: {e}");
+        return 1;
+    }
     u8::from(!errors.is_empty())
+}
+
+/// Written next to the build after a full build (with the SDK) and its test passed: the DLL's SHA-256. MSBuild leaves
+/// the DLL alone when only comments or the test changed, so its time can be older than the sources while it is
+/// current; `cargo xtask build-release` takes this file's time instead when it names the DLL there.
+pub const STAMP: &str = "built-from-sources.txt";
+
+/// Whether the build in `out` built the plugin: CMake keeps DAZ_SDK_DIR in its cache, so a build without --sdk still
+/// builds it after one with.
+fn with_sdk(out: &Path) -> bool {
+    fs::read_to_string(out.join("CMakeCache.txt")).is_ok_and(|cache| {
+        cache.lines().any(|l| l.strip_prefix("DAZ_SDK_DIR:PATH=").is_some_and(|v| !v.trim().is_empty()))
+    })
+}
+
+fn write_stamp(out: &Path) -> std::io::Result<()> {
+    let digest = sha256::file(&out.join("Release").join(crate::release::DLL_NAME))?;
+    fs::write(out.join(STAMP), format!("{digest}\n"))
+}
+
+/// When the DLL in `out` was last built from its sources: the stamp's time if it names this DLL, else the DLL's own.
+pub fn built_at(out: &Path) -> std::io::Result<std::time::SystemTime> {
+    let dll = out.join("Release").join(crate::release::DLL_NAME);
+    let own = fs::metadata(&dll)?.modified()?;
+    let stamp = out.join(STAMP);
+    let names_it = fs::read_to_string(&stamp).ok().is_some_and(|s| sha256::file(&dll).is_ok_and(|d| s.trim() == d));
+    match fs::metadata(&stamp).and_then(|m| m.modified()) {
+        Ok(t) if names_it => Ok(t.max(own)),
+        _ => Ok(own),
+    }
 }
 
 #[cfg(test)]
@@ -189,5 +227,36 @@ mod tests {
         assert!(errors.iter().any(|e| e.starts_with("daz-1.json: ") && !e.contains("validator")), "{errors:?}");
         assert!(errors.contains(&"MailboxReply: expected one file, found 0".to_string()), "{errors:?}");
         assert!(errors.iter().any(|e| e.starts_with("left behind: ") && e.ends_with("left.tmp")), "{errors:?}");
+    }
+
+    /// A DLL MSBuild did not relink counts as built when the stamp names it; a stamp for another DLL does not count.
+    #[test]
+    fn the_stamp_dates_the_build_only_for_its_dll() {
+        use std::time::{Duration, SystemTime};
+        let tmp = scratch("stamp");
+        let out = tmp.path();
+        fs::create_dir_all(out.join("Release")).unwrap();
+        let dll = out.join("Release").join(crate::release::DLL_NAME);
+        fs::write(&dll, b"dll").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(5 * 86400);
+        fs::File::options().write(true).open(&dll).unwrap().set_modified(old).unwrap();
+        assert_eq!(built_at(out).unwrap(), old);
+        write_stamp(out).unwrap();
+        let stamped = fs::metadata(out.join(STAMP)).unwrap().modified().unwrap();
+        assert!(stamped > old);
+        assert_eq!(built_at(out).unwrap(), stamped);
+        fs::write(&dll, b"another dll").unwrap();
+        fs::File::options().write(true).open(&dll).unwrap().set_modified(old).unwrap();
+        assert_eq!(built_at(out).unwrap(), old);
+    }
+
+    #[test]
+    fn the_sdk_is_read_from_cmakes_cache() {
+        let tmp = scratch("cache");
+        assert!(!with_sdk(tmp.path()));
+        fs::write(tmp.path().join("CMakeCache.txt"), "X:BOOL=ON\nDAZ_SDK_DIR:PATH=\n").unwrap();
+        assert!(!with_sdk(tmp.path()));
+        fs::write(tmp.path().join("CMakeCache.txt"), "DAZ_SDK_DIR:PATH=C:/sdk\n").unwrap();
+        assert!(with_sdk(tmp.path()));
     }
 }

@@ -15,7 +15,7 @@
 ## 现状（2026-12-16）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 22、25.2、26–29 项（2026-12-16 起草，同日确认；25.1 同日完成）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 22 项验收 3、第 25.2、26–29 项（2026-12-16 起草，同日确认；25.1 和第 22 项的验收 1、2 同日完成）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`cargo xtask daz-run` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
@@ -131,6 +131,12 @@
   1. `tests/test_installer.py` 的全部场景对 exe 也跑一遍（临时目录重定向），装上的文件、记录文件和退出码与 `install.py` 相同；负向对照：没重定向的步骤、DAZ 开着时都被拒。
   2. 用 `install.py` 装的 0.3.0 记录，exe 能读出并卸载干净。
   3. `tests/accept_release.py` 用新发布包通过（Blender 5.2、5.3，独立 DAZ 实例）。DAZ 部分要真实环境里没有 Ferry 的脚本：先经同意卸掉真实环境的 0.4.0，验收后再装，每步另问（同第 24 项）。
+- 验收 1、2 已完成（2026-12-16）：`packaging/installer`（`ferry-install` crate，约 1490 行，测试 680 行）和共用的 `crates/sha256`；`install.py`、`tests/test_installer.py`（16 个测试）已删，改成 25 个单元测试加 4 个经 `install.cmd` 的测试（`cargo test`）；`install.cmd`、`uninstall.cmd` 只调 exe。依赖 serde_json 1.0.157（`preserve_order`，记录的键序不变）、windows-sys 0.101.0。`cargo xtask build-release` 编 exe（`--target x86_64-pc-windows-msvc`）、按 `cargo metadata` 核对 `THIRD-PARTY-NOTICES.md` 的 crate 表、生成 `THIRD-PARTY-LICENSES.txt`，审计要求两者都在，版本核对加上 crate 的版本；CI 加 Windows 目标的 `cargo check`。候选第 14 条一起做：升级时删掉旧记录独有且没改过的脚本（名字不分大小写），改过的留着。验收结果：
+  1. 比对脚本把 `test_installer.py` 的 15 个场景和下面两个 0.3.0 场景对 `install.py` 和 release 版 exe 各跑一遍，各在自己的临时目录（`--data`、`--content-dir`、`--daz-plugins`、`--program-files`、`BLENDER_USER_RESOURCES`、`TEMP` 都重定向，真实的 Blender 5.2.6、5.3.1 加一个假的 4.5）：17 个场景的退出码、输出（换行符统一后）、装上的文件和哈希、记录全同；没重定向的三步各被拒、DAZ 或 Blender 开着（用改名的 `PING.EXE` 当替身）时对应的步骤跳过，两边一样；跑前跑后真实环境的记录、脚本、插件和两个 Blender 配置未变。负向对照：把五条守护、升级清理、名字比较、`inside` 判断、提权子命令的文件名检查、记录外目录的拒绝、记录缩进各改坏一处，对应测试都变红（11 处）；`build-release` 的 crate 表核对、依赖种类和工作区成员的筛选、审计要求、版本核对改坏后也都变红（6 处）。
+  2. 0.3.0 发布包自带的 `install.py`（与删掉前的相同）装进临时目录后，exe 的 `status` 读出 0.3.0 的记录，`uninstall` 删掉脚本、插件、两个 Blender 的扩展和记录，只剩 Blender 自己的缓存文件（`install.py` 卸载后也一样）；先装 0.3.0 再用 exe 装 0.4.0 再卸载同样干净。
+  - 试打发布包（原 0.4.0 包先挪开，打完删掉、放回，哈希核对未变）：审计通过，比原包多 `ferry-install.exe`、`THIRD-PARTY-LICENSES.txt`，少 `install.py`；DLL、脚本、扩展包等 11 个文件与原包相同。打包时发现 `build-release` 按 DLL 的修改时间判断它是否比 `daz/plugin` 新，25.1 只改了两行注释，MSBuild 不重新链接，`build-daz-plugin` 也消不掉这个拦截；改为 `build-daz-plugin` 带 SDK 编完并通过测试后在构建目录写 `built-from-sources.txt`（DLL 的 SHA-256），`build-release` 在它对得上当前 DLL 时用它的时间（去掉哈希核对后测试变红）。
+  - 与 `install.py` 的差别：提权时以参数重启 exe 自己（UAC 里显示的是没有签名的 `ferry-install.exe`，不再是 `cmd.exe`）；`inside` 按路径分段比较（`install.py` 比字符串开头，`Scripts2` 会被当成 `Scripts` 里面）；记录里含 `/`、`\`、`:` 或 `..` 的名字跳过不删；命令行不认 argparse 的选项缩写；系统错误的说明文字是 Rust 的；安装中途按 Ctrl+C 不写记录。
+  - 验收 3 待做：要先经用户同意卸掉真实环境的 0.4.0（每步另问）。
 
 ### 23. `live-testing.md` 瘦身
 

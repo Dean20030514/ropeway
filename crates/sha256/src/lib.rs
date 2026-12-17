@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! SHA-256 (FIPS 180-4) for the release's SHA256SUMS.txt: the crates this tool may use have none.
+//! SHA-256 (FIPS 180-4), for xtask (the release's SHA256SUMS.txt) and ferry-install (which scripts it installed): the
+//! three crates this repository's Rust code may use (serde_json, flate2, windows-sys) have none.
 
 use std::io::{self, Read};
 use std::path::Path;
@@ -24,6 +25,12 @@ pub struct Sha256 {
     block: [u8; 64],
     filled: usize,
     length: u64,
+}
+
+impl Default for Sha256 {
+    fn default() -> Sha256 {
+        Sha256::new()
+    }
 }
 
 impl Sha256 {
@@ -87,7 +94,7 @@ impl Sha256 {
     }
 }
 
-#[cfg(test)]
+/// The digest of data.
 pub fn hex(data: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(data);

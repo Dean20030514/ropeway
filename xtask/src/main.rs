@@ -13,7 +13,6 @@ mod check;
 mod daz_plugin;
 mod daz_run;
 mod release;
-mod sha256;
 mod util;
 mod win;
 mod zip;

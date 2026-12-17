@@ -1,6 +1,7 @@
 # Plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
 # check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
-# are made on the maintainer's machine (cargo xtask build-release).
+# are made on the maintainer's machine (cargo xtask build-release). The Windows installer (plan item 22) is only
+# type-checked here for its Windows target; its tests that need no Windows run with the others.
 name: CI
 
 on:
@@ -39,9 +40,9 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Rust (latest stable; cargo xtask runs the dev tools)
+      - name: Rust (latest stable; cargo xtask runs the dev tools; the Windows target for the installer)
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
+          rustup toolchain install stable --profile minimal --no-self-update --target x86_64-pc-windows-msvc
           rustup default stable
 
       - name: Cached Rust build
@@ -93,6 +94,9 @@ jobs:
 
       - name: Unit tests (this Python, Blender 5.2 and 5.3 Python)
         run: cargo xtask check --require-blender
+
+      - name: The installer's Windows code compiles
+        run: cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
         run: python -I tools/build_blender_ext.py --zip

@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-# The repository's Rust code (plan items 22 and 25): the development tools (`cargo xtask <command>`, never shipped).
+# The repository's Rust code (plan items 22 and 25): the development tools (`cargo xtask <command>`, never shipped),
+# the installer (packaging/installer, ferry-install.exe in the release package) and the SHA-256 both use.
 [workspace]
-members = ["xtask"]
+members = ["xtask", "packaging/installer", "crates/sha256"]
 resolver = "3"

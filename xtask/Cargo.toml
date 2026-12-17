@@ -16,6 +16,8 @@ publish = false
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
+# SHA-256, shared with ferry-install (crates/sha256)
+sha256 = { package = "ferry-sha256", path = "../crates/sha256" }
 
 # daz-run: processes, the registry, closing Daz's window, local time
 [target.'cfg(windows)'.dependencies]

@@ -3,7 +3,7 @@ rem SPDX-License-Identifier: GPL-3.0-or-later
 rem Copyright (C) 2026 Dean20030514 and Ferry contributors
 rem Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-rem Ferry: remove what install.cmd installed (same Python search, then install.py uninstall).
+rem Ferry: remove what install.cmd installed (ferry-install.exe uninstall).
 setlocal EnableExtensions
 set "FERRY_ACTION=uninstall"
 call "%~dp0install.cmd" %*

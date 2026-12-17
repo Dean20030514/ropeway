@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "ferry-install"
+version = "0.4.0" # Ferry's version: `cargo xtask build-release` checks it with the others
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "Ferry's installer, ferry-install.exe in the release package (plan item 22)"
+publish = false
+
+# What ferry-install.exe is built from: serde_json and windows-sys, as in xtask and DazBlenderMCP, and SHA-256 of our
+# own. preserve_order keeps install.json's keys in the order install.py wrote them.
+[dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha256 = { package = "ferry-sha256", path = "../../crates/sha256" }
+
+# Daz Studio's settings, the running processes, the UAC prompt, the local time
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }

@@ -7,3 +7,6 @@ work/
 release/
 *.blend1
 *.tmp
+# the mailbox module cargo xtask check builds for the tests (plan item 42), and old ones a Python still had loaded
+src/dbmcp/mailbox.pyd
+src/dbmcp/mailbox.pyd.old*

@@ -6,7 +6,11 @@
 
 An interactive Blender listens through a persistent timer on its main thread; background Blender (`blender -b`)
 never listens by itself, since timers do not run there: `blender -b --command dbmcp` runs `serve()`, a blocking loop.
-No thread of our own: Blender's Python API may only be used from its main thread.
+Blender's Python API is used from its main thread only: the mailbox module's own thread (the heartbeat while a tool
+runs, rule B2) only writes the presence file. The mailbox module, mailbox.pyd (plan item 42), is loaded when
+listening starts, not when the extension registers: background Blender loads it only for `--command dbmcp`, and a
+module that cannot load (blocked by Windows, or the old one of an update without a restart) leaves Blender as it is
+and says so in the sidebar.
 """
 
 import argparse
@@ -18,7 +22,7 @@ import tomllib
 import bpy
 
 from . import tools
-from .dbmcp import mailbox
+from .dbmcp import MailboxUnavailable, ToolError, load_mailbox
 
 TICK_S = 0.1  # B2: how often the timer looks at the inbox
 SERVE_SLEEP_S = 0.05
@@ -30,7 +34,8 @@ JOB_WATCHERS = frozenset({"RENDER_OT_render", "OBJECT_OT_bake", "OBJECT_OT_bake_
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_manifest.toml"), "rb") as _f:
     VERSION = tomllib.load(_f)["version"]
 
-state = {"listener": None, "last": "", "allow_python": False}  # allow_python: B5, in memory only
+# allow_python: B5, in memory only; problem: why listening could not start (a fixed text the sidebar shows)
+state = {"listener": None, "last": "", "allow_python": False, "problem": None}
 
 
 def program():
@@ -60,15 +65,23 @@ def is_listening():
 
 
 def root():
-    return state["listener"].root if state["listener"] is not None else mailbox.default_root()
+    return state["listener"].root if state["listener"] is not None else load_mailbox().default_root()
 
 
 def start(folder=None):
     """Start listening on `folder` (default: M1): write the presence; in an interactive Blender also start the
-    timer. Returns the listener."""
+    timer. Returns the listener, or None when the mailbox module cannot be used (`state["problem"]` says why)."""
     if state["listener"] is not None:
         return state["listener"]
-    listener = mailbox.Listener(folder or mailbox.default_root(), "blender", program(), tools.handlers(), busy=busy)
+    try:
+        mailbox = load_mailbox()
+    except MailboxUnavailable as e:
+        state["problem"] = e.note
+        note(f"not listening: {e}")
+        return None
+    state["problem"] = None
+    listener = mailbox.Listener(folder or mailbox.default_root(), "blender", program(), tools.handlers(),
+                                tool_error=ToolError, busy=busy)
     listener.start()
     state["listener"] = listener
     if not bpy.app.background and not bpy.app.timers.is_registered(_tick):
@@ -121,6 +134,8 @@ def serve(argv):
     args = parser.parse_args(argv)
     state["allow_python"] = args.allow_python
     listener = start()
+    if listener is None:
+        return 1
     print(f"DazBlenderMCP: listening pid={listener.pid}", flush=True)
     end = time.monotonic() + args.max_seconds if args.max_seconds > 0 else None
     try:

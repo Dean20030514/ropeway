@@ -16,7 +16,9 @@ mod claude_check;
 mod codex_lease;
 mod daz_plugin;
 mod daz_run;
+mod fakeapp;
 mod job;
+mod pyd;
 mod release;
 mod sha256;
 mod tool_choice;
@@ -36,8 +38,9 @@ use dbmcp_mailbox::{mailbox, records, text};
 const USAGE: &str = "usage: cargo xtask <command> [options]
   check [--only-this-python]
       build dbmcp.exe, cargo test, then every tests/test_*.py with this Python and the Python inside Blender 5.2 and 5.3
-  build-blender-ext [--out <folder>] [--zip]
-      assemble the Blender extension into build/dazblender_mcp; --zip: validate and build its zip with Blender 5.3
+  build-blender-ext [--out <folder>] [--zip] [--debug]
+      assemble the Blender extension into build/dazblender_mcp; --zip: validate and build its zip with Blender 5.3;
+      --debug: with the debug build of its mailbox module
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
       the Daz plugin and its C++ tests (heavy; Visual Studio 2026)
   build-release [--no-blender-build]
@@ -52,7 +55,9 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
   codex-lease-check
       Codex shares the server through connection leases (one codex exec: uses Codex quota; record in work/)
   tool-choice-check --label <label> [--model <alias>] [--tools-file <file>] | --rescore <record>
-      does a model pick the right tools from the definitions? (one claude -p; record in work/tool-choice/)";
+      does a model pick the right tools from the definitions? (one claude -p; record in work/tool-choice/)
+  fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]
+      a fake Daz Studio or Blender that answers with fake tools, for tests and manual tries";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,6 +72,7 @@ fn main() -> ExitCode {
         Some("codex-lease-check") => codex_lease::main(rest),
         Some("lease-proxy") => codex_lease::proxy(rest), // started by Codex in codex-lease-check
         Some("tool-choice-check") => tool_choice::main(rest),
+        Some("fakeapp") => fakeapp::main(rest),
         _ => {
             println!("{USAGE}");
             2

@@ -1,13 +1,15 @@
 # DazBlenderMCP protocol
 
 How the MCP server (`dbmcp.exe`, `rust/src/`) talks to MCP clients over stdio, and to Daz Studio and Blender through
-a local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Python reference: `src/dbmcp/mailbox.py`
-(both ends; the Blender extension and the tests' fake apps run it) and `src/dbmcp/records.py` (the tables below;
-`tests/test_spec_sync.py` keeps them equal).
+a local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Reference: the Rust mailbox crate
+`mailbox/src/` (plan item 42): `mailbox.rs` (both ends' files), `listener.rs` (the listening side) and `records.rs`
+(the tables below; its test `records_match_the_spec` keeps them equal). The server is built with it, and so is the
+Blender extension's mailbox module `mailbox.pyd` (`pyd/`), through which the extension and the tests' fake apps
+listen.
 
 Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
-side); every rule is covered by a test that names it, in `tests/test_*.py` or in a live check under `tests/daz/` or
-`tests/blender/` (`tests/test_spec_sync.py` checks that too).
+side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust unit tests or in a live check
+under `tests/daz/` or `tests/blender/` (`tests/test_spec_sync.py` checks that too).
 
 ## Relation to DazBlenderBridge
 
@@ -672,8 +674,8 @@ enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked li
 B1 to B5 and B2's busy reasons, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14,
 `accept_item9a.py` B15 to B18 with S16, `accept_item13.py` B19 and B3's animation, `accept_item22.py` B20 with S16 and
 B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
-`tests/test_mailbox.py`, B5 by `tests/test_pyrun.py`, and the tools' names and limits against the server's catalog by
-`tests/test_blender_ext.py`.
+the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
+tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
 - **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
   Assistants" is on (the default); `DBMCP_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never

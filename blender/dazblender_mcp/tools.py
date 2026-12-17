@@ -20,7 +20,7 @@ import imbuf
 import mathutils
 
 from .dbmcp import pyrun
-from .dbmcp.mailbox import ToolError, image, text
+from .dbmcp import ToolError, image, text
 
 MAX_TEXT = 200  # B3: text from the file
 MAX_PATH = 500

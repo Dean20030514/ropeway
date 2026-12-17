@@ -19,7 +19,7 @@ import bpy
 import mathutils
 
 from . import tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 num, vec, clip, find_object, invalid = tools.num, tools.vec, tools.clip, tools.find_object, tools.invalid
 

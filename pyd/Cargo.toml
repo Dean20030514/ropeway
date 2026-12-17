@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "dbmcp-pyd"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "The Blender extension's mailbox module, mailbox.pyd (plan item 42): the mailbox crate for Python"
+publish = false
+
+# Built as mailbox.dll and shipped as dbmcp/mailbox.pyd in the Blender extension (`cargo xtask build-blender-ext`).
+# No unit tests here: a test binary would need python3.dll; tests/test_pyd.py runs it in Python 3.13 and later.
+[lib]
+name = "mailbox"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+# PyO3 and the crates it brings are allowed in this crate only (user decision 2026-12-16). abi3-py313: one module
+# for Blender 5.2 and 5.3 (Python 3.13) and the newer Python the tests also use.
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["abi3-py313"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+dbmcp-mailbox = { path = "../mailbox" }

@@ -4,7 +4,7 @@
 
 //! `cargo xtask claude-code-check [--app daz|blender]`: plan item 1's acceptance, Claude Code calls this server
 //! through a temporary MCP config (it replaced tools/claude_code_check.ps1, plan item 36). Touches no user or project
-//! MCP configuration (--mcp-config plus --strict-mcp-config), starts the fake app (tests/fakeapp.py) on a temporary
+//! MCP configuration (--mcp-config plus --strict-mcp-config), starts the fake app (cargo xtask fakeapp) on a temporary
 //! mailbox, runs one `claude -p` (a small amount of Claude usage), and cleans up. The server is DBMCP_EXE, else the
 //! debug build. Exit code 0 = Claude Code called get_app_info and the fake app answered.
 
@@ -46,10 +46,10 @@ pub fn main(args: &[String]) -> u8 {
         println!("no dbmcp.exe (DBMCP_EXE, else build/rust/debug/dbmcp.exe): run cargo build --package dbmcp");
         return 2;
     };
-    let (python, claude) = match (util::require_python("the fake app"), util::which("claude")) {
-        (Ok(p), Some(c)) => (p, c),
+    let (xtask, claude) = match (std::env::current_exe(), util::which("claude")) {
+        (Ok(x), Some(c)) => (x, c),
         (Err(e), _) => {
-            println!("{e}");
+            println!("this program's path (the fake app): {e}");
             return 2;
         }
         (_, None) => {
@@ -72,8 +72,8 @@ pub fn main(args: &[String]) -> u8 {
         println!("{}: {e}", config.display());
         return 2;
     }
-    let fake = Command::new(&python)
-        .args(["-I", &util::slashes(&util::root().join(r"tests\fakeapp.py")), "--app", &app, "--root"])
+    let fake = Command::new(&xtask)
+        .args(["fakeapp", "--app", &app, "--root"])
         .arg(util::slashes(root))
         .args(["--stop-file", &util::slashes(&stop), "--max-seconds", "240"])
         .stdin(Stdio::null())

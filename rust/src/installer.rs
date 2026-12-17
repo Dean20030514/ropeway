@@ -2197,6 +2197,13 @@ fn check_blender(env: &Env, report: &mut Report, blenders: &[((u32, u32), PathBu
         } else {
             report.add(Kind::Ok, format!("{label}：扩展 {ext} 已安装并启用"), &[]);
         }
+        // plan item 42: the extension's mailbox module is a DLL that Code Integrity may block
+        let module = Path::new(s["folder"].as_str().unwrap_or_default()).join(EXT_ID).join("dbmcp").join("mailbox.pyd");
+        if truthy(&s["installed"]) && module.is_file() {
+            let what = format!("{label}：扩展的邮箱模块 mailbox.pyd");
+            let lost = "这个 Blender 不会监听，Blender 这边的工具都用不了";
+            check_blocked(env, report, &module, &Loaded { label: &what, host: "Blender", lost });
+        }
         let ferry = s["ferry"].as_str().filter(|f| !f.is_empty());
         if truthy(&s["ferry_installed"]) && ferry.is_none() {
             report.add(
@@ -2248,7 +2255,7 @@ fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Op
         report.add(Kind::Ok, format!("DAZ Studio 插件：已安装（{}）{same}", show(&dst)), &[]);
     }
     if dst.is_file() {
-        check_blocked(env, report, &dst);
+        check_blocked(env, report, &dst, &Loaded { label: "DAZ Studio 插件", host: "DAZ Studio", lost: "DAZ 这边的工具都用不了" });
     }
     let found = ferry_in_daz(env);
     let where_ = match &found {
@@ -2263,9 +2270,17 @@ fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Op
     );
 }
 
-/// Plan item 29b: Code Integrity blocked the installed plugin (an event 3077 naming it, from when the file was put
-/// there on), so Daz Studio could not load it. Smart App Control's blocks no longer apply once it is off.
-fn check_blocked(env: &Env, report: &mut Report, dll: &Path) {
+/// A DLL of ours that a program loads, for check_blocked: what it is, the program, what is lost without it.
+struct Loaded<'a> {
+    label: &'a str,
+    host: &'a str,
+    lost: &'a str,
+}
+
+/// Plan item 29b: Code Integrity blocked an installed DLL (an event 3077 naming it, from when the file was put there
+/// on), so its program could not load it: the Daz plugin, or the Blender extension's mailbox.pyd (plan item 42).
+/// Smart App Control's blocks no longer apply once it is off.
+fn check_blocked(env: &Env, report: &mut Report, dll: &Path, what: &Loaded<'_>) {
     // a copy keeps the package's modification time; its creation time is when the install wrote it
     let written = fs::metadata(dll).ok().and_then(|m| m.modified().ok().max(m.created().ok()));
     let shown = show(dll);
@@ -2293,15 +2308,13 @@ fn check_blocked(env: &Env, report: &mut Report, dll: &Path) {
     const SAC_FIX: &str = "智能应用控制不给单个程序开例外：要么等有数字签名的版本，要么在 Windows 安全中心 → 应用和浏览器控制 → \
                            智能应用控制设置里把它关掉（关掉后它也不再拦别的没签名的程序）";
     const ADMIN_FIX: &str = "请管理员放行这个文件，或者等有数字签名的版本";
+    let Loaded { label, host, lost } = what;
     let fix = match block.policy.as_str() {
-        _ if sac => format!("{SAC_FIX}；之后重开 DAZ Studio"),
-        "" => format!("是智能应用控制拦的话，{SAC_FIX}；是别的应用控制策略的话，{ADMIN_FIX}。之后重开 DAZ Studio"),
-        _ => format!("{ADMIN_FIX}；之后重开 DAZ Studio"),
+        _ if sac => format!("{SAC_FIX}；之后重开 {host}"),
+        "" => format!("是智能应用控制拦的话，{SAC_FIX}；是别的应用控制策略的话，{ADMIN_FIX}。之后重开 {host}"),
+        _ => format!("{ADMIN_FIX}；之后重开 {host}"),
     };
-    report.fail(
-        format!("DAZ Studio 插件：{when}被{by}拦下，DAZ Studio 载入不了它，DAZ 这边的工具都用不了（代码完整性事件 {CI_BLOCKED}）"),
-        fix,
-    );
+    report.fail(format!("{label}：{when}被{by}拦下，{host} 载入不了它，{lost}（代码完整性事件 {CI_BLOCKED}）"), fix);
 }
 
 fn check_running(env: &Env, report: &mut Report, version: Option<&str>) {
@@ -2360,7 +2373,7 @@ fn status(env: &Env, args: &Args, package: Option<&Path>) -> u8 {
     if env.smart_app_control() == Some(1) {
         report.add(
             Kind::Note,
-            "Windows 的智能应用控制开着：它会拦下没有签名的程序和 DLL，DAZ Studio 可能载入不了本项目的插件，dbmcp.exe 也可能被拦。Blender 扩展是纯 Python，不受影响",
+            "Windows 的智能应用控制开着：它会拦下没有签名的程序和 DLL，DAZ Studio 可能载入不了本项目的插件，Blender 可能载入不了扩展的邮箱模块 mailbox.pyd，dbmcp.exe 也可能被拦",
             &[],
         );
     }

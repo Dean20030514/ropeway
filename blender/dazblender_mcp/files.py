@@ -21,7 +21,7 @@ import time
 import bpy
 
 from . import edit, tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 clip, find_object, invalid = tools.clip, tools.find_object, tools.invalid
 

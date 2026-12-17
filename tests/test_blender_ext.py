@@ -30,13 +30,12 @@ import unittest
 from unittest import mock
 
 import _support
-from dbmcp import __version__, mailbox, pyrun
+from dbmcp import ToolError, __version__, image, mailbox, pyrun, text
 import tooldefs
-from dbmcp.mailbox import ToolError
 
 EXT_ID = "dazblender_mcp"
 EXT = os.path.join(_support.ROOT, "blender", EXT_ID)
-MODULES = ("__init__.py", "records.py", "mailbox.py", "pyrun.py")  # what the extension takes from src/dbmcp
+MODULES = ("__init__.py", "pyrun.py")  # what the extension takes from src/dbmcp, besides the mailbox module
 
 
 def source(name):
@@ -750,7 +749,7 @@ class BlenderExtensionTest(unittest.TestCase):
         out = tempfile.mkdtemp(prefix="dbmcp-ext-")
         self.addCleanup(shutil.rmtree, out, True)
         dest = _support.assemble_extension(out)  # cargo xtask build-blender-ext (plan item 36)
-        self.assertEqual(sorted(os.listdir(os.path.join(dest, "dbmcp"))), sorted(MODULES))
+        self.assertEqual(sorted(os.listdir(os.path.join(dest, "dbmcp"))), sorted(MODULES + ("mailbox.build", "mailbox.pyd")))
         with open(os.path.join(dest, "blender_manifest.toml"), "rb") as f:
             manifest = tomllib.load(f)
         self.assertEqual((manifest["id"], manifest["version"]), (EXT_ID, __version__))
@@ -1080,7 +1079,7 @@ class World:
         base = {"bpy": self.bpy, "ToolError": ToolError, "os": os, "re": re, "json": json, "time": time, "math": math,
                 "hashlib": hashlib, "contextlib": contextlib, "shutil": shutil, "tempfile": tempfile}
         texts = texts or {}
-        self.tools = run_module("tools.py", dict(base, pyrun=pyrun, image=mailbox.image, text=mailbox.text), texts)
+        self.tools = run_module("tools.py", dict(base, pyrun=pyrun, image=image, text=text), texts)
         self.edit = run_module("edit.py", dict(base, tools=self.tools), texts)
         self.files = run_module("files.py", dict(base, tools=self.tools, edit=self.edit), texts)
         self.modifiers = run_module("modifiers.py", dict(base, tools=self.tools, edit=self.edit, files=self.files),
@@ -1572,7 +1571,7 @@ class RenderChildTest(unittest.TestCase):
               "__file__": os.path.join(EXT, "render.py"),
               "bpy": types.SimpleNamespace(app=types.SimpleNamespace(binary_path=sys.executable)),
               "tools": types.SimpleNamespace(invalid=lambda m: ToolError("invalid_arguments", m)),
-              "ToolError": ToolError, "image": mailbox.image, "inbox_path": mailbox.inbox_path}
+              "ToolError": ToolError, "image": image}
         run_module("render.py", ns, {"render.py": render_text} if render_text else {})
         ns.update(dict(STOP_GRACE_S=2.0), **constants)
         if child_text is not None:
@@ -1587,12 +1586,12 @@ class RenderChildTest(unittest.TestCase):
         root = os.path.join(self.tmp, f"mailbox-{n}")
         folder = os.path.join(root, "results", "r1")
         os.makedirs(folder)
-        call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder)
-        copy = os.path.join(folder, "scene.blend")  # python runs it: fakerender.py stands in for the copy
-        shutil.copy(FAKE_RENDER, copy)
         inbox = mailbox.inbox_path(root, "blender", os.getpid())
         os.makedirs(inbox)
         marker = os.path.join(inbox, "r1.stop")
+        call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder, stop_file=marker)
+        copy = os.path.join(folder, "scene.blend")  # python runs it: fakerender.py stands in for the copy
+        shutil.copy(FAKE_RENDER, copy)
         if stop_after == 0:
             open(marker, "w").close()
         elif stop_after is not None:

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Mailbox records (protocol/SPEC.md "Records") and their checks: the server's copy of src/dbmcp/records.py, which
-//! the Blender extension keeps using. The record tables in SPEC.md, RECORDS there and RECORDS here say the same thing
-//! (tests/test_spec_sync.py).
+//! Mailbox records (protocol/SPEC.md "Records") and their checks, for the server and the Blender extension alike
+//! (ported from the Python `src/dbmcp/records.py`, plan items 30 and 42). The record tables in SPEC.md and RECORDS
+//! say the same thing (`records_match_the_spec` below).
 
 use crate::text::{cut, len};
 use serde_json::{Map, Value};
@@ -229,12 +229,16 @@ fn allowed(value: &Value, values: &[&str]) -> bool {
 }
 
 fn check_record(value: &Value, record: &str, place: &str, errors: &mut Vec<String>, strict: bool) {
+    check_fields(value, record, fields(record).expect("a known record"), place, errors, strict);
+}
+
+/// `check_record` against the given fields of `record` (the tests give an older version's).
+fn check_fields(value: &Value, record: &str, record_fields: &[Field], place: &str, errors: &mut Vec<String>, strict: bool) {
     let Some(map) = value.as_object() else {
         errors.push(format!("{place}: expected a {record} object"));
         return;
     };
     let before = errors.len();
-    let record_fields = fields(record).expect("a known record");
     for field in record_fields {
         let path = if place.is_empty() { field.name.to_string() } else { format!("{place}.{}", field.name) };
         let Some(item) = map.get(field.name) else {
@@ -412,6 +416,173 @@ mod tests {
     fn versions() {
         assert!(is_readable(&json!("0.1")));
         assert!(!is_readable(&json!("0.2")) && !is_readable(&json!("1.0")) && !is_readable(&json!(1)));
+    }
+
+    // Ported from tests/test_records.py (plan item 42): rules M3, M5, M11, M12, M13.
+
+    fn program() -> Value {
+        json!({"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": "0.2.0"})
+    }
+
+    fn presence() -> Value {
+        json!({"format": FORMAT, "format_version": VERSION, "program": program(), "pid": 4242,
+            "started": "2026-12-05T10:00:00.000Z", "updated": "2026-12-05T10:00:05.123Z", "busy": false,
+            "tools": ["get_app_info"]})
+    }
+
+    fn request() -> Value {
+        json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-0a1b2c3d4e5f",
+            "created": "2026-12-05T10:00:00.000Z", "deadline": "2026-12-05T10:00:55.000Z",
+            "sender": {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"}, "sender_pid": 77,
+            "tool": "get_app_info", "arguments": {}})
+    }
+
+    fn reply() -> Value {
+        json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-0a1b2c3d4e5f",
+            "created": "2026-12-05T10:00:01.000Z", "program": program(), "pid": 4242, "ok": true,
+            "content": [{"type": "text", "text": "hello"}, {"type": "image", "file": "shot.png", "mime_type": "image/png"}],
+            "error": null, "seconds": 0.25})
+    }
+
+    fn with(mut message: Value, field: &str, value: Value) -> Value {
+        message[field] = value;
+        message
+    }
+
+    #[test]
+    fn samples_are_valid() {
+        for (record, sample) in [("Presence", presence()), ("Request", request()), ("Reply", reply())] {
+            assert_eq!(validate(&sample, record, true), Vec::<String>::new(), "{record}");
+        }
+    }
+
+    #[test]
+    fn versions_and_unknown_fields() {
+        // rule M3
+        assert!(is_readable(&json!("0.1")));
+        for other in [json!("0.2"), json!("1.0"), json!("1"), json!("0.1.0"), Value::Null, json!(1)] {
+            assert!(!is_readable(&other), "{other}");
+        }
+        let newer = with(request(), "format_version", json!("0.2"));
+        assert!(validate(&newer, "Request", false).iter().any(|e| e.contains("format_version")));
+        let extra = with(request(), "future_field", json!(1));
+        assert_eq!(validate(&extra, "Request", false), Vec::<String>::new());
+        assert!(!validate(&extra, "Request", true).is_empty());
+        let wrong = with(request(), "format", json!("dazblender-mailbox"));
+        assert!(!validate(&wrong, "Request", false).is_empty());
+    }
+
+    #[test]
+    fn ids_and_file_names() {
+        // rule M5
+        for bad in [".", "..", "", "a/b", "a\\b", &"x".repeat(101), "a b", "é"] {
+            assert!(!validate(&with(request(), "id", json!(bad)), "Request", true).is_empty(), "{bad}");
+        }
+        for good in ["a", "A-b_c.d", &"x".repeat(100)] {
+            assert_eq!(validate(&with(request(), "id", json!(good)), "Request", true), Vec::<String>::new(), "{good}");
+        }
+        for bad in [".hidden", "../x.png", "a/b.png", "a\\b.png", "", &"x".repeat(101), "C:x.png"] {
+            assert!(!is_file_name(bad), "{bad}");
+        }
+        assert!(is_file_name("shot-1.png"));
+    }
+
+    #[test]
+    fn ok_and_error_agree() {
+        // rule M11
+        let r = with(reply(), "error", json!({"code": "failed", "message": "x"}));
+        assert!(validate(&r, "Reply", true).iter().any(|e| e.contains("must be null")));
+        let r = with(reply(), "ok", json!(false));
+        assert!(validate(&r, "Reply", true).iter().any(|e| e.contains("required when ok is false")));
+        let r = with(r, "error", json!({"code": "failed", "message": "x"}));
+        assert_eq!(validate(&r, "Reply", true), Vec::<String>::new());
+        let r = with(r, "error", json!({"code": "explode", "message": "x"}));
+        assert!(!validate(&r, "Reply", true).is_empty());
+    }
+
+    #[test]
+    fn content_blocks() {
+        // rule M12
+        let bad_blocks = [
+            json!({"type": "text"}),
+            json!({"type": "text", "text": "a", "file": "a.png"}),
+            json!({"type": "image", "file": "a.png"}),
+            json!({"type": "image", "mime_type": "image/png"}),
+            json!({"type": "image", "file": "../a.png", "mime_type": "image/png"}),
+            json!({"type": "image", "file": "a.gif", "mime_type": "image/gif"}),
+            json!({"type": "image", "file": "a.png", "mime_type": "image/png", "text": "x"}),
+            json!({"type": "audio", "file": "a.wav"}),
+        ];
+        for block in bad_blocks {
+            assert!(!validate(&with(reply(), "content", json!([block])), "Reply", true).is_empty(), "{block}");
+        }
+    }
+
+    #[test]
+    fn busy_reason() {
+        // rule M13: why a program is busy; writers keep to the kinds and limits, readers accept more (M3)
+        let dialog = json!({"kind": "dialog", "title": "t".repeat(200), "text": "x".repeat(500),
+            "buttons": vec!["b".repeat(60); 10]});
+        let fine = [
+            dialog.clone(),
+            json!({"kind": "modal_operator", "operator": "TRANSFORM_OT_translate"}),
+            json!({"kind": "tool", "tool": "render_image"}),
+            json!({"kind": "cursor"}),
+            Value::Null,
+        ];
+        for reason in fine {
+            let p = with(with(presence(), "busy", json!(!reason.is_null())), "busy_reason", reason.clone());
+            assert_eq!(validate(&p, "Presence", true), Vec::<String>::new(), "{reason}");
+        }
+        let too_much = [
+            json!({"kind": "weird"}),
+            with(dialog.clone(), "title", json!("t".repeat(201))),
+            with(dialog.clone(), "text", json!("x".repeat(501))),
+            with(dialog.clone(), "buttons", json!(vec!["b"; 11])),
+            with(dialog.clone(), "buttons", json!(["b".repeat(61)])),
+            json!({"kind": "modal_operator", "operator": "o".repeat(101)}),
+            with(dialog.clone(), "extra", json!(1)),
+        ];
+        for reason in too_much {
+            let p = with(with(presence(), "busy", json!(true)), "busy_reason", reason.clone());
+            assert!(!validate(&p, "Presence", true).is_empty(), "a writer must not write {reason}");
+            assert_eq!(validate(&p, "Presence", false), Vec::<String>::new(), "a reader still reads {reason}");
+        }
+        for broken in [json!({"title": "no kind"}), json!("a dialog"), json!({"kind": 3}), with(dialog, "buttons", json!("OK"))] {
+            let p = with(with(presence(), "busy", json!(true)), "busy_reason", broken.clone());
+            assert!(!validate(&p, "Presence", false).is_empty(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn busy_reason_needs_no_new_version() {
+        // rule M3: an older reader, whose Presence has no busy_reason, reads a newer program's presence; a newer
+        // reader reads an older program's presence, which has none
+        let newer = with(with(presence(), "busy", json!(true)), "busy_reason", json!({"kind": "dialog", "title": "Missing Files"}));
+        let older: Vec<Field> = fields("Presence")
+            .unwrap()
+            .iter()
+            .filter(|f| f.name != "busy_reason")
+            .map(|f| Field { name: f.name, kind: f.kind, required: f.required, values: f.values })
+            .collect();
+        let check = |strict| {
+            let mut errors = Vec::new();
+            check_fields(&newer, "Presence", &older, "", &mut errors, strict);
+            errors
+        };
+        assert_eq!(check(false), Vec::<String>::new());
+        assert!(!check(true).is_empty(), "it would not write the field itself");
+        assert!(presence().get("busy_reason").is_none());
+        assert_eq!(validate(&presence(), "Presence", true), Vec::<String>::new());
+    }
+
+    #[test]
+    fn base_types() {
+        assert!(!validate(&with(presence(), "pid", json!(true)), "Presence", true).is_empty());
+        assert!(!validate(&with(presence(), "pid", json!(0)), "Presence", true).is_empty());
+        assert!(!validate(&with(presence(), "updated", json!("2026-12-05 10:00:05")), "Presence", true).is_empty());
+        assert!(!validate(&with(request(), "arguments", json!([])), "Request", true).is_empty());
+        assert!(!validate(&with(reply(), "seconds", json!("1")), "Reply", true).is_empty());
     }
 
     #[test]

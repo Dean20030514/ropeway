@@ -22,7 +22,7 @@ import time
 import bpy
 
 from . import tools
-from .dbmcp.mailbox import ToolError, image, inbox_path
+from .dbmcp import ToolError, image
 
 invalid = tools.invalid
 
@@ -134,7 +134,7 @@ def set_samples(settings, scene, engine, samples, max_seconds, notes):
 
 def stop_marker(call):
     """M17: the marker asking this request to stop, next to the request in this Blender's inbox."""
-    return os.path.join(inbox_path(call.root, "blender", os.getpid()), call.id + ".stop")
+    return call.stop_file
 
 
 def remove(path):

@@ -127,9 +127,10 @@ fn checks(log: &[Value], pids: &[u32], listening: bool, answer: Option<&str>) ->
     (found, json!({"methods": methods, "calls": names, "info_pids": info_pids}))
 }
 
-fn start_fake(python: &Path, root: &Path) -> std::io::Result<Child> {
-    Command::new(python)
-        .args(["-I", &util::slashes(&util::root().join(r"tests\fakeapp.py")), "--app", "daz", "--root"])
+/// A fake Daz Studio (`cargo xtask fakeapp`, which is `xtask`).
+fn start_fake(xtask: &Path, root: &Path) -> std::io::Result<Child> {
+    Command::new(xtask)
+        .args(["fakeapp", "--app", "daz", "--root"])
         .arg(root)
         .args(["--max-seconds", "900"])
         .stdin(Stdio::null())
@@ -145,13 +146,13 @@ pub fn main(args: &[String]) -> u8 {
     }
     let prepared = (|| -> Result<_, String> {
         let exe = server_exe().ok_or("no dbmcp.exe (DBMCP_EXE, else build/rust/debug/dbmcp.exe)")?;
-        let python = util::require_python("the fake apps")?;
+
         let (node, script) = codex()?;
         let xtask = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
         let base = TempDir::new("dbmcp-codex-lease-").map_err(|e| format!("temporary folder: {e}"))?;
-        Ok((exe, python, node, script, xtask, base))
+        Ok((exe, node, script, xtask, base))
     })();
-    let (exe, python, node, script, xtask, base) = match prepared {
+    let (exe, node, script, xtask, base) = match prepared {
         Ok(p) => p,
         Err(e) => {
             println!("{e}");
@@ -162,7 +163,7 @@ pub fn main(args: &[String]) -> u8 {
     let _ = fs::create_dir_all(&root);
     let mut fakes: Vec<Child> = Vec::new();
     for _ in 0..2 {
-        match start_fake(&python, &root) {
+        match start_fake(&xtask, &root) {
             Ok(f) => fakes.push(f),
             Err(e) => println!("starting a fake Daz Studio: {e}"),
         }

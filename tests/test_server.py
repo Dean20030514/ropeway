@@ -17,7 +17,7 @@ import unittest
 
 import _support
 import exe_server
-import fakeapp
+import dbmcp
 from dbmcp import mailbox
 import tooldefs
 
@@ -67,9 +67,9 @@ def drawer():
                 if not call.arguments.get("keep"):
                     os.remove(marker)
                 seen["stopped"].append(call.id)
-                return [mailbox.text(json.dumps({"stopped": True}))]
+                return [dbmcp.text(json.dumps({"stopped": True}))]
             time.sleep(0.02)
-        return [mailbox.text(json.dumps({"stopped": False}))]
+        return [dbmcp.text(json.dumps({"stopped": False}))]
     return draw, seen
 
 
@@ -82,12 +82,12 @@ def zapper():
         seen["calls"].append(dict(call.arguments))
         given = call.arguments.get(CONFIRMED)
         if given is not None and given != seen["fingerprint"]:
-            raise mailbox.ToolError("failed", "changed since the preview")
+            raise dbmcp.ToolError("failed", "changed since the preview")
         if given is None and call.arguments["target"] != "new":
-            return [mailbox.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
+            return [dbmcp.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
                                              "will_delete": [call.arguments["target"]]}))]
         seen["done"].append(call.arguments["target"])
-        return [mailbox.text(json.dumps({"deleted": call.arguments["target"]}))]
+        return [dbmcp.text(json.dumps({"deleted": call.arguments["target"]}))]
     return zap, seen
 
 
@@ -393,7 +393,7 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(r["result"]["isError"])
         self.assertIn("boom", blocks(r)[0])
         self.assertEqual(blocks(r)[1], f"注意：DAZ Studio（pid 7373）里的 DazBlenderMCP 插件是 0.1.9，服务器是 "
-                         f"{fakeapp.VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 "
+                         f"{_support.VERSION}，两边版本不同，有的工具可能用不了或结果不对。请用同一个发布包重新安装（运行 "
                          "install.cmd），再重开 DAZ Studio 和 AI 客户端。")
         self.assertEqual(len(blocks(self.h.tool("get_app_info", rid=13))), 1)
         self.leased("use_instance", {"pid": 7373}, 14, "chat-y")
@@ -402,7 +402,7 @@ class ServerTest(unittest.TestCase):
         # a call that became a job (rule S17): the note comes with its result
         def nap(call):
             time.sleep(float(call.arguments["seconds"]))
-            return [mailbox.text("slept")]
+            return [dbmcp.text("slept")]
         self.h.app(pid=8484, plugin_version="9.9.9", tools={"nap": nap})
         self.h.tool("use_instance", {"pid": 8484}, rid=16)
         self.h.server.detach_s = 0.2
@@ -427,11 +427,11 @@ class ServerTest(unittest.TestCase):
 
         def nap(call):
             time.sleep(float(call.arguments["seconds"]))
-            return [mailbox.text("slept")]
+            return [dbmcp.text("slept")]
 
         def who(pid):
             zap, _ = zapper()
-            return {"get_app_info": lambda call: [mailbox.text(json.dumps({"pid": pid}))], "zap": zap, "nap": nap}
+            return {"get_app_info": lambda call: [dbmcp.text(json.dumps({"pid": pid}))], "zap": zap, "nap": nap}
         self.h.app(pid=4242, tools=who(4242))
         self.h.app(pid=5151, tools=who(5151))
         for rid, lease in ((2, "chat-a"), (3, "chat-b")):
@@ -488,7 +488,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(os.listdir(mailbox.inbox_path(self.h.root, "daz", 1)), [])
         self.h.server.handle_message({"jsonrpc": "2.0", "method": "x"})
         h2 = Harness(self)
-        h2.app(pid=2, tools={"echo": lambda call: [mailbox.text("e")]})
+        h2.app(pid=2, tools={"echo": lambda call: [dbmcp.text("e")]})
         r = h2.tool("get_app_info", rid=1)
         self.assertIn("没有工具 get_app_info", text_of(r))
 
@@ -599,7 +599,7 @@ class ServerTest(unittest.TestCase):
         r = self.h.tool("snapshot", rid=2)
         blocks = r["result"]["content"]
         self.assertEqual([b["type"] for b in blocks], ["text", "image"])
-        self.assertEqual(base64.b64decode(blocks[1]["data"]), fakeapp.tiny_png())
+        self.assertEqual(base64.b64decode(blocks[1]["data"]), _support.tiny_png())
         self.assertEqual(blocks[1]["mimeType"], "image/png")
         self.assertEqual(os.listdir(os.path.join(self.h.root, "results")), [])
         r = self.h.tool("fail", {"message": "坏了"}, rid=3)
@@ -612,7 +612,7 @@ class ServerTest(unittest.TestCase):
     def test_disabled(self):
         # rule D5: a tool the user has to turn on in the program says so, in Chinese, with the program's own words
         def off(call):
-            raise mailbox.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
+            raise dbmcp.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
         self.h.app(tools={"run_daz_script": off})
         r = self.h.tool("run_daz_script", {"code": "1"}, rid=1)
         self.assertTrue(r["result"]["isError"])
@@ -635,7 +635,7 @@ class ServerTest(unittest.TestCase):
         missing = os.path.join(lib, "gone")
 
         def info(call):
-            return [mailbox.text(json.dumps({"app": "DAZ Studio", "content_directories": [lib, missing]}))]
+            return [dbmcp.text(json.dumps({"app": "DAZ Studio", "content_directories": [lib, missing]}))]
         self.h.app(tools={"get_app_info": info})
         found = json.loads(text_of(self.h.tool("search_content", {"query": "Genesis 9 sit"}, rid=1)))
         self.assertEqual(found["directories"], [lib])  # one that does not exist is left out
@@ -662,8 +662,8 @@ class ServerTest(unittest.TestCase):
         def nap(call):
             time.sleep(float(call.arguments.get("seconds", 1)))
             with open(os.path.join(call.results_dir(), "p.png"), "wb") as f:
-                f.write(fakeapp.tiny_png())
-            return [mailbox.text("slept"), mailbox.image("p.png")]
+                f.write(_support.tiny_png())
+            return [dbmcp.text("slept"), dbmcp.image("p.png")]
         h = Harness(self)
         h.server.detach_s = 0.3
         h.server.progress_every_s = 0.1
@@ -683,7 +683,7 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(r["result"]["isError"])
         self.assertEqual([b["type"] for b in blocks], ["text", "image"])
         self.assertEqual(blocks[0]["text"], "slept")
-        self.assertEqual(base64.b64decode(blocks[1]["data"]), fakeapp.tiny_png())
+        self.assertEqual(base64.b64decode(blocks[1]["data"]), _support.tiny_png())
         self.assertIsNone(h.maybe_response(1, wait=0.2))
         self.assertEqual(os.listdir(os.path.join(h.root, "results")), [])
         # taken once
@@ -740,7 +740,7 @@ class ServerTest(unittest.TestCase):
 
         def nap(call):
             time.sleep(float(call.arguments.get("seconds", 1)))
-            return [mailbox.text("slept")]
+            return [dbmcp.text("slept")]
         h = Harness(self)
         h.server.detach_s = 0.3
         h.app(tools={"draw": draw, "nap": nap})
@@ -787,7 +787,7 @@ class ServerTest(unittest.TestCase):
         # to; one that cannot is left alone
         draw, seen = drawer()
         h = Harness(self)
-        h.app(tools={"draw": draw, "nap": lambda call: (time.sleep(0.6), [mailbox.text("slept")])[1]})
+        h.app(tools={"draw": draw, "nap": lambda call: (time.sleep(0.6), [dbmcp.text("slept")])[1]})
         for rid, name in ((1, "draw"), ("c-2", "nap")):
             h.server.handle_message({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
                                      "params": {"name": name, "arguments": {"seconds": 8}}})

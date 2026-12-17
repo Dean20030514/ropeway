@@ -16,7 +16,7 @@ import bpy
 from bpy_extras import anim_utils
 
 from . import edit, tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
 INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum

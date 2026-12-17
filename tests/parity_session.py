@@ -33,7 +33,7 @@ if __name__ == "__main__":  # run as a script with -I: tests/ is not on sys.path
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _support  # noqa: E402
-import fakeapp  # noqa: E402
+import dbmcp  # noqa: E402
 from dbmcp import mailbox  # noqa: E402
 import tooldefs  # noqa: E402
 
@@ -149,7 +149,7 @@ def normalize(lines, paths):
     text = re.sub(r"仍不行时运行发布包里的 status\.cmd 自检，或在命令行运行 .*?status。", "<self-check>", text)
     # the server's version in serverInfo and the fake plugins' (of the same version): a release keeps the session.
     # Only there: a tool's description may name another program's version that happens to be the same
-    version = re.escape(fakeapp.VERSION)
+    version = re.escape(_support.VERSION)
     text = re.sub(r'(serverInfo":\{[^{}]*"version":")' + version + '"', r'\1<version>"', text)  # and _meta's
     text = re.sub(r'(\\"plugin_version\\": ?\\")' + version + r'\\"', r'\1<version>\\"', text)
     return text
@@ -321,37 +321,37 @@ def run(app, exe=_support.EXE):
         shutil.rmtree(work, True)
 
 def daz_with_apps_started(s, root, lib, stop, threads, listeners):
-    tools = fakeapp.handlers("daz")
+    tools = _support.handlers("daz")
     seen = {"fingerprint": "fp-1"}
 
     def get_app_info(call):
         info = {"app": "DAZ Studio", "app_version": "6.26.0.0", "名字": "测试 \"x\"",
                 "content_directories": [lib, os.path.join(lib, "gone"), 7], "numbers": NUMBERS}
-        return [mailbox.text(json.dumps(info, ensure_ascii=False, separators=(",", ":")))]
+        return [dbmcp.text(json.dumps(info, ensure_ascii=False, separators=(",", ":")))]
 
     def zap(call):
         given = call.arguments.get("_confirmed")
         if given is not None and given != seen["fingerprint"]:
-            raise mailbox.ToolError("failed", "changed since the preview")
+            raise dbmcp.ToolError("failed", "changed since the preview")
         if given is None and call.arguments["target"] != "new":
-            return [mailbox.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
+            return [dbmcp.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
                                              "will_delete": [call.arguments["target"]], "numbers": NUMBERS}, separators=(",", ":")))]
-        return [mailbox.text(json.dumps({"deleted": call.arguments["target"]}, separators=(",", ":")))]
+        return [dbmcp.text(json.dumps({"deleted": call.arguments["target"]}, separators=(",", ":")))]
 
     def off(call):
-        raise mailbox.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
+        raise dbmcp.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
 
-    def snapshot(call):  # fixed bytes: fakeapp's PNG goes through zlib, whose output differs between Pythons
+    def snapshot(call):  # fixed bytes: _support's PNG goes through zlib, whose output differs between Pythons
         with open(os.path.join(call.results_dir(), "shot.png"), "wb") as f:
             f.write(bytes(range(256)) + b"\x89PNG\r\n")
-        return [mailbox.text("viewport"), mailbox.image("shot.png")]
+        return [dbmcp.text("viewport"), dbmcp.image("shot.png")]
 
     def export_to_blender(call):
-        return [mailbox.text(json.dumps({"manifest": "C:/exports/G9-1/manifest.json", "bridge_version": "0.12",
+        return [dbmcp.text(json.dumps({"manifest": "C:/exports/G9-1/manifest.json", "bridge_version": "0.12",
                                          "next": "import it", "numbers": NUMBERS}, ensure_ascii=False, separators=(",", ":")))]
 
     def import_daz_package(call):
-        return [mailbox.text(json.dumps({"bridge_version": "0.13", "objects": ["Genesis 9", "头发"],
+        return [dbmcp.text(json.dumps({"bridge_version": "0.13", "objects": ["Genesis 9", "头发"],
                                          "arguments": call.arguments}, ensure_ascii=False, separators=(",", ":")))]
 
     tools.update(get_app_info=get_app_info, zap=zap, run_daz_script=off, export_to_blender=export_to_blender,

@@ -17,7 +17,7 @@ import os
 import bpy
 
 from . import edit, modifiers, tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 vec, clip, invalid = tools.vec, tools.clip, tools.invalid
 

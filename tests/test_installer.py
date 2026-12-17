@@ -22,7 +22,6 @@ import unittest
 from xml.sax.saxutils import escape
 
 import _support
-from dbmcp import mailbox
 
 EXE = _support.EXE
 BEGIN = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd"
@@ -561,8 +560,7 @@ class Setup:
         return exe
 
     def listen(self, plugin_version):
-        listener = mailbox.Listener(self.mailbox, "daz", dict(_support.DAZ, plugin_version=plugin_version), {},
-                                    pid=4242)
+        listener = _support.listener(self.mailbox, tools={}, plugin_version=plugin_version)
         listener.start()
         self.listeners.append(listener)
 
@@ -584,11 +582,11 @@ class Setup:
 SAC_POLICY = "VerifiedAndReputableDesktop"  # Smart App Control's policy while it enforces
 
 
-def ci_block(s, policy=SAC_POLICY, after_s=60.0, file=None):
-    """(XML, when) of a Code Integrity block event (3077) naming the installed Daz plugin `after_s` after the file was
-    written (plan item 29b). Made after this machine's template of the event, not a real one: Smart App Control is off
-    here. Windows writes the file as \\Device\\HarddiskVolumeN\\ and the rest of the path."""
-    dll = os.path.join(s.plugins, DLL)
+def ci_block(s, policy=SAC_POLICY, after_s=60.0, file=None, dll=None):
+    """(XML, when) of a Code Integrity block event (3077) naming the installed Daz plugin (or `dll`) `after_s` after
+    the file was written (plan item 29b). Made after this machine's template of the event, not a real one: Smart App
+    Control is off here. Windows writes the file as \\Device\\HarddiskVolumeN\\ and the rest of the path."""
+    dll = dll or os.path.join(s.plugins, DLL)
     at = max(os.path.getmtime(dll), os.path.getctime(dll)) + after_s  # getctime: when it was created, on Windows
     when = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "0Z"
     fields = (("FileNameLength", "77"), ("File Name", file or "\\Device\\HarddiskVolume3" + dll[2:]),
@@ -596,6 +594,16 @@ def ci_block(s, policy=SAC_POLICY, after_s=60.0, file=None):
     data = "".join(f"<Data Name='{k}'>{escape(v)}</Data>" for k, v in fields)
     return (f"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>3077</EventID>"
             f"<Version>5</Version><TimeCreated SystemTime='{when}'/></System><EventData>{data}</EventData></Event>"), at
+
+
+def blocked_module(s):
+    """Plan item 42: Blender's extension folder holds its mailbox module, and Code Integrity blocked that file."""
+    folder = temp_dir(s.testcase)
+    module = os.path.join(folder, "dazblender_mcp", "dbmcp", "mailbox.pyd")
+    os.makedirs(os.path.dirname(module))
+    write(module, "a module")
+    s.blender["folder"] = folder
+    s.ci = [ci_block(s, dll=module)[0]]
 
 
 def no_codex_block(s):
@@ -665,6 +673,8 @@ PROBLEMS = [
      "被应用控制策略 Contoso & Lockdown 拦下", "请管理员放行这个文件"),
     ("an unnamed policy blocked the Daz plugin", lambda s: setattr(s, "ci", [ci_block(s, "")[0]]),
      "被Windows 的应用控制拦下", "是别的应用控制策略的话，请管理员放行"),
+    ("Smart App Control blocked Blender's mailbox module", blocked_module,
+     "被智能应用控制拦下，Blender 载入不了它，这个 Blender 不会监听", "之后重开 Blender"),
 ]
 
 # (what, how, the line that is printed): worth knowing, not a problem (exit 0)

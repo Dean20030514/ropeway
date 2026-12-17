@@ -3,14 +3,16 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask check [--only-this-python]`: build dbmcp.exe, run the Rust tests (`cargo test --workspace`), then
-//! every `tests/test_*.py` against the exe with this Python (`python` on PATH) and with the Python inside each
-//! installed Blender (5.2, 5.3). Exit code 0 = all passed. Starts no Blender, only its bundled interpreter: the
-//! mailbox code goes into the Blender extension and must run on Blender's Python 3.13; the tests' fake apps listen
-//! through it. The tests get `DBMCP_EXE` (the debug exe) and `DBMCP_XTASK` (this program, which assembles the
-//! extension for them). Adapted from Ferry's xtask `check.rs` (same author, GPL-3.0-or-later).
+//! `cargo xtask check [--only-this-python]`: build dbmcp.exe and the mailbox module (into src/dbmcp/mailbox.pyd,
+//! which git ignores), run the Rust tests (`cargo test --workspace`), then every `tests/test_*.py` against the exe
+//! with this Python (`python` on PATH) and with the Python inside each installed Blender (5.2, 5.3). Exit code 0 =
+//! all passed. Starts no Blender, only its bundled interpreter: the mailbox module goes into the Blender extension
+//! and must load in Blender's Python 3.13; the tests' fake apps listen through it. The tests get `DBMCP_EXE` (the
+//! debug exe) and `DBMCP_XTASK` (this program, which assembles the extension for them). Adapted from Ferry's xtask
+//! `check.rs` (same author, GPL-3.0-or-later).
 
 use crate::blender::{Blenders, VERSIONS};
+use crate::pyd;
 use crate::util::{self, take_flag};
 use std::path::PathBuf;
 use std::process::Command;
@@ -24,12 +26,23 @@ pub fn main(args: &[String]) -> u8 {
     }
     let root = util::root();
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    for step in [&["build", "--package", "dbmcp"][..], &["test", "--workspace"][..]] {
-        println!("== cargo {}", step.join(" "));
-        if !matches!(Command::new(&cargo).args(step).current_dir(&root).status(), Ok(s) if s.success()) {
-            println!("FAILED: cargo {} (the tests need dbmcp.exe)", step[0]);
-            return 1;
-        }
+    println!("== cargo build --package dbmcp");
+    if !matches!(Command::new(&cargo).args(["build", "--package", "dbmcp"]).current_dir(&root).status(), Ok(s) if s.success()) {
+        println!("FAILED: cargo build (the tests need dbmcp.exe)");
+        return 1;
+    }
+    println!("== cargo build --package dbmcp-pyd, into src/dbmcp/{}", pyd::FILE);
+    let installed = pyd::build(&root, false).and_then(|(module, _)| {
+        pyd::install(&module, &root.join("src").join("dbmcp").join(pyd::FILE)).map_err(|e| format!("copying it: {e}"))
+    });
+    if let Err(e) = installed {
+        println!("FAILED: the mailbox module (the tests need it): {e}");
+        return 1;
+    }
+    println!("== cargo test --workspace");
+    if !matches!(Command::new(&cargo).args(["test", "--workspace"]).current_dir(&root).status(), Ok(s) if s.success()) {
+        println!("FAILED: cargo test");
+        return 1;
     }
 
     let mut interpreters: Vec<(String, Option<PathBuf>)> = vec![("this Python".into(), util::python())];

@@ -3,9 +3,10 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The server's side of the mailbox between the MCP server and Daz Studio or Blender (protocol/SPEC.md "Mailbox"):
-//! the same rules as src/dbmcp/mailbox.py, whose `Listener` the Blender extension keeps using. Adapted, through that
-//! file, from DazBlenderBridge's mailbox (same author, GPL-3.0-or-later).
+//! The mailbox between the MCP server and Daz Studio or Blender (protocol/SPEC.md "Mailbox"): its files, the
+//! server's side, and the claims and releases the listening side (`listener.rs`) makes. Ported from the Python
+//! `src/dbmcp/mailbox.py` (plan items 30 and 42), itself adapted from DazBlenderBridge's mailbox (same author,
+//! GPL-3.0-or-later).
 //!
 //! ```text
 //! <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
@@ -27,6 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+pub const REFRESH_S: f64 = 5.0; // M6: a listener rewrites its presence at least this often
 pub const STALE_S: f64 = 20.0; // M6: a presence older than this belongs to a program that ended
 pub const CLAIM_WAIT_S: f64 = 10.0; // M9: a sender withdraws a request nobody claimed in this time
 pub const SWEEP_AGE_S: f64 = 7200.0; // M14: leftovers older than this are removed
@@ -57,7 +59,12 @@ impl std::fmt::Display for MailboxError {
 /// `$DBMCP_MAILBOX`, else `<home>/.dazblendermcp/mailbox` (M1): not under the system temp folder, which packaged
 /// (MSIX) clients may redirect.
 pub fn default_root() -> PathBuf {
-    if let Some(env) = std::env::var_os(ENV).filter(|v| !v.is_empty()) {
+    root_from(std::env::var_os(ENV))
+}
+
+/// `default_root()` for a given value of DBMCP_MAILBOX.
+pub fn root_from(env: Option<std::ffi::OsString>) -> PathBuf {
+    if let Some(env) = env.filter(|v| !v.is_empty()) {
         return absolute(Path::new(&env));
     }
     home().join(".dazblendermcp").join("mailbox")
@@ -205,10 +212,20 @@ pub fn busy_reason(value: Option<&Value>) -> Option<Value> {
 // ---------------------------------------------------------------- files
 
 /// Run `op`, retrying a sharing violation (a scanner or reader holding the file on Windows).
-fn retry<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    for delay in RETRY_DELAYS {
+pub(crate) fn retry<T>(op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    retry_with(&RETRY_DELAYS, op)
+}
+
+/// What Python's PermissionError covers on Windows, which the Python mailbox retried: access denied (5), and the
+/// sharing (32) and lock (33) violations of a file another program holds open.
+fn is_held(e: &io::Error) -> bool {
+    e.kind() == ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+pub(crate) fn retry_with<T>(delays: &[f64], mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for delay in delays {
         match op() {
-            Err(e) if e.kind() == ErrorKind::PermissionDenied => sleep(Duration::from_secs_f64(delay)),
+            Err(e) if is_held(&e) => sleep(Duration::from_secs_f64(*delay)),
             other => return other,
         }
     }
@@ -252,11 +269,15 @@ pub fn read_message(path: &Path, record: &str) -> Result<Value, MailboxError> {
     Ok(message)
 }
 
-fn remove(path: &Path) -> bool {
+pub(crate) fn remove(path: &Path) -> bool {
     retry(|| fs::remove_file(path)).is_ok()
 }
 
 // ---------------------------------------------------------------- paths
+
+pub fn presence_path(root: &Path, app: &str, pid: i64) -> PathBuf {
+    root.join("presence").join(format!("{app}-{pid}.json"))
+}
 
 pub fn inbox_path(root: &Path, app: &str, pid: i64) -> PathBuf {
     root.join("inbox").join(format!("{app}-{pid}"))
@@ -284,17 +305,53 @@ pub fn results_dir(root: &Path, request_id: &str) -> PathBuf {
     root.join("results").join(request_id)
 }
 
-/// Create `marker` exclusively (M7). True when this call created it.
-fn take_marker(marker: &Path) -> bool {
+/// The request id of `<inbox>/<id>.json` or `<inbox>/<id>.claim`.
+pub fn request_id_of(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for suffix in [".json", CLAIM] {
+        if let Some(id) = name.strip_suffix(suffix) {
+            return id.to_string();
+        }
+    }
+    name
+}
+
+/// Create `marker` exclusively (M7). True when this call created it; false when it already existed, or the inbox
+/// itself is gone.
+pub(crate) fn take_marker(marker: &Path) -> bool {
     fs::OpenOptions::new().write(true).create_new(true).open(marker).is_ok()
+}
+
+/// Claim the request `<inbox>/<id>.json` (M7): true when this receiver now owns it, false when another receiver or a
+/// withdrawing sender was first, or the request is gone.
+pub fn claim(path: &Path) -> bool {
+    let marker = marker_path(path);
+    if !take_marker(&marker) {
+        return false;
+    }
+    if !path.exists() {
+        remove(&marker); // withdrawn and its marker removed before we created ours
+        return false;
+    }
+    true
+}
+
+/// After the reply: remove the request, then its marker (M7, M11).
+pub fn release(path: &Path) {
+    remove(path);
+    remove(&marker_path(path));
 }
 
 // ---------------------------------------------------------------- server side
 
 /// Fresh presences of `app`, oldest first. Stale or unreadable ones are removed when `clean` (M6).
 pub fn listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
+    listeners_at(root, app, now(), clean)
+}
+
+/// `listeners` as seen at time `now` (seconds since the epoch).
+pub fn listeners_at(root: &Path, app: &str, now: f64, clean: bool) -> Vec<Value> {
     let folder = root.join("presence");
-    let now = now();
     let Ok(entries) = fs::read_dir(&folder) else {
         return Vec::new();
     };
@@ -440,6 +497,24 @@ pub fn wait(
     cancelled: &dyn Fn() -> bool,
     poll: f64,
 ) -> Result<Fate, MailboxError> {
+    wait_with(root, app, pid, request_id, timeout_s, claim_timeout, cancelled, poll, &withdraw)
+}
+
+pub(crate) type Withdraw = dyn Fn(&Path, &str, i64, &str) -> bool;
+
+/// `wait` with the given withdrawal (the tests' negative controls give one that never withdraws).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn wait_with(
+    root: &Path,
+    app: &str,
+    pid: i64,
+    request_id: &str,
+    timeout_s: f64,
+    claim_timeout: f64,
+    cancelled: &dyn Fn() -> bool,
+    poll: f64,
+    withdraw: &Withdraw,
+) -> Result<Fate, MailboxError> {
     let start = Instant::now();
     let mut claimed = false;
     let mut next_check = GONE_CHECK_S;
@@ -502,12 +577,16 @@ pub fn result_path(root: &Path, request_id: &str, name: &str) -> Result<PathBuf,
 }
 
 pub fn read_result(root: &Path, request_id: &str, name: &str) -> Result<Vec<u8>, MailboxError> {
+    read_result_at_most(root, request_id, name, MAX_RESULT_BYTES)
+}
+
+pub(crate) fn read_result_at_most(root: &Path, request_id: &str, name: &str, max: u64) -> Result<Vec<u8>, MailboxError> {
     let path = result_path(root, request_id, name)?;
     let quoted = text::quote(name);
     let io = |e: io::Error| MailboxError(format!("cannot read result file {quoted}: {e}"));
     let size = fs::metadata(&path).map_err(io)?.len();
-    if size > MAX_RESULT_BYTES {
-        return Err(MailboxError(format!("result file {quoted} has {size} bytes, more than {MAX_RESULT_BYTES}")));
+    if size > max {
+        return Err(MailboxError(format!("result file {quoted} has {size} bytes, more than {max}")));
     }
     retry(|| fs::read(&path)).map_err(io)
 }

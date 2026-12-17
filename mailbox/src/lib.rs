@@ -5,6 +5,7 @@
 //! DazBlenderMCP's mailbox between the MCP server and Daz Studio or Blender (protocol/SPEC.md), shared by
 //! dbmcp.exe, the Blender extension's module and xtask (plan item 42).
 
+pub mod listener;
 pub mod mailbox;
 pub mod records;
 pub mod text;

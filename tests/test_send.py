@@ -14,6 +14,7 @@ import time
 import unittest
 
 import _support
+import dbmcp
 from dbmcp import mailbox
 from test_server import Harness, text_of
 
@@ -36,17 +37,17 @@ def recorder(answer):
 
 
 def exported(call):
-    return [mailbox.text(json.dumps({"manifest": MANIFEST, "folder": MANIFEST[:-14], "assets": 2,
+    return [dbmcp.text(json.dumps({"manifest": MANIFEST, "folder": MANIFEST[:-14], "assets": 2,
                                      "next": "Blender: import_daz_package with this manifest"}))]
 
 
 def imported(call):
-    return [mailbox.text(json.dumps({"objects": ["Genesis 9", "Genesis 9 Mesh"], "collection": "G9"}))]
+    return [dbmcp.text(json.dumps({"objects": ["Genesis 9", "Genesis 9 Mesh"], "collection": "G9"}))]
 
 
 def failing(code, message):
     def handler(call):
-        raise mailbox.ToolError(code, message)
+        raise dbmcp.ToolError(code, message)
     return handler
 
 
@@ -119,7 +120,7 @@ class SendTest(unittest.TestCase):
     @staticmethod
     def versioned(version, **data):
         """A fake tool answering `data` with DazBlenderBridge's version `version`."""
-        return lambda call: [mailbox.text(json.dumps(dict(data, bridge_version=version)))]
+        return lambda call: [dbmcp.text(json.dumps(dict(data, bridge_version=version)))]
 
     def test_different_bridge_versions(self):
         # rule S18: when both steps name DazBlenderBridge's version and they differ, the result tells the user to
@@ -247,7 +248,7 @@ class SendTest(unittest.TestCase):
 
     def test_an_export_without_a_manifest(self):
         # rule S18: the first step's result must name the package
-        self.apps({"export_to_blender": lambda call: [mailbox.text("done")]}, {"import_daz_package": imported})
+        self.apps({"export_to_blender": lambda call: [dbmcp.text("done")]}, {"import_daz_package": imported})
         r = self.daz.tool("send_to_blender", {"export": {}}, rid=1)
         self.assertTrue(r["result"]["isError"])
         self.assertIn("manifest", text_of(r))

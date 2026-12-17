@@ -3,10 +3,10 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 # The repository's Rust code (plan item 36): the MCP server and installer (rust/, dbmcp.exe in the release package),
-# the mailbox they share (mailbox/, plan item 42) and the development tools (xtask/, `cargo xtask <command>`, never
-# shipped). Run cargo from the repository root.
+# the mailbox it shares with the Blender extension's mailbox.pyd (mailbox/ and pyd/, plan item 42) and the development
+# tools (xtask/, `cargo xtask <command>`, never shipped). Run cargo from the repository root.
 [workspace]
-members = ["mailbox", "rust", "xtask"]
+members = ["mailbox", "pyd", "rust", "xtask"]
 resolver = "3"
 
 [profile.release]

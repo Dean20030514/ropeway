@@ -23,7 +23,7 @@ The checks of a property's value (`settable`, `check_value`) serve edit_shader (
 import bpy
 
 from . import edit, files, tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 num, clip, invalid = tools.num, tools.clip, tools.invalid
 

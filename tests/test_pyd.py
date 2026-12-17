@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""The mailbox module mailbox.pyd (plan item 42) as Python sees it: what crosses between Python and Rust (tool
+outcomes, arguments, results, busy states), the extension's check of its build, and listen.busy(). The mailbox rules
+themselves are the mailbox crate's tests (mailbox/src/listener.rs, records.rs); `cargo xtask check` runs these on
+this Python and on Blender's."""
+
+import ast
+import os
+import subprocess
+import sys
+import time
+import types
+import unittest
+
+import _support
+import dbmcp
+from dbmcp import mailbox
+
+
+def send(root, tool="get_app_info", arguments=None, pid=4242):
+    return mailbox.send(root, "daz", pid, tool, arguments or {}, _support.SERVER, 30.0)["id"]
+
+
+class PydTest(unittest.TestCase):
+    def setUp(self):
+        self.root = _support.mailbox_root(self)
+
+    def test_tool_outcomes(self):
+        # rule M15: ToolError gives its code; any other exception is "failed" with its type; unknown tools are refused
+        listener = _support.listener(self.root, max_per_tick=10)
+        listener.start()
+        sent = {name: send(self.root, name) for name in ("fail", "crash", "bad_result", "nope", "get_app_info")}
+        self.assertEqual(listener.tick(), 5)
+        replies = {name: mailbox.take_reply(self.root, rid) for name, rid in sent.items()}
+        self.assertEqual(replies["fail"]["error"], {"code": "failed", "message": "the fake tool failed"})
+        self.assertEqual(replies["crash"]["error"], {"code": "failed", "message": "RuntimeError: boom"})
+        self.assertEqual(replies["bad_result"]["error"]["code"], "internal")
+        self.assertEqual(replies["nope"]["error"]["code"], "unknown_tool")
+        self.assertEqual(replies["get_app_info"]["ok"], True)
+        # negative control: without ToolError as the expected failure, it is an ordinary exception
+        other = _support.mailbox_root(self)
+        plain = mailbox.Listener(other, "daz", _support.DAZ, _support.handlers(), tool_error=KeyError, pid=4242)
+        plain.start()
+        rid = send(other, "fail")
+        plain.tick()
+        self.assertEqual(mailbox.take_reply(other, rid)["error"], {"code": "failed", "message": "ToolError: the fake tool failed"})
+
+    def test_interrupt_releases_the_request(self):
+        # rule M7: KeyboardInterrupt in a tool stops the tick; the request is released and has no reply
+        def stop(call):
+            raise KeyboardInterrupt
+
+        listener = _support.listener(self.root, tools={"stop": stop})
+        listener.start()
+        rid = send(self.root, "stop")
+        with self.assertRaises(KeyboardInterrupt):
+            listener.tick()
+        self.assertEqual(os.listdir(mailbox.inbox_path(self.root, "daz", 4242)), [])
+        self.assertIsNone(mailbox.take_reply(self.root, rid))
+
+    def test_values_cross_unchanged(self):
+        # rule M12: a call's arguments and a tool's content come through as JSON values; others are refused
+        arguments = {"n": 3, "big": 2 ** 63, "x": 0.1, "none": None, "flag": True, "名字": "头发", "list": [1, [2, {}]]}
+        seen = {}
+
+        def keep(call):
+            seen.update(root=call.root, id=call.id, tool=call.tool, arguments=call.arguments,
+                        stop_file=call.stop_file, results=call.results_dir())
+            return (dbmcp.text("a"), dbmcp.text(seen["arguments"]["名字"]))
+
+        def odd(call):
+            return [{"type": "text", "text": object()}]
+
+        listener = _support.listener(self.root, tools={"keep": keep, "odd": odd}, max_per_tick=10)
+        listener.start()
+        rid, odd_id = send(self.root, "keep", arguments), send(self.root, "odd")
+        listener.tick()
+        self.assertEqual(seen["arguments"], arguments)
+        self.assertEqual((seen["root"], seen["id"], seen["tool"]), (self.root, rid, "keep"))
+        self.assertEqual(seen["stop_file"], os.path.join(mailbox.inbox_path(self.root, "daz", 4242), rid + ".stop"))
+        self.assertTrue(os.path.isdir(seen["results"]))
+        self.assertEqual(mailbox.take_reply(self.root, rid)["content"], [dbmcp.text("a"), dbmcp.text("头发")])
+        error = mailbox.take_reply(self.root, odd_id)["error"]
+        self.assertEqual(error["code"], "internal")
+        self.assertIn("not JSON serializable", error["message"])
+
+    def test_busy_states(self):
+        # rule M13: busy() may return a reason (a dict, its known details kept), True, or something false
+        state = [{"kind": "dialog", "title": "Missing Files", "extra": "dropped", "handle": object()}]
+        listener = _support.listener(self.root, busy=lambda: state[0])
+        listener.start()
+        rid = send(self.root)
+        self.assertEqual(listener.tick(), 0)
+        self.assertEqual(mailbox.listeners(self.root, "daz")[0]["busy_reason"], {"kind": "dialog", "title": "Missing Files"})
+        state[0] = 1
+        listener.tick()
+        presence = mailbox.listeners(self.root, "daz")[0]
+        self.assertEqual((presence["busy"], presence.get("busy_reason")), (True, None))
+        listener.busy = lambda: 1 / 0
+        with self.assertRaises(ZeroDivisionError):
+            listener.tick()
+        listener.busy = None
+        self.assertEqual(listener.tick(), 1)
+        self.assertTrue(mailbox.take_reply(self.root, rid)["ok"])
+
+    def test_heartbeat_while_python_runs(self):
+        # rule B2: the heartbeat is a thread of the module: it refreshes the presence while a Python tool holds the tick
+        seen = []
+
+        def slow(call):
+            end = time.monotonic() + 0.6
+            while time.monotonic() < end:  # busy in Python, not asleep
+                seen.append(mailbox.listeners(self.root, "daz", clean=False)[0])
+            return [dbmcp.text("done")]
+
+        listener = _support.listener(self.root, tools={"slow": slow}, heartbeat_s=0.1)
+        listener.start()
+        first = mailbox.listeners(self.root, "daz")[0]["updated"]
+        send(self.root, "slow")
+        listener.tick()
+        beats = {p["updated"] for p in seen if p["busy"]} - {first}
+        self.assertTrue(beats)
+        self.assertEqual({str(p["busy_reason"]) for p in seen if p["busy"]}, {str({"kind": "tool", "tool": "slow"})})
+
+    def test_attributes(self):
+        listener = _support.listener(self.root, app="blender", pid=77, max_per_tick=3)
+        self.assertEqual((listener.root, listener.app, listener.pid, listener.max_per_tick), (self.root, "blender", 77, 3))
+        listener.max_per_tick = 5
+        self.assertEqual(listener.max_per_tick, 5)
+        self.assertEqual(mailbox.Listener(self.root, "daz", _support.DAZ, {}, tool_error=dbmcp.ToolError).pid, os.getpid())
+        with self.assertRaises(ValueError):
+            mailbox.Listener(self.root, "maya", _support.DAZ, {}, tool_error=dbmcp.ToolError)
+        with self.assertRaises(TypeError):
+            mailbox.Listener(self.root, "daz", _support.DAZ, {})  # tool_error is required
+        self.assertEqual(mailbox.APPS, {"daz": "DAZ Studio", "blender": "Blender"})
+        self.assertEqual(mailbox.__version__, dbmcp.__version__)
+        self.assertEqual(mailbox.default_root({"DBMCP_MAILBOX": self.root}), os.path.abspath(self.root))
+
+    def test_wait_hands_back_a_failing_cancel(self):
+        # rule M9: wait() asks cancelled() from its own loop; an exception there comes back to the caller
+        rid = send(self.root)
+        with self.assertRaises(ZeroDivisionError):
+            mailbox.wait(self.root, "daz", 4242, rid, 5, cancelled=lambda: 1 / 0, poll=0.01)
+        self.assertEqual(mailbox.wait(self.root, "daz", 4242, send(self.root), 5, cancelled=lambda: True), ("cancelled", None))
+
+    def test_build_check(self):
+        # the extension refuses a loaded module that is not the build installed with it (an update without a restart)
+        out = _support.mailbox_root(self)
+        dest = _support.assemble_extension(out)
+        folder = os.path.join(dest, "dbmcp")
+        expected = dbmcp.expected_build(folder)
+        self.assertRegex(expected, r"^\d+\.\d+\.\d+-[0-9a-f]{16}$")
+        # the module installed with it is that build (in a process of its own: one module per file and process)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import mailbox; print(mailbox.BUILD)"
+        loaded = subprocess.run([sys.executable, "-I", "-c", code, folder], capture_output=True, text=True, check=True)
+        self.assertEqual(loaded.stdout.strip(), expected)
+        self.assertIsNone(dbmcp.check_build(types.SimpleNamespace(BUILD=expected), expected))
+        self.assertIsNone(dbmcp.check_build(mailbox, None), "no build file: the repository's own module")
+        problem = dbmcp.check_build(types.SimpleNamespace(BUILD="0.1.0-0000000000000000"), expected)
+        self.assertEqual(problem.note, dbmcp.RESTART)
+        self.assertIsNone(dbmcp.expected_build(self.root))
+
+    def test_blender_busy_reason(self):
+        # rule B2: the Blender extension's listen.busy(), run here with stand-ins for bpy, gives the running job, else
+        # the first modal operator that does not only watch a job, as a busy_reason
+        path = os.path.join(_support.ROOT, "blender", "dazblender_mcp", "listen.py")
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        wanted = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "busy") or (
+            isinstance(n, ast.Assign) and any(getattr(t, "id", None) in ("JOBS", "JOB_WATCHERS") for t in n.targets))]
+        self.assertEqual(len(wanted), 3)
+        jobs, windows = set(), []
+        manager = types.SimpleNamespace(windows=windows)
+        bpy = types.SimpleNamespace(app=types.SimpleNamespace(is_job_running=lambda job: job in jobs),
+                                    context=types.SimpleNamespace(window_manager=manager))
+        namespace = {"bpy": bpy}
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), path, "exec"), namespace)  # our own source
+        busy = namespace["busy"]
+
+        def window(*names):
+            return types.SimpleNamespace(modal_operators=[types.SimpleNamespace(bl_idname=n) for n in names])
+
+        self.assertIsNone(busy())
+        windows.append(window("RENDER_OT_render"))  # it only watches a render that ended
+        self.assertIsNone(busy())
+        windows.append(window("OBJECT_OT_bake", "WM_OT_open_mainfile", "TRANSFORM_OT_translate"))
+        self.assertEqual(busy(), {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"})
+        jobs.add("OBJECT_BAKE")
+        self.assertEqual(busy(), {"kind": "bake"})
+        jobs.add("RENDER")
+        self.assertEqual(busy(), {"kind": "render"})
+        listener = _support.listener(self.root, app="blender", busy=busy)
+        listener.start()
+        jobs.clear()
+        listener.tick()
+        self.assertEqual(mailbox.listeners(self.root, "blender")[0]["busy_reason"],
+                         {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"})
+
+
+if __name__ == "__main__":
+    unittest.main()

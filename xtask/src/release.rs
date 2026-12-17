@@ -6,14 +6,15 @@
 //! `cargo xtask build-release [--no-blender-build]` (plan item 6): release/DazBlenderMCP-<version>/ and
 //! release/DazBlenderMCP-<version>.zip.
 //! - Refuses unless daz/plugin/CMakeLists.txt and rust/Cargo.toml have the version of src/dbmcp (`__version__`),
-//!   CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates in dbmcp.exe.
+//!   CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates in dbmcp.exe
+//!   and in the extension's mailbox.pyd (plan item 42).
 //! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin
 //!   changed is refused, since the tool script is compiled into it (built: the time of build-daz-plugin's stamp when
 //!   it names this DLL, else the DLL's own).
 //! - dbmcp.exe, the server and the installer, is built here: `cargo build --release --package dbmcp` (plan item 30).
 //! - The Blender extension zip is rebuilt with `build-blender-ext --zip` (heavy: starts Blender 5.3 in a throwaway
 //!   profile), unless --no-blender-build is given and dist/ already has this version's zip.
-//! - Writes THIRD-PARTY-LICENSES.txt (the license of each crate compiled into dbmcp.exe, and of Rust's standard
+//! - Writes THIRD-PARTY-LICENSES.txt (the license of each crate compiled into dbmcp.exe or mailbox.pyd, and of Rust's standard
 //!   library) and SHA256SUMS.txt inside the package, <zip>.sha256 next to the zip, and <name>-notes.md (this
 //!   version's CHANGELOG.md entry, for the GitHub release). Installs nothing.
 //! Exit code 0 = built; 1 = a build step failed; 2 = a part is missing or out of date. Adapted from Ferry's xtask
@@ -33,6 +34,9 @@ use std::time::SystemTime;
 
 const TARGET: &str = "x86_64-pc-windows-msvc";
 const EXE: &str = "dbmcp.exe";
+/// The workspace's crates that are shipped, with the crates compiled into them: dbmcp.exe and the Blender
+/// extension's mailbox.pyd (plan item 42).
+const SHIPPED: [&str; 2] = ["dbmcp", "dbmcp-pyd"];
 /// package path: repository path
 pub const TOP_FILES: [(&str, &str); 8] = [
     ("install.cmd", "packaging/install.cmd"),
@@ -137,7 +141,7 @@ pub fn version_problems(version: &str, cmake: &str, cargo: &str, changelog: &str
     problems
 }
 
-/// A crate compiled into dbmcp.exe.
+/// A crate compiled into dbmcp.exe or mailbox.pyd.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Crate {
     pub name: String,
@@ -151,7 +155,7 @@ fn cargo() -> std::ffi::OsString {
     std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
 }
 
-/// The crates compiled into dbmcp.exe, from `cargo metadata`.
+/// The crates compiled into dbmcp.exe or mailbox.pyd, from `cargo metadata`.
 pub fn crates(root: &Path) -> Result<Vec<Crate>, String> {
     let out = Command::new(cargo())
         .args(["metadata", "--format-version", "1", "--offline", "--filter-platform", TARGET])
@@ -165,20 +169,24 @@ pub fn crates(root: &Path) -> Result<Vec<Crate>, String> {
     crates_from(&meta)
 }
 
-/// What dbmcp needs to build and run, by name (the workspace member called dbmcp): its normal and build
-/// dependencies and theirs, not its dev-dependencies.
+/// What the SHIPPED workspace members need to build and run: their normal and build dependencies and theirs, not
+/// their dev-dependencies, nor the workspace's own crates.
 pub fn crates_from(meta: &Value) -> Result<Vec<Crate>, String> {
     let members: BTreeSet<&str> = meta["workspace_members"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let packages: BTreeMap<&str, &Value> =
         meta["packages"].as_array().into_iter().flatten().filter_map(|p| Some((p["id"].as_str()?, p))).collect();
     let nodes: BTreeMap<&str, &Value> =
         meta["resolve"]["nodes"].as_array().into_iter().flatten().filter_map(|n| Some((n["id"].as_str()?, n))).collect();
-    let start = packages
-        .iter()
-        .find(|(id, p)| members.contains(**id) && p["name"] == "dbmcp")
-        .map(|(id, _)| id.to_string())
-        .ok_or("cargo metadata has no dbmcp")?;
-    let (mut found, mut todo) = (BTreeSet::new(), vec![start]);
+    let mut todo = Vec::new();
+    for name in SHIPPED {
+        let start = packages
+            .iter()
+            .find(|(id, p)| members.contains(**id) && p["name"] == name)
+            .map(|(id, _)| id.to_string())
+            .ok_or_else(|| format!("cargo metadata has no {name}"))?;
+        todo.push(start);
+    }
+    let mut found = BTreeSet::new();
     while let Some(id) = todo.pop() {
         let node = nodes.get(id.as_str()).ok_or_else(|| format!("cargo metadata has no node {id}"))?;
         for dep in node["deps"].as_array().into_iter().flatten() {
@@ -233,12 +241,13 @@ pub fn notice_problems(notices: &str, rows: &[Crate]) -> Vec<String> {
         rows.iter().map(|c| (c.name.clone(), c.version.clone(), c.license.clone())).collect();
     let lacks = wanted.difference(&listed).map(|(n, v, l)| format!("THIRD-PARTY-NOTICES.md lacks the crate {n} {v} ({l})"));
     let extra =
-        listed.difference(&wanted).map(|(n, v, _)| format!("THIRD-PARTY-NOTICES.md lists the crate {n} {v}, which {EXE} does not have"));
+        listed.difference(&wanted).map(|(n, v, _)| format!("THIRD-PARTY-NOTICES.md lists the crate {n} {v}, which neither {EXE} nor mailbox.pyd has"));
     lacks.chain(extra).collect()
 }
 
-/// The license file a crate is distributed under here: its MIT one when it offers MIT, else its only one.
-pub fn license_file(folder: &Path) -> Result<PathBuf, String> {
+/// The license files a crate is distributed under here: its MIT one when it offers MIT, else its only one; and, for
+/// a license its expression adds with AND (`(MIT OR Apache-2.0) AND Unicode-3.0`), that license's own file.
+pub fn license_files(folder: &Path, license: &str) -> Result<Vec<PathBuf>, String> {
     let mut names: Vec<String> = fs::read_dir(folder)
         .map_err(|e| format!("{}: {e}", folder.display()))?
         .filter_map(Result::ok)
@@ -246,16 +255,34 @@ pub fn license_file(folder: &Path) -> Result<PathBuf, String> {
         .filter(|n| n.to_uppercase().starts_with("LICENSE") || n.to_uppercase().starts_with("COPYING"))
         .collect();
     names.sort();
-    if let Some(mit) = names.iter().find(|n| n.to_uppercase().contains("MIT")) {
-        return Ok(folder.join(mit));
+    let mut files = Vec::new();
+    // the license (or choice of licenses) before an AND, and each one added with AND
+    let mut terms = license.split(" AND ").map(|t| t.trim_matches(|c| c == '(' || c == ')' || c == ' '));
+    let first = terms.next().unwrap_or_default();
+    let added: Vec<&str> = terms.collect();
+    let named = |n: &&String, term: &str| {
+        let key = term.split(['-', ' ']).next().unwrap_or(term).to_uppercase();
+        n.to_uppercase().contains(&key)
+    };
+    let others: Vec<&String> = names.iter().filter(|n| !added.iter().any(|a| named(n, a))).collect();
+    if let Some(mit) = others.iter().find(|n| n.to_uppercase().contains("MIT")).filter(|_| first.contains("MIT")) {
+        files.push(folder.join(mit));
+    } else {
+        match &others[..] {
+            [only] => files.push(folder.join(only)),
+            _ => return Err(format!("{}: no MIT license and not one license file ({names:?})", folder.display())),
+        }
     }
-    match &names[..] {
-        [only] => Ok(folder.join(only)),
-        _ => Err(format!("{}: no MIT license and not one license file ({names:?})", folder.display())),
+    for term in added {
+        match names.iter().find(|n| named(n, term)) {
+            Some(n) => files.push(folder.join(n)),
+            None => return Err(format!("{}: no license file for {term} ({names:?})", folder.display())),
+        }
     }
+    Ok(files)
 }
-
-/// THIRD-PARTY-LICENSES.txt: Rust's standard library and each crate compiled into dbmcp.exe, with its license.
+/// THIRD-PARTY-LICENSES.txt: Rust's standard library and each crate compiled into dbmcp.exe or mailbox.pyd, with its
+/// license.
 pub fn licenses_text(rows: &[Crate]) -> Result<String, String> {
     let rustc = |arg: &str| -> Result<String, String> {
         let out = Command::new("rustc").arg(arg).output().map_err(|e| format!("rustc {arg}: {e}"))?;
@@ -271,15 +298,16 @@ pub fn licenses_text(rows: &[Crate]) -> Result<String, String> {
         return Err("Rust's MIT.txt has a copyright line of another form".into());
     }
     let mut parts = vec![
-        "dbmcp.exe is built from DazBlenderMCP's source (GPL-3.0-or-later, see LICENSE) with Rust's standard\n\
-         library and the crates below compiled into it. Each is listed with its license expression and the text\n\
-         of the license it is distributed under here (MIT where it offers MIT).\n"
+        "dbmcp.exe and the Blender extension's mailbox.pyd are built from DazBlenderMCP's source\n\
+         (GPL-3.0-or-later, see LICENSE) with Rust's standard library and the crates below compiled into them.\n\
+         Each is listed with its license expression and the text of the license it is distributed under here\n\
+         (MIT where it offers MIT).\n"
             .to_string(),
         format!("Rust standard library {version} (MIT OR Apache-2.0)\n\n{mit}\n"),
     ];
     for c in rows {
-        let text = read(&license_file(&c.folder)?)?;
-        parts.push(format!("{} {} ({})\n\n{}\n", c.name, c.version, c.license, text.trim()));
+        let texts = license_files(&c.folder, &c.license)?.iter().map(|f| read(f).map(|t| t.trim().to_string())).collect::<Result<Vec<_>, _>>()?;
+        parts.push(format!("{} {} ({})\n\n{}\n", c.name, c.version, c.license, texts.join("\n\n")));
     }
     Ok(parts.join(&format!("\n{}\n\n", "=".repeat(80))))
 }
@@ -478,7 +506,7 @@ odd
         assert!(rows.iter().any(|c| c.name == "serde_json"), "{rows:?}");
         assert_eq!(notice_problems(&read_repo("THIRD-PARTY-NOTICES.md"), &rows), Vec::<String>::new());
         for c in &rows {
-            license_file(&c.folder).unwrap();
+            license_files(&c.folder, &c.license).unwrap();
         }
         let table = "| crate | 版本 | 许可 |\n|---|---|---|\n| a-b | 1.0.2 | MIT OR Apache-2.0 |\n| c | 0.1.0 | Zlib |\n";
         let row = |name: &str, version: &str, license: &str| Crate {
@@ -487,7 +515,7 @@ odd
             notice_problems(&format!("{table}| DazBlenderBridge | GPL-3.0-or-later | x |\n"),
                 &[row("a-b", "1.0.2", "MIT OR Apache-2.0"), row("d", "2.0.0", "MIT")]),
             ["THIRD-PARTY-NOTICES.md lacks the crate d 2.0.0 (MIT)",
-             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which dbmcp.exe does not have"]
+             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which neither dbmcp.exe nor mailbox.pyd has"]
         );
     }
 
@@ -504,7 +532,8 @@ odd
     }
 
     /// cargo metadata's shape for: dbmcp -> serde_json (normal) -> itoa; -> cc (build); -> a dev-dependency; ->
-    /// the workspace's mailbox crate -> memchr; the workspace's xtask, which dbmcp does not use.
+    /// the workspace's mailbox crate -> memchr; dbmcp-pyd -> pyo3 and the mailbox crate; the workspace's xtask,
+    /// which neither uses.
     #[test]
     fn the_crates_are_what_dbmcp_is_built_from() {
         let pkg = |id: &str, name: &str| {
@@ -513,24 +542,29 @@ odd
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         let meta = serde_json::json!({
-            "workspace_members": ["dbmcp", "mailbox", "xtask"],
+            "workspace_members": ["dbmcp", "mailbox", "pyd", "xtask"],
             "packages": [pkg("dbmcp", "dbmcp"), pkg("xtask", "xtask"), pkg("json", "serde_json"), pkg("itoa", "itoa"),
                          pkg("dev", "devonly"), pkg("cc", "cc"), pkg("only", "xtask-only"),
-                         pkg("mailbox", "dbmcp-mailbox"), pkg("memchr", "memchr")],
+                         pkg("mailbox", "dbmcp-mailbox"), pkg("memchr", "memchr"), pkg("pyd", "dbmcp-pyd"),
+                         pkg("pyo3", "pyo3")],
             "resolve": {"root": null, "nodes": [
                 {"id": "dbmcp", "deps": [dep("json", Value::Null), dep("dev", "dev".into()), dep("cc", "build".into()),
                                          dep("mailbox", Value::Null)]},
                 {"id": "xtask", "deps": [dep("only", Value::Null)]},
                 {"id": "json", "deps": [dep("itoa", Value::Null)]},
                 {"id": "mailbox", "deps": [dep("memchr", Value::Null)]},
+                {"id": "pyd", "deps": [dep("pyo3", Value::Null), dep("mailbox", Value::Null)]}, {"id": "pyo3", "deps": []},
                 {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []}, {"id": "only", "deps": []},
                 {"id": "memchr", "deps": []},
             ]},
         });
         let rows = crates_from(&meta).unwrap();
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["cc", "itoa", "memchr", "serde_json"]);
+        assert_eq!(names, ["cc", "itoa", "memchr", "pyo3", "serde_json"]);
         assert_eq!(rows[1].folder, Path::new("/src/itoa"));
+        let mut no_pyd = meta.clone();
+        no_pyd["workspace_members"] = serde_json::json!(["dbmcp", "mailbox", "xtask"]);
+        assert_eq!(crates_from(&no_pyd).unwrap_err(), "cargo metadata has no dbmcp-pyd");
     }
 
     #[test]
@@ -539,11 +573,17 @@ odd
         for name in ["LICENSE-APACHE", "LICENSE-MIT", "README.md"] {
             fs::write(tmp.path().join(name), name).unwrap();
         }
-        assert_eq!(license_file(tmp.path()).unwrap(), tmp.path().join("LICENSE-MIT"));
-        fs::remove_file(tmp.path().join("LICENSE-MIT")).unwrap();
-        assert_eq!(license_file(tmp.path()).unwrap(), tmp.path().join("LICENSE-APACHE"));
-        fs::write(tmp.path().join("COPYING"), "x").unwrap();
-        assert!(license_file(tmp.path()).is_err());
+        let p = |name: &str| tmp.path().join(name);
+        assert_eq!(license_files(tmp.path(), "MIT OR Apache-2.0").unwrap(), [p("LICENSE-MIT")]);
+        // a license added with AND comes with its own file; without that file the crate is refused
+        fs::write(p("LICENSE-UNICODE"), "u").unwrap();
+        assert_eq!(license_files(tmp.path(), "(MIT OR Apache-2.0) AND Unicode-3.0").unwrap(), [p("LICENSE-MIT"), p("LICENSE-UNICODE")]);
+        fs::remove_file(p("LICENSE-UNICODE")).unwrap();
+        assert!(license_files(tmp.path(), "(MIT OR Apache-2.0) AND Unicode-3.0").is_err());
+        fs::remove_file(p("LICENSE-MIT")).unwrap();
+        assert_eq!(license_files(tmp.path(), "MIT OR Apache-2.0").unwrap(), [p("LICENSE-APACHE")]);
+        fs::write(p("COPYING"), "x").unwrap();
+        assert!(license_files(tmp.path(), "MIT OR Apache-2.0").is_err());
     }
 
     #[test]

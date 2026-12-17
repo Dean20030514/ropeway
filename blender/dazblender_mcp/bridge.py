@@ -33,7 +33,7 @@ import time
 import bpy
 
 from . import edit, tools
-from .dbmcp.mailbox import ToolError
+from .dbmcp import ToolError
 
 invalid = tools.invalid
 

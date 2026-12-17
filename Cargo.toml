@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+# The repository's Rust code (plan item 36): the MCP server and installer (rust/, dbmcp.exe in the release package)
+# and the development tools (xtask/, `cargo xtask <command>`, never shipped). Run cargo from the repository root.
+[workspace]
+members = ["rust", "xtask"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

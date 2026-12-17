@@ -9,7 +9,7 @@ usage: python -I tests/daz/accept_item13.py
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll in
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins): it refuses to run against another copy. Item 13 adds set_keyframes
 to the plugin's tool list, so the plugin must be rebuilt and installed first (the user's approval and UAC). The run
-goes through tools/daz_run.ps1 (instance McItem13, removed afterwards) with tests/daz/item4a_scene.dsa and
+goes through cargo xtask daz-run (instance McItem13, removed afterwards) with tests/daz/item4a_scene.dsa and
 tests/daz/check_item13.py. Content is read from the user's content library, never written there. Afterwards, with
 Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and token file are
 unchanged, and the instance folder and key are gone. Writes work/daz-runs/item13-<time>.json; exit 0 = everything
@@ -37,7 +37,7 @@ def main(argv):
         print(__doc__)
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")
@@ -47,11 +47,11 @@ def main(argv):
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": 900}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item13", "-Job", job,
-               "-TimeoutSec", "300", "-Then", CHECK, "-ThenTimeoutSec", "900"]
+        cmd = [*DRIVER, "--script", SCENE, "--instance", "Item13", "--job", job,
+               "--timeout", "300", "--then", CHECK, "--then-timeout", "900"]
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     record = {"started": started, "plugin_sha256": digest(BUILT), "driver_exit": r.returncode,
               "seconds": round(time.monotonic() - t, 1), "checks": []}
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)

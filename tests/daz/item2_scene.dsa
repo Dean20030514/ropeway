@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 2 acceptance, Daz side (tests/daz/accept_item2.py runs it through tools/daz_run.ps1): builds a small
+// Plan item 2 acceptance, Daz side (tests/daz/accept_item2.py runs it through cargo xtask daz-run): builds a small
 // scene from code (no user content), records what Daz Studio itself reads about it in truth.json for
 // tests/daz/check_item2.py, and by job.mode:
 //   tools  nothing more (the raw-script switch stays off)

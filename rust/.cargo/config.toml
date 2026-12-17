@@ -1,4 +1,0 @@
-# Build output goes under the repository's ignored build folder.
-[build]
-target-dir = "../build/rust"
-jobs = 4

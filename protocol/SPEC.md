@@ -298,7 +298,7 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 clothing sent alone and simulation with B13's attaching (`tests/daz/accept_item19.py`), D18 and D19 with D8's and
 D17's addresses (`tests/daz/accept_item22.py`), and D2's busy reasons for a dialog (`accept_item2.py`'s `modal`); D3
 to D19 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
-by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plugin.py` runs it).
+by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
   all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
@@ -666,7 +666,7 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
 
 ## Blender side
 
-The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `tools/build_blender_ext.py` copies
+The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
 enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`tests/blender/accept_item3.py`
 B1 to B5 and B2's busy reasons, `accept_item4b.py` B2 and B6 to B12, `accept_item5a.py` B13, `accept_item5b.py` B14,

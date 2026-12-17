@@ -16,7 +16,7 @@ import time
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# dbmcp.exe (plan item 30): DBMCP_EXE, else the debug build tools/check.py makes
+# dbmcp.exe (plan item 30): DBMCP_EXE, else the debug build `cargo xtask check` makes
 SERVER = os.environ.get("DBMCP_EXE") or os.path.join(ROOT, "build", "rust", "debug", "dbmcp.exe")
 
 

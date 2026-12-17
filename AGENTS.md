@@ -18,7 +18,7 @@ before starting work; the index at the end lists what else to read and when.
   afterwards.
 - Never drive the user's running Daz Studio or Blender, through this server or any other (the user's Blender Lab MCP
   connector included), without asking in chat first. Tests start their own processes.
-- Live checks in Daz run in isolated instances only: `-instanceName Mc<Name>`, through `tools\daz_run.ps1`. Remove
+- Live checks in Daz run in isolated instances only: `-instanceName Mc<Name>`, through `cargo xtask daz-run`. Remove
   every `Studio6 [Mc*]` folder and `Studio6[Mc*]` registry key you created after the round (the driver removes its
   own and reports what is left) and say what was removed. Never
   answer a Daz prompt that is the user's own choice, and never close or kill a Daz or Blender process you did not start.
@@ -52,22 +52,23 @@ before starting work; the index at the end lists what else to read and when.
 
 ## Commands
 
-The MCP server and the installer are one Rust program, `dbmcp.exe` (`rust/`). Python, for the tests, the build
-scripts and what the Blender extension ships, uses the standard library only; run it with `python -I` from the
-repository root. Exit code 0 = pass.
+The MCP server and the installer are one Rust program, `dbmcp.exe` (`rust/`); the development tools are
+`cargo xtask <command>` (`xtask/`, never shipped; `cargo xtask` lists them). Run both from the repository root: the
+`xtask` alias, `-j 4` and the build folder `build\rust` are in `.cargo\config.toml` there. Python, for the tests
+and what the Blender extension ships, uses the standard library only; run it with `python -I`. Exit code 0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `python -I tools/check.py` (builds `dbmcp.exe` and runs its unit tests, then all tests against it with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
-| Build `dbmcp.exe`, its unit tests | in `rust\` (cargo reads `rust\.cargo\config.toml` only from there): `cargo build -j 4` (into `build\rust\debug\dbmcp.exe`), `cargo test -j 4` |
+| Before every commit | `cargo xtask check` (builds `dbmcp.exe` and runs its unit tests, then all tests against it with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `build\rust\debug\dbmcp.exe`), `cargo test --workspace` |
 | One test file | `python -I -m unittest discover -s tests -p test_mailbox.py` (tests start `DBMCP_EXE`, else `build\rust\debug\dbmcp.exe`: build it first) |
 | Run the server by hand | `build\rust\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `python -I tests/fakeapp.py --app daz --root <mailbox> [--max-seconds N]` |
-| Claude Code end to end (plan item 1 acceptance) | `pwsh -NoProfile -File tools\claude_code_check.ps1 [-App daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
-| Build the Daz plugin and run its C++ tests (heavy) | `python -I tools/build_daz_plugin.py` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `DBMCP_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
-| One run in an isolated Daz (heavy) | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> -Instance <Name> [-Then <check.py>] [-NoListen] [-RepoScripts] [-BridgeScripts <folder>]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
-| Assemble the Blender extension | `python -I tools/build_blender_ext.py [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
-| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `python -I tools/build_release.py [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe (`tests/test_release.py` checks it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
+| Claude Code end to end (plan item 1 acceptance) | `cargo xtask claude-code-check [--app daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
+| Build the Daz plugin and run its C++ tests (heavy) | `cargo xtask build-daz-plugin` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `DBMCP_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
+| One run in an isolated Daz (heavy) | `cargo xtask daz-run --script <file.dsa> --instance <Name> [--then <check.py>] [--no-listen] [--repo-scripts] [--bridge-scripts <folder>]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
+| Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>] [--zip]` (into `build\dazblender_mcp`; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
+| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `build\rust\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,claude-desktop,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. Claude desktop's folders are then looked for under `<home>\AppData`. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`, `--test-desktop`, `--test-ci-events`) |
 | Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout `tests/tooldefs.py` `text_of` writes; `tests/test_tool_definitions.py` checks it, the form and the budget); a changed argument also needs `python -I tests/test_tool_definitions.py --update` |
 
@@ -77,9 +78,9 @@ for a deliberate change of what the server writes, and say so in the commit.
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 
-- `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`tools/build_blender_ext.py`
+- `src/dbmcp/records.py`, `mailbox.py` and `pyrun.py` go into the Blender extension (`cargo xtask build-blender-ext`
   copies them into its `dbmcp/`): code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative imports only,
-  no `bpy`. `tools/check.py` runs every test on that Python.
+  no `bpy`. `cargo xtask check` runs every test on that Python.
 - A change to the mailbox or the server's behaviour changes `protocol/SPEC.md` with it: the record tables must match
   `records.RECORDS`, and every numbered rule needs a test that names it (`rule M7`); `tests/test_spec_sync.py` checks
   both.
@@ -87,7 +88,7 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   delete: those were measured not to be exclusive on Windows.
 
 - The Daz tool script `daz/plugin/scripts/dbmcp_tools.dsa` is compiled into the DLL; `DBMCP_SCRIPTS=<folder>`
-  (`daz_run.ps1 -RepoScripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
+  (`daz-run --repo-scripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
   writes Latin-1, so non-ASCII goes out as `\uXXXX` escapes built with `String.fromCharCode` or `\x` (an editor tool
   may turn a written `\uXXXX` into the character itself).
 - DS 6.26's `Object.prototype` carries getter-only accessors named after the Qt signals of registered widget classes

@@ -7,7 +7,7 @@
 
 usage: python -I tests/install/accept_item6.py [--package <release folder>] [--no-daz] [--keep]
 
-The release folder (default release/DazBlenderMCP-<version>, from tools/build_release.py) is copied into a folder
+The release folder (default release/DazBlenderMCP-<version>, from cargo xtask build-release) is copied into a folder
 whose path has spaces and Chinese, under work/install-runs/, next to a throwaway home and the folders the clients,
 Blender and Daz Studio are pointed at (CLAUDE_CONFIG_DIR, CODEX_HOME, DSH_HOME, BLENDER_USER_RESOURCES,
 --daz-plugins; Claude desktop's configuration is under the throwaway home's AppData). Old `daz` registrations
@@ -21,7 +21,7 @@ install.cmd and uninstall.cmd as a user runs them:
              project-local `daz` reported; `claude mcp list` connects; Blender 5.2 and 5.3 have the extension;
              status.cmd, the self-check, finds nothing wrong (plan item 26)
   use        each client's registered command reaches a background Blender 5.2 and 5.3 (`--command dbmcp`, which the
-             installed extension provides) and an isolated Daz Studio (tools/daz_run.ps1) that loads the installed
+             installed extension provides) and an isolated Daz Studio (cargo xtask daz-run) that loads the installed
              plugin, the same file as the release's; get_app_info answers with that program's pid. While Daz runs,
              the Daz step skips.
   uninstall  every registration, extension, the plugin and .dazblendermcp gone; the files equal their originals
@@ -52,7 +52,7 @@ from mcp_client import Client, data_of, text_of  # noqa: E402
 from test_installer import CODEX, CODEX_WITHOUT_DAZ, DESKTOP, DSH, DSH_WITHOUT_DAZ  # noqa: E402
 
 NAME = f"DazBlenderMCP-{__version__}"
-DRIVER = os.path.join(ROOT, "tools", "daz_run.ps1")
+DRIVER = ["cargo", "xtask", "daz-run"]  # run with cwd=ROOT (plan item 36)
 DAZ_SCRIPT = os.path.join(ROOT, "tests", "install", "item6_daz.dsa")
 DAZ_CHECK = os.path.join(ROOT, "tests", "install", "check_item6_daz.py")
 DLL = "dsp_DazBlenderMCP.dll"
@@ -499,10 +499,10 @@ class Run:
             json.dump({"registered": reg["daz"], "negative": {
                 "exe": os.path.join(p.package, "dbmcp.exe"), "home": os.path.join(p.base, "daz 开着 家目录"),
                 "plugins": os.path.join(p.base, "daz 开着 plugins")}}, f, ensure_ascii=False)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", DAZ_SCRIPT, "-Instance", "Item6", "-Job", job,
-               "-TimeoutSec", "300", "-Then", DAZ_CHECK, "-ThenTimeoutSec", "300"]
+        cmd = [*DRIVER, "--script", DAZ_SCRIPT, "--instance", "Item6", "--job", job,
+               "--timeout", "300", "--then", DAZ_CHECK, "--then-timeout", "300"]
         print(">", " ".join(cmd), flush=True)
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
         found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
         if r.returncode == 3 or not found:
             self.record["daz_driver"] = r.stdout[-3000:] + r.stderr[-1000:]
@@ -560,7 +560,7 @@ def main(argv):
         return 2
     package = argv[argv.index("--package") + 1] if "--package" in argv else os.path.join(ROOT, "release", NAME)
     if not os.path.isfile(os.path.join(package, "install.cmd")):
-        print(f"no release at {package}: python -I tools/build_release.py first")
+        print(f"no release at {package}: cargo xtask build-release first")
         return 2
     running = {"blender.exe", "dazstudio.exe"} & processes()
     if running:

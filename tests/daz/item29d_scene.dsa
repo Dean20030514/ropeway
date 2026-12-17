@@ -6,8 +6,8 @@
 // Plan item 29d acceptance, the Daz side: makes Iray the active renderer and keeps it from stopping early (quality
 // off, the most samples), so that render_image runs until its max_seconds unless it is stopped (rule M17). The check
 // (tests/daz/check_item29d.py) does the rest through the MCP server. Run with
-//   pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\item29d_scene.dsa -Instance Item29d -RepoScripts
-//        -Then tests\daz\check_item29d.py -ThenTimeoutSec 900
+//   cargo xtask daz-run --script tests\daz\item29d_scene.dsa --instance Item29d --repo-scripts
+//        --then tests\daz\check_item29d.py --then-timeout 900
 // Writes result.json (the settings as set) and done.json into its run folder. Keep this file ASCII.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

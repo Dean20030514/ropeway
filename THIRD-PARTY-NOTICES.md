@@ -15,7 +15,7 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 
 ## 编进 dbmcp.exe 的组件
 
-MCP 服务器和安装程序 `dbmcp.exe` 用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `tools/build_release.py` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发）。
+MCP 服务器和安装程序 `dbmcp.exe` 用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发）。
 
 | crate | 版本 | 许可 |
 |---|---|---|

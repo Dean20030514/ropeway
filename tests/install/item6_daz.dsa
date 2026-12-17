@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 6 acceptance, Daz side (tests/install/accept_item6.py runs it through tools/daz_run.ps1): does nothing
+// Plan item 6 acceptance, Daz side (tests/install/accept_item6.py runs it through cargo xtask daz-run): does nothing
 // but report that Daz Studio is up, so tests/install/check_item6_daz.py can reach the plugin through the commands the
 // installer registered. Writes result.json ({"ok": true}) and done.json into its run folder. Keep this file ASCII.
 (function () {

@@ -79,34 +79,34 @@
 
 ## 试一试（开发用）
 
-需要 Python 3.13 或更新版本（测试和构建脚本只用标准库）和 Rust（`rustup` 装的稳定版）。下面这条先编译 `dbmcp.exe`（MCP 服务器和安装程序）并跑它的单元测试，再拿它跑全部测试：
+需要 Python 3.13 或更新版本（测试只用标准库）和 Rust（`rustup` 装的稳定版）。开发工具都是 `cargo xtask <命令>`，在仓库根目录运行。下面这条先编译 `dbmcp.exe`（MCP 服务器和安装程序）并跑单元测试，再拿它跑全部测试：
 
 ```powershell
-python -I tools/check.py
+cargo xtask check
 ```
 
 编译 DAZ 端插件并跑它的单元测试（需要 DS6 SDK、Visual Studio 2026 和 Qt 6.10.3；只编译，不安装）：
 
 ```powershell
-python -I tools/build_daz_plugin.py
+cargo xtask build-daz-plugin
 ```
 
 组装 Blender 扩展（加 `--zip` 用 Blender 5.3 校验并打包到 `dist/`；只打包，不安装）：
 
 ```powershell
-python -I tools/build_blender_ext.py --zip
+cargo xtask build-blender-ext --zip
 ```
 
 生成发布包（先编好 DAZ 端插件；会编译发布版 `dbmcp.exe`、用 Blender 5.3 重新打包扩展；只生成到 `release/`，不安装）：
 
 ```powershell
-python -I tools/build_release.py
+cargo xtask build-release
 ```
 
 用 Claude Code 端到端试一次（会用掉一点 Claude 额度；只用临时配置，不改你的 MCP 设置）：
 
 ```powershell
-pwsh -NoProfile -File tools\claude_code_check.ps1
+cargo xtask claude-code-check
 ```
 
 ## 许可

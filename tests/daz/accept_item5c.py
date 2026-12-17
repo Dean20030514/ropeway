@@ -8,7 +8,7 @@ usage: python -I tests/daz/accept_item5c.py [--bridge <repo>] [--repo-scripts]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
-copy. The run (instance McItem5c) goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa and
+copy. The run (instance McItem5c) goes through cargo xtask daz-run with tests/daz/item5a_scene.dsa and
 tests/daz/check_item5c.py; DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge,
 which must write exchange format 0.10 or later). export_to_blender writes <run>/pkg-anim (with animation) and
 <run>/pkg-still, which tests/blender/accept_item5c.py imports next. Content is read from the user's content library,
@@ -47,7 +47,7 @@ def main(argv):
         print(f"DazBlenderBridge's Daz scripts not found under {bridge}: give --bridge <repository>")
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")

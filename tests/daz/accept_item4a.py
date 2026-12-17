@@ -8,7 +8,7 @@ usage: python -I tests/daz/accept_item4a.py [--repo-scripts]
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
-copy. The run goes through tools/daz_run.ps1 (instance McItem4a, removed afterwards) with Daz's prompts on, so the
+copy. The run goes through cargo xtask daz-run (instance McItem4a, removed afterwards) with Daz's prompts on, so the
 "new figure or preset?" question is met for real, and with tests/daz/item4a_scene.dsa and tests/daz/check_item4a.py.
 Content is read from the user's content library, never written there; renders go into the run folder. Afterwards,
 with Daz closed: the scene script cleared the scene (nothing to save), the real profile and DazScriptServer's settings
@@ -40,7 +40,7 @@ def main(argv):
         print(__doc__)
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")
@@ -50,12 +50,12 @@ def main(argv):
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": 1200}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item4a", "-Job", job,
-               "-TimeoutSec", "300", "-Then", CHECK, "-ThenTimeoutSec", "1200", "-Prompts"]
-        cmd += ["-RepoScripts"] if repo_scripts else []
+        cmd = [*DRIVER, "--script", SCENE, "--instance", "Item4a", "--job", job,
+               "--timeout", "300", "--then", CHECK, "--then-timeout", "1200", "--prompts"]
+        cmd += ["--repo-scripts"] if repo_scripts else []
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     record = {"started": started, "repo_scripts": repo_scripts, "plugin_sha256": digest(BUILT),
               "driver_exit": r.returncode, "seconds": round(time.monotonic() - t, 1), "checks": []}
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)

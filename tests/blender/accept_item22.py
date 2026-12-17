@@ -54,16 +54,14 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for _p in (os.path.join(ROOT, "tests"), os.path.join(ROOT, "tests", "blender"), os.path.join(ROOT, "src")):
     sys.path.insert(0, _p)
-sys.path.append(os.path.join(ROOT, "tools"))  # last: only for build_blender_ext
 import accept_item3 as item3  # noqa: E402
 import accept_item4b as item4b  # noqa: E402
-import build_blender_ext  # noqa: E402
 from accept_item3 import Instance, blender_exe, blender_pids, profile_snapshot  # noqa: E402
 import tooldefs  # noqa: E402
 from mcp_client import Client, data_of, text_of  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "blender", "item22_scene.py")
-EXT = "bl_ext.user_default." + build_blender_ext.EXT_ID  # the extension as item22_scene.py enables it
+EXT = "bl_ext.user_default.dazblender_mcp"  # the extension as item22_scene.py enables it
 APPLY = [{"op": "apply", "modifier": "Subdivision"}]
 WARNING = "nothing is linked to Surface of 'Material Output': the material renders black"
 

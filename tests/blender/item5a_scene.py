@@ -15,6 +15,7 @@ Rule: protocol/SPEC.md B13 (named by tests/blender/accept_item5a.py, which check
 
 import json
 import os
+import subprocess
 import sys
 import tomllib
 import traceback
@@ -23,12 +24,10 @@ import addon_utils
 import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import build_blender_ext  # noqa: E402
 
 DIR = os.environ["DBMCP_TEST_DIR"]
 BRIDGE_REPO = os.environ["DBMCP_BRIDGE_REPO"]
-MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
+MODULE = "bl_ext.user_default.dazblender_mcp"
 BRIDGE_MODULE = "bl_ext.user_default.dbb_bridge"
 
 
@@ -53,7 +52,8 @@ def install():
     if not mailbox.startswith(DIR):
         raise RuntimeError(f"DBB_MAILBOX must be a scratch folder of this run, not {mailbox!r}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
-    build_blender_ext.assemble(repo)
+    # the repository's extension, assembled by cargo xtask (plan item 36)
+    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
     bridge_builder().assemble(repo)
     for module in (MODULE, BRIDGE_MODULE):
         errors = []

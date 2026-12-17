@@ -9,11 +9,11 @@ Blender 5.2 and 5.3 started from its check, both open at once).
 usage: python -I tests/daz/accept_item19.py [--bridge <repo>] [--versions 5.2,5.3]
 
 Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
-(tools/daz_run.ps1 -RepoScripts, DBMCP_SCRIPTS); the installed dsp_DazBlenderMCP.dll must be there (plan item 13's
+(cargo xtask daz-run --repo-scripts, DBMCP_SCRIPTS); the installed dsp_DazBlenderMCP.dll must be there (plan item 13's
 build or later: its presence must list the catalog's tools, which the check asserts). DazBlenderBridge's Daz scripts
-and Blender extension come from its repository (--bridge, default ..\\DazBlenderBridge; -BridgeScripts, and the
+and Blender extension come from its repository (--bridge, default ..\\DazBlenderBridge; --bridge-scripts, and the
 check's Blenders assemble its extension into their throwaway profiles), never from the Ferry installed in the user's
-real setup. The run goes through tools/daz_run.ps1 (instance McItem19, removed afterwards; run folder
+real setup. The run goes through cargo xtask daz-run (instance McItem19, removed afterwards; run folder
 work/daz-runs/<time>-Item19) with tests/daz/item19_scene.dsa and tests/daz/check_item19.py, which starts the Blenders
 (each with a throwaway profile folder created before start, --factory-startup, its own TEMP/TMP; never the user's
 profile). Content is read from the user's content library, never written there; every package is in the run folder.
@@ -38,7 +38,7 @@ from accept_item2 import BUILT, DRIVER, INSTALLED, ROOT, digest  # noqa: E402
 
 SCENE = os.path.join(ROOT, "tests", "daz", "item19_scene.dsa")
 CHECK = os.path.join(ROOT, "tests", "daz", "check_item19.py")
-TOOL_SCRIPTS = os.path.join(ROOT, "daz", "plugin", "scripts")  # what daz_run.ps1 -RepoScripts gives DBMCP_SCRIPTS
+TOOL_SCRIPTS = os.path.join(ROOT, "daz", "plugin", "scripts")  # what daz-run --repo-scripts gives DBMCP_SCRIPTS
 BLENDER_ROOT = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")  # accept_item3.py's
 LIBRARIES = [r"C:\Users\Public\Documents\My DAZ 3D Library",  # AGENTS.md: the user's content libraries
              os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "DAZ 3D", "Studio", "My Library")]
@@ -131,13 +131,13 @@ def main(argv):
     if not os.path.isfile(INSTALLED):
         print(f"{INSTALLED} is missing: install the plugin first (needs the user's approval and UAC)")
         return 2
-    # -RepoScripts: the tool script is the repository's, whatever DLL is installed; the DLL only has to list the
+    # --repo-scripts: the tool script is the repository's, whatever DLL is installed; the DLL only has to list the
     # catalog's tools (checked in the run). Recorded, not refused, when it differs from build/.
     installed = digest(INSTALLED)
     built = digest(BUILT) if os.path.isfile(BUILT) else None
     if installed != built:
         print(f"note: the installed plugin is not build/daz-plugin's ({installed[:12]} vs {(built or 'none')[:12]}); "
-              "the run uses the repository's tool script (-RepoScripts)", flush=True)
+              "the run uses the repository's tool script (--repo-scripts)", flush=True)
     started = time.strftime("%Y%m%d-%H%M%S")
     since = time.time() - 2
     record = {"started": started, "plugin_installed_sha256": installed, "plugin_built_sha256": built,
@@ -152,16 +152,16 @@ def main(argv):
     with tempfile.TemporaryDirectory(prefix="dbmcp-item19-") as tmp:
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
-            # checkSeconds: the check's watchdog stops its Blenders before daz_run.ps1 would kill the check itself
+            # checkSeconds: the check's watchdog stops its Blenders before daz-run would kill the check itself
             json.dump({"serveSeconds": THEN_SECONDS + 300, "bridgeRepo": bridge.replace("\\", "/"),
                        "bridgeScripts": scripts.replace("\\", "/"), "versions": versions,
                        "simulateSeconds": SIMULATE_SECONDS, "checkSeconds": THEN_SECONDS - 300}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item19", "-Job", job,
-               "-TimeoutSec", "300", "-Then", CHECK, "-ThenTimeoutSec", str(THEN_SECONDS), "-BridgeScripts", scripts,
-               "-RepoScripts"]
+        cmd = [*DRIVER, "--script", SCENE, "--instance", "Item19", "--job", job,
+               "--timeout", "300", "--then", CHECK, "--then-timeout", str(THEN_SECONDS), "--bridge-scripts", scripts,
+               "--repo-scripts"]
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     record["driver_exit"], record["seconds"] = r.returncode, round(time.monotonic() - t, 1)
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
     if r.returncode == 3 or not found:
@@ -180,7 +180,7 @@ def main(argv):
         record["record"] = inner["record"]
     except (OSError, ValueError):
         check("check_item19.py ran", False, summary.get("thenExit"))
-    check("the repository's tool script ran (daz_run.ps1 -RepoScripts: DBMCP_SCRIPTS = daz/plugin/scripts)",
+    check("the repository's tool script ran (daz-run --repo-scripts: DBMCP_SCRIPTS = daz/plugin/scripts)",
           same(summary.get("dbmcpScripts"), TOOL_SCRIPTS), summary.get("dbmcpScripts"))
     check("DBB_SCRIPTS was DazBlenderBridge's repository scripts", same(summary.get("dbbScripts"), scripts),
           summary.get("dbbScripts"))

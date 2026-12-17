@@ -1,6 +1,6 @@
 # 规划
 
-> 状态（2026-12-17 整理）：第 1–15、17–34、39、40、45、46 项完成（第 33、34、39 项 2026-12-16 完成，第 40、45、46 项 2026-12-17 完成）。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的（见该项）。已确认、还没做的是第 36、37、41–44 项。2026-12-17 起草第 45、46 项、把调研得出的做法补进第 35–37、41–44 项，用户同日确认，并把第 42 项挪到第 37 项之前（“已答复（2026-12-17）”）：顺序 45 → 35 → 46 → 40 → 36 → 42 → 37 → 41 → 43 → 44，下一项是 36。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
+> 状态（2026-12-17 整理）：第 1–15、17–34、36、39、40、45、46 项完成（第 33、34、39 项 2026-12-16 完成，第 36、40、45、46 项 2026-12-17 完成）。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的（见该项）。已确认、还没做的是第 37、41–44 项。2026-12-17 起草第 45、46 项、把调研得出的做法补进第 35–37、41–44 项，用户同日确认，并把第 42 项挪到第 37 项之前（“已答复（2026-12-17）”）：顺序 45 → 35 → 46 → 40 → 36 → 42 → 37 → 41 → 43 → 44，下一项是 42。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）；第 15–26 项 2026-12-10 移过去；第 27、30 项、第 16 项作废的旧步骤和之前的状态行 2026-12-11 移过去；第 28、29、31、32 项和 12-10 以前的“已答复” 2026-12-16 移过去；第 33、34、39 项、第 16 项暂停前的步骤和 12-11 的“已答复” 2026-12-17 移过去。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -157,6 +157,42 @@
   - `codex` 是 npm 的 `codex.cmd`，带空格的提示词会碰上 BatBadBut：改调 `node … @openai/codex/bin/codex.js` 或包里自带的 exe。
   - zip 条目按完整路径排序，和旧脚本的顺序不同：新旧发布包按内容逐文件比。
 - 验收：每个子命令做的事和旧脚本相同：`build-release` 打的发布包和旧脚本打的逐文件相同（zip 里的时间戳除外）、SHA-256 文件格式相同；`check` 跑出同样的测试数；`daz-run` 在隔离 DAZ 里跑一次第 2 项验收并清理干净；`claude-code-check` 两个服务器各一次；`build-daz-plugin` 编出的插件 C++ 测试通过。负向对照：zip 里写错一个 CRC，Python 的 `zipfile.testzip()` 报错。（2026-12-16 改，用户选“只要求 zipfile 报错”：原文还要求 Blender 的 `extension validate` 报错，Ferry 同日实测它只读 `blender_manifest.toml`，别的条目 CRC 写错也通过。）
+- 2026-12-17 完成：
+  - 做了什么：
+    - 仓库根是虚拟工作区（成员 `rust`、`xtask`），`Cargo.lock` 和 `[profile.release]` 挪到根，根 `.cargo/config.toml` 设别名、`jobs = 4`、`target-dir = "build/rust"`。
+    - `xtask` 有八个子命令：`check`、`build-blender-ext`、`build-daz-plugin`、`build-release`、`daz-run`、`claude-code-check`、`codex-lease-check`、`tool-choice-check`。
+    - `tools/` 的八个脚本和 `tests/test_release.py` 删掉，后者的 6 个测试改写进 `release.rs`。
+    - 调用它们的测试（`tests/_support.py`、Blender 场景脚本的 `install()`、DAZ 的验收驱动）、AGENTS.md、README、`acceptance.md`、SPEC、`THIRD-PARTY-NOTICES.md` 和插件里的注释都改成 `cargo xtask`。
+    - 只用三个 crate。zip、SHA-256 等模块改自 Ferry，`win.rs` 去掉了非 Windows 的替身。
+    - 服务器的 `catalog`、`mailbox`、`records`、`text` 经 `#[path]` 编进来，插件样例改由 Rust 的 `records.rs` 检查（原来是 Python 的 `records.py`）。
+  - 和规划的出入（交付时报告）：
+    - `daz-run` 的内层仍经 `powershell.exe` 的一行 `Invoke-CimMethod Win32_Process Create` 在包外启动：`windows-sys` 没有 COM 接口。
+    - DLL 新旧的判断：`build-daz-plugin` 编完、测试通过后写戳记，戳记里有 DLL 的 SHA-256。戳记对得上这个 DLL 时，`build-release` 用戳记的时间和 `daz/plugin` 的修改时间比，所以只改了注释时重编一次就行。规划原文是“对得上就算新”，这里还要求戳记不早于源码。
+    - 另加的：
+      - `--then` 检查超时，用 Job Object 结束它整个进程树；
+      - 残留检查只看本次的 `Mc` 实例；
+      - `claude-code-check` 等假应用出现在信箱里（最多 30 s），不再固定睡 800 ms；
+      - `tool-choice-check --rescore <记录>` 按现在的评分器重算旧记录。
+    - 工作区构建嵌入的源码路径从 `src\` 变成 `rust\src\`，所以 `dbmcp.exe` 的字节和旧脚本打的不同，大小相同。
+    - 发布包只是按验收在本机打的，没有发布，也没有安装（第 16 项暂停中）。
+  - 验收：
+    - `build-release` 的包和旧脚本打的逐文件比：13 个文件里 11 个相同，不同的是 `dbmcp.exe` 和它在 `SHA256SUMS.txt` 里那一行（原因见上）。
+      - 发布版 exe 跑 `test_parity`、`test_server` 都通过。
+      - zip 的 13 个条目通过 `testzip`，`.sha256` 格式相同。
+    - `check`：dbmcp 60 个、xtask 48 个 Rust 测试，Python 3.15.3 和 Blender 5.2、5.3 的 Python 3.13.13 各 195 个（原来 201 个，减去移走的 6 个）。
+    - `build-blender-ext` 组装出的 18 个文件和旧脚本的相同。
+    - `build-daz-plugin` 的 14 + 7 个 C++ 测试通过，改注释后重编出的 DLL 仍是 `CAE1FCAD…`。
+    - `daz-run`：第 2 项验收五次运行 76 项全过（`daz-runs/item2-20261217-080501.json`），实例的文件夹和键都已删除。
+    - 客户端检查：
+      - `claude-code-check` 两个服务器各一次通过；
+      - `codex-lease-check` 6 项通过（`codex-lease-20261217-080131`），调用序列和 12-16 的 Python 版记录相同；
+      - `tool-choice-check` 14/14（`tool-choice/20261217-080205-after-item36-rust.json`）。
+      - 这次的记录和 8 份旧记录，用旧 Python 评分器和 `--rescore` 各打一次分，逐行相同。
+    - 从 Blender 里调 `cargo xtask build-blender-ext`：第 3 项验收的后台模式（5.3）有 7 项通过（`blender-runs/item3-20261217-081025`）。
+      - 没过的一项是“本次没启动的 Blender 原样在运行”：别的会话的 Blender 在运行期间从 46684 换成了 43756。第 35 项量的时候也碰到过，和本项无关。
+    - 负向对照：
+      - zip 里写错一个 CRC，Python 的 `zipfile.testzip()` 报错；
+      - 只结束子进程时孙进程还在，Job Object 能把它一起结束。
 
 ### 37. 黑盒测试改成 Rust 集成测试（单独一次改动，可分批）
 
@@ -211,7 +247,7 @@
     - Rust 单元测试改成新写法：`catalog` 加了 enum 的报错，`text` 测紧凑、排序键和引号。
     - 新增 `test_blender_ext` 的 `test_results_are_compact_json` 和 `test_pyrun` 的一条断言。
     - 负向对照各自变红：服务器结果里留一个 `, `，对照会话报出 daz 第 111 行；Blender 的 `reply` 或 `pyrun` 改回带空格，对应的新测试失败。
-    - `tools/check.py` 全过。
+    - `cargo xtask check` 全过。
 
 ### 41. Rust 代码精简
 
@@ -225,13 +261,13 @@
 - 做法（调研第二十四节）：`.pyd` 直接放在扩展包里，manifest 写 `platforms = ["windows-x64"]`（不用 wheel；`--split-platforms` 只按平台筛 wheel，别的文件都进包）；按稳定 ABI 编（`abi3-py313`，Blender 5.2、5.3 都带 `python3.dll`，以后 Blender 换 Python 小版本也能用）。扩展的 `.py` 和 `.pyd` 互查版本：Windows 上载入的 `.pyd` 卸不掉，更新扩展后旧的留在内存里到 Blender 重启（Blender 自己会先改名、下次启动再删），版本不符时说明要重启 Blender。传进传出都是 UTF-8 字符串或字节，接口只有几个函数。
 - 代价：`.pyd` 没签名，开着智能应用控制时 Blender 载不进来（调研：智能应用控制拦的是被载入的模块，宿主签了名也拦；现在纯 Python 的 Blender 端不受影响，本机智能应用控制关着、测不到）：扩展载不进 `.pyd` 时清楚报错，自检报 ✗ 和修法，写进已知问题。扩展变成只给 Windows x64 的平台包。
 - 用 PyO3（用户 2026-12-16 选“用 PyO3 0.30.1”，推荐的是手写稳定接口）：只有编 `.pyd` 的 crate 依赖 PyO3 和它带的 crate，`dbmcp.exe` 仍只用三个 crate（`cargo tree` 核对）；开工时先查 PyO3 当前稳定版；`THIRD-PARTY-NOTICES.md` 的 crate 表随 `.pyd` 补上。
-- 验收：`tools/check.py` 全过；Blender 5.2.6、5.3.1 里扩展照常监听，第 3、4b 项实测重跑；更新扩展（新 `.pyd`）不重启时报出要重启；负向对照：信箱规则改坏一处，Rust 测试和 Blender 实测都报出。
+- 验收：`cargo xtask check` 全过；Blender 5.2.6、5.3.1 里扩展照常监听，第 3、4b 项实测重跑；更新扩展（新 `.pyd`）不重启时报出要重启；负向对照：信箱规则改坏一处，Rust 测试和 Blender 实测都报出。
 - 2026-12-17 加（2026-12-17 确认；用户在对话里选“并进第 37、42 项”）：信箱变成 Rust 以后，假 DAZ/Blender `tests/fakeapp.py`（96 行）也改成 Rust 的测试程序（直接用那个库 crate），同一次改动里删掉；经 `.pyd` 的那几个测试照旧在 Blender 自带的 Python 上跑。
 - 2026-12-17 加（调研第二十五节，2026-12-17 确认）：照 rust-blender-mcp 的做法（`.pyd` 和 `__init__.py` 放一起，`importlib.import_module(".<name>", __package__)`）；后台模式（`bpy.app.background`）不载入 `.pyd`，因为安装程序和自检都开后台 Blender，载入了会让覆盖安装留下被挪开的旧文件，`--command dbmcp` 的无头监听例外（它要用信箱）；`unregister` 停掉 Rust 那边的线程（关掉再启用扩展会再执行模块，但 DLL 和静态数据还在）；和 Ferry 第 29 项的 wheel 各带一份 PyO3，两边只传 str、bytes、dict。
 
 ### 43. DAZ 插件的信箱核心改成 Rust
 
-- 范围：`DbmcpMailbox.cpp`/`.h`（约 480 行）和它的 C++ 测试（约 340 行）改由第 42 项那个 Rust 库编成静态库，经 C 接口链进插件；调 DS6 SDK 的 `DbmcpPlugin.cpp`、`DbmcpBusy.cpp` 留 C++。删掉 C++ 实现和测试，`build_daz_plugin.py` 先编 Rust 库。
+- 范围：`DbmcpMailbox.cpp`/`.h`（约 480 行）和它的 C++ 测试（约 340 行）改由第 42 项那个 Rust 库编成静态库，经 C 接口链进插件；调 DS6 SDK 的 `DbmcpPlugin.cpp`、`DbmcpBusy.cpp` 留 C++。删掉 C++ 实现和测试，`cargo xtask build-daz-plugin` 先编 Rust 库。
 - 做法（调研第二十四节）：静态库只用 Rust 标准库（`windows-sys` 经 `raw-dylib` 链接，在静态库里怎么表现没定论），独占创建标记用标准库的 `create_new`；Rust 默认的动态运行库和插件、Qt 的 `/MD` 一致，不开 `+crt-static`；每个导出函数包 `catch_unwind` 返回错误码（Rust 1.81 起 `extern "C"` 里没接住的 panic 直接结束进程，DAZ 没保存的改动就丢了）；系统库清单用 `rustc --print native-static-libs` 取，不写死；跨边界传 UTF-8 指针加长度，谁分配谁释放；CMake 用 `add_custom_command` 调 cargo（不加 Corrosion）。插件本来就没签名，被智能应用控制拦的风险不变。
 - 代价：插件构建要同时跑 cargo 和 CMake；Rust 只链 release 版运行库，插件的 Debug 构建要另外处理；和 Ferry 的 `DbbMailbox` 不再是同一份代码，AGENTS.md“照 Bridge 的 `DbbMailbox` 同步”一条改成照规格同步。
 - 验收：插件剩下的 C++ 测试和 Rust 测试全过；隔离 DAZ 里第 2 项验收和第 29d 项（中止渲染）重跑；新插件装进真实 DAZ 另问。

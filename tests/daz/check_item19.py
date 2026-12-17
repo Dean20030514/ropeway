@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 19 acceptance, checks while Daz Studio runs (tools/daz_run.ps1 -Then, outside the MSIX package).
+"""Plan item 19 acceptance, checks while Daz Studio runs (cargo xtask daz-run --then, outside the MSIX package).
 
 usage: python -I tests/daz/check_item19.py <run folder>
 
@@ -193,7 +193,7 @@ class Check(base.Check):
                        "blenders": item3.blender_pids(), "dazes": daz_pids() - {self.pid}}
 
     def watchdog(self, seconds):
-        """Before daz_run.ps1 kills this check (-ThenTimeoutSec), stop the Blenders it started, so none is left
+        """Before daz-run kills this check (--then-timeout), stop the Blenders it started, so none is left
         running; the call waiting on one then fails and the check writes its record."""
         def fire():
             self.timed_out = True

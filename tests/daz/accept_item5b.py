@@ -10,7 +10,7 @@ Runs after tests/blender/accept_item5b.py: --handoff is its handoff.json (defaul
 work/blender-runs), naming the three packages Blender sent and their temporary content directory (inside that run's
 folder; no Daz maps it). Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
-copy. Each run goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa and tests/daz/check_item5b.py:
+copy. Each run goes through cargo xtask daz-run with tests/daz/item5a_scene.dsa and tests/daz/check_item5b.py:
   main (instance McItem5b): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge,
       daz/Scripts/DazBlenderBridge); Genesis 9 is read from the user's content library, never written there; the
       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
@@ -80,13 +80,13 @@ def drive(mode, bridge, handoff, repo_scripts, record, check_script=CHECK, insta
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": 1200, "mode": mode, "bridgeRepo": bridge.replace("\\", "/"),
                        "bridgeScripts": scripts.replace("\\", "/"), "handoff": handoff}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", instance or RUNS[mode], "-Job",
-               job, "-TimeoutSec", "300", "-Then", check_script, "-ThenTimeoutSec", "1200"]
-        cmd += ["-BridgeScripts", scripts] if mode == "main" else []
-        cmd += ["-RepoScripts"] if repo_scripts else []
+        cmd = [*DRIVER, "--script", SCENE, "--instance", instance or RUNS[mode], "--job",
+               job, "--timeout", "300", "--then", check_script, "--then-timeout", "1200"]
+        cmd += ["--bridge-scripts", scripts] if mode == "main" else []
+        cmd += ["--repo-scripts"] if repo_scripts else []
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     run_record = {"driver_exit": r.returncode, "seconds": round(time.monotonic() - t, 1)}
     record[mode] = run_record
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
@@ -154,7 +154,7 @@ def main(argv):
         print(f"DazBlenderBridge's Daz scripts not found under {bridge}: give --bridge <repository>")
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")

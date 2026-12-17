@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 25 acceptance, checks while Daz Studio runs (tools/daz_run.ps1 -Then, outside the MSIX package).
+"""Plan item 25 acceptance, checks while Daz Studio runs (cargo xtask daz-run --then, outside the MSIX package).
 
 usage: python -I tests/daz/check_item25.py <run folder>
 
@@ -84,7 +84,8 @@ class Check(item12.Check):
         return mesh, (self.b.py(rig_of(mesh)) if mesh else None)
 
     def undo_send(self, reads):
-        """(state, state after undoing the last send): each run_blender_python call since the send (eads) is an
+        """(state, state after undoing the last send): each run_blender_python call since the send (
+eads) is an
         undo step of its own (rule B5) and is undone first."""
         return self.b.after_undo(reads + 1)
 

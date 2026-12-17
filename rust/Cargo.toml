@@ -19,9 +19,3 @@ serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtr
 flate2 = "1.1.11"
 # the installer: registry, UAC, processes, the console, Code Integrity's event log; content search: junctions
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_EventLog", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }
-
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-strip = true

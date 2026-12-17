@@ -34,10 +34,9 @@ from dbmcp import __version__, mailbox, pyrun
 import tooldefs
 from dbmcp.mailbox import ToolError
 
-sys.path.insert(0, os.path.join(_support.ROOT, "tools"))
-import build_blender_ext  # noqa: E402
-
-EXT = os.path.join(_support.ROOT, "blender", build_blender_ext.EXT_ID)
+EXT_ID = "dazblender_mcp"
+EXT = os.path.join(_support.ROOT, "blender", EXT_ID)
+MODULES = ("__init__.py", "records.py", "mailbox.py", "pyrun.py")  # what the extension takes from src/dbmcp
 
 
 def source(name):
@@ -750,11 +749,11 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B1: the extension carries copies of the bpy-free modules it imports, imported relatively
         out = tempfile.mkdtemp(prefix="dbmcp-ext-")
         self.addCleanup(shutil.rmtree, out, True)
-        dest = build_blender_ext.assemble(out)
-        self.assertEqual(sorted(os.listdir(os.path.join(dest, "dbmcp"))), sorted(build_blender_ext.MODULES))
+        dest = _support.assemble_extension(out)  # cargo xtask build-blender-ext (plan item 36)
+        self.assertEqual(sorted(os.listdir(os.path.join(dest, "dbmcp"))), sorted(MODULES))
         with open(os.path.join(dest, "blender_manifest.toml"), "rb") as f:
             manifest = tomllib.load(f)
-        self.assertEqual((manifest["id"], manifest["version"]), (build_blender_ext.EXT_ID, __version__))
+        self.assertEqual((manifest["id"], manifest["version"]), (EXT_ID, __version__))
         self.assertEqual(manifest["blender_version_min"], "5.2.0")
         self.assertEqual(list(manifest["permissions"]), ["files"])  # a mailbox folder, no network
         reason = manifest["permissions"]["files"]

@@ -8,7 +8,7 @@ usage: python -I tests/daz/accept_item22.py [--repo-scripts]
 
 Needs the plan items 21-22 build of the plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll in
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins; its presence lists find_properties and set_surface): it refuses to
-run against another copy, and installing needs the user's approval and UAC. The run goes through tools/daz_run.ps1
+run against another copy, and installing needs the user's approval and UAC. The run goes through cargo xtask daz-run
 (instance McItem22, removed afterwards) with Daz's prompts on, so a dialog set_surface would bring up (a missing map
 file) is met for real, and with tests/daz/item22_scene.dsa and tests/daz/check_item22.py: find_properties, the
 addresses it gives in set_properties and set_keyframes, and set_surface, on Genesis 9 with the G9 Base Shirt, against
@@ -48,7 +48,7 @@ def main(argv):
         print(__doc__)
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")
@@ -68,12 +68,12 @@ def main(argv):
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"serveSeconds": THEN_SECONDS + 300}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item22", "-Job", job,
-               "-TimeoutSec", "300", "-Then", CHECK, "-ThenTimeoutSec", str(THEN_SECONDS), "-Prompts"]
-        cmd += ["-RepoScripts"] if repo_scripts else []
+        cmd = [*DRIVER, "--script", SCENE, "--instance", "Item22", "--job", job,
+               "--timeout", "300", "--then", CHECK, "--then-timeout", str(THEN_SECONDS), "--prompts"]
+        cmd += ["--repo-scripts"] if repo_scripts else []
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     record["driver_exit"], record["seconds"] = r.returncode, round(time.monotonic() - t, 1)
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
     if r.returncode == 3 or not found:

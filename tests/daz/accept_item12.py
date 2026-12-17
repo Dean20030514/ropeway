@@ -9,7 +9,7 @@ usage: python -I tests/daz/accept_item12.py [--bridge <repo>] [--blender 5.2|5.3
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll in
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins): it refuses to run against another copy. Item 12 changes only the
-server, so the installed plugin is what it checks. The run goes through tools/daz_run.ps1 (instance McItem12, removed
+server, so the installed plugin is what it checks. The run goes through cargo xtask daz-run (instance McItem12, removed
 afterwards) with tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default
 ..\\DazBlenderBridge) and tests/daz/check_item12.py, which starts that Blender in a throwaway profile on the run's
 mailbox. Content is read from the user's content library, never written there; packages and the content directory the
@@ -37,7 +37,7 @@ def main(argv, check=CHECK, item="12"):
     (accept_item25.py)."""
     bridge = os.path.join(os.path.dirname(ROOT), "DazBlenderBridge")
     version = "5.3"
-    repo_scripts = False  # --repo-scripts: the repository's tool script (daz_run.ps1 -RepoScripts), accept_item33.py
+    repo_scripts = False  # --repo-scripts: the repository's tool script (daz-run --repo-scripts), accept_item33.py
     while argv:
         if argv[0] == "--repo-scripts":
             repo_scripts, argv = True, argv[1:]
@@ -59,7 +59,7 @@ def main(argv, check=CHECK, item="12"):
         print(f"Blender {version} not found: {blender}")
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")

@@ -6,6 +6,7 @@
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -19,8 +20,17 @@ for _p in (SRC, TESTS):
 from dbmcp import mailbox  # noqa: E402
 from fakeapp import PROGRAMS  # noqa: E402
 
-# dbmcp.exe, the server and the installer (plan item 30): DBMCP_EXE, else the debug build tools/check.py makes
+# dbmcp.exe, the server and the installer (plan item 30): DBMCP_EXE, else the debug build `cargo xtask check` makes
 EXE = os.environ.get("DBMCP_EXE") or os.path.join(ROOT, "build", "rust", "debug", "dbmcp.exe")
+
+
+def assemble_extension(out):
+    """`cargo xtask build-blender-ext --out <out>` (plan item 36): the assembled extension's folder. DBMCP_XTASK, the
+    program `cargo xtask check` runs the tests from, else cargo on PATH."""
+    xtask = os.environ.get("DBMCP_XTASK")
+    command = [xtask] if xtask else ["cargo", "xtask"]
+    subprocess.run(command + ["build-blender-ext", "--out", out], cwd=ROOT, check=True, capture_output=True)
+    return os.path.join(out, "dazblender_mcp")
 
 DAZ = PROGRAMS["daz"]  # plugins of the server's version: no call gets rule S21's note unless a test asks for it
 BLENDER = PROGRAMS["blender"]

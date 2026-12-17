@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[alias]
+xtask = "run --quiet --package xtask --"
+
+[build]
+jobs = 4 # global rule: build tools use at most 4 workers
+# Build output goes under the repository's ignored build folder: build\rust\debug\dbmcp.exe and so on.
+target-dir = "build/rust"

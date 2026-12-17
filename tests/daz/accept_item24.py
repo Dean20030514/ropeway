@@ -10,7 +10,7 @@ usage: python -I tests/daz/accept_item24.py [--before <commit>] [--bridge <repo>
 
 --before names the commit whose server, Daz tool script and Blender extension answer "before" (default BEFORE: the
 last one before the results part); it is extracted with git archive into work/item24-before. The run goes through
-tools/daz_run.ps1 -ScriptsFolder work/item24-scripts (instance McItem24, removed afterwards) with
+cargo xtask daz-run --scripts-folder work/item24-scripts (instance McItem24, removed afterwards) with
 tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge) and
 tests/daz/check_item24.py, which swaps the tool script in that folder between the calls. The installed plugin only
 has to list the tools (find_properties: plan item 22 or later); the tool scripts come from the folder. Content is read

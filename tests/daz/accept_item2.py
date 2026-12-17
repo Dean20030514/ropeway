@@ -8,7 +8,7 @@ usage: python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor] [
 
 Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
 C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run against another
-copy. Each run goes through tools/daz_run.ps1 (instance Mc<Item2...>, removed afterwards) with tests/daz/item2_scene.dsa
+copy. Each run goes through cargo xtask daz-run (instance Mc<Item2...>, removed afterwards) with tests/daz/item2_scene.dsa
 and tests/daz/check_item2.py:
   tools  every read tool through MCP against what Daz reads itself; raw script refused while off
   raw    the switch on: value, print, errors, undo step, an Iray render with a second call meanwhile
@@ -42,12 +42,12 @@ BUILT = os.path.join(ROOT, "build", "daz-plugin", "Release", "dsp_DazBlenderMCP.
 INSTALLED = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll"
 SCENE = os.path.join(ROOT, "tests", "daz", "item2_scene.dsa")
 CHECK = os.path.join(ROOT, "tests", "daz", "check_item2.py")
-DRIVER = os.path.join(ROOT, "tools", "daz_run.ps1")
+DRIVER = ["cargo", "xtask", "daz-run"]  # run with cwd=ROOT (plan item 36)
 RUNS = {
     "tools": {"flags": [], "timeout": 300, "then": 300},
     "raw": {"flags": [], "timeout": 300, "then": 400},
-    "off": {"flags": ["-NoListen"], "timeout": 300, "then": 200},
-    "modal": {"flags": ["-Prompts", "-ThenAtStart"], "timeout": 300, "then": 420},
+    "off": {"flags": ["--no-listen"], "timeout": 300, "then": 200},
+    "modal": {"flags": ["--prompts", "--then-at-start"], "timeout": 300, "then": 420},
     "cursor": {"flags": [], "timeout": 300, "then": 200},
 }
 LOG_LINES = {
@@ -71,12 +71,12 @@ def run_one(mode, repo_scripts):
         job = os.path.join(tmp, "job.json")
         with open(job, "w", encoding="ascii") as f:
             json.dump({"mode": mode, "modalSeconds": 30, "pumpSeconds": 15}, f)
-        cmd = ["pwsh", "-NoProfile", "-File", DRIVER, "-Script", SCENE, "-Instance", "Item2" + mode.capitalize(),
-               "-Job", job, "-TimeoutSec", str(spec["timeout"]), "-Then", CHECK, "-ThenTimeoutSec", str(spec["then"])]
-        cmd += spec["flags"] + (["-RepoScripts"] if repo_scripts else [])
+        cmd = [*DRIVER, "--script", SCENE, "--instance", "Item2" + mode.capitalize(),
+               "--job", job, "--timeout", str(spec["timeout"]), "--then", CHECK, "--then-timeout", str(spec["then"])]
+        cmd += spec["flags"] + (["--repo-scripts"] if repo_scripts else [])
         print(">", " ".join(cmd), flush=True)
         t = time.monotonic()
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     out = {"mode": mode, "driver_exit": r.returncode, "seconds": round(time.monotonic() - t, 1), "checks": []}
     found = re.search(r"^run folder: (.+)$", r.stdout, re.M)
     if r.returncode == 3 or not found:
@@ -147,7 +147,7 @@ def main(argv):
         print(__doc__)
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")

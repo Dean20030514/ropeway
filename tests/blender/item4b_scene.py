@@ -16,6 +16,7 @@ Rules: protocol/SPEC.md B6 to B12 (named by tests/blender/accept_item4b.py, whic
 
 import json
 import os
+import subprocess
 import sys
 import traceback
 
@@ -24,11 +25,9 @@ import bmesh
 import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import build_blender_ext  # noqa: E402
 
 DIR = os.environ["DBMCP_TEST_DIR"]
-MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
+MODULE = "bl_ext.user_default.dazblender_mcp"
 
 
 def install():
@@ -38,7 +37,8 @@ def install():
     if not throwaway or not user.startswith(os.path.normcase(os.path.abspath(throwaway))):
         raise RuntimeError(f"refusing to install outside a throwaway profile: {user}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
-    build_blender_ext.assemble(repo)
+    # the repository's extension, assembled by cargo xtask (plan item 36)
+    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
     if errors or MODULE not in sys.modules:

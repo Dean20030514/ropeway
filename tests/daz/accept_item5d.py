@@ -10,7 +10,7 @@ Runs after tests/blender/accept_item5d.py: --handoff is its handoff.json (defaul
 work/blender-runs/item5d-*), naming the animated packages Blender sent and their temporary content directory (inside
 that run's folder; no Daz maps it). Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll
 copied into C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run
-against another copy. The run (instance McItem5d) goes through tools/daz_run.ps1 with tests/daz/item5a_scene.dsa and
+against another copy. The run (instance McItem5d) goes through cargo xtask daz-run with tests/daz/item5a_scene.dsa and
 tests/daz/check_item5d.py; DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge, from
 its commit 57d57e2 on: earlier loaders leave the play range cut to the package's frames after undo). Genesis 9 is read from the user's content library, never written there. Afterwards, with Daz
 closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and token file are
@@ -61,7 +61,7 @@ def main(argv):
         print(f"DazBlenderBridge's Daz scripts not found under {bridge}: give --bridge <repository>")
         return 2
     if not os.path.isfile(BUILT):
-        print("build the plugin first: python -I tools/build_daz_plugin.py")
+        print("build the plugin first: cargo xtask build-daz-plugin")
         return 2
     if not os.path.isfile(INSTALLED) or digest(INSTALLED) != digest(BUILT):
         print(f"{INSTALLED} is not this build: install it first (needs the user's approval and UAC)")

@@ -9,7 +9,7 @@
 // Options Node" action (DzNewTonemapperNodeAction) is left out: it opens a dialog asking for a name, and a Daz started
 // with -noPrompt exited by itself when it did (measured 2026-12-09). No Daz content: the render is of an empty scene through a new
 // camera, 5 s at most. Run it with
-//   pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_tonemapper.dsa -Instance Tone -NoListen
+//   cargo xtask daz-run --script tests\daz\probe_tonemapper.dsa --instance Tone --no-listen
 // It writes result.json into its run folder: each source's values by property name (labels are localized), then
 // done.json. Keep this file ASCII.
 (function () {

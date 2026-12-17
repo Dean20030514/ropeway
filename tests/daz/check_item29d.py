@@ -2,12 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 29d acceptance, checks while Daz Studio runs (tools/daz_run.ps1 -Then, outside the MSIX package).
+"""Plan item 29d acceptance, checks while Daz Studio runs (cargo xtask daz-run --then, outside the MSIX package).
 
 usage: python -I tests/daz/check_item29d.py <run folder>
 
 Daz Studio runs tests/daz/item29d_scene.dsa (Iray active, no early stop by quality) with the repository's tool script
-(daz_run.ps1 -RepoScripts). This check starts the repository's MCP server on the run's mailbox, loads Genesis 9 from
+(daz-run --repo-scripts). This check starts the repository's MCP server on the run's mailbox, loads Genesis 9 from
 the user's content library (read only: nothing is written into it) and stops two Iray renders (rule M17): one that
 became a job, with wait_for_job's cancel (rule S17), and one the client cancels before that (rule S12). Writes
 check.json into the run folder and prints one line per check. Exit code 0 = every check passed.

@@ -4,7 +4,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 # The DazBlenderMCP plugin for Daz Studio 6: listens on the MCP mailbox (protocol/SPEC.md "Mailbox").
-# Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core, the dialog reader and their tests
+# Build with cargo xtask build-daz-plugin. Without DAZ_SDK_DIR only the mailbox core, the dialog reader and their tests
 # are built.
 # Adapted from DazBlenderBridge daz/plugin/CMakeLists.txt (same author, GPL-3.0-or-later).
 cmake_minimum_required(VERSION 3.28)

@@ -115,7 +115,7 @@
 ### 第 35–38 项（2026-12-11 起草，同日已确认）
 
 - 来由和当时的顺序（功能先，赶 12-20）在 `plan-history.md`；12-16 起顺序以“第 39–44 项”一节为准，第 38 项暂停。
-- 工具定义预算（待答问题 X：每项按实测提高，交付时报告加了多少）：第 34 项后是 `tools/list` DAZ ≤ 20,550、Blender ≤ 23,820 字符，模型读到的 ≤ 17,100、≤ 20,240（`tests/test_tool_definitions.py`）。
+- 工具定义预算（待答问题 X：每项按实测提高，交付时报告加了多少）：第 46 项后是 `tools/list` DAZ ≤ 20,550、Blender ≤ 24,015 字符，模型读到的 ≤ 17,100、≤ 20,430（第 34 项后 Blender 是 23,820、20,240；`rust/tests/tool_definitions.rs`，第 37 项前是 `tests/test_tool_definitions.py`）。
 
 ### 35. batch：一次调用做多步改动
 
@@ -215,6 +215,13 @@
   - 和原版的出入：假程序 get_app_info 原样转出的那段 JSON 里，浮点数照 Python 的写法给（`PYTHON_FLOATS`，用 Python 核对过），其余回复服务器会重新写，用 serde_json 写；路径替换用 serde_json 的转义（原来是 Python 的 `ensure_ascii`，路径是 ASCII 时两者一样）。
   - 负向对照：去掉服务器 stdin 关闭时的撤回（`server.rs` 的 `e.set()`），`stdin_close_withdraws_calls_in_flight` 变红（收件箱里还剩 1 个）；金样改一个字节，`blender_session_writes_the_golden_bytes` 变红并指出第 1 行第 62 个字符；还原后通过。
   - `cargo xtask check` 通过：dbmcp 50 个单元测试加 6 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 160 个。
+- 2026-12-17 第三批（工具定义）：
+  - 做了什么：`tests/test_tool_definitions.py` 改写成 `rust/tests/tool_definitions.rs`，Python 版删掉；`tests/tooldefs.py` 里只有它用的 `text_of`、`public` 一起删掉。`tooldefs.py` 其余部分留着：留在 Python 的 `test_blender_ext`、`test_daz_tools` 要用它的常量和参数检查参照，`test_server` 和实测驱动还在用 `tool()`、`tools()`。重写快照改成 `$env:DBMCP_UPDATE_SCHEMAS=1; cargo test --package dbmcp --test tool_definitions`，重写一次 `tool_schemas.json` 零差异。
+  - 对照表：`test_arguments_match_the_snapshot`、`test_snapshot_comparison_catches_a_changed_default`、`test_files_keep_their_layout`、`test_definitions_have_the_servers_form`、`test_form_check_sees_a_broken_definition`（11 处手改照搬）、`test_budget`、`test_first_sentence_fits_the_on_demand_catalog`、`test_catalog_text_cuts_as_dsh_does` → 去掉 `test_` 前缀的同名 Rust 测试，断言逐条对应；`tool()` 的重建照原来的动态写法（缺字段、非布尔值、真假判断）。另加 `the_layout_check_sees_a_duplicate_key_and_another_indent`、`the_sizes_are_counted_as_before`（DAZ 20,548、17,097，Blender 24,011、20,427，和 Python 版量的一样）。
+  - 和原版的出入：排版的参照从 Python 的 `json.dumps(indent=2)` 换成 serde_json 的输出（快照一格缩进），两者只在 1e-4 以下、1e16 以上的浮点数写法不同，现在的文件里只有 0.05、3900.0、600.0，两种写法一样；比较用 serde_json 的严格相等（Python 认为 1 和 1.0 相等），比原来严。
+  - 负向对照：`tools-daz.json` 里 `get_scene_summary` 的 `max_nodes` 默认值 200 改成 201，`arguments_match_the_snapshot` 变红；还原后通过。
+  - 顺带：本文件“工具定义预算”一条还写着第 34 项后的数，按第 46 项的记录改成 Blender ≤ 24,015、≤ 20,430。
+  - `cargo xtask check` 通过：dbmcp 50 个单元测试加 16 个集成测试，mailbox 46 个，xtask 47 个；三个 Python 各 152 个。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

@@ -11,7 +11,7 @@ mailbox) or "app" (sent through the mailbox); `_timeout_s` bounds the wait for a
 tool that overwrites or deletes only after a preview and a one-time token (protocol/SPEC.md rule S16); `_detach` false
 keeps a call from becoming a job (rule S17); `_export` names the first step of a tool of rule S18.
 
-Descriptions are read by the model in every session and have a budget (tests/test_tool_definitions.py): say what the
+Descriptions are read by the model in every session and have a budget (rust/tests/tool_definitions.rs): say what the
 tool does first (clients search the start of it), then only what the schema cannot say; a default or an enum's values
 are in the schema, not repeated in words. The constants below come from the schemas and descriptions, so a test that
 compares the Daz tool script or the Blender extension with them compares it with what the server offers.
@@ -38,11 +38,6 @@ APP_NAMES = mailbox.APPS  # display names, also written into presences (M6)
 
 def path_of(app):
     return os.path.join(ROOT, "protocol", f"tools-{app}.json")
-
-
-def text_of(data):
-    """The text of protocol/tools-<app>.json for `data`, as the files are written (tests/test_tool_definitions.py)."""
-    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 
 
 def _load(app):
@@ -130,17 +125,6 @@ def tool(name, title, description, properties=None, required=(), read_only=True,
         out["_stop"] = True
     if confirm:
         out["_meta"] = dict(ASK_USER)
-    return out
-
-
-def public(definition, legacy_version=None):
-    """The definition as tools/list sends it: without our "_" keys (MCP's `_meta` stays). A tool's title is sent once:
-    at the top level, or in `annotations` for 2025-03-26 clients, whose tools have no top-level title (rule S9)."""
-    out = {k: copy.deepcopy(v) for k, v in definition.items() if not k.startswith("_") or k == "_meta"}
-    if legacy_version == "2025-03-26":
-        out.pop("title", None)
-    else:
-        out["annotations"].pop("title", None)
     return out
 
 

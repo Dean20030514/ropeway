@@ -8,7 +8,7 @@
 //! `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package that export_to_blender wrote in the newest Daz run of
-//! tests/daz/accept_item5a.py (<run>/pkg-mcp), or --package, is copied into this run's folder first, so the default
+//! `cargo xtask accept daz 5a` (<run>/pkg-mcp), or --package, is copied into this run's folder first, so the default
 //! to-daz folders land there. Through the server, on Genesis 9 imported with import_daz_package, each Blender sends
 //! three packages into its own temporary Daz content directory (<blender>/content, never mapped anywhere):
 //!   clothing: a tube made around the torso at rest, sent with `figure` (Daz fits it with the Transfer Utility); with
@@ -22,7 +22,7 @@
 //! objects, shape keys, what DazBlenderBridge refuses, Edit Mode, a disabled DazBlenderBridge) write nothing; no export
 //! changes the scene (objects, modifiers and their levels, shape key values, the pose, data-block counts) or adds an
 //! undo step. Writes work/blender-runs/item5b-<time>/check.json, record.json and handoff.json (the packages of the
-//! last version, for tests/daz/accept_item5b.py).
+//! last version, for `cargo xtask accept daz 5b`).
 
 use super::blender5::{
     BRIDGE, Options, STATE, T5, busy_seen, catalog_order, copy_tree, listed, literal, newest, options, presence, scene,
@@ -741,7 +741,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let no_package = "no package: run tests/daz/accept_item5a.py first, or give --package <folder>";
+    let no_package = "no package: run cargo xtask accept daz 5a first, or give --package <folder>";
     let mut opts = match options(args, newest("Item5a", "pkg-mcp"), no_package, "tools/build_blender_ext.py") {
         Ok(o) => o,
         Err(code) => return code,
@@ -763,7 +763,7 @@ pub fn main(args: Vec<String>) -> u8 {
     if let Some(h) = handoff {
         let path = run.dir.join("handoff.json");
         write_json(&path, &h);
-        println!("packages for tests/daz/accept_item5b.py: {}", path.display());
+        println!("packages for cargo xtask accept daz 5b: {}", path.display());
     }
     code
 }

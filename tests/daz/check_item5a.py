@@ -2,30 +2,10 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 5a acceptance, checks while Daz Studio runs (cargo xtask daz-run --then, outside the MSIX package).
-
-usage: python -I tests/daz/check_item5a.py <run folder>
-
-Daz Studio runs tests/daz/item5a_scene.dsa, which answers cmd-<n>.json files with what Daz Studio reads itself. This
-check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailbox) and, with the run's job.json:
-  mode "main" (DBB_SCRIPTS = DazBlenderBridge's Daz scripts): loads Genesis 9 and a shirt from the user's content
-      library (read only), exports them with export_to_blender into <run>/pkg-mcp and compares: the scene (every node's
-      and bone's place and every numeric property, morphs included) and the undo list as they were; the package valid
-      for DazBlenderBridge's own validator (--strict) and the same as DazBlenderBridge's exportPackage writes when
-      called directly; refusals that write nothing; the default folder in Daz Studio's documents folder (removed
-      afterwards); the presence busy and fresh while it exports.
-  mode "missing" (DBB_SCRIPTS = a folder without them): export_to_blender says DazBlenderBridge is not installed and
-      writes nothing (the main run, where it is there, is the negative control). Then, as a control for the main run,
-      DazBlenderBridge's exportPackage called directly on the same scene, recording what it adds to the scene.
-  mode "cameras" (DBB_SCRIPTS as in main, DazBlenderBridge 0.4.0): two cameras made with create_node, no content;
-      all_cameras with nothing selected exports both (result, manifest, validator; the scene and undo list as they
-      were), a camera given as a node goes alone, the refusals (nothing selected without all_cameras, all_cameras
-      with update) write nothing, and the default folder is named Cameras-<time> (removed afterwards). With job
-      "lights" (DazBlenderBridge 32484a5) a point light too, which all_cameras leaves out, and the same for
-      all_lights (its package also carries the Iray environment and tone mapping set_environment made; the default folder
-      Lights-<time>).
-Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
-Rules: protocol/SPEC.md D11 (named in each check), with S9.
+"""What tests/daz/check_item12.py and check_item19.py build on (Check, Stop, fingerprint_diff, added_summary,
+APP_TOOLS, FIGURE), from plan item 5a's Python check; tests/daz/check_item5b.py imports it too. Plan item 37
+ports those items next and removes this file; the item 5a acceptance itself is `cargo xtask accept daz 5a`
+(xtask/src/accept/daz5a.rs). Rules: protocol/SPEC.md D11 (named in each check), with S9.
 """
 
 import json
@@ -465,10 +445,3 @@ class Check:
         with open(os.path.join(self.run, "check.json"), "w", encoding="utf-8") as f:
             json.dump({"ok": ok, "checks": self.results, "record": self.record}, f, ensure_ascii=False, indent=1)
         return 0 if ok else 1
-
-
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(__doc__)
-        sys.exit(2)
-    sys.exit(Check(sys.argv[1]).main())

@@ -3,9 +3,10 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 5a acceptance, Daz side (tests/daz/accept_item5a.py runs it through cargo xtask daz-run): writes done.json
-// at once, then keeps running and answers tests/daz/check_item5a.py with what Daz Studio itself reads, without the
-// tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
+// Plan item 5a acceptance, Daz side (`cargo xtask accept daz 5a` runs it through daz-run): writes done.json at once,
+// then keeps running and answers the check (`accept daz-check 5a`, xtask/src/accept/daz5a.rs) with what Daz Studio
+// itself reads, without the tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers
+// each with ack-<n>.json:
 //   {"op": "state"}  node count, roots, selection, undo caption
 //   {"op": "fingerprint"}  every node's and bone's world position and rotation and every numeric property value of
 //        nodes and their objects' modifiers (morphs), by node path: what an export must leave as it was
@@ -14,20 +15,20 @@
 //   {"op": "select", "ids": [...]}  exactly these nodes selected
 //   {"op": "bridge_export", "folder": ..., "ids": [...], "morphs": [...]}  DazBlenderBridge's exportPackage called
 //        directly (job.bridgeScripts), for comparing with what export_to_blender wrote
-// and for plan item 5b (tests/daz/accept_item5b.py runs this script too):
+// and for plan item 5b (`cargo xtask accept daz 5b` runs this script too):
 //   {"op": "undo"}  Edit > Undo once; the captions before and after
 //   {"op": "materials", "id": <figure>}  each material's displacement properties and Displacement Strength's map
 //   {"op": "followers", "id": <figure>}  the figures fitted to it (what the Transfer Utility makes of clothing), with
 //                                        their face groups
 //   {"op": "nodes"}  every node but bones: id, path, class, label
-// and for plan item 5c (tests/daz/accept_item5c.py):
+// and for plan item 5c (`cargo xtask accept daz 5c`):
 //   {"op": "animate", "id": <figure>, "morph": <shape morph>, "last": f, "current": f}  keys bone rotations, the
 //        hip's and the figure's translation and the morph over frames 0-last, sets the play range to them and the
 //        time to `current` (as DazBlenderBridge's tests/daz/anim_g9.dsa does)
 //   {"op": "keys", "id": <figure>}  every property of the figure and the figures fitted to it with more than one
 //        key ("owner:property" -> [[time, value, interpolation], ...]), the time, the play and animation ranges, the
 //        time step
-// and for plan item 5d (tests/daz/accept_item5d.py):
+// and for plan item 5d (`cargo xtask accept daz 5d`):
 //   {"op": "timeline", "set": {"step": s, "anim": [t0, t1], "play": [t0, t1], "time": t}}  sets the time step, the
 //        animation range, then the play range and the time (in ticks; "set" optional); the timeline as it is then
 //   {"op": "prekey", "id": <figure>, "keys": [[bone or "", property name, tick, value], ...]}  keys those channels
@@ -147,7 +148,7 @@
         return Scene.getSelectedNodeList().map(pathOf);
     }
 
-    // plan item 5b (tests/daz/check_item5b.py)
+    // plan item 5b (xtask/src/accept/daz5b.rs)
     function undo() {
         const undone = String(UndoStack.getUndoCaption());
         UndoStack.undo();
@@ -236,7 +237,7 @@
         });
     }
 
-    // plan item 5c (tests/daz/check_item5c.py)
+    // plan item 5c (xtask/src/accept/daz5c.rs)
     function family(fig) {
         return [fig].concat(Scene.getNodeList().filter(function (n) {
             const t = n.inherits("DzFigure") && n.getFollowTarget ? n.getFollowTarget() : null;
@@ -303,7 +304,7 @@
             anim: [anim.start, anim.end], step: Scene.getTimeStep() };
     }
 
-    // plan item 5d (tests/daz/check_item5d.py)
+    // plan item 5d (xtask/src/accept/daz5d.rs)
     function timelineNow() {
         const anim = Scene.getAnimRange();
         const play = Scene.getPlayRange();

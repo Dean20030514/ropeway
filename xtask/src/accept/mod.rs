@@ -27,6 +27,10 @@ mod daz13;
 mod daz22;
 mod daz2;
 mod daz4a;
+mod daz5a;
+mod daz5b;
+mod daz5c;
+mod daz5d;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -63,6 +67,14 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
   daz 4a [--repo-scripts]
       plan item 4a: search, load, change, create, frame and render in Daz, each undone in one step (rules D6-D10, S15)
+  daz 5a [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]
+      plan item 5a, Daz side: export_to_blender against DazBlenderBridge's own export, its cameras and lights (D11)
+  daz 5b [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]
+      plan item 5b, Daz side: load_from_blender of the packages Blender sent, each undone in one step (D12)
+  daz 5c [--bridge <repo>] [--repo-scripts]
+      plan item 5c, Daz side: export_to_blender with the animation and the timeline (D11)
+  daz 5d [--handoff <file>] [--bridge <repo>] [--repo-scripts]
+      plan item 5d, Daz side: load_from_blender of Blender's animation, the timeline and undo (D12)
   daz 11
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
   daz 13
@@ -98,6 +110,14 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "2") => daz2::check_main,
         ("daz", "4a") => daz4a::main,
         ("daz-check", "4a") => daz4a::check_main,
+        ("daz", "5a") => daz5a::main,
+        ("daz-check", "5a") => daz5a::check_main,
+        ("daz", "5b") => daz5b::main,
+        ("daz-check", "5b") => daz5b::check_main,
+        ("daz", "5c") => daz5c::main,
+        ("daz-check", "5c") => daz5c::check_main,
+        ("daz", "5d") => daz5d::main,
+        ("daz-check", "5d") => daz5d::check_main,
         ("daz", "11") => daz11::main,
         ("daz-check", "11") => daz11::check_main,
         ("daz", "13") => daz13::main,

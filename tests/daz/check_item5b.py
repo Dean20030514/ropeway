@@ -2,31 +2,9 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 5b acceptance, checks while Daz Studio runs (cargo xtask daz-run --then, outside the MSIX package).
-
-usage: python -I tests/daz/check_item5b.py <run folder>
-
-Daz Studio runs tests/daz/item5a_scene.dsa, which answers cmd-<n>.json files with what Daz Studio reads itself. This
-check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailbox) and, with the run's job.json (its
-handoff: the three packages tests/blender/accept_item5b.py sent from Blender, their temporary content directory, which
-no Daz maps, and the Daz package they started from):
-  mode "main" (DBB_SCRIPTS = DazBlenderBridge's Daz scripts):
-    with no figure in the scene a package loads nothing and the scene stays as it was; bad paths and packages (a
-        daz_to_blender package, another format version, another format, a folder without a manifest) are refused;
-    Genesis 9 from the user's content library (read only); a package whose clothing is missing after its map loaded
-        fails and the scene is put back;
-    the figure package: the morph with Blender's value, every channel its pose preset sets; one undo puts every value
-        back (the morph stays at 0);
-    the bake package: the map on its material's Displacement Strength with its range; one undo puts it back;
-    the clothing package: fitted to Genesis 9 by the Transfer Utility and saved into the content directory, the
-        presence busy and fresh while it loads; one undo leaves it (DazBlenderBridge fits it outside the undo
-        history); loading it again is refused until replace; it has Daz's own clothing's smoothing and content type;
-    plan item 31's two clothing packages (smoothing off; the item's own face group, a content type and 4 smoothing
-        iterations): the fitted items have what they were sent with, and the result reads it back.
-  mode "missing" (DBB_SCRIPTS = a folder without them): load_from_blender says DazBlenderBridge is not installed and
-    changes nothing (the main run, where it is there, is the negative control).
-Writes check.json into the run folder and prints one line per check. Exit code 0 = every check passed.
-Rules: protocol/SPEC.md D12 (named in each check), with S9.
+"""What tests/daz/check_item12.py, check_item33.py and check_item34.py import from plan item 5b's Python check
+(UNDO, lookup, pose_values, same_path). Plan item 37 ports those items next and removes this file; the item 5b
+acceptance itself is `cargo xtask accept daz 5b` (xtask/src/accept/daz5b.rs). Rules: protocol/SPEC.md D12.
 """
 
 import json
@@ -402,10 +380,3 @@ class Check(base.Check):
         with open(os.path.join(self.run, "check.json"), "w", encoding="utf-8") as f:
             json.dump({"ok": ok, "checks": self.results, "record": self.record}, f, ensure_ascii=False, indent=1)
         return 0 if ok else 1
-
-
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(__doc__)
-        sys.exit(2)
-    sys.exit(Check(sys.argv[1]).main())

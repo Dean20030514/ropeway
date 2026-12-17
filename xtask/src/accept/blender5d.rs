@@ -8,7 +8,7 @@
 //! `cargo xtask accept blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is a copy of pkg-anim of the newest Daz run of
-//! tests/daz/accept_item5c.py (or --package): Genesis 9 with the animation Daz keyed over frames 0-29, imported with
+//! `cargo xtask accept daz 5c` (or --package): Genesis 9 with the animation Daz keyed over frames 0-29, imported with
 //! import_daz_package, which sets the scene to 30 fps, frames 0-29 and frame 12. Each Blender sends into its own
 //! temporary Daz content directory (<blender>/content, mapped nowhere):
 //!   anim: export_to_daz with pose and animation: the result's animation and the manifest's timeline (30 fps, frames
@@ -21,7 +21,7 @@
 //!   refusals that write nothing: animation without pose, frame_start or frame_end without animation, an empty
 //!       range, a negative frame, a fractional frame, animation for clothing.
 //! Writes work/blender-runs/item5d-<time>/check.json, record.json and handoff.json (the packages of the last version,
-//! for tests/daz/accept_item5d.py).
+//! for `cargo xtask accept daz 5d`).
 
 use super::blender5::{
     Options, Step, T5, busy_seen, catalog_order, copy_tree, listed, newest, options, scene, window_run, write_record,
@@ -47,15 +47,15 @@ const CURRENT: usize = 12;
 const RANGE: (i64, i64) = (5, 14);
 
 // Keys Daz Studio set in plan item 5c (tests/daz/item5a_scene.dsa, op "animate"; frames 0-29 at 30 fps), at frames
-// where each has a key: after Daz -> Blender (5c) -> Daz (5d) the pose preset shows these values again (as
-// tests/anim_preset.py, which the Daz side's check still reads).
-const ROUND_TRIP: [(&str, &[(usize, f64)]); 4] = [
+// where each has a key: after Daz -> Blender (5c) -> Daz (5d) the pose preset shows these values again, and so does
+// Daz Studio (the Daz side's check, crate::accept::daz5d).
+pub(super) const ROUND_TRIP: [(&str, &[(usize, f64)]); 4] = [
     ("name://@selection/l_upperarm:?rotation/z/value", &[(0, 0.0), (10, -40.0), (29, 10.0)]),
     ("name://@selection/r_thigh:?rotation/x/value", &[(0, 0.0), (8, -30.0), (29, 0.0)]),
     ("name://@selection/hip:?translation/y/value", &[(0, 0.0), (29, -5.0)]),
     ("name://@selection:?translation/x/value", &[(0, 0.0), (29, 40.0)]), // the figure node's own channel
 ];
-const ROUND_TRIP_TOLERANCE: f64 = 0.05; // degrees or cm
+pub(super) const ROUND_TRIP_TOLERANCE: f64 = 0.05; // degrees or cm
 
 /// The exchange format version DazBlenderBridge's Blender side writes (its dbb_format), not one pinned here.
 fn bridge_format(repo: &Path) -> String {
@@ -95,7 +95,7 @@ fn pose_asset(manifest: &Value) -> Value {
         .find(|a| a.get("type") == Some(&json!("pose"))).cloned().unwrap_or_else(|| json!({}))
 }
 
-fn read_preset(path: &Value) -> Value {
+pub(super) fn read_preset(path: &Value) -> Value {
     read_manifest(&py_str(path))
 }
 
@@ -104,12 +104,18 @@ fn animations(path: &Value) -> Vec<Value> {
 }
 
 /// URL -> its value at each frame first .. first + count - 1 (null where a key is missing): a property with one key
-/// holds that value at every frame, the others one key [frame / fps, value] per frame (the preset's own values).
-fn preset_series(path: &Value, fps: i64, first: i64, count: usize) -> Map<String, Value> {
+/// holds that value at every frame, the others one key [frame / fps, value] per frame. Since exchange format 0.12 the
+/// preset holds own values; with the pose asset's `shown` (DazBlenderBridge SPEC rule 28: one value, or one per frame
+/// of the timeline) a URL in it gets what Daz Studio shows instead. With `shown` null the preset's own values, as
+/// this side compares two presets with each other.
+pub(super) fn preset_series(path: &Value, fps: i64, first: i64, count: usize, shown: &Value) -> Map<String, Value> {
     let mut out = Map::new();
     for a in animations(path) {
         let keys = at(&a, "keys").as_array().cloned().unwrap_or_default();
-        let values: Vec<Value> = if keys.len() == 1 {
+        let values: Vec<Value> = if let Some(given) = shown.get(py_str(at(&a, "url"))) {
+            let given = given.as_array().cloned().unwrap_or_default();
+            if given.len() == 1 { vec![given[0].clone(); count] } else { given }
+        } else if keys.len() == 1 {
             vec![nth(&keys[0], 1).clone(); count]
         } else {
             let mut by_frame: Vec<(i64, Value)> = Vec::new();
@@ -144,11 +150,17 @@ fn distinct(values: &[Option<f64>]) -> usize {
 
 /// DazBlenderBridge's validator on a package folder, --strict: (exit code, the end of its output).
 fn validate(t: &T5, folder: &str) -> (Option<i32>, String) {
-    let (out, err) = (t.t.inst.folder.join("validate-stdout.txt"), t.t.inst.folder.join("validate-stderr.txt"));
+    validate_in(&t.bridge, &t.t.inst.folder, folder)
+}
+
+/// DazBlenderBridge's validator (its Python tools/validate.py, with the `python` on PATH) on a package folder,
+/// --strict, its output kept in `dir`: (exit code, the end of its output).
+pub(super) fn validate_in(bridge: &Path, dir: &Path, folder: &str) -> (Option<i32>, String) {
+    let (out, err) = (dir.join("validate-stdout.txt"), dir.join("validate-stderr.txt"));
     let file = |p: &Path| File::create(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     let mut child = Command::new("python")
         .arg("-I")
-        .arg(t.bridge.join("tools").join("validate.py"))
+        .arg(bridge.join("tools").join("validate.py"))
         .arg(folder)
         .arg("--strict")
         .stdin(Stdio::null())
@@ -239,7 +251,7 @@ fn anim(t: &mut T5) {
             && py_eq(at(&manifest, "format_version"), at(&d, "format_version"))
             && py_eq(at(&d, "format_version"), &json!(format)),
         Value::Object(detail));
-    let series = preset_series(at(&pose, "path"), FPS, FIRST, COUNT);
+    let series = preset_series(at(&pose, "path"), FPS, FIRST, COUNT, &Value::Null);
     t.carry.insert("series".into(), Value::Object(series.clone()));
     let moving: Vec<&String> = series.keys().filter(|u| distinct(&series_of(&series, u)) > 1).collect();
     let holes: Vec<&String> = series.keys().filter(|u| series_of(&series, u).contains(&None)).collect();
@@ -299,7 +311,7 @@ fn frame_range(t: &mut T5) {
     let pose = pose_asset(&manifest);
     let count = (last_frame - first_frame + 1) as usize;
     let tl = timeline(first_frame, count);
-    let series = preset_series(at(&pose, "path"), FPS, first_frame, count);
+    let series = preset_series(at(&pose, "path"), FPS, first_frame, count, &Value::Null);
     let mut starts: Vec<f64> = Vec::new();
     for a in animations(at(&pose, "path")) {
         let s = nth(nth(at(&a, "keys"), 0), 0).as_f64().unwrap_or(f64::NAN);
@@ -439,7 +451,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let no_package = "no package: run tests/daz/accept_item5c.py first, or give --package <pkg-anim folder>";
+    let no_package = "no package: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder>";
     let mut opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "tools/validate.py") {
         Ok(o) => o,
         Err(code) => return code,
@@ -461,7 +473,7 @@ pub fn main(args: Vec<String>) -> u8 {
     if let Some(h) = handoff {
         let path = run.dir.join("handoff.json");
         write_json(&path, &h);
-        println!("packages for tests/daz/accept_item5d.py: {}", path.display());
+        println!("packages for cargo xtask accept daz 5d: {}", path.display());
     }
     code
 }
@@ -477,7 +489,7 @@ mod tests {
         fs::write(&path, r#"{"scene": {"animations": [
             {"url": "a", "keys": [[0.0, 1.5]]},
             {"url": "b", "keys": [[0.0, 0], [0.03333333333333333, 2.0], [0.1, -1.0]]}]}}"#).unwrap();
-        let series = preset_series(&json!(path_text(&path)), 30, 0, 4);
+        let series = preset_series(&json!(path_text(&path)), 30, 0, 4, &Value::Null);
         assert_eq!(Value::Object(series.clone()), json!({"a": [1.5, 1.5, 1.5, 1.5], "b": [0, 2.0, null, -1.0]}));
         assert_eq!(distinct(&series_of(&series, "a")), 1);
         assert_eq!(distinct(&series_of(&series, "b")), 4);

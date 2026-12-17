@@ -8,7 +8,7 @@
 //! `cargo xtask accept blender 5a [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is the one export_to_blender wrote in the newest Daz
-//! run of tests/daz/accept_item5a.py (<run>/pkg-mcp), or --package. Through the server: refusals change nothing and
+//! run of `cargo xtask accept daz 5a` (<run>/pkg-mcp), or --package. Through the server: refusals change nothing and
 //! add no undo step; Edit Mode and a disabled DazBlenderBridge are refused; the import makes what the package holds,
 //! as DazBlenderBridge's importer does with its defaults, and one undo takes all of it back; an importer that fails
 //! part-way (a planted failure) leaves nothing behind. Cameras (DazBlenderBridge 0.4.0, its plan item 19.1; skipped
@@ -518,7 +518,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let no_package = "no package: run tests/daz/accept_item5a.py first, or give --package <folder>";
+    let no_package = "no package: run cargo xtask accept daz 5a first, or give --package <folder>";
     let opts = match options(args, newest("Item5a", "pkg-mcp"), no_package, "tools/build_blender_ext.py") {
         Ok(o) => o,
         Err(code) => return code,

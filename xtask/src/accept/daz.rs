@@ -438,26 +438,35 @@ impl Driven {
     /// Prints the checks and notes, writes work/daz-runs/<name>-<started>.json and says `label`: PASS or FAIL; the
     /// exit code.
     pub fn finish(self, name: &str, label: &str) -> u8 {
-        let checks = get(&Value::Object(self.record.clone()), "checks").as_array().cloned().unwrap_or_default();
-        for c in &checks {
-            let ok = c["ok"] == true;
-            let tail = if ok { String::new() } else { format!(": {}", py_str(&c["detail"])) };
-            println!("{}{}{tail}", if ok { "ok   " } else { "FAIL " }, py_str(&c["check"]));
-        }
-        let notes = get(&Value::Object(self.record.clone()), "notes").as_array().cloned().unwrap_or_default();
-        for n in &notes {
-            println!("note {}", py_str(n));
-        }
-        let started = py_str(&get(&Value::Object(self.record.clone()), "started"));
-        let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
-        let _ = fs::create_dir_all(path.parent().unwrap());
-        crate::live::write_json(&path, &Value::Object(self.record));
-        let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
-        println!("record: {}", path.display());
-        let noted = if notes.is_empty() { String::new() } else { format!(" ({} note(s))", notes.len()) };
-        println!("{label}: {}{noted}", if ok { "PASS" } else { "FAIL" });
-        if ok { 0 } else { 1 }
+        finish_record(self.record, name, label, &[])
     }
+}
+
+/// A driver's end: prints the record's checks and notes, writes it to work/daz-runs/<name>-<started>.json, prints
+/// `extra` and says `label`: PASS or FAIL; the exit code.
+pub fn finish_record(record: Map<String, Value>, name: &str, label: &str, extra: &[String]) -> u8 {
+    let list = |key: &str| record.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let (checks, notes) = (list("checks"), list("notes"));
+    for c in &checks {
+        let ok = c["ok"] == true;
+        let tail = if ok { String::new() } else { format!(": {}", py_str(&c["detail"])) };
+        println!("{}{}{tail}", if ok { "ok   " } else { "FAIL " }, py_str(&c["check"]));
+    }
+    for n in &notes {
+        println!("note {}", py_str(n));
+    }
+    let started = py_str(&record.get("started").cloned().unwrap_or(Value::Null));
+    let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
+    let _ = fs::create_dir_all(path.parent().unwrap());
+    crate::live::write_json(&path, &Value::Object(record));
+    let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
+    println!("record: {}", path.display());
+    for line in extra {
+        println!("{line}");
+    }
+    let noted = if notes.is_empty() { String::new() } else { format!(" ({} note(s))", notes.len()) };
+    println!("{label}: {}{noted}", if ok { "PASS" } else { "FAIL" });
+    if ok { 0 } else { 1 }
 }
 
 /// The record a driver starts with: when it started, `--repo-scripts` (when the item has it) and the plugin.

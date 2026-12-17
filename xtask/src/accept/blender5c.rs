@@ -8,7 +8,7 @@
 //! `cargo xtask accept blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The packages are pkg-anim and pkg-still of the newest Daz run of
-//! tests/daz/accept_item5c.py, or --package (pkg-still next to it). The scene's timeline is set to 24 fps, frames
+//! `cargo xtask accept daz 5c`, or --package (pkg-still next to it). The scene's timeline is set to 24 fps, frames
 //! 1-250, frame 7 first. Through the server:
 //!   default: the armature is keyed over the package's frames, the scene takes 30 fps, frames 0-29 and frame 12, the
 //!       result gives the animation and the timeline changes, one undo takes it all back;
@@ -34,7 +34,7 @@ fn first_timeline() -> Value {
     json!([24, 1.0, 1, 250, 7])
 }
 
-/// What the package's timeline makes of it (tests/daz/check_item5c.py).
+/// What the package's timeline makes of it (xtask/src/accept/daz5c.rs).
 pub fn package_timeline() -> Value {
     json!([30, 1.0, 0, 29, 12])
 }
@@ -245,7 +245,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let no_package = "no packages: run tests/daz/accept_item5c.py first, or give --package <pkg-anim folder> (with \
+    let no_package = "no packages: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder> (with \
                       pkg-still next to it)";
     let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "tools/build_blender_ext.py") {
         Ok(o) => o,

@@ -13,8 +13,8 @@ camera with its own render dimensions, a rolled camera, orthographic cameras, an
 at 100-400 cm from a camera focused at 150 cm, with and without depth of field, at two f-stops).
 
 Run: python -I tests/daz/make_camera_job.py work/camera-job [--export] [--only <shot>,<shot>]
-then: pwsh -NoProfile -File tools\\daz_run.ps1 -Script tests\\daz\\camera_compare.dsa -Instance Camera
-      -Job work\\camera-job\\job.json -TimeoutSec 1800
+then: cargo xtask daz-run --script tests\\daz\\camera_compare.dsa --instance Camera
+      --job work\\camera-job\\job.json --timeout 1800
 --export: also write the packages (needs the exporter's cameras, plan item 19.1).
 Exit: 0 job written, 2 usage.
 """

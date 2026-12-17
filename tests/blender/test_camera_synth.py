@@ -5,7 +5,7 @@
 """Plan item 19.1, Blender side: import cameras and check them against Daz's camera model (dbb_format.camera,
 measured on Iray renders; format/SPEC.md "Cameras").
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_camera_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_camera_synth.py
 No Daz content involved. A package of cameras alone (random orientations; landscape, portrait and square images;
 lens shift; 18-135 mm; 36, 24 and 18.5 mm frames; orthographic ones): Blender's own projection (world_to_camera_view)
 of random points is compared with Daz's model; the active camera becomes the scene's at its render size. The cube

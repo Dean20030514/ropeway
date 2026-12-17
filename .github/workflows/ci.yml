@@ -1,6 +1,6 @@
 # Plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
 # check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
-# are made on the maintainer's machine (tools/build_release.py).
+# are made on the maintainer's machine (cargo xtask build-release).
 name: CI
 
 on:
@@ -11,7 +11,7 @@ on:
       - "!**/*.md"
       - "!docs/**"
       - "format/SPEC.md" # tests/test_spec_sync.py reads it
-      - "CHANGELOG.md" # tests/test_release.py reads its version
+      - "CHANGELOG.md" # xtask's release tests read its version
   schedule:
     - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early
   workflow_dispatch:
@@ -38,6 +38,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
+
+      - name: Rust (latest stable; cargo xtask runs the dev tools)
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Cached Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-linux-${{ hashFiles('Cargo.lock') }}
 
       - name: Where Blender goes
         run: echo "DBB_BLENDER_ROOT=$HOME/blender" >> "$GITHUB_ENV"
@@ -79,7 +92,7 @@ jobs:
           fi
 
       - name: Unit tests (this Python, Blender 5.2 and 5.3 Python)
-        run: python -I tools/check.py --require-blender
+        run: cargo xtask check --require-blender
 
       - name: Blender's check of the extension
         run: python -I tools/build_blender_ext.py --zip

@@ -28,8 +28,8 @@
 //   bones: { "figure/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre, so
 //   that a rest point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
 //   tests/daz/check_sliders_g9.py.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\sliders_g9.dsa -Instance Sliders -Job <job.json>
-//      -TimeoutSec 1800, job.json {"mode": "export"}, {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
+// Run: cargo xtask daz-run --script tests\daz\sliders_g9.dsa --instance Sliders --job <job.json>
+//      --timeout 1800, job.json {"mode": "export"}, {"mode": "check", "combos": ["<run>/sliders-combos-5.2.json"]}
 //      or {"mode": "roundtrip", "combos": ["<run>/roundtrip-combos-5.2.json"]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

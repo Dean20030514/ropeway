@@ -4,7 +4,7 @@
 
 """Plan item 15 (performance and package size), Blender side: import a tests/daz/perf_g9.dsa package and measure.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_perf_g9.py -- --run work/daz-runs/<time>-Perf
+Run: cargo xtask blender-run --version all tests/blender/check_perf_g9.py -- --run work/daz-runs/<time>-Perf
      [--label before|after] [--before <run>/perf-before-{version}.json] [--accept 1] [--nudge 1]
 Imports pkg-perf-1 three times into an empty scene (the timings of each, the fastest kept) and fingerprints what the
 last import made: SHA-256 of the exact bytes (float32 as Blender stores them) of every mesh's vertices, edges, faces,

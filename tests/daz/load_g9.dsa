@@ -9,8 +9,8 @@
 // the pose), and records what Daz shows. tests/daz/check_load_g9.py compares that with expected.json.
 // It also checks what the loader refuses. No content directory is added to Daz; everything is written into the run
 // folder (result.json, measured.json with bone matrices and morph deltas) and the package folders (work/).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\load_g9.dsa -Instance LoadG9 -Job work\to-daz\job.json
-//          -Then tests\daz\check_load_g9.py -TimeoutSec 600
+// Run: cargo xtask daz-run --script tests\daz\load_g9.dsa --instance LoadG9 --job work\to-daz\job.json
+//          --then tests\daz\check_load_g9.py --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

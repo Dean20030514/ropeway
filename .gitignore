@@ -4,5 +4,6 @@ build/
 dist/
 work/
 release/
+/target/
 *.blend1
 *.tmp

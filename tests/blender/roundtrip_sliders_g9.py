@@ -21,7 +21,7 @@ does (sliders_g9.dsa); a preset of the values Blender shows (the exporter before
 twist bones get their formulas twice) passes through Load from Blender's loader, which corrects it, and fails loaded
 directly ("expect_direct").
 
-Run: python -I tools/blender_run.py tests/blender/roundtrip_sliders_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run tests/blender/roundtrip_sliders_g9.py -- --run work/daz-runs/<export run>
 Writes roundtrip-combos-<Blender version>.json, roundtrip-<Blender version>/<label>.f32 and the packages
 roundtrip-<Blender version>/<label>/ (their content directory: roundtrip-<Blender version>/content) into the run
 folder; then tests/daz/sliders_g9.dsa (mode "roundtrip") and tests/daz/check_sliders_g9.py compare with Daz.

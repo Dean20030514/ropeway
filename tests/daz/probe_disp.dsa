@@ -9,7 +9,7 @@
 // and of a texture that load images and set gamma; then puts the job's PNG (job.png, a 16-bit greyscale gradient) on
 // the first material's displacement property and records what Daz shows afterwards. Read only otherwise; the scene is
 // not saved.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_disp.dsa -Instance Disp -Job <job.json>
+// Run: cargo xtask daz-run --script tests\daz\probe_disp.dsa --instance Disp --job <job.json>
 //   job: {"png": "C:/.../gradient.png"}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

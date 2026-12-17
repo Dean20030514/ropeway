@@ -7,13 +7,13 @@
 // exists next to "Send to Blender..." and "Load from Blender..." and sits in File > Send To; plan item 14.2 acceptance 3:
 // so does "Send Pose to Blender" (DbbQuickSendPoseToBlenderAction). Records the four actions (text, group, default
 // menu, class) and a name no action has (negative control: findAction returns null), the items of every File > Send To
-// submenu, then triggers each one-click item once. With a job {"plugin": true} daz_run.ps1 points
+// submenu, then triggers each one-click item once. With a job {"plugin": true} daz-run points
 // DBB_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
 // "Send to Blender: prompts are off (-noPrompt), so <path> was not run" instead of running it (DbbActions.cpp); without
 // that job DBB_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
 // Needs no content directory, so a real Ferry install does not matter (tests/menu_actions.py covers the
 // content-directory search and refuses while Ferry is installed).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\quick_action.dsa -Instance QuickAction -Job <job.json>
+// Run: cargo xtask daz-run --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
 // then check <run>/result.json and that <run>/daz-log.txt holds the line above.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

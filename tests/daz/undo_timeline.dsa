@@ -14,8 +14,8 @@
 //   old    the hold case with the loader in job.oldScripts (a copy of dbb_import.js and dbb_export.js from before the
 //          fix), if given: the negative control.
 // tests/daz/check_undo_timeline.py checks result.json.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\undo_timeline.dsa -Instance UndoTimeline
-//          -Job <job.json> -Then tests\daz\check_undo_timeline.py -TimeoutSec 900
+// Run: cargo xtask daz-run --script tests\daz\undo_timeline.dsa --instance UndoTimeline
+//          --job <job.json> --then tests\daz\check_undo_timeline.py --timeout 900
 //      job {"manifest": "<animated package>/manifest.json", "oldScripts": "<folder>"} (oldScripts optional)
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

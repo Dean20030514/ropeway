@@ -14,7 +14,7 @@
 //   uvset-<n>.json (coords and corner indices) for tests/daz/check_uvsets.py, which compares them with the library's
 //   DSON UV set files (read only);
 // - then the mixed case: Fingernails and Toenails switched to "Base Female" (scene only), read again.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_uvsets.dsa -Instance UvSets -TimeoutSec 900,
+// Run: cargo xtask daz-run --script tests\daz\probe_uvsets.dsa --instance UvSets --timeout 900,
 // then python -I tests/daz/check_uvsets.py work/daz-runs/<run>.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

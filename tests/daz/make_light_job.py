@@ -25,8 +25,8 @@ brightness dbb_format.lights predicts, and each exported as a package (the camer
 emits, the environment and the tone mapper) for tests/blender/light_compare.py.
 
 Run: python -I tests/daz/make_light_job.py work/light-job [--only <group>,<group>] [--followup | --accept]
-then: pwsh -NoProfile -File tools\\daz_run.ps1 -Script tests\\daz\\light_compare.dsa -Instance Light
-      -Job work\\light-job\\job.json -TimeoutSec 3600
+then: cargo xtask daz-run --script tests\\daz\\light_compare.dsa --instance Light
+      --job work\\light-job\\job.json --timeout 3600
 Exit: 0 job written, 2 usage.
 """
 

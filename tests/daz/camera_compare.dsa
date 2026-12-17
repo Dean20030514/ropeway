@@ -8,7 +8,7 @@
 // its properties read back, per rendered frame; the markers' centres) for tests/blender/camera_compare.py. With the
 // job's "export", also writes the packages the Blender side imports. No Daz content is loaded.
 // Run: python -I tests/daz/make_camera_job.py work/camera-job [--export], then
-// pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\camera_compare.dsa -Instance Camera -Job work\camera-job\job.json -TimeoutSec 1800
+// cargo xtask daz-run --script tests\daz\camera_compare.dsa --instance Camera --job work\camera-job\job.json --timeout 1800
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, timings: {}, info: { renders: {} }, errors: {}, settings: {} };

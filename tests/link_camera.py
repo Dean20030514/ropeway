@@ -10,13 +10,13 @@ one light selected and "every light" on, to 5.3 nothing selected and "every ligh
 Run: python -I tests/link_camera.py   (heavy: an isolated Daz instance plus headless Blender; nothing else heavy
 meanwhile; about two minutes)
 Makes work/link-camera/<time>/ with a test mailbox (never the shared one in the system temp folder). Starts
-`tools/blender_run.py --version all tests/blender/link_camera.py` twice in the background (5.2, 5.3, 5.2, 5.3, each
-serving one request), then `tools/daz_run.ps1` with tests/daz/link_camera.dsa. When the Daz run ends it writes
+`cargo xtask blender-run --version all tests/blender/link_camera.py` twice in the background (5.2, 5.3, 5.2, 5.3, each
+serving one request), then `cargo xtask daz-run` with tests/daz/link_camera.dsa. When the Daz run ends it writes
 <run>/stop, so a Blender still waiting gives up. After Daz closed, its log must hold the status line of both quiet sends and no message
 box or dialog window (tests/link_g9.py --quick checks the same way). Needs no content directory and no plugin, so it
 runs while Ferry is installed for real (Daz uses this repository's scripts through DBB_SCRIPTS).
 Exit code 0 = the Daz run, all four Blender runs and the log check passed; 1 = something failed; 2 = a Daz is
-already open (daz_run.ps1 exit 3, never closed by this test) or a tool is missing.
+already open (daz-run exit 3, never closed by this test) or a tool is missing.
 """
 
 import datetime
@@ -56,7 +56,7 @@ def check_log(started):
 
 
 def main():
-    for tool in ("pwsh", "python"):
+    for tool in ("cargo", "python"):
         if not shutil.which(tool):
             print(f"{tool} not found on PATH")
             return 2
@@ -76,7 +76,7 @@ def main():
     def blenders(log):  # two runner calls one after the other: 5.2, 5.3, 5.2, 5.3
         for _ in range(2):
             codes.append(subprocess.run(
-                [sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", "all",
+                ["cargo", "xtask", "blender-run", "--version", "all",
                  os.path.join(ROOT, "tests", "blender", "link_camera.py"), "--", "--mailbox", mailbox, "--out", run],
                 stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT).returncode)
 
@@ -84,9 +84,9 @@ def main():
         blender = threading.Thread(target=blenders, args=(log,))
         blender.start()
         daz = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", os.path.join(ROOT, "tools", "daz_run.ps1"),
-             "-Script", os.path.join(ROOT, "tests", "daz", "link_camera.dsa"), "-Instance", "LinkCamera",
-             "-Job", job_path, "-TimeoutSec", "1200"], cwd=ROOT)
+            ["cargo", "xtask", "daz-run",
+             "--script", os.path.join(ROOT, "tests", "daz", "link_camera.dsa"), "--instance", "LinkCamera",
+             "--job", job_path, "--timeout", "1200"], cwd=ROOT)
         with open(os.path.join(run, "stop"), "w", encoding="ascii"):
             pass
         blender.join(timeout=600)
@@ -98,7 +98,7 @@ def main():
     with open(os.path.join(run, "blender.txt"), encoding="utf-8") as f:
         summary = [line for line in f.read().splitlines() if line.startswith("== Blender")]
     print("\n".join(summary) or "no Blender run finished: see blender.txt")
-    print(f"daz_run.ps1 exit {daz.returncode}, blender_run.py exit {blender_code}")
+    print(f"daz-run exit {daz.returncode}, blender-run exit {blender_code}")
     if daz.returncode == 3:
         return 2
     checks, info = check_log(started)

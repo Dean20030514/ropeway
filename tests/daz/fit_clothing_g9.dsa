@@ -16,8 +16,8 @@
 //   - in a new scene loads each saved asset onto Genesis 9 and compares it with the fitted item at rest, in pose 1 and
 //     with the body shape.
 // tests/blender/check_clothing_g9.py compares all that with what Blender had. Writes <run folder>/<tag>/ (work/).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\fit_clothing_g9.dsa -Instance ClothFit
-//          -Job work\clothing-g9\job.json -TimeoutSec 2400
+// Run: cargo xtask daz-run --script tests\daz\fit_clothing_g9.dsa --instance ClothFit
+//          --job work\clothing-g9\job.json --timeout 2400
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

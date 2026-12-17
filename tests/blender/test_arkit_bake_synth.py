@@ -4,7 +4,7 @@
 
 """Plan item 9.3d, Blender side: 52 ARKit shape keys baked from the ARKit names (arkit_bake.py) on the cube figure.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_arkit_bake_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_arkit_bake_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True`); the cube figure gets three ARKit names as in
 test_arkit_synth.py (jawLeft +1 and jawRight -1 on Smile, jawOpen on Happy; Smile turns bones). Before the bake the
 user has set sliders, posed a bone by hand, keyed a name and a bone in an action, and set the names. Checked:

@@ -13,7 +13,7 @@ tracing on when it brought strands. Negative controls for hair, over all cases: 
 Blender's default of 8 transparent bounces, and strands shaded as before 2026-12-05 (a Principled Hair BSDF fed Daz's
 colour in Cycles, EEVEE without ray tracing); each hair check must fail under one of them for some case.
 
-Run: python -I tools/blender_run.py --version all tests/blender/render_compare.py -- --run work/daz-runs/<time>-Render
+Run: cargo xtask blender-run --version all tests/blender/render_compare.py -- --run work/daz-runs/<time>-Render
 Checks, per character:
   - the import finds every texture (layered images included) and classifies every material;
   - recognition does not depend on names: every material renamed (each takes another material's name) gives the same

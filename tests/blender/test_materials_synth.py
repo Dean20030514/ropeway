@@ -4,7 +4,7 @@
 
 """Plan item 5 on generated data: every surface class becomes the intended node set-up, in Cycles and EEVEE.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_materials_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_materials_synth.py
 No Daz content: the materials and textures are made here (property labels as Daz names them).
 """
 

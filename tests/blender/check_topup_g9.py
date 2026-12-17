@@ -4,7 +4,7 @@
 
 """Plan item 14.3 acceptance (2), Blender side: the packages of a tests/daz/topup_g9.dsa run.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_topup_g9.py -- --run work/daz-runs/<time>-TopUp
+Run: cargo xtask blender-run --version all tests/blender/check_topup_g9.py -- --run work/daz-runs/<time>-TopUp
 Checks (tolerance 0.01 mm = 0.001 cm):
   - pkg-top reads strictly (format rule 26: slider updates, no mesh), updates Genesis 9 (with figures of its family
     fitted to it), is smaller than pkg-whole; Send to Blender.dsa (no dialog, slidersOnly) wrote the same object files;

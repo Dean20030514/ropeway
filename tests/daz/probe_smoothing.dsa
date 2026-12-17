@@ -17,8 +17,8 @@
 //       Iray renders of pose3 with smoothing off (twice), on as loaded and on with Interactive Update on.
 // tests/blender/check_smoothing_probe.py counts the garment vertices inside the body in each state and compares the
 // renders.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_smoothing.dsa -Instance Smooth
-//          [-Job <json with "hdr">] -TimeoutSec 1800
+// Run: cargo xtask daz-run --script tests\daz\probe_smoothing.dsa --instance Smooth
+//          [--job <json with "hdr">] --timeout 1800
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");

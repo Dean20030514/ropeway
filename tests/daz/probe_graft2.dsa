@@ -7,7 +7,7 @@
 // Records which morphs loading the toon items dialled on Genesis 9, whether the assembly mesh is posed, where the
 // graft's vertices sit in it, which vertices graft facets use for paired points, and where the graft's own cached
 // mesh puts its paired points. Read only; writes result.json into the run folder.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_graft2.dsa -Instance Graft -TimeoutSec 600
+// Run: cargo xtask daz-run --script tests\daz\probe_graft2.dsa --instance Graft --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

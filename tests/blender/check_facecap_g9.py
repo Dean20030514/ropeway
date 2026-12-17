@@ -19,7 +19,7 @@ recordings dbb_format.synth makes (one minute at 60 fps, all 52 names, known hea
     add up to 1 (head 0.1 instead of 0.2), and the rotation left in Daz axes.
 Records import times and key counts.
 
-Run: python -I tools/blender_run.py tests/blender/check_facecap_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run tests/blender/check_facecap_g9.py -- --run work/daz-runs/<export run>
 Writes facecap-<Blender version>.json into the run folder.
 """
 

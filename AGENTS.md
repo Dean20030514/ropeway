@@ -19,7 +19,7 @@ starting work; the index at the end lists what else to read and when.
   did not start.
 - Isolated instances still share some state with the real Daz: the DazScriptServer plugin's settings
   (`HKCU\Software\DAZ 3D\DazScriptServer`, saved when Daz closes) and API token (`%USERPROFILE%\.daz3d`). Tests never
-  change server settings (no `setPort`), never regenerate or read the token; `tools\daz_run.ps1` fails a run that
+  change server settings (no `setPort`), never regenerate or read the token; `cargo xtask daz-run` fails a run that
   changed either.
 - Daz plugins are installed into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (admin rights; the user's real Daz
   loads them too; other plugin folders not checked yet). Copying our freshly built plugin DLL there (new or replacing
@@ -47,7 +47,7 @@ starting work; the index at the end lists what else to read and when.
   `daz/Scripts/DazBlenderBridge/` for strings without a translation). Menu titles, menu paths and action names stay
   English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add duplicate menus.
 - Every Daz instance loads `dsp_DazBlenderBridge.dll`, the siblings' test instances included. They keep it off the
-  user's mailbox with `DBB_MAILBOX` and `DBB_SCRIPTS`, as `tools\daz_run.ps1` does: keep those names and their meaning
+  user's mailbox with `DBB_MAILBOX` and `DBB_SCRIPTS`, as `cargo xtask daz-run` does: keep those names and their meaning
   stable, or say so in the report so the siblings follow.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
   Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
@@ -68,26 +68,28 @@ starting work; the index at the end lists what else to read and when.
   (found in its code and tests 2026-12-07). Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
-  `daz_run.ps1`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
+  `daz-run`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
 - A change to SPEC.md "Mailbox" or `DbbMailbox.*` affects DazBlenderMCP (copied core, shared format; where the shared
   spec lives is decided in its plan item 1): say so in the commit body and the report.
 - A new Daz version (DAZ汉化 tracks releases in its plan item 3) means rebuilding and re-testing this plugin.
 
 ## Commands
 
-Python tools use the standard library only; run them with `python -I` from the repository root. Exit code 0 = pass.
+The dev tools are the `xtask` crate (`cargo xtask <command>`, alias in `.cargo/config.toml`; Rust stable; only
+`serde_json`, `flate2` and `windows-sys`, as in DazBlenderMCP). Python tools use the standard library only; run them
+with `python -I`. Run both from the repository root. Exit code 0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `python -I tools/check.py` (all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `tools/blender_paths.py`, `DBB_BLENDER_ROOT`) |
+| Before every commit | `cargo xtask check` (`cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
 | One test file | `python -I -m unittest discover -s tests -p test_schema.py` |
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
-| A script in headless Blender 5.2 and 5.3 | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
-| A DAZ Script in an isolated Daz | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
+| A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
+| A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
-| Build the Daz plugin and run its C++ test | `python -I tools/build_daz_plugin.py [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit, into `build/daz-plugin`) |
+| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit, into `build/daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `python -I tests/menu_actions.py [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
-| Build the release package | `python -I tools/build_release.py [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; checks versions agree and audits the package; into `release/`; installs nothing) |
+| Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; checks versions agree and audits the package; into `release/`; installs nothing) |
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `python -I tests/accept_release.py [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
 | The installer, from the repository | `python -I packaging/install.py install\|uninstall\|status --package <release folder> [--skip scripts,plugin,blender]` (the real setup: ask first. Tests add `--data`, `--content-dir`, `--daz-plugins` (temp folders) and set `BLENDER_USER_RESOURCES`; a step not redirected is refused) |
 

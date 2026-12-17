@@ -4,7 +4,7 @@
 
 """Plan item 7 acceptance: check a tests/daz/link_g9.dsa run against what tests/blender/link_g9.py expected.
 
-Usage: python -I tests/daz/check_link_g9.py <Daz run folder>   (tests/link_g9.py runs it through daz_run.ps1 -Then)
+Usage: python -I tests/daz/check_link_g9.py <Daz run folder>   (tests/link_g9.py runs it through daz-run --then)
 Per Blender version (5.2, 5.3):
   - Send to Blender reached a listening Blender, which imported the figure and replied (first round through the
     module: state "replied"; second round through the menu script; with job "quick" both rounds through the menu
@@ -16,7 +16,7 @@ Per Blender version (5.2, 5.3):
   - what Daz shows, as in plan item 4: the morph moves every vertex as the shape key did within 0.001 cm, slider label,
     group, limits 0..1 and value carried over, one modifier; every bone within 0.1 degrees and 0.01 cm of Blender's
     pose; every preset channel reached; the only warning is the "not a Daz content directory" one.
-Once: the instance's default mailbox is the test mailbox (DBB_MAILBOX from daz_run.ps1), DBMCP_MAILBOX is the run's
+Once: the instance's default mailbox is the test mailbox (DBB_MAILBOX from daz-run), DBMCP_MAILBOX is the run's
 scratch folder and DBMCP_LISTEN is 0 (the sibling DazBlenderMCP plugin stays off), and without DBB_MAILBOX the default
 would be in the system temp folder (Daz's TEMP), not the instance's; the plugin is listed by Daz and has exactly one
 valid presence (job "plugin"), or none at all (otherwise); with nobody listening or
@@ -193,7 +193,7 @@ def main(run):
     else:
         checks["plugin_silent"] = presence == []
 
-    # daz_run.ps1 points DBB_MAILBOX at the test mailbox, so the instance's default is never the shared one
+    # daz-run points DBB_MAILBOX at the test mailbox, so the instance's default is never the shared one
     paths = result["info"].get("paths") or {}
     info["paths"] = paths
     checks["default_is_test_mailbox"] = bool(paths.get("envMailbox")) \

@@ -5,7 +5,7 @@
 """Plan item 10.3 acceptance, Blender side: import the package of a tests/daz/sim_g9.dsa run (Genesis 9 and the dForce
 LVA Shirt, 60 frames simulated in Daz) and compare with what Daz showed (truth/frame-<f>.json).
 
-Run: python -I tools/blender_run.py tests/blender/check_sim_g9.py -- --run work/daz-runs/<time>-Sim
+Run: cargo xtask blender-run tests/blender/check_sim_g9.py -- --run work/daz-runs/<time>-Sim
 Checks (tolerance 0.01 mm = 0.001 cm):
   1. the Daz run: no errors; the exports kept every key, the current time and the simulation; pkg-sim carries one
      vertex cache (the shirt's, every frame of the play range), pkg-nosim none; Send to Blender.dsa (no dialog) wrote

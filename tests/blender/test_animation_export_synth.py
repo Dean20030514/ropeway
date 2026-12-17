@@ -4,7 +4,7 @@
 
 """Plan item 10.2, Blender side: "Blender to Daz" writes the animation as a pose preset with a key per frame.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_animation_export_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_animation_export_synth.py
 No Daz content involved (dbb_format.synth, format/SPEC.md "Animation"). Imports the animated cube figure of plan item
 10.1 (it moves and turns, its bones turn, move and grow, its sliders change) and exports it back with animation. At
 every frame the preset's values, set the way Daz's loader sets them (test_slider_export_synth.daz_load plus the

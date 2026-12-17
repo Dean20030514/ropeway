@@ -8,8 +8,8 @@ Run: python -I tests/link_g9.py [--plugin]   (heavy: an isolated Daz instance pl
 heavy meanwhile)
 Makes work/link-g9/<time>/ with a test mailbox (never the shared one in the system temp folder) and seeds it with a
 request older than a day and a file with another name, which nothing may take. Starts
-`tools/blender_run.py --version all tests/blender/link_g9.py` in the background (5.2, then 5.3, each serving one
-round), then `tools/daz_run.ps1` with tests/daz/link_g9.dsa and the check tests/daz/check_link_g9.py. When the Daz run
+`cargo xtask blender-run --version all tests/blender/link_g9.py` in the background (5.2, then 5.3, each serving one
+round), then `cargo xtask daz-run` with tests/daz/link_g9.dsa and the check tests/daz/check_link_g9.py. When the Daz run
 ends it writes <run>/stop, so a Blender still waiting gives up. Output: Daz's in the console, Blender's in
 <run>/blender.txt.
 --plugin: the DazBlenderBridge plugin (installed in Daz's plugins folder, the same file as build/daz-plugin's) loads
@@ -22,9 +22,9 @@ logged ("MessageBox::<kind> :: Send to Blender : ..."), so a finished run whose 
 --installed <content dir> --profiles <folder> (plan item 11 acceptance 4, tests/accept_release.py): only what the
 release installer put in place. Daz uses the scripts in that content directory (mapped for the session, no
 DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
-<folder>/<version> (tools/blender_run.py DBB_BLENDER_PROFILES).
+<folder>/<version> (cargo xtask blender-run DBB_BLENDER_PROFILES).
 Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
-(daz_run.ps1 exit 3, never closed by this test), a tool is missing, (--plugin) the plugin is not installed, or
+(daz-run exit 3, never closed by this test), a tool is missing, (--plugin) the plugin is not installed, or
 (--installed) Ferry's scripts are installed in the real content directories (tests/_real_daz.py: Daz would find those
 before the mapped ones).
 """
@@ -55,7 +55,7 @@ def _same_file(a, b):
 
 
 def daz_log(started):
-    """The log of this test's Daz run (copied by daz_run.ps1 after Daz closed), or ""."""
+    """The log of this test's Daz run (copied by daz-run after Daz closed), or ""."""
     runs = [d for d in glob.glob(os.path.join(ROOT, "work", "daz-runs", "*-LinkG9")) if os.path.getmtime(d) >= started]
     return os.path.join(max(runs), "daz-log.txt") if runs else ""
 
@@ -127,7 +127,7 @@ def main(argv):
         print("--installed and --profiles go together")
         return 2
     plugin = "--plugin" in argv or bool(installed)
-    for tool in ("pwsh", "python"):
+    for tool in ("cargo", "python"):
         if not shutil.which(tool):
             print(f"{tool} not found on PATH")
             return 2
@@ -157,13 +157,13 @@ def main(argv):
         env["DBB_BLENDER_PROFILES"] = profiles
     with open(os.path.join(run, "blender.txt"), "w", encoding="utf-8") as log:
         blender = subprocess.Popen(
-            [sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", "all",
+            ["cargo", "xtask", "blender-run", "--version", "all",
              os.path.join(ROOT, "tests", "blender", "link_g9.py"), "--", "--mailbox", mailbox, "--out", run],
             stdout=log, stderr=subprocess.STDOUT, env=env, cwd=ROOT)
         daz = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", os.path.join(ROOT, "tools", "daz_run.ps1"),
-             "-Script", os.path.join(ROOT, "tests", "daz", "link_g9.dsa"), "-Instance", "LinkG9", "-Job", job_path,
-             "-Then", os.path.join(ROOT, "tests", "daz", "check_link_g9.py"), "-TimeoutSec", "1800"], cwd=ROOT)
+            ["cargo", "xtask", "daz-run",
+             "--script", os.path.join(ROOT, "tests", "daz", "link_g9.dsa"), "--instance", "LinkG9", "--job", job_path,
+             "--then", os.path.join(ROOT, "tests", "daz", "check_link_g9.py"), "--timeout", "1800"], cwd=ROOT)
         with open(os.path.join(run, "stop"), "w", encoding="ascii"):
             pass
         try:
@@ -175,7 +175,7 @@ def main(argv):
         blender_out = f.read()
     summary = [line for line in blender_out.splitlines() if line.startswith("== Blender")]
     print("\n".join(summary) or "no Blender run finished: see blender.txt")
-    print(f"daz_run.ps1 exit {daz.returncode}, blender_run.py exit {blender_code}")
+    print(f"daz-run exit {daz.returncode}, blender-run exit {blender_code}")
     if daz.returncode == 3:
         return 2
     after_ok = True

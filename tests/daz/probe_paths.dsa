@@ -5,7 +5,7 @@
 
 // Plan item 7 probe: the file and path API the mailbox needs in DAZ Script (temp folder, environment, rename,
 // remove, modification time). Results in result.json.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_paths.dsa -Instance Paths
+// Run: cargo xtask daz-run --script tests\daz\probe_paths.dsa --instance Paths
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, errors: {} };

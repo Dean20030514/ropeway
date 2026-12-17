@@ -27,7 +27,7 @@ Stretch on with the hand and foot targets beyond reach (scaled limbs: Daz's skin
 Blender without its limits compared with Daz's record with them.
 Also records import times, package and .blend sizes and the playback frame rate of slider and bone animation.
 
-Run: python -I tools/blender_run.py tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
 Writes sliders-combos-<Blender version>.json and sliders-<Blender version>/<label>.f32 into the run folder; then
 tests/daz/sliders_g9.dsa (mode "check") and tests/daz/check_sliders_g9.py compare with Daz.
 """

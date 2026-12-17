@@ -4,7 +4,7 @@
 
 """Write the inputs of tests/daz/probe_load.dsa: Genesis 9 morphs (.dsf) and a pose preset (.duf) made by
 dbb_format.dson in a temporary content folder under work/ (never mapped in Daz), loader variants, and job.json for
-tools/daz_run.ps1.
+cargo xtask daz-run.
 
 Run: python -I tests/daz/make_load_probe.py <daz_to_blender package with Genesis9> <out folder under work/>
 """

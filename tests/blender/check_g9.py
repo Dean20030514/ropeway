@@ -5,7 +5,7 @@
 """Plan item 3 acceptance, Blender side: import the packages of a tests/daz/export_g9.dsa run and compare with what
 Daz computed (truth.json).
 
-Run: python -I tools/blender_run.py tests/blender/check_g9.py -- --run work/daz-runs/<time>-Export
+Run: cargo xtask blender-run tests/blender/check_g9.py -- --run work/daz-runs/<time>-Export
 Checks (tolerance 0.01 mm = 0.001 cm):
   - vertex counts equal the Daz base geometry;
   - every object's vertices (rest pose, shape keys at their values) equal Daz's cached base-resolution geometry;

@@ -10,7 +10,7 @@
 // getWSTransform(tm)) gives what Scene.setTime() then reading gives, between keys too; whether setValue(v) on a keyed
 // property adds a key at the current time, and how such a key goes away again; the keys' interpolation types; cached
 // geometry at two times.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_anim.dsa -Instance Anim -TimeoutSec 600
+// Run: cargo xtask daz-run --script tests\daz\probe_anim.dsa --instance Anim --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

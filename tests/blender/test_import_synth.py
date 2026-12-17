@@ -4,7 +4,7 @@
 
 """Import the generated cube package with the installed extension and check what Blender builds.
 
-Run: python -I tools/blender_run.py tests/blender/test_import_synth.py
+Run: cargo xtask blender-run tests/blender/test_import_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

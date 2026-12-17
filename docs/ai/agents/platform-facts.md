@@ -164,7 +164,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 
 ## Daz: user controls and bone pivots (DS 6.26, plan item 9, `tests/daz/probe_pivot.dsa`)
 
-- Run: `daz_run.ps1 -Script tests\daz\probe_pivot.dsa -Instance Pivot -TimeoutSec 900` (about 80 s of script time),
+- Run: `daz-run --script tests\daz\probe_pivot.dsa --instance Pivot --timeout 900` (about 80 s of script time),
   then read `pivot.json` in the run folder. It lists every bone pivot property with controllers and, for each visible
   control under `/Pose Controls` and `/Actor`, what setting it to its extremes moves.
 - `DzBone.getOriginX/Y/ZControl()` and `getEndX/Y/ZControl()` are scriptable properties; their value is the centre or
@@ -502,9 +502,9 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   measures how far the pose moves the figure's mesh instead of comparing bone matrices (no body vertex is weighted to
   the eyes).
 - Live acceptance (plan item 8.4), in order: `tests/daz/export_g9_rest.dsa` (Instance ClothFig), then
-  `python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py -- --src <run>/pkg-rest --out
-  work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `-Job work\clothing-g9\job.json`,
-  `-TimeoutSec 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`. Plan item 20
+  `cargo xtask blender-run --version all tests/blender/make_clothing_g9.py -- --src <run>/pkg-rest --out
+  work/clothing-g9`, then `tests/daz/fit_clothing_g9.dsa` (Instance ClothFit, `--job work\clothing-g9\job.json`,
+  `--timeout 2400`), then `tests/blender/check_clothing_g9.py -- --run <run> --root work/clothing-g9`. Plan item 20
   extends it (smoothing, content type, face groups, the G9 Base Shirt yardstick, the navel control): the fit
   needs a G9 rest package in the current format, so export it again after a format change.
 
@@ -719,7 +719,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 
 ### The DazBlenderBridge plugin (`daz/plugin`, DS6 SDK)
 
-- Build: `python -I tools/build_daz_plugin.py --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
+- Build: `cargo xtask build-daz-plugin --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
   `build\daz-plugin\Release\dsp_DazBlenderBridge.dll` and runs the mailbox unit test). The user installed the SDK
   with DAZ Install Manager into the Public content library: `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio
   6.26+ BETA SDK Latest` (SDK 6.26.2026.27900; `docs\DAZScript\` there is the DAZ Script API reference). Read only,
@@ -730,10 +730,10 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   included, loads it.
 - It listens only while it finds `Load from Blender.dsa`: `DBB_SCRIPTS` (a folder) when set, else
   `Scripts/DazBlenderBridge/Load from Blender.dsa` in the content directories. The user's real Daz has no such script
-  installed (2026-12-05), so there it only logs "plugin ... started". `daz_run.ps1` sets `DBB_SCRIPTS` to the
+  installed (2026-12-05), so there it only logs "plugin ... started". `daz-run` sets `DBB_SCRIPTS` to the
   repository's scripts for a job with `"plugin": true`, else to a missing folder, so other tests are not raced.
 - The sibling DazBlenderMCP's plugin (`dsp_DazBlenderMCP.dll`, not installed on 2026-12-05) would load in every
-  instance too: `daz_run.ps1` sets `DBMCP_MAILBOX` to `<run folder>\dbmcp-mailbox` and `DBMCP_LISTEN=0` (no presence,
+  instance too: `daz-run` sets `DBMCP_MAILBOX` to `<run folder>\dbmcp-mailbox` and `DBMCP_LISTEN=0` (no presence,
   no claims), and `check_link_g9.py` checks Daz saw both.
 - Its log lines start with `DazBlenderBridge: ` (started, listening on, loading request, request ... done, stopped
   listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
@@ -744,7 +744,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   opens, so with prompts off they only log ("... was not found ...", "prompts are off (-noPrompt), so ... was not
   run"): `tests/menu_actions.py` triggers them before and after mapping a content directory for the session and reads
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
-- A job with `"scripts": "content"` makes `daz_run.ps1` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
+- A job with `"scripts": "content"` makes `daz-run` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
 - Those runs need the real content directories free of Ferry's scripts: an isolated instance lists the real ones and
   `findFile` returns the first copy, so a real install shadows the mapped one. Since 2026-12-07 Ferry is installed in
@@ -754,7 +754,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the release's, so no UAC). `tests/_real_daz.py` looks in the `ContentDir<n>` registry values and the
   record; `tests/menu_actions.py`, `tests/link_g9.py --installed` and `tests/accept_release.py` (without `--no-daz`)
   exit 2 with that message before starting anything. Runs with `DBB_SCRIPTS` (`tests/link_g9.py` without
-  `--installed`, `daz_run.ps1` by default) are not affected: the plugin takes `DBB_SCRIPTS` first.
+  `--installed`, `daz-run` by default) are not affected: the plugin takes `DBB_SCRIPTS` first.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
   although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
   mapping by `findFile()`, not by the return value.
@@ -784,8 +784,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   profile's `dbb_bridge` and `dazblender_mcp`) although `user_resource()` and the `user_default` repository point
   into the missing folder; installing and enabling there then fails on 5.3 ("Repo module ... not a sub-module!").
   With an existing empty folder the preferences are the factory ones. The installer's test mode and
-  `tools/blender_run.py` create the folder first; `--factory-startup` also keeps the real preferences out.
-- Blender with the installed extension: `tools/blender_run.py` with `DBB_BLENDER_PROFILES=<run>\blender` uses that
+  `cargo xtask blender-run` create the folder first; `--factory-startup` also keeps the real preferences out.
+- Blender with the installed extension: `cargo xtask blender-run` with `DBB_BLENDER_PROFILES=<run>\blender` uses that
   profile and starts without `--factory-startup` (the installer's preferences enable the extension), and sets
   `DBB_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
   repository's, and every test refuses an extension loaded from anywhere but the profile.
@@ -1152,7 +1152,7 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
   `stopServer()`, `getPort()`, `setPort()` (never call `setPort`, see `live-testing.md` "Daz: side effects on the real profile"). Its log goes only to the pane's text
   box, not to Daz's `log.txt`.
 - Port conflicts: every instance uses the one stored port. On Windows the server binds exclusively, so a second Daz
-  that tries the same port does not serve (the pane logs "Failed to bind"). `daz_run.ps1` runs only while no other
+  that tries the same port does not serve (the pane logs "Failed to bind"). `daz-run` runs only while no other
   Daz is open, so a test never takes the port from the user's Daz; if the user starts Daz during a test run, its
   server fails to bind (plugin source; not tried) and starts only when they press Start Server after the test.
 - `/execute` takes `{"script": ...}` or `{"scriptFile": ...}` with `args`, answers HTTP 200 even when the script fails
@@ -1238,3 +1238,16 @@ the fastest of three imports into an empty scene:
   2-4 MB. The working set after the step (662-669 MB) stays below the import's own peak (696-700 MB: the package's
   lists while reading), so the step does not raise the peak. Nothing in the add-on lowers it short of making the
   import not undoable.
+
+## Zip files: what checks a CRC (Blender 5.2.6 and 5.3.1, Python 3.15, plan item 25.1)
+
+- `blender --command extension validate <zip>` reads only `blender_manifest.toml` from a zip: a wrong CRC-32 there
+  fails it (exit 1, `zipfile.BadZipFile: Bad CRC-32 for file 'blender_manifest.toml'`), a wrong CRC-32 on any other
+  entry passes (exit 0), in both versions (`xtask/src/zip.rs` `samples_for_blender`, the assembled extension zipped by
+  `xtask`'s writer: `good.zip`, `bad-crc-manifest.zip`, `bad-crc-module.zip`; 2026-12-16). Python's
+  `zipfile.ZipFile.testzip()` reports either (`python_reads_it_and_catches_a_wrong_crc`). So a zip this repository
+  writes is checked with `testzip()` or by reading every entry, not with `extension validate`; whether Blender's
+  `extension install-file` notices a wrong CRC on another entry was not measured.
+- The release zip `cargo xtask build-release` writes holds the same files with the same contents as the one the Python
+  script it replaced wrote (0.4.0, 18 entries, both `testzip()` clean, 2026-12-16); only the entries' times
+  differ (fixed at 1980-01-01 now, so two builds of the same files give the same bytes).

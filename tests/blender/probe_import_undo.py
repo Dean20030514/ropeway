@@ -4,7 +4,7 @@
 
 """Probe (plan item 15.4): how much memory the undo step after an import takes, and what it holds.
 
-Run: python -I tools/blender_run.py --version all tests/blender/probe_import_undo.py -- --run <perf run folder>
+Run: cargo xtask blender-run --version all tests/blender/probe_import_undo.py -- --run <perf run folder>
 Imports the run's pkg-perf-1 (tests/daz/perf_g9.dsa) into an empty scene, then pushes the undo step the import
 operator and the mailbox push (link.py) make, then a second one with nothing changed. The working set and its peak
 after each, and the bytes of what the import made (shape keys as Blender stores them: 12 bytes a vertex a key; mesh

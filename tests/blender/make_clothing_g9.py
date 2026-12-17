@@ -4,7 +4,7 @@
 
 """Plan item 8.4 acceptance, step 2 of 4: a top and a skirt made around Genesis 9 in Blender, exported as clothing.
 
-Run: python -I tools/blender_run.py --version all tests/blender/make_clothing_g9.py --
+Run: cargo xtask blender-run --version all tests/blender/make_clothing_g9.py --
          --src work/daz-runs/<time>-ClothFig/pkg-rest --out work/clothing-g9
 Imports the Genesis 9 package of tests/daz/export_g9_rest.dsa, builds two tubes around its rest mesh (each ring's
 radius per sector: the furthest body vertex of the torso, or torso and thighs, plus 0.6 cm; the skirt flares out),

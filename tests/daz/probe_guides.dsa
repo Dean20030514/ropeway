@@ -9,7 +9,7 @@
 // (guides-<state>.bin, the strand file layout of SPEC.md "Strands" with every point), the follow target's cached mesh
 // (cap-<state>.bin: uint32 vertex count, float32 xyz), and once the modifiers' properties (result.json).
 // Loads Genesis 9 and the hair read only; writes into the run folder (work/, not committed).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_guides.dsa -Instance Guides -TimeoutSec 900
+// Run: cargo xtask daz-run --script tests\daz\probe_guides.dsa --instance Guides --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

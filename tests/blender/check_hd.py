@@ -5,7 +5,7 @@
 """Plan item 8.3 acceptance (HD shapes), Blender side: import pkg-hd of a tests/daz/export_hd.dsa run (Genesis 9 with
 its HD morphs, level 3) and compare Blender's top Multires level with Daz's HD points.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_hd.py -- --run work/daz-runs/<time>-Hd
+Run: cargo xtask blender-run --version all tests/blender/check_hd.py -- --run work/daz-runs/<time>-Hd
 Checks:
   - the figure has a Multires modifier at the HD level, no Subdivision Surface one;
   - Blender's subdivided faces are Daz's (subd.faces_at renumbered by subd.blender_order), so the vertex counts are

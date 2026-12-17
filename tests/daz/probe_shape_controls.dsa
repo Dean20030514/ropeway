@@ -9,7 +9,7 @@
 // (getEndPoint), orientations (getOrientation), bone scale and translation channels (the values formulas give them),
 // and whether each of those is linear in the control (the change at 0.5 is half the change at 1). result.json holds
 // one entry per control and a summary. Nothing is written into the library.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_shape_controls.dsa -Instance Shape -TimeoutSec 2400
+// Run: cargo xtask daz-run --script tests\daz\probe_shape_controls.dsa --instance Shape --timeout 2400
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");

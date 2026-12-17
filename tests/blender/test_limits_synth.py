@@ -4,7 +4,7 @@
 
 """Plan item 17.3 on generated data: the rotation limits Daz exports (Bone.rotation_limits) in Blender.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_limits_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_limits_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True, limits=True`: upper limited on X and Z, lower on Y, upper's
 centre moved by the sliders). Daz's model: synth.daz_preset_pose (each rotation clamped after what formulas add).
 - The import: a Limit Rotation constraint on each limited bone (local space, the bone's Euler order, the legacy

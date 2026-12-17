@@ -4,7 +4,7 @@
 
 """The Euler triple Blender's driver variables read: rotation.channels_near against Blender itself.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_driver_euler.py
+Run: cargo xtask blender-run --version all tests/blender/test_driver_euler.py
 A bone whose rotation a constraint sets (as IK, Rigify or another armature do) away from its own Euler channels:
 TRANSFORMS variables (local space, rotation mode Auto, the importer's corrective drivers) read one of the two
 Euler triples of that rotation, shifted by whole turns toward the bone's own channels. The pose export must write the

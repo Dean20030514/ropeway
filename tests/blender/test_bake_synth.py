@@ -20,7 +20,7 @@ Checks:
 Negative controls: with Blender's subdivision as the reference on the HD import, Daz's bump and shape reach the maps;
 without the rest pose, or without putting the shape keys back, the bake is off by centimetres.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_bake_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_bake_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

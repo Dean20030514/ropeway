@@ -9,7 +9,7 @@ another shape, a moved joint, a figure deformed by a Rigify rig Ferry did not ma
 with a warning (Ferry's own Rigify rig: test_rigify_attach_synth.py); without the matching the shirt gets an armature
 of its own (negative control).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_attach_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_attach_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

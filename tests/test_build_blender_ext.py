@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""tools/build_blender_ext.py: what the extension folder holds (moves to `cargo xtask` with the script, plan item 25.2)."""
+
+import importlib.util
+import os
+import tempfile
+import unittest
+
+import _support
+
+_spec = importlib.util.spec_from_file_location(
+    "build_blender_ext", os.path.join(_support.ROOT, "tools", "build_blender_ext.py"))
+build_blender_ext = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build_blender_ext)
+
+
+class ExtensionTest(unittest.TestCase):
+    def test_test_data_left_out(self):
+        """dbb_format.synth makes test data; only tests and tools use it (plan item 13.2)."""
+        with tempfile.TemporaryDirectory(prefix="ferry-ext-") as tmp:
+            names = os.listdir(os.path.join(build_blender_ext.assemble(tmp), "dbb_format"))
+        self.assertIn("formula.py", names)
+        self.assertNotIn("synth.py", names)
+
+    def test_blender_53_is_where_xtask_looks(self):
+        """DazBlenderMCP loads this file by path (its tests/blender/item5a_scene.py): it must import nothing from tools/."""
+        root = os.environ.get("DBB_BLENDER_ROOT") or (
+            r"C:\Program Files\Blender Foundation" if os.name == "nt" else "/opt/blender")
+        self.assertEqual(os.path.dirname(build_blender_ext.BLENDER), os.path.join(root, "Blender 5.3"))
+        self.assertEqual(build_blender_ext.EXT_ID, "dbb_bridge")
+
+
+if __name__ == "__main__":
+    unittest.main()

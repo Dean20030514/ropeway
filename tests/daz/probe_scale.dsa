@@ -8,7 +8,7 @@
 // it, then sets the poses in POSES (scale per axis and general, translation, rotation on the hip, spine, an arm and a
 // leg) and records each bone's channels and world transform. tests/daz/check_scale.py compares them with
 // src/dbb_format/pose.py.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_scale.dsa -Instance Scale -Then
+// Run: cargo xtask daz-run --script tests\daz\probe_scale.dsa --instance Scale --then
 //      tests\daz\check_scale.py
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

@@ -5,7 +5,7 @@
 """Plan item 8.1 acceptance, Blender side: import the packages of a tests/daz/export_graft.dsa run and compare the
 welded meshes Blender shows with Daz's (truth.json).
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_graft.py -- --run work/daz-runs/<time>-Graft
+Run: cargo xtask blender-run --version all tests/blender/check_graft.py -- --run work/daz-runs/<time>-Graft
 Daz's welded mesh (format/SPEC.md "Geografts"): the host's cached vertices, then the graft's unpaired ones in order;
 the host's faces Daz keeps, in its weld order; the graft's faces with paired corners on the host's vertices. Checks,
 at rest and in 3 poses, for both grafts (Toon Eye Socket on Genesis 9, Toon Base Shorts graft on G9 Base Shorts):

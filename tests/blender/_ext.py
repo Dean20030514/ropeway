@@ -4,7 +4,7 @@
 
 """Shared setup for Blender test scripts: install the extension into the run's throwaway user profile.
 
-tools/blender_run.py gives every run a temporary BLENDER_USER_RESOURCES, so the "user_default" extension repository
+cargo xtask blender-run gives every run a temporary BLENDER_USER_RESOURCES, so the "user_default" extension repository
 here is never the user's own.
 """
 
@@ -50,7 +50,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 import build_blender_ext  # noqa: E402
 
 MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
-# DBB_TEST_INSTALLED=1 (tools/blender_run.py with DBB_BLENDER_PROFILES): the release installer put the extension into
+# DBB_TEST_INSTALLED=1 (cargo xtask blender-run with DBB_BLENDER_PROFILES): the release installer put the extension into
 # this profile; use that copy, never the repository's. Whether the preferences enabled it is read before any test
 # script resets them (read_factory_settings).
 INSTALLED_MODE = os.environ.get("DBB_TEST_INSTALLED") == "1"
@@ -91,7 +91,7 @@ def write_result(path, result):
 
 
 def finish(args, checks, info, *also):
-    """Write the result tools/blender_run.py reads (and the same to every path in `also`); raise if a check failed."""
+    """Write the result cargo xtask blender-run reads (and the same to every path in `also`); raise if a check failed."""
     result = {"ok": bool(checks) and all(checks.values()), "checks": checks, "info": info,
               "blender": bpy.app.version_string}
     for path in (args["result"], *also):

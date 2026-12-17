@@ -6,7 +6,7 @@
 and a changed pose, both are exported for Daz, and what Daz must show is written to expected.json for
 tests/daz/load_g9.dsa and tests/daz/check_load_g9.py.
 
-Run: python -I tools/blender_run.py tests/blender/export_g9_to_daz.py -- --src work/daz-runs/<time>-Export/pkg-pose1
+Run: cargo xtask blender-run tests/blender/export_g9_to_daz.py -- --src work/daz-runs/<time>-Export/pkg-pose1
          --out work/to-daz
 Writes <out>/<tag>/ (tag = 52 or 53 from the Blender version): content/ (a temporary Daz content directory, never
 mapped in Daz), pkg/ (the blender_to_daz package) and expected.json. Checks here: the written morph equals the

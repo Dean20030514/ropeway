@@ -4,7 +4,7 @@
 
 """Plan item 21.2 acceptance 1 (21.2b): the shape applied to a figure posed by Ferry's Rigify rig.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_shape_rigify_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_shape_rigify_synth.py
 No Daz content involved: the stick person with shape sliders (dbb_format.synth.person_shape_package), sent at
 synth.PERSON_SHAPE_OWN, given Ferry's Rigify rig (rigify_rig.add_rigify), whose controls are keyed at random over
 FRAMES frames (each limb at IK or FK at random). Unlock Shape, a random shape v1, Apply Shape to Rest Pose:

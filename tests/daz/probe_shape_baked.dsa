@@ -7,7 +7,7 @@
 // today (no sliders), one package per state, and the mesh Daz makes (truth.json). States: the figure's own scale at
 // 0.9 alone, then characters that move centres, scale bones and the figure, and translate one bone (Laura, Kat, Base
 // Anime Feminine, all at 1). tests/blender/check_shape_baked.py imports each package and compares.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_shape_baked.dsa -Instance ShapeBaked -TimeoutSec 1200
+// Run: cargo xtask daz-run --script tests\daz\probe_shape_baked.dsa --instance ShapeBaked --timeout 1200
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");

@@ -6,7 +6,7 @@ and G9 Base Shorts at rest and in pose3, how many vertices lie more than 0.1 cm 
 check_clothing_g9.py counts them) in each recorded state: as loaded (Interactive Update off), Interactive Update on,
 smoothing off, smoothing on with Interactive Update on; and whether the two packages (as loaded, Interactive Update
 flipped) carry different garment shapes. Records only; nothing is checked. Writes smoothing-probe.json into the run.
-Run: python -I tools/blender_run.py --version 5.3 tests/blender/check_smoothing_probe.py -- --run work/daz-runs/<run>
+Run: cargo xtask blender-run --version 5.3 tests/blender/check_smoothing_probe.py -- --run work/daz-runs/<run>
 """
 
 import json

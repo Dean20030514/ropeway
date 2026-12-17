@@ -7,7 +7,7 @@ vertices at the cube's, the hidden face left out, normals across the seam), its 
 formula, and the cube's corrective it follows), and a shape key goes back to Daz as a morph of the same name on both
 objects.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_graft_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_graft_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

@@ -9,7 +9,7 @@ Multires modifier of another name does not), and a geograft target keeps Subdivi
 controls: the order with every edge reversed gives other faces; reshaping in the pose instead of at rest puts the shape
 off.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_hd_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_hd_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

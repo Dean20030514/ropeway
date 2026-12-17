@@ -18,8 +18,8 @@
 // root's correctives and expression morphs in pkg-anim) }; last, with the exporter of job.oldExporter (the one before
 // plan item 10, which leaves keys behind) writes pkg-old for comparison with pkg-static.
 // For tests/blender/check_anim_g9.py.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\anim_g9.dsa -Instance Anim -Job <job.json>
-//      -TimeoutSec 2400, job.json {"oldExporter": "<a copy of dbb_export.js from before plan item 10>"}
+// Run: cargo xtask daz-run --script tests\daz\anim_g9.dsa --instance Anim --job <job.json>
+//      --timeout 2400, job.json {"oldExporter": "<a copy of dbb_export.js from before plan item 10>"}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

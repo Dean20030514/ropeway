@@ -23,7 +23,7 @@
   The random poses leave the hands' metacarpals, thumbs and first segments at rest (person_rotations;
   test_rigify_hands_synth.py turns them). Negative control: the pose put on the Daz bones only does not show.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_pose_update_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_pose_update_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

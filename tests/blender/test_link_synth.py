@@ -4,9 +4,9 @@
 
 """One-click send, Blender's end, on the generated cube figure (format/SPEC.md "Mailbox", blender/dbb_bridge/link.py).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_link_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_link_synth.py
 No Daz content and no Daz Studio: a fake Daz side writes and answers the mailbox messages. The mailbox is a temporary
-folder, never the shared one in the system temp folder (checked: tools/blender_run.py sets DBB_MAILBOX).
+folder, never the shared one in the system temp folder (checked: cargo xtask blender-run sets DBB_MAILBOX).
 Plan item 12.3: no mailbox preference (DBB_MAILBOX moves both sides), and the Export operator's send returns at once
 (within 0.5 s) while a listening Daz has not answered; the timer function, called here as Blender's timer would (timers
 do not run in background Blender), shows Daz's answer in the sidebar status and the last message once it comes, 3 s
@@ -46,7 +46,7 @@ def main():
         link = importlib.import_module(_ext.MODULE + ".link")
         mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
         checks["background_does_not_listen"] = not link.is_listening()
-        # tools/blender_run.py keeps every test away from the user's shared mailbox
+        # cargo xtask blender-run keeps every test away from the user's shared mailbox
         shared = os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "mailbox")
         info["default_mailbox"] = mb.default_root()
         checks["shared_mailbox_out_of_reach"] = os.path.normcase(mb.default_root()) != os.path.normcase(shared) \

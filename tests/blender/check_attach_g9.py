@@ -4,7 +4,7 @@
 
 """Plan item 12.4 acceptance (2) and (3), Blender side: the packages of a tests/daz/attach_g9.dsa run.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_attach_g9.py -- --run work/daz-runs/<time>-Attach
+Run: cargo xtask blender-run --version all tests/blender/check_attach_g9.py -- --run work/daz-runs/<time>-Attach
 Checks:
   - pkg-shirt, pkg-hair and pkg-shirt-changed hold one object each, pkg-both the two, with fitted_to naming Genesis 9;
   - pkg-both (the shirt and the hair sent together) attaches both, at rest within 0.001 cm of Daz;

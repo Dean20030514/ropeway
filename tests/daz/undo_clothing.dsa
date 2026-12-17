@@ -19,7 +19,7 @@
 //              loaded before); the checker's --baseline compares the hold case with a run before a change exactly.
 // tests/daz/check_undo_clothing.py checks result.json.
 // Run: python -I tests/daz/make_undo_job.py work/undo-job, then
-//      pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\undo_clothing.dsa -Instance UndoCloth -Job work\undo-job\job.json -TimeoutSec 900
+//      cargo xtask daz-run --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900
 //      python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline work/daz-runs/<run before a change>]
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

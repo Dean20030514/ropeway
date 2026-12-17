@@ -4,7 +4,7 @@
 
 """Plan item 14.2 acceptance (2), Blender side: the packages of a tests/daz/pose_g9.dsa run.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_pose_g9.py -- --run work/daz-runs/<time>-Pose
+Run: cargo xtask blender-run --version all tests/blender/check_pose_g9.py -- --run work/daz-runs/<time>-Pose
 Checks (tolerance 0.01 mm = 0.001 cm):
   - every pose update package reads strictly (format rule 26: no mesh), updates Genesis 9 (with figures of its family
     fitted to it) and is under a twentieth of pkg-whole; Send to Blender.dsa (no dialog, poseOnly) wrote pkg-pose1's object files;

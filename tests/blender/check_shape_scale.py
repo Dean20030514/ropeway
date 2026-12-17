@@ -5,7 +5,7 @@
 """Plan item 21.0 probe, step 2 of 2: Daz's bone scaling shape controls (tests/daz/probe_shape_scale.dsa) on
 Blender's import of the same Genesis 9.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_shape_scale.py -- --run work/daz-runs/<run>
+Run: cargo xtask blender-run --version all tests/blender/check_shape_scale.py -- --run work/daz-runs/<run>
 For each control: the pose bones get the scales Daz's formulas gave each bone, compensated for Blender's scale
 inheritance (Blender bones inherit their parent's scale, 137 of Genesis 9's 138 Daz bones do not: own scale divided by
 the parent's, exact for uniform scales), then the evaluated mesh is compared with Daz's, with dual-quaternion skinning

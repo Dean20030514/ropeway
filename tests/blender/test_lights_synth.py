@@ -5,7 +5,7 @@
 """Plan item 19.2, Blender side: import lights, the environment and the tone mapper (format/SPEC.md "Lights and
 environment") and check them against Daz's light model (dbb_format.lights, measured on Iray renders).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_lights_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_lights_synth.py
 No Daz content involved. The cube figure with four lights (a spot on a bone, a two-sided rectangle, a sphere not
 photometric, a distant light at 3000 K), a dome with a map, Daz's tone mapper, an emitting material in lm:
   - each light's type, power, colour, size, cone and falloff are the model's; it sits where Daz has it (the spot on

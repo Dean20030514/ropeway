@@ -39,7 +39,7 @@
 //   fitted      the fitted points of both ways (dbbIn.transfer and keep) for comparison.
 // Inputs: tests/daz/make_undo_job.py. Writes result.json in the run folder.
 // Run: python -I tests/daz/make_undo_job.py work/undo-job, then
-//      pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_undo.dsa -Instance Undo -Job work\undo-job\job.json -TimeoutSec 900
+//      cargo xtask daz-run --script tests\daz\probe_undo.dsa --instance Undo --job work\undo-job\job.json --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

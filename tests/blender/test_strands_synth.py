@@ -7,7 +7,7 @@ strands on the cube's top face move rigidly with the `upper` bone when posed and
 a side face that bends stay on it, with the cube subdivided (the binding reads vertices from before subdivision);
 materials, radius, one surface for Cycles and EEVEE, and EEVEE's ray tracing switched on.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_strands_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_strands_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

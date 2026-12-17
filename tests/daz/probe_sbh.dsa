@@ -9,7 +9,7 @@
 // (polylines or facets, counts); and, with polylines, the strands at rest and in one seeded pose (sbh-rest.bin,
 // sbh-pose.bin, SPEC.md "Strands" layout with every point) plus the target's cached vertices (target-<state>.bin:
 // uint32 count, float32 xyz). Everything goes into the run folder (work/, not committed).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_sbh.dsa -Instance Sbh -TimeoutSec 900
+// Run: cargo xtask daz-run --script tests\daz\probe_sbh.dsa --instance Sbh --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";

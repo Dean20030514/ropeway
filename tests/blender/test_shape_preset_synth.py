@@ -4,7 +4,7 @@
 
 """Plan item 21.2 acceptance 1 (21.2c), Blender side: the shape back to Daz as a shape preset.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_shape_preset_synth.py [-- --daz-preset <.duf>]
+Run: cargo xtask blender-run --version all tests/blender/test_shape_preset_synth.py [-- --daz-preset <.duf>]
 No Daz content involved, unless --daz-preset names a shape preset Daz Studio saved (read only; never copied): the
 structure of the one written here is then compared with it. The shape figure of test_shape_sliders_synth.py
 (dbb_format.synth.shape_figure_package), sent at synth.SHAPE_OWN:

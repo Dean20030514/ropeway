@@ -27,7 +27,7 @@ Acceptance 3, with the shape dialled in Blender first:
     a pose set matches pkg-full (the whole family with that group) within TOL_CM; the Daz side refused a slider
     update with a shape group (result.json info.refusedAsExpected).
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_shape_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run --version all tests/blender/check_shape_g9.py -- --run work/daz-runs/<export run>
 Writes shape-combos-<Blender version>.json, shape-<Blender version>/<label>.f32 and shape-check-<Blender version>.json
 into the run folder.
 """

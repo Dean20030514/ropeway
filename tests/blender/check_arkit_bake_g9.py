@@ -19,7 +19,7 @@ slider) and bakes:
   - Rigify: with a Rigify control rig posed at random the bake equals the one at rest without it (its constraints
     are muted), and the figure ends as it was.
 
-Run: python -I tools/blender_run.py tests/blender/check_arkit_bake_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run tests/blender/check_arkit_bake_g9.py -- --run work/daz-runs/<export run>
 Writes arkit-bake-<version>.json and arkit-bake-<version>/<label>.f32 into the run folder.
 """
 

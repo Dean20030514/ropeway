@@ -19,8 +19,8 @@ Two steps around tests/daz/render_compare.dsa (job: python -I tests/daz/make_ren
    differences correlate, and Iray's change there stands out from its change outside (render noise). Writes
    compare-<version>.png: Iray before | Iray after | Cycles before | Cycles after.
 
-Run: python -I tools/blender_run.py --version all tests/blender/bake_live.py -- --run work/daz-runs/<time>-Bake
-     python -I tools/blender_run.py --version 5.2 tests/blender/bake_live.py -- --run <run> --run2 <run2> --compose 1
+Run: cargo xtask blender-run --version all tests/blender/bake_live.py -- --run work/daz-runs/<time>-Bake
+     cargo xtask blender-run --version 5.2 tests/blender/bake_live.py -- --run <run> --run2 <run2> --compose 1
 Writes into work/ only (not committed: renders of the user's licensed content).
 """
 

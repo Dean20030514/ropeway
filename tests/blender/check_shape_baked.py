@@ -5,7 +5,7 @@
 """Plan item 21.1 baseline: each package of tests/daz/probe_shape_baked.dsa (shapes baked, as Ferry exports them
 without shape sliders) imported into Blender and its evaluated mesh compared with Daz's.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_shape_baked.py -- --run work/daz-runs/<run>
+Run: cargo xtask blender-run --version all tests/blender/check_shape_baked.py -- --run work/daz-runs/<run>
 Passes when every state is within 0.001 cm of Daz; writes shape-baked-<version>.json into the run folder.
 """
 

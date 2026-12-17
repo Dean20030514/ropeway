@@ -5,7 +5,7 @@
 """Plan item 8.2 acceptance (dForce strands), Blender side: import the packages of a tests/daz/export_strands.dsa run
 and compare the hair curves Blender draws with the render strands Daz draws (truth-<state>.bin).
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_strands.py -- --run work/daz-runs/<time>-Strands
+Run: cargo xtask blender-run --version all tests/blender/check_strands.py -- --run work/daz-runs/<time>-Strands
   [--roots strict]  (Strand-Based Hair: every root within 0.05 cm in every pose, plan item 8.2's original criterion)
 Checks, for G9 Base dForce Pixie Hair on Genesis 9 or the G8F Strand-Based Hair Mohawk on Genesis 8 Female (imported
 with subdivision, the Daz pose applied):

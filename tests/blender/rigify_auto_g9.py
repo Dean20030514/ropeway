@@ -4,7 +4,7 @@
 
 """Plan item 12.3 acceptance, Rigify part: "Add Rigify Control Rig (Daz)" enables Rigify when it is off.
 
-Run: python -I tools/blender_run.py --version all tests/blender/rigify_auto_g9.py -- --pkg <Genesis 9 package>
+Run: cargo xtask blender-run --version all tests/blender/rigify_auto_g9.py -- --pkg <Genesis 9 package>
 (heavy; the package is a Daz export of Genesis 9, such as pkg-rest of a tests/daz/jcm_g9.dsa run in work/daz-runs;
 read only)
 Factory startup with a temporary profile: Rigify starts off. Negative control first: with the auto-enable taken out

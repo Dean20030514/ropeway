@@ -5,7 +5,7 @@
 
 // Probe: when does Daz add auto-follow (projected) morphs to fitted figures after a figure morph changes, and which call
 // makes it happen at once? Read only; writes result.json into the run folder.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_autofollow.dsa -Instance Follow
+// Run: cargo xtask daz-run --script tests\daz\probe_autofollow.dsa --instance Follow
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();

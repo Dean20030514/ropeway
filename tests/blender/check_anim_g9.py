@@ -5,7 +5,7 @@
 """Plan item 10.1 acceptance, Blender side: import the animated Genesis 9 package of a tests/daz/anim_g9.dsa run and
 compare with what Daz showed (truth/frame-<f>.json).
 
-Run: python -I tools/blender_run.py tests/blender/check_anim_g9.py -- --run work/daz-runs/<time>-Anim
+Run: cargo xtask blender-run tests/blender/check_anim_g9.py -- --run work/daz-runs/<time>-Anim
 Checks (tolerance 0.01 mm = 0.001 cm; morph values 0.001):
   1. at 18 frames of the play range (keys lie between most of them) every vertex of every figure of the family (the
      shirt included) and every Daz bone's rest centre and end, carried by its posed transform, within 0.001 cm of Daz;

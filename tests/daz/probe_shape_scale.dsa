@@ -8,7 +8,7 @@
 // every bone's scale channels (formula output), translation, centre and end point, the figure's scale, and the mesh
 // Daz makes (truth.json). tests/blender/check_shape_scale.py poses Blender's import of pkg-rest with those scales and
 // compares.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_shape_scale.dsa -Instance ShapeScale -TimeoutSec 1200
+// Run: cargo xtask daz-run --script tests\daz\probe_shape_scale.dsa --instance ShapeScale --timeout 1200
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");

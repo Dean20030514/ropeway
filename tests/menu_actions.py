@@ -6,7 +6,7 @@
 
 Run: python -I tests/menu_actions.py [--content <content directory>]   (heavy: one isolated Daz instance)
 Without --content, copies the repository's Daz scripts into work/menu-actions/<time>/content/Scripts/DazBlenderBridge
-(the layout install.cmd leaves in a content directory). Runs tests/daz/menu_actions.dsa through tools/daz_run.ps1 with
+(the layout install.cmd leaves in a content directory). Runs tests/daz/menu_actions.dsa through cargo xtask daz-run with
 "scripts": "content" (no DBB_SCRIPTS: the plugin and its menu items look in the content directories, as for a user)
 and a test mailbox, then checks result.json and, after Daz closed, the plugin's lines in the copied log:
 - both actions exist with their text, the group "Bridges" and the default menu "&File/Send To", and sit in the one
@@ -93,8 +93,8 @@ def check(result, lines, content, mailbox):
 
 
 def main(argv):
-    if not shutil.which("pwsh"):
-        print("pwsh not found on PATH")
+    if not shutil.which("cargo"):
+        print("cargo not found on PATH")
         return 2
     if not same_file(INSTALLED, BUILT):
         print(f"{INSTALLED} is missing or not the build in {BUILT}: install the build first")
@@ -114,15 +114,16 @@ def main(argv):
     with open(job_path, "w", encoding="ascii") as f:
         json.dump(job, f, indent=1)
     print(f"menu run: {run}")
-    daz = subprocess.run(["pwsh", "-NoProfile", "-File", os.path.join(ROOT, "tools", "daz_run.ps1"),
-                          "-Script", os.path.join(ROOT, "tests", "daz", "menu_actions.dsa"), "-Instance", "MenuActions",
-                          "-Job", job_path, "-TimeoutSec", "300"], cwd=ROOT, capture_output=True, text=True)
+    daz = subprocess.run(["cargo", "xtask", "daz-run",
+                          "--script", os.path.join(ROOT, "tests", "daz", "menu_actions.dsa"), "--instance", "MenuActions",
+                          "--job", job_path, "--timeout", "300"], cwd=ROOT, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
     print(daz.stdout[-4000:])
     if daz.returncode == 3:
         return 2
     found = re.search(r"^run folder: (.+)$", daz.stdout, re.M)
     if not found:
-        print("no run folder in daz_run.ps1's output")
+        print("no run folder in daz-run's output")
         return 1
     daz_run = found.group(1).strip()
     result_path = os.path.join(daz_run, "result.json")
@@ -136,7 +137,7 @@ def main(argv):
     with open(os.path.join(run, "checks.json"), "w", encoding="utf-8") as f:
         json.dump({"daz_run": daz_run, "daz_exit": daz.returncode, "lines": lines,
                    "checks": {k: v[0] for k, v in checks.items()}}, f, indent=1)
-    print(f"daz_run.ps1 exit {daz.returncode}; " + ("all passed" if not failed else f"{failed} failed"))
+    print(f"daz-run exit {daz.returncode}; " + ("all passed" if not failed else f"{failed} failed"))
     return 0 if daz.returncode == 0 and not failed else 1
 
 

@@ -5,7 +5,7 @@
 """Plan item 24 acceptance 3: the installed extension's preferences, set before an upgrade and read after it
 (tests/accept_release.py --upgrade-from).
 
-    DBB_BLENDER_PROFILES=<folder> python -I tools/blender_run.py --version 5.3 tests/blender/ext_prefs.py -- \
+    DBB_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
         [--set <dir>] --out <file.json>
 
 

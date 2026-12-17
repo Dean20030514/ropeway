@@ -7,7 +7,7 @@
 with the grey plane (Diffuse, the albedo Iray's plane has), render it in Cycles and compare with Iray's render, both
 linear (Iray's PNG under gamma 2.2; Cycles' EXR times 2^exposure, the exposure the import set).
 
-Run: python -I tools/blender_run.py --version all tests/blender/light_compare.py -- --run work/daz-runs/<run>
+Run: cargo xtask blender-run --version all tests/blender/light_compare.py -- --run work/daz-runs/<run>
 (set DBB_BLENDER_TIMEOUT=3600). Writes light-compare-<version>.json and the Cycles renders (EXR) into the run.
 
 Checks (shot["check"] from the job):

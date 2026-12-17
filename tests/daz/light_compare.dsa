@@ -10,7 +10,7 @@
 // also exported as a package (pkg-<shot>: the camera, the lights, the plate when it emits, the environment and the
 // tone mapper), the plane left out: tests/blender/light_compare.py imports it and renders it in Cycles.
 // Run: python -I tests/daz/make_light_job.py work/light-job, then
-// pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\light_compare.dsa -Instance Light -Job work\light-job\job.json -TimeoutSec 3600
+// cargo xtask daz-run --script tests\daz\light_compare.dsa --instance Light --job work\light-job\job.json --timeout 3600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, timings: {}, info: { renders: {}, items: {} }, errors: {}, settings: {} };

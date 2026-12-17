@@ -9,26 +9,26 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 
 | What | Command | Exit code |
 |---|---|---|
-| Blender, headless | `python -I tools/blender_run.py [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
-| Daz, isolated instance | `pwsh -NoProfile -File tools\daz_run.ps1 -Script <file.dsa> [-Instance Name] [-Job job.json] [-TimeoutSec 300] [-Then <check.py>] [-Keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
+| Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
+| Daz, isolated instance | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 
 The commands for each plan item's acceptance, the probes and the tests on generated data are in `acceptance-commands.md`.
 
-- `blender_run.py` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
+- `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
   requests in the user's shared mailbox (`%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the same
   day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
-- `daz_run.ps1` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
-  (`{"repoRoot": ...}` plus the `-Job` file's fields). The script finds that folder with
+- `daz-run` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
+  (`{"repoRoot": ...}` plus the `--job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see
   `platform-facts.md` "Daz Script") and then `done.json`. `tests/daz/harness.js`, copied next to it, has the shared
   `readJob`, `stepper` (a step that records errors and timings) and `finish` (the result files); a job loads it with
   `require(<run folder> + "/harness.js")`. The driver then closes Daz, copies `log.txt` to `daz-log.txt`, restores the real
-  profile files and removes the instance folder and key (`-Keep` leaves them). `summary.json` records all of it.
-- `-Then <check.py>` runs `python -I <check.py> <run folder>` after `done.json`, while Daz is still open and idle
+  profile files and removes the instance folder and key (`--keep` leaves them). `summary.json` records all of it.
+- `--then <check.py>` runs `python -I <check.py> <run folder>` after `done.json`, while Daz is still open and idle
   (at most 120 s; output in `then.txt`). Use it for anything that must talk to the running Daz, such as HTTP.
-- `daz_run.ps1` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
+- `daz-run` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
 - A run of `probe_api.dsa` takes about 25 s of script time (Genesis 9 loads in 9 to 13 s); the whole round about 40 s.
 
 ## Daz: isolated instances
@@ -47,14 +47,14 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it
   (sibling).
 - After each round remove every `Studio6 [Bx*]` folder and `Studio6[Bx*]` key you created, and say what was removed
-  (`daz_run.ps1` does this and lists it in `summary.json`).
+  (`daz-run` does this and lists it in `summary.json`).
 - PowerShell paths containing `[...]` need `-LiteralPath`; otherwise `Copy-Item` and `Test-Path` silently do nothing.
   `-like` patterns treat `[` as a wildcard: compare with `.Contains()`.
 
 ## Daz: side effects on the real profile
 
 - Every run adds its file to the real profile's `RecentFiles.txt`; the sibling also saw `customactions.dsx` rewritten
-  (unchanged in this repository's runs on 2026-12-04). `daz_run.ps1` backs both up (with `StartupScript.dsa`,
+  (unchanged in this repository's runs on 2026-12-04). `daz-run` backs both up (with `StartupScript.dsa`,
   `menus.dsx`, `toolbars.dsx`), compares hashes after the run and restores changed files.
 - A fresh instance lists the same content directories as the user's real setup. `addContentDirectory(dir, true)`
   persists the mapping (DS4 reference); never call it with `true`, and never remove a directory. With `false` (this
@@ -69,7 +69,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   `HKCU\Software\DAZ 3D\DazScriptServer` and its API token in `%USERPROFILE%\.daz3d\dazscriptserver_token.txt`, both
   shared with the user's real Daz, and saves its settings when Daz closes. On 2026-12-04 a test that called
   `setPort(18899)` changed the user's stored port from 18811 to 18899 this way (restored to 18811 the same day with
-  the user's approval, `reg.exe add` run outside the package). `daz_run.ps1` now compares both before
+  the user's approval, `reg.exe add` run outside the package). `daz-run` now compares both before
   and after each run and fails the run when they changed (it does not restore them: that is a registry write the user
   approves). Tests never call `setPort`, never regenerate the token, never change server settings.
 
@@ -79,7 +79,8 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   may be virtualized into the package, and reads from inside it can see a stale copy.
 - Start anything that must see or change the real locations (Daz itself, `reg.exe`, copies of Daz's logs) outside
   the package with `Invoke-CimMethod Win32_Process -MethodName Create`, and send its output to a file under `%TEMP%`
-  or `work\`. `daz_run.ps1` relaunches itself that way.
+  or `work\`. `daz-run` starts its own inner part (`daz-run --inner`, which starts Daz) that way, through Windows
+  PowerShell's `Invoke-CimMethod`: the crates `xtask` may use have no COM wrappers for WMI.
 - PowerShell variable names are case-insensitive: a variable `$inner` overwrites a `[switch]$Inner` parameter.
 
 ## Blender
@@ -89,7 +90,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   the official zip (no MSI record; the old versions are kept beside it as `Blender 5.2.3-old`, `Blender 5.2.5-old`),
   5.3 is the MSI. The user has profiles for 5.2 and 5.3 (Ferry 0.4.0 installed in both since 2026-12-11).
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
-  `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`tools/blender_run.py` does both).
+  `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
 - The extension under test: `tests/blender/_ext.py` copies `blender/dbb_bridge` plus `src/dbb_format`
   (`tools/build_blender_ext.py assemble`) into that temporary profile's `extensions/user_default` and enables
   `bl_ext.user_default.dbb_bridge`; it refuses to run when the user resource path is not the temporary one. Blender's

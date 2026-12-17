@@ -27,8 +27,8 @@
 // presence, loads Genesis 9, puts the request into the plugin's inbox, waits for the plugin's reply and records every
 // frame as plugin-f<frame> (ds-plugin). Nothing else.
 // For tests/daz/check_anim_to_daz_g9.py.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\anim_to_daz_g9.dsa -Instance AnimToDaz -Job <job.json>
-//      -TimeoutSec 3000, job.json {"combos": ["<run>/anim-combos-5.2.json", "<run>/anim-combos-5.3.json"]}
+// Run: cargo xtask daz-run --script tests\daz\anim_to_daz_g9.dsa --instance AnimToDaz --job <job.json>
+//      --timeout 3000, job.json {"combos": ["<run>/anim-combos-5.2.json", "<run>/anim-combos-5.3.json"]}
 //      or {"plugin": true, "mailbox": "...", "request": "...", "scenario": "native", "combos": [...]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

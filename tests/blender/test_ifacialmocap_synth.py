@@ -4,7 +4,7 @@
 
 """Plan item 9.3c, Blender side: iFacialMocap live on the ARKit names (live.py), from tools/fake_ifacialmocap.py.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)
+Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)
 No Daz content involved, no phone: the cube figure (dbb_format.synth, `sliders=True`) gets all 52 ARKit names (on
 its Smile and Happy sliders, by replacing the extension's arkit.GENESIS9), and the fake phone, bound to 127.0.0.1 in
 a thread of this process, answers the receiver's start message with one minute of frames at 60 fps, silent for 3 s

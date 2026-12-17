@@ -4,7 +4,7 @@
 
 """Plan item 9.3b, Blender side: face capture recordings keyed on the ARKit names (capture.py).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_facecap_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_facecap_synth.py
 No Daz content involved. The cube figure (dbb_format.synth, `sliders=True`) gets three ARKit names as in
 test_arkit_synth.py (jawLeft +1 and jawRight -1 on Smile, jawOpen on Happy). Recordings come from
 dbb_format.synth: a Live Link Face CSV at 60 fps (crossing midnight, quarter frames on odd rows, an unknown column,

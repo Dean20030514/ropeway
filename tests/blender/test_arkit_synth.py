@@ -4,7 +4,7 @@
 
 """Plan item 9.3a, Blender side: ARKit names on top of the sliders, in Blender and back to Daz.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_arkit_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_arkit_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True`). The cube figure's sliders stand in for Genesis 9's: the
 test points jawLeft (+1) and jawRight (-1) at Smile, a signed slider from -1 to 1, and jawOpen at Happy (0 to 1), by
 replacing the extension's arkit.GENESIS9 before the import (format/SPEC.md "ARKit names"). Daz's result is modelled

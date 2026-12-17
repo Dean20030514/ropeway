@@ -8,7 +8,7 @@ calib (W/m^2 in world units), against what the light's power was meant to give:
   point and sphere: P / (4 pi d^2); spot (centre): the same; sun: its strength; area lights (normalized, one-sided):
   radiance P / (pi A), on-axis irradiance from the exact form factor. Also each light temperature's colour (luminance 1).
 
-Run: python -I tools/blender_run.py --version all tests/blender/light_units.py -- --out work/light-units
+Run: cargo xtask blender-run --version all tests/blender/light_units.py -- --out work/light-units
 Writes <out>/light-units-<version>.json. It reports, the caller compares: its one check is that every case rendered.
 The plane patch (6x6 px, about 0.3 m deep at 1 m) reads point and area lights a few percent low at 1 m (as the
 1/d^2 and cos terms vary across it); compare at 2 m, or with a model that integrates over the patch.

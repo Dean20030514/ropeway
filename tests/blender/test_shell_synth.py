@@ -6,7 +6,7 @@
 along the vertex normals by its offset, without the faces of the hidden Cap material, with its own material; it
 follows a new pose and a shape key, and the cube's subdivision.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_shell_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_shell_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

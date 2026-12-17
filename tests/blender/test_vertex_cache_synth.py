@@ -4,7 +4,7 @@
 
 """Plan item 10.3, Blender side: play a vertex cache (format/SPEC.md "Vertex caches") and check every frame.
 
-Run: python -I tools/blender_run.py tests/blender/test_vertex_cache_synth.py
+Run: cargo xtask blender-run tests/blender/test_vertex_cache_synth.py
 No Daz content involved (dbb_format.synth): the animated cube figure (it moves and turns over 13 frames) gets a PC2
 cache in which every vertex wobbles around its rest place by up to 0.6 cm, a shape no bone or morph gives, as a
 simulation would. At every frame Blender's evaluated vertices are compared with what Daz shows (the cache's points

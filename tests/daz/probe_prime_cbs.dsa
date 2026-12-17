@@ -10,7 +10,7 @@
 //   B: A plus the own value 1 of every multiply link source at 0 (what primeValue() then does);
 //   C: the thigh turned so that the formula itself is non-zero (x -60, z -45 on the right, z +45 on the left).
 // After each: the values Daz reports, and which of the two the shirt has, after processEvents().
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_prime_cbs.dsa -Instance Prime -TimeoutSec 600
+// Run: cargo xtask daz-run --script tests\daz\probe_prime_cbs.dsa --instance Prime --timeout 600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";

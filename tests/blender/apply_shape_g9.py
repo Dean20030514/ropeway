@@ -34,7 +34,7 @@ Acceptance 3, with v0 applied:
   A pose sent back from Blender always takes the shape along (plan item 21.2c), so no pose preset leaves Daz with
   another shape; a slider a shape preset cannot name is warned about (tests/blender/test_shape_preset_synth.py).
 
-Run: python -I tools/blender_run.py --version all tests/blender/apply_shape_g9.py -- --run work/daz-runs/<apply run>
+Run: cargo xtask blender-run --version all tests/blender/apply_shape_g9.py -- --run work/daz-runs/<apply run>
 (set DBB_BLENDER_TIMEOUT=2400). Writes apply-combos-<version>.json, apply-<version>/ and apply-check-<version>.json into
 the run folder.
 """

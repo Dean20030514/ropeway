@@ -5,7 +5,7 @@
 
 // API probe (plan item 2): loads Genesis 9 read-only, lists the methods Daz Studio 6 really exposes on the objects
 // the exporter needs, times bulk reads, and records posed-bone data for working out rotation semantics offline.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_api.dsa -Instance Probe -TimeoutSec 600
+// Run: cargo xtask daz-run --script tests\daz\probe_api.dsa --instance Probe --timeout 600
 (function () {
     var dir = new DzFileInfo(getScriptFileName()).path();
     var G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

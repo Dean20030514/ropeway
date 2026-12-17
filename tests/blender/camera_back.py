@@ -5,10 +5,10 @@
 """Plan item 19.3 acceptance 2 and 3, Blender side: cameras made in Blender, sent to Daz, render there as in Cycles.
 
 Run (heavy, one after the other; set DBB_BLENDER_TIMEOUT=1500):
-  python -I tools/blender_run.py --version all tests/blender/camera_back.py -- --out work/camera-back
-  pwsh -NoProfile -File tools\\daz_run.ps1 -Script tests\\daz\\camera_back.dsa -Instance CamBack
-       -Job work\\camera-back\\job.json -TimeoutSec 1800
-  python -I tools/blender_run.py --version 5.3 tests/blender/camera_back.py -- --out work/camera-back
+  cargo xtask blender-run --version all tests/blender/camera_back.py -- --out work/camera-back
+  cargo xtask daz-run --script tests\\daz\\camera_back.dsa --instance CamBack
+       --job work\\camera-back\\job.json --timeout 1800
+  cargo xtask blender-run --version 5.3 tests/blender/camera_back.py -- --out work/camera-back
        --compare work/daz-runs/<that run>
 
 --out (make): in each Blender (5.2 and 5.3, into <out>/<version>/) the markers of 19.1 (make_camera_job.py's lattice,

@@ -12,7 +12,7 @@
   materials reading kept sets still get their UV Map nodes. Before 17.1 the ninth uv_layers.new() returned None and the
   import failed.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_uvsets_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_uvsets_synth.py
 """
 
 import copy

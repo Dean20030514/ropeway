@@ -4,7 +4,7 @@
 
 """Plan item 9.2, Blender side: the pose preset "Blender to Daz" writes carries the sliders back.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_slider_export_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_slider_export_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True`). Imports the cube figure with its sliders Smile and Happy,
 sets other slider values and a new pose, exports the pose and models what Daz shows once the preset is loaded as Daz
 loads it (format/SPEC.md "Sliders", "DSON assets written by Blender to Daz"; plan item 17.2): the sliders' own values

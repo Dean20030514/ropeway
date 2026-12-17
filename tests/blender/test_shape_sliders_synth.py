@@ -4,7 +4,7 @@
 
 """Plan item 21.1 acceptance 1, Blender side: shape sliders on the original skeleton (format/SPEC.md "Sliders").
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_shape_sliders_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_shape_sliders_synth.py
 No Daz content involved (dbb_format.synth.shape_figure_package). The shape figure is imported as Daz sends it with its
 shape sliders Tall, HeadSize and Size at SHAPE_OWN: Tall moves the rings (an expression morph in the rest shape at its
 `base`), centres, ends and the hip (an offset); HeadSize scales head and jaw (neither inherits scale; the eye under the

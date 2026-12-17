@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 # The DazBlenderBridge plugin for Daz Studio 6: listens on the one-click mailbox (format/SPEC.md "Mailbox").
-# Build with tools/build_daz_plugin.py. Without DAZ_SDK_DIR only the mailbox core and its test are built.
+# Build with cargo xtask build-daz-plugin. Without DAZ_SDK_DIR only the mailbox core and its test are built.
 cmake_minimum_required(VERSION 3.28)
 project(DazBlenderBridgePlugin VERSION 0.4.0 LANGUAGES CXX)
 

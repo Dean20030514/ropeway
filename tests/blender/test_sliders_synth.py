@@ -4,7 +4,7 @@
 
 """Plan item 9.1, Blender side: import the cube figure with sliders and check that Blender follows them as Daz does.
 
-Run: python -I tools/blender_run.py tests/blender/test_sliders_synth.py
+Run: cargo xtask blender-run tests/blender/test_sliders_synth.py
 No Daz content involved (dbb_format.synth, `sliders=True`). The cube's sliders Smile and Happy (Smile reads Happy)
 drive two expression morphs (Grin; Squint through a spline, so Smile becomes an intermediate property), an offset on
 upper's Z rotation and on tip's Y translation, and upper's centre (format/SPEC.md "Sliders"). Daz's result is

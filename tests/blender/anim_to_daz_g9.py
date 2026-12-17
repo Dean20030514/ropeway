@@ -21,7 +21,7 @@ write the figure node, format 0.10) and exports each scenario as an animated pac
 For every frame of every scenario it records what Blender evaluates (Figure.snapshot: vertices, bone points, morph and
 driven values) with the sliders' own values as the pose preset carries them (the ARKit names added).
 
-Run: python -I tools/blender_run.py --version all tests/blender/anim_to_daz_g9.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run --version all tests/blender/anim_to_daz_g9.py -- --run work/daz-runs/<export run>
 Writes anim-combos-<Blender version>.json and anim-<Blender version>/ (packages, content directory, mailbox, .f32
 files) into the run folder; then tests/daz/anim_to_daz_g9.dsa and tests/daz/check_anim_to_daz_g9.py compare with Daz.
 """

@@ -5,7 +5,7 @@
 """Plan item 19.3, Blender side: Blender cameras exported for Daz (exporter.plan_cameras, cameras.camera_records)
 image what Blender renders, by Daz's camera model (dbb_format.camera, measured on Iray renders in 19.1).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_camera_export_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_camera_export_synth.py
 No Daz content involved. Checks:
 - random Blender cameras (perspective and orthographic; sensor fit Auto, Horizontal and Vertical; landscape, portrait
   and square images; shift; depth of field on and off; some under a turned, uniformly scaled parent): the exported

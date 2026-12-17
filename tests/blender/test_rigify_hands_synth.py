@@ -5,7 +5,7 @@
 """Plan item 17.4 on generated data: the hands of Ferry's Rigify rig (rigify_rig.add_rigify) take every pose of
 Genesis 9's hand bones.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_rigify_hands_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_rigify_hands_synth.py
 No Daz content involved (dbb_format.synth.person_*: the stick person, whose hands have Genesis 9's bones: four
 metacarpals, three segments each, the thumb from the hand).
 - The rig: version 2, the thumbs under ORG-hand, a "DBB finger twist" on the ten first segments.

@@ -9,7 +9,7 @@ bone (l_cuff) follows the Daz bones, with a warning that the Rigify rig has no c
 Rigify rig Ferry did not make is not attached, and the warning says why. Negative control: the shirt imported on its
 own does not follow the controls.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_rigify_attach_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_rigify_attach_synth.py
 No Daz content involved (dbb_format.synth.person_*).
 """
 

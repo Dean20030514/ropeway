@@ -10,13 +10,13 @@ meanwhile)
 tests/link_g9.py --quick proves the quiet way shows nothing: under -noPrompt a dialog window makes Daz quit and a
 message box is logged as "MessageBox::<kind> :: Send to Blender : <text>" (answered at once, the script goes on), so
 a finished run whose log has no such line showed neither. This shows both detectors fire: each case runs
-tests/daz/quick_send_dialog.dsa (Send to Blender.dsa with {quick: true}) through tools/daz_run.ps1:
+tests/daz/quick_send_dialog.dsa (Send to Blender.dsa with {quick: true}) through cargo xtask daz-run:
   - "nobody": settings saved, nobody listens on the mailbox: the package is written, the report message box is logged,
-    no quiet status line, the script runs to the end (daz_run.ps1 exit 0);
+    no quiet status line, the script runs to the end (daz-run exit 0);
   - "unsaved": no settings saved yet: the options dialog opens, Daz quits by itself ("displayed while -noPrompt is
-    used"), no result.json, no done.json, nothing exported (daz_run.ps1 exit 1).
+    used"), no result.json, no done.json, nothing exported (daz-run exit 1).
 Per case also: before.json written, the instance was removed and the real profile is unchanged (or restored).
-Exit code 0 = both cases behaved so; 1 = not; 2 = a Daz is already open (daz_run.ps1 exit 3) or pwsh is missing.
+Exit code 0 = both cases behaved so; 1 = not; 2 = a Daz is already open (daz-run exit 3) or cargo is missing.
 """
 
 import json
@@ -34,9 +34,9 @@ def run_case(case, base):
     with open(job_path, "w", encoding="ascii") as f:
         json.dump({"case": case}, f)
     p = subprocess.run(
-        ["pwsh", "-NoProfile", "-File", os.path.join(ROOT, "tools", "daz_run.ps1"),
-         "-Script", os.path.join(ROOT, "tests", "daz", "quick_send_dialog.dsa"), "-Instance", "QuickDialog",
-         "-Job", job_path, "-TimeoutSec", "300"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        ["cargo", "xtask", "daz-run",
+         "--script", os.path.join(ROOT, "tests", "daz", "quick_send_dialog.dsa"), "--instance", "QuickDialog",
+         "--job", job_path, "--timeout", "300"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
         errors="replace")
     if p.returncode == 3:
         return None, {"daz_run": "a Daz Studio is already running"}
@@ -82,8 +82,8 @@ def run_case(case, base):
 
 
 def main():
-    if not shutil.which("pwsh"):
-        print("pwsh not found on PATH")
+    if not shutil.which("cargo"):
+        print("cargo not found on PATH")
         return 2
     base = os.path.join(ROOT, "work", "quick-dialog")
     os.makedirs(base, exist_ok=True)

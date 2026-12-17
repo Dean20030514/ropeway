@@ -10,8 +10,8 @@
 // - Genesis 9 with Laura G9's materials (every surface reads the default set), exported with this exporter and the old
 //   one: pkg-g9 and pkg-g9-old, whose object files must be the same bytes; then with this exporter again
 //   (pkg-g9-again, the time to compare with the old one's: the first export after loading takes longer).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\export_uvsets.dsa -Instance UvExport -Job <job.json>
-//      -TimeoutSec 1200, job.json {"oldExporter": "<dbb_export.js from before plan item 17.1>"}; then
+// Run: cargo xtask daz-run --script tests\daz\export_uvsets.dsa --instance UvExport --job <job.json>
+//      --timeout 1200, job.json {"oldExporter": "<dbb_export.js from before plan item 17.1>"}; then
 //      python -I tests/daz/check_export_uvsets.py work/daz-runs/<run>.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

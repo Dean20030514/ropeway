@@ -5,7 +5,7 @@
 """Plan item 8.2 acceptance (shells), Blender side: import the packages of a tests/daz/export_shell.dsa run and compare
 the shells Blender draws with Daz's cached shells (truth.json).
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_shell.py -- --run work/daz-runs/<time>-Shell
+Run: cargo xtask blender-run --version all tests/blender/check_shell.py -- --run work/daz-runs/<time>-Shell
 Checks, at rest and in 3 poses, for BJ Shaved Hair V3 (on Genesis 9) and the Toon Base Anime Hair outline (on the
 hair), imported without subdivision:
   - the package's shell names its target and maps exactly Daz's visible surfaces and face groups;

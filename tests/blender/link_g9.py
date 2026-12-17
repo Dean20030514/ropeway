@@ -6,7 +6,7 @@
 like plan item 4 (tests/blender/_g9_edit.py) and press Send to Daz; then wait for Daz Studio's reply.
 
 Started by tests/link_g9.py, not on its own:
-    python -I tools/blender_run.py --version all tests/blender/link_g9.py -- --mailbox <run>/mailbox --out <run>
+    cargo xtask blender-run --version all tests/blender/link_g9.py -- --mailbox <run>/mailbox --out <run>
 Writes <out>/<tag>/ (tag = 52 or 53): content/ (a temporary Daz content directory, never mapped in Daz) and
 expected.json for tests/daz/check_link_g9.py. Gives up early when <out>/stop exists (the Daz run ended).
 Plan item 12.2: the content directory preference stays empty; the package Daz sends lists a missing folder and

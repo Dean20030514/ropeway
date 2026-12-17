@@ -4,7 +4,7 @@
 
 """Probe the Blender facts plan item 9.1's slider rig relies on (format/SPEC.md "Sliders").
 
-Run: python -I tools/blender_run.py --version all tests/blender/probe_slider_rig.py
+Run: cargo xtask blender-run --version all tests/blender/probe_slider_rig.py
 No Daz content involved. Prints one JSON line per fact and reports not ok when one does not hold (measured
 2026-12-06: all hold on 5.2.5 and 5.3.0, within 5e-7):
 - drivers on an object's custom properties that read other custom properties of the same object (a chain), read by a

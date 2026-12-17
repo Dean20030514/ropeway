@@ -9,7 +9,7 @@
 // compares getNumAffected() and hasNonZeroWeight() with a full scan (count, first and last non-zero index), and times
 // the full scan against one that stops at the last non-zero weight (also with the method looked up once), and counts
 // what a scan from the end or over the first-to-last span alone would read.
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_weights.dsa -Instance Weights -TimeoutSec 900
+// Run: cargo xtask daz-run --script tests\daz\probe_weights.dsa --instance Weights --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";

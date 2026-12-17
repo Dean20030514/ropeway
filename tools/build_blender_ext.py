@@ -18,11 +18,13 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import blender_paths  # noqa: E402
-
 EXT_ID = "dbb_bridge"
-BLENDER = blender_paths.executable("5.3")
+# Blender 5.3, found as `cargo xtask` finds it (xtask/src/blender.rs): DBB_BLENDER_ROOT, else the installers' folder
+# on Windows and /opt/blender elsewhere. Kept here until this script moves to Rust too (plan item 25.2).
+BLENDER = os.path.join(
+    os.environ.get("DBB_BLENDER_ROOT") or (r"C:\Program Files\Blender Foundation" if sys.platform == "win32"
+                                           else "/opt/blender"),
+    "Blender 5.3", "blender.exe" if sys.platform == "win32" else "blender")
 
 
 def _copy_tree(src, dst, *skip):

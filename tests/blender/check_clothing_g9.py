@@ -5,7 +5,7 @@
 """Plan item 8.4 acceptance, step 4 of 4: what Daz made of the clothing (tests/daz/fit_clothing_g9.dsa) against what
 Blender had (tests/blender/make_clothing_g9.py), for this Blender version's output.
 
-Run: python -I tools/blender_run.py --version all tests/blender/check_clothing_g9.py --
+Run: cargo xtask blender-run --version all tests/blender/check_clothing_g9.py --
          --run work/daz-runs/<time>-ClothFit --root work/clothing-g9
 Checks, for the top and the skirt (<Name>: fitted by the plugin; <Name>Obj: Daz's own Transfer Utility on the same
 mesh from an OBJ, the same settings):

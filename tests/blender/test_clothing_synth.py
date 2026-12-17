@@ -6,7 +6,7 @@
 becomes a static prop .duf in the figure's rest space, with its UVs, materials and Principled values; posed figures,
 meshes from Daz and objects that are not figures are refused.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_clothing_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_clothing_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

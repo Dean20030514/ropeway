@@ -5,7 +5,7 @@
 """Plan item 12.2, Blender's end, on the generated cube figure: "Blender to Daz" saves into the package's first
 existing content directory when the preference is empty, without a dialog.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_content_dirs_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_content_dirs_synth.py
 No Daz content and no Daz Studio; every folder is a temporary one. Checks:
   - the import keeps Manifest.content_dirs on the figure; with the preference empty the export starts from the first
     listed folder that exists (a missing one listed first), and the preference, once set, wins;

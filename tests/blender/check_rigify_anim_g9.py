@@ -5,7 +5,7 @@
 """Plan item 10.4 acceptance: bake an imported Daz animation onto the Rigify controls (rigify_rig.transfer_animation)
 and compare every frame with what the Daz bones' own keys showed.
 
-Run: python -I tools/blender_run.py tests/blender/check_rigify_anim_g9.py -- --run work/daz-runs/<time>-Anim
+Run: cargo xtask blender-run tests/blender/check_rigify_anim_g9.py -- --run work/daz-runs/<time>-Anim
 Uses pkg-anim of a tests/daz/anim_g9.dsa run: Genesis 9 with its followers and a shirt, 90 frames at 30 fps, random
 keys on 14 body bones and the hip's translation, the figure moving and turning, slider, expression and shape morph
 keys. "Add Rigify Control Rig" runs at the last frame, where the figure has moved and turned. Checks (user decisions

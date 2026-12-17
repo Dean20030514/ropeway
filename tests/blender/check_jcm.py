@@ -12,7 +12,7 @@ evaluated armature, constraints and drivers included) and the value of every exp
 of each corrective, the channel of each driven channel. Blender's limits are off, as jcm_g9.dsa turns Daz's off on the
 channels it sets (plan item 17.3 adds them to the import).
 
-Run: python -I tools/blender_run.py tests/blender/check_jcm.py -- --run work/daz-runs/<export run>
+Run: cargo xtask blender-run tests/blender/check_jcm.py -- --run work/daz-runs/<export run>
 Writes jcm-poses-<Blender version>.json into the run folder.
 """
 

@@ -7,7 +7,7 @@ tests/daz/export_graft.dsa run, sculpts a bump across each geograft's seam (a sh
 target and on the graft), exports each for Daz and writes what Daz's welded mesh must show into expected.json for
 tests/daz/load_graft.dsa and tests/daz/check_load_graft.py.
 
-Run: python -I tools/blender_run.py --version all tests/blender/export_graft_to_daz.py --
+Run: cargo xtask blender-run --version all tests/blender/export_graft_to_daz.py --
          --src work/daz-runs/<time>-Graft/pkg-rest --out work/to-daz-graft
 Writes <out>/<tag>/ (tag = 52 or 53 from the Blender version): content/ (a temporary Daz content directory, never
 mapped in Daz), pkg-<graft>/ (blender_to_daz packages) and expected.json: per graft the welded mesh's vertex

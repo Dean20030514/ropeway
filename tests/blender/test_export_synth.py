@@ -5,7 +5,7 @@
 """Blender to Daz on the generated cube figure: a shape key becomes a .dsf morph, the pose a .duf preset, and
 meshes that lost Daz's vertices are refused with the reason.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_export_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_export_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

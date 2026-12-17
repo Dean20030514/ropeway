@@ -4,7 +4,7 @@
 
 """Plan item 21.2 acceptance 1 (21.2a), Blender side: the shape dialled in Blender applied to the rest pose.
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_shape_apply_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_shape_apply_synth.py
 No Daz content involved: the shape figure of test_shape_sliders_synth.py (dbb_format.synth.shape_figure_package) with
 its sleeve and mouth, sent at synth.SHAPE_OWN. A random shape v1 is dialled and applied ("Apply Shape to Rest Pose"):
 - at v1, posed at random and at rest, the figure shows what it showed before (vertices) and what Daz shows (pose.py,

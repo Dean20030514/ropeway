@@ -13,7 +13,7 @@
 // read back with getWSTransform at each frame; whether setWSRot at a later frame adds keys itself; getWSTransform(time);
 // (6) making a camera the active viewport's; (7) finding a camera by name; (8) one undo step removes a camera made in a
 // hold; (9) which way of setting the render size the render actually uses (step render_size_2).
-// Run: pwsh -NoProfile -File tools\daz_run.ps1 -Script tests\daz\probe_camera_load.dsa -Instance CamLoad
+// Run: cargo xtask daz-run --script tests\daz\probe_camera_load.dsa --instance CamLoad
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, info: {}, timings: {}, errors: {} };

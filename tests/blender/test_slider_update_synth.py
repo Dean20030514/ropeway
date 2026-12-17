@@ -19,7 +19,7 @@
 - Negative controls: merging that keeps the imported controls (no new sliders or formulas) gives other results
   (> 0.1 cm); a whole import with the groups W alone differs from the reference (the top-up changes something).
 
-Run: python -I tools/blender_run.py --version all tests/blender/test_slider_update_synth.py
+Run: cargo xtask blender-run --version all tests/blender/test_slider_update_synth.py
 No Daz content involved (dbb_format.synth).
 """
 

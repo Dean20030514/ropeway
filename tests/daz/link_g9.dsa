@@ -7,7 +7,7 @@
 // (tests/blender/link_g9.py) through a test mailbox under work/. Started by tests/link_g9.py, which also runs the
 // check (tests/daz/check_link_g9.py). Per Blender: Genesis 9 (read only), posed, goes out with Send to Blender (the
 // module in the first round, the menu script without its dialog in the second); Blender imports it, sculpts and poses
-// it like plan item 4 and presses Send to Daz. Without job.plugin no Daz plugin listens (daz_run.ps1 keeps it
+// it like plan item 4 and presses Send to Daz. Without job.plugin no Daz plugin listens (daz-run keeps it
 // silent), so the request waits and Load from Blender (menu script, no dialog) loads it; with job.plugin the
 // DazBlenderBridge plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
 // is recorded like tests/daz/load_g9.dsa does, and the negative cases run: nobody listening, a stale presence, a

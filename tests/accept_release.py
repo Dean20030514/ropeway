@@ -100,7 +100,7 @@ def blender_dump(version, package, prefix, profiles=None):
     env.pop("DBB_BLENDER_PROFILES", None)
     if profiles:
         env["DBB_BLENDER_PROFILES"] = profiles
-    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", version,
+    r = subprocess.run(["cargo", "xtask", "blender-run", "--version", version,
                         os.path.join(ROOT, "tests", "blender", "import_dump.py"), "--", "--package", package,
                         "--out", prefix], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8",
                        errors="replace")
@@ -115,7 +115,7 @@ def blender_dump(version, package, prefix, profiles=None):
 def ext_prefs(version, profiles, out, set_dir=None):
     """(exit code, what tests/blender/ext_prefs.py reports) for the extension installed in profiles/<version>."""
     env = dict(os.environ, DBB_BLENDER_PROFILES=profiles)
-    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "blender_run.py"), "--version", version,
+    r = subprocess.run(["cargo", "xtask", "blender-run", "--version", version,
                         os.path.join(ROOT, "tests", "blender", "ext_prefs.py"), "--", "--out", out,
                         *(["--set", set_dir] if set_dir else [])], cwd=ROOT, env=env, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
@@ -181,7 +181,7 @@ def main(argv):
     zip_path = os.path.abspath(opt("--zip") or newest(os.path.join(ROOT, "release", "Ferry-*.zip")) or "")
     g9 = os.path.abspath(opt("--g9") or default_g9())
     if not os.path.isfile(zip_path) or not os.path.isfile(os.path.join(g9, "manifest.json")):
-        print(f"need a release zip ({zip_path or 'none'}; python -I tools/build_release.py) and a G9 package ({g9})")
+        print(f"need a release zip ({zip_path or 'none'}; cargo xtask build-release) and a G9 package ({g9})")
         return 2
     old_zip = opt("--upgrade-from")
     old_zip = os.path.abspath(old_zip) if old_zip else None

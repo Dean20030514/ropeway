@@ -4,7 +4,7 @@
 
 """Plan item 10.1, Blender side: import the animated cube figure and check every frame against Daz's model.
 
-Run: python -I tools/blender_run.py tests/blender/test_animation_synth.py
+Run: cargo xtask blender-run tests/blender/test_animation_synth.py
 No Daz content involved (dbb_format.synth, `animated=True`, format/SPEC.md "Animation"). Over 13 frames the figure
 moves and turns, lower turns, moves and grows (upper does not inherit its scale), upper bends on all three axes, tip
 stretches, the sliders Smile (to its clamp) and Happy change (offsets on upper Z and tip Y, upper's centre, expression

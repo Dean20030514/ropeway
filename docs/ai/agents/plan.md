@@ -15,10 +15,10 @@
 ## 现状（2026-12-16）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 22、25–29 项（2026-12-16 起草；第 27 项待确认）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 22、25.2、26–29 项（2026-12-16 起草，同日确认；25.1 同日完成）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
-- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
+- 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`cargo xtask daz-run` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
 - 素材库（只读用于实测）：Genesis 9 基础角色及 Starter Essentials（衣服、dForce 头发、眉毛、Geograft），Genesis 3 Female（含 Genevieve 7），Genesis 2 Female，Genesis 8 Female。第 5 项开工时（2026-12-05）`data/DAZ 3D/Genesis 8` 下只有形变，没有基础角色本体；8.2 实测时（同日）发现 `Genesis 8/Female/Genesis8Female.dsf` 已在库里（文件时间 2026-12-05 06:17），载入 Strand-Based Hair 样本时 DS 会自动带出 Genesis 8 Female。Genesis 8 Male 没有查。
 
 ## 方案
@@ -39,7 +39,7 @@
 
 ### 2. 测试驱动（Blender 无头运行、DAZ 独立实例）
 
-- 已完成（2026-12-04，272d8e5）：`tools/blender_run.py`、`tools/daz_run.ps1`。
+- 已完成（2026-12-04，272d8e5）：`tools/blender_run.py`、`tools/daz_run.ps1`。2026-12-16 第 25.1 项换成 `cargo xtask blender-run`、`cargo xtask daz-run`。
 
 ### 3. DAZ→Blender 最小可用版
 
@@ -122,7 +122,7 @@
 
 - 2026-12-10 加入（“已答复”第 28 条：用户选“排进规划”；全局约定“能用 Rust 就用 Rust”）。2026-12-16 用户在对话里确认草稿（含下面两条补充）和顺序，exe 叫 `ferry-install.exe`（“已答复”第 37 条）。
 - 现状：`packaging/install.py`（519 行，只用标准库）由 `install.cmd` 找 Python 3.13 以上运行（`py`、`python`，再找 Blender 自带的）；装 DAZ 脚本、插件 DLL（UAC 提权复制）、每个 Blender 5.2+ 的扩展（调 Blender 命令行），记录在 `%LOCALAPPDATA%\Ferry\install.json`。
-- 做法：新建 `packaging/installer/`（一个 Rust crate），编出单个 `ferry-install.exe`，行为与 `install.py` 一一对应：`install`、`uninstall`、`status`，`--package`、`--skip`，测试用的重定向（`--data`、`--content-dir`、`--daz-plugins`、`BLENDER_USER_RESOURCES`），没重定向的步骤照旧拒绝，DAZ 或 Blender 开着时拒绝，提示中文；记录文件格式不变（0.3.0 用 `install.py` 装的能用 exe 卸载）。`install.cmd`、`uninstall.cmd` 改成直接调 exe，不再找 Python。`tools/build_release.py` 编 exe（`cargo build --release -j 4`）、放进发布包并核对版本。依赖开工时查最新稳定版。
+- 做法：新建 `packaging/installer/`（一个 Rust crate），编出单个 `ferry-install.exe`，行为与 `install.py` 一一对应：`install`、`uninstall`、`status`，`--package`、`--skip`，测试用的重定向（`--data`、`--content-dir`、`--daz-plugins`、`BLENDER_USER_RESOURCES`），没重定向的步骤照旧拒绝，DAZ 或 Blender 开着时拒绝，提示中文；记录文件格式不变（0.3.0 用 `install.py` 装的能用 exe 卸载）。`install.cmd`、`uninstall.cmd` 改成直接调 exe，不再找 Python。`cargo xtask build-release`（25.1 起替代 `tools/build_release.py`）编 exe（`cargo build --release -j 4`）、放进发布包并核对版本。依赖开工时查最新稳定版。
 - 收益：用户不用有 Python（现在没有 Python 也没有 Blender 时装不了）；不再依赖 `chcp` 和 Python 的控制台编码。代价：多一套 Rust 构建（本机有 cargo 1.100.1；CI 要在 Windows runner 上编或交叉编译，耗额度）；exe 和 DLL 一样没有代码签名，SmartScreen 和 Smart App Control 可能拦（文档写明）；约 700–900 行 Rust 替换 519 行 Python。
 - 2026-12-16 按全局约定补进草稿（2026-12-11 收紧：重构改完只剩 Rust，不留备用实现）：exe 通过下面验收 1、2 之后，同一次改动里删掉 `install.py`、只测它的 Python 测试、`install.cmd` 里找 Python 的部分，以及 AGENTS.md、`docs/` 里的 Python 用法；候选第 14 条（升级时清掉旧版独有的脚本）一起做。
 - 2026-12-16 用户的答复写进草稿（“已答复”第 36 条）：exe 在本机编，CI 只在 ubuntu 上对 Windows 目标跑 `cargo check`、并跑与平台无关的单元测试，不用 Windows runner；`tests/test_installer.py` 先用来证明 exe 与 `install.py` 行为相同，再改写成 Rust 的等价测试（`cargo test`，临时目录重定向），和 `install.py` 一起删掉。另按调研（`docs/调研-2026-12.md` 第 16 节）：crate 放进第 25 项的 Cargo 工作区，`cargo xtask build-release` 编 exe；能复用 DazBlenderMCP 的 Rust 安装器（`rust/src/installer.rs`，同为 GPL-3.0-or-later，同一作者）里提权、找进程、控制台输出的写法，照搬的函数在文件头写明来源；exe 清单用 asInvoker，只为复制 DLL 那一步以参数重启自己并提权（整个以管理员运行时，用别的管理员账号点 UAC 会把 Blender 扩展和记录装进那个账号）；中文经 `WriteConsoleW` 输出，不再要 `chcp`。排在第 25.1 项之后（`build-release` 先是 Rust）。
@@ -156,6 +156,10 @@
   1. 每个子命令做的事与旧脚本相同：`build-release` 打出的发布包与旧脚本打的逐文件相同（zip 里的时间戳除外），审计照旧；`check` 跑出同样的测试数，并跑 `cargo test`；`blender-run` 在 5.2、5.3 各跑通一个合成测试；`daz-run` 在独立 DAZ 实例里跑一次冒烟脚本并清理干净；`build-daz-plugin` 编出的 DLL 与旧脚本编的一样能过 C++ 测试。
   2. 负向对照：`daz-run` 对 DazScriptServer 设置和令牌的比对、对新增 `Studio6 [*]` 文件夹和注册表键的归属判断，用假快照的单元测试证明会报错（不碰真实设置）；zip 里写错一个 CRC 时 Python 的 `zipfile` 和 Blender 的 `extension validate` 报错。
   3. `git grep` 不再有旧脚本名（`history.md` 等归档文字除外）；CI 的命令在本机跑通（推送日才看 CI）。
+- 25.1 已完成（2026-12-16）：`xtask` crate 有 `check`、`blender-run`、`daz-run`、`build-daz-plugin`、`build-release` 五个子命令（`blender_paths.py` 并进 `xtask/src/blender.rs`），旧的六个脚本和 `tests/test_release.py`、`tests/test_blender_paths.py` 已删，它们的 11 个测试改成 `cargo test`（共 30 项）；`build_blender_ext.py` 去掉对 `blender_paths` 的引用，自带 Blender 5.3 的路径规则到 25.2，`ExtensionTest` 暂放 `tests/test_build_blender_ext.py`。验收结果：
+  1. 0.4.0 发布包新旧各打一次（`--no-blender-build`，原包先移开、打完放回，哈希核对未变）：文件夹 18 个文件哈希全同，zip 18 项内容全同，只差时间戳（新的固定为 1980-01-01），两边审计都通过；`check` 先跑 `cargo test`，再在三个 Python 下各跑 366 个单元测试（原 375，减去移到 Rust 的 11 个，加 2 个）；`blender-run` 在 5.2.6、5.3.1 跑通 `test_vertex_cache_synth.py`；`daz-run` 跑 `tests/daz/export_no_env.dsa`（实例 NoEnv）退出 0，跑 `tests/daz/probe_paths.dsa` 带 `--then` 退出 1（结果里的两项探测错误与 12-05 旧驱动的那次相同），两次实例文件夹和注册表键都已删、`newItems` 为空、DazScriptServer 设置和令牌未变、`RecentFiles.txt` 已还原；`build-daz-plugin` 编出的 DLL 与旧脚本编的同样大小（108032 字节），C++ 测试 11 项全过，样本过 Python 校验。
+  2. 负向对照：假快照单元测试证明共享设置或令牌变了会让运行失败、只认 `Bx<Name>` 为本次实例（`Mc*`、`Zh*`、别的 `Bx*` 只列不删）；把比对、归属判断、CRC 写法或 CRC 检查改坏后对应测试都变红；有 `DAZStudio.exe` 进程时退出 3。zip 写错 CRC：Python 的 `testzip()` 都报错；Blender 的 `extension validate`（5.2.6、5.3.1）只在 `blender_manifest.toml` 的 CRC 错时报错，别的文件 CRC 错照样通过，因为它只读清单（`platform-facts.md` “Zip files”）。这一半验收的前提不成立，记为实测结果，验收措辞待用户确认。
+  3. `git grep` 只剩本文件和 `history.md` 里描述被替换脚本的文字；CI 改为装 Rust 稳定版、缓存 `target`、跑 `cargo xtask check --require-blender`，本机跑通，`python -I tools/build_blender_ext.py --zip` 也跑通（`dist` 里的 0.4.0 扩展包先备份、跑完放回）；CI 本身等推送日。
 
 ### 26. 精修：Rigify IK 偏差的根因、重复审计
 

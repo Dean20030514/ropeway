@@ -15,7 +15,7 @@
 ## 现状（2026-12-16）
 
 - 没有 Git remote，提交都在本地；第 16 项剩下的推送步骤（0.3.0、0.4.0 两个版本）在下一个推送日 2026-12-20（“已答复”第 28 条）。
-- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的只有第 16 项的推送步骤和第 22 项（草稿待确认，“待答问题”第 1 条）。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的推送步骤和本轮的第 22、25–29 项（2026-12-16 起草；第 27 项待确认）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`daz_run.ps1` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
@@ -118,18 +118,19 @@
 
 - 已完成（2026-12-10 至 11）：21.0（32bab13）、21.1（6b6ae58）、21.2a（235f91a）、21.2b（00ec22b）、21.2c（372cfca）、21.2 实机验收和修正（3b78ceb）。推翻 2026-12-06 的“身材滑块保持固定”（“已答复”第 24 条）；范围、容差和偏离见“已答复”第 29–32、34、35 条。
 
-### 22. 安装器改用 Rust（草稿待确认）
+### 22. 安装器改用 Rust
 
-- 2026-12-10 加入（“已答复”第 28 条：用户选“排进规划”；全局约定“能用 Rust 就用 Rust”）。下面的范围、做法和验收是草稿，用户在对话里确认前不按它推进（“待答问题”第 1 条）。
+- 2026-12-10 加入（“已答复”第 28 条：用户选“排进规划”；全局约定“能用 Rust 就用 Rust”）。2026-12-16 用户在对话里确认草稿（含下面两条补充）和顺序，exe 叫 `ferry-install.exe`（“已答复”第 37 条）。
 - 现状：`packaging/install.py`（519 行，只用标准库）由 `install.cmd` 找 Python 3.13 以上运行（`py`、`python`，再找 Blender 自带的）；装 DAZ 脚本、插件 DLL（UAC 提权复制）、每个 Blender 5.2+ 的扩展（调 Blender 命令行），记录在 `%LOCALAPPDATA%\Ferry\install.json`。
 - 做法：新建 `packaging/installer/`（一个 Rust crate），编出单个 `ferry-install.exe`，行为与 `install.py` 一一对应：`install`、`uninstall`、`status`，`--package`、`--skip`，测试用的重定向（`--data`、`--content-dir`、`--daz-plugins`、`BLENDER_USER_RESOURCES`），没重定向的步骤照旧拒绝，DAZ 或 Blender 开着时拒绝，提示中文；记录文件格式不变（0.3.0 用 `install.py` 装的能用 exe 卸载）。`install.cmd`、`uninstall.cmd` 改成直接调 exe，不再找 Python。`tools/build_release.py` 编 exe（`cargo build --release -j 4`）、放进发布包并核对版本。依赖开工时查最新稳定版。
 - 收益：用户不用有 Python（现在没有 Python 也没有 Blender 时装不了）；不再依赖 `chcp` 和 Python 的控制台编码。代价：多一套 Rust 构建（本机有 cargo 1.100.1；CI 要在 Windows runner 上编或交叉编译，耗额度）；exe 和 DLL 一样没有代码签名，SmartScreen 和 Smart App Control 可能拦（文档写明）；约 700–900 行 Rust 替换 519 行 Python。
 - 2026-12-16 按全局约定补进草稿（2026-12-11 收紧：重构改完只剩 Rust，不留备用实现）：exe 通过下面验收 1、2 之后，同一次改动里删掉 `install.py`、只测它的 Python 测试、`install.cmd` 里找 Python 的部分，以及 AGENTS.md、`docs/` 里的 Python 用法；候选第 14 条（升级时清掉旧版独有的脚本）一起做。
+- 2026-12-16 用户的答复写进草稿（“已答复”第 36 条）：exe 在本机编，CI 只在 ubuntu 上对 Windows 目标跑 `cargo check`、并跑与平台无关的单元测试，不用 Windows runner；`tests/test_installer.py` 先用来证明 exe 与 `install.py` 行为相同，再改写成 Rust 的等价测试（`cargo test`，临时目录重定向），和 `install.py` 一起删掉。另按调研（`docs/调研-2026-12.md` 第 16 节）：crate 放进第 25 项的 Cargo 工作区，`cargo xtask build-release` 编 exe；能复用 DazBlenderMCP 的 Rust 安装器（`rust/src/installer.rs`，同为 GPL-3.0-or-later，同一作者）里提权、找进程、控制台输出的写法，照搬的函数在文件头写明来源；exe 清单用 asInvoker，只为复制 DLL 那一步以参数重启自己并提权（整个以管理员运行时，用别的管理员账号点 UAC 会把 Blender 扩展和记录装进那个账号）；中文经 `WriteConsoleW` 输出，不再要 `chcp`。排在第 25.1 项之后（`build-release` 先是 Rust）。
 - 不做：图形界面、自动更新、DIM 包。
 - 验收：
   1. `tests/test_installer.py` 的全部场景对 exe 也跑一遍（临时目录重定向），装上的文件、记录文件和退出码与 `install.py` 相同；负向对照：没重定向的步骤、DAZ 开着时都被拒。
   2. 用 `install.py` 装的 0.3.0 记录，exe 能读出并卸载干净。
-  3. `tests/accept_release.py` 用新发布包通过（Blender 5.2、5.3，独立 DAZ 实例）。
+  3. `tests/accept_release.py` 用新发布包通过（Blender 5.2、5.3，独立 DAZ 实例）。DAZ 部分要真实环境里没有 Ferry 的脚本：先经同意卸掉真实环境的 0.4.0，验收后再装，每步另问（同第 24 项）。
 
 ### 23. `live-testing.md` 瘦身
 
@@ -139,11 +140,45 @@
 
 - 已完成（2026-12-11，e410500；验收和安装记录 929b3a4、cce18cd）：版本 0.4.0、发布说明、`release/Ferry-0.4.0.zip`，验收 1–3 通过，经用户同意装进真实环境。发布步骤并入第 16 项（推送日）。
 
+### 第 25–29 项（2026-12-16 起草；第 25、26、28、29 项和顺序同日确认，第 27 项待确认）
+
+用户 2026-12-16 在对话里选了本轮四项（“已答复”第 36 条），同日确认第 22、25、26、28、29 项的草稿和下面的顺序（“已答复”第 37 条）：第 22 项 Rust 安装器、候选第 1 条 Mixamo/BVH、候选第 11、13 条精修、Rust 候选 R2；Rust 候选按 R2 → R4 → R3 排进规划。调研见 `docs/调研-2026-12.md` 第 16 节。建议顺序：25.1 → 22 → 26 → 27，25.2 等 DazBlenderMCP 改好再做，28、29 排在之后。和原规划的出入：第 22 项原排在第 21 项之后，现在挪到 25.1 之后，因为全局约定“新功能落在还没替换的部分时先替换那部分”，第 22 项要在 `build_release.py` 里加编 exe 的步骤，而它属于 R2；26 在 27 前，因为套上的动画要经 10.4 的转换到 Rigify，IK 那 3 cm 的根因先查清。各项改动单独提交，替换（25、28、29）不和功能改动混在一起。交换格式这轮预计不变；变的话按 SPEC.md “Versions” 另问。
+
+### 25. 开发工具改用 Rust（R2）
+
+- 范围：`tools/` 里不调宿主 API 的构建和驱动脚本，共 774 行：`check.py`（47）、`build_release.py`（182）、`build_daz_plugin.py`（103）、`blender_run.py`（96）、`blender_paths.py`（29）、`build_blender_ext.py`（53）、`daz_run.ps1`（264）。改成仓库根 Cargo 工作区里的 `xtask` crate（不进发布包），用 `cargo xtask <命令>` 跑（`.cargo/config.toml` 别名）。`validate.py` 和 `fake_ifacialmocap.py` 只是包着 `dbb_format` 的函数、给它的测试造数据，跟着 R3（第 29 项）走。
+- 分两批，各自一次改动，每批的旧脚本当场删掉：
+  - 25.1：除 `build_blender_ext.py` 外的六个。`build-release` 暂时调 `python -I tools/build_blender_ext.py` 组装扩展（它在 25.2 才换）。改 AGENTS.md 的命令表、`live-testing.md`、`acceptance-commands.md`、测试文件头的 “Run:” 行和 CI（ubuntu 上装 Rust 工具链，`cargo xtask check --require-blender`）；`tests/test_release.py`、`tests/test_blender_paths.py` 改写成 `cargo test`。
+  - 25.2：`build_blender_ext.py`。它是 DazBlenderMCP 在用的公共接口（`assemble()`、`EXT_ID`；它的第 36 项写明照旧经 Python 调）：先把替代用法 `cargo xtask build-blender-ext --out <folder>` 写成文字发给它的会话，它改好后再删；`tests/blender/_ext.py` 改为由 `blender-run` 先组装扩展、经环境变量告诉测试。
+- 依赖：开工时查最新稳定版；只用 `serde_json`、`flate2`、`windows-sys`，与 DazBlenderMCP 相同（zip 用 `flate2` 写，时间戳固定）。
+- 收益：开发工具只剩 Rust，与第 22 项共用工作区；`daz_run.ps1` 的进程、注册表和文件比对有了单元测试。代价：CI 多装 Rust 工具链（ubuntu，约 1 分钟，可缓存）；Python 单元测试仍要 Python，`cargo xtask check` 只是换了启动器；在 Blender 里跑的测试本来就是 Python。
+- 验收：
+  1. 每个子命令做的事与旧脚本相同：`build-release` 打出的发布包与旧脚本打的逐文件相同（zip 里的时间戳除外），审计照旧；`check` 跑出同样的测试数，并跑 `cargo test`；`blender-run` 在 5.2、5.3 各跑通一个合成测试；`daz-run` 在独立 DAZ 实例里跑一次冒烟脚本并清理干净；`build-daz-plugin` 编出的 DLL 与旧脚本编的一样能过 C++ 测试。
+  2. 负向对照：`daz-run` 对 DazScriptServer 设置和令牌的比对、对新增 `Studio6 [*]` 文件夹和注册表键的归属判断，用假快照的单元测试证明会报错（不碰真实设置）；zip 里写错一个 CRC 时 Python 的 `zipfile` 和 Blender 的 `extension validate` 报错。
+  3. `git grep` 不再有旧脚本名（`history.md` 等归档文字除外）；CI 的命令在本机跑通（推送日才看 CI）。
+
+### 26. 精修：Rigify IK 偏差的根因、重复审计
+
+- 26.1 候选第 13 条：查 10.4 的转换在随机 IK 动画上差约 3 cm 的根因。先用合成人物（`test_shape_rigify_synth.py` 那种）在无头 Blender 里复现，再按调研列出的机制逐个对照（第 16 节）。查到后能修就修，修不了记为已知局限，写明数字和原因。修了的验收：随机 IK 动画下 IK 状态的关节与 DAZ 骨骼 ≤ 0.01 cm（10.4 实测 DAZ 原生动画的口径），做不到的部分写明原因；撤掉修复时变红；10.4、21.2b 的合成验收照旧通过。
+- 26.2 候选第 11 条：第 17–21 项新加的代码和测试做一次重复审计：重复的辅助函数（载入 G9 包、顶点和骨骼比对、随机身材和姿势、找 run 目录）、死代码、只用一次的抽象，合并进现有的共享模块（`tests/_support.py`、`tests/blender/_ext.py` 等）。不改行为：`check` 和受影响的合成测试在 5.2、5.3 照旧通过，测试数不减（合并掉的写明）；行数变化写进记录；只改到实机验收脚本的共用部分时跑它们的合成部分，实机部分写明没重跑。
+
+### 27. Mixamo、BVH 动画套到 Genesis（草稿待确认）
+
+- （调研回来后补）
+
+### 28. 插件信箱改用 Rust（R4，范围开工前定）
+
+- 范围：`daz/plugin/src/DbbMailbox.*`（259 行，只用 Qt 做文件读写和 JSON，不调 DS6 SDK）改成 Rust 静态库，经 C ABI 链进 DLL；监视、菜单和 DAZ 主线程那部分（DS6 SDK）留在 C++。开工前定：用 `cxx` 还是纯 `extern "C"`，CMake 怎样调 cargo（Corrosion 或自定义命令），CRT 和 panic 处理（Rust 的 panic 越过 `extern "C"` 会直接让 DAZ 退出，要 `catch_unwind`）。DazBlenderMCP 的 C++ 副本 `DbmcpMailbox.*` 怎样跟，写成文字问它的会话。调研的看法是这部分收益小（DLL 构建多一套 Rust，逻辑只有约 200 行），排期按用户的选择不变。
+
+### 29. 交换格式库改用 Rust（R3，范围开工前定）
+
+- 范围：`src/dbb_format`（7759 行，不调 `bpy`），连同 `tools/validate.py`、`tools/fake_ifacialmocap.py`，做成 PyO3 的 Python 扩展模块，以 wheel 打进 Blender 扩展（`blender_manifest.toml` 的 `wheels`、`platforms`，Windows 和 Linux 各一个 abi3 wheel）。开工前先测：照搬现有的列表接口几乎没有收益、可能更慢，要改成整块的字节缓冲接口才快，先做一次对照测量再定范围和分批。已知的代价：Windows 上 Blender 开着时 `.pyd` 被锁，更新扩展会失败（我们的安装器本来就要求关掉 Blender）；Smart App Control 拦未签名的 `.pyd`（与 DLL 相同）；DazBlenderMCP 调这里的公共接口；不在 Blender 里跑的 1.03 万行 Python 测试要一起改写。
+
 ## 候选（还没排进规划；2026-12-16 整理）
 
 每轮从这里和规划里待做的项选任务；选中的再起草范围和验收，用户在对话里确认后才排进规划。来源：`docs/安装与使用.md` 第 7 节的已知局限、`docs/调研-2026-12.md` 的需求统计、各项记录里留下的问题。编号沿用，做完或排进规划的删去（2026-12-16 删去第 10 条和“发布”一行：都已在第 23、24 项做完）。
 
-- 规划里待做：第 16 项的推送步骤（2026-12-20，0.3.0 和 0.4.0）；第 22 项（草稿待确认）。
+- 规划里待做：第 16 项的推送步骤（2026-12-20，0.3.0 和 0.4.0）；第 22、25–29 项（本轮，第 27 项待确认）。第 1 条排成第 27 项、第 11、13 条排成第 26 项，确认后从这里删去。
 - 功能：
   1. 在 Blender 里把 Mixamo、BVH 等动画套到 Genesis（含手指），并能回传 DAZ。2026-12-08 调研约 5 处需求，当轮没选（“已答复”第 24 条）。
   2. 灯光从 Blender 回 DAZ（19.3 只做相机）。
@@ -159,7 +194,7 @@
   12. 清理 `work/`：27.9 GB、50 个 run 目录的旧实测输出（2026-12-16 量；不进仓库，`history.md` 只记 run 编号；删除前另问）。
   13. 10.4 的 IK 转换在随机 IK 动画上差约 3 cm：`tests/blender/apply_shape_g9.py` 的基线（G9 `pkg-v1`，随机 Rigify 动画烘到 DAZ 骨骼、重建、转回）在 IK 状态下 l_upperarm 第 6 帧关节差 3.03 cm，FK 0.0027 cm；10.4 实测用的 DAZ 原生动画在 IK 下 ≤ 0.01 cm。没修过，根因未查（“已答复”第 35 条）。
   14. 安装器升级时清掉旧版独有的脚本：`packaging/install.py` 的 `install_scripts` 装到同一目录时只复制新文件、记录换成新文件表，旧版有而新版没有的文件留在内容目录、卸载也删不掉（2026-12-11 第 24 项发现；0.3.0 → 0.4.0 文件名相同，不受影响）。改第 22 项的 Rust 安装器时也要照顾到。
-- Rust 重构候选（全局约定每轮列出；2026-12-16 按 2026-12-11 收紧后的全局约定重列，行数是仓库里的行数）。12-11 这里写的“`src/dbb_format` 只能是 Python，`tools/` 和 `tests/` 的 Python 测的就是这份参考实现”与收紧后的约定不符：不调宿主 API 的逻辑要用 Rust，以独立程序或 FFI 扩展接入。是否排进规划、先后顺序由用户定（“待答问题”第 2 条）。
+- Rust 重构候选（全局约定每轮列出；2026-12-16 按 2026-12-11 收紧后的全局约定重列，行数是仓库里的行数）。12-11 这里写的“`src/dbb_format` 只能是 Python，`tools/` 和 `tests/` 的 Python 测的就是这份参考实现”与收紧后的约定不符：不调宿主 API 的逻辑要用 Rust，以独立程序或 FFI 扩展接入。2026-12-16 用户选“R2→R4→R3 依次排进”：R2 是第 25 项，R4 第 28 项，R3 第 29 项（“已答复”第 36 条）。
   - R1. 安装器 `packaging/install.py`（519 行）：已是第 22 项。
   - R2. 开发工具 `tools/*.py`（8 个，628 行：`check`、`build_release`、`build_blender_ext`、`build_daz_plugin`、`blender_run`、`blender_paths`、`validate`、`fake_ifacialmocap`）和测试驱动 `tools/daz_run.ps1`（264 行）：不调宿主 API，能换。代价小；`validate.py` 只是调 `dbb_format` 的校验，跟着 R3 走；`check.py` 跑的是 Python 单元测试，换了也只是启动器。
   - R3. 交换格式库 `src/dbb_format`（7759 行，其中测试数据 `synth.py` 1717 行）：不调 `bpy`，可做成 Rust 的 Python 扩展模块（PyO3 wheel）打进 Blender 扩展。代价大：扩展从纯 Python 变成按平台编译的 wheel（Windows、CI 的 Linux 各一份），Blender 扩展的 Python 代码频繁调用它，不在 Blender 里跑的 1.03 万行 Python 测试大多测的是它，要一起改写；DazBlenderMCP 也调这里的函数（公共接口）。
@@ -176,9 +211,18 @@
    - 精修“瘦身 plan.md”：照 13.1 的做法，第 13–18 项的原文和第 13–19.2 项的完成记录挪进 `history.md`（39.5 KB，原 114 KB；核对脚本确认原文每一行都还在，只有 3 处标题和指针是有意改的）。没选“这轮不做”。
    - Rust 重构候选（全局约定每轮列出）：安装器 `packaging/install.py` 改成 Rust 单文件 exe，“排进规划”，新加第 22 项，排在第 21 项之后（草稿待确认）。没选“不排进规划”。
 
+36. 2026-12-16 这一轮（用户在对话里选择）：
+   - 本轮任务：“第 22 项 Rust 安装器”“候选 1 Mixamo/BVH 套到 Genesis”“精修：候选 11、13”“Rust R2：开发工具换 Rust”，四项全选。范围和验收起草后经用户在对话里确认再排进规划。
+   - Rust 重构候选排期：“R2→R4→R3 依次排进”。没选“排 R2、R4，R3 暂缓”和“都暂缓”。
+   - 第 22 项的 CI：“本机编，CI 只在 ubuntu 检查”（对 Windows 目标 `cargo check`，跑与平台无关的单元测试）。没选“每月定时在 Windows runner 编并测”。
+   - 第 22 项的测试：“改写成 Rust 等价测试”。没选“留作驱动 exe 的 Python 黑盒测试”。
+
+37. 2026-12-16 对本轮草稿的答复（用户在对话里选择）：
+   - 第 22、25、26、28、29 项草稿和顺序“确认，按草稿和顺序做”：25.1 → 22 → 26 → 27，25.2 等 DazBlenderMCP 改好再做，28、29 排在后面、开工前定范围；exe 叫 `ferry-install.exe`。没选“确认，但第 22 项先做”和“先只确认 25.1”。
+   - Blender 5.2.6（12-15 发布，本机和 CI 都是 5.2.5）：“下官方安装包，我点 UAC，CI 一起改”，单独一次改动。没选“这轮不升”。
+
 ## 待答问题
 
-1. 第 22 项草稿：是否确认；exe 叫 `ferry-install.exe` 是否可以；CI 怎样编 exe（每月定时在 Windows runner 上编，或只在本机编、发版前跑）；`tests/test_installer.py` 改写成 Rust 的等价测试（`cargo test`），还是留作驱动 exe 的黑盒测试。原来问的“`install.py` 留作备用还是删掉”按全局约定（2026-12-11 收紧：重构改完只剩 Rust）定为删掉，2026-12-16 去掉这一问。
-2. Rust 重构候选 R2–R4（见“候选”）：哪些排进规划、什么顺序；暂缓或不换的写明日期和理由。
+1. 第 27 项草稿（Mixamo、BVH 动画套到 Genesis）：调研回来后起草，是否确认。
 
-第 1–3、5、6 条（2026-12-11 之前）已答（“已答复”第 20、24、29 条），原第 4 条改为第 1 条；同日新加的第 2–4 条（21.2、第 23–24 项的草稿和验收方式）已答（“已答复”第 34 条），删去。第 2 条 2026-12-16 新加。
+第 1–3、5、6 条（2026-12-11 之前）已答（“已答复”第 20、24、29 条），原第 4 条改为第 1 条；同日新加的第 2–4 条（21.2、第 23–24 项的草稿和验收方式）已答（“已答复”第 34 条），删去。2026-12-16：原第 1 条（第 22 项草稿）、新加的“R2–R4 怎么排”和“第 25–29 项草稿”已答（“已答复”第 36、37 条），删去；第 1 条换成第 27 项。

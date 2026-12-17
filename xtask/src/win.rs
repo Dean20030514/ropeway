@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The Windows calls `daz-run` and the live checks need: running processes (with their parents), waiting for one, closing a program's main window, HKCU keys
-//! (list, read, delete), the local time. Ferry's xtask module (same author, GPL-3.0-or-later), whose
+//! (list, read, delete), the local time. Adapted from Ferry's xtask module (same author, GPL-3.0-or-later), whose
 //! `registry_values` and process snapshot came from this repository's `rust/src/win.rs`; without its stand-ins for
 //! other systems (this repository is Windows only).
 

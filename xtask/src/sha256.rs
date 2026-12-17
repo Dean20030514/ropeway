@@ -4,8 +4,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! SHA-256 (FIPS 180-4), for the release's SHA256SUMS.txt and the plugin build's stamp: the three crates this
-//! repository's Rust code may use (serde_json, flate2, windows-sys) have none. Ferry's `crates/sha256` (same author,
-//! GPL-3.0-or-later), unchanged but for this comment.
+//! repository's Rust code may use (serde_json, flate2, windows-sys) have none. Adapted from Ferry's `crates/sha256`
+//! (same author, GPL-3.0-or-later), unchanged but for this comment.
 
 use std::io::{self, Read};
 use std::path::Path;

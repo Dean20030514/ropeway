@@ -5,8 +5,8 @@
 
 //! Zip archives (PKWARE APPNOTE 6.3), the parts the release needs: writing one with deflated files and a fixed time
 //! (1980-01-01 00:00, so two builds of the same files are the same bytes), and reading the names and contents of
-//! one (tests). No ZIP64: a release is far below 4 GiB and 65535 files. Ferry's xtask `zip.rs` (same author,
-//! GPL-3.0-or-later).
+//! one (tests). No ZIP64: a release is far below 4 GiB and 65535 files. Adapted from Ferry's xtask
+//! `zip.rs` (same author, GPL-3.0-or-later).
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;

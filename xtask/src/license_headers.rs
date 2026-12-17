@@ -4,12 +4,13 @@
 
 //! Every source file starts with the license header (user decision 2026-12-08, plan item 16): GPL-3.0-or-later with
 //! the GPLv3 section 7 permission of LICENSE-EXCEPTION.txt, which only the copyright holders can grant, so each file
-//! says so. Ported from tests/test_license_headers.py (plan item 37), checking the same files.
+//! says so. Ported from tests/test_license_headers.py (plan item 37), checking the same files; Rust files too since
+//! plan item 48.
 //!
-//! Python, PowerShell and CMakeLists.txt use '#', C++, DAZ Script and JavaScript '//', .cmd 'rem', .def ';'. A .dsa's
-//! filetype line and a .cmd's '@echo off' stay first. A blank line follows the header. A file adapted from
-//! DazBlenderBridge (Ferry; its top comment says so) carries Ferry's copyright line after ours, as Ferry's own files
-//! do (Ferry commit 4dd1899).
+//! Python, PowerShell and CMakeLists.txt use '#', C++, Rust, DAZ Script and JavaScript '//', .cmd 'rem', .def ';'. A
+//! .dsa's filetype line and a .cmd's '@echo off' stay first. A blank line follows the header. A file based on
+//! DazBlenderBridge (Ferry), as its top comment says with one of the phrases of `adapted_markers`, carries Ferry's
+//! copyright line after ours, as Ferry's own files do (Ferry commit 4dd1899).
 
 use crate::util::{self, walk};
 use std::collections::BTreeSet;
@@ -21,13 +22,23 @@ const SPDX: &str = "SPDX-License-Identifier: GPL-3.0-or-later";
 const OURS: &str = "Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors";
 const FERRY: &str = "Copyright (C) 2026 Dean20030514 and Ferry contributors";
 const EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.";
-/// What a file's top comment says when it is adapted from DazBlenderBridge, built so that this file does not count.
-fn adapted_marker() -> String {
-    ["Adapted from ", "DazBlenderBridge"].concat()
+/// The phrases, lowercased, with which a file's top comment or docstring says that it is based on Ferry's code (in
+/// either case, and a phrase may wrap onto the next comment line); built so that this file's comments do not count.
+fn adapted_markers() -> [String; 2] {
+    [["adapted from ", "dazblenderbridge"].concat(), ["adapted from ", "ferry's"].concat()]
 }
 const TOP_LINES: usize = 40; // where a file's top comment or docstring says it is adapted
-const PREFIXES: [(&str, &str); 8] =
-    [(".py", "# "), (".ps1", "# "), (".cpp", "// "), (".h", "// "), (".dsa", "// "), (".js", "// "), (".cmd", "rem "), (".def", "; ")];
+const PREFIXES: [(&str, &str); 9] = [
+    (".py", "# "),
+    (".ps1", "# "),
+    (".cpp", "// "),
+    (".h", "// "),
+    (".rs", "// "),
+    (".dsa", "// "),
+    (".js", "// "),
+    (".cmd", "rem "),
+    (".def", "; "),
+];
 const FIRST: [(&str, &str); 2] = [(".dsa", "// DAZ Studio version 6 filetype DAZ Script"), (".cmd", "@echo off")];
 const OUTPUT_DIRS: [&str; 6] = [".git", "build", "dist", "release", "work", "__pycache__"];
 
@@ -48,8 +59,16 @@ fn prefix_of(path: &str) -> Option<&'static str> {
     PREFIXES.iter().find(|(e, _)| *e == ext).map(|(_, p)| *p)
 }
 
+/// The first TOP_LINES lines as lowercased words, one space apart, without the comment marks that start a line
+/// ('//', '//!', '///', '#', ';'), so a phrase that wraps onto the next comment line reads as one.
+fn top_words(text: &str) -> String {
+    let lines = text.lines().take(TOP_LINES).map(|l| l.trim_start().trim_start_matches(['/', '!', '#', ';']));
+    lines.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
 fn adapted(text: &str) -> bool {
-    text.lines().take(TOP_LINES).collect::<Vec<_>>().join("\n").contains(&adapted_marker())
+    let words = top_words(text);
+    adapted_markers().iter().any(|m| words.contains(m.as_str()))
 }
 
 fn header(prefix: &str, from_ferry: bool) -> Vec<String> {
@@ -106,7 +125,14 @@ fn every_source_file_starts_with_the_header() {
     let files = source_files(&root);
     // the listing found the repository's files: a few that stay in their host's language (a count shrinks as plan
     // item 37 replaces Python with Rust, which this check does not read)
-    let kept = ["blender/dazblender_mcp/__init__.py", "src/dbmcp/__init__.py", "daz/plugin/scripts/dbmcp_tools.dsa", "daz/plugin/src/DbmcpPlugin.cpp"];
+    let kept = [
+        "blender/dazblender_mcp/__init__.py",
+        "src/dbmcp/__init__.py",
+        "daz/plugin/scripts/dbmcp_tools.dsa",
+        "daz/plugin/src/DbmcpPlugin.cpp",
+        "rust/src/main.rs",
+        "xtask/src/license_headers.rs",
+    ];
     let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
     assert!(missing.is_empty(), "{} files listed, without {missing:?}", files.len());
     let mut bad = Vec::new();
@@ -129,10 +155,29 @@ fn the_check_refuses_a_missing_or_wrong_header() {
     assert!(problem("a.py", &py.replace(EXCEPTION, "")).is_some()); // no section 7 line
     assert!(problem("a.py", &py.replace("\n\n\"\"\"", "\n\"\"\"")).is_some()); // no blank line after it
     assert!(problem("a.cpp", &py).is_some()); // the wrong comment syntax
-    let from_ferry = format!("\"\"\"A module.\n\n{} src/x.py.\"\"\"\n", adapted_marker());
+    // (the test strings below are past the TOP_LINES this file's own check reads)
+    let from_ferry = "\"\"\"A module.\n\nAdapted from DazBlenderBridge's src/x.py.\"\"\"\n";
     assert!(problem("a.py", &format!("{}\n\n{from_ferry}", header("# ", false).join("\n"))).is_some()); // Ferry's line missing
     assert_eq!(problem("a.py", &format!("{}\n\n{from_ferry}", header("# ", true).join("\n"))), None);
     assert!(problem("a.py", &format!("{}\n\n\"\"\"A module.\"\"\"\n", header("# ", true).join("\n"))).is_some()); // not adapted
+    // Rust uses '//' like C++; the phrase may be in either case, and wrap onto the next '//!' line
+    let rs = |from_ferry: bool, doc: &str| format!("{}\n\n{doc}\nfn f() {{}}\n", header("// ", from_ferry).join("\n"));
+    assert_eq!(prefix_of("x/a.rs"), Some("// "));
+    assert_eq!(problem("a.rs", &rs(false, "//! A module.")), None);
+    assert!(problem("a.rs", &rs(false, "//! A module.").replacen("// SPDX", "//SPDX", 1)).is_some());
+    assert!(problem("a.py", &rs(false, "//! A module.")).is_some()); // '//' is not Python's
+    let adapted_docs = [
+        "//! A module. Adapted from\n//! Ferry's xtask `a.rs` (same author).",
+        "//! A module, adapted from DazBlenderBridge's mailbox.",
+        "//! A module, adapted from Ferry's (DazBlenderBridge's) xtask.",
+    ];
+    for doc in adapted_docs {
+        assert!(adapted(&rs(false, doc)), "{doc}");
+        assert!(problem("a.rs", &rs(false, doc)).is_some(), "{doc}"); // Ferry's line missing
+        assert_eq!(problem("a.rs", &rs(true, doc)), None, "{doc}");
+    }
+    assert!(problem("a.rs", &rs(true, "//! A module.")).is_some()); // not adapted
+    assert!(!adapted(&rs(true, "//! Ferry's xtask `zip.rs` (same author)."))); // naming Ferry does not say adapted
     let filetype = FIRST[0].1;
     let dsa = format!("{filetype}\n{}\n\n// A scene.\n", header("// ", false).join("\n"));
     assert_eq!(problem("a.dsa", &dsa), None);

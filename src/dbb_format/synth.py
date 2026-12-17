@@ -14,7 +14,7 @@ import copy
 import math
 import re
 
-from . import animation, arkit, axes, facecap, formula, hd, package, pointcache, pose, strands, subd
+from . import animation, arkit, axes, facecap, formula, hd, package, pointcache, pose, rotation, strands, subd
 
 PLUGIN_VERSION = "0.0.0-test"
 CREATED = "2026-12-04T00:00:00Z"
@@ -608,9 +608,9 @@ def _person_bones():
     return bones
 
 
-def _bone(name, parent, center, end, order):
+def _bone(name, parent, center, end, order, orientation=(1.0, 0.0, 0.0, 0.0)):
     return {"name": name, "label": name, "parent": parent, "center": [float(v) for v in center],
-            "end": [float(v) for v in end], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": order,
+            "end": [float(v) for v in end], "orientation": [float(v) for v in orientation], "rotation_order": order,
             "inherits_scale": True}
 
 
@@ -636,20 +636,24 @@ def person_figure(rotations=None):
     """A stick person with Genesis 9's bone names (plan item 14.1: Ferry's Rigify rig on generated data): a strip 1 cm
     wide along each bone, weighted to it; no morphs or controls; at rest, or posed by `rotations` (bone -> Daz
     rotation channels, degrees)."""
-    skeleton = [_bone(*b) for b in _person_bones()]
+    return _stick_figure([_bone(*b) for b in _person_bones()], "StickPerson", "Stick Person", rotations)
+
+
+def _stick_figure(skeleton, rid, label, rotations=None):
+    """A figure record whose mesh is a strip 1 cm wide along each bone of `skeleton`, weighted to it."""
     vertices, faces, weights = [], [], {}
     for b in skeleton:
         c, e = b["center"], b["end"]
-        n = [0.0, 0.0, 0.5] if c[2] == e[2] else [0.0, 0.5, 0.0]  # across the bone
+        n = [0.0, 0.0, 0.5] if abs(c[2] - e[2]) < 1e-9 else [0.0, 0.5, 0.0]  # across the bone
         k = len(vertices)
         vertices += [[p[i] + sign * n[i] for i in range(3)] for p, sign in ((c, 1), (e, 1), (e, -1), (c, -1))]
         faces.append([k, k + 1, k + 2, k + 3])
         weights[b["name"]] = [[k + i, 1.0] for i in range(4)]
     return {
-        "id": "StickPerson", "type": "figure", "name": "StickPerson", "label": "Stick Person", "parent": None,
+        "id": rid, "type": "figure", "name": rid, "label": label, "parent": None,
         "conform_target": None, "graft": None,
-        "source": {"asset_url": "/data/DazBlenderBridge/Tests/StickPerson.dsf#StickPerson",
-                   "geometry_url": "/data/DazBlenderBridge/Tests/StickPerson.dsf#StickPerson-1",
+        "source": {"asset_url": f"/data/DazBlenderBridge/Tests/{rid}.dsf#{rid}",
+                   "geometry_url": f"/data/DazBlenderBridge/Tests/{rid}.dsf#{rid}-1",
                    "vertex_count": len(vertices)},
         "world_matrix": _identity(),
         "node": {"center": [0.0, 0.0, 0.0], "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "XYZ"},
@@ -738,6 +742,226 @@ def person_shirt_alone_package():
     manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
                                     objects=[shirt], created=CREATED)
     return manifest, {shirt["id"]: shirt}
+
+
+# ------------------------------------------------------------------ motion to retarget (plan item 27)
+
+A_POSE_ARM = 45.0  # degrees the A-pose people's upper arms hang below the horizontal (Genesis 9 rests at about 47)
+A_POSE_LEG = 4.0  # degrees their thighs spread out from the vertical
+G38_MIDDLE = {"hip": "hip", "pelvis": "pelvis", "spine1": "abdomenLower", "spine2": "abdomenUpper",
+              "spine3": "chestLower", "spine4": "chestUpper", "neck1": "neckLower", "neck2": "neckUpper",
+              "head": "head"}
+G38_SIDE = {"shoulder": "Collar", "hand": "Hand", "shin": "Shin", "foot": "Foot", "toes": "Toe",
+            "indexmetacarpal": "Carpal1", "midmetacarpal": "Carpal2", "ringmetacarpal": "Carpal3",
+            "pinkymetacarpal": "Carpal4"}
+G38_SPLIT = {"upperarm": ("ShldrBend", "ShldrTwist"), "forearm": ("ForearmBend", "ForearmTwist"),
+             "thigh": ("ThighBend", "ThighTwist")}  # split in two halves, the Twist the Bend's child
+
+
+def _g38_name(name):
+    if name in G38_MIDDLE:
+        return G38_MIDDLE[name]
+    side, rest = name[0], name[2:]
+    if rest in G38_SIDE:
+        return side + G38_SIDE[rest]
+    for finger, label in (("thumb", "Thumb"), ("index", "Index"), ("mid", "Mid"), ("ring", "Ring"),
+                          ("pinky", "Pinky")):
+        if rest.startswith(finger):
+            return side + label + rest[len(finger):]
+    raise KeyError(name)
+
+
+def _descendants(bones, root):
+    out, todo = set(), [root]
+    while todo:
+        n = todo.pop()
+        out.add(n)
+        todo += [b[0] for b in bones if b[1] == n]
+    return out
+
+
+def genesis_person(kind="genesis9", a_pose=True):
+    """The stick person (person_figure) as a Genesis figure for retargeting (plan item 27): with `a_pose` each arm hangs
+    A_POSE_ARM degrees below the horizontal (turned about its upper arm's centre) and each leg spreads A_POSE_LEG
+    degrees (about its thigh's centre), as Genesis rests; the turned bones' orientations turn with them, so their twist
+    axes stay along the limbs, as Genesis's do. Kind "genesis9" keeps Genesis 9's names; "genesis38" takes Genesis 8's
+    (and 3's): its upper arms, forearms and thighs split into a Bend half and a Twist half (G38_SPLIT), the Twist the
+    Bend's child and the parent of what hung from the whole bone."""
+    bones = _person_bones()
+    turn = {}
+    if a_pose:
+        for p, s in (("l_", 1.0), ("r_", -1.0)):
+            turn.update({n: ("Z", -s * A_POSE_ARM, p + "upperarm") for n in _descendants(bones, p + "upperarm")})
+            turn.update({n: ("Z", s * A_POSE_LEG, p + "thigh") for n in _descendants(bones, p + "thigh")})
+    centres = {b[0]: b[2] for b in bones}
+    out = []
+    for name, parent, c, e, order in bones:
+        q = (1.0, 0.0, 0.0, 0.0)
+        if name in turn:
+            axis, deg, pivot_bone = turn[name]
+            q = rotation.axis_angle_quat(axis, deg)
+            pivot = centres[pivot_bone]
+
+            def moved(p, q=q, pivot=pivot):
+                d = rotation.rotate_vector(q, [p[i] - pivot[i] for i in range(3)])
+                return [pivot[i] + d[i] for i in range(3)]
+
+            c, e = moved(c), moved(e)
+        out.append([name, parent, list(c), list(e), order, q])
+    if kind == "genesis9":
+        return _stick_figure([_bone(*b) for b in out], "Genesis9Person", "Genesis 9 Person")
+    if kind != "genesis38":
+        raise ValueError(f"unknown kind {kind!r}")
+    skeleton, renamed = [], {}
+    for name, parent, c, e, order, q in out:
+        rest = name[2:] if name[:2] in ("l_", "r_") else None
+        parent = renamed.get(parent, parent)
+        if rest in G38_SPLIT:
+            bend, twist = (name[0] + part for part in G38_SPLIT[rest])
+            mid = [(c[i] + e[i]) / 2.0 for i in range(3)]
+            skeleton.append(_bone(bend, parent, c, mid, order, q))
+            skeleton.append(_bone(twist, bend, mid, e, order, q))
+            renamed[name] = twist
+        else:
+            g38 = _g38_name(name)
+            skeleton.append(_bone(g38, parent, c, e, order, q))
+            renamed[name] = g38
+    return _stick_figure(skeleton, "Genesis8Person", "Genesis 8 Person")
+
+
+def genesis_person_package(kind="genesis9", a_pose=True):
+    """(manifest, objects) with genesis_person(kind, a_pose) alone."""
+    fig = genesis_person(kind, a_pose)
+    manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26.2026.30901", PLUGIN_VERSION,
+                                    objects=[fig], created=CREATED)
+    return manifest, {fig["id"]: fig}
+
+
+MOTION_FPS = 30.0
+MOTION_FRAMES = 24
+MOTION_SIZE = 1.08  # the motion's skeleton against the stick person (its hips 108 cm high: hip-height ratio 1 / 1.08)
+BVH_ORDER = "ZXY"  # the rotation channels as written (Zrotation Xrotation Yrotation, as Mixamo's and CMU's files)
+_MIXAMO_MIDDLE = (("Hips", None, "hip"), ("Spine", "Hips", "spine1"), ("Spine1", "Spine", "spine2"),
+                  ("Spine2", "Spine1", "spine3"), ("Neck", "Spine2", "neck1"), ("Head", "Neck", "head"))
+_MIXAMO_SIDE = (("Shoulder", "Spine2", "shoulder"), ("Arm", "Shoulder", "upperarm"), ("ForeArm", "Arm", "forearm"),
+                ("Hand", "ForeArm", "hand"), ("UpLeg", "Hips", "thigh"), ("Leg", "UpLeg", "shin"),
+                ("Foot", "Leg", "foot"), ("ToeBase", "Foot", "toes"))
+_MIXAMO_FINGERS = (("Thumb", "thumb"), ("Index", "index"), ("Middle", "mid"), ("Ring", "ring"), ("Pinky", "pinky"))
+
+
+def mixamo_skeleton(prefix="mixamorig:", size=MOTION_SIZE):
+    """A Mixamo-named skeleton in a T pose, the stick person's (T pose, 172 cm) scaled by `size`: [{name, parent,
+    offset (cm from the parent's joint; the root's from the origin), end (an End Site's offset, or None)}], parents
+    first. Its joints sit at the stick person's bone centres (Mixamo's three spine joints at spine1-3), the fingers' and
+    the head's and toes' ends at their last bones' ends."""
+    person = {b[0]: b for b in _person_bones()}
+    joints = []
+    for name, parent, bone in _MIXAMO_MIDDLE:
+        joints.append((name, parent, person[bone][2], person[bone][3] if name == "Head" else None))
+    for side, p in (("Left", "l_"), ("Right", "r_")):
+        for name, parent, bone in _MIXAMO_SIDE:
+            parent = parent if parent in ("Spine2", "Hips") else side + parent
+            joints.append((side + name, parent, person[p + bone][2], person[p + bone][3] if name == "ToeBase"
+                           else None))
+        for finger, bone in _MIXAMO_FINGERS:
+            for j in (1, 2, 3):
+                b = person[f"{p}{bone}{j}"]
+                joints.append((f"{side}Hand{finger}{j}", f"{side}Hand{finger}{j - 1}" if j > 1 else side + "Hand",
+                               b[2], b[3] if j == 3 else None))
+    at = {name: [size * v for v in c] for name, _parent, c, _end in joints}
+    out = []
+    for name, parent, _centre, end in joints:
+        origin = at[parent] if parent else [0.0, 0.0, 0.0]
+        out.append({"name": prefix + name, "parent": prefix + parent if parent else None,
+                    "offset": [at[name][i] - origin[i] for i in range(3)],
+                    "end": [size * end[i] - at[name][i] for i in range(3)] if end else None})
+    return out
+
+
+def random_motion(skeleton, rng, frames=MOTION_FRAMES, amplitude=35.0, walk=40.0):
+    """Smooth random motion for `skeleton` (mixamo_skeleton): per frame {"root": the root joint's position (cm),
+    "rotations": joint -> rotation channels [x, y, z] (degrees)}. Each channel is a sum of two sines of up to
+    `amplitude` degrees (the root: up to 30 degrees); the root sways, bobs and walks `walk` cm forward (+Z)."""
+    waves = {}
+    for j in skeleton:
+        a = 30.0 if j["parent"] is None else amplitude
+        waves[j["name"]] = [[(rng.uniform(-a, a), rng.uniform(0.5, 2.0), rng.uniform(0.0, 2 * math.pi))
+                             for _ in range(2)] for _axis in range(3)]
+    root = skeleton[0]
+    sway = [(rng.uniform(5.0, 15.0), rng.uniform(0.0, 2 * math.pi)) for _ in range(2)]
+    out = []
+    for f in range(frames):
+        t = f / max(frames - 1, 1)
+        rot = {name: [sum(a * 0.5 * math.sin(2 * math.pi * k * t + ph) for a, k, ph in axis) for axis in w]
+               for name, w in waves.items()}
+        pos = [root["offset"][0] + sway[0][0] * math.sin(2 * math.pi * t + sway[0][1]),
+               root["offset"][1] + 0.3 * sway[1][0] * math.sin(4 * math.pi * t + sway[1][1]),
+               root["offset"][2] + walk * t]
+        out.append({"root": pos, "rotations": rot})
+    return out
+
+
+def bvh_text(skeleton, motion, fps=MOTION_FPS, order=BVH_ORDER):
+    """A BVH file of `skeleton` (mixamo_skeleton) playing `motion` (random_motion): the root with 6 channels (its
+    position absolute, as Mixamo's files have it), the other joints with 3, rotation channels in `order`."""
+    children = {}
+    for j in skeleton:
+        children.setdefault(j["parent"], []).append(j)
+    rot_channels = " ".join(f"{a}rotation" for a in order)
+    lines = ["HIERARCHY"]
+
+    def num(v):
+        return f"{v:.6f}"
+
+    def write(j, depth):
+        pad = "\t" * depth
+        lines.append(f"{pad}{'ROOT' if j['parent'] is None else 'JOINT'} {j['name']}")
+        lines.append(pad + "{")
+        lines.append(f"{pad}\tOFFSET {' '.join(num(v) for v in j['offset'])}")
+        lines.append(f"{pad}\tCHANNELS 6 Xposition Yposition Zposition {rot_channels}" if j["parent"] is None
+                     else f"{pad}\tCHANNELS 3 {rot_channels}")
+        for c in children.get(j["name"], []):
+            write(c, depth + 1)
+        if j["end"] is not None:
+            lines.extend([f"{pad}\tEnd Site", pad + "\t{", f"{pad}\t\tOFFSET {' '.join(num(v) for v in j['end'])}",
+                          pad + "\t}"])
+        lines.append(pad + "}")
+
+    write(skeleton[0], 0)
+    lines += ["MOTION", f"Frames: {len(motion)}", f"Frame Time: {1.0 / fps:.8f}"]
+    order_of = {j["name"]: j for j in skeleton}
+    walk = []
+
+    def visit(j):
+        walk.append(j["name"])
+        for c in children.get(j["name"], []):
+            visit(c)
+
+    visit(skeleton[0])
+    for fr in motion:
+        values = list(fr["root"])
+        for name in walk:
+            r = fr["rotations"][order_of[name]["name"]]
+            values += [r["XYZ".index(a)] for a in order]
+        lines.append(" ".join(num(v) for v in values))
+    return "\n".join(lines) + "\n"
+
+
+def bvh_pose(skeleton, frame, order=BVH_ORDER):
+    """What a BVH frame (random_motion) puts each joint at: joint -> (rotation, position): its rotation against the
+    rest pose (a Hamilton quaternion, the file's axes: Daz's, Y up) and its joint's position (cm). A BVH joint turns
+    about its own joint with axes parallel to the file's at rest; the channels apply last-written first."""
+    applied = order[::-1]
+    out = {}
+    for j in skeleton:
+        local = rotation.channel_rotation(frame["rotations"][j["name"]], applied)
+        if j["parent"] is None:
+            out[j["name"]] = (local, list(frame["root"]))
+            continue
+        pq, pp = out[j["parent"]]
+        d = rotation.rotate_vector(pq, j["offset"])
+        out[j["name"]] = (rotation.quat_mul(pq, local), [pp[i] + d[i] for i in range(3)])
+    return out
 
 
 SHELL_OFFSET_CM = 0.5

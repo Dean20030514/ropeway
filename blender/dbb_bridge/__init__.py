@@ -13,6 +13,8 @@ Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genes
 Object > Transfer Daz Animation to Rigify (Daz): the Daz bones' keys baked onto that rig's controls (rigify_rig.py).
 3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
+File > Import > Motion for Daz Figure: a Mixamo (FBX, BVH) or other BVH motion keyed on the figure (motion.py).
+3D View sidebar > Daz > Motion: its bones the name tables did not match, and Apply Motion.
 3D View sidebar > Daz > Daz Sliders: iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
 Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 """
@@ -21,11 +23,11 @@ import json
 import os
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, rigify_rig, shapes
-from .dbb_format import ifacialmocap
+from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, motion, rigify_rig, shapes
+from .dbb_format import ifacialmocap, retarget
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
 TRANSLATIONS = {
@@ -248,6 +250,27 @@ TRANSLATIONS = {
         ("*", "Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
               "FBX; the figure stays as it is"):
             "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
+        ("*", "Motion for Daz Figure (.bvh, .fbx)"): "Daz 人物的动作文件 (.bvh, .fbx)",
+        ("Operator", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
+        ("*", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
+        ("*", "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's"):
+            "载入 Mixamo（FBX 或 BVH）或其他 BVH 动作，并把它的骨骼和人物的骨骼对应起来",
+        ("*", "Load Motion File..."): "载入动作文件...",
+        ("*", "Motion"): "动作",
+        ("Operator", "Apply Motion"): "套用动作",
+        ("*", "Apply Motion"): "套用动作",
+        ("*", "Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose (its upper "
+              "arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, then takes the keys"):
+            "把动作逐帧打成人物自己骨骼的关键帧：先按人物的静止姿势校准（上臂和大腿转到动作文件的方向），髋部位移按髋高缩放；"
+            "人物有 Rigify 控制骨架时，关键帧再转到控制骨架上",
+        ("*", "In Place"): "原地",
+        ("*", "Keep the hips over their place: only their up and down moves"): "髋部留在原地：只保留上下移动",
+        ("*", "All Bones"): "所有骨骼",
+        ("*", "List every bone of the motion, not only those not matched"): "列出动作文件的所有骨骼，而不只是没对上的",
+        ("*", "Motion Bone"): "动作骨骼",
+        ("*", "Figure Bone"): "人物骨骼",
+        ("*", "The figure's bone this motion bone moves (empty: none)"): "这根动作骨骼带动的人物骨骼（留空：不带动）",
+        ("*", "Its figure is gone: load the motion again"): "对应的人物已不在场景里：请重新载入动作",
     },
 }
 
@@ -1210,6 +1233,110 @@ class DBB_OT_rigify_transfer(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DBB_OT_load_motion(bpy.types.Operator, ImportHelper):
+    """Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's"""
+
+    bl_idname = "import_anim.dbb_motion"
+    bl_label = "Load Motion for Daz Figure"
+    bl_options = {"REGISTER", "UNDO"}
+
+    filter_glob: StringProperty(default="*.bvh;*.fbx", options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context):
+        return motion.figure_of(context.active_object) is not None
+
+    def execute(self, context):
+        figure = motion.figure_of(context.active_object)
+        try:
+            source, warnings = motion.load_motion(context, self.filepath)
+            m = motion.match_bones(source, figure)
+        except (motion.MotionError, RuntimeError) as e:  # Blender's importers raise RuntimeError
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        for w in warnings:
+            self.report({"WARNING"}, w)
+        if m["missing"]:
+            self.report({"WARNING"}, f"not matched: {', '.join(m['missing'])}; set them in the sidebar (Daz > Motion)")
+        kind = retarget.SOURCE_LABELS.get(m["source"] or "", "unknown names")
+        self.report({"INFO"}, f"{source.name} ({kind}): {len(m['map'])} bones matched to {figure.name}, "
+                              f"{len(m['unknown'])} not; Daz > Motion > Apply Motion keys them")
+        return {"FINISHED"}
+
+
+class DBB_OT_apply_motion(bpy.types.Operator):
+    bl_idname = "object.dbb_apply_motion"
+    bl_label = "Apply Motion"
+    bl_description = ("Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose "
+                      "(its upper arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, "
+                      "then takes the keys")
+    bl_options = {"REGISTER", "UNDO"}
+
+    in_place: BoolProperty(name="In Place", description="Keep the hips over their place: only their up and down moves")
+
+    @classmethod
+    def poll(cls, context):
+        source = motion.motion_of(context.active_object)
+        return source is not None and bpy.data.objects.get(source.get(motion.FIGURE, "")) is not None
+
+    def invoke(self, context, event):
+        self.in_place = context.scene.dbb_motion_in_place
+        return self.execute(context)
+
+    def execute(self, context):
+        source = motion.motion_of(context.active_object)
+        figure = bpy.data.objects[source[motion.FIGURE]]
+        try:
+            r = motion.apply_motion(context, source, figure, in_place=self.in_place)
+        except (motion.MotionError, rigify_rig.RigifyError) as e:
+            self.report({"ERROR"}, f"{e}")
+            return {"CANCELLED"}
+        for w in r["warnings"]:
+            self.report({"WARNING"}, w)
+        rig = f"; the Rigify rig took them ({r['rigify']['controls']} controls)" if r.get("rigify") else ""
+        self.report({"INFO"}, f"{figure.name}: {r['bones']} bones keyed, frames {r['first']}-{r['last']}, "
+                              f"hips scaled {r['scale']:.3f}{rig} ({r['seconds']:.1f} s)")
+        return {"FINISHED"}
+
+
+class DBB_PT_motion(bpy.types.Panel):
+    bl_label = "Motion"
+    bl_idname = "VIEW3D_PT_dbb_motion"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Daz"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return motion.motion_of(obj) is not None or motion.figure_of(obj) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        source = motion.motion_of(context.active_object)
+        if source is None:
+            layout.operator(DBB_OT_load_motion.bl_idname, text="Load Motion File...", icon="IMPORT")
+            return
+        figure = bpy.data.objects.get(source.get(motion.FIGURE, ""))
+        if figure is None:
+            layout.label(text="Its figure is gone: load the motion again", icon="ERROR")
+            return
+        kind = retarget.SOURCE_LABELS.get(source.get(motion.KIND, ""), "unknown names")
+        layout.label(text=f"{source.get(motion.FILE, source.name)} ({kind})", icon="ARMATURE_DATA")
+        layout.label(text=f"Onto {figure.name}", icon="OUTLINER_OB_ARMATURE")
+        items = source.dbb_motion_bones
+        matched = sum(1 for it in items if it.target)
+        wm = context.window_manager
+        layout.prop(wm, "dbb_motion_all_bones", text=f"All Bones ({matched} of {len(items)} matched)")
+        col = layout.column(align=True)
+        for it in items:
+            if wm.dbb_motion_all_bones or not it.target:
+                col.prop_search(it, "target", figure.data, "bones", text=it.source)
+        layout.prop(context.scene, "dbb_motion_in_place")
+        layout.operator(DBB_OT_apply_motion.bl_idname, icon="ACTION")
+
+
 def menu_func_object(self, context):
     self.layout.operator(DBB_OT_add_rigify.bl_idname)
     self.layout.operator(DBB_OT_rigify_transfer.bl_idname)
@@ -1219,6 +1346,7 @@ def menu_func_object(self, context):
 def menu_func_import(self, context):
     self.layout.operator(DBB_OT_import_package.bl_idname, text="Daz Exchange Package (manifest.json)")
     self.layout.operator(DBB_OT_import_face_capture.bl_idname, text="Face Capture for Daz Figure (.csv, .txt)")
+    self.layout.operator(DBB_OT_load_motion.bl_idname, text="Motion for Daz Figure (.bvh, .fbx)")
 
 
 def menu_func_export(self, context):
@@ -1232,7 +1360,8 @@ CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
-           DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, DBB_PT_link, DBB_PT_sliders)
+           DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, motion.DBB_MotionBone,
+           DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders, DBB_PT_motion)
 
 
 def _start_listening():
@@ -1255,6 +1384,11 @@ def register():
         options={"TEXTEDIT_UPDATE"})
     bpy.types.WindowManager.dbb_slider_nonzero = BoolProperty(
         name="Only Sliders Not at 0", description="Show only the sliders that are not at 0")
+    bpy.types.Object.dbb_motion_bones = CollectionProperty(type=motion.DBB_MotionBone)
+    bpy.types.WindowManager.dbb_motion_all_bones = BoolProperty(
+        name="All Bones", description="List every bone of the motion, not only those not matched")
+    bpy.types.Scene.dbb_motion_in_place = BoolProperty(
+        name="In Place", description="Keep the hips over their place: only their up and down moves")
     bpy.types.Scene.dbb_ifm_phone = StringProperty(name="Phone", description="IP address iFacialMocap shows on the phone")
     bpy.types.Scene.dbb_ifm_port = IntProperty(
         name="Port", description="UDP port iFacialMocap sends to (the app's default: 49983)", default=ifacialmocap.PORT,
@@ -1281,6 +1415,9 @@ def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)
     del bpy.types.Scene.dbb_ifm_port
     del bpy.types.Scene.dbb_ifm_phone
+    del bpy.types.Scene.dbb_motion_in_place
+    del bpy.types.WindowManager.dbb_motion_all_bones
+    del bpy.types.Object.dbb_motion_bones
     del bpy.types.WindowManager.dbb_slider_nonzero
     del bpy.types.WindowManager.dbb_slider_search
     for cls in reversed(CLASSES):

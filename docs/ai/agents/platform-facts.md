@@ -707,6 +707,43 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   17.4: 14.2 on 20261208-231119-Pose, 9.1's Daz check 20261209-000017-Sliders, 10.2's 20261209-000219-AnimToDaz.
   21.2b's twist: 10.4 on 20261208-231458-Anim, 14.2 on 20261208-231119-Pose, 14.1 on 20261209-000637-Attach.
 
+## Motion files: Blender's BVH and FBX importers (Blender 5.2.6 and 5.3.1, plan item 27, `tests/blender/test_retarget_synth.py`)
+
+- `import_anim.bvh` (`rotate_mode="NATIVE"`) reproduces BVH's own meaning: each imported bone's world rotation relative
+  to its rest is the BVH joint's global rotation, so a retarget can read world rotations off the imported armature
+  instead of parsing the file (within 6e-5 degrees of an independent computation from the BVH data).
+- `frame_start` puts the file's first frame at that scene frame.
+- `use_fps_scale=True` re-times the keys by the scene's fps times the file's frame time. Blender's own BVH exporter
+  writes `Frame Time: 0.033333` at 30 fps, so a re-imported motion drifts by 1e-5 of its length: 0.025 degrees on a
+  round trip by frame 24. Load Motion (`motion.load_motion`) imports with `use_fps_scale=False` and
+  `update_scene_fps=True`, takes the file's fps from what the importer set, puts the scene's fps back and samples the
+  source at the rate file fps / scene fps, taken as exactly 1 within 1e-4.
+- `export_anim.bvh` writes Blender's axes (Z up) and has no axis option; imported again with the default axes (Y up)
+  the motion lies turned 90 degrees about X. `motion.Setup` turns a source to the nearest of the 24 quarter turns when
+  the measured turn is within 25 degrees of it, which takes this back exactly.
+- `wm.fbx_import` (ufbx) sets the scene's fps to the file's (Load Motion puts it back). The keys of an FBX Blender's
+  exporter wrote come in one frame later (frames 2-25 for 1-24). Without a skinned mesh the armature's rest is the
+  pose the file was exported at, not the bind pose (Load Motion warns: Mixamo's downloads without skin); with a mesh
+  skinned to every bone the bind pose is right and the motion matches the BVH's within 7e-5 degrees.
+- `Quaternion.angle` (an `acos` of w in single precision) reads 0 below about 0.04 degrees; the tests measure angles
+  as 2·atan2(|xyz|, |w|).
+- A driver variable of type Transform Channel on a bone depends on that bone's whole pose (`BONE_DONE`), in every
+  space. When it drives a channel of an ancestor (Genesis 8 Female: `lMetatarsals` Y = `lToe` Y, clamped at 20
+  degrees, `lToe` hanging from it), Blender logs a dependency cycle and posed the ancestor before its driver ran: the
+  channel is right, its pose matrix one evaluation behind (in playback the previous frame's toe), in `LOCAL_SPACE` and
+  `TRANSFORM_SPACE` alike (5.3.1, 2026-12-17: 5.7-28.6 degrees, gone after a second evaluation). A Single Property
+  variable on `pose.bones["lToe"].rotation_euler[i]` depends on the toe's channels only and is in time; the importer
+  makes such variables read the channel (`importer.read_channels_below`, `tests/blender/test_driver_reads_synth.py`).
+  A cycle through a bone whose own channels a driver sets from a bone below the ancestor stays (not in Genesis 9 or
+  8). The depsgraph writes the warning to the process's stdout/stderr, where a script catches it with `os.dup2`; on
+  the cube figure the cycle was logged without the lag showing (which side goes first is Blender's choice).
+- Genesis 9's eyes: the slider parts' Copy Rotation adds a constant 3 degrees to `l_eye` and `r_eye` even with no
+  slider sent; a key computed from a pose without it ends 3 degrees off. The bones whose formulas turn them partly
+  (Genesis 9's twist bones about the limb, the pectorals, the eyelids; Genesis 8's metatarsals) keep their other
+  channels free. Settling the keys against both (`motion._settle`) takes at most 4 evaluations per frame on Genesis 8's
+  toes (Broyden's estimate of how a toe and the metatarsal it moves respond) and 2 on Genesis 9's own animation; what
+  is left is about 4e-7 radians, the pose matrices' single precision.
+
 ## Mailbox and one-click send (DS 6.26, plan item 7, `tests/daz/probe_*.dsa`, `tests/link_g9.py`)
 
 - A `DzTimer` fires only while its script runs: after the script returns it never fires again. A script that never

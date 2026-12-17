@@ -26,6 +26,9 @@
 // a request file Blender left in another mailbox; job.scenario: its scenario in job.combos[0]): waits for the plugin's
 // presence, loads Genesis 9, puts the request into the plugin's inbox, waits for the plugin's reply and records every
 // frame as plugin-f<frame> (ds-plugin). Nothing else.
+// Plan item 27: job.figure ({"file": <path under the library's People folder>, "node": <its node name>}) loads that
+// figure instead of Genesis 9 (tests/blender/retarget_to_daz.py's files: "pass" scenarios only, no mailbox, so step 3
+// is left out; tests/daz/check_retarget_to_daz.py).
 // For tests/daz/check_anim_to_daz_g9.py.
 // Run: cargo xtask daz-run --script tests\daz\anim_to_daz_g9.dsa --instance AnimToDaz --job <job.json>
 //      --timeout 3000, job.json {"combos": ["<run>/anim-combos-5.2.json", "<run>/anim-combos-5.3.json"]}
@@ -84,11 +87,12 @@
             }, 30000, "no Daz presence from the plugin");
         });
     }
+    const FIGURE_FILE = job.figure ? job.figure.file : "Genesis 9/Genesis 9.duf";
     step("load", function () {
-        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        App.getContentMgr().openFile(LIB + "/People/" + FIGURE_FILE, false);
     });
     processEvents();
-    const fig = Scene.findNode("Genesis9");
+    const fig = Scene.findNode(job.figure ? job.figure.node : "Genesis9");
     if (!fig) { finish(); return; }
     const figName = String(fig.getName());
     const family = [fig];
@@ -415,7 +419,7 @@
     });
 
     // ---- 3. the mailbox, no plugin: Load from Blender takes the request Blender left
-    if (combos.length) {
+    if (combos.length && combos[0].data.mailbox) {
         step("mailbox", function () {
             const c = combos[0];
             const rootPath = link.root(c.data.mailbox.root);

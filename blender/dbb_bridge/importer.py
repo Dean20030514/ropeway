@@ -1025,6 +1025,68 @@ def _scripted_driver(fcurve, expr, rig, variables, slots=frozenset()):
     return None
 
 
+def read_channels_below(rig):
+    """Bone variables of `rig`'s drivers that read a bone at or below one the driver's value poses (Genesis 8's
+    metatarsals follow the toes hanging from them) read that bone's own channel (SINGLE_PROP) instead of its transform
+    with constraints (LOCAL_SPACE): Blender evaluates such a variable after the bone's whole pose, and so after the
+    parent the driver turns, which then lags one evaluation (platform-facts.md "Motion files"). A driver's value poses
+    its own bone, the bones a slider helper's constraints add it to, and, through a control property (an
+    intermediate), what reads that property. Constraints on the bone read (Rigify) no longer reach those drivers.
+    Returns how many variables changed."""
+    ad = rig.animation_data
+    if ad is None:
+        return 0
+    fcs = list(ad.drivers)
+    added_to = {}  # helper bone -> the bones whose slider constraints add it
+    for pb in rig.pose.bones:
+        for c in pb.constraints:
+            if not c.name.startswith(SLIDER_CONSTRAINT):
+                continue
+            for sub in ([t.subtarget for t in c.targets] if c.type == "ARMATURE" else [getattr(c, "subtarget", "")]):
+                if sub:
+                    added_to.setdefault(sub, set()).add(pb.name)
+    readers = {}  # control property path of the rig -> driver F-curves reading it
+    for fc in fcs:
+        for v in fc.driver.variables:
+            t = v.targets[0]
+            if v.type == "SINGLE_PROP" and t.id == rig and t.data_path.startswith('["'):
+                readers.setdefault(t.data_path, []).append(fc)
+    memo = {}
+
+    def poses(fc, seen=frozenset()):
+        key = (fc.data_path, fc.array_index)
+        if key not in memo:
+            p, out = fc.data_path, set()
+            if p.startswith('pose.bones["'):
+                name = p.split('"')[1]
+                out = {name} | added_to.get(name, set())
+            elif p.startswith('["') and key not in seen:
+                for g in readers.get(p, ()):
+                    out |= poses(g, seen | {key})
+            memo[key] = out
+        return memo[key]
+
+    bones, changed = rig.data.bones, 0
+    for fc in fcs:
+        for v in fc.driver.variables:
+            t = v.targets[0]
+            if v.type != "TRANSFORMS" or t.id != rig or not t.bone_target or not t.transform_type.startswith("ROT_"):
+                continue
+            posed = poses(fc)
+            b = bones.get(t.bone_target)
+            while b is not None and b.name not in posed:
+                b = b.parent
+            if b is None:
+                continue
+            path = f'pose.bones["{bpy.utils.escape_identifier(t.bone_target)}"].rotation_euler' \
+                   f'[{"XYZ".index(t.transform_type[-1])}]'
+            v.type = "SINGLE_PROP"
+            t = v.targets[0]
+            t.id_type, t.id, t.data_path = "OBJECT", rig, path
+            changed += 1
+    return changed
+
+
 # ------------------------------------------------------------------ sliders (format/SPEC.md "Sliders")
 
 SLIDER_HELPERS = "DBB Slider Helpers"  # bone collection (hidden) of the helper bones below
@@ -1533,7 +1595,7 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     properties they read) made anew, as a driven channel's control holds the user's own part as a constant.
     `rebuild` (a slider update, plan item 14.3): every driver made anew, the old ones removed first."""
     counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots", "scales",
-                            "intermediates"), 0)
+                            "intermediates", "channel_reads"), 0)
     fresh = driven_only or rebuild  # drivers the import made are there: remove them first
     controls = {c["id"]: c for c in rec.get("controls", [])}
     keyed = [m for m in rec["morphs"] if m["kind"] in ("corrective", "expression") and m["control"]]
@@ -1706,6 +1768,7 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
             owner.slider_min, owner.slider_max = -SHAPE_KEY_LIMIT, SHAPE_KEY_LIMIT
         if count:
             counts[count] += 1
+    counts["channel_reads"] = read_channels_below(rig)
     return counts
 
 

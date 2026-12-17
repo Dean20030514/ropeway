@@ -1,4 +1,4 @@
-# 规划项历史（第 1–24 项、第 25.1、26.1、26.2 项）
+# 规划项历史（第 1–24 项、第 25.1、26.1、26.2、27 项）
 
 > 2026-12-07 从 `plan.md` 原样挪来（第 13.1 项）：第 1–12 项的范围和验收原文，以及原“现状”里的完成记录、验收数字、偏离和已知局限。只作查阅；当前规划、用户的答复（“已答复”）和待答问题在 `plan.md`。
 > 2026-12-10 又从 `plan.md` 原样挪来第 13–18 项的范围和验收原文，以及原“现状”里第 13–19.2 项的完成记录（用户在对话里选“瘦身 plan.md”，`plan.md`“已答复”第 28 条），放在文末两节。
@@ -716,6 +716,41 @@
   - 合并 `load_json` 时漏改了四个 DAZ 一侧的检查脚本：`check_anim_to_daz_g9.py`（10.2）、`check_arkit_g9.py`、`check_arkit_bake_g9.py` 从 `check_sliders_g9` 导入 `load`，`check_apply_g9.py` 从 `check_shape_g9` 导入 `load`，这两个模块里已经没有 `load` 了，四个脚本一运行就报 ImportError。上面的"名字检查"只查了改过的 28 个文件，没查导入它们的文件。
   - 改法：四个脚本改为 `from _support import load_json as load`。
   - 新测试 `tests/test_live_scripts.py`：逐个导入 `tests/daz/` 下有 main 保护的脚本（只导入，不运行），随 `cargo xtask check` 跑。负向对照：改之前跑，正好这四个（加上导入 `check_anim_to_daz_g9` 的新脚本）报错。
+
+### 27. Mixamo、BVH 动画套到 Genesis：完成记录（范围和验收在 `plan.md` 第 27 项）
+
+- 2026-12-17。做法按用户批准的两处偏离（plan.md “已答复”第 44 条）：逐帧直接算公式、打关键帧，不建辅助骨骼和约束；参考姿势是把目标的上臂、大腿转到源文件静止姿势的方向，其余骨骼（拇指也是）保持静止姿势。规划原写“拇指单独校准”，按这条参考姿势不再单独校准，合成验收里拇指同样 ≤ 0.01°。
+- 代码：
+  - `src/dbb_format/retarget.py`：骨骼名表（Mixamo 三种前缀、CMU、DAZ 风格 BVH、Genesis 9 和 8/3）和 `bone_map`；源和目标同一种时按同名对应。按“已答复”第 39 条先用 Python，第 29 项时换成 Rust。
+  - `blender/dbb_bridge/motion.py`：读入（Blender 自带的 BVH 导入器和 `wm.fbx_import`）、认骨骼、套用（`apply_motion`）；`__init__.py` 加了“文件 > 导入”的菜单项和侧栏 Daz > Motion 面板（没认出的骨骼可手动指定）。
+  - 测试数据：`synth.py` 的 `mixamo_skeleton`、`random_motion`、`bvh_text`、`genesis_person`。
+- 合成验收（`tests/blender/test_retarget_synth.py`，5.2.6、5.3.1 都通过，下面是 5.3.1 的数字，往返、FBX 和 Rigify 的数字两个版本相同）：
+  - Mixamo 命名的随机动作（每个关节每个轴 ±35°，含手指，向前走 40 cm）套到合成的 Genesis 9 和 Genesis 8 人物上：世界朝向与独立算出的参考最多差 5.4e-5°（Genesis 9，r_thumb2）、5.5e-5°（Genesis 8，rIndex2），髋部 1.2e-5 cm，A 姿势人物上臂的方向 4.2e-5°；“原地”同样。
+  - Genesis 8 的 Bend/Twist：Bend 的 Y 转动 0，Twist 的 X、Z 转动 1.6e-5°，Twist 的 Y 转动 24.3°。
+  - 套回自己（Blender 的 BVH 导出器写出、再套回）：Genesis 9 8.2e-5°（l_ring3），Genesis 8 1.4e-4°（rToe），髋部 7.5e-5 cm 以内；导出的 BVH 是 Z 轴朝上，套用时转 90°。
+  - Blender 写出的 FBX 当作 Mixamo 文件：7.0e-5°；不带蒙皮的 FBX 给出提示。24 fps 场景读 30 fps 的 BVH 按 1.25 倍换算。
+  - Rigify：FK 0.00014 cm（10.4 的口径）。
+  - 负向对照：错一帧 48°，不校准 45°，不缩放髋部 3.1 cm，不拆扭转 31.6°。
+  - 900 帧的计时：1.94 s（5.2.6）、1.84 s（5.3.1）。
+- 实测（独立实例；导出 `work/daz-runs/20261217-092123-RetargetFig`，`pkg-g9` 是 Genesis 9，`pkg-g8` 是 Genesis 8 Basic Female，都在静止姿势）：
+  - Blender 一侧（`tests/blender/retarget_to_daz.py`，5.2.6、5.3.1 数字相同）：
+    - Genesis 9 套合成 Mixamo 动作：52 根骨骼都认出，每根对应骨骼按 Blender 求值（DAZ 的公式起作用之后）与公式的要求最多差 3.6e-5°；900 帧 0.63 s（5.2.6）、0.56 s（5.3.1）。
+    - Genesis 9 自己的随机动画（Genesis 9 自己骨骼的 388 个通道，加髋部位移）经 Blender 的 BVH 导出器写出、清掉、再套回：7.2e-5°，骨骼点与原来最多差 0.00015 cm。
+    - Genesis 9 加 Rigify 后套 Mixamo 动作：转到控制器后 FK 8.6e-5 cm；24 帧的转换 7.8 s（约每帧 0.3 s，与 10.4 记的每帧 0.4 s 同一量级）。IK 下关节 6.96 cm（l_shin 第 24 帧），只记录：随机动作的膝盖也往反方向弯，属于 26.1 记下的局限（“已答复”第 42 条）的范围，没有逐帧核对。
+    - Genesis 8 Female 套 Mixamo 动作 7.9e-5°（rToe 第 14 帧），套 Genesis 9 写出的 BVH 5.9e-5°。
+    - 负向对照：Genesis 9 自身动画套回后与原动画的下一帧比，每帧至少差 8.9 cm；不做逐帧修正时 Genesis 9 自身动画 3.0°（眼睛），Genesis 8 的 Mixamo 动作不做时 17.6°（脚趾）。
+  - DAZ 一侧（`tests/daz/anim_to_daz_g9.dsa` 带 `job.figure`，`work/daz-runs/20261217-100312-RetargetG9`、`20261217-100423-RetargetG8`；`tests/daz/check_retarget_to_daz.py` 50 项都通过）：每个场景每一帧的顶点和骨骼点与 Blender 最多差 0.00014 cm（Genesis 9 Mixamo）、0.00017 cm（Genesis 9 自身动画）、0.00040 cm（Genesis 9 Rigify）、0.00015 cm（Genesis 8 Mixamo）、0.00013 cm（Genesis 8 套 Genesis 9 的 BVH），形变和被驱动的值 2e-5 以内；载入没有提示，时间轴和关键帧与包相同（每个打键的属性在每一帧一个线性键）；负向对照（Mixamo 场景错一帧）每帧都差 12 cm 以上。四次运行（测试里舌头的问题修掉之前、之后各一次，见下）的实例文件夹和注册表键都已删，`newItems` 为空。
+- 实测中发现、修掉的：
+  - Genesis 9 的眼睛：滑块部分的 “DBB Slider Rotation” 给 r_eye、l_eye 加了常量 3°，关键帧照公式打上后显示差 3°。Genesis 8 的跖骨由驱动跟着脚趾（`clamp` 的公式）。所以套用后逐帧修正（`motion._settle`）：只对链上有公式的骨骼，按 Blender 求值的结果与公式要求之差用 Broyden 法改关键帧的值，修到 1e-6 rad；修正期间先静音限位、Rigify 等非公式约束。Genesis 9 自身动画每帧最多 2 步（16 帧 32 次求值），Genesis 8 每帧最多 4 步（Mixamo 24 帧 96 次），剩余 2.5e-5–5.5e-5°。只被驱动部分通道的骨骼（跖骨的 Y）其余通道照常打键。
+  - 导入器建的驱动有依赖环：Genesis 8 跖骨的驱动读脚趾的 TRANSFORMS 变量，脚趾在跖骨下面，Blender 报依赖环，跖骨的姿势矩阵晚一次求值（播放时晚一帧，5.7–28.6°）。`importer.read_channels_below` 把读自己下面骨骼的 ROT_* 变量改成读那根骨骼的通道（SINGLE_PROP），不再有环、不再滞后（`tests/blender/test_driver_reads_synth.py`，负向对照：照旧导入时 Blender 报环）。这改了第 10 项起导入器建驱动的方式：有 Rigify 时，这些变量不再含 Rigify 约束摆出的转动（控制器摆脚趾时跖骨不跟；之前是滞后或来回跳）。详见 `platform-facts.md` “Motion files”。
+  - 测试本身：自身动画原来也给贴合物体自己的骨骼（Genesis 9 Mouth 的 tongue01–05，15 个通道）打键，导出按 9.2 的已知局限不发送它们，DAZ 里舌头不动（1.34 cm）。改为只给 Genesis 9 自己的骨骼打键；套用时这些骨骼同样会被套上，回 DAZ 时同样不发送（9.2 的局限，写进 `docs/安装与使用.md` 第 7 节）。
+- 计时（30 秒、30 fps）：Genesis 9 不用修正，900 帧 0.56–0.63 s；Genesis 8 要修正，24 帧 0.15 s；有 Rigify 时转换约每帧 0.3 s。
+- 已知局限（面向用户的写进 `docs/安装与使用.md` 第 7 节）：
+  - 没有真实的 Mixamo 文件，FBX 读入的比例和绑定姿势没实测（“已答复”第 39 条）。
+  - 公式算的是约束之前的姿势：DAZ 限位开着时超过限位的姿势会被夹住。髋部位移相对静止姿势，按髋高比缩放。
+  - 拇指和其余非校准骨骼按人物的静止姿势套，源文件的拇指静止姿势与人物差得多时会偏。
+  - 不做脚步锁定和面部动画（规划的“不做”）。
+- 其他改动：10.2 的 `tests/daz/anim_to_daz_g9.dsa` 加了 `job.figure`（载入别的人物），没有信箱请求时跳过第 3 步；10.2 自己的验收没有重跑。26.2 合并 `load_json` 漏改的四个检查脚本单独一次提交修好（94b380c，见上一节）。
 
 ## 已答复（原 plan.md，第 1–35 条，编号不变）
 

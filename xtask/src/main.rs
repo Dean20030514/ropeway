@@ -18,9 +18,13 @@ mod daz_plugin;
 mod daz_run;
 mod fakeapp;
 mod job;
+#[cfg(test)]
+mod license_headers;
 mod pyd;
 mod release;
 mod sha256;
+#[cfg(test)]
+mod spec_sync;
 mod tool_choice;
 mod util;
 mod win;

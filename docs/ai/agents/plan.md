@@ -203,6 +203,12 @@
 - 2026-12-17 加（调研第二十五节，2026-12-17 确认）：规划没写到的一笔：现在的 Python 黑盒测试在测试进程里直接起 Python 的 `mailbox.Listener`（`test_server` 13 次自定义 `tools=`、直接调 `mailbox.*` 27 次，`test_send` 11、9 次，`parity_session` 起 3 个），Rust 这边只有服务器那一半的信箱代码。第 42 项先做的话，Rust 测试直接在进程里用它做出的监听端；照原顺序的话，要先把 `fakeapp.py` 扩成能按脚本给处理函数、伪造进程号、同时起多个实例的子进程（到第 42 项再删）。顺序见待答问题 AE。金样重写开关改用环境变量（libtest 不认 `-- --update`）；实测驱动的 Rust 客户端多线程并发调用，用 `Mutex` 加 `Condvar`，Blender 和检查脚本的进程用 Drop 守卫和 Job Object。
 - 做法：`CARGO_BIN_EXE_dbmcp` 起 exe，读线程按 id 等回复；每个测试一个临时目录；金样比较带重写开关；只用标准库和现有三个 crate（不加开发依赖）；测试名带规则编号，`test_spec_sync` 照旧扫 Rust 测试。
 - 验收：移植前后测试和断言一一对应（对照表写进进展）；不删测试、不放宽断言；负向对照：照 Python 版当时的负向对照各改一处，Rust 测试变红；`cargo xtask check` 全过。
+- 2026-12-17 第一批（查文档和文件头的两个测试）：
+  - 做了什么：`tests/test_spec_sync.py`、`test_license_headers.py` 改写成 xtask 里只在 `cargo test` 时编译的测试模块 `xtask/src/spec_sync.rs`、`license_headers.rs`，Python 版删掉，AGENTS.md、SPEC 里指向它们的地方改了。
+  - 对照表：`test_every_rule_is_tested` → `every_rule_is_tested`，`test_checks_see_a_change` → `the_checks_see_a_change`，`test_every_source_file_starts_with_the_header` → `every_source_file_starts_with_the_header`，`test_the_check_refuses_a_missing_or_wrong_header` → `the_check_refuses_a_missing_or_wrong_header`，断言逐条对应。正则改成手写的匹配，另加 `the_patterns_read_as_the_python_ones`，它的期望用原来的 Python 正则核对过。扫的范围照旧，另加以后放集成测试的 `rust/tests/`（整份扫）。
+  - 负向对照：临时加一个没有文件头的 `.py`、给 SPEC 加一条没人测的规则 M99，两个测试都变红；还原后通过。
+  - 发现（没改，交给用户）：文件头检查不含 `.rs`（写它时还没有 Rust 代码）。按现在的规则查，30 个 `.rs` 里有 13 个对不上：改自 Ferry 的 xtask 模块写的是 “Adapted from Ferry's xtask”，`mailbox.rs`、`listener.rs` 写的是小写的 “adapted from DazBlenderBridge's”，规则只认 “Adapted from DazBlenderBridge”。
+  - `cargo xtask check` 通过：xtask 47 个 Rust 测试，三个 Python 各 164 个。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

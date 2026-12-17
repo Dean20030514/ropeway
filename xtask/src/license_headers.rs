@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+//! Every source file starts with the license header (user decision 2026-12-08, plan item 16): GPL-3.0-or-later with
+//! the GPLv3 section 7 permission of LICENSE-EXCEPTION.txt, which only the copyright holders can grant, so each file
+//! says so. Ported from tests/test_license_headers.py (plan item 37), checking the same files.
+//!
+//! Python, PowerShell and CMakeLists.txt use '#', C++, DAZ Script and JavaScript '//', .cmd 'rem', .def ';'. A .dsa's
+//! filetype line and a .cmd's '@echo off' stay first. A blank line follows the header. A file adapted from
+//! DazBlenderBridge (Ferry; its top comment says so) carries Ferry's copyright line after ours, as Ferry's own files
+//! do (Ferry commit 4dd1899).
+
+use crate::util::{self, walk};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+const SPDX: &str = "SPDX-License-Identifier: GPL-3.0-or-later";
+const OURS: &str = "Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors";
+const FERRY: &str = "Copyright (C) 2026 Dean20030514 and Ferry contributors";
+const EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.";
+/// What a file's top comment says when it is adapted from DazBlenderBridge, built so that this file does not count.
+fn adapted_marker() -> String {
+    ["Adapted from ", "DazBlenderBridge"].concat()
+}
+const TOP_LINES: usize = 40; // where a file's top comment or docstring says it is adapted
+const PREFIXES: [(&str, &str); 8] =
+    [(".py", "# "), (".ps1", "# "), (".cpp", "// "), (".h", "// "), (".dsa", "// "), (".js", "// "), (".cmd", "rem "), (".def", "; ")];
+const FIRST: [(&str, &str); 2] = [(".dsa", "// DAZ Studio version 6 filetype DAZ Script"), (".cmd", "@echo off")];
+const OUTPUT_DIRS: [&str; 6] = [".git", "build", "dist", "release", "work", "__pycache__"];
+
+fn extension(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match name.rfind('.') {
+        Some(i) if i > 0 => name[i..].to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// The comment prefix of a source file, or None for a file that is not checked.
+fn prefix_of(path: &str) -> Option<&'static str> {
+    if path.rsplit(['/', '\\']).next() == Some("CMakeLists.txt") {
+        return Some("# ");
+    }
+    let ext = extension(path);
+    PREFIXES.iter().find(|(e, _)| *e == ext).map(|(_, p)| *p)
+}
+
+fn adapted(text: &str) -> bool {
+    text.lines().take(TOP_LINES).collect::<Vec<_>>().join("\n").contains(&adapted_marker())
+}
+
+fn header(prefix: &str, from_ferry: bool) -> Vec<String> {
+    let mut lines = vec![SPDX, OURS];
+    if from_ferry {
+        lines.push(FERRY);
+    }
+    lines.push(EXCEPTION);
+    lines.iter().map(|l| format!("{prefix}{l}")).collect()
+}
+
+/// The line that stays above the header (a .dsa's filetype line, a .cmd's '@echo off'), or None.
+fn first_line(path: &str, text: &str) -> Option<&'static str> {
+    let ext = extension(path);
+    let first = FIRST.iter().find(|(e, _)| *e == ext).map(|(_, f)| *f)?;
+    (text.lines().next() == Some(first)).then_some(first)
+}
+
+/// None when `text`, the content of source file `path`, starts with its license header, else what is wrong.
+fn problem(path: &str, text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = usize::from(first_line(path, text).is_some());
+    let mut want = header(prefix_of(path)?, adapted(text));
+    want.push(String::new());
+    let got: Vec<&str> = lines.iter().skip(start).take(want.len()).copied().collect();
+    if got == want {
+        return None;
+    }
+    Some(format!("{path}: from line {} expected\n    {}\n  found {got:?}", start + 1, want.join("\n    ")))
+}
+
+/// The checked files of the repository: tracked and untracked but not ignored ones, so a new file counts before it is
+/// staged. An exported tree (git archive) or a machine without git is walked instead.
+fn source_files(root: &Path) -> Vec<String> {
+    let listed = Command::new("git")
+        .args(["-C"])
+        .arg(root)
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).split('\0').filter(|p| !p.is_empty()).map(String::from).collect());
+    let paths: Vec<String> = listed.unwrap_or_else(|| {
+        let (files, _) = walk(root).unwrap_or_default();
+        files.into_iter().filter(|f| !f.split('/').any(|part| OUTPUT_DIRS.contains(&part))).collect()
+    });
+    let unique: BTreeSet<String> = paths.into_iter().filter(|p| prefix_of(p).is_some() && root.join(p).is_file()).collect();
+    unique.into_iter().collect()
+}
+
+#[test]
+fn every_source_file_starts_with_the_header() {
+    let root = util::root();
+    let files = source_files(&root);
+    assert!(files.len() > 100, "{} files", files.len());
+    let mut bad = Vec::new();
+    for path in &files {
+        match fs::read_to_string(root.join(path)) {
+            Ok(text) => bad.extend(problem(path, &text)),
+            Err(e) => bad.push(format!("{path}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{} of {} source files lack the license header:\n{}", bad.len(), files.len(), bad[..bad.len().min(5)].join("\n"));
+}
+
+#[test]
+fn the_check_refuses_a_missing_or_wrong_header() {
+    let py = format!("{}\n\n\"\"\"A module.\"\"\"\n", header("# ", false).join("\n"));
+    assert_eq!(problem("a.py", &py), None);
+    assert_eq!(problem("a.py", &py.replace('\n', "\r\n")), None); // .ps1 and .cmd keep CRLF
+    assert!(problem("a.py", "\"\"\"A module.\"\"\"\n").is_some()); // none
+    assert!(problem("a.py", &py.replace("DazBlenderMCP", "Someone")).is_some()); // another holder
+    assert!(problem("a.py", &py.replace(EXCEPTION, "")).is_some()); // no section 7 line
+    assert!(problem("a.py", &py.replace("\n\n\"\"\"", "\n\"\"\"")).is_some()); // no blank line after it
+    assert!(problem("a.cpp", &py).is_some()); // the wrong comment syntax
+    let from_ferry = format!("\"\"\"A module.\n\n{} src/x.py.\"\"\"\n", adapted_marker());
+    assert!(problem("a.py", &format!("{}\n\n{from_ferry}", header("# ", false).join("\n"))).is_some()); // Ferry's line missing
+    assert_eq!(problem("a.py", &format!("{}\n\n{from_ferry}", header("# ", true).join("\n"))), None);
+    assert!(problem("a.py", &format!("{}\n\n\"\"\"A module.\"\"\"\n", header("# ", true).join("\n"))).is_some()); // not adapted
+    let filetype = FIRST[0].1;
+    let dsa = format!("{filetype}\n{}\n\n// A scene.\n", header("// ", false).join("\n"));
+    assert_eq!(problem("a.dsa", &dsa), None);
+    assert_eq!(problem("a.dsa", dsa.split_once('\n').unwrap().1), None); // a .dsa compiled into the plugin has none
+    assert!(problem("a.dsa", &format!("{}\n{filetype}\n\n", header("// ", false).join("\n"))).is_some());
+    let cmd = format!("@echo off\r\n{}\r\n\r\nrem Run it.\r\n", header("rem ", false).join("\r\n"));
+    assert_eq!(problem("a.cmd", &cmd), None);
+    assert!(problem("a.cmd", &cmd.replace("rem SPDX", "REM SPDX")).is_some());
+    let prefixes: Vec<Option<&str>> =
+        ["x/CMakeLists.txt", "LICENSE-EXCEPTION.txt", "a.json", "a.def"].iter().map(|p| prefix_of(p)).collect();
+    assert_eq!(prefixes, [Some("# "), None, None, Some("; ")]);
+}

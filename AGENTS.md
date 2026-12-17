@@ -89,7 +89,7 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   with `mailbox.build` and asks for a restart instead of listening.
 - A change to the mailbox or the server's behaviour changes `protocol/SPEC.md` with it: the record tables must match
   `RECORDS` in `mailbox/src/records.rs` (its test `records_match_the_spec`), and every numbered rule needs a test that
-  names it (`rule M7`); `tests/test_spec_sync.py` checks that.
+  names it (`rule M7`); `xtask/src/spec_sync.rs` (a test of `cargo test --workspace`) checks that.
 - Claims and withdrawals go through the exclusively created `<id>.claim` marker (SPEC.md M7, M9), never a rename or a
   delete: those were measured not to be exclusive on Windows.
 
@@ -192,7 +192,7 @@ session as text when it has one (user decision, 2026-12-05).
   real Daz no longer loads DazScriptServer.
 - 2026-12-08 (plan item 16): every source file starts with a license header in Ferry's style (its commit `4dd1899`):
   SPDX GPL-3.0-or-later, `Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors`, the section 7 line; a file
-  adapted from DazBlenderBridge adds Ferry's copyright line. `tests/test_license_headers.py` checks tracked and new
+  adapted from DazBlenderBridge adds Ferry's copyright line. `xtask/src/license_headers.rs` checks tracked and new
   files and prints the lines a file lacks.
 
 - 2026-12-10 (plan items 27-30, landed in item 30.3 on 2026-12-11): the MCP server and the installer are one Rust

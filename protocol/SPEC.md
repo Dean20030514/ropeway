@@ -297,7 +297,7 @@ plugin runs that script once per request with the request as its argument and re
 writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`cargo xtask accept daz 2`), D6 to D10 too (`cargo xtask accept daz 4a`), D11 with B13
 (`cargo xtask accept daz 5a`), D12 with B14 (`cargo xtask accept daz 5b`), D13 to D16 with S16
-(`tests/daz/accept_item9b.py`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
+(`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`tests/daz/accept_item19.py`), D18 and D19 with D8's and
 D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
 to D19 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog

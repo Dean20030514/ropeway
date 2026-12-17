@@ -25,12 +25,14 @@ mod daz;
 mod daz11;
 mod daz13;
 mod daz22;
+mod daz29d;
 mod daz2;
 mod daz4a;
 mod daz5a;
 mod daz5b;
 mod daz5c;
 mod daz5d;
+mod daz9b;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -75,12 +77,16 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 5c, Daz side: export_to_blender with the animation and the timeline (D11)
   daz 5d [--handoff <file>] [--bridge <repo>] [--repo-scripts]
       plan item 5d, Daz side: load_from_blender of Blender's animation, the timeline and undo (D12)
+  daz 9b [--repo-scripts]
+      plan item 9b: set_environment, export_file, save_scene and delete_nodes, every guard of the confirmation (S16)
   daz 11
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
+  daz 29d [--repo-scripts]
+      plan item 29d: stopping an Iray render, a job's and a cancelled call's (rules M17, S12, S17, D10)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
@@ -118,12 +124,16 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "5c") => daz5c::check_main,
         ("daz", "5d") => daz5d::main,
         ("daz-check", "5d") => daz5d::check_main,
+        ("daz", "9b") => daz9b::main,
+        ("daz-check", "9b") => daz9b::check_main,
         ("daz", "11") => daz11::main,
         ("daz-check", "11") => daz11::check_main,
         ("daz", "13") => daz13::main,
         ("daz-check", "13") => daz13::check_main,
         ("daz", "22") => daz22::main,
         ("daz-check", "22") => daz22::check_main,
+        ("daz", "29d") => daz29d::main,
+        ("daz-check", "29d") => daz29d::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

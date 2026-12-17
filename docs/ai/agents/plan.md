@@ -314,6 +314,11 @@
   - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`）、同一个 Bridge 快照（`work/bridge-f6c3612`），5b、5d 用 Blender 侧今天上午留下的 handoff（`item5b-20261217-121911`、`item5d-20261217-124002`）。5a 两边 65 条全过（main、missing、cameras 三次 Daz；`work/daz-runs/item5a-20261217-142951.json`、`item5a-20261217-143147.json`），5b 42 条（main、missing；`item5b-20261217-143334.json`、`item5b-20261217-143435.json`；12-11 那次 Python 记录只跑了 main，所以和今天的 Python 比），5c 20 条（`item5c-20261217-143540.json`、`item5c-20261217-143623.json`），5d 27 条（`item5d-20261217-143702.json`、`item5d-20261217-143738.json`）。每一对逐条同名、同序、同结果，记录的键相同；5c 的时间轴和带动画的物体，5d 的起始时间轴、取样的 1390 个通道、往返的值和截掉的通道也一样。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。
   - 负向对照：每个模块改坏一条预期（5a cameras 的环境强度 2.5 改 2.6、5b 衣物的内容类型、5c 清单时间轴的当前帧、5d 静态姿势通道数的下限），各起一次 Daz，都只有那一条变红、退出码 1（`item5a-20261217-143900.json`、`item5b-20261217-143925.json`、`item5c-20261217-144006.json`、`item5d-20261217-144045.json`），已还原。
   - 和原版的出入：与前几批相同。Bridge 的校验器是 Ferry 仓库里的 Python 程序（`tools/validate.py`），和 Blender 侧一样用子进程调用。
+- 2026-12-17 实测第十二批（第 9b、29d 项，Daz）：
+  - 做了什么：`tests/daz/accept_item9b.py`、`check_item9b.py` 改写成 `xtask/src/accept/daz9b.rs`（`cargo xtask accept daz 9b [--repo-scripts]`），`tests/daz/check_item29d.py` 改写成 `daz29d.rs`（`cargo xtask accept daz 29d [--repo-scripts]`），检查的名字和顺序照原样，Python 版删掉。第 29d 项原来没有驱动，直接用 `daz-run --then` 跑检查脚本，记录只在运行目录的 `check.json`；现在和其他项一样有驱动，记录写进 `work/daz-runs/item29d-<time>.json`，驱动多了三条收尾检查（场景脚本把 Iray 设好、真实配置和 DazScriptServer 的设置与令牌未变、实例目录和注册表键已删）。29d 的检查在一步失败后补记一条 “later checks skipped”：原版遇到 Stop（如 `finished` 等不到结果）什么都不记，前面全过时会误报通过。文档：acceptance.md 两行、SPEC.md 一处、两个场景脚本的注释。
+  - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`），各起一次隔离 Daz。9b 两边 43 条全过（`work/daz-runs/item9b-20261217-145710.json`、`item9b-20261217-145925.json`），逐条同名、同序、同结果，记录的键相同，37 次工具调用的顺序和参数一样（只差运行目录和每次的确认令牌），导出的 OBJ、FBX 大小相同。（12-09 那次 Python 记录还没有 Tonemapper 的几条，所以和今天的 Python 比。）29d 两边检查脚本的 14 条全过（`item29d-20261217-150140.json`、Python 的 `work/daz-runs/20261217-150309-Item29d/check.json`），逐条一致，记录的键和调用的工具相同；两次停止都在 1 秒内（Rust 0.3、0.4 秒，Python 0.5、0.5 秒）。已装插件从 29d 之后的提交构建，两边都没加 `--repo-scripts`。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。
+  - 负向对照：9b 把 FBX 的大小下限从 1 MB 改成 100 MB、29d 把被取消调用的停止时限改成 0 秒，各起一次 Daz，都只有那一条变红、退出码 1（`item9b-20261217-150511.json`、`item29d-20261217-150727.json`），已还原。
+  - 和原版的出入：与前几批相同；29d 见上。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

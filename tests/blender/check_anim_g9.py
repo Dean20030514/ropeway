@@ -18,12 +18,15 @@ Checks (tolerance 0.01 mm = 0.001 cm; morph values 0.001):
      figure node's keys muted, the shape morph's keys muted, no animation imported (at other frames than 44);
   5. without animation: pkg-static's records, their arrays read from objects/<id>.bin (format 0.11), are those of the
      exporter from before plan item 10 (pkg-old, format 0.9) but for the fields added since (the figure node, the
-     bones' rotation limits of plan item 17.3; negative control: the limits not allowed), and the import without
+     bones' rotation limits of plan item 17.3; negative control: the limits not allowed) and the 8-bit colours plan
+     item 18.2 converts with gamma 2.2 instead of the sRGB curve (each from the same 8-bit value both ways; negative
+     control: a colour moved 0.002), and the import without
      animation shows Daz's frame 44; Send to Blender.dsa (no dialog) wrote pkg-anim's object files byte for byte.
      Export and import times, package sizes and playback speed are recorded.
 Writes anim-check-<version>.json into the run folder.
 """
 
+import copy
 import os
 import sys
 import time
@@ -43,38 +46,97 @@ SLIDER = "Genesis9:body_ctrl_WaistBend"
 SHAPE = "head_bs_AsymmetryNoseWingSizeRight"
 
 
-def same_objects(a, b, added=(), added_bone=()):
-    """The object files of two packages are byte for byte the same. With `added` (Object fields a later exporter
-    writes, such as the figure node of format 0.10) or `added_bone` (Bone fields, such as `rotation_limits` of 0.12),
-    `b` may be an older package: each record of `a` with its arrays in place (format/SPEC.md "Array files", 0.11; an
-    older package keeps them in the record) equals `b`'s but for those fields."""
+def same_objects(a, b):
+    """The object files of two packages are byte for byte the same."""
     oa, ob = os.path.join(a, "objects"), os.path.join(b, "objects")
-    if not (os.path.isdir(oa) and os.path.isdir(ob)):
+    if not (os.path.isdir(oa) and os.path.isdir(ob)) or sorted(os.listdir(oa)) != sorted(os.listdir(ob)):
         return False
-    if not (added or added_bone):
-        if sorted(os.listdir(oa)) != sorted(os.listdir(ob)):
+    for name in sorted(os.listdir(oa)):
+        with open(os.path.join(oa, name), "rb") as fa, open(os.path.join(ob, name), "rb") as fb:
+            if fa.read() != fb.read():
+                return False
+    return True
+
+
+def records(folder):
+    """A package's object records, their arrays in place (format/SPEC.md "Array files", 0.11; an older package keeps
+    them in the record); None without an objects folder."""
+    objects = os.path.join(folder, "objects")
+    if not os.path.isdir(objects):
+        return None
+    names = sorted(n[:-len(".json")] for n in os.listdir(objects) if n.endswith(".json"))
+    return {n: (package.read_object(folder, n) if os.path.isfile(os.path.join(objects, n + ".bin"))
+                else package.load_json(os.path.join(objects, n + ".json"))) for n in names}
+
+
+def srgb_byte(b):
+    """An 8-bit colour channel as the exporter before plan item 18.2 wrote it: the sRGB curve (pkg-old)."""
+    c = b / 255.0
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def gamma_byte(b):
+    """An 8-bit colour channel as the exporter writes it since plan item 18.2: gamma 2.2 (dbb_export.js byteToLinear)."""
+    return (b / 255.0) ** 2.2
+
+
+def regammaed(old, new):
+    """Colour `new` is the 8-bit colour that `old` was written from with the sRGB curve, written with gamma 2.2."""
+    if not (isinstance(old, list) and isinstance(new, list) and len(old) == len(new) == 3):
+        return False
+    for o, n in zip(old, new):
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (o, n)):
             return False
-        for name in sorted(os.listdir(oa)):
-            with open(os.path.join(oa, name), "rb") as fa, open(os.path.join(ob, name), "rb") as fb:
-                if fa.read() != fb.read():
-                    return False
-        return True
-
-    def records(folder, objects):
-        names = sorted(n[:-len(".json")] for n in os.listdir(objects) if n.endswith(".json"))
-        return {n: (package.read_object(folder, n) if os.path.isfile(os.path.join(objects, n + ".bin"))
-                    else package.load_json(os.path.join(objects, n + ".json"))) for n in names}
-
-    ra, rb = records(a, oa), records(b, ob)
-    if sorted(ra) != sorted(rb):
-        return False
-    for name, rec in ra.items():
-        rec = {k: v for k, v in rec.items() if k not in added}
-        if rec.get("skeleton") and added_bone:
-            rec["skeleton"] = [{k: v for k, v in bone.items() if k not in added_bone} for bone in rec["skeleton"]]
-        if rec != rb[name]:
+        b = min(range(256), key=lambda k: abs(srgb_byte(k) - o))
+        if abs(srgb_byte(b) - o) > 1e-9 or abs(gamma_byte(b) - n) > 1e-9:
             return False
     return True
+
+
+def as_before(rec, old, added, added_bone, seen):
+    """`rec` without the Object fields `added` and Bone fields `added_bone` a later exporter writes (the figure node of
+    format 0.10, `rotation_limits` of 0.12), its material colours that differ from `old`'s only by plan item 18.2's
+    conversion (`regammaed`; each listed in `seen`) given `old`'s values."""
+    rec = {k: v for k, v in rec.items() if k not in added}
+    if rec.get("skeleton") and added_bone:
+        rec["skeleton"] = [{k: v for k, v in bone.items() if k not in added_bone} for bone in rec["skeleton"]]
+    mats, old_mats = rec.get("materials"), old.get("materials")
+    if mats and old_mats and len(mats) == len(old_mats):
+        out = []
+        for m, om in zip(mats, old_mats):
+            props, old_props = dict(m.get("properties") or {}), om.get("properties") or {}
+            for name, p in props.items():
+                op = old_props.get(name)
+                if isinstance(p, dict) and isinstance(op, dict) and p != op and \
+                        dict(p, value=None) == dict(op, value=None) and regammaed(op.get("value"), p.get("value")):
+                    props[name] = op
+                    seen.append(f"{m.get('name')}/{name}")
+            out.append(dict(m, properties=props))
+        rec["materials"] = out
+    return rec
+
+
+def same_records(ra, rb, added=(), added_bone=(), seen=None):
+    """Each record of `ra` (an exporter's package, `records`) equals `rb`'s (an older exporter's) but for the fields
+    `added` and `added_bone` and the colours of plan item 18.2 (`as_before`)."""
+    if ra is None or rb is None or sorted(ra) != sorted(rb):
+        return False
+    seen = [] if seen is None else seen
+    return all(as_before(rec, rb[name], added, added_bone, seen) == rb[name] for name, rec in ra.items())
+
+
+def nudged(ra):
+    """A copy of records `ra` with the first three-channel material value moved by 0.002 (about what plan item 18.2's
+    conversion changes the G9 SSS Colors by); None when no material has one."""
+    out = copy.deepcopy(ra)
+    for rec in out.values():
+        for m in rec.get("materials") or []:
+            for p in (m.get("properties") or {}).values():
+                v = p.get("value") if isinstance(p, dict) else None
+                if isinstance(v, list) and len(v) == 3 and all(isinstance(x, float) for x in v):
+                    p["value"] = [v[0] + 0.002] + v[1:]
+                    return out
+    return None
 
 
 class Scene:
@@ -180,11 +242,15 @@ def main():
     checks["menu_script_package"] = same_objects(os.path.join(run, "pkg-anim"), os.path.join(run, "pkg-action"))
     # the fields the old exporter did not write: the figure node (format 0.10, plan item 10.2) and the bones' rotation
     # limits (0.12, plan item 17.3); since 0.11 the arrays are in objects/<id>.bin
-    checks["static_as_before"] = same_objects(os.path.join(run, "pkg-static"), os.path.join(run, "pkg-old"),
-                                              added=("node",), added_bone=("rotation_limits",))
-    # negative control: with only the node allowed to differ the rotation limits show
-    checks["negative_static_limits"] = not same_objects(os.path.join(run, "pkg-static"),
-                                                        os.path.join(run, "pkg-old"), added=("node",))
+    # and the 8-bit colours plan item 18.2 converts with gamma 2.2 (pkg-old: the sRGB curve)
+    static, old = records(os.path.join(run, "pkg-static")), records(os.path.join(run, "pkg-old"))
+    info["static_colours_regammaed"] = seen = []
+    checks["static_as_before"] = same_records(static, old, ("node",), ("rotation_limits",), seen)
+    # negative controls: with only the node allowed to differ the rotation limits show; a colour moved 0.002 shows
+    checks["negative_static_limits"] = not same_records(static, old, ("node",))
+    moved = nudged(static) if static else None
+    checks["negative_static_colour"] = moved is not None and not same_records(moved, old, ("node",),
+                                                                               ("rotation_limits",))
     info["package_bytes"] = {k: folder_size(os.path.join(run, "pkg-" + k)) for k in ("anim", "static")}
 
     # --- the import

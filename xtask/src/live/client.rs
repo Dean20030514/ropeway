@@ -48,8 +48,17 @@ pub struct Client {
 impl Client {
     /// The server for `app` on the mailbox `root`, its stderr appended to `log`; initialized as `name`.
     pub fn new(root: &Path, log: &Path, app: &str, name: &str) -> Client {
-        let args: Vec<OsString> =
-            ["serve", "--app", app, "--mailbox"].iter().map(OsString::from).chain([root.into()]).collect();
+        Client::with_args(root, log, app, name, &[])
+    }
+
+    /// The same with `extra` after the server's arguments (`--test-hooks`).
+    pub fn with_args(root: &Path, log: &Path, app: &str, name: &str, extra: &[&str]) -> Client {
+        let args: Vec<OsString> = ["serve", "--app", app, "--mailbox"]
+            .iter()
+            .map(OsString::from)
+            .chain([root.into()])
+            .chain(extra.iter().map(OsString::from))
+            .collect();
         Client::start(Command::new(server_exe()).args(args), log, name)
     }
 
@@ -87,7 +96,8 @@ impl Client {
         client
     }
 
-    fn send(&self, message: &Value) {
+    /// Sends a message as it is (a request whose answer the caller looks for with `answered`, a notification).
+    pub fn send(&self, message: &Value) {
         let mut stdin = self.stdin.lock().unwrap();
         let pipe = stdin.as_mut().expect("the client is closed");
         pipe.write_all(format!("{message}\n").as_bytes()).and_then(|()| pipe.flush()).expect("writing to the server");
@@ -128,6 +138,11 @@ impl Client {
         }
         let r = self.call("tools/call", params, timeout_s);
         (r["result"].clone(), round(t.elapsed().as_secs_f64(), 2))
+    }
+
+    /// The server answered the request with this `id`.
+    pub fn answered(&self, id: &Value) -> bool {
+        self.shared.0.lock().unwrap().responses.contains_key(&id.to_string())
     }
 
     /// Closes the server's stdin and waits up to 10 s for it to end, else kills it.

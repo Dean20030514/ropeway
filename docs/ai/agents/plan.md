@@ -255,6 +255,12 @@
     - `lean` 是 `rust/src/content.rs` 里那个函数的副本：那个文件依赖 exe 的其他模块，没法用 `#[path]` 引进来。`tooldefs.tools` 换成用 `#[path]` 引进来的 `catalog`。
   - 负向对照：去掉 S20 “数据名和物体名相同时不给”这条预期，只跑后台阶段，“scene summary as Blender reads it (rules B3 and S20)” 变红（7 条通过、1 条失败）。还原后重新编译。
   - `cargo xtask check`：第一次跑时，本机 Python 上第 46 项的 `test_a_stop_before_the_render_renders_nothing` 用了 2.505 秒，超过 2.5 秒的上限。这次改动没有碰它：单独跑 6 次每次约 1.3 秒，整个 `RenderChildTest` 跑 3 次都通过。重跑整个检查通过：dbmcp 50 个单元测试加 72 个集成测试，mailbox 46 个，xtask 52 个（新增 5 个），三个 Python 各 98 个，用时 163 秒。这个上限在机器忙时偏紧，记作残余风险，没有放宽。
+- 2026-12-17 实测第二批（第 4b 项，Blender）：
+  - 做了什么：`tests/blender/accept_item4b.py` 改写成 `xtask/src/accept/blender4b.rs`（`cargo xtask accept blender 4b`）。`live/mod.rs` 加了 Python 的 `d.get`、`in`、`sorted()` 的顺序和 `str()`；`Run::guarded` 加了一个参数，收尾时也比系统临时文件夹的 `quit.blend`；第 3 项和第 4b 项的 `--only`、`--versions` 和找不到 Blender 的处理合进 `accept::blender_options`。`accept_item4b.py` 从 721 行删到 138 行，只留其他驱动还在用的部分：`Tester` 的通用方法（check、group、tool、data、py、state、after_undo、refused）、`Run` 的 `__init__` 和 `launch`，以及 `diff`、`close`、`srgb_to_linear`、`stat_or_none`、`SCENE`、`SYSTEM_QUIT`、`STATE`。删的时候按 ast 逐项保留，七个导入它的驱动都还能导入。`item4b_scene.py` 的说明和 `acceptance.md` 第 4b 项那行改成新命令。
+  - 对照：102 条检查，名字和顺序都照原样。在 Blender 5.2.6、5.3.1 上带窗口跑，再在 5.3 上跑后台模式，102 条全过，用时 100 秒，记录在 `work\blender-runs\item4b-20261217-110135`。和 Python 记录 `item4b-20261217-090304` 逐条比过，完全相同。
+  - 第一次重跑时（`item4b-20261217-105954`）窗口阶段 95 条全过，后台 Blender 却装不上扩展：跑到一半我改了 xtask 的源文件，场景脚本里嵌套的 `cargo xtask build-blender-ext` 于是去重编正在运行的 `xtask.exe`，被拒绝访问。Python 驱动跑的时候 `xtask.exe` 不在运行，所以没有这个问题。这条约束写进了 `acceptance.md`：`accept` 运行期间不改 xtask 的源文件。
+  - 和原版的出入：与第一批相同（细节按 JSON 写，panic 记成失败的检查，job 对象，不认识的选项）。另外，组里中途出错时，失败检查的细节是 panic 的文字（如 `Problem: …`、`no "x" in …`），Python 版是 `类型名: 信息`。
+  - 负向对照：把预期的 `non_manifold` 去掉 `Wire Thing`，只跑后台阶段，check_scene 的前两条变红（8 条通过、2 条失败），细节里写着 `non_manifold: ["Open Plane"] -> ["Open Plane","Wire Thing"]`。还原后重新编译。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

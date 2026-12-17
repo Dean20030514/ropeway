@@ -11,6 +11,7 @@ pub mod blender;
 pub mod client;
 
 use serde_json::{Map, Value, json};
+use std::cmp::Ordering;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -28,15 +29,17 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
+/// A number as Python reads it (True is 1).
+fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        _ => None,
+    }
+}
+
 /// Python's == between JSON values: numbers by value (1 == 1.0, True == 1), objects whatever their key order.
 pub fn py_eq(a: &Value, b: &Value) -> bool {
-    fn number(v: &Value) -> Option<f64> {
-        match v {
-            Value::Number(n) => n.as_f64(),
-            Value::Bool(b) => Some(f64::from(u8::from(*b))),
-            _ => None,
-        }
-    }
     match (a, b) {
         (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| py_eq(p, q)),
         (Value::Object(x), Value::Object(y)) => {
@@ -52,6 +55,57 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
 /// `v[key]` as Python's subscript: a missing key ends the run (Python's KeyError) instead of reading as null.
 pub fn at<'a>(v: &'a Value, key: &str) -> &'a Value {
     v.get(key).unwrap_or_else(|| panic!("no {key:?} in {}", clip(&v.to_string(), 600)))
+}
+
+/// `v[i]` of a list as Python's subscript: past the end ends the run (Python's IndexError).
+pub fn nth(v: &Value, i: usize) -> &Value {
+    v.get(i).unwrap_or_else(|| panic!("no item {i} in {}", clip(&v.to_string(), 600)))
+}
+
+/// Python's `v.get(key)`: None (null) when it is not there, or when `v` is not a dict.
+pub fn get(v: &Value, key: &str) -> Value {
+    v.get(key).cloned().unwrap_or(Value::Null)
+}
+
+/// Python's `item in container`: an equal item of a list, a key of a dict, a part of a string.
+pub fn contains(container: &Value, item: &Value) -> bool {
+    match container {
+        Value::Array(a) => a.iter().any(|x| py_eq(x, item)),
+        Value::Object(m) => item.as_str().is_some_and(|k| m.contains_key(k)),
+        Value::String(s) => item.as_str().is_some_and(|k| s.contains(k)),
+        _ => false,
+    }
+}
+
+/// Python's order of numbers, strings and lists of them, as sorted() sorts them.
+pub fn py_cmp(a: &Value, b: &Value) -> Ordering {
+    match (a, b) {
+        (Value::String(x), Value::String(y)) => x.cmp(y),
+        (Value::Array(x), Value::Array(y)) => {
+            x.iter().zip(y).map(|(p, q)| py_cmp(p, q)).find(|o| o.is_ne()).unwrap_or_else(|| x.len().cmp(&y.len()))
+        }
+        _ => match (number(a), number(b)) {
+            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+            _ => a.to_string().cmp(&b.to_string()),
+        },
+    }
+}
+
+/// Python's sorted() of a list.
+pub fn py_sorted(items: impl IntoIterator<Item = Value>) -> Value {
+    let mut items: Vec<Value> = items.into_iter().collect();
+    items.sort_by(py_cmp);
+    Value::Array(items)
+}
+
+/// Python's str() of a value in an f-string: a string as it is, None, True and False, anything else as JSON.
+pub fn py_str(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => "None".into(),
+        Value::Bool(b) => py_bool(*b).into(),
+        other => other.to_string(),
+    }
 }
 
 /// Python's text[:n]: the first `n` characters.
@@ -402,6 +456,15 @@ mod tests {
         assert!(!py_eq(&json!(null), &json!(false)));
         assert_eq!((clip("中文abc", 3), tail("中文abc", 4)), ("中文a".to_string(), "文abc".to_string()));
         assert_eq!(normcase("C:/Users/A b\\C"), "c:\\users\\a b\\c");
+        // sorted([["meshes", "b"], ["materials", "z"], ["meshes", "a"], ["materials"]]) and of numbers
+        let got = py_sorted([json!(["meshes", "b"]), json!(["materials", "z"]), json!(["meshes", "a"]), json!(["materials"])]);
+        assert_eq!(got, json!([["materials"], ["materials", "z"], ["meshes", "a"], ["meshes", "b"]]));
+        assert_eq!(py_sorted([json!(2), json!(1.5), json!(true)]), json!([true, 1.5, 2]));
+        assert!(contains(&json!([1.0, "a"]), &json!(1)) && contains(&json!({"k": 0}), &json!("k")));
+        assert!(contains(&json!("give slot 2"), &json!("slot")) && !contains(&json!({"k": 0}), &json!("x")));
+        assert_eq!((get(&json!({"a": 1}), "b"), get(&json!([1]), "a")), (json!(null), json!(null)));
+        assert_eq!([py_str(&json!("x")), py_str(&json!(null)), py_str(&json!(false)), py_str(&json!([1]))],
+            ["x", "None", "False", "[1]"]);
     }
 
     #[test]

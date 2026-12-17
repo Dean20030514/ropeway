@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Windows calls `daz-run` needs: running processes, waiting for one, closing a program's main window, HKCU keys
+//! The Windows calls `daz-run` and the live checks need: running processes (with their parents), waiting for one, closing a program's main window, HKCU keys
 //! (list, read, delete), the local time. Ferry's xtask module (same author, GPL-3.0-or-later), whose
 //! `registry_values` and process snapshot came from this repository's `rust/src/win.rs`; without its stand-ins for
 //! other systems (this repository is Windows only).
@@ -40,6 +40,11 @@ mod imp {
 
     /// Ids of the running processes whose image is `name` (case ignored).
     pub fn process_ids(name: &str) -> Vec<u32> {
+        processes(name).into_iter().map(|(pid, _)| pid).collect()
+    }
+
+    /// (id, parent id) of the running processes whose image is `name` (case ignored).
+    pub fn processes(name: &str) -> Vec<(u32, u32)> {
         let mut ids = Vec::new();
         // SAFETY: the snapshot handle is closed below; the entry's size is set before use.
         unsafe {
@@ -52,7 +57,7 @@ mod imp {
             let mut more = Process32FirstW(snapshot, &mut entry) != 0;
             while more {
                 if from_wide(&entry.szExeFile).eq_ignore_ascii_case(name) {
-                    ids.push(entry.th32ProcessID);
+                    ids.push((entry.th32ProcessID, entry.th32ParentProcessID));
                 }
                 more = Process32NextW(snapshot, &mut entry) != 0;
             }

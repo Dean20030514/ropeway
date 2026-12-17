@@ -2,12 +2,17 @@
 
 Moved from `AGENTS.md`'s command table (plan item 15, 2026-12-07); the safety rules and the isolation rules in `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents. Exit code 0 = pass; each driver writes its record under `work/`.
 
+While `cargo xtask accept` runs, leave xtask's sources alone: the Blender scene scripts install the extension with
+`cargo xtask build-blender-ext`, which then tries to rebuild the `xtask.exe` that is running the acceptance and fails
+with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
+setup).
+
 | When | Command |
 |---|---|
 | Plan item 2 acceptance (heavy, five Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
 | Plan item 3 acceptance (heavy: Blenders with windows on the user's screen) | `cargo xtask accept blender 3 [--only window,background] [--versions 5.2,5.3]` (starts its own Blenders with throwaway profiles and temp folders, each in a job object; background mode uses the newest listed version; record in `work\blender-runs\`) |
 | Plan item 4a acceptance (heavy, one Daz run with Genesis 9 and Iray) | `python -I tests/daz/accept_item4a.py [--repo-scripts]` (same install check; Daz's prompts are on, its own welcome wizard is left unanswered and the instance killed after 90 s; reads the user's content library, renders into the run folder) |
-| Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s) | `python -I tests/blender/accept_item4b.py [--only window,background] [--versions 5.2,5.3]` (same isolation; checks undo, the scene through `bpy`, the heartbeat and that the user's profile and `quit.blend` are untouched) |
+| Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s) | `cargo xtask accept blender 4b [--only window,background] [--versions 5.2,5.3]` (same isolation; checks undo, the scene through `bpy`, the heartbeat and that the user's profile and `quit.blend` are untouched) |
 | Plan item 5a acceptance, Daz side (heavy, three Daz runs, one with Genesis 9) | `python -I tests/daz/accept_item5a.py [--only main,missing,cameras] [--bridge <repo>]` (same install check; the main and cameras runs give Daz DazBlenderBridge's scripts through `daz-run --bridge-scripts`, main leaves the package in `<run>\pkg-mcp`; cameras needs a `--bridge` with `sceneCameras`, Ferry 0.4.0, and is skipped otherwise; with `sceneLights` it adds a point light and `all_lights`, whose package must carry the environment and the tone mapping set_environment made) |
 | Plan item 5a acceptance, Blender side (heavy, same Blenders) | `python -I tests/blender/accept_item5a.py [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]` (after the Daz side: imports the newest `pkg-mcp`; installs DazBlenderBridge's extension into the throwaway profile only; its cameras and lights groups need a `--bridge` with cameras and lights (`synth.camera`, `synth.add_cube_lights`), Ferry 0.4.0, and are skipped with an older one; the package's format version must be the one that `--bridge` reads) |
 | Plan item 5b acceptance, Blender side (heavy, same Blenders) | `python -I tests/blender/accept_item5b.py [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]` (starts from a copy of the newest 5a `pkg-mcp`; each Blender writes into its own temporary content directory in the run folder; leaves `handoff.json` for the Daz side; plan item 31's clothing options, smoothing off and the item's own face group, need a `--bridge` with DazBlenderBridge 0.4.0's `plan_clothing`, Ferry `6bf028e` or later) |

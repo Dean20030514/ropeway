@@ -5,13 +5,14 @@
 """Plan item 4b live checks, inside Blender: install the extension into this run's throwaway profile, build a known
 scene with planted problems for check_scene, save it, write truth.json, then listen as a user's Blender would.
 
-Started by tests/blender/accept_item4b.py only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
-install anywhere else):
+Started by `cargo xtask accept blender 4b` (xtask/src/accept/blender4b.rs) and the Python drivers built on
+tests/blender/accept_item4b.py only (they set a temporary BLENDER_USER_RESOURCES; this script refuses to install
+anywhere else):
   window:     blender --factory-startup --no-window-focus --python item4b_scene.py
   background: blender -b --factory-startup --python item4b_scene.py --command dbmcp --max-seconds N --allow-python
 DBMCP_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
 that folder: `allow-python` clicks the sidebar switch, `stop` quits Blender.
-Rules: protocol/SPEC.md B6 to B12 (named by tests/blender/accept_item4b.py, which checks what this script sets up).
+Rules: protocol/SPEC.md B6 to B12 (named by xtask/src/accept/blender4b.rs, which checks what this script sets up).
 """
 
 import json

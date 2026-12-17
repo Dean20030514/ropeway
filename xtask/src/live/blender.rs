@@ -60,6 +60,19 @@ pub fn changed(before: &BTreeMap<String, (u64, i128)>, after: &BTreeMap<String, 
     keys.into_iter().filter(|k| before.get(*k) != after.get(*k)).cloned().collect()
 }
 
+/// The system temp folder's quit.blend: the user's "Recover Last Session" file, which a Blender with a window
+/// writes when it quits.
+pub fn system_quit() -> PathBuf {
+    PathBuf::from(std::env::var_os("TEMP").unwrap_or_default()).join("quit.blend")
+}
+
+/// (size, modification time) of a file, None when it is not there.
+pub fn stat_or_none(path: &Path) -> Option<(u64, i128)> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    Some((meta.len(), modified.map_or(0, |d| d.as_nanos() as i128)))
+}
+
 /// The process ids of the running blender.exe.
 pub fn blender_pids() -> BTreeSet<u32> {
     win::process_ids("blender.exe").into_iter().collect()
@@ -243,16 +256,22 @@ impl Run {
         u8::from(failed > 0)
     }
 
-    /// Runs `phases`, then the checks every Blender run ends with: the user's profile untouched, the Blenders this
-    /// run did not start still running. A phase that panics (Python's uncaught exception) is a failed check.
-    pub fn guarded(&mut self, phases: impl FnOnce(&mut Run)) -> u8 {
+    /// Runs `phases`, then the checks every Blender run ends with: the user's profile untouched, with `quit` the
+    /// system temp folder's quit.blend too, the Blenders this run did not start still running. A phase that panics
+    /// (Python's uncaught exception) is a failed check.
+    pub fn guarded(&mut self, quit: bool, phases: impl FnOnce(&mut Run)) -> u8 {
         let before = profile_snapshot();
+        let before_quit = stat_or_none(&system_quit());
         let others = blender_pids();
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| phases(self))) {
             self.check("the run ends without an error", false, json!(panic_text(&*payload)));
         }
         let gone = changed(&before, &profile_snapshot());
         self.check("the user's Blender profile folder is unchanged", gone.is_empty(), json!(gone.iter().take(10).collect::<Vec<_>>()));
+        if quit {
+            let name = "the system temp folder's quit.blend (the user's Recover Last Session) is untouched";
+            self.check(name, stat_or_none(&system_quit()) == before_quit, json!(system_quit().display().to_string()));
+        }
         let still = blender_pids();
         let list = |s: &BTreeSet<u32>| format!("{:?}", s.iter().collect::<Vec<_>>());
         let detail = format!("before {}, after {}", list(&others), list(&still));

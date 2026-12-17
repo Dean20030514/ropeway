@@ -14,9 +14,9 @@
 //! Isolation as in crate::live::blender; the user's Blender profile folder is compared before and after. Writes
 //! work/blender-runs/item3-<time>/check.json.
 
-use super::{leftover, list};
+use super::blender_options;
 use crate::catalog;
-use crate::live::blender::{Instance, Run, blender_exe};
+use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
 use crate::live::{
     at, b64decode, clip, data_of, images, is_error, jpeg_size, lean, normcase, png_pixels, png_size, py_bool, py_eq,
@@ -73,26 +73,13 @@ pub fn exit(code: Option<i32>) -> String {
     format!("exit {}", code.map_or("None".to_string(), |c| c.to_string()))
 }
 
-pub fn main(mut args: Vec<String>) -> u8 {
-    let parsed = (|| Ok::<_, String>((list(&mut args, "--only", &["window", "background"])?,
-        list(&mut args, "--versions", &["5.2", "5.3"])?)))();
-    let (only, versions) = match parsed {
+pub fn main(args: Vec<String>) -> u8 {
+    let (only, versions) = match blender_options(args) {
         Ok(v) => v,
-        Err(e) => {
-            println!("{e}");
-            return 2;
-        }
+        Err(code) => return code,
     };
-    if leftover(&args) {
-        return 2;
-    }
-    let missing: Vec<String> = versions.iter().filter(|v| !blender_exe(v).is_file()).map(|v| v.to_string()).collect();
-    if !missing.is_empty() {
-        println!("Blender {} not found: {}", missing.join(", "), blender_exe(&missing[0]).display());
-        return 2;
-    }
     let mut run = Run::new("item3", &scene());
-    run.guarded(|run| {
+    run.guarded(false, |run| {
         if only.iter().any(|o| o == "window") {
             window_phase(run, &versions);
         }

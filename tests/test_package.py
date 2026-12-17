@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 import _support
-from dbb_format import package, synth
+from dbb_format import package, strands, synth
 from dbb_format.package import PackageError
 
 
@@ -215,6 +215,42 @@ class PackageTest(unittest.TestCase):
         manifest = package.new_manifest("daz_to_blender", "DAZ Studio", "6.26", "0.1.0", objects=[synth.box_prop()])
         self.assertEqual(manifest["objects"], [{"id": "Hat", "type": "prop", "file": "objects/Hat.json", "label": "Hat"}])
         self.assertRegex(manifest["created"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+class StrandsPackageTest(unittest.TestCase):
+    """A package's strand file (format/SPEC.md "Strands"; moved here from test_strands.py when dbb_format.strands moved
+    to Rust, plan item 29.1)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.manifest, self.objects = synth.cube_figure_package(hair=True)
+        package.write_package(self.dir, self.manifest, self.objects)
+
+    def test_read_back(self):
+        synth.write_cube_hair(self.dir, self.objects)
+        pkg = package.read_package(self.dir, strict=True)
+        counts, materials, points = strands.read(self.dir, pkg.objects["CubeHair"])
+        self.assertEqual(len(counts), pkg.objects["CubeHair"]["strands"]["strand_count"])
+        self.assertEqual(len(points), 3 * pkg.objects["CubeHair"]["strands"]["point_count"])
+
+    def test_missing_or_truncated_file(self):
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("strands/CubeHair.bin is missing", str(cm.exception))
+        path = synth.write_cube_hair(self.dir, self.objects)
+        with open(path, "r+b") as f:
+            f.truncate(os.path.getsize(path) - 4)
+        with self.assertRaises(PackageError) as cm:
+            package.read_package(self.dir)
+        self.assertIn("expected", str(cm.exception))
+
+    def test_reader_checks_contents(self):
+        synth.write_cube_hair(self.dir, self.objects)
+        obj = dict(self.objects["CubeHair"], materials=self.objects["CubeHair"]["materials"][:1])
+        with self.assertRaises(strands.StrandsError):
+            strands.read(self.dir, obj)  # material 1 out of range with one material
 
 
 if __name__ == "__main__":

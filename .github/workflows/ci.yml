@@ -1,7 +1,9 @@
 # Plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
 # check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
 # are made on the maintainer's machine (cargo xtask build-release). The Windows installer (plan item 22) is only
-# type-checked here for its Windows target; its tests that need no Windows run with the others.
+# type-checked here for its Windows target; its tests that need no Windows run with the others. `cargo xtask check`
+# builds dbb_format's compiled module (plan item 29) for Linux, src/dbb_format/_core.abi3.so, before the Python tests,
+# and the extension check below packs it.
 name: CI
 
 on:
@@ -92,11 +94,12 @@ jobs:
               libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
           fi
 
-      - name: Unit tests (this Python, Blender 5.2 and 5.3 Python)
+      - name: Unit tests (the Linux module, then this Python, Blender 5.2 and 5.3 Python)
         run: cargo xtask check --require-blender
 
+      # dbb-format-py is left out: a Python module for Windows is built on Windows (cargo xtask pymodule)
       - name: The installer's Windows code compiles
-        run: cargo check --locked --workspace --all-targets --target x86_64-pc-windows-msvc
+        run: cargo check --locked --workspace --exclude dbb-format-py --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
         run: python -I tools/build_blender_ext.py --zip

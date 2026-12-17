@@ -128,7 +128,7 @@ Block before anything else, so the record tables, the rules and every program af
 
 - All coordinates are in Daz Studio's space and units: centimetres, right-handed, Y up, figures facing +Z.
 - The Blender side converts: a Daz point `(x, y, z)` becomes `(x, -z, y) / 100` metres in Blender (Z up, facing -Y);
-  quaternions `(w, x, y, z)` become `(w, x, -z, y)`. `src/dbb_format/axes.py` holds the conversions.
+  quaternions `(w, x, y, z)` become `(w, x, -z, y)`. `crates/dbb-format/src/axes.rs` holds the conversions.
 - `mat4`: 4 rows of 4 numbers, row-major, acting on column vectors; the translation is in the last column and the last
   row is `[0, 0, 0, 1]`.
 - `quat`: `[w, x, y, z]`, unit length (within 1e-4), a Hamilton quaternion that rotates a vector as `q v q*`. Daz
@@ -139,7 +139,7 @@ Block before anything else, so the record tables, the rules and every program af
 - A bone's local rotation from its rotation channels (`BonePose.rotation`) is `O * R * O^-1`, where `O` is
   `Bone.orientation` and `R` applies the axis rotations in `Bone.rotation_order`, first letter first (`"YZX"`:
   `R = Rx * Rz * Ry`). Its world rotation is the parent's world rotation times the local rotation.
-  `src/dbb_format/rotation.py` implements this; `tests/daz/check_probe.py` compares it with Daz.
+  `crates/dbb-format/src/rotation.rs` implements this; `tests/daz/check_probe.py` compares it with Daz.
 - `Object.world_matrix` and `BonePose.world_matrix` map rest-shape points (`Mesh.vertices`, `Bone.center`) to world
   space: Daz's `getWSTransform()` (which acts on points relative to the node's centre) times a translation by
   `-center`. A bone's matrix is `Object.world_matrix * W`, with `W` following from its channels as
@@ -335,8 +335,8 @@ the figure it is fitted to (its target node).
 
 - `strands/<id>.bin`, little-endian, no header: `strand_count` uint32 point counts, `strand_count` uint32 material
   indices (into `Object.materials`, from Daz's polyline material groups), then `point_count` × 3 float32 coordinates,
-  strand after strand, root first. Its size is `8 × strand_count + 12 × point_count` bytes. `src/dbb_format/strands.py`
-  reads and writes it.
+  strand after strand, root first. Its size is `8 × strand_count + 12 × point_count` bytes.
+  `crates/dbb-format/src/strands.rs` reads and writes it.
 - The points are where Daz draws the render strands (the generator's "Preview PR Hairs" on), in Daz world space, with
   the hair's root figure in its rest pose (bone channels at rest, as for `Mesh.vertices`) and every morph at its value:
   where the surface's rest shape lies with its morphs at their values.
@@ -372,9 +372,9 @@ Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealis
   0 (as for `Mesh.vertices`) and every other morph at its value, the exported ones included, in object space: the
   rest shape with every `shape` Morph at its `value` and every `corrective` and `expression` one at its control's
   value there, subdivided, plus the HD detail.
-- Daz's order is OpenSubdiv's uniform refinement order (`src/dbb_format/subd.py`; every facet Daz lists for Genesis 9
-  at levels 1 to 3 is checked by `tests/daz/check_hd_order.py`). Each level lists the parent level's vertices with
-  their indices, then one vertex per parent face, then one per parent edge. The children of a face are consecutive,
+- Daz's order is OpenSubdiv's uniform refinement order (`crates/dbb-format/src/subd.rs`; every facet Daz lists for
+  Genesis 9 at levels 1 to 3 is checked by `tests/daz/check_hd_order.py`). Each level lists the parent level's vertices
+  with their indices, then one vertex per parent face, then one per parent edge. The children of a face are consecutive,
   child k at the face's corner k, and each keeps the face's orientation. The base mesh's edges are numbered as the
   faces and their corners first visit them and run the way they were first visited; a refined level's edges are each
   parent face's four interior edges (from the face's point to the point of its edge k), then each parent edge's two
@@ -394,8 +394,8 @@ Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealis
 Multires modifier) reaches Daz as displacement maps on the figure's materials, next to morphs for shape keys at the
 base resolution. An AssetEntry of `type` `displacement` lists each map.
 
-- A map is a square 16-bit greyscale PNG (`src/dbb_format/png.py`: one IDAT, filter type 0, no interlacing), rows top
-  to bottom, the top row at v = 1. Grey value g means `displacement_min + g / 65535 × (displacement_max −
+- A map is a square 16-bit greyscale PNG (`crates/dbb-format/src/png.rs`: one IDAT, filter type 0, no interlacing), rows
+  top to bottom, the top row at v = 1. Grey value g means `displacement_min + g / 65535 × (displacement_max −
   displacement_min)` cm along the surface normal. Writers keep the range symmetric, so mid grey is about no
   displacement, and areas outside the material's UV islands are mid grey.
 - UVs are those of the UV set each material reads (its `UV Set` property; `Mesh.active_uv_set` when the mesh lacks

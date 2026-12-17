@@ -86,7 +86,8 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (`cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
+| Before every commit | `cargo xtask check` (`cargo test`, then `pymodule`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
+| Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
 | One test file | `python -I -m unittest discover -s tests -p test_schema.py` |
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
@@ -98,16 +99,21 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `python -I tests/accept_release.py [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
 | The installer, from the repository | `cargo run -p ferry-install -- install\|uninstall\|status --package <release folder> [--skip scripts,plugin,blender]` (Rust, `packaging/installer`, plan item 22; the real setup: ask first. Tests add `--data`, `--content-dir`, `--daz-plugins` (temp folders) and set `BLENDER_USER_RESOURCES`; a step not redirected is refused) |
 
-- `src/dbb_format/` will be bundled into the Blender extension: standard library only, code that runs on Python 3.13
-  (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no `bpy`.
+- `src/dbb_format/` will be bundled into the Blender extension: standard library and its compiled module `_core` only,
+  code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no
+  `bpy`. Modules moved to Rust (plan item 29; `_core.MODULES`) live in `crates/dbb-format` (logic, `cargo test`) and
+  `crates/dbb-format-py` (Python names and types, `tests/test_core.py`); `__init__.py` registers them under their old
+  names. A changed binding needs `cargo xtask pymodule` before the Python tests see it.
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
   `src/dbb_format/schema.py` together (`tests/test_spec_sync.py` fails otherwise), and follows SPEC.md "Versions".
 - The DSON shapes in `tests/test_dson.py` come from files Daz Studio ships; change them only after looking at such
   files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
-- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`), without `synth.py`
-  (test data; the extension must not import it); never import from `src/` in the extension by path.
+- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`, which refuses without
+  the compiled module), without `synth.py` (test data; the extension must not import it); never import from `src/` in
+  the extension by path. An `ImportError` raised while the extension loads needs a `name` (Blender's
+  `addon_utils.enable` fails on `None`).
 - Heavy work, one at a time and never in subagents: starting Daz or Blender (also headless `blender -b`), native builds.
 
 ## Repository conventions

@@ -26,6 +26,39 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
+
+def _show_load_error(message):
+    """Ferry's compiled module did not load (plan item 29: Smart App Control, an antivirus, another platform): say why
+    in a popup once a window is up, besides the traceback Blender prints. Enabling the extension in Preferences also
+    reports the message, but an extension enabled at startup fails silently otherwise."""
+    print(f"Ferry: {message}")
+    if bpy.app.background:
+        return
+    tries = [0]
+
+    def popup():
+        wm = bpy.context.window_manager
+        if wm is None or not wm.windows:
+            tries[0] += 1
+            return 1.0 if tries[0] < 30 else None
+
+        def draw(menu, _context):
+            for line in message.split(". "):
+                menu.layout.label(text=line.rstrip("."))
+
+        with bpy.context.temp_override(window=wm.windows[0]):
+            wm.popup_menu(draw, title="Ferry could not load", icon='ERROR')
+        return None
+
+    bpy.app.timers.register(popup, first_interval=1.0)
+
+
+try:
+    from . import dbb_format  # noqa: F401  (its compiled module loads first: a failure is reported, not hidden)
+except ImportError as _e:
+    _show_load_error(str(_e))
+    raise
+
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, motion, rigify_rig, shapes
 from .dbb_format import ifacialmocap, retarget
 

@@ -2345,7 +2345,7 @@ function hdLevel(obj) {
 }
 
 function subdVertexCount(faces, nv, level) {
-    // vertices of a quad mesh after `level` Catmull-Clark steps (src/dbb_format/subd.py counts())
+    // vertices of a quad mesh after `level` Catmull-Clark steps (crates/dbb-format/src/subd.rs counts())
     const seen = {};
     let ne = 0;
     faces.forEach(function (f) {

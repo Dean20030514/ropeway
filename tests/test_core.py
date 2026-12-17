@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""dbb_format._core, the compiled module (plan item 29): its modules stand where the Python modules stood, with their
+names, signatures, Python types and exceptions. What the functions compute is tested in Rust
+(crates/dbb-format/tests); this file tests what only Python sees."""
+
+import array
+import importlib
+import inspect
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+import _support
+import dbb_format
+from dbb_format import _core, axes, formula, png, rotation, shells, strands, subd
+
+MODULES = ("axes", "png", "rotation", "shells", "strands", "subd")
+
+# the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
+SIGNATURES = {
+    "axes": {"matrix_to_blender": "(m)", "matrix_to_daz": "(m)", "point_to_blender": "(p)", "point_to_daz": "(p)",
+             "points_to_blender_flat": "(points)", "quat_to_blender": "(q)", "quat_to_daz": "(q)",
+             "quat_to_matrix": "(q)", "transform_point": "(m, p)", "vector_to_blender": "(v)", "vector_to_daz": "(v)"},
+    "png": {"encode_gray16": "(width, height, values)", "encode_gray16_raw": "(width, height, raw)",
+            "read_gray16": "(path)", "write_gray16": "(path, width, height, values)"},
+    "rotation": {"axis_angle_quat": "(axis, degrees)", "channel_rotation": "(channels, rotation_order)",
+                 "channels_from_matrix": "(r, rotation_order)", "channels_near": "(r, rotation_order, near)",
+                 "compatible_euler": "(eul, old)", "euler_solutions": "(r, rotation_order)",
+                 "local_rotation": "(channels, rotation_order, orientation)", "quat_conj": "(q)",
+                 "quat_from_daz": "(q)", "quat_mul": "(a, b)", "quat_to_daz": "(q)", "rotate_vector": "(q, v)"},
+    "shells": {"drawn_faces": "(target, shell)"},
+    "strands": {"check": "(counts, materials, points, n_materials)", "file_name": "(object_id)",
+                "file_size": "(strand_count, point_count)", "pack": "(counts, materials, points)",
+                "read": "(folder, obj)", "unpack": "(data, strand_count, point_count)",
+                "write": "(folder, record, counts, materials, points)"},
+    "subd": {"base_edges": "(faces)", "blender_order": "(faces, nv, edges, level)", "counts": "(nv, nf, ne, level)",
+             "faces_at": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)",
+             "grid": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)"},
+}
+CONSTANTS = {
+    "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
+    "png": {"SIGNATURE": bytes},
+    "rotation": {"AXES": dict, "ORDERS": tuple},
+    "strands": {"MIN_POINTS": int, "STRAND_DIR": str},
+    "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
+}
+ERRORS = {("png", "PNGError"): Exception, ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception}
+CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+
+
+class ModulesTest(unittest.TestCase):
+    def test_registered_where_the_python_modules_were(self):
+        self.assertEqual(_core.MODULES, MODULES)
+        for name in MODULES:
+            module = getattr(_core, name)
+            full = f"dbb_format.{name}"
+            self.assertEqual(module.__name__, full)
+            self.assertIs(sys.modules[full], module, full)
+            self.assertIs(getattr(dbb_format, name), module)
+            self.assertIs(importlib.import_module(full), module)
+            self.assertFalse(hasattr(module, "__file__"), f"{full} is a Python file, not the Rust module")
+
+    def test_old_python_files_gone(self):
+        """A dbb_format/<name>.py next to the Rust module would be shadowed, never run: none is left."""
+        folder = os.path.dirname(dbb_format.__file__)
+        for name in MODULES:
+            self.assertFalse(os.path.exists(os.path.join(folder, name + ".py")), name)
+
+    def test_submodule_imports(self):
+        from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
+        from dbb_format import schema  # noqa: PLC0415
+        self.assertIs(grid, subd.grid)
+        self.assertIs(schema.formula, formula)
+
+    def test_names_and_signatures(self):
+        for name, functions in SIGNATURES.items():
+            module = getattr(dbb_format, name)
+            for fn, signature in functions.items():
+                self.assertEqual(str(inspect.signature(getattr(module, fn))), signature, f"{name}.{fn}")
+            for const, kind in CONSTANTS.get(name, {}).items():
+                self.assertIs(type(getattr(module, const)), kind, f"{name}.{const}")
+            public = {n for n in dir(module) if not n.startswith("__")}
+            known = set(functions) | set(CONSTANTS.get(name, {})) | {e for m, e in ERRORS if m == name}
+            self.assertEqual(public - known, set(), f"{name}: new names (add them here, and to the docs)")
+
+    def test_errors(self):
+        for (name, error), base in ERRORS.items():
+            cls = getattr(getattr(dbb_format, name), error)
+            self.assertEqual(cls.__module__, f"dbb_format.{name}")
+            self.assertIs(cls.__mro__[1], base, error)
+
+    def test_axes(self):
+        self.assertEqual(axes.vector_to_blender((1, 2, 3)), (1, -3, 2))
+        self.assertIs(type(axes.vector_to_blender((1, 2, 3))[0]), int)
+        self.assertIs(type(axes.point_to_blender((1, 2, 3))), tuple)
+        self.assertIs(type(axes.points_to_blender_flat([(1, 2, 3)])), list)
+        self.assertIs(type(axes.matrix_to_blender([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])[0]), list)
+        with self.assertRaisesRegex(ValueError, "not enough values to unpack"):
+            axes.vector_to_blender([1, 2])
+        with self.assertRaises(TypeError):
+            axes.vector_to_blender(5)
+
+    def test_rotation(self):
+        self.assertIs(type(rotation.euler_solutions([[1, 0, 0], [0, 1, 0], [0, 0, 1]], "XYZ")[0]), tuple)
+        self.assertEqual(rotation.compatible_euler([1, 2, 3], [0, 0, 0]), (1, 2, 3))
+        with self.assertRaisesRegex(ValueError, "unknown rotation order 'XXY'"):
+            rotation.channel_rotation([1, 2, 3], "XXY")
+
+    def test_shells(self):
+        target = {"mesh": {"face_materials": [0, 1], "face_group_indices": [0, 0]}}
+        # a material is drawn where its entry is not None (Daz's material index), a face group where it is truthy
+        self.assertEqual(shells.drawn_faces(target, {"materials": [0, None], "face_groups": [1]}), [True, False])
+
+    def test_strands(self):
+        data = strands.pack([2], [0], [0.5] * 6)
+        self.assertIs(type(data), bytes)
+        self.assertEqual(struct.unpack("<2I6f", data), (2, 0) + (0.5,) * 6)
+        counts, materials, points = strands.unpack(data, 1, 2)
+        self.assertEqual((counts.typecode, materials.typecode, points.typecode), ("I", "I", "f"))
+        self.assertIs(type(strands.check([2], [0], [0.0] * 6, 1)), list)
+        with self.assertRaises(strands.StrandsError):
+            strands.unpack(b"abc", 1, 2)
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            record = {"strands": {"file": "strands/x.bin", "strand_count": 1, "point_count": 2}, "materials": []}
+            with self.assertRaises(FileNotFoundError) as cm:
+                strands.read(d, record)
+            self.assertEqual(os.path.normcase(cm.exception.filename),
+                             os.path.normcase(os.path.join(d, "strands", "x.bin")))
+
+    def test_png(self):
+        with self.assertRaises(png.PNGError):
+            png.encode_gray16(0, 1, [])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            path = os.path.join(d, "x.png")
+            with self.assertRaises(FileNotFoundError) as cm:
+                png.read_gray16(path)
+            self.assertEqual(cm.exception.filename, path)
+            self.assertIs(png.write_gray16(path, 1, 1, [7]), path)
+            width, height, values = png.read_gray16(path)
+            self.assertEqual((width, height, values.typecode, list(values)), (1, 1, "H", [7]))
+
+    def test_subd(self):
+        size, table, vertex_count = subd.grid(CUBE, 8, 1)
+        self.assertEqual((size, table.typecode, vertex_count), (2, "i", 26))
+        edges, directions, n = subd.base_edges(CUBE)
+        self.assertEqual((edges.typecode, directions.typecode, n), ("i", "b", 12))
+        self.assertIsInstance(subd.faces_at(CUBE, 8, 1), array.array)
+        self.assertIs(type(subd.counts(8, 6, 12, 1)), tuple)
+        with self.assertRaises(subd.SubdError):
+            subd.grid(CUBE, 8, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

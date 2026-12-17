@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "dbb-format-py"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "dbb_format._core: crates/dbb-format as the Python module the Blender extension and the tests import"
+publish = false
+
+# the Python extension module (xtask/src/pymodule.rs builds it and copies it into src/dbb_format as _core.pyd or
+# _core.abi3.so); its tests are the Python tests (tests/), run with it by cargo xtask check
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+# pyo3: the only crate here allowed it (AGENTS.md, plan item 29); the stable ABI of Python 3.13 (Blender 5.2 and 5.3
+# ship 3.13.13), so one module serves every Python from 3.13 on
+[dependencies]
+dbb-format = { path = "../dbb-format" }
+pyo3 = { version = "0.30.1", features = ["abi3-py313"] }

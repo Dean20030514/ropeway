@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask check [--only-this-python] [--require-blender]`: the Rust unit tests (`cargo test`), then every
-//! `tests/test_*.py` with this Python (`python` on PATH) and with the Python inside each installed Blender (5.2, 5.3).
-//! Exit code 0 = all passed. Runs no Blender, only its bundled interpreter. A Blender not found is skipped with a
-//! warning, or fails with --require-blender (CI). Where Blender is: `blender.rs`.
+//! `cargo xtask check [--only-this-python] [--require-blender]`: the Rust unit tests (`cargo test`), the Python
+//! module (`pymodule.rs`, plan item 29), then every `tests/test_*.py` with this Python (`python` on PATH) and with the
+//! Python inside each installed Blender (5.2, 5.3). Exit code 0 = all passed. Runs no Blender, only its bundled
+//! interpreter. A Blender not found is skipped with a warning, or fails with --require-blender (CI). Where Blender is:
+//! `blender.rs`.
 
 use crate::blender::{Blenders, VERSIONS};
+use crate::pymodule;
 use crate::util::{self, take_flag};
 use std::path::PathBuf;
 use std::process::Command;
@@ -25,9 +27,20 @@ pub fn main(args: &[String]) -> u8 {
 
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     println!("== cargo test");
-    match Command::new(&cargo).args(["test", "--workspace", "--quiet"]).current_dir(&root).status() {
+    // dbb-format-py is the Python module: `pymodule` builds it as one, and the old Python tests test it
+    let test = ["test", "--workspace", "--exclude", "dbb-format-py", "--quiet"];
+    match Command::new(&cargo).args(test).current_dir(&root).status() {
         Ok(s) if s.success() => {}
         _ => failed.push("cargo test".into()),
+    }
+    println!("== pymodule");
+    match pymodule::build(&root) {
+        Ok(path) => println!("built {}", path.display()),
+        Err(e) => {
+            println!("{e}");
+            println!("FAILED: pymodule (the Python tests need it)");
+            return 1;
+        }
     }
 
     let mut interpreters: Vec<(String, Option<PathBuf>)> = vec![("this Python".into(), util::python())];

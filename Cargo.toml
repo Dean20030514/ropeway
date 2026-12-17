@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-# The repository's Rust code (plan items 22, 25 and 28): the development tools (`cargo xtask <command>`, never
-# shipped), the installer (packaging/installer, ferry-install.exe in the release package), the SHA-256 both use and
-# the Daz Studio plugin's mailbox core (daz/plugin/mailbox, a static library the plugin DLL links).
+# The repository's Rust code (plan items 22, 25, 28 and 29): the development tools (`cargo xtask <command>`, never
+# shipped), the installer (packaging/installer, ferry-install.exe in the release package), the SHA-256 both use, the
+# Daz Studio plugin's mailbox core (daz/plugin/mailbox, a static library the plugin DLL links), and the exchange format
+# library (crates/dbb-format) with its Python module (crates/dbb-format-py, dbb_format._core in the Blender extension).
 [workspace]
-members = ["xtask", "packaging/installer", "crates/sha256", "daz/plugin/mailbox"]
+members = ["xtask", "packaging/installer", "crates/sha256", "daz/plugin/mailbox", "crates/dbb-format", "crates/dbb-format-py"]
 resolver = "3"

@@ -8,6 +8,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import _support
 
@@ -19,11 +20,21 @@ _spec.loader.exec_module(build_blender_ext)
 
 class ExtensionTest(unittest.TestCase):
     def test_test_data_left_out(self):
-        """dbb_format.synth makes test data; only tests and tools use it (plan item 13.2)."""
+        """dbb_format.synth makes test data; only tests and tools use it (plan item 13.2). The compiled module goes in
+        (plan item 29)."""
         with tempfile.TemporaryDirectory(prefix="ferry-ext-") as tmp:
             names = os.listdir(os.path.join(build_blender_ext.assemble(tmp), "dbb_format"))
-        self.assertIn("formula.py", names)
+        self.assertIn("schema.py", names)
         self.assertNotIn("synth.py", names)
+        self.assertEqual(sorted(set(names) & {"_core.pyd", "_core.abi3.so"}), build_blender_ext.modules())
+        self.assertTrue(build_blender_ext.modules())
+
+    def test_refuses_without_the_compiled_module(self):
+        with mock.patch.object(build_blender_ext, "modules", return_value=[]), \
+                tempfile.TemporaryDirectory(prefix="ferry-ext-") as tmp:
+            with self.assertRaisesRegex(FileNotFoundError, "cargo xtask pymodule"):
+                build_blender_ext.assemble(tmp)
+            self.assertEqual(os.listdir(tmp), [])
 
     def test_blender_53_is_where_xtask_looks(self):
         """DazBlenderMCP loads this file by path (its tests/blender/item5a_scene.py): it must import nothing from tools/."""

@@ -12,6 +12,7 @@ mod blender_run;
 mod check;
 mod daz_plugin;
 mod daz_run;
+mod pymodule;
 mod release;
 mod util;
 mod win;
@@ -19,7 +20,10 @@ mod zip;
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
   check [--only-this-python] [--require-blender]
-      cargo test, then every tests/test_*.py with this Python and the Python inside Blender 5.2 and 5.3
+      cargo test, the Python module (pymodule), then every tests/test_*.py with this Python and the Python inside
+      Blender 5.2 and 5.3
+  pymodule
+      crates/dbb-format-py built into src/dbb_format/_core.pyd (Windows) or _core.abi3.so (Linux)
   blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
       a script in headless Blender with a throwaway profile (heavy)
   daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>] [--keep]
@@ -34,6 +38,7 @@ fn main() -> ExitCode {
     let rest = args.get(1..).unwrap_or_default();
     let code = match args.first().map(String::as_str) {
         Some("check") => check::main(rest),
+        Some("pymodule") => pymodule::main(rest),
         Some("blender-run") => blender_run::main(rest),
         Some("daz-run") => daz_run::main(rest),
         Some("build-daz-plugin") => daz_plugin::main(rest),

@@ -12,7 +12,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   or write `unescape(encodeURIComponent(s))` to get UTF-8 bytes. Both were checked. The DS4 reference also lists
   `DzFile.writeUtf8` (not tried in DS6).
 - **Rotations.** `DzQuat` is the conjugate of the Hamilton quaternion (`q.multVec(v)` = Hamilton `q* v q`); the bone
-  rotation model is in `format/SPEC.md` "Space and units" and `src/dbb_format/rotation.py`. It matched four posed
+  rotation model is in `format/SPEC.md` "Space and units" and `crates/dbb-format/src/rotation.rs`. It matched four posed
   Genesis 9 bones (rotation orders XYZ, XZY, YZX) within 5e-8 and a child bone's world position within 4e-6 cm; the
   three wrong variants (no conjugation, reversed order, `O^-1 R O`) all fail the check.
 - `DzMatrix3` (`getWSTransform()`) is 3x4 with fields `m11` to `m34`, acting on column vectors, translation in `m14`,
@@ -452,10 +452,10 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
   0.0001 cm, up to 1.09 cm (`tests/daz/export_hd.dsa`, run 20261205-222029-Hd). Exporting with `hd: true` adds about
   5–7 s per package for Genesis 9 and Genesis 9 Mouth (both level 3); Genesis 9's file is 19.3 MB.
 - Subdivided levels 1/2/3 have 100676/402600/1610192 vertices; Daz's order is OpenSubdiv's uniform refinement
-  (`src/dbb_format/subd.py`), checked facet by facet at levels 1–3 by `tests/daz/check_hd_order.py` (the other three
-  edge-orientation rules fail at level 3). Reading level 3: about 1.8 s for the cache, 3.5 s for the vertices with
-  `getVertex()` (facets another 16 s; not needed). `getCachedGeom()` is in world space (the exporter takes it back with
-  the inverse of the record's `world_matrix`).
+  (`crates/dbb-format/src/subd.rs`), checked facet by facet at levels 1–3 by `tests/daz/check_hd_order.py`
+  (the other three edge-orientation rules fail at level 3). Reading level 3: about 1.8 s for the cache, 3.5 s for the
+  vertices with `getVertex()` (facets another 16 s; not needed). `getCachedGeom()` is in world space (the exporter takes
+  it back with the inverse of the record's `world_matrix`).
 - Comparing HD morphs on and off at level 3 needs the level to change in between (lod 0 then 1 with
   `processEvents()`); setting the same level again keeps the old cache.
 - Blender: `bpy.ops.object.multires_reshape(modifier=...)` (from a script with `context.temp_override(object=...,

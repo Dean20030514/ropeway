@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it (without synth.py, the
-generated test data only tests and tools use).
+generated test data only tests and tools use), its compiled module `_core` included (plan item 29).
 
 Usage: python -I tools/build_blender_ext.py [--out build] [--zip]
   default: writes <out>/dbb_bridge/ (the folder Blender loads; Blender's build skips symlinks, so dbb_format is
@@ -31,8 +31,17 @@ def _copy_tree(src, dst, *skip):
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", *skip))
 
 
+def modules():
+    """The compiled dbb_format._core files in src/dbb_format (plan item 29): `cargo xtask pymodule` builds this
+    platform's (_core.pyd on Windows, _core.abi3.so on Linux)."""
+    src = os.path.join(ROOT, "src", "dbb_format")
+    return sorted(n for n in os.listdir(src) if n in ("_core.pyd", "_core.abi3.so"))
+
+
 def assemble(out_dir):
-    """Write <out_dir>/dbb_bridge and return its path."""
+    """Write <out_dir>/dbb_bridge and return its path. Needs the compiled module (`cargo xtask pymodule`)."""
+    if not modules():
+        raise FileNotFoundError("src/dbb_format has no _core.pyd or _core.abi3.so: run `cargo xtask pymodule` first")
     dest = os.path.join(out_dir, EXT_ID)
     if os.path.isdir(dest):
         shutil.rmtree(dest)

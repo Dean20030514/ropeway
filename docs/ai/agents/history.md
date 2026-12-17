@@ -795,7 +795,7 @@
   - `cargo xtask check` 原来先跑 `cargo test` 再编模块。xtask 的 `daz_plugin` 有个测试用 `dbb_format.schema` 校验信箱样本，拿到的是上一次编的模块；全新检出时根本没有模块，CI 第一次跑就会红。改成先编模块。
   - 一个 Blender 进程载入过扩展后，Windows 锁着 `_core.pyd`，再组装一次扩展删不掉它（`PermissionError`）。用户这边是已知代价“Blender 开着时更新不了扩展”；测试里多次 `fresh()` 的脚本因此失败，`tests/blender/_ext.py` 改成每个进程只组装一次（源码在一次运行里不变）。
   - Copy-Item 复原的文件带着旧的修改时间，cargo 判成没改、不重编（第 28 项记过的坑又碰到一次）：拆提交时从备份放回的 `lib.rs` 没被重编，模块里少了 `formula`。把修改时间改成现在后正常。
-- 和旧版的差异（旧测试和差分对照没覆盖到的地方；记为已知局限）：
+- 和旧版的差异（旧测试和差分对照没覆盖到的地方；用户 2026-12-17 在对话里选“接受，记为局限”，plan.md “已答复”第 47 条）：
   - PNG 解码出的像素相同，压缩出的字节不同（`flate2`，不是 zlib）。只有 Blender 端的 `bake.py` 写 PNG，测试包不写，29.2 的“写出的字节相同”不受影响。
   - numpy 标量传进去，回来的是 Python 数。
   - `strands.write`、`png.write_gray16` 先编码再开文件（编码出错时不会留下空文件）。

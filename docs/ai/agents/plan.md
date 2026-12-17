@@ -255,7 +255,7 @@
   - 验收 1：`cargo xtask check` 通过（Rust 测试 209 个，Python 测试 278 个，三个 Python 各跑一遍）；`tests/blender` 的 39 个合成测试在 5.2.6、5.3.1 全过；`tools/build_blender_ext.py --zip` 构建的 zip 用 Blender 自己的安装操作装进临时配置（`tests/blender/check_ext_zip.py`，以后每批照跑），5.2、5.3 都能启用，模块从扩展目录载入；负向对照：去掉 `sys.modules` 注册时 `tests/test_core.py` 两个测试变红，坏掉的模块让扩展拒绝启用并说明原因（`tests/blender/test_core_load.py`）。Linux 还没验证：没有 Git remote，CI 一次也没跑过。
   - 做法第 2 条的“5.2 要在 29.1 实测”：Blender 5.2.6 上扩展目录直接带 `.pyd` 能装、能启用、能载入，和 5.3 一样。
   - 没有偏离规划。实现中定的：`cargo xtask check` 先编模块再跑 `cargo test`（xtask 有个测试经 `dbb_format.schema` 校验信箱样本，全新检出时还没有模块，旧模块又会过时）；`tests/blender/_ext.py` 每个 Blender 进程只组装一次扩展（Windows 锁着已载入的 `.pyd`，第二次组装删不掉它，7 个合成测试因此报 `PermissionError`）。
-  - 和旧版的差异（旧的 Python 测试和差分对照都过了，差异在它们没覆盖的地方，列在 `history.md`）：PNG 解码出的像素相同、压缩出的字节不同；numpy 标量回来是 Python 数；灯光记录里的 NaN 和无穷大报 `ValueError`；格式不对的输入报的消息不同；私有辅助函数没了；`check_erc.py --negative` 停用（候选 R5）。
+  - 和旧版的差异（旧的 Python 测试和差分对照都过了，差异在它们没覆盖的地方，列在 `history.md`；用户接受记为已知局限，“已答复”第 47 条）：PNG 解码出的像素相同、压缩出的字节不同；numpy 标量回来是 Python 数；灯光记录里的 NaN 和无穷大报 `ValueError`；格式不对的输入报的消息不同；私有辅助函数没了；`check_erc.py --negative` 停用（候选 R5）。
   - 数字、改动和已知局限在 `history.md`。
 
 ### 第 30–32 项（2026-12-17 起草，同日确认）
@@ -346,6 +346,8 @@
 45. 第 28 项草稿（2026-12-17，用户在对话里选择）：“确认，按草稿做”，写进第 28 项。验收后真实 `plugins` 里装回 0.4.0 的 DLL；没选“确认，但留新 DLL”。
 
 46. 第 29 项草稿（2026-12-17，用户在对话里选择）：“确认，按草稿做”，没选“先不做”。确认的草稿写进第 29 项，包括：新加 PyO3 依赖（只用在 `crates/dbb-format-py`）；编好的模块直接放进扩展包、不用 wheel（对第 29 项原文的偏离）；`tests/daz/*.py` 和 7 个实测驱动不放进第 29 项（候选 R5）；分 29.1–29.4 四批。
+
+47. 29.1 和旧版的差异（2026-12-17，用户在对话里选择）：“接受，记为局限”，没选“先逐条说明”。PNG 压缩出的字节不同、numpy 标量回来是 Python 数、灯光记录里的 NaN 和无穷大报 `ValueError`、格式不对的输入报的消息不同、私有辅助函数没了、`check_erc.py --negative` 停用（候选 R5 时恢复），都记为已知局限（`history.md` 29.1 一节）。
 
 ## 待答问题
 

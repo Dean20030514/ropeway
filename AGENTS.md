@@ -151,12 +151,12 @@ session as text when it has one (user decision, 2026-12-05).
 - 2026-12-05: own implementation, without DazScriptServer (third-party, AGPL, every Daz instance shares its API token)
   or any other third-party bridge. The DazBlenderBridge plan (item 7) designs its local mailbox channel so this project
   can reuse it.
-- 2026-12-05 (the user chose the recommended answers to the plan's eight questions; plan.md "已答复"):
+- 2026-12-05 (the user chose the recommended answers to the plan's eight questions; plan-history.md "已答复"):
   - The MCP server is Python standard library only (no `mcp` SDK, no virtual environment), stdio, and speaks both
     protocol revisions 2025-11-25 (`initialize`) and 2026-07-28 (`_meta`, `server/discover`).
   - One program, registered as two MCP servers (Daz and Blender) selected by a start argument.
   - Daz Studio 6.26 and later; Blender 5.2 LTS minimum, every change tested on 5.2 and 5.3.
-  - Changed later that day (plan.md "已答复" 1): the Daz side listens through our own C++ plugin
+  - Changed later that day (plan-history.md "已答复" 1): the Daz side listens through our own C++ plugin
     `dsp_DazBlenderMCP.dll` (DS6 SDK), reusing DazBlenderBridge's `DbbMailbox` core with a header naming its source;
     the tools themselves are DAZ Script. No resident DAZ Script loop. (Was: resident loop first, plugin later.)
 - 2026-12-05: this repository's `protocol/SPEC.md` stands alone ("各自一份，规则相同"): it shares DazBlenderBridge's
@@ -178,7 +178,7 @@ session as text when it has one (user decision, 2026-12-05).
   DazBlenderBridge's loader (its commit `a087fd2`) fits clothing outside the undo history, and the user accepted that
   the fitted clothing stays instead. The acceptance asserts the new behaviour.
 
-- 2026-12-07 (plan item 6; plan.md "2026-12-07 定范围"): a release zip with `install.cmd`/`uninstall.cmd` that does
+- 2026-12-07 (plan item 6; plan-history.md "2026-12-07 定范围"): a release zip with `install.cmd`/`uninstall.cmd` that does
   every step by default (`--skip` opts out); the server is copied to `%USERPROFILE%\.dazblendermcp\server` and
   registered with an absolute Python path as `daz` and `blender`, replacing same-name registrations (DazScriptServer
   is abandoned); the Blender Lab connector is left alone. GPLv3 section 7 linking exception for Daz Studio and its SDK
@@ -205,7 +205,7 @@ session as text when it has one (user decision, 2026-12-05).
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-27 and 30, and item 16's superseded steps) was done, measured or decided: the plan keeps one table row per item, this file the full text (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-32 except 16, and item 16's superseded steps) was done, measured or decided, and the user's answers up to 2026-12-10: the plan keeps one table row per item, this file the full text (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

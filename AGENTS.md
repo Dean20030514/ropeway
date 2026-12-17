@@ -26,7 +26,7 @@ before starting work; the index at the end lists what else to read and when.
 - Every Daz instance loads every plugin in `C:\Program Files\DAZ 3D\DAZStudio6\plugins`, ours included. The
   sibling's `dsp_DazBlenderBridge.dll` is installed there (2026-12-05) and, once it finds its script, listens on the
   user's one-click-send mailbox `%TEMP%\DazBlenderBridge\mailbox`: isolated test instances set `DBB_MAILBOX` to a
-  scratch folder and `DBB_SCRIPTS` to an empty folder, as the sibling's `daz_run.ps1` does. Our own tests set
+  scratch folder and `DBB_SCRIPTS` to an empty folder, as the sibling's `cargo xtask daz-run` does. Our own tests set
   `DBMCP_MAILBOX` to a temporary folder, never the default one. What the siblings set for our plugin: "Sibling
   repositories" below.
 - Blender test runs use `--factory-startup`, a temporary `BLENDER_USER_RESOURCES` and their own `TEMP`/`TMP` (set for
@@ -103,7 +103,8 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).
 
 Blender and Daz live checks are heavy: one at a time, never in subagents. A one-off headless Blender script can use the
-sibling's driver, run from `..\DazBlenderBridge`: `python -I tools/blender_run.py [--version 5.2|5.3|all] <script.py>`.
+sibling's driver, run from `..\DazBlenderBridge`: `cargo xtask blender-run [--version 5.2|5.3|all] <script.py> [-- args]`
+(its `tools/blender_run.py` until its commit `79b920e`, 2026-12-16).
 
 - A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
   is drawn there, popups included: a test scene script sets `preferences.view.show_splash = False` (throwaway profile

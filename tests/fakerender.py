@@ -12,6 +12,8 @@ starts, runs render_pre, looks at the break only between batches and returns CAN
 a Render Result that cannot be saved before its first sample. FAKE_RENDER_S (default 6) is how long a render takes,
 FAKE_BATCH_S (0.2) a batch, FAKE_LOAD_S (0) the time to load the file, FAKE_START_S (0) the time the render takes to
 start (before it clears the break); FAKE_STUCK=1 never looks at the break; FAKE_CRASH=1 fails before rendering.
+FAKE_PHASES, a file, gets a line as the render reaches each phase ("starting", then "rendering" once the break is
+cleared and render_pre ran), so a test can time its stop from there: the child's own start takes a varying time.
 """
 
 import os
@@ -43,13 +45,22 @@ handlers = types.SimpleNamespace(render_pre=[])
 scene = types.SimpleNamespace(name="Scene")
 
 
+def phase(name):
+    path = os.environ.get("FAKE_PHASES")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(name + "\n")
+
+
 def render():
     if os.environ.get("FAKE_CRASH") == "1":
         raise RuntimeError("Error: the fake render failed")
+    phase("starting")
     time.sleep(float(os.environ.get("FAKE_START_S", "0")))  # the render prepares, then clears the break
     state["break"] = False
     for handler in handlers.render_pre:
         handler(scene)
+    phase("rendering")
     end = time.monotonic() + float(os.environ.get("FAKE_RENDER_S", "6"))
     batch = float(os.environ.get("FAKE_BATCH_S", "0.2"))
     while time.monotonic() < end:

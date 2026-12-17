@@ -1580,8 +1580,11 @@ class RenderChildTest(unittest.TestCase):
                 f.write(child_text)
         return ns
 
-    def render(self, ns, stop_after=None, max_seconds=60, **fake):
-        """One render_in_child; the marker appears `stop_after` seconds in. `fake`: tests/fakerender.py's FAKE_*."""
+    def render(self, ns, stop_after=None, max_seconds=60, stop_at=None, **fake):
+        """One render_in_child; the marker appears `stop_after` seconds in, or with `stop_at` that long after the fake
+        child reached that phase (tests/fakerender.py's "starting", "rendering"): the child's start takes from about
+        0.5 s to well over 1 s, so a stop timed from here can come before the phase it is about (measured 2026-12-17,
+        one run in three under load). since_stop: seconds from the marker to the end. `fake`: fakerender.py's FAKE_*."""
         n = len(os.listdir(self.tmp))
         root = os.path.join(self.tmp, f"mailbox-{n}")
         folder = os.path.join(root, "results", "r1")
@@ -1592,25 +1595,51 @@ class RenderChildTest(unittest.TestCase):
         call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder, stop_file=marker)
         copy = os.path.join(folder, "scene.blend")  # python runs it: fakerender.py stands in for the copy
         shutil.copy(FAKE_RENDER, copy)
-        if stop_after == 0:
+        stopped_at, done, waiter = [], threading.Event(), None
+
+        def stop():
+            stopped_at.append(time.monotonic())
             open(marker, "w").close()
+        if stop_at is not None:
+            fake["phases"] = phases = os.path.join(self.tmp, f"phases-{n}.txt")
+
+            def reached():
+                try:
+                    with open(phases, encoding="utf-8") as f:
+                        return stop_at in f.read().split()
+                except OSError:
+                    return False
+
+            def stop_later():
+                while not done.is_set() and not reached():
+                    done.wait(0.01)
+                if not done.wait(stop_after):  # the render ended first (a failed child): no marker
+                    stop()
+            waiter = threading.Thread(target=stop_later)
+            waiter.start()
+        elif stop_after == 0:
+            stop()
         elif stop_after is not None:
-            timer = threading.Timer(stop_after, lambda: open(marker, "w").close())
+            timer = threading.Timer(stop_after, stop)
             timer.start()
             self.addCleanup(timer.cancel)
         file, notes = os.path.join(self.tmp, f"render-{n}.png"), []
         with mock.patch.dict(os.environ, {f"FAKE_{k.upper()}": str(v) for k, v in fake.items()}):
             t0 = time.monotonic()
             stopped, seconds = ns["render_in_child"](call, copy, file, max_seconds, notes)
-        if stop_after is not None and stop_after > 0:
+        end = time.monotonic()
+        if waiter:
+            done.set()
+            waiter.join()
+        elif stop_after is not None and stop_after > 0:
             timer.join()
         content = None
         if os.path.isfile(file):
             with open(file, encoding="utf-8") as f:
                 content = f.read().split()[0]
-        return types.SimpleNamespace(stopped=stopped, seconds=seconds, notes=notes, file=content,
-                                     elapsed=time.monotonic() - t0, left=sorted(os.listdir(folder)),
-                                     marker=os.path.exists(marker))
+        return types.SimpleNamespace(stopped=stopped, seconds=seconds, notes=notes, file=content, elapsed=end - t0,
+                                     since_stop=end - stopped_at[0] if stopped_at else None,
+                                     left=sorted(os.listdir(folder)), marker=os.path.exists(marker))
 
     def assert_clean(self, got):
         # B11: the copy and the child's temporary folder go; M17: so does the marker
@@ -1624,43 +1653,45 @@ class RenderChildTest(unittest.TestCase):
         self.assert_clean(got)
 
     def test_a_stop_saves_what_was_rendered(self):
-        # rules B11 and M17: the marker makes the child raise one SIGINT; the render stops at its next check, and what
-        # it had rendered is saved, long before the grace period ends
+        # rules B11 and M17: the marker, 0.5 s into the render, makes the child raise one SIGINT; the render stops at
+        # its next check, and what it had rendered is saved, within 1 s, long before the grace period (2 s) ends
         with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
             child = f.read()
         render = source("render.py")
-        got = self.render(self.module(), stop_after=0.8, render_s=20)
+        got = self.render(self.module(), stop_at="rendering", stop_after=0.5, render_s=20)
         self.assertEqual((got.stopped, got.file, got.notes), (True, "partial", []))
-        self.assertLess(got.elapsed, 1.8)
+        self.assertLess(got.since_stop, 1.0)
         self.assert_clean(got)
         # negative controls: a parent that never looks at the marker renders to the end; a child that never raises
         # SIGINT is ended after the grace period, with nothing saved; one that saves only finished renders saves nothing
+        # (the stop in the render, as above: one before it would save nothing either way)
         self.assertIn(RENDER_STOP_CHECK, render)
         got = self.render(self.module(render.replace(RENDER_STOP_CHECK, "now >= end")), stop_after=0.5, render_s=2)
         self.assertEqual((got.stopped, got.file), (False, "full"))
         self.assertIn(CHILD_RAISE, child)
-        got = self.render(self.module(child_text=child.replace(CHILD_RAISE, "            pass")), stop_after=0.5,
-                          render_s=20)
+        got = self.render(self.module(child_text=child.replace(CHILD_RAISE, "            pass")), stop_at="rendering",
+                          stop_after=0.5, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
         self.assertIn("had not stopped", got.notes[0])
         self.assertIn(CHILD_SAVE, child)
         got = self.render(self.module(child_text=child.replace(CHILD_SAVE, CHILD_SAVE.replace(
-            'record["result"]', '"FINISHED" in record["result"]'))), stop_after=0.5, render_s=20)
+            'record["result"]', '"FINISHED" in record["result"]'))), stop_at="rendering", stop_after=0.5, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
 
     def test_a_stop_as_the_render_starts(self):
-        # rule B11: the render clears a break raised before it starts, so a stop that comes while it starts is raised
-        # from render_pre: the render stops before its first sample, with nothing to save
+        # rule B11: the render clears a break raised before it starts, so a stop that comes while it starts (0.3 s
+        # into its 1.5 s start) is raised from render_pre: the render stops before its first sample, with nothing to
+        # save, by itself before the grace period (2 s) would end it
         with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
             child = f.read()
-        got = self.render(self.module(), stop_after=0.5, start_s=1.5, render_s=20)
+        got = self.render(self.module(), stop_at="starting", stop_after=0.3, start_s=1.5, render_s=20)
         self.assertEqual((got.stopped, got.file, got.notes), (True, None, []))
-        self.assertLess(got.elapsed, 3)
+        self.assertLess(got.since_stop, 2.0)
         self.assert_clean(got)
         # negative control: without the raise from render_pre the stop is lost and the render runs to its end
         self.assertIn(CHILD_RAISE_AT_START, child)
         got = self.render(self.module(child_text=child.replace(CHILD_RAISE_AT_START, ""), STOP_GRACE_S=5.0),
-                          stop_after=0.5, start_s=1.5, render_s=1)
+                          stop_at="starting", stop_after=0.3, start_s=1.5, render_s=1)
         self.assertEqual((got.stopped, got.file), (False, "full"))
 
     def test_a_stop_before_the_render_renders_nothing(self):
@@ -1672,17 +1703,17 @@ class RenderChildTest(unittest.TestCase):
         self.assert_clean(got)
 
     def test_a_child_that_does_not_stop_is_ended(self):
-        # rule B11: the child is ended once the grace period after the stop has passed
+        # rule B11: the child is ended once the grace period (1 s) after the stop has passed
         render = source("render.py")
-        got = self.render(self.module(STOP_GRACE_S=1.0), stop_after=0.3, stuck=1, render_s=20)
+        got = self.render(self.module(STOP_GRACE_S=1.0), stop_at="rendering", stop_after=0.3, stuck=1, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
         self.assertIn("had not stopped 1 s after it was asked to and was ended", got.notes[0])
-        self.assertLess(got.elapsed, 3)
+        self.assertLess(got.since_stop, 2.0)
         self.assert_clean(got)
         # negative control: a parent that never ends it waits for the render's own end
         self.assertIn(RENDER_KILL, render)
         got = self.render(self.module(render.replace(RENDER_KILL, "                pass\n"), STOP_GRACE_S=1.0),
-                          stop_after=0.3, stuck=1, render_s=3)
+                          stop_at="rendering", stop_after=0.3, stuck=1, render_s=3)
         self.assertEqual((got.stopped, got.file), (False, "full"))
         self.assertGreater(got.elapsed, 3)
 

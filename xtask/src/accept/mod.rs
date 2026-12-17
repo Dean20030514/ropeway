@@ -22,7 +22,10 @@ mod blender5c;
 mod blender5d;
 mod blender9a;
 mod daz;
+mod daz11;
+mod daz13;
 mod daz2;
+mod daz4a;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -57,6 +60,12 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)
   daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
+  daz 4a [--repo-scripts]
+      plan item 4a: search, load, change, create, frame and render in Daz, each undone in one step (rules D6-D10, S15)
+  daz 11
+      plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
+  daz 13
+      plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
@@ -84,6 +93,12 @@ pub fn main(args: &[String]) -> u8 {
         ("blender", "46") => blender46::main,
         ("daz", "2") => daz2::main,
         ("daz-check", "2") => daz2::check_main,
+        ("daz", "4a") => daz4a::main,
+        ("daz-check", "4a") => daz4a::check_main,
+        ("daz", "11") => daz11::main,
+        ("daz-check", "11") => daz11::check_main,
+        ("daz", "13") => daz13::main,
+        ("daz-check", "13") => daz13::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

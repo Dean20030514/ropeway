@@ -99,7 +99,7 @@ def main(argv):
     record["scene_result"] = result
     check("the scene script served the check and stopped when told (result.json)", result and result["ok"], result)
     # Closing may still be killed: with prompts on, a new instance shows Daz Studio's welcome (sign-in) wizard once
-    # the startup script ends, and nothing here answers it (accept_item4a.py). What the tools left must not be what
+    # the startup script ends, and nothing here answers it (item 4a). What the tools left must not be what
     # keeps Daz open: the cleared scene has nothing to save.
     record["closed"] = summary.get("closed")
     check("nothing left to save when Daz closes (the scene script cleared the scene)",

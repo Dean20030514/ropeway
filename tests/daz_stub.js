@@ -94,7 +94,7 @@ function makeBox(min, max, valid) {
 // keys the current time on a keyed property, or on any when the time is not 0; the first key at another time keeps
 // the old value as a key at 0. Default interpolation 2 (TCB). Values between keys are linear here (Daz Studio's TCB
 // curve differs: tests read keys, not values between them). Deleting every key leaves none (getNumKeys() 0) and the
-// value 0 (measured by tests/daz/check_item13.py, 2026-12-07: Genesis 9's XTranslate keyed 0 at
+// value 0 (measured by plan item 13's Daz check, 2026-12-07: Genesis 9's XTranslate keyed 0 at
 // frame 0 and 50 at 12, read at 12; 0 was its default and its first key's value alike); here the default.
 const INTERP = {InterpLinear: 0, InterpConstant: 1, InterpTCB: 2};
 const allProps = [];

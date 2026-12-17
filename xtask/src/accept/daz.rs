@@ -7,15 +7,20 @@
 //! `accept daz-check <item> <run folder>` outside the Claude app's MSIX package while Daz Studio is open, and then
 //! checks what the run left behind. A check reads job.json, daz.pid and what the scene script wrote, calls the tools
 //! through this repository's MCP server on the run's mailbox and writes check.json
-//! (`{"mode", "ok", "checks", "record"}`) for its driver.
+//! (`{"mode", "ok", "checks", "record"}`, without the mode for one run alone) for its driver.
+//!
+//! The scene scripts of items 4a and later (tests/daz/item4a_scene.dsa) answer `cmd-<n>.json` files in the run
+//! folder with `ack-<n>.json` (what Daz Studio reads itself, or an undo) until the check writes stop.json; then they
+//! clear the scene and write result.json, which the driver reads after Daz closed.
 
 use crate::live::client::Client;
-use crate::live::{Record, read_json, truthy};
+use crate::live::{Record, clip, get, is_error, panic_text, py_str, read_json, text_of, truthy, wait_until};
 use crate::{catalog, sha256, util};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
 pub const INSTALLED: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll";
@@ -107,14 +112,16 @@ pub struct DazCheck {
     pub pid: i64,
     pub root: PathBuf,
     pub client: Option<Client>,
+    /// The last cmd-<n>.json sent to the scene script.
+    pub n: usize,
 }
 
 impl DazCheck {
     pub fn new(run: &Path) -> DazCheck {
-        let job = read_json(&run.join("job.json")).expect("job.json");
+        let job = read_json(&run.join("job.json")).unwrap_or(Value::Null);
         let pid = fs::read_to_string(run.join("daz.pid")).expect("daz.pid").trim().parse().expect("daz.pid");
         DazCheck { run: run.to_path_buf(), record: Record::default(), data: Map::new(), job, pid,
-            root: run.join("dbmcp-mailbox"), client: None }
+            root: run.join("dbmcp-mailbox"), client: None, n: 0 }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {
@@ -167,13 +174,261 @@ impl DazCheck {
     }
 
     /// Closes the client and writes check.json; the exit code: 0 when every check passed.
-    pub fn finish(self, mode: &str) -> u8 {
+    pub fn finish(self, mode: Option<&str>) -> u8 {
         if let Some(c) = &self.client {
             c.close();
         }
         let ok = !self.record.results.is_empty() && self.record.failed() == 0;
-        crate::live::write_json(&self.run.join("check.json"),
-            &json!({"mode": mode, "ok": ok, "checks": self.record.results, "record": self.data}));
+        let mut out = Map::new();
+        if let Some(mode) = mode {
+            out.insert("mode".into(), json!(mode));
+        }
+        out.insert("ok".into(), json!(ok));
+        out.insert("checks".into(), Value::Array(self.record.results));
+        out.insert("record".into(), Value::Object(self.data));
+        crate::live::write_json(&self.run.join("check.json"), &Value::Object(out));
         if ok { 0 } else { 1 }
     }
+}
+
+// ---------------------------------------------------------------- checks that talk to a scene script
+
+/// A check the later ones depend on failed: the rest are skipped (the Python checks' Stop).
+pub struct Stop(pub String);
+pub type Step = Result<(), Stop>;
+
+/// One tool call as the scene-script checks make it: the result, its data (None for an error or text that is not
+/// JSON), its text and how long it took.
+pub struct Called {
+    pub r: Value,
+    pub data: Option<Value>,
+    pub text: String,
+    pub seconds: f64,
+}
+
+impl Called {
+    /// Python's `d or {}`.
+    pub fn d(&self) -> Value {
+        self.data.clone().filter(truthy).unwrap_or_else(|| json!({}))
+    }
+
+    /// Python's `d and ...`: data that is there and not empty.
+    pub fn ok(&self) -> bool {
+        self.data.as_ref().is_some_and(truthy)
+    }
+
+    /// Python's `d or text`, for a detail.
+    pub fn shown(&self) -> Value {
+        self.data.clone().filter(truthy).unwrap_or_else(|| json!(self.text))
+    }
+}
+
+impl DazCheck {
+    pub fn must(&mut self, name: &str, ok: bool, detail: Value) -> Step {
+        if self.check(name, ok, detail) { Ok(()) } else { Err(Stop(name.to_string())) }
+    }
+
+    /// What Daz Studio reads itself, from the scene script: `op` with `fields`, answered within 90 s.
+    pub fn daz(&mut self, op: &str, fields: Value) -> Result<Value, Stop> {
+        self.n += 1;
+        let n = self.n;
+        let mut command = fields.as_object().cloned().unwrap_or_default();
+        command.insert("op".into(), json!(op));
+        let tmp = self.run.join(format!("cmd-{n}.tmp"));
+        fs::write(&tmp, util::ascii_json(&Value::Object(command))).expect("cmd file");
+        fs::rename(&tmp, self.run.join(format!("cmd-{n}.json"))).expect("cmd file");
+        let ack = self.run.join(format!("ack-{n}.json"));
+        // not there yet, or still being written: read again
+        let got = wait_until(|| read_json(&ack).filter(truthy), 90.0, 0.1)
+            .ok_or_else(|| Stop(format!("the scene script did not answer cmd-{n} ({op})")))?;
+        if !truthy(&get(&got, "ok")) {
+            return Err(Stop(format!("the scene script failed on cmd-{n} ({op}): {}", py_str(&get(&got, "error")))));
+        }
+        Ok(get(&got, "value"))
+    }
+
+    /// The scene as Daz Studio reads it: `props` are (node id, property name), `nodes` node ids.
+    pub fn state(&mut self, props: &[(Value, &str)], nodes: &[Value]) -> Result<Value, Stop> {
+        let props: Vec<Value> = props.iter().map(|(id, p)| json!({"id": id, "property": p})).collect();
+        self.daz("state", json!({"props": props, "nodes": nodes}))
+    }
+
+    /// One tool call, kept in the record's `calls`; `args` null for none (sent as {}).
+    pub fn called(&mut self, name: &str, args: Value, timeout_s: f64) -> Called {
+        let sent = if args.is_null() { json!({}) } else { args.clone() };
+        let (r, seconds) = self.client().tool_with(name, sent, timeout_s, None);
+        let text = text_of(&r);
+        let call = json!({"tool": name, "args": args, "error": is_error(&r), "seconds": seconds,
+            "text": clip(&text, 400)});
+        match self.data.get_mut("calls") {
+            Some(Value::Array(calls)) => calls.push(call),
+            _ => {
+                self.data.insert("calls".into(), json!([call]));
+            }
+        }
+        let data = if is_error(&r) { None } else { serde_json::from_str(&text).ok() };
+        Called { r, data, text, seconds }
+    }
+
+    /// Whether a call is refused as invalid arguments with `words` in the message; and the message.
+    pub fn refused(&mut self, name: &str, args: Value, words: &str) -> (bool, String) {
+        let c = self.called(name, args, 90.0);
+        (is_error(&c.r) && c.text.contains("invalid_arguments") && c.text.contains(words), c.text)
+    }
+
+    /// The final result of a call that may have become a job (a slow load): wait_for_job until it is not 'running'.
+    pub fn follow(&self, mut r: Value) -> Value {
+        while !is_error(&r) {
+            let Ok(d) = serde_json::from_str::<Value>(&text_of(&r)) else { return r };
+            if !(d.is_object() && get(&d, "status") == "running" && truthy(&get(&d, "job"))) {
+                return r;
+            }
+            r = self.client().tool_with("wait_for_job", json!({"job": get(&d, "job")}), 90.0, None).0;
+        }
+        r
+    }
+}
+
+/// `accept daz-check <item> <run folder>` of a check that talks to a scene script: `steps` in order, then that Daz
+/// Studio is not left busy and the mailbox clean; a failed must() skips the rest, a crash is a failed check. Then
+/// stop.json tells the scene script to clear the scene and write result.json (closing Daz would ask to save it
+/// otherwise), and check.json is written. The exit code: 0 when every check passed.
+pub fn run_steps(args: &[String], item: &str, steps: impl FnOnce(&mut DazCheck) -> Step) -> u8 {
+    let [run] = args else {
+        println!("usage: cargo xtask accept daz-check {item} <run folder>");
+        return 2;
+    };
+    let run = std::path::absolute(run).unwrap_or_else(|_| run.into());
+    let mut c = DazCheck::new(&run);
+    c.data.insert("calls".into(), json!([]));
+    let outcome = catch_unwind(AssertUnwindSafe(|| -> Step {
+        steps(&mut c)?;
+        let p = wait_until(|| c.idle(), 30.0, 0.1);
+        c.check("Daz Studio is not left busy", p.is_some(), p.unwrap_or(Value::Null));
+        let left = c.leftovers();
+        c.check("mailbox left clean (rule M7)", left.is_empty(), json!(left));
+        Ok(())
+    }));
+    match outcome {
+        Ok(Ok(())) => {}
+        Ok(Err(Stop(why))) => {
+            c.check("later checks skipped", false, json!(why));
+        }
+        Err(payload) => {
+            let presence = c.presence().map_or("None".into(), |p| p.to_string());
+            c.check("check ran", false, json!(format!("{}; presence then: {presence}", panic_text(&*payload))));
+        }
+    }
+    if let Some(client) = c.client.take() {
+        client.close();
+    }
+    let _ = fs::write(run.join("stop.json"), "{}");
+    let result = run.join("result.json");
+    wait_until(|| result.exists().then_some(()), 60.0, 0.1);
+    c.finish(None)
+}
+
+// ---------------------------------------------------------------- the driver side
+
+/// One daz-run of a scene script with this program's check, and the record its driver keeps.
+pub struct Driven {
+    pub record: Map<String, Value>,
+    pub run: PathBuf,
+    pub summary: Value,
+    /// check.json, null when the check wrote none.
+    pub inner: Value,
+}
+
+/// A daz-run of tests/daz/<scene> as instance Mc<instance> with `job`, the check `accept daz-check <item>` and
+/// daz-run's `flags`; `record` gets driver_exit, seconds, checks, run, summary and the check's checks and record.
+/// Else the exit code: 3 for a Daz Studio that is open, 1 for a run that gave no run folder (said).
+pub fn drive(mut record: Map<String, Value>, item: &str, scene: &str, instance: &str, job: &Value, then_s: u32,
+    flags: &[&str]) -> Result<Driven, u8> {
+    let tmp = util::TempDir::new(&format!("dbmcp-item{item}-")).expect("a temporary folder");
+    let job_file = tmp.path().join("job.json");
+    fs::write(&job_file, util::ascii_json(job)).expect("job.json");
+    let scene = util::root().join("tests").join("daz").join(scene);
+    let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
+        instance.into(), "--job".into(), job_file.display().to_string(), "--timeout".into(), "300".into(),
+        "--then-check".into(), item.into(), "--then-timeout".into(), then_s.to_string()];
+    cmd.extend(flags.iter().map(|f| f.to_string()));
+    let r = daz_run(&cmd);
+    record.insert("driver_exit".into(), json!(r.exit));
+    record.insert("seconds".into(), json!(r.seconds));
+    record.entry("checks").or_insert_with(|| json!([]));
+    let Some(run) = r.run.clone().filter(|_| r.exit != 3) else {
+        println!("{}", r.output());
+        return Err(if r.exit == 3 { 3 } else { 1 });
+    };
+    record.insert("run".into(), json!(run.display().to_string()));
+    let summary = run_json(&run.join("summary.json")).unwrap_or(Value::Null);
+    record.insert("summary".into(), summary.clone());
+    let inner = run_json(&run.join("check.json")).unwrap_or(Value::Null);
+    let mut d = Driven { record, run, summary, inner };
+    if d.inner.is_null() {
+        d.check(&format!("the check (accept daz-check {item}) ran"), false, get(&d.summary, "thenExit"));
+    } else {
+        let checks = get(&d.inner, "checks").as_array().cloned().unwrap_or_default();
+        if let Some(Value::Array(all)) = d.record.get_mut("checks") {
+            all.extend(checks);
+        }
+        d.record.insert("record".into(), get(&d.inner, "record"));
+    }
+    Ok(d)
+}
+
+impl Driven {
+    pub fn check(&mut self, name: &str, ok: bool, detail: Value) {
+        if let Some(Value::Array(all)) = self.record.get_mut("checks") {
+            all.push(json!({"check": name, "ok": ok, "detail": detail}));
+        }
+    }
+
+    /// What the scene script wrote when it stopped (result.json), null when it wrote none.
+    pub fn scene_result(&self) -> Value {
+        run_json(&self.run.join("result.json")).unwrap_or(Value::Null)
+    }
+
+    /// The real profile and DazScriptServer's settings and token unchanged (or put back), under `name`; the
+    /// instance folder and key removed.
+    pub fn cleanup_checks(&mut self, name: &str) {
+        let profile = get(&self.summary, "realProfile");
+        let unchanged = profile.as_object().is_some_and(|p| {
+            !p.is_empty() && p.values().all(|v| v == "unchanged" || v == "changed, restored")
+        });
+        self.check(name, unchanged, profile);
+        let s = &self.summary;
+        let removed = truthy(&get(s, "instanceRemoved")) && !truthy(&get(s, "leftAfterCleanup"));
+        let detail = json!({"created": get(s, "instanceCreated"), "left": get(s, "leftAfterCleanup")});
+        self.check("instance folder and key removed", removed, detail);
+    }
+
+    /// Prints the checks, writes work/daz-runs/<name>-<started>.json and says `label`: PASS or FAIL; the exit code.
+    pub fn finish(self, name: &str, label: &str) -> u8 {
+        let checks = get(&Value::Object(self.record.clone()), "checks").as_array().cloned().unwrap_or_default();
+        for c in &checks {
+            let ok = c["ok"] == true;
+            let tail = if ok { String::new() } else { format!(": {}", py_str(&c["detail"])) };
+            println!("{}{}{tail}", if ok { "ok   " } else { "FAIL " }, py_str(&c["check"]));
+        }
+        let started = py_str(&get(&Value::Object(self.record.clone()), "started"));
+        let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
+        let _ = fs::create_dir_all(path.parent().unwrap());
+        crate::live::write_json(&path, &Value::Object(self.record));
+        let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
+        println!("record: {}", path.display());
+        println!("{label}: {}", if ok { "PASS" } else { "FAIL" });
+        if ok { 0 } else { 1 }
+    }
+}
+
+/// The record a driver starts with: when it started, `--repo-scripts` (when the item has it) and the plugin.
+pub fn record_start(repo_scripts: Option<bool>, digest: &str) -> Map<String, Value> {
+    let mut record = Map::new();
+    record.insert("started".into(), json!(crate::win::local_compact()));
+    if let Some(r) = repo_scripts {
+        record.insert("repo_scripts".into(), json!(r));
+    }
+    record.insert("plugin_sha256".into(), json!(digest));
+    record
 }

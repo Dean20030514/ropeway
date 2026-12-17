@@ -12,6 +12,9 @@ tools of plan item 4a on the user's content library (read only: nothing is writt
 say with what Daz Studio reads, one undo step per change included (rule D6). The run has Daz's prompts on, so the
 "new figure or preset?" question is tested for real; that case comes last. Writes check.json into the run folder and
 prints one line per check. Exit code 0 = every check passed. Rules: protocol/SPEC.md (named in each check).
+
+Kept only because tests/daz/check_item22.py builds on its Check (plan item 37 ports item 22 next and removes both);
+the item 4a acceptance itself is `cargo xtask accept daz 4a` (xtask/src/accept/daz4a.rs).
 """
 
 import base64

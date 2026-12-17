@@ -299,6 +299,11 @@
   - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`，装的就是这次编的），五轮各起一次隔离 Daz（McItem2Tools、Raw、Off、Modal、Cursor）。两边都是 76 条全过（`work/daz-runs/item2-20261217-131236.json`、`item2-20261217-131747.json`），每轮逐条相同，每轮的键和 record 的键相同。Rust 版各轮 28、27、32、132、52 秒。modal 一轮两边都碰到 DAZ 自己的欢迎框接着弹出、实例 90 秒后被强制结束（和 12-08 记录的一样，不替用户点），检查照预期报出了它。每次都由驱动删掉了实例目录和注册表键；跑之前告诉了 Ferry 会话。
   - 负向对照：只跑 tools 一轮，把 “summary counts” 的骨骼数预期加 1，这条变红（25 过 1 不过，`item2-20261217-132249.json`），已还原。
   - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查）；不认识的选项直接拒绝（原版忽略）。
+- 2026-12-17 实测第九批（第 4a、11、13 项，Daz）：
+  - 做了什么：`tests/daz/accept_item4a.py`、`accept_item11.py`、`accept_item13.py` 和 `check_item13.py` 改写成 `xtask/src/accept/daz4a.rs`、`daz11.rs`、`daz13.rs`（`cargo xtask accept daz 4a|11|13`，运行中的检查是 `accept daz-check <项>`）。和场景脚本 `item4a_scene.dsa` 往来的部分（cmd/ack 文件、按步骤跑、失败的 must 跳过后面的检查、最后写 stop.json 再等 result.json）和驱动这边共用的部分（写 job、跑 daz-run、并入内层检查、清理检查、写记录）放进 `daz.rs`，第 11、13 项共用一个驱动。检查的名字和顺序照原样。`check_item4a.py`、`check_item11.py` 先留着：第 22 项的 Python 检查继承它们，下一批改第 22 项时一起删。文档：acceptance.md 三行、SPEC.md 两处，`item4a_scene.dsa`、`daz_stub.js`、`accept_item22.py` 各一处注释，`check_item4a.py`、`check_item11.py` 的说明各加一段。
+  - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`），每项各起一次隔离 Daz（McItem4a、McItem11、McItem13）。六次全过：第 4a 项两边 42 条（`work/daz-runs/item4a-20261217-133638.json`、`item4a-20261217-133917.json`），第 11 项 21 条（`item11-20261217-134148.json`、`item11-20261217-134354.json`，Iray 约 93 秒，心跳最大间隔约 5 秒），第 13 项 30 条（`item13-20261217-134605.json`、`item13-20261217-134643.json`）；三项都是逐条同名、同序、同结果，记录的键相同。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。
+  - 负向对照：第 13 项把前臂 YRotate 第二个键的预期从 20 改成 21，只有这一条变红（`item13-20261217-135057.json`，退出码 1），已还原。
+  - 和原版的出入：与前几批相同。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

@@ -3,8 +3,10 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 4a acceptance, Daz side (tests/daz/accept_item4a.py runs it through cargo xtask daz-run): writes done.json
-// at once, then keeps running and answers tests/daz/check_item4a.py with what Daz Studio itself reads, without the
+// Plan items 4a, 11 and 13 acceptance, Daz side (`cargo xtask accept daz 4a`, 11 and 13 run it through daz-run):
+// writes done.json at once, then keeps running and answers the check (`accept daz-check <item>`,
+// xtask/src/accept/daz4a.rs, daz11.rs, daz13.rs; tests/daz/check_item22.py builds on check_item4a.py's copy) with
+// what Daz Studio itself reads, without the
 // tool script's code. The check writes cmd-<n>.json (n = 1, 2, ...); this script answers each with ack-<n>.json:
 //   {"op": "state", "props": [{"id": <element id>, "property": <name>}]}  nodes, undo caption, viewport camera,
 //        render settings, the load-dialog settings, and the named property values

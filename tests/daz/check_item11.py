@@ -14,6 +14,9 @@ a job after about 50 s, a call meanwhile is told Daz Studio is busy, wait_for_jo
 Then: the PNG is the size asked, the preview its picture at 1024 px, Iray ran for about the time asked, the presence
 stayed fresh and busy, and the render settings, viewport and undo list are as before. Writes check.json into the run
 folder. Exit code 0 = every check passed. Rules: protocol/SPEC.md S17 with D2, D10, M13.
+
+Kept only because tests/daz/check_item22.py builds on its Check (plan item 37 ports item 22 next and removes both);
+the item 11 acceptance itself is `cargo xtask accept daz 11` (xtask/src/accept/daz11.rs).
 """
 
 import base64

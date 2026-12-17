@@ -267,7 +267,7 @@ pub fn check_main(args: Vec<String>) -> u8 {
         let presence = c.presence().map_or("None".into(), |p| p.to_string());
         c.check("check ran", false, json!(format!("{}; presence then: {presence}", panic_text(&*payload))));
     }
-    c.finish(&mode)
+    c.finish(Some(&mode))
 }
 
 /// A request sent straight into the inbox, looked at 3 s later: (claimed, withdrawn).

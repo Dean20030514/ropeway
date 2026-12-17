@@ -13,12 +13,15 @@
 use std::fmt;
 
 pub mod axes;
+pub mod lights;
 pub mod num;
 pub mod png;
+pub mod retarget;
 pub mod rotation;
 pub mod shells;
 pub mod strands;
 pub mod subd;
+pub mod text;
 
 /// An error as the Python code raised it: each kind is the Python exception the binding raises.
 #[derive(Clone, Debug)]

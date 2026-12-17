@@ -11,8 +11,10 @@ license = "GPL-3.0-or-later"
 description = "Ferry's exchange format library (plan item 29): what src/dbb_format did in Python, without Python"
 publish = false
 
-# flate2: the PNG writer's zlib stream and CRC
+# serde_json: records as JSON values (preserve_order keeps a record's keys in order, float_roundtrip reads numbers
+# back as written); flate2: the PNG writer's zlib stream and CRC
 [dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
 
 # the subd tests compare digests of the index arrays

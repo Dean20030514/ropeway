@@ -17,17 +17,28 @@ import unittest
 
 import _support
 import dbb_format
-from dbb_format import _core, axes, formula, png, rotation, shells, strands, subd
+from dbb_format import _core, axes, formula, lights, png, retarget, rotation, shells, strands, subd
 
-MODULES = ("axes", "png", "rotation", "shells", "strands", "subd")
+MODULES = ("axes", "lights", "png", "retarget", "rotation", "shells", "strands", "subd")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
     "axes": {"matrix_to_blender": "(m)", "matrix_to_daz": "(m)", "point_to_blender": "(p)", "point_to_daz": "(p)",
              "points_to_blender_flat": "(points)", "quat_to_blender": "(q)", "quat_to_daz": "(q)",
              "quat_to_matrix": "(q)", "transform_point": "(m, p)", "vector_to_blender": "(v)", "vector_to_daz": "(v)"},
+    "lights": {"_mul": "(a, b)", "_rot": "(axis, degrees)", "blender_light": "(light)", "candela": "(light)",
+               "dome_mapping": "(env)", "dome_matrix": "(env)", "emission_strength": "(units, value, efficacy=15.0)",
+               "euler_xyz": "(m)", "exposure": "(tm)", "exposure_scale": "(tm)", "flux": "(light)",
+               "ies_flux": "(text)", "ies_scale": "(text, light)", "light_rgb": "(light)", "linear_color": "(color)",
+               "luminance": "(rgb)", "sky_ratios": "(elevation)", "sky_rotation": "(x, y)", "sky_strength": "(sky)",
+               "sky_world": "(sky)", "spot_cos": "(light)", "spot_exponent": "(light)",
+               "spot_profile": "(light, angle)", "sun_direction": "(sky)", "temperature_rgb": "(kelvin)"},
     "png": {"encode_gray16": "(width, height, values)", "encode_gray16_raw": "(width, height, raw)",
             "read_gray16": "(path)", "write_gray16": "(path, width, height, values)"},
+    "retarget": {"bone_map": "(source_names, target_names, kind=None, leaves=())",
+                 "canonical_pairs": "(mapping, source_kind_, target_kind_)", "is_leaf": "(name, children=0)",
+                 "normalize": "(name)", "source_kind": "(names)", "target_kind": "(names)",
+                 "twist_pairs": "(target_kind_, mapping)"},
     "rotation": {"axis_angle_quat": "(axis, degrees)", "channel_rotation": "(channels, rotation_order)",
                  "channels_from_matrix": "(r, rotation_order)", "channels_near": "(r, rotation_order, near)",
                  "compatible_euler": "(eul, old)", "euler_solutions": "(r, rotation_order)",
@@ -44,7 +55,14 @@ SIGNATURES = {
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
+    "lights": {"EMISSION_CD": float, "EMISSION_UNITS": dict, "IES_K": float, "LUX": float, "PLAIN_AREA": float,
+               "POINT_FLUX": float, "SKY_K": float, "SKY_MULTIPLIER": float, "SKY_TABLE": tuple, "SPOT_PLAIN": float,
+               "SPOT_PLAIN_EXPONENT": float, "SPOT_SHAPE_POWER": dict, "TONE_ISO": float, "TONE_ISO0": float,
+               "TONE_OFF": float, "_C": list, "_CT": list},
     "png": {"SIGNATURE": bytes},
+    "retarget": {n: tuple for n in ("CALIBRATED", "ESSENTIAL", "FEET", "FINGERS", "G38_MIDDLE", "G38_SIDE", "LEFT",
+                                    "SIDES", "UP_FROM", "UP_TO")}
+    | {n: dict for n in ("FINGERPRINTS", "SOURCES", "SOURCE_LABELS", "TARGETS", "TARGET_LABELS", "TWISTS")},
     "rotation": {"AXES": dict, "ORDERS": tuple},
     "strands": {"MIN_POINTS": int, "STRAND_DIR": str},
     "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
@@ -153,6 +171,21 @@ class ModulesTest(unittest.TestCase):
         self.assertIs(type(subd.counts(8, 6, 12, 1)), tuple)
         with self.assertRaises(subd.SubdError):
             subd.grid(CUBE, 8, 5)
+
+    def test_lights(self):
+        self.assertIs(type(lights.temperature_rgb(6500)), list)
+        self.assertIs(type(lights.emission_strength("cd/m^2", 5)), tuple)
+        self.assertIs(type(lights.sky_ratios(30)[0]), list)
+        with self.assertRaises(ValueError):
+            lights.blender_light({"kind": "point", "photometric": True, "flux": float("nan"), "color": [1, 1, 1]})
+
+    def test_retarget(self):
+        # a bone with children is never a leaf, whatever its name (the binding checks this before the name rules)
+        self.assertEqual([retarget.is_leaf("LeftToe_End"), retarget.is_leaf("LeftToe_End", children=1),
+                          retarget.is_leaf("LeftToe_End", 0)], [True, False, True])
+        mapping = retarget.bone_map(["Hips", "Spine"], list(retarget.TARGETS["genesis9"].values()))
+        self.assertEqual(list(mapping), ["source", "target", "map", "unknown", "missing"])
+        self.assertIs(type(retarget.source_kind(["Hips"])), tuple)
 
 
 if __name__ == "__main__":

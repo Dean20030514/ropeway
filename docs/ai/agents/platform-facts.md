@@ -1113,7 +1113,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 
 Iray renders of a grey plane (Iray Uber, diffuse only) lit by one light, the dome, an emitting plate and the tone
 mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Light`); constants in
-`src/dbb_format/lights.py`.
+`crates/dbb-format/src/lights.rs`.
 
 - Properties, by name: lights `Illumination` (enum by index: Off, Diffuse Only, Specular Only, On), `Color`
   (`DzColorProperty`, 8-bit with gamma 2.2), `Intensity`, `Intensity Scale`, `Photometric Mode`, `Flux` (lm; a distant

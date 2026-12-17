@@ -16,7 +16,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyFloat, PyInt, PyList, PyTuple};
 
 mod axes;
+mod lights;
 mod png;
+mod retarget;
 mod rotation;
 mod shells;
 mod strands;
@@ -252,7 +254,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let subs = [
         axes::module(py)?,
+        lights::module(py)?,
         png::module(py)?,
+        retarget::module(py)?,
         rotation::module(py)?,
         shells::module(py)?,
         strands::module(py)?,

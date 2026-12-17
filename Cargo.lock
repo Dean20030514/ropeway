@@ -29,6 +29,7 @@ version = "0.0.0"
 dependencies = [
  "ferry-sha256",
  "flate2",
+ "serde_json",
 ]
 
 [[package]]
@@ -37,6 +38,7 @@ version = "0.0.0"
 dependencies = [
  "dbb-format",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]

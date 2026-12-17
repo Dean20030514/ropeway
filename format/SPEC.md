@@ -799,7 +799,7 @@ may hold lights or an environment only.
 - Units in Blender: world strength 1 (radiance 1) is Daz's dome at Environment Intensity 1 with a white map; lights,
   emission and the tone mapper are measured against it (Iray, DS 6.26, a grey plane; platform-facts.md "Lights and
   environment";
-  `src/dbb_format/lights.py` holds the model and its constants):
+  `crates/dbb-format/src/lights.rs` holds the model and its constants):
   - 1 lux of an Iray light is Blender irradiance `LUX` = 5.06e-5 (a sun of that strength).
   - Photometric lights emit `flux x intensity` (Intensity Scale is ignored). A point light (`shape` point) shines
     4 times what an isotropic light of that flux would; sphere, disc and rectangle lights emit their flux once.

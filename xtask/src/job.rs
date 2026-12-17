@@ -13,6 +13,11 @@ use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJob
 
 pub struct Tree(HANDLE);
 
+// SAFETY: a job object's handle may be used from any thread; Tree only passes it to TerminateJobObject and
+// CloseHandle, which Windows makes safe to call from any thread.
+unsafe impl Send for Tree {}
+unsafe impl Sync for Tree {}
+
 impl Tree {
     /// A new job object holding `child`, and from now on every process `child` starts; Err(Windows error code).
     /// A process `child` started before this call stays outside (a Python script has not started one by then).

@@ -9,6 +9,7 @@
 
 use std::process::ExitCode;
 
+mod accept;
 mod blender;
 mod blender_ext;
 mod check;
@@ -22,6 +23,7 @@ mod fake;
 mod job;
 #[cfg(test)]
 mod license_headers;
+mod live;
 mod pyd;
 mod release;
 mod sha256;
@@ -42,6 +44,8 @@ mod catalog;
 use dbmcp_mailbox::{mailbox, records, text};
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
+  accept <side> <item> [options]
+      a plan item's live acceptance in Blender, Daz Studio or the installer (heavy; cargo xtask accept lists them)
   check [--only-this-python]
       build dbmcp.exe, cargo test, then every tests/test_*.py with this Python and the Python inside Blender 5.2 and 5.3
   build-blender-ext [--out <folder>] [--zip] [--debug]
@@ -69,6 +73,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
     let code = match args.first().map(String::as_str) {
+        Some("accept") => accept::main(rest),
         Some("check") => check::main(rest),
         Some("build-blender-ext") => blender_ext::main(rest),
         Some("build-daz-plugin") => daz_plugin::main(rest),

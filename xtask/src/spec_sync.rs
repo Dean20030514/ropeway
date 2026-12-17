@@ -7,8 +7,9 @@
 //! checked against the mailbox crate's RECORDS by its own test (mailbox/src/records.rs `records_match_the_spec`).
 //!
 //! The tests looked at: the Python unit tests (tests/test_*.py), the live checks in an isolated Daz Studio or Blender
-//! (tests/daz/, tests/blender/: D1, D2, B1, B2, B4 need the program), and the Rust unit tests, the part of each file
-//! under rust/src and mailbox/src from `#[cfg(test)]` on, with the Rust integration tests (rust/tests/) whole.
+//! (tests/daz/, tests/blender/ and, ported to Rust, xtask/src/accept/: D1, D2, B1, B2, B4 need the program), and the
+//! Rust unit tests, the part of each file under rust/src and mailbox/src from `#[cfg(test)]` on, with the Rust
+//! integration tests (rust/tests/) whole.
 
 use crate::util;
 use std::collections::BTreeSet;
@@ -93,7 +94,8 @@ fn rules_tested(root: &Path) -> BTreeSet<String> {
             texts.push(text.find("#[cfg(test)]").map(|i| text[i..].to_string()).unwrap_or_default());
         }
     }
-    for path in files_in(&root.join("rust").join("tests"), |n| n.ends_with(".rs")) {
+    let accept = root.join("xtask").join("src").join("accept");
+    for path in files_in(&root.join("rust").join("tests"), |n| n.ends_with(".rs")).into_iter().chain(files_in(&accept, |n| n.ends_with(".rs"))) {
         texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
     }
     texts.iter().flat_map(|t| rules_named(t)).collect()

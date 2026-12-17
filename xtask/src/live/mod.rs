@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+//! What the live checks (`cargo xtask accept`, plan item 37) share: Python's reading of JSON values, the tool
+//! results' text and images, rule S20's lean results, and the record of checks each run writes. Ported from
+//! tests/mcp_client.py and the drivers' Run classes; the MCP client is `client`, Blender runs are `blender`.
+//! Every live check is heavy: one at a time, never in a subagent (AGENTS.md).
+
+pub mod blender;
+pub mod client;
+
+use serde_json::{Map, Value, json};
+use std::fs;
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Python's truth value of a JSON value: null, false, 0, "", [] and {} are false.
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// Python's == between JSON values: numbers by value (1 == 1.0, True == 1), objects whatever their key order.
+pub fn py_eq(a: &Value, b: &Value) -> bool {
+    fn number(v: &Value) -> Option<f64> {
+        match v {
+            Value::Number(n) => n.as_f64(),
+            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+            _ => None,
+        }
+    }
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| py_eq(p, q)),
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
+        }
+        (Value::Null, Value::Null) => true,
+        (Value::String(x), Value::String(y)) => x == y,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        _ => matches!((number(a), number(b)), (Some(x), Some(y)) if x == y),
+    }
+}
+
+/// `v[key]` as Python's subscript: a missing key ends the run (Python's KeyError) instead of reading as null.
+pub fn at<'a>(v: &'a Value, key: &str) -> &'a Value {
+    v.get(key).unwrap_or_else(|| panic!("no {key:?} in {}", clip(&v.to_string(), 600)))
+}
+
+/// Python's text[:n]: the first `n` characters.
+pub fn clip(text: &str, n: usize) -> String {
+    text.chars().take(n).collect()
+}
+
+/// Python's text[-n:]: the last `n` characters.
+pub fn tail(text: &str, n: usize) -> String {
+    let count = text.chars().count();
+    text.chars().skip(count.saturating_sub(n)).collect()
+}
+
+/// A Python bool as Python prints it, for details kept as Python's drivers wrote them.
+pub fn py_bool(b: bool) -> &'static str {
+    if b { "True" } else { "False" }
+}
+
+/// os.path.normcase on Windows: lower case, backslashes.
+pub fn normcase(path: &str) -> String {
+    path.replace('/', "\\").to_lowercase()
+}
+
+/// round(x, digits)
+pub fn round(x: f64, digits: i32) -> f64 {
+    let scale = 10f64.powi(digits);
+    (x * scale).round() / scale
+}
+
+/// The first value `test` gives within `timeout_s`, asked every `poll_s`; None when the time ran out.
+pub fn wait_until<T>(mut test: impl FnMut() -> Option<T>, timeout_s: f64, poll_s: f64) -> Option<T> {
+    let end = Instant::now() + Duration::from_secs_f64(timeout_s);
+    while Instant::now() < end {
+        if let Some(value) = test() {
+            return Some(value);
+        }
+        std::thread::sleep(Duration::from_secs_f64(poll_s));
+    }
+    None
+}
+
+/// A JSON file, None when it is not there or does not parse.
+pub fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+// ---------------------------------------------------------------- tool results
+
+/// The text of a tool result's text blocks, one per line.
+pub fn text_of(result: &Value) -> String {
+    let blocks = result["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let texts: Vec<&str> =
+        blocks.iter().filter(|b| b["type"] == "text").map(|b| at(b, "text").as_str().unwrap_or_default()).collect();
+    texts.join("\n")
+}
+
+/// The JSON a tool result's text holds; one that does not parse ends the run.
+pub fn data_of(result: &Value) -> Value {
+    let text = text_of(result);
+    serde_json::from_str(&text)
+        .unwrap_or_else(|_| panic!("not JSON (isError {}): {}", result["isError"], clip(&text, 1000)))
+}
+
+/// A tool result that says it failed.
+pub fn is_error(result: &Value) -> bool {
+    truthy(&result["isError"])
+}
+
+/// The image blocks of a tool result.
+pub fn images(result: &Value) -> Vec<&Value> {
+    result["content"].as_array().map(|b| b.iter().filter(|b| b["type"] == "image").collect()).unwrap_or_default()
+}
+
+const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
+const USUALLY_FALSE: [&str; 13] = [
+    "selected",
+    "active",
+    "hidden",
+    "hide",
+    "hide_viewport",
+    "hide_render",
+    "locked",
+    "alias",
+    "needs_save",
+    "more",
+    "truncated",
+    "negative",
+    "use_dof",
+];
+const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
+
+/// A read tool's result as rule S20 leaves it (src/dbmcp/pyrun.py `lean`, the reference the Python drivers used; the
+/// server's own is rust/src/content.rs, which needs the server's modules): without keys whose value is null or an
+/// empty list or object, the flags at their usual value, and `<name>_total` equal to the length of the list `<name>`.
+pub fn lean(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(lean).collect()),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, v) in map {
+                if AS_IS.contains(&k.as_str()) {
+                    out.insert(k.clone(), v.clone());
+                    continue;
+                }
+                let v = lean(v);
+                let empty = match &v {
+                    Value::Null => true,
+                    Value::Array(a) => a.is_empty(),
+                    Value::Object(o) => o.is_empty(),
+                    _ => false,
+                };
+                if empty
+                    || (v == Value::Bool(true) && USUALLY_TRUE.contains(&k.as_str()))
+                    || (v == Value::Bool(false) && USUALLY_FALSE.contains(&k.as_str()))
+                {
+                    continue;
+                }
+                out.insert(k.clone(), v);
+            }
+            let totals: Vec<String> = out.keys().filter(|k| k.ends_with("_total")).cloned().collect();
+            for k in totals {
+                if let Some(Value::Array(listed)) = map.get(&k[..k.len() - "_total".len()])
+                    && py_eq(&out[&k], &json!(listed.len()))
+                {
+                    out.shift_remove(&k);
+                }
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+// ---------------------------------------------------------------- images
+
+/// base64 (the standard alphabet, padding optional) to bytes; anything else ends the run.
+pub fn b64decode(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {:?}", c as char),
+    };
+    let bytes: Vec<u8> = text.bytes().filter(|&c| c != b'=').collect();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks(4) {
+        let v: Vec<u32> = chunk.iter().map(|&c| u32::from(value(c))).collect();
+        let n = v.iter().enumerate().fold(0u32, |n, (i, x)| n | (x << (18 - 6 * i)));
+        out.push((n >> 16) as u8);
+        if v.len() > 2 {
+            out.push((n >> 8) as u8);
+        }
+        if v.len() > 3 {
+            out.push(n as u8);
+        }
+    }
+    out
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn be32(data: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// (width, height) of a PNG, None for anything else.
+pub fn png_size(data: &[u8]) -> Option<(u32, u32)> {
+    if !data.starts_with(PNG) {
+        return None;
+    }
+    Some((be32(data, 16)?, be32(data, 20)?))
+}
+
+/// Rows of (r, g, b).
+pub type Rows = Vec<Vec<[u8; 3]>>;
+
+/// (width, height, rows of (r, g, b)) of an 8-bit RGB or RGBA PNG without interlacing, else None.
+pub fn png_pixels(data: &[u8]) -> Option<(usize, usize, Rows)> {
+    if !data.starts_with(PNG) {
+        return None;
+    }
+    let (mut i, mut idat, mut header) = (8, Vec::new(), None);
+    while i + 8 <= data.len() {
+        let length = be32(data, i)? as usize;
+        let kind = &data[i + 4..i + 8];
+        let body = &data[(i + 8).min(data.len())..(i + 8 + length).min(data.len())];
+        if kind == b"IHDR" && body.len() >= 13 {
+            header = Some((be32(body, 0)? as usize, be32(body, 4)? as usize, body[8], body[9], body[12]));
+        } else if kind == b"IDAT" {
+            idat.extend_from_slice(body);
+        }
+        i += 12 + length;
+    }
+    let (width, height, depth, color, interlace) = header?;
+    if depth != 8 || !matches!(color, 2 | 6) || interlace != 0 {
+        return None;
+    }
+    let n = if color == 2 { 3 } else { 4 };
+    let mut raw = Vec::new();
+    flate2::read::ZlibDecoder::new(idat.as_slice()).read_to_end(&mut raw).ok()?;
+    let stride = width * n;
+    let (mut rows, mut prev) = (Vec::with_capacity(height), vec![0u8; stride]);
+    for y in 0..height {
+        let start = y * (stride + 1);
+        let kind = *raw.get(start)?;
+        let mut line = raw.get(start + 1..start + 1 + stride)?.to_vec();
+        for x in 0..stride {
+            let a = if x >= n { line[x - n] } else { 0 };
+            let (b, c) = (prev[x], if x >= n { prev[x - n] } else { 0 });
+            let add = match kind {
+                1 => a,
+                2 => b,
+                3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                4 => {
+                    let p = i16::from(a) + i16::from(b) - i16::from(c);
+                    let (pa, pb, pc) = ((p - i16::from(a)).abs(), (p - i16::from(b)).abs(), (p - i16::from(c)).abs());
+                    if pa <= pb && pa <= pc {
+                        a
+                    } else if pb <= pc {
+                        b
+                    } else {
+                        c
+                    }
+                }
+                _ => 0,
+            };
+            line[x] = line[x].wrapping_add(add);
+        }
+        rows.push(line.chunks(n).map(|p| [p[0], p[1], p[2]]).collect());
+        prev = line;
+    }
+    Some((width, height, rows))
+}
+
+/// (width, height) of a baseline or progressive JPEG, None for anything else.
+pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2;
+    while data.starts_with(b"\xff\xd8") && i + 9 < data.len() {
+        if data[i] != 0xFF {
+            return None;
+        }
+        let (marker, length) = (data[i + 1], u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize);
+        if matches!(marker, 0xC0..=0xC2) {
+            let height = u16::from_be_bytes([data[i + 5], data[i + 6]]);
+            let width = u16::from_be_bytes([data[i + 7], data[i + 8]]);
+            return Some((u32::from(width), u32::from(height)));
+        }
+        i += 2 + length;
+    }
+    None
+}
+
+// ---------------------------------------------------------------- the record of a run
+
+/// The checks of one run, printed as they happen and written to check.json at the end.
+#[derive(Default)]
+pub struct Record {
+    pub results: Vec<Value>,
+}
+
+impl Record {
+    /// Records one check: its name, whether it passed and what was seen.
+    pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {
+        let shown = match &detail {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let tail = if truthy(&detail) { format!(": {shown}") } else { String::new() };
+        println!("{}{name}{tail}", if ok { "ok   " } else { "FAIL " });
+        self.results.push(json!({"check": name, "ok": ok, "detail": detail}));
+        ok
+    }
+
+    pub fn failed(&self) -> usize {
+        self.results.iter().filter(|r| r["ok"] != true).count()
+    }
+
+    /// Writes `{"results": [...], "failed": n}` and then `more` to `path`.
+    pub fn write(&self, path: &Path, more: Vec<(&str, Value)>) {
+        let mut out = json!({"results": self.results, "failed": self.failed()});
+        for (key, value) in more {
+            out[key] = value;
+        }
+        write_json(path, &out);
+    }
+}
+
+/// Writes `value` to `path` with one space per level, as the Python drivers' json.dump(indent=1) did.
+pub fn write_json(path: &Path, value: &Value) {
+    fn put(v: &Value, depth: usize, out: &mut String) {
+        let pad = |n: usize| format!("\n{}", " ".repeat(n));
+        match v {
+            Value::Array(items) if !items.is_empty() => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    out.push_str(if i == 0 { "" } else { "," });
+                    out.push_str(&pad(depth + 1));
+                    put(item, depth + 1, out);
+                }
+                out.push_str(&pad(depth));
+                out.push(']');
+            }
+            Value::Object(map) if !map.is_empty() => {
+                out.push('{');
+                for (i, (k, item)) in map.iter().enumerate() {
+                    out.push_str(if i == 0 { "" } else { "," });
+                    out.push_str(&pad(depth + 1));
+                    out.push_str(&Value::String(k.clone()).to_string());
+                    out.push_str(": ");
+                    put(item, depth + 1, out);
+                }
+                out.push_str(&pad(depth));
+                out.push('}');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    put(value, 0, &mut out);
+    fs::write(path, out).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+/// The message of a panic caught with catch_unwind.
+pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_else(|| "a panic".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_read_as_python_reads_them() {
+        for (v, t) in [(json!(null), false), (json!(0), false), (json!(0.0), false), (json!(""), false),
+            (json!([]), false), (json!({}), false), (json!(false), false), (json!(2), true), (json!("x"), true),
+            (json!([0]), true), (json!({"a": null}), true)] {
+            assert_eq!(truthy(&v), t, "{v}");
+        }
+        assert!(py_eq(&json!({"a": 1, "b": [1.0, true]}), &json!({"b": [1, 1], "a": 1.0})));
+        assert!(!py_eq(&json!({"a": 1}), &json!({"a": 1, "b": null})));
+        assert!(!py_eq(&json!("1"), &json!(1)));
+        assert!(!py_eq(&json!(null), &json!(false)));
+        assert_eq!((clip("中文abc", 3), tail("中文abc", 4)), ("中文a".to_string(), "文abc".to_string()));
+        assert_eq!(normcase("C:/Users/A b\\C"), "c:\\users\\a b\\c");
+    }
+
+    #[test]
+    fn lean_leaves_out_what_rule_s20_does() {
+        // the cases of rust/src/content.rs `lean_results`, which follow src/dbmcp/pyrun.py
+        let got = lean(&json!({"name": "a", "data": null, "children": [], "visible": true, "hide": false,
+            "selected": true, "modifiers": [{"name": "m", "show_viewport": true, "options": {}}],
+            "value": null, "custom_properties": {}, "items": [1, 2], "items_total": 2, "other_total": 2,
+            "nodes": [1], "nodes_total": 3}));
+        assert_eq!(got, json!({"name": "a", "selected": true, "modifiers": [{"name": "m"}], "value": null,
+            "custom_properties": {}, "items": [1, 2], "other_total": 2, "nodes": [1], "nodes_total": 3}));
+    }
+
+    #[test]
+    fn records_are_written_as_python_wrote_them() {
+        let dir = crate::util::TempDir::new("dbmcp-xtask-live-").unwrap();
+        let path = dir.path().join("check.json");
+        let value = json!({"results": [{"check": "a 中\n", "ok": true, "detail": {}}], "failed": 0, "e": [],
+            "f": [1, {"x": null}]});
+        write_json(&path, &value);
+        // json.dumps(value, ensure_ascii=False, indent=1), Python 3.14
+        let python = "{\n \"results\": [\n  {\n   \"check\": \"a 中\\n\",\n   \"ok\": true,\n   \"detail\": {}\n  }\n \
+            ],\n \"failed\": 0,\n \"e\": [],\n \"f\": [\n  1,\n  {\n   \"x\": null\n  }\n ]\n}";
+        assert_eq!(fs::read_to_string(&path).unwrap(), python);
+    }
+
+    #[test]
+    fn images_are_read() {
+        // a 2x1 RGB PNG with a Sub filter: magenta, then the same plus (0, 1, 0)
+        let raw = [1u8, 255, 0, 255, 0, 1, 0];
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut z, &raw).unwrap();
+        let idat = z.finish().unwrap();
+        let mut png = PNG.to_vec();
+        let chunk = |png: &mut Vec<u8>, kind: &[u8], body: &[u8]| {
+            png.extend((body.len() as u32).to_be_bytes());
+            png.extend(kind);
+            png.extend(body);
+            png.extend([0; 4]); // the CRC is not read
+        };
+        chunk(&mut png, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+        chunk(&mut png, b"IDAT", &idat);
+        chunk(&mut png, b"IEND", &[]);
+        assert_eq!(png_size(&png), Some((2, 1)));
+        assert_eq!(png_pixels(&png), Some((2, 1, vec![vec![[255, 0, 255], [255, 1, 255]]])));
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 11, 8, 0, 48, 0, 64, 3, 0, 0];
+        assert_eq!(jpeg_size(&jpeg), Some((64, 48)));
+        assert_eq!(jpeg_size(b"GIF89a.........."), None);
+        assert_eq!(b64decode("aGk/Pz4+"), b"hi??>>");
+    }
+}

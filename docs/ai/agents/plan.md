@@ -243,6 +243,18 @@
     - 跑程序时 stdout 照原来严格按 UTF-8 解码；stderr 改成宽松解码。原来跑三个 `.cmd` 时根本不看 stderr，cmd.exe 自己的提示是控制台代码页。
   - 负向对照：`TOOL_TIMEOUT_S` 120 改成 121，`install_registers_everywhere_and_uninstall_takes_it_away` 变红（Codex 那段文本不同）；智能应用控制的提示从“状态为 1”改成“至少为 1”，`smart_app_control_state` 变红（状态 2 时也提示了）；还原后 `git diff` 里 `rust/src/installer.rs` 没有改动，两个测试都通过。
   - `cargo xtask check` 通过：dbmcp 50 个单元测试加 72 个集成测试（安装程序 19 个），mailbox 46 个，xtask 47 个；三个 Python 各 98 个（少的 17 个就是搬走的安装程序测试），用时 148 秒（上一批 235 秒）。之后 stderr 改成宽松解码，单独重跑安装程序测试 19 个通过，`cargo clippy --package dbmcp --tests` 没有警告。
+- 2026-12-17 实测第一批（第 3 项，Blender）：
+  - 分批：按实测项逐个改，每批删掉这一项自己的 Python 检查；还有别的 Python 驱动在导入的公共部分，随最后一个导入它的驱动一起删，每批交付时被替换的那一项只剩 Rust。
+  - 做了什么：新加 `cargo xtask accept <side> <item>`（`xtask/src/accept/`），第一项 `accept blender 3` 由 `tests/blender/accept_item3.py` 改写成 `xtask/src/accept/blender3.rs`（443 行）。各驱动共用的部分放在 `xtask/src/live/`：`client.rs` 是 `tests/mcp_client.py` 的 `Client`（起 `dbmcp.exe serve`，按 id 收回复、记通知），`blender.rs` 是 `accept_item3.py` 的 `Run`、`Instance`、用户配置快照和正在跑的 Blender，`mod.rs` 放按 Python 规则判断真假和相等的函数、`lean` 的副本、PNG 和 JPEG 的尺寸与像素，还有按 `json.dump(indent=1, ensure_ascii=False)` 格式写 `check.json` 的函数。`accept_item3.py` 从 446 行删到 105 行，只留其他 Python 驱动还在导入的 `blender_exe`、`profile_snapshot`、`blender_pids`、`Instance` 和 `Run`。`item3_scene.py` 的说明和 `acceptance.md` 第 3 项那行改成新命令。`spec_sync` 也扫 `xtask/src/accept/`，`protocol/SPEC.md` 说规则由哪些测试覆盖的那句跟着改。`job::Tree` 标成 `Send`/`Sync`，才能放进几个线程共用的 `Proc`。
+  - 对照：55 条检查，名字和顺序都照原样。在 Blender 5.2.6 和 5.3.1 上带窗口跑，再在 5.3 上跑后台模式，55 条全过，用时 70 秒，记录在 `work\blender-runs\item3-20261217-103936`。和最近一次 Python 记录 `item3-20261217-090151` 逐条比过名字、顺序和是否通过，完全相同。结束时的 Blender 列表里多了一个不是本次启动的进程（pid 45216，查看时已经退出），没有碰它。
+  - 和原版的出入：
+    - 输出和记录里的细节按 JSON 写，Python 版是 `repr`（`True`、`None`、单引号）；检查名不变。
+    - 某个阶段中途 panic（相当于 Python 版没接住的异常）时，记一条失败的 “the run ends without an error”，收尾的两条检查照样跑。Python 版也会跑完收尾检查，但没有这一条失败记录，异常是在写完记录后才抛出的。
+    - 每个 Blender 放进一个 job 对象，驱动提前结束时连它起的进程一起结束；Python 版只结束 Blender 本身。
+    - 不认识的选项直接报用法，退出码 2；Python 版会忽略它们。
+    - `lean` 是 `rust/src/content.rs` 里那个函数的副本：那个文件依赖 exe 的其他模块，没法用 `#[path]` 引进来。`tooldefs.tools` 换成用 `#[path]` 引进来的 `catalog`。
+  - 负向对照：去掉 S20 “数据名和物体名相同时不给”这条预期，只跑后台阶段，“scene summary as Blender reads it (rules B3 and S20)” 变红（7 条通过、1 条失败）。还原后重新编译。
+  - `cargo xtask check`：第一次跑时，本机 Python 上第 46 项的 `test_a_stop_before_the_render_renders_nothing` 用了 2.505 秒，超过 2.5 秒的上限。这次改动没有碰它：单独跑 6 次每次约 1.3 秒，整个 `RenderChildTest` 跑 3 次都通过。重跑整个检查通过：dbmcp 50 个单元测试加 72 个集成测试，mailbox 46 个，xtask 52 个（新增 5 个），三个 Python 各 98 个，用时 163 秒。这个上限在机器忙时偏紧，记作残余风险，没有放宽。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

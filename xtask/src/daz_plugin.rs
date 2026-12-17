@@ -7,8 +7,9 @@
 //!   --qt   Qt 6.10 msvc2022_64 devkit (default: $DBB_QT_DIR, else %USERPROFILE%/Qt/6.10.3/msvc2022_64)
 //!   --sdk  Daz Studio 6 SDK folder (default: $DAZ_SDK_DIR); without it only the mailbox core and its test are built
 //!   --out  build folder (default: build/daz-plugin)
-//! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH). Heavy: a native build, 4
-//! workers. The test writes one presence and one reply into a temporary folder; they must pass the mailbox validator
+//! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH) and cargo, which CMake runs for
+//! the plugin's Rust mailbox library (daz/plugin/mailbox). Heavy: a native build, 4 workers. The test calls the
+//! library through its Qt wrapper and writes one presence and one reply into a temporary folder; they must pass the mailbox validator
 //! of `src/dbb_format` (run with Python until plan item 29). A full build that passed leaves `STAMP` in the build
 //! folder for `cargo xtask build-release`. Exit code 0 = built and tested, 1 = a step failed, 2 = a tool or folder is
 //! missing.

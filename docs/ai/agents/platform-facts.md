@@ -776,6 +776,13 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   6.26+ BETA SDK Latest` (SDK 6.26.2026.27900; `docs\DAZScript\` there is the DAZ Script API reference). Read only,
   never copied into the repository. The SDK's own CMakeLists wants Qt WebEngine, 3D, Multimedia and more; ours uses
   only `include\`, `x64\lib\dzcore.lib`, `dzsdkmemory.lib` and `include\dzsdkmemorydefines.cpp`.
+- Since plan item 28 (2026-12-17) its mailbox core is the Rust static library `daz/plugin/mailbox` (standard library
+  only, a plain C interface, `catch_unwind` in every export: since Rust 1.81 a panic crossing `extern "C"` ends the
+  process, Daz with it). CMake has cargo build it into `build\daz-plugin\rust` and links the system libraries rustc
+  lists for the standard library, without its `msvcrt`; `src/DbbMailbox.h` wraps it for Qt. The DLL grew from 108,032
+  to 325,632 bytes and imports `bcryptprimitives.dll`, `ntdll.dll` and `api-ms-win-core-synch-l1-2-0.dll` besides;
+  its exports did not change. One MSVC binary cannot link two Rust static libraries (rust-lang/rust#143931, open
+  2026-12-17): the DLL links only this one.
 - Install (approved standing, AGENTS.md): an elevated copy into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user
   clicks UAC), with no Daz running; then compare hashes with the build. Every Daz instance, the user's real one
   included, loads it.

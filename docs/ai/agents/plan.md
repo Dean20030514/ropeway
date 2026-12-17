@@ -15,7 +15,7 @@
 ## 现状（2026-12-17）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 第 1–24 项、25.1、26.1、26.2 和 27 都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）、25.2（等 DazBlenderMCP 不再调 `build_blender_ext.py`）、第 28–29 项（2026-12-16 起草，同日确认）和第 30–32 项（2026-12-17 起草，同日确认）。2026-12-16 另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条）。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16、12-17 五次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 第 1–24 项、25.1、26.1、26.2、27 和 28 都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）、25.2（等 DazBlenderMCP 不再调 `build_blender_ext.py`）、第 29 项（2026-12-16 起草，同日确认）和第 30–32 项（2026-12-17 起草，同日确认）。2026-12-16 另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条）。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16、12-17 五次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 依赖（2026-12-17 查）：`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0 都是 crates.io 上的最新稳定版；Rust 1.100.1（`rustup check` 最新）、Python 3.15.3。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`（2026-12-16 第 22 项验收 3 时经同意用 `ferry-install.exe` 卸下脚本和插件再装回，文件与原来相同，记录由 exe 重写）。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
@@ -218,6 +218,13 @@
     4. 旧实现删干净：`git grep` 不再有旧文件名（`history.md` 除外），AGENTS.md、SPEC.md、`acceptance-commands.md` 跟着改。
   - 验收后真实 `plugins` 里装回 0.4.0 的 DLL（SHA256 29DED2AC…，与 `%LOCALAPPDATA%\Ferry\install.json` 对得上）。
   - 定下的做法写成文字发给 DazBlenderMCP 会话（只发消息，不改它的文件）。
+- 28 已完成（2026-12-17），没有偏离：
+  - 验收 1：`cargo xtask check` 通过，三个负向对照都变红。
+  - 验收 2：DLL 编出、C++ 测试通过，导出不变；DLL 从 108,032 字节变成 325,632 字节，导入只多了 3 个系统 DLL，没有调试版运行库。
+  - 验收 3：三条实测在独立实例里通过，之后装回了 0.4.0 的 DLL（哈希核对相同），前后都告诉了 DazBlenderMCP。
+  - 验收 4：旧的 `DbbMailbox.cpp` 已删，文档跟着改了。
+  - 遗留：`THIRD-PARTY-NOTICES.md` 只写了安装程序编进 Rust 标准库，插件 DLL 现在也编进了，下次做发布时补一句（草稿定的是这次不动）。
+  - 数字、改动和已知局限在 `history.md`。
 
 ### 29. 交换格式库改用 Rust（R3，范围开工前定）
 
@@ -260,7 +267,7 @@
 
 每轮从这里和规划里待做的项选任务；选中的再起草范围和验收，用户在对话里确认后才排进规划。来源：`docs/安装与使用.md` 第 7 节的已知局限、`docs/调研-2026-12.md` 的需求统计（括号里是第 16 节 2025-09 至 12-16 按不同来源数的需求；12-17 核对没有新增）、各项记录里留下的问题。编号沿用，做完或排进规划的删去（2026-12-16 删去第 1、10、11、13、14 条和“发布”一行，分别做进或排进第 22–24、26、27 项；2026-12-17 新加第 15 条，同日删去第 5、9、15 条，排进第 32、31、30 项）。
 
-- 规划里待做，按建议顺序：28 信箱换 Rust → 29 交换格式库换 Rust（28、29 开工前定范围）→ 30 安装器诊断 → 31 Geograft 形变跟随宿主 → 32 不靠 DLL 的接收端（26.1、26.2、27 已完成）。25.2 等 DazBlenderMCP：它 12-16 的规划（它的第 36 项）仍写“Ferry 的 `build_blender_ext.assemble()` 照旧经 Python 调”，它有 13 个测试文件引用这个脚本，替代用法还没发给它的会话。第 16 项的发布步骤等用户要求（“已答复”第 38 条）。
+- 规划里待做，按建议顺序：29 交换格式库换 Rust（开工前定范围）→ 30 安装器诊断 → 31 Geograft 形变跟随宿主 → 32 不靠 DLL 的接收端（26.1、26.2、27、28 已完成）。25.2 等 DazBlenderMCP：它 12-16 的规划（它的第 36 项）仍写“Ferry 的 `build_blender_ext.assemble()` 照旧经 Python 调”，它有 13 个测试文件引用这个脚本，替代用法还没发给它的会话。第 16 项的发布步骤等用户要求（“已答复”第 38 条）。
 - 功能：
   2. 灯光从 Blender 回 DAZ（19.3 只做相机；需求 0）。
   3. DAZ 自带衣服的网格平滑在 Blender 里近似：G9 Base Shirt 在一个大幅度姿势下 8038 个顶点里 49 个穿进身体超过 0.1 cm，DAZ 渲染里没有（约 5，多是旁及）。
@@ -270,10 +277,10 @@
   8. 面捕用真实录制核对左右和头部轴向（9.3 只用合成数据，“已答复”第 13 条；1；要用户提供真实录制）。
 - 精修与简便化：（2026-12-17 第 12 条清理 `work/` 和 Blender 5.2.5 备份已做完，见“已答复”第 40 条；暂无别的。）
 - Rust 重构候选（全局约定每轮列出；2026-12-17 重列，行数是仓库里的行数）：
-  - 已排进规划（2026-12-16 用户选“R2→R4→R3 依次排进”，“已答复”第 36 条）：R1 安装器是第 22 项（已完成）；R2 开发工具是第 25 项（25.1 已完成，剩 `tools/build_blender_ext.py` 53 行，即 25.2）；R4 信箱 `DbbMailbox.*`（259 行 C++，另有测试 `DbbMailboxTest.cpp` 200 行）是第 28 项；R3 交换格式库 `src/dbb_format`（7759 行，其中测试数据 `synth.py` 1717 行）连同 `tools/validate.py`、`tools/fake_ifacialmocap.py`（121 行）是第 29 项。
+  - 已排进规划（2026-12-16 用户选“R2→R4→R3 依次排进”，“已答复”第 36 条）：R1 安装器是第 22 项（已完成）；R2 开发工具是第 25 项（25.1 已完成，剩 `tools/build_blender_ext.py` 53 行，即 25.2）；R4 信箱 `DbbMailbox.*`（259 行 C++，另有测试 `DbbMailboxTest.cpp` 200 行）是第 28 项（已完成，2026-12-17）；R3 交换格式库 `src/dbb_format`（7759 行，其中测试数据 `synth.py` 1717 行）连同 `tools/validate.py`、`tools/fake_ifacialmocap.py`（121 行）是第 29 项。
   - 第 29 项开工前要一起定的：不在 Blender 里跑的 Python 共 9940 行，都不调宿主 API：`tests/test_*.py`（29 个，5283 行，大多测 `dbb_format`）；DAZ 跑完后核对结果和造任务的 `tests/daz/*.py`（25 个，3765 行，其中 17 个引用 `dbb_format`）；顶层的实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`、`_support.py`，7 个，892 行）。驱动和不读包的核对脚本不依赖 R3，可以先单独换；读包的要等 R3。
   - 引导：`packaging/install.cmd`、`uninstall.cmd`（24 行，只调 `ferry-install.exe`，供双击）。
-  - 绝对用不了（要调宿主 API）：DAZ 端脚本 `daz/*.js`、`*.dsa`（5799 行，DAZ Script）；插件的其余部分（`DbbPlugin`、`DbbActions`，389 行，DS6 SDK 的 C++/Qt）；Blender 扩展 `blender/dbb_bridge`（8449 行，`bpy`）；在 Blender 里跑的测试（`tests/blender`，16065 行 Python）和在 DAZ 里跑的测试（`tests/` 下的 `.dsa`、`.js`，14151 行）。
+  - 绝对用不了（要调宿主 API）：DAZ 端脚本 `daz/*.js`、`*.dsa`（5799 行，DAZ Script）；插件的其余部分（`DbbPlugin`、`DbbActions`，389 行，DS6 SDK 的 C++/Qt），以及 Rust 信箱库给它们用的 Qt 包装 `DbbMailbox.h`（162 行）和经它调 C 接口的 C++ 测试（146 行）；Blender 扩展 `blender/dbb_bridge`（8449 行，`bpy`）；在 Blender 里跑的测试（`tests/blender`，16065 行 Python）和在 DAZ 里跑的测试（`tests/` 下的 `.dsa`、`.js`，14151 行）。
 - 已拒绝，不再每轮提：DAZ 4.24 支持（2026-12-04，“已答复”第 2 条）；DazScriptServer（12-05，第 8 条）；写 `.dhdm`（12-05，第 10 条）；DIM 包、extensions.blender.org（12-07，第 15 条）；代码签名、发布告（12-08，第 20 条；发布告是“暂不”）。
 
 ## 已答复（用户在对话里选择）

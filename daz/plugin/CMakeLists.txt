@@ -3,7 +3,8 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 # The DazBlenderBridge plugin for Daz Studio 6: listens on the one-click mailbox (format/SPEC.md "Mailbox").
-# Build with cargo xtask build-daz-plugin. Without DAZ_SDK_DIR only the mailbox core and its test are built.
+# Build with cargo xtask build-daz-plugin (Release only). Without DAZ_SDK_DIR only the mailbox core and its test are
+# built.
 cmake_minimum_required(VERSION 3.28)
 project(DazBlenderBridgePlugin VERSION 0.4.0 LANGUAGES CXX)
 
@@ -18,9 +19,43 @@ if(NOT Qt6_VERSION VERSION_GREATER_EQUAL 6.10 OR Qt6_VERSION VERSION_GREATER_EQU
     message(FATAL_ERROR "Qt ${Qt6_VERSION} found; Daz Studio 6.26 needs Qt 6.10")
 endif()
 
-add_library(dbb_mailbox STATIC src/DbbMailbox.cpp src/DbbMailbox.h)
-target_include_directories(dbb_mailbox PUBLIC src)
-target_link_libraries(dbb_mailbox PUBLIC Qt6::Core)
+# The mailbox core is the Rust static library in mailbox/ (plan item 28), behind src/DbbMailbox.h. cargo builds it on
+# every build (it decides what is stale) into this build folder, apart from the repository's target/; release only,
+# with the release C runtime the C++ targets bring (/MD). It is the only Rust library in the DLL: two in one MSVC
+# binary clash (rust-lang/rust#143931).
+find_program(DBB_CARGO cargo REQUIRED)
+find_program(DBB_RUSTC rustc REQUIRED)
+set(DBB_RUST_DIR "${CMAKE_BINARY_DIR}/rust")
+set(DBB_MAILBOX_LIB
+    "${DBB_RUST_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}dbb_mailbox${CMAKE_STATIC_LIBRARY_SUFFIX}")
+# The system libraries the Rust standard library needs (the library itself uses no other crate), as rustc lists them
+# for an empty static library, without the C runtime it names (the C++ targets choose that).
+set(probe "${CMAKE_BINARY_DIR}/rust-probe")
+file(WRITE "${probe}/probe.rs" "")
+execute_process(COMMAND "${DBB_RUSTC}" --crate-type staticlib --crate-name dbb_probe --print native-static-libs
+        -o "${probe}/probe${CMAKE_STATIC_LIBRARY_SUFFIX}" "${probe}/probe.rs"
+    RESULT_VARIABLE probe_result OUTPUT_VARIABLE probe_out ERROR_VARIABLE probe_out)
+if(NOT probe_result EQUAL 0)
+    message(FATAL_ERROR "rustc failed on an empty static library:\n${probe_out}")
+endif()
+if(NOT probe_out MATCHES "native-static-libs: ([^\r\n]*)")
+    message(FATAL_ERROR "rustc did not list the Rust standard library's system libraries:\n${probe_out}")
+endif()
+separate_arguments(DBB_RUST_SYSTEM_LIBS NATIVE_COMMAND "${CMAKE_MATCH_1}")
+list(FILTER DBB_RUST_SYSTEM_LIBS EXCLUDE REGEX "^(msvcrt\\.lib|/defaultlib:msvcrt)$")
+message(STATUS "Rust standard library needs: ${DBB_RUST_SYSTEM_LIBS}")
+
+add_custom_target(dbb_mailbox_rust
+    COMMAND "${DBB_CARGO}" build --package dbb-mailbox --release --locked --target-dir "${DBB_RUST_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/mailbox"
+    BYPRODUCTS "${DBB_MAILBOX_LIB}"
+    COMMENT "cargo build --package dbb-mailbox --release"
+    VERBATIM)
+add_library(dbb_mailbox INTERFACE)
+add_dependencies(dbb_mailbox dbb_mailbox_rust)  # followed by everything that links dbb_mailbox
+target_include_directories(dbb_mailbox INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mailbox/include")
+target_link_libraries(dbb_mailbox INTERFACE "${DBB_MAILBOX_LIB}" ${DBB_RUST_SYSTEM_LIBS} Qt6::Core)
 
 add_executable(dbb_mailbox_test tests/DbbMailboxTest.cpp)
 set_target_properties(dbb_mailbox_test PROPERTIES AUTOMOC ON)

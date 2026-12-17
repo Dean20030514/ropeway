@@ -40,8 +40,9 @@ starting work; the index at the end lists what else to read and when.
 ## Sibling repositories
 
 - `..\DAZ汉化` translates Daz's UI (a `.qm` in the real profile plus a runtime plugin loaded from the real
-  `StartupScript.dsa`; installed in the user's real Daz). `..\DazBlenderMCP` (MCP server) copies
-  `daz/plugin/src/DbbMailbox.*` and shares the "Mailbox" format.
+  `StartupScript.dsa`; installed in the user's real Daz). `..\DazBlenderMCP` (MCP server) shares the "Mailbox" format
+  and copied the plugin's mailbox core when it was C++ (its plan item 43 moves its copy to Rust, as our item 28 did:
+  `daz/plugin/mailbox`, behind `daz/plugin/src/DbbMailbox.h`).
 - Daz-side UI text (DAZ Script dialogs, captions, buttons, messages) stays English in code, never Chinese: DAZ汉化
   translates it at paint time (user decision 2026-12-05, its plan item 6; its check reads
   `daz/Scripts/DazBlenderBridge/` for strings without a translation). Menu titles, menu paths and action names stay
@@ -72,8 +73,9 @@ starting work; the index at the end lists what else to read and when.
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz-run`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.
-- A change to SPEC.md "Mailbox" or `DbbMailbox.*` affects DazBlenderMCP (copied core, shared format; where the shared
-  spec lives is decided in its plan item 1): say so in the commit body and the report.
+- A change to SPEC.md "Mailbox" or the plugin's mailbox core (`daz/plugin/mailbox`, `daz/plugin/src/DbbMailbox.h`)
+  affects DazBlenderMCP (copied core, shared format; where the shared spec lives is decided in its plan item 1): say
+  so in the commit body and the report.
 - A new Daz version (DAZ汉化 tracks releases in its plan item 3) means rebuilding and re-testing this plugin.
 
 ## Commands
@@ -90,7 +92,7 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
-| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit, into `build/daz-plugin`) |
+| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `daz/plugin/mailbox` first; into `build/daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `python -I tests/menu_actions.py [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
 | Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `python -I tests/accept_release.py [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
@@ -170,7 +172,7 @@ with `python -I`. Run both from the repository root. Exit code 0 = pass.
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1, 26.1, 26.2, 27) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and 2026-12-17). |
+| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1, 26.1, 26.2, 27, 28) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and 2026-12-17). |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, motion files and retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |

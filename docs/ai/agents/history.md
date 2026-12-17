@@ -1,4 +1,4 @@
-# 规划项历史（第 1–24 项、第 25.1、26.1、26.2、27 项）
+# 规划项历史（第 1–24 项、第 25.1、26.1、26.2、27、28 项）
 
 > 2026-12-07 从 `plan.md` 原样挪来（第 13.1 项）：第 1–12 项的范围和验收原文，以及原“现状”里的完成记录、验收数字、偏离和已知局限。只作查阅；当前规划、用户的答复（“已答复”）和待答问题在 `plan.md`。
 > 2026-12-10 又从 `plan.md` 原样挪来第 13–18 项的范围和验收原文，以及原“现状”里第 13–19.2 项的完成记录（用户在对话里选“瘦身 plan.md”，`plan.md`“已答复”第 28 条），放在文末两节。
@@ -751,6 +751,28 @@
   - 拇指和其余非校准骨骼按人物的静止姿势套，源文件的拇指静止姿势与人物差得多时会偏。
   - 不做脚步锁定和面部动画（规划的“不做”）。
 - 其他改动：10.2 的 `tests/daz/anim_to_daz_g9.dsa` 加了 `job.figure`（载入别的人物），没有信箱请求时跳过第 3 步；10.2 自己的验收没有重跑。26.2 合并 `load_json` 漏改的四个检查脚本单独一次提交修好（94b380c，见上一节）。
+
+### 28. 插件信箱改用 Rust：完成记录（范围和验收在 `plan.md` 第 28 项）
+
+- 2026-12-17，按用户确认的草稿做（plan.md “已答复”第 45 条），没有偏离。定下的四条做法开工时写成文字发给了 DazBlenderMCP 会话（它的第 43 项是同一件事），实测的 DLL 大小和导入表也发了过去。
+- 改动：
+  - 新 crate `daz/plugin/mailbox`（`dbb-mailbox`，静态库，只用标准库，测试另用 `serde_json` 读回）：`src/mailbox.rs` 是规则（UTC 时间、默认文件夹、请求 id、认领标记、在场文件、待处理列表、回复），`src/lib.rs` 是 14 个 `extern "C"` 函数，`include/dbb_mailbox.h` 是它们的 C 声明。要和原来 Qt 算的一样的地方照 Qt 写：路径清理照 `QDir::cleanPath`，系统临时文件夹照 `QDir::tempPath`（Windows 上把 8.3 短名展开），隐藏文件照 `QDir::Files` 跳过，非有限的秒数照 Qt 写 `null`。JSON 自己写（键的顺序和缩进与 Qt 的不同，读的一方不受影响）。
+  - `DbbMailbox.cpp` 删掉；`DbbMailbox.h` 改成内联的 Qt 包装，接口不变，`DbbPlugin.cpp` 没改。`kRefreshMs` 留在头文件（定时器用），其余常量只在 Rust 里。
+  - `DbbMailboxTest.cpp` 换成 4 个用例：经包装把每个 C 函数调一次（中文文件夹）；`root()` 与 `QDir::cleanPath` 一致（`DbbPlugin` 拿两者比较，不一致时会每 5 秒判成“信箱换了”）；默认文件夹与 Qt 算的相同；给 Python 校验器写样本。
+  - CMake：`add_custom_target` 每次构建都调 `cargo build --package dbb-mailbox --release --locked --target-dir build/daz-plugin/rust`（cargo 自己判断要不要重编）；系统库在配置时由 rustc 对空静态库列出（`kernel32 ntdll userenv ws2_32 dbghelp synchronization`），去掉 `/defaultlib:msvcrt`；`dbb_mailbox` 成了 INTERFACE 库。Cargo 工作区加上这个 crate，所以 `cargo xtask check` 和 Linux 上的 CI 都跑它的测试。
+  - 文档：AGENTS.md 两处（DazBlenderMCP 复制的是原来的 C++ 版；改信箱核心要在提交里点名 DazBlenderMCP）和命令表一行、SPEC.md “Mailbox” 的实现列表、`acceptance-commands.md` 三行、`platform-facts.md` 插件一节一条。
+- 测试：Rust 17 个，原 C++ 测试的 9 个用例都在（UTC、默认文件夹、请求 id、在场文件、待处理的顺序和年龄和名字、只认领一次、两线程 1000 次抢认领、回复、给校验器的样本改由 C++ 测试写），另加 Qt 的路径清理、隐藏文件、JSON 转义、建不了文件夹、经 C 接口走一遍、panic 两个、每个导出都经 `guard()`、头文件声明齐全。C++ 测试 4 个用例。
+- 验收：
+  1. `cargo xtask check` 退出码 0：cargo 17+27+4+2+35，Python 362 个 ×3。负向对照：认领改成非独占（`create` 加 `truncate`）时 `claim_once`、`claim_race` 变红（1000 次里两边都认领成功 1000 次）；`guard()` 去掉 `catch_unwind` 时测试进程中止（“panic in a function that cannot unwind”）；在场文件的 `format_version` 写成数字时校验器报 “format_version: expected string”，`build-daz-plugin` 退出码 1（先试的是把 `pid` 写成字符串，C++ 测试先变红，没走到校验器）。
+  2. `cargo xtask build-daz-plugin --sdk <SDK>` 退出码 0（VS 2026 / MSVC 14.52，Rust 1.100.1）：DLL 325,632 字节（0.4.0 是 108,032，多出的是标准库的格式化和 panic 代码，没开体积优化），SHA256 CC0C9190…；导出的 3 个函数不变（Rust 的导出函数不出现在 DLL 的导出表里）；导入多了 `bcryptprimitives.dll`、`ntdll.dll`、`api-ms-win-core-synch-l1-2-0.dll`，都是系统 DLL，没有调试版运行库，`MSVCP140`、`VCRUNTIME140`、`VCRUNTIME140_1` 和两个 `api-ms-win-crt` 照旧。
+  3. 实测：新 DLL 按常设同意提权复制进 `plugins`（用户点 UAC），复制前后都告诉了 DazBlenderMCP 会话（它当时没有 DAZ 在跑，等到“装回”才跑）。`tests/link_g9.py --plugin`（run 20261217-104032-LinkG9）、`--quick --plugin`（20261217-104150-LinkG9，两轮一键发送都没有消息框和对话框）、`quick_action.dsa {"plugin": true}`（20261217-104257-QuickAction，4 个菜单项都在 `&File/Send To`）都退出码 0：插件启动、在测试信箱上监听、每个请求认领后载入并回复（0.3 s）、关掉 DAZ 时停止监听并删掉在场文件；日志里没有信箱库的警告。三次的实例文件夹和注册表键都已删（`instanceRemoved`，`newItems` 为空）。之后提权装回 0.4.0 的 DLL（`release/Ferry-0.4.0` 里的，SHA256 29DED2AC…，108,032 字节，与装之前相同），再告诉 DazBlenderMCP。
+  4. `git grep` 除 `history.md` 和 `plan.md` 第 28 项的范围说明外不再有 `DbbMailbox.cpp`；`DbbMailbox.h`、`DbbMailboxTest.cpp` 留着，内容换成了包装和 C++ 测试。
+- 实测中发现：负向对照后用 Copy-Item 复原文件会留下旧的修改时间，cargo 判成没改、不重编，下一次构建悄悄留着改坏的代码（这次重编出的 DLL 还带着改坏的 `format_version`，被样本校验拦下）。把文件的修改时间改成现在后重编。写进了 `acceptance-commands.md`，也告诉了 DazBlenderMCP。
+- 没测到、已知局限：
+  - 信箱库的测试在 Linux 上没在本机跑过（CI 会跑；只用标准库，Windows 专有的部分有 `cfg`）。
+  - 路径里有不成对的 UTF-16 代理项时（Windows 允许这种文件名），转成 UTF-8 会被替换；原来的 C++ 一路用宽字符。请求 id 只有 ASCII，只涉及信箱文件夹本身的路径。
+  - `THIRD-PARTY-NOTICES.md` 写的是安装程序编进了 Rust 标准库，现在插件 DLL 也编进了（许可全文发布包里本来就有）；草稿定的是这个文件不动，下次做发布时补一句。
+  - DLL 大了约 3 倍。
 
 ## 已答复（原 plan.md，第 1–35 条，编号不变）
 

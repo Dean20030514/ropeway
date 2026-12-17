@@ -960,7 +960,7 @@ impl Server {
             (cs.job.clone(), cs.stopping)
         };
         let (status, first) = if stopping {
-            // M17: Iray takes a moment to stop
+            // M17: Iray takes a moment to stop, Cycles in a child Blender up to about 30 s
             ("stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
         } else {
             ("running", format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。", self.app_name))

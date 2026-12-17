@@ -8,21 +8,33 @@ that render only, run by listen.py on Blender's main thread.
 The render blocks the main thread; the mailbox listener's heartbeat thread keeps the presence fresh meanwhile (B2).
 It is called with the window alone in the context, never a 3D viewport: a viewport with its own local camera would
 otherwise be rendered through instead of the scene camera.
+
+A Cycles render with a time limit over CHILD_AFTER_S runs in a child Blender instead (renderchild.py), which can be
+stopped (M17): Python cannot stop a render in its own process.
 """
 
+import json
 import os
+import shutil
+import subprocess
 import time
 
 import bpy
 
 from . import tools
-from .dbmcp.mailbox import ToolError, image
+from .dbmcp.mailbox import ToolError, image, inbox_path
 
 invalid = tools.invalid
 
 ENGINES = {"eevee": "BLENDER_EEVEE", "cycles": "CYCLES", "workbench": "BLENDER_WORKBENCH"}
 MAX_SECONDS = 3600  # = catalog.MAX_RENDER_SECONDS; past about 50 s the server answers the call with a job (S17)
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
+CHILD_AFTER_S = 50  # = the server's DETACH_S: a longer Cycles render becomes a job, so it goes to a child Blender
+CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderchild.py")
+STOP_POLL_S = 0.1
+STOP_GRACE_S = 45.0  # Cycles stops at the end of its current batch, up to about 30 s after the SIGINT (measured)
+CHILD_EXTRA_S = 240  # loading and syncing on top of max_seconds, within the call's timeout (max_seconds + 300 s)
+COPY_ROOM = 512 * 2**20  # free space wanted beyond the copy's estimated size
 
 
 def target_file(arguments):
@@ -120,6 +132,109 @@ def set_samples(settings, scene, engine, samples, max_seconds, notes):
     return samples
 
 
+def stop_marker(call):
+    """M17: the marker asking this request to stop, next to the request in this Blender's inbox."""
+    return os.path.join(inbox_path(call.root, "blender", os.getpid()), call.id + ".stop")
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def save_copy(folder, notes):
+    """B11: the scene as it is now, with this render's settings, saved into `folder` for the child Blender."""
+    saved = os.path.getsize(bpy.data.filepath) if os.path.isfile(bpy.data.filepath or "") else 0
+    packed = sum(i.packed_file.size for i in bpy.data.images if i.packed_file is not None)
+    free = shutil.disk_usage(folder).free
+    if free < max(saved, packed) + COPY_ROOM:
+        raise ToolError("failed", f"only {free // 2**20} MB are free for {folder!r}, where a long Cycles render saves "
+                                  "a copy of the scene first")
+    dirty = [i.name for i in bpy.data.images if i.type == "IMAGE" and i.is_dirty]
+    if dirty:
+        notes.append("images with unsaved changes were rendered as saved on disk: " + ", ".join(dirty[:5]))
+    copy = os.path.join(folder, "scene.blend")
+    if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=copy, copy=True):
+        raise ToolError("failed", "could not save a copy of the scene for the render")
+    return copy
+
+
+def supervise(command, env, stop_file, limit_s, log_path, poll_s, grace_s):
+    """Run the child Blender to its end. When `stop_file` appears (M17) or `limit_s` passes, ask it once to stop (a
+    line on its stdin); `grace_s` later, end it. Returns (None, "stop" or "limit": what asked; killed; exit code)."""
+    with open(log_path, "wb") as log:
+        child = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    asked, since, killed = None, 0.0, False
+    end = time.monotonic() + limit_s
+    try:
+        while child.poll() is None:
+            now = time.monotonic()
+            if asked is None and (os.path.exists(stop_file) or now >= end):
+                asked, since = ("stop" if os.path.exists(stop_file) else "limit"), now
+                try:
+                    child.stdin.write(b"stop\n")
+                    child.stdin.flush()
+                except OSError:
+                    pass  # it is ending already
+            elif asked is not None and now - since >= grace_s:
+                child.kill()
+                killed = True
+            time.sleep(poll_s)
+    finally:
+        if child.poll() is None:  # an error above: never leave it running
+            child.kill()
+        child.wait()
+        child.stdin.close()
+    return asked, killed, child.returncode
+
+
+def log_tail(path, lines=3):
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - 4000))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return " | ".join([l.strip() for l in text.splitlines() if l.strip()][-lines:])
+
+
+def render_in_child(call, copy, path, max_seconds, notes):
+    """B11: render the saved copy in a child Blender (renderchild.py), which stops when asked (M17). Returns
+    (stopped, seconds)."""
+    folder = call.results_dir()
+    record_path, log = os.path.join(folder, "child.json"), os.path.join(folder, "child.log")
+    tmp = os.path.join(folder, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    env = dict(os.environ, TEMP=tmp, TMP=tmp)  # its temporary files stay in the results folder (M14 removes them)
+    command = [bpy.app.binary_path, "-b", copy, "--python-exit-code", "9", "--python", CHILD, "--", path, record_path]
+    try:
+        asked, killed, code = supervise(command, env, stop_marker(call), max_seconds + CHILD_EXTRA_S, log, STOP_POLL_S,
+                                        STOP_GRACE_S)
+    finally:
+        remove(copy)
+        shutil.rmtree(tmp, ignore_errors=True)
+        remove(stop_marker(call))  # M17: the tool removes the marker when it ends
+    try:
+        with open(record_path, encoding="utf-8") as f:
+            record = json.load(f)
+    except (OSError, ValueError):
+        record = {}
+    seconds = record.get("seconds", 0)
+    if "FINISHED" not in record.get("result", []) and asked is not None:
+        if killed:
+            notes.append(f"the child Blender had not stopped {STOP_GRACE_S:g} s after it was asked to and was ended")
+        if asked == "limit":
+            notes.append(f"the render ran {CHILD_EXTRA_S} s past max_seconds and was stopped")
+        return True, seconds
+    if not record.get("saved"):
+        why = record.get("error") or log_tail(log) or "no output"
+        raise ToolError("failed", f"the render in the child Blender did not finish (exit code {code}): {why}")
+    return False, seconds
+
+
 def render_image(call):
     a = call.arguments
     context = bpy.context
@@ -131,6 +246,11 @@ def render_image(call):
     if engine not in ENGINES.values():
         raise invalid(f"the scene's engine {engine!r} is not one render_image knows: give engine")
     max_seconds = min(int(a.get("max_seconds", 20)), MAX_SECONDS)
+    in_child = engine == "CYCLES" and max_seconds > CHILD_AFTER_S
+    if in_child and os.path.exists(stop_marker(call)):  # M17: stopped before it started: nothing is rendered
+        remove(stop_marker(call))
+        return tools.reply({"stopped": True, "file": None, "seconds": 0, "engine": engine, "camera": camera.name,
+                            "max_seconds": max_seconds})
     width, height = a.get("width"), a.get("height")
     if width and not height:
         height = max(16, round(width * render.resolution_y / render.resolution_x))
@@ -168,29 +288,45 @@ def render_image(call):
             notes.append("the video sequencer was off for this render, which shows the 3D scene")
         size = [render.resolution_x * render.resolution_percentage // 100,
                 render.resolution_y * render.resolution_percentage // 100]
-        t0 = time.monotonic()
-        with context.temp_override(**({"window": window} if window is not None else {})):
-            result = bpy.ops.render.render()
-        seconds = round(time.monotonic() - t0, 2)
-        if "FINISHED" not in result:
-            raise ToolError("failed", f"the render did not finish: {sorted(result)}")
-        rendered = bpy.data.images.get("Render Result")
-        if rendered is None:
-            raise ToolError("failed", "the render left no Render Result")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        rendered.save_render(filepath=path, scene=scene)
+        if in_child:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            copy = save_copy(call.results_dir(), notes)
+        else:
+            t0 = time.monotonic()
+            with context.temp_override(**({"window": window} if window is not None else {})):
+                result = bpy.ops.render.render()
+            seconds = round(time.monotonic() - t0, 2)
+            if "FINISHED" not in result:
+                raise ToolError("failed", f"the render did not finish: {sorted(result)}")
+            rendered = bpy.data.images.get("Render Result")
+            if rendered is None:
+                raise ToolError("failed", "the render left no Render Result")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            rendered.save_render(filepath=path, scene=scene)
     finally:
         problems = settings.restore()
     if problems:
         notes.append("could not put back: " + "; ".join(problems))
-    if not os.path.isfile(path):
+    stopped = False
+    if in_child:  # the scene's own settings are back while the child renders
+        stopped, seconds = render_in_child(call, copy, path, max_seconds, notes)
+    if not stopped and not os.path.isfile(path):
         raise ToolError("failed", f"the render wrote no file at {path!r}")
-    preview_size = a.get("preview_size", 1024)
-    _, preview = tools.write_preview(path, os.path.join(call.results_dir(), "render.jpg"), preview_size)
-    out = {"file": path, "width": size[0], "height": size[1], "seconds": seconds, "engine": engine,
-           "samples": samples, "camera": camera.name, "preview": preview}
+    file = path if os.path.isfile(path) else None  # M17: a render stopped early may have written nothing
+    out, blocks = {}, []
+    if stopped:
+        out["stopped"] = True
+    out["file"] = file
+    if file:
+        preview_size = a.get("preview_size", 1024)
+        _, preview = tools.write_preview(path, os.path.join(call.results_dir(), "render.jpg"), preview_size)
+        out.update(width=size[0], height=size[1])
+        blocks.append(image("render.jpg", "image/jpeg"))
+    out.update(seconds=seconds, engine=engine, samples=samples, camera=camera.name)
+    if file:
+        out["preview"] = preview
     if engine == "CYCLES":
         out["max_seconds"] = max_seconds
     if notes:
         out["notes"] = notes
-    return [image("render.jpg", "image/jpeg"), *tools.reply(out)]
+    return [*blocks, *tools.reply(out)]

@@ -118,10 +118,10 @@ DazBlenderBridge lists the three Blender functions in that public interface too 
   turns it on in Daz Studio or Blender (plan items 2 and 3).
 - **M17 Stopping.** A sender that wants a claimed request stopped creates the empty marker `<id>.stop` next to it
   (any creation: it decides nothing), only while `<id>.json` is still there. A tool that can stop looks for the marker
-  while it runs (Daz Studio's `render_image`, D10), stops and replies as usual, its result saying so; it removes the
-  marker when it ends. Other tools, and receivers from before this rule, never look: the request runs to its end, and
+  while it runs (Daz Studio's `render_image`, D10; Blender's when it renders in a child Blender, B11), stops and
+  replies as usual, its result saying so; it removes the marker when it ends. Other tools, and receivers from before this rule, never look: the request runs to its end, and
   M14 removes the marker. The sender removes the marker once it has the reply. Like `busy_reason` (M3) it needs no new
-  version. Blender's render cannot be stopped from Python (B11).
+  version. Blender's other renders cannot be stopped from Python (B11).
 
 ## MCP server
 
@@ -180,8 +180,8 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   with its `busy_reason`), or a program whose presence does not list the tool each give an `isError` result saying
   what to do.
 - **S12 Cancellation.** `notifications/cancelled` for a call in flight withdraws its request when unclaimed (M9); when
-  the app has claimed it and its tool can stop (`_stop` in the tool's definition: Daz Studio's `render_image`), the
-  server asks it to stop (M17); either way the call's response is suppressed (Claude Code drops a stdio connection that
+  the app has claimed it and its tool can stop (`_stop` in the tool's definition: `render_image`; Blender's stops
+  only when it renders in a child Blender, B11), the server asks it to stop (M17); either way the call's response is suppressed (Claude Code drops a stdio connection that
   answers a cancelled request). The request id is compared as sent (it may
   be 0 or a string); an id the server does not know is ignored. A call that became a job (S17) is answered:
   cancelling it changes nothing (`wait_for_job`'s `cancel` stops it), and a newer call that reuses its id keeps its own
@@ -229,11 +229,12 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   itself) and answers that call's own result, exactly as the call would have, or `running` again for the same job
   when `wait_s` passes first; it never becomes a job itself. A result is taken once and kept for 30 minutes after
   the call ended; beyond 50 jobs the oldest finished go first. An unknown, expired or taken job gives an `isError`
-  result. On the Daz server `wait_for_job` also takes `cancel` (default false): for a job whose tool can stop (S12) it
+  result. `wait_for_job` also takes `cancel` (default false): for a job whose tool can stop (S12) it
   asks the app to stop the request (M17) and then waits as usual, and while the app stops, `running` answers have
   `status` `stopping`; asking again does no harm. A job that already ended answers its result with a text block saying
   that nothing was stopped; a job whose tool cannot stop gives an `isError` result and stays, to be taken without
-  `cancel`. Blender's render ends by its own `max_seconds` (B11). A call whose
+  `cancel`. A Blender render that does not run in a child Blender (B11) is asked all the same and runs to its end,
+  `stopping` meanwhile. A call whose
   `_meta.progressToken` is a string or an integer gets `notifications/progress` every 5 s until it is answered:
   `progress` the seconds it has run (rising), `message` saying so in Chinese with `max_seconds` when the tool has
   one; a call without the token gets none, and none follows the answer. Jobs live in the server's memory only, so
@@ -787,8 +788,7 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
   scene camera (`camera`, default: the scene's; no camera at all is `invalid_arguments`), `width` and `height` (one
   alone keeps the aspect ratio) at 100 %, `samples` (Cycles samples, EEVEE render samples; Workbench has none, said in a
-  note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17; the
-  render runs on Blender's main thread and Python has no way to stop it, so it is not stoppable, M17) and
+  note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17) and
   the file format by the extension (PNG RGBA 8 bit,
   JPEG RGB quality 90; the scene's format, colour mode, depth and quality are saved first, as Blender changes the
   colour mode by itself when the format changes); it turns the compositor off when it has enabled File Output nodes, which would write files of
@@ -799,6 +799,25 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   Workbench have no time limit of their own: the request's deadline applies (M8, M10). The result is a JPEG preview (quality 85, longer
   side at most `preview_size`) in `results/<id>/`, then the file's path, size, seconds, engine, samples, camera, the
   time limit for Cycles and notes. The heartbeat of B2 keeps the presence fresh while it renders.
+  Python has no way to stop a render in its own process, so a render on the main thread cannot be stopped (M17). With
+  Cycles and a `max_seconds` over 50 (a render that becomes a job; user decision 2026-12-17, plan item 46) the
+  render runs in a child Blender instead, which can stop. With the settings above in place the scene is saved as a copy
+  (`save_as_mainfile` with `copy`) into `results/<id>/` and the settings are put back at once; the folder needs room
+  for the saved file's or the packed images' size plus 512 MB (else `failed`), and images with unsaved changes render
+  as they are on disk, said in a note. `<Blender> -b <copy> --python renderchild.py` (the extension's) renders it with
+  the user's preferences and add-ons (background Blender never listens by itself, B1), `TEMP` and `TMP` in the results
+  folder, and saves the file. The main thread looks for the request's marker `inbox/blender-<pid>/<id>.stop` every
+  0.1 s. Once it is there, or 240 s past `max_seconds`, it writes `stop` to the child's stdin and the child raises
+  SIGINT once: background Blender's own handler makes it a break (a second one ends the process), the render returns
+  `CANCELLED` at Cycles' next check, at the end of its current batch, up to about 30 s later (measured on 5.2.6 and
+  5.3.1, 2026-12-17), and what it had rendered is saved. The render clears a break raised before it starts, so a stop
+  that comes first is raised from `render_pre`, and one before the render skips it. The child is ended 45 s after it
+  was asked, and ends by itself when its stdin closes (the parent went away). The copy, the child's temporary folder and
+  the marker are removed when it ends. A render stopped this way is not a failure: the result starts with `stopped`
+  true, then `file` (null when nothing was saved) and, with a file, its size and the preview as usual, then the
+  seconds and the rest, with a note when the child had to be ended or ran past its limit. A marker already there
+  before the render means nothing is rendered (`stopped` true, `file` null, `seconds` 0). A child that ends without the
+  file is `failed`, with its error or the end of its output.
 - **B12 Checking the file.** `check_scene` changes nothing. Each check in `checks` (default: all) gives a `count`, up
   to `max_items` items and `more`: `unused_data`, the file's own data-blocks of the kinds in
   `blender/dazblender_mcp/check.py` with no users and no fake user, which Purge would remove (Blender's `Render Result`

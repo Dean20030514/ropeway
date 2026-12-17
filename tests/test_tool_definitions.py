@@ -36,11 +36,12 @@ SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_schema
 # clothing smoothing, face_groups and content_type took Blender to 23,382 (19,799 read). Item 33's shape groups and
 # shape switch took Daz to 20,244 (16,793 read, +148) and Blender to 23,495 (19,912 read, +113). Item 34's cameras
 # back to Daz (load_from_blender's cameras and set_camera, export_to_daz's cameras) took Daz to 20,548 (17,097 read,
-# +304) and Blender to 23,819 (20,236 read, +324).
-BUDGET = {"daz": 20550, "blender": 23820}
+# +304) and Blender to 23,819 (20,236 read, +324). Item 46's wait_for_job cancel (long Cycles renders stop) took
+# Blender to 24,011 (20,427 read, +192).
+BUDGET = {"daz": 20550, "blender": 24015}
 # what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after; 18,822 for Blender
 # with set_camera
-VISIBLE_BUDGET = {"daz": 17100, "blender": 20240}
+VISIBLE_BUDGET = {"daz": 17100, "blender": 20430}
 CLAUDE_CODE_DESCRIPTION_LIMIT = 4096  # Claude Code cuts longer descriptions and searches only this much
 # dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 # of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),

@@ -18,13 +18,16 @@ import os
 import py_compile
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import tomllib
 import types
 import unittest
+from unittest import mock
 
 import _support
 from dbmcp import __version__, mailbox, pyrun
@@ -46,7 +49,8 @@ def source(name):
 CONFIRMED = {"export_file", "save_file", "delete_objects", "set_modifiers"}
 TOKEN_WHEN_APPLYING = {"set_modifiers"}  # B20: only its calls that apply need the token; Claude Code is not asked each time
 CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", "set_material", "frame_camera",
-            "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz", "edit_shader"} | CONFIRMED
+            "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz", "edit_shader",
+            "wait_for_job"} | CONFIRMED  # rules S17, M17: wait_for_job's cancel stops a render
 ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz",
           "edit_shader"} | CONFIRMED  # not idempotent
 DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
@@ -184,6 +188,17 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(sorted(render["FORMATS"]), [".jpeg", ".jpg", ".png"])
         timeout = next(t for t in tooldefs.tools("blender") if t["name"] == "render_image")["_timeout_s"]
         self.assertLess(tooldefs.MAX_RENDER_SECONDS + 10, timeout)  # room to save the file and the preview
+        # rules B11, M17 and S17: a Cycles render that becomes a job renders in a child Blender, which stops when
+        # wait_for_job's cancel asks; the child gets up to CHILD_EXTRA_S beyond its limit within the call's timeout,
+        # and the grace period covers Cycles' batches (it stops up to about 30 s after the SIGINT, measured)
+        with open(os.path.join(_support.ROOT, "rust", "src", "server.rs"), encoding="utf-8") as f:
+            detach = float(re.search(r"pub const DETACH_S: f64 = ([\d.]+);", f.read()).group(1))
+        self.assertEqual(render["CHILD_AFTER_S"], detach)
+        self.assertLess(tooldefs.MAX_RENDER_SECONDS + render["CHILD_EXTRA_S"] + render["STOP_GRACE_S"], timeout)
+        self.assertGreater(render["STOP_GRACE_S"], 30)
+        render_tool = next(t for t in tooldefs.tools("blender") if t["name"] == "render_image")
+        self.assertTrue(render_tool["_stop"])
+        self.assertEqual(props["wait_for_job"]["cancel"], {"type": "boolean", "default": False})
         # rule B12: the checks check_scene runs
         self.assertEqual(check["CHECKS"], tooldefs.CHECKS)
         self.assertEqual(props["check_scene"]["checks"]["items"]["enum"], list(tooldefs.CHECKS))
@@ -1528,6 +1543,170 @@ class RawPythonTest(unittest.TestCase):
         self.assertIn("RuntimeError: boom (line 2)", caught.exception.message)
         self.assertIn('Blender now has the file "C:/b.blend" open', caught.exception.message)
         self.assertEqual(world.bpy.app.handlers.load_pre, [])
+
+
+FAKE_RENDER = os.path.join(_support.ROOT, "tests", "fakerender.py")
+RENDER_STOP_CHECK = "os.path.exists(stop_file) or now >= end"
+RENDER_KILL = "                child.kill()\n                killed = True\n"
+CHILD_RAISE = "            signal.raise_signal(signal.SIGINT)"
+CHILD_RAISE_AT_START = "            if self.wanted:\n                self._raise()\n"
+CHILD_SAVE = 'if record["result"] and rendered is not None:'
+
+
+class RenderChildTest(unittest.TestCase):
+    """Rule B11 with M17: render_image's child Blender (render.py's render_in_child and renderchild.py), with
+    tests/fakerender.py in Blender's place. Blender itself is checked live."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="dbmcp-render-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def module(self, render_text=None, child_text=None, **constants):
+        """render.py's functions, run with python in Blender's place; `child_text` replaces renderchild.py."""
+        ns = {"os": os, "time": time, "json": json, "shutil": shutil, "subprocess": subprocess,
+              "__file__": os.path.join(EXT, "render.py"),
+              "bpy": types.SimpleNamespace(app=types.SimpleNamespace(binary_path=sys.executable)),
+              "tools": types.SimpleNamespace(invalid=lambda m: ToolError("invalid_arguments", m)),
+              "ToolError": ToolError, "image": mailbox.image, "inbox_path": mailbox.inbox_path}
+        run_module("render.py", ns, {"render.py": render_text} if render_text else {})
+        ns.update(dict(STOP_GRACE_S=2.0), **constants)
+        if child_text is not None:
+            ns["CHILD"] = os.path.join(self.tmp, f"renderchild-{len(os.listdir(self.tmp))}.py")
+            with open(ns["CHILD"], "w", encoding="utf-8") as f:
+                f.write(child_text)
+        return ns
+
+    def render(self, ns, stop_after=None, max_seconds=60, **fake):
+        """One render_in_child; the marker appears `stop_after` seconds in. `fake`: tests/fakerender.py's FAKE_*."""
+        n = len(os.listdir(self.tmp))
+        root = os.path.join(self.tmp, f"mailbox-{n}")
+        folder = os.path.join(root, "results", "r1")
+        os.makedirs(folder)
+        call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder)
+        copy = os.path.join(folder, "scene.blend")  # python runs it: fakerender.py stands in for the copy
+        shutil.copy(FAKE_RENDER, copy)
+        inbox = mailbox.inbox_path(root, "blender", os.getpid())
+        os.makedirs(inbox)
+        marker = os.path.join(inbox, "r1.stop")
+        if stop_after == 0:
+            open(marker, "w").close()
+        elif stop_after is not None:
+            timer = threading.Timer(stop_after, lambda: open(marker, "w").close())
+            timer.start()
+            self.addCleanup(timer.cancel)
+        file, notes = os.path.join(self.tmp, f"render-{n}.png"), []
+        with mock.patch.dict(os.environ, {f"FAKE_{k.upper()}": str(v) for k, v in fake.items()}):
+            t0 = time.monotonic()
+            stopped, seconds = ns["render_in_child"](call, copy, file, max_seconds, notes)
+        if stop_after is not None and stop_after > 0:
+            timer.join()
+        content = None
+        if os.path.isfile(file):
+            with open(file, encoding="utf-8") as f:
+                content = f.read().split()[0]
+        return types.SimpleNamespace(stopped=stopped, seconds=seconds, notes=notes, file=content,
+                                     elapsed=time.monotonic() - t0, left=sorted(os.listdir(folder)),
+                                     marker=os.path.exists(marker))
+
+    def assert_clean(self, got):
+        # B11: the copy and the child's temporary folder go; M17: so does the marker
+        self.assertFalse({"scene.blend", "tmp"} & set(got.left), got.left)
+        self.assertIn("child.log", got.left)
+        self.assertFalse(got.marker)
+
+    def test_a_render_that_finishes(self):
+        got = self.render(self.module(), render_s=0.6)
+        self.assertEqual((got.stopped, got.file, got.notes), (False, "full", []))
+        self.assert_clean(got)
+
+    def test_a_stop_saves_what_was_rendered(self):
+        # rules B11 and M17: the marker makes the child raise one SIGINT; the render stops at its next check, and what
+        # it had rendered is saved, long before the grace period ends
+        with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
+            child = f.read()
+        render = source("render.py")
+        got = self.render(self.module(), stop_after=0.8, render_s=20)
+        self.assertEqual((got.stopped, got.file, got.notes), (True, "partial", []))
+        self.assertLess(got.elapsed, 1.8)
+        self.assert_clean(got)
+        # negative controls: a parent that never looks at the marker renders to the end; a child that never raises
+        # SIGINT is ended after the grace period, with nothing saved; one that saves only finished renders saves nothing
+        self.assertIn(RENDER_STOP_CHECK, render)
+        got = self.render(self.module(render.replace(RENDER_STOP_CHECK, "now >= end")), stop_after=0.5, render_s=2)
+        self.assertEqual((got.stopped, got.file), (False, "full"))
+        self.assertIn(CHILD_RAISE, child)
+        got = self.render(self.module(child_text=child.replace(CHILD_RAISE, "            pass")), stop_after=0.5,
+                          render_s=20)
+        self.assertEqual((got.stopped, got.file), (True, None))
+        self.assertIn("had not stopped", got.notes[0])
+        self.assertIn(CHILD_SAVE, child)
+        got = self.render(self.module(child_text=child.replace(CHILD_SAVE, CHILD_SAVE.replace(
+            'record["result"]', '"FINISHED" in record["result"]'))), stop_after=0.5, render_s=20)
+        self.assertEqual((got.stopped, got.file), (True, None))
+
+    def test_a_stop_as_the_render_starts(self):
+        # rule B11: the render clears a break raised before it starts, so a stop that comes while it starts is raised
+        # from render_pre: the render stops before its first sample, with nothing to save
+        with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
+            child = f.read()
+        got = self.render(self.module(), stop_after=0.5, start_s=1.5, render_s=20)
+        self.assertEqual((got.stopped, got.file, got.notes), (True, None, []))
+        self.assertLess(got.elapsed, 3)
+        self.assert_clean(got)
+        # negative control: without the raise from render_pre the stop is lost and the render runs to its end
+        self.assertIn(CHILD_RAISE_AT_START, child)
+        got = self.render(self.module(child_text=child.replace(CHILD_RAISE_AT_START, ""), STOP_GRACE_S=5.0),
+                          stop_after=0.5, start_s=1.5, render_s=1)
+        self.assertEqual((got.stopped, got.file), (False, "full"))
+
+    def test_a_stop_before_the_render_renders_nothing(self):
+        # rule B11: a stop while the child loads the copy skips the render (or, if renderchild.py's stdin thread reads
+        # it a moment late, stops it from render_pre): nothing is rendered either way
+        got = self.render(self.module(), stop_after=0, load_s=1, render_s=20)
+        self.assertEqual((got.stopped, got.file), (True, None))
+        self.assertLess(got.elapsed, 2.5)
+        self.assert_clean(got)
+
+    def test_a_child_that_does_not_stop_is_ended(self):
+        # rule B11: the child is ended once the grace period after the stop has passed
+        render = source("render.py")
+        got = self.render(self.module(STOP_GRACE_S=1.0), stop_after=0.3, stuck=1, render_s=20)
+        self.assertEqual((got.stopped, got.file), (True, None))
+        self.assertIn("had not stopped 1 s after it was asked to and was ended", got.notes[0])
+        self.assertLess(got.elapsed, 3)
+        self.assert_clean(got)
+        # negative control: a parent that never ends it waits for the render's own end
+        self.assertIn(RENDER_KILL, render)
+        got = self.render(self.module(render.replace(RENDER_KILL, "                pass\n"), STOP_GRACE_S=1.0),
+                          stop_after=0.3, stuck=1, render_s=3)
+        self.assertEqual((got.stopped, got.file), (False, "full"))
+        self.assertGreater(got.elapsed, 3)
+
+    def test_a_render_past_its_limit_is_stopped(self):
+        # rule B11: 240 s past max_seconds (here 0) the child is asked to stop
+        got = self.render(self.module(CHILD_EXTRA_S=0), max_seconds=1, render_s=20)
+        self.assertEqual((got.stopped, got.file), (True, "partial"))
+        self.assertIn("ran 0 s past max_seconds", got.notes[0])
+        self.assert_clean(got)
+
+    def test_a_child_that_fails(self):
+        # rule B11: a child that ends without the file is a failure, with the end of its output
+        with self.assertRaises(ToolError) as caught:
+            self.render(self.module(), crash=1)
+        self.assertEqual(caught.exception.code, "failed")
+        self.assertIn("the fake render failed", caught.exception.message)
+
+    def test_a_child_whose_parent_goes_ends(self):
+        # rule B11: the child ends when its stdin closes
+        record = os.path.join(self.tmp, "record.json")
+        with mock.patch.dict(os.environ, {"FAKE_RENDER_S": "20"}):
+            child = subprocess.Popen([sys.executable, FAKE_RENDER, "--python", os.path.join(EXT, "renderchild.py"),
+                                      "--", os.path.join(self.tmp, "x.png"), record], stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
+        child.stdin.close()
+        self.assertEqual(child.wait(timeout=5), 4)
+        self.assertFalse(os.path.exists(record))
 
 
 if __name__ == "__main__":

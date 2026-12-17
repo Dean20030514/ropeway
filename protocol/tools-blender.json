@@ -910,7 +910,8 @@
       "_runs": "app",
       "_timeout_s": 3900.0,
       "_confirm": false,
-      "_detach": true
+      "_detach": true,
+      "_stop": true
     },
     {
       "name": "check_scene",
@@ -1457,7 +1458,7 @@
     {
       "name": "wait_for_job",
       "title": "Wait for a job",
-      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then Blender is busy.",
+      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then Blender is busy. cancel stops a render_image job of Cycles with max_seconds over 50 (in up to 30 s; its file keeps what was rendered); other jobs run to their end.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1471,6 +1472,10 @@
             "minimum": 1,
             "maximum": 45,
             "default": 45
+          },
+          "cancel": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -1480,7 +1485,7 @@
       },
       "annotations": {
         "title": "Wait for a job",
-        "readOnlyHint": true,
+        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

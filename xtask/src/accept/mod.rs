@@ -18,6 +18,8 @@ mod blender4b;
 mod blender5;
 mod blender5a;
 mod blender5b;
+mod blender5c;
+mod blender5d;
 mod blender9a;
 mod scene;
 
@@ -33,6 +35,10 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 5a: import_daz_package of a Daz package, its cameras, lights and world (rules B13, S9)
   blender 5b [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
       plan item 5b: export_to_daz of clothing, a morph and pose, a baked displacement (rules B14, S9, S10)
+  blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]
+      plan item 5c: import_daz_package of Daz's animation and the scene's timeline (rules B13, S9)
+  blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]
+      plan item 5d: export_to_daz of the animation as a keyed pose preset (rules B14, S9)
   blender 9a [--only window,background] [--versions 5.2,5.3]
       plan item 9a: set_world, export_file, save_file, delete_objects and the confirmation (rules B15-B18, S16)
   blender 11 [--versions 5.2,5.3] [--seconds 90]
@@ -61,6 +67,8 @@ pub fn main(args: &[String]) -> u8 {
         ("blender", "4b") => blender4b::main,
         ("blender", "5a") => blender5a::main,
         ("blender", "5b") => blender5b::main,
+        ("blender", "5c") => blender5c::main,
+        ("blender", "5d") => blender5d::main,
         ("blender", "9a") => blender9a::main,
         ("blender", "11") => blender11::main,
         ("blender", "11-claude") => blender11claude::main,

@@ -167,6 +167,8 @@ pub struct T5<'a, 'b> {
     pub out: PathBuf,
     /// The manifests sent (items 5b and 5d), for the Daz side.
     pub packages: Map<String, Value>,
+    /// What a group leaves for later ones (item 5d: the whole export's value per frame).
+    pub carry: Map<String, Value>,
     /// Python put before every call's code (item 5b's names), the code defining the state and the function that
     /// reads it.
     prefix: String,
@@ -188,6 +190,7 @@ impl<'a, 'b> T5<'a, 'b> {
             content: folder.join("content"),
             out: folder.join("out"),
             packages: Map::new(),
+            carry: Map::new(),
             prefix: String::new(),
             state: STATE.to_string(),
             state_fn: "_state",

@@ -11,7 +11,7 @@ C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each ti
 copy. The run (instance McItem5c) goes through cargo xtask daz-run with tests/daz/item5a_scene.dsa and
 tests/daz/check_item5c.py; DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\\DazBlenderBridge,
 which must write exchange format 0.10 or later). export_to_blender writes <run>/pkg-anim (with animation) and
-<run>/pkg-still, which tests/blender/accept_item5c.py imports next. Content is read from the user's content library,
+<run>/pkg-still, which `cargo xtask accept blender 5c` imports next. Content is read from the user's content library,
 never written there. Afterwards, with Daz closed: the scene script cleared the scene, the real profile and
 DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone. --repo-scripts runs
 the repository's tool script (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance).
@@ -66,7 +66,7 @@ def main(argv):
     ok = bool(record["checks"]) and all(c["ok"] for c in record["checks"])
     print("record:", path)
     if "run" in record.get("main", {}):
-        print("packages for tests/blender/accept_item5c.py:", os.path.join(record["main"]["run"], "pkg-anim"),
+        print("packages for cargo xtask accept blender 5c:", os.path.join(record["main"]["run"], "pkg-anim"),
               os.path.join(record["main"]["run"], "pkg-still"))
     print("item 5c acceptance (Daz side):", "PASS" if ok else "FAIL")
     return 0 if ok else 1

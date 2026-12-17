@@ -7,10 +7,11 @@ and 5b are `cargo xtask accept blender 5a` and `5b`): a Blender with a window op
 tests/blender/item5a_scene.py, which installs this repository's extension and DazBlenderBridge's (assembled from the
 run's bridge repository) into a throwaway profile, with --factory-startup, a temporary BLENDER_USER_RESOURCES, its own
 TEMP/TMP and DBB_MAILBOX inside the run folder; the Tester that reads its scene back with run_blender_python (switched
-on by the scene script's test timer, as the user would). Used by tests/blender/accept_item5c.py and accept_item5d.py
-and tests/daz/check_item12.py (and the checks built on it) until they are Rust too.
+on by the scene script's test timer, as the user would). Used by tests/daz/check_item12.py
+(and the checks built on it: 19, 25, 33 and 34) until they are Rust too.
 
-Undo bookkeeping as in accept_item4b.py: run_blender_python pushes an undo step of its own after its code.
+Undo bookkeeping: run_blender_python pushes an undo step of its own after its code, so a read is one step, a tool call
+one step, and a failed call none; after_undo() reads the state and then undoes inside one call, before its own step.
 """
 
 import json
@@ -69,15 +70,6 @@ class Tester:
         self.run, self.client, self.inst, self.label, self.package = run, client, inst, label, package
         self.manifest = os.path.join(package, "manifest.json")
 
-    def check(self, name, ok, detail: object = ""):
-        return self.run.check(f"{self.label}: {name}", ok, detail)
-
-    def group(self, name, fn):
-        try:
-            fn()
-        except Exception as e:  # one broken group does not stop the others
-            self.check(f"{name} ran to its end", False, f"{type(e).__name__}: {e}"[:1000])
-
     def tool(self, name, arguments=None, timeout=180):
         return self.client.tool(name, arguments or {}, timeout)[0]
 
@@ -93,21 +85,6 @@ class Tester:
     def after_undo(self, steps):
         """(state, state after `steps` undos), read in one call before its own undo step."""
         return self.py(STATE + "\n_a = _state()\n" + "bpy.ops.ed.undo()\n" * steps + "[_a, _state()]")
-
-    def refused(self, arguments, *words, code="invalid_arguments"):
-        r = self.tool("import_daz_package", arguments)
-        t = text_of(r)
-        return bool(r.get("isError")) and code in t and all(w in t for w in words), t[:400]
-
-
-    def watch_presence(self, stop, seen):
-        last = None
-        while not stop.is_set():
-            p = self.inst.presence()
-            if p and p.get("updated") != last:
-                last = p.get("updated")
-                seen.append((time.monotonic(), last, p.get("busy")))
-            time.sleep(0.05)
 
 
 class Run(item3.Run):

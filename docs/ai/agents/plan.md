@@ -287,6 +287,13 @@
   - 对照：先 Rust 后 Python，同一份代码，Blender 5.2.6 和 5.3.1。5a 两边 55 条全过（`item5a-20261217-121526`、`121556`），5b 两边 59 条全过（`item5b-20261217-121623`、`121703`），逐条比过完全相同，record.json 的键相同，5b 的 handoff.json 结构相同。用时 5a 32 秒和 28 秒，5b 38 秒和 43 秒。
   - 负向对照：只跑 5.3。5a 把灯光的预期行数改成 6，“set_world false brings the lights ...” 变红（28 过 1 不过）；5b 把烘焙贴图的预期尺寸改成 1024，“bake_detail sends the sculpted bump ...” 变红（30 过 1 不过）。都已还原并重新编译。
   - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查）。
+- 2026-12-17 实测第七批（第 5c、5d 项，Blender）：
+  - 做了什么：`tests/blender/accept_item5c.py`（234 行）、`accept_item5d.py`（324 行）改写成 `xtask/src/accept/blender5c.rs`、`blender5d.rs`（`cargo xtask accept blender 5c`、`5d`），Python 版删掉。`blender5.rs` 的 `T5` 加了 `carry`（一组检查留给后面几组的值，如 5d 的动画序列）。5d 读姿势预设的部分（原来用 `tests/anim_preset.py`）在 Rust 里重写成 `preset_series`，帧号照 Python 的 `round()` 取偶；`anim_preset.py` 留着给 Daz 侧的 `check_item5d.py`。共用的 Python 再减：`accept_item4b.py` 只剩 `diff`、`stat_or_none`（172 → 31 行），`accept_item5b.py` 只剩 Genesis 9 的名字、`CONSTANTS`、`SHAPE_AND_POSE`（212 → 53 行），`accept_item5a.py` 的 Tester 只留 Daz 侧检查调用的 `tool`、`py`、`state`、`after_undo`（139 → 116 行）；三者都只剩 `tests/daz/check_item12.py`（和基于它的 19、25、33、34）导入。文档：`tests/daz/accept_item5c.py`、`accept_item5d.py`、`check_item5c.py`、`check_item5d.py`、`tests/anim_preset.py` 的说明和两处提示。
+  - Daz 侧仍是 Python 驱动（之后一批）：先跑 `tests/daz/accept_item5c.py`（McItem5c，20 条全过，61 秒，`work/daz-runs/item5c-20261217-123355.json`）做出 pkg-anim、pkg-still；Blender 两边跑完后，用 Rust 驱动写的 handoff 跑 `tests/daz/accept_item5d.py`（McItem5d，27 条全过，41 秒，`item5d-20261217-124029.json`），Rust 的 handoff 和 Daz 侧接得上。两次都由驱动删掉了实例目录和注册表键；跑之前和之后都告诉了 Ferry 会话。
+  - 对照：先 Rust 后 Python，同一份代码，Blender 5.2.6 和 5.3.1，Bridge 照旧是 `work/bridge-f6c3612`。5c 两边 31 条全过（`item5c-20261217-123518`、`123553`，34 秒和 41 秒），逐条相同，record.json 的键相同。5d 两边都是 29 过 2 不过（`item5d-20261217-123634`、`123700`），逐条相同（失败的两条也一样），record.json 的键和 handoff.json 的结构相同。
+  - 5d 那两条失败的原因：第 40 项（`c2e446a`）把服务器消息里参数名的引号从 Python 的 `'frame_start'` 改成 JSON 的 `"frame_start"`（SPEC.md S13），而 5d 上次实测在 12-08，这条检查还按旧写法找，过时了，不是移植引起的。Rust 版改成找服务器现在的整句 `argument "frame_start" must be at least 0`、`argument "frame_end" must be a integer`（比原来的 `'frame_end' must be a` 更严），重跑 31 条全过（`item5d-20261217-123903`，24 秒）。别的实测驱动和检查没有按旧引号找服务器消息的（`test_blender_ext`、`test_daz_tools` 里的单引号是 Python 参照检查器 `tooldefs.check` 自己的写法，和服务器无关）。
+  - 负向对照：只跑 5.3。5c 把包里当前帧的预期从 12 改成 13，“the scene takes the package's frame rate ...” 和直接调用 Bridge 导入器那条变红（15 过 2 不过）；5d 把 l_upperarm 第 10 帧的预期从 -40.0 改成 -40.2（容差 0.05），“the preset has a value at every frame ...” 变红，导入那条因共用 5c 的时间轴常量也变红（15 过 2 不过）。都已还原并重新编译。
+  - 和原版的出入：与前几批相同；5d 的期望文字按上面改了。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

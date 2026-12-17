@@ -9,7 +9,7 @@ usage: python -I tests/daz/check_item5c.py <run folder>
 Daz Studio runs tests/daz/item5a_scene.dsa (its ops "animate" and "keys" are this item's). This check starts the
 repository's MCP server on the run's mailbox, loads Genesis 9 and a shirt from the user's content library (read only),
 keys bones, the figure's translation and a shape morph over frames 0-29 with the time at frame 12, then:
-  export_to_blender with animation: true writes <run>/pkg-anim, which tests/blender/accept_item5c.py imports: the
+  export_to_blender with animation: true writes <run>/pkg-anim, which `cargo xtask accept blender 5c` imports: the
       result's animation, the manifest's timeline and the figure's animation; DazBlenderBridge's validator (--strict);
       every key, the time, the play range, the node count and the undo list as they were.
   without animation (the negative control) writes <run>/pkg-still: no timeline, the result's animation null.

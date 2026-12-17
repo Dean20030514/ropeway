@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""What an animated pose preset holds (DazBlenderBridge's exchange format 0.10, "Animation"): shared by plan item 5d's
-acceptance on the Blender side (tests/blender/accept_item5d.py) and the Daz side (tests/daz/check_item5d.py)."""
+"""What an animated pose preset holds (DazBlenderBridge's exchange format 0.10, "Animation"), for plan item 5d's Daz
+side (tests/daz/check_item5d.py); its Blender driver reads presets in Rust (xtask/src/accept/blender5d.rs)."""
 
 import json
 

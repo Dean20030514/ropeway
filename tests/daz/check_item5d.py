@@ -8,7 +8,7 @@ usage: python -I tests/daz/check_item5d.py <run folder>
 
 Daz Studio runs tests/daz/item5a_scene.dsa (its ops "timeline", "prekey", "sample" and "bridge_load" are this item's).
 This check starts the repository's MCP server on the run's mailbox (<run>/dbmcp-mailbox) and, with the run's job.json
-(its handoff: the packages tests/blender/accept_item5d.py sent from Blender: anim, frames 0-29 of the animation Daz
+(its handoff: the packages `cargo xtask accept blender 5d` sent from Blender: anim, frames 0-29 of the animation Daz
 keyed in plan item 5c; range, its frames 5-14; still, the pose at frame 12), loads Genesis 9 from the user's content
 library (read only), sets Daz Studio to 24 fps, frames 0-100, play range 10-60, the time at frame 7, and keys
 l_upperarm's Z rotation at frames 5 and 40. Then:

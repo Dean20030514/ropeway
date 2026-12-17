@@ -6,7 +6,7 @@
 
 usage: python -I tests/daz/accept_item5d.py [--handoff <file>] [--bridge <repo>] [--repo-scripts]
 
-Runs after tests/blender/accept_item5d.py: --handoff is its handoff.json (default: the newest one under
+Runs after `cargo xtask accept blender 5d`: --handoff is its handoff.json (default: the newest one under
 work/blender-runs/item5d-*), naming the animated packages Blender sent and their temporary content directory (inside
 that run's folder; no Daz maps it). Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll
 copied into C:\\Program Files\\DAZ 3D\\DAZStudio6\\plugins, with the user's approval each time): it refuses to run
@@ -55,7 +55,7 @@ def main(argv):
             print(__doc__)
             return 2
     if not handoff_file or not os.path.isfile(handoff_file):
-        print("no handoff: run tests/blender/accept_item5d.py first, or give --handoff <file>")
+        print("no handoff: run cargo xtask accept blender 5d first, or give --handoff <file>")
         return 2
     if not os.path.isfile(os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge", "dbb_import.js")):
         print(f"DazBlenderBridge's Daz scripts not found under {bridge}: give --bridge <repository>")

@@ -304,6 +304,11 @@
   - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`），每项各起一次隔离 Daz（McItem4a、McItem11、McItem13）。六次全过：第 4a 项两边 42 条（`work/daz-runs/item4a-20261217-133638.json`、`item4a-20261217-133917.json`），第 11 项 21 条（`item11-20261217-134148.json`、`item11-20261217-134354.json`，Iray 约 93 秒，心跳最大间隔约 5 秒），第 13 项 30 条（`item13-20261217-134605.json`、`item13-20261217-134643.json`）；三项都是逐条同名、同序、同结果，记录的键相同。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。
   - 负向对照：第 13 项把前臂 YRotate 第二个键的预期从 20 改成 21，只有这一条变红（`item13-20261217-135057.json`，退出码 1），已还原。
   - 和原版的出入：与前几批相同。
+- 2026-12-17 实测第十批（第 22 项，Daz）：
+  - 做了什么：`tests/daz/accept_item22.py` 和 `check_item22.py` 改写成 `xtask/src/accept/daz22.rs`（`cargo xtask accept daz 22 [--repo-scripts]`，运行中的检查是 `accept daz-check 22`），52 条检查的名字和顺序照原样；同一批删掉只剩它在用的 `check_item4a.py`、`check_item11.py`。`daz.rs` 加了检查的 notes、带准备和收尾的 `run_steps_with`（第 22 项一步失败只记下、接着跑下一步，start、prepare 除外）、扫内容目录改动的 `changed_since`（只读，不跟链接和 junction；文件夹的时间读它自己的）、两个默认内容库和 Daz 进程列表，驱动的记录可带 notes；看 presence 的线程在被看的调用 panic 时也会停（第 11 项也用上）。`accept_item19.py` 自己的 `changed_since`、`daz_pids` 留到第 19 项那批。文档：acceptance.md 一行、SPEC.md 一处，`item22_scene.dsa`、`item4a_scene.dsa` 注释。
+  - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`），各起一次隔离 Daz（McItem22）。两边都是 52 条全过（`work/daz-runs/item22-20261217-135815.json`、`item22-20261217-140023.json`），逐条同名、同序、同结果，记录的键相同；选到的三个 dial、默认范围找到的 6 条、内容目录扫描的 156338 个条目、缺失贴图时 presence 的变化都一样。两边都只有一条说明：两个默认内容库根目录自己的修改时间变了（Daz 启动时就会这样，12-08 记过），下面没有新建或改动。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。
+  - 负向对照：把 Body 的 Glossy Roughness 预期从 0.3 改成 0.31，只有 set_surface 那一条变红（`item22-20261217-140250.json`，退出码 1），已还原；`changed_since` 的单元测试去掉顶层目录去重后变红。
+  - 和原版的出入：与前几批相同；说明里列表的写法是 JSON（原版是 Python 的 repr）。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

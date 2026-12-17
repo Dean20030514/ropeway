@@ -18,7 +18,7 @@
 //! unchanged, and the instance folder and key are gone. Writes work/daz-runs/item11-<time>.json; exit 0 = everything
 //! passed, 3 = a Daz is open. Rules: protocol/SPEC.md S17 with D2, D10, M13.
 
-use super::daz::{DazCheck, Step, drive, plugin_is_this_build, record_start, run_steps};
+use super::daz::{DazCheck, SetOnDrop, Step, drive, plugin_is_this_build, record_start, run_steps};
 use super::daz4a::{FIGURE, colours, settings_kept, start};
 use crate::catalog;
 use crate::live::long_call::long_render;
@@ -123,6 +123,7 @@ fn long(c: &mut DazCheck) -> Step {
         let DazCheck { client, record, .. } = &mut *c;
         let client = client.as_ref().expect("start_client first");
         std::thread::scope(|s| {
+            let _stop = SetOnDrop(&stop); // the watcher ends even when long_render panics
             s.spawn(|| watch(&presence, &stop, &seen, base));
             let t0 = base.elapsed().as_secs_f64();
             let (result, kept) = long_render(client, &mut |name, ok, detail| record.check(name, ok, detail),

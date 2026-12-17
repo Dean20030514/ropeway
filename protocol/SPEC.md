@@ -299,7 +299,7 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 (`tests/daz/accept_item5a.py`), D12 with B14 (`tests/daz/accept_item5b.py`), D13 to D16 with S16
 (`tests/daz/accept_item9b.py`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`tests/daz/accept_item19.py`), D18 and D19 with D8's and
-D17's addresses (`tests/daz/accept_item22.py`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
+D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
 to D19 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 

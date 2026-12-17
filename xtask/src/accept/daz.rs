@@ -17,11 +17,13 @@ use crate::live::client::Client;
 use crate::live::{Record, clip, get, is_error, panic_text, py_str, read_json, text_of, truthy, wait_until};
 use crate::{catalog, sha256, util};
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Instant, SystemTime};
 
 pub const INSTALLED: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll";
 /// What the checks send through the mailbox themselves (rules M10, M13, M15, D1).
@@ -114,6 +116,8 @@ pub struct DazCheck {
     pub client: Option<Client>,
     /// The last cmd-<n>.json sent to the scene script.
     pub n: usize,
+    /// What the run saw but did not cause (other sessions' Daz Studios), for a check that keeps notes.
+    pub notes: Option<Vec<Value>>,
 }
 
 impl DazCheck {
@@ -121,11 +125,17 @@ impl DazCheck {
         let job = read_json(&run.join("job.json")).unwrap_or(Value::Null);
         let pid = fs::read_to_string(run.join("daz.pid")).expect("daz.pid").trim().parse().expect("daz.pid");
         DazCheck { run: run.to_path_buf(), record: Record::default(), data: Map::new(), job, pid,
-            root: run.join("dbmcp-mailbox"), client: None, n: 0 }
+            root: run.join("dbmcp-mailbox"), client: None, n: 0, notes: None }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {
         self.record.check(name, ok, detail)
+    }
+
+    /// A note: listed, never a failure.
+    pub fn note(&mut self, text: &str) {
+        println!("note {text}");
+        self.notes.get_or_insert_with(Vec::new).push(json!(text));
     }
 
     pub fn presence_path(&self) -> PathBuf {
@@ -185,6 +195,9 @@ impl DazCheck {
         }
         out.insert("ok".into(), json!(ok));
         out.insert("checks".into(), Value::Array(self.record.results));
+        if let Some(notes) = self.notes {
+            out.insert("notes".into(), Value::Array(notes));
+        }
         out.insert("record".into(), Value::Object(self.data));
         crate::live::write_json(&self.run.join("check.json"), &Value::Object(out));
         if ok { 0 } else { 1 }
@@ -294,6 +307,13 @@ impl DazCheck {
 /// stop.json tells the scene script to clear the scene and write result.json (closing Daz would ask to save it
 /// otherwise), and check.json is written. The exit code: 0 when every check passed.
 pub fn run_steps(args: &[String], item: &str, steps: impl FnOnce(&mut DazCheck) -> Step) -> u8 {
+    run_steps_with(args, item, |_| (), |c, _| steps(c), |_, _| {})
+}
+
+/// run_steps with a state of the check's own: `setup` makes it before the steps, `after` runs once the client is
+/// closed, whatever the steps did, before the scene script is told to stop.
+pub fn run_steps_with<T>(args: &[String], item: &str, setup: impl FnOnce(&mut DazCheck) -> T,
+    steps: impl FnOnce(&mut DazCheck, &mut T) -> Step, after: impl FnOnce(&mut DazCheck, &T)) -> u8 {
     let [run] = args else {
         println!("usage: cargo xtask accept daz-check {item} <run folder>");
         return 2;
@@ -301,8 +321,9 @@ pub fn run_steps(args: &[String], item: &str, steps: impl FnOnce(&mut DazCheck) 
     let run = std::path::absolute(run).unwrap_or_else(|_| run.into());
     let mut c = DazCheck::new(&run);
     c.data.insert("calls".into(), json!([]));
+    let mut state = setup(&mut c);
     let outcome = catch_unwind(AssertUnwindSafe(|| -> Step {
-        steps(&mut c)?;
+        steps(&mut c, &mut state)?;
         let p = wait_until(|| c.idle(), 30.0, 0.1);
         c.check("Daz Studio is not left busy", p.is_some(), p.unwrap_or(Value::Null));
         let left = c.leftovers();
@@ -322,6 +343,7 @@ pub fn run_steps(args: &[String], item: &str, steps: impl FnOnce(&mut DazCheck) 
     if let Some(client) = c.client.take() {
         client.close();
     }
+    after(&mut c, &state);
     let _ = fs::write(run.join("stop.json"), "{}");
     let result = run.join("result.json");
     wait_until(|| result.exists().then_some(()), 60.0, 0.1);
@@ -403,7 +425,18 @@ impl Driven {
         self.check("instance folder and key removed", removed, detail);
     }
 
-    /// Prints the checks, writes work/daz-runs/<name>-<started>.json and says `label`: PASS or FAIL; the exit code.
+    /// A note in the record's notes (a driver that keeps them starts the record with "notes": []).
+    pub fn note(&mut self, text: &str) {
+        match self.record.get_mut("notes") {
+            Some(Value::Array(notes)) => notes.push(json!(text)),
+            _ => {
+                self.record.insert("notes".into(), json!([text]));
+            }
+        }
+    }
+
+    /// Prints the checks and notes, writes work/daz-runs/<name>-<started>.json and says `label`: PASS or FAIL; the
+    /// exit code.
     pub fn finish(self, name: &str, label: &str) -> u8 {
         let checks = get(&Value::Object(self.record.clone()), "checks").as_array().cloned().unwrap_or_default();
         for c in &checks {
@@ -411,13 +444,18 @@ impl Driven {
             let tail = if ok { String::new() } else { format!(": {}", py_str(&c["detail"])) };
             println!("{}{}{tail}", if ok { "ok   " } else { "FAIL " }, py_str(&c["check"]));
         }
+        let notes = get(&Value::Object(self.record.clone()), "notes").as_array().cloned().unwrap_or_default();
+        for n in &notes {
+            println!("note {}", py_str(n));
+        }
         let started = py_str(&get(&Value::Object(self.record.clone()), "started"));
         let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
         let _ = fs::create_dir_all(path.parent().unwrap());
         crate::live::write_json(&path, &Value::Object(self.record));
         let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
         println!("record: {}", path.display());
-        println!("{label}: {}", if ok { "PASS" } else { "FAIL" });
+        let noted = if notes.is_empty() { String::new() } else { format!(" ({} note(s))", notes.len()) };
+        println!("{label}: {}{noted}", if ok { "PASS" } else { "FAIL" });
         if ok { 0 } else { 1 }
     }
 }
@@ -431,4 +469,124 @@ pub fn record_start(repo_scripts: Option<bool>, digest: &str) -> Map<String, Val
     }
     record.insert("plugin_sha256".into(), json!(digest));
     record
+}
+
+// ---------------------------------------------------------------- what a run must not touch
+
+/// The user's two default content libraries (AGENTS.md: never written into).
+pub fn libraries() -> Vec<String> {
+    let profile = std::env::var("USERPROFILE").unwrap_or_default();
+    vec![r"C:\Users\Public\Documents\My DAZ 3D Library".into(),
+        Path::new(&profile).join("Documents").join("DAZ 3D").join("Studio").join("My Library").display().to_string()]
+}
+
+/// The running Daz Studios' process ids.
+pub fn daz_pids() -> BTreeSet<u32> {
+    crate::win::process_ids("DAZStudio.exe").into_iter().collect()
+}
+
+/// What changed_since found.
+pub struct Changed {
+    /// Paths created or modified at or after the time asked, the folders themselves included.
+    pub found: Vec<String>,
+    /// Folders and entries that could not be read.
+    pub unreadable: Vec<String>,
+    /// Entries looked at.
+    pub count: u64,
+}
+
+/// Everything under `folders` created or modified at or after `since`. Read only; links and junctions are not
+/// followed. A folder's own time comes from its own metadata: the time its parent's listing gives lags behind (NTFS),
+/// and a file added to or deleted from it shows only there.
+pub fn changed_since(folders: &[String], since: SystemTime) -> Changed {
+    fn newer(meta: &fs::Metadata, since: SystemTime) -> bool {
+        [meta.modified().ok(), meta.created().ok()].into_iter().flatten().any(|t| t >= since)
+    }
+    let mut out = Changed { found: Vec::new(), unreadable: Vec::new(), count: 0 };
+    let (mut seen, mut stack) = (HashSet::new(), Vec::new());
+    for top in folders {
+        let key = crate::live::normcase(&std::path::absolute(top).map_or_else(|_| top.clone(), |p| p.display().to_string()));
+        if seen.contains(&key) || !Path::new(top).is_dir() {
+            continue;
+        }
+        seen.insert(key);
+        stack.push(PathBuf::from(top));
+        match fs::metadata(top) {
+            Ok(meta) if newer(&meta, since) => out.found.push(top.clone()),
+            Ok(_) => {}
+            Err(_) => out.unreadable.push(top.clone()),
+        }
+    }
+    while let Some(folder) = stack.pop() {
+        let entries = match fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(_) => {
+                out.unreadable.push(folder.display().to_string());
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                out.unreadable.push(folder.display().to_string());
+                break;
+            };
+            out.count += 1;
+            let path = entry.path();
+            // a link or junction is a reparse point: neither is_dir() nor followed
+            let is_folder = entry.file_type().is_ok_and(|t| t.is_dir());
+            let meta = if is_folder { fs::symlink_metadata(&path) } else { entry.metadata() };
+            let Ok(meta) = meta else {
+                out.unreadable.push(path.display().to_string());
+                continue;
+            };
+            if newer(&meta, since) {
+                out.found.push(path.display().to_string());
+            }
+            if is_folder && seen.insert(crate::live::normcase(&path.display().to_string())) {
+                stack.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// Sets the flag when dropped: a watcher thread ends even when the call it watches panics.
+pub struct SetOnDrop<'a>(pub &'a AtomicBool);
+
+impl Drop for SetOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn changed_since_finds_what_is_new_and_not_what_is_old() {
+        let tmp = util::TempDir::new("dbmcp-changed-").unwrap();
+        let top = tmp.path().join("lib");
+        fs::create_dir_all(top.join("old").join("deeper")).unwrap();
+        fs::write(top.join("old").join("deeper").join("a.duf"), "x").unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let since = SystemTime::now();
+        std::thread::sleep(Duration::from_millis(50));
+        let folders = [top.display().to_string()];
+        let before = changed_since(&folders, since);
+        assert!(before.found.is_empty(), "{:?}", before.found);
+        assert_eq!(before.count, 3);
+        fs::write(top.join("old").join("deeper").join("b.duf"), "y").unwrap();
+        let after = changed_since(&folders, since);
+        let names: Vec<String> =
+            after.found.iter().map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        // the new file, and the folder it went into (its own time); not the folders above it
+        assert_eq!(names.iter().filter(|n| *n == "b.duf" || *n == "deeper").count(), 2, "{names:?}");
+        assert!(!names.contains(&"a.duf".to_string()) && !names.contains(&"old".to_string()), "{names:?}");
+        assert_eq!(after.count, 4);
+        // the same folder twice, once with forward slashes, is walked once
+        let twice = [top.display().to_string(), top.display().to_string().replace('\\', "/")];
+        assert_eq!(changed_since(&twice, since).count, 4);
+    }
 }

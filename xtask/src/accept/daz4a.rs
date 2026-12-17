@@ -29,7 +29,7 @@ use std::fs;
 
 const USAGE: &str = "usage: cargo xtask accept daz 4a [--repo-scripts]";
 pub const FIGURE: &str = "/People/Genesis 9/Genesis 9.duf";
-const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+pub const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
 
 /// Rule D6: the undo step of a tool.
 pub fn ours(tool: &str) -> String {

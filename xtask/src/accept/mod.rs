@@ -24,6 +24,7 @@ mod blender9a;
 mod daz;
 mod daz11;
 mod daz13;
+mod daz22;
 mod daz2;
 mod daz4a;
 mod scene;
@@ -66,6 +67,8 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
+  daz 22 [--repo-scripts]
+      plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
@@ -99,6 +102,8 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "11") => daz11::check_main,
         ("daz", "13") => daz13::main,
         ("daz-check", "13") => daz13::check_main,
+        ("daz", "22") => daz22::main,
+        ("daz-check", "22") => daz22::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

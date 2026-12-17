@@ -7,12 +7,12 @@
 //! Speaks revision 2026-07-28 (stateless: every request carries `_meta`, `server/discover`) and, through `initialize`,
 //! the older revisions 2025-11-25, 2025-06-18 and 2025-03-26. The revision is decided per request, never latched.
 //! Tools that run in Daz Studio or Blender go through the mailbox on a worker thread, so cancellations and other
-//! requests are still read. Every message is what the Python server it replaced (0.2.0) wrote, byte for byte.
+//! requests are still read. JSON goes out compact, as serde_json writes it (plan item 40).
 
 use crate::catalog;
 use crate::content;
 use crate::mailbox::{self, Fate, MailboxError};
-use crate::pyjson::{self, cut, g, len, quote, repr};
+use crate::text::{cut, len, plain, quote, sorted_compact};
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -245,7 +245,7 @@ fn failure(message: impl Into<String>) -> Value {
 
 /// A successful tool result carrying `data` as one JSON text block.
 fn json_result(data: &Value) -> Value {
-    json!({"content": [{"type": "text", "text": pyjson::spaced(data)}], "isError": false})
+    json!({"content": [{"type": "text", "text": data.to_string()}], "isError": false})
 }
 
 /// The text blocks of a tool result, joined.
@@ -269,14 +269,6 @@ fn truthy(v: &Value) -> bool {
         Value::String(s) => !s.is_empty(),
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
-    }
-}
-
-/// Python's `str()` of a JSON value in an f-string.
-fn py_str(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        other => repr(other),
     }
 }
 
@@ -322,7 +314,7 @@ fn busy_text(presence: &Value, app_name: &str) -> String {
             if let Some(Value::Array(buttons)) = get("buttons")
                 && !buttons.is_empty()
             {
-                let quoted: Vec<String> = buttons.iter().map(pyjson::spaced).collect();
+                let quoted: Vec<String> = buttons.iter().map(Value::to_string).collect();
                 parts.push(format!("按钮 {}", quoted.join("、")));
             }
             format!(
@@ -339,7 +331,7 @@ fn busy_text(presence: &Value, app_name: &str) -> String {
         }
         Some("tool") => {
             let name = match get("tool").filter(truthy) {
-                Some(t) => format!(" {}", pyjson::spaced(&t)),
+                Some(t) => format!(" {t}"),
                 None => String::new(),
             };
             format!("正忙：正在执行工具{name}（可能是另一个对话发起的），请等它完成后再试。")
@@ -402,7 +394,7 @@ impl Server {
 
     fn send(&self, message: &Value) {
         let mut out = lock(&self.out);
-        let mut line = pyjson::compact(message);
+        let mut line = message.to_string();
         line.push('\n');
         let _ = out.write_all(line.as_bytes());
         let _ = out.flush();
@@ -682,7 +674,7 @@ impl Server {
         let name = params.get("name");
         let definition = name.and_then(Value::as_str).and_then(|n| self.tool(n)).cloned();
         let Some(definition) = definition else {
-            let shown = name.map(repr).unwrap_or_else(|| "None".into());
+            let shown = name.map(Value::to_string).unwrap_or_else(|| "null".into());
             return Err(rpc(INVALID_PARAMS, format!("Unknown tool: {}", cut(&shown, 80))).into());
         };
         let arguments = match params.get("arguments") {
@@ -767,7 +759,7 @@ impl Server {
                 json!({"type": "text", "text": format!("没有正在监听的 {}。（信箱：{}）", self.app_name, self.root.display())}),
             ]);
         }
-        Ok(vec![json!({"type": "text", "text": pyjson::spaced(&Value::Array(rows))})])
+        Ok(vec![json!({"type": "text", "text": Value::Array(rows).to_string()})])
     }
 
     fn tool_use_instance(&self, arguments: &Value, lease: &Option<String>) -> Result<Vec<Value>, Fail> {
@@ -800,7 +792,7 @@ impl Server {
             ))),
             1 => Ok(live.into_iter().next().unwrap()),
             n => {
-                let pids: Vec<String> = live.iter().map(|p| py_str(&p["pid"])).collect();
+                let pids: Vec<String> = live.iter().map(|p| plain(&p["pid"])).collect();
                 Err(tool_fail(format!(
                     "有 {n} 个 {name} 实例在监听（pid {}），请先用 use_instance 选定一个。",
                     pids.join("、")
@@ -814,7 +806,7 @@ impl Server {
     /// once per instance, its plugin is another version than this server. Kept on the call, told after its result.
     fn notice(&self, call: &Call, instance: &Value) {
         let pid = instance["pid"].as_i64().unwrap_or(0);
-        let started = py_str(&instance["started"]);
+        let started = plain(&instance["started"]);
         let name = self.app_name;
         let before = {
             let mut st = lock(&self.state);
@@ -836,7 +828,7 @@ impl Server {
             )),
             _ => {}
         }
-        let plugin = py_str(&instance["program"]["plugin_version"]);
+        let plugin = plain(&instance["program"]["plugin_version"]);
         if plugin != VERSION {
             let key = format!("{pid} {started}");
             let mut st = lock(&self.state);
@@ -967,7 +959,7 @@ impl Server {
         };
         let out = json!({"status": status, "job": job, "tool": call.name, "elapsed_s": elapsed,
             "next": format!("{first}用 wait_for_job 加这个 job 取结果：每次最多等 {} 秒，还没完成会再回 {status}；完成后 {} 分钟内可取，只能取一次。",
-                            catalog::JOB_WAIT_S, g(JOB_TTL_S / 60.0))});
+                            catalog::JOB_WAIT_S, JOB_TTL_S / 60.0)});
         json_result(&out)
     }
 
@@ -1029,7 +1021,7 @@ impl Server {
             return Err(tool_fail(format!(
                 "没有这个 job（{}）：可能已经取走、完成超过 {} 分钟，或者服务器重启过。写文件的工具（如渲染）写下的文件仍在原来的路径。",
                 cut(&job, 64),
-                g(JOB_TTL_S / 60.0)
+                JOB_TTL_S / 60.0
             )));
         };
         let mut too_late = false;
@@ -1079,7 +1071,7 @@ impl Server {
         let mut plain = arguments.as_object().cloned().unwrap_or_default();
         plain.shift_remove("confirm");
         let plain = Value::Object(plain);
-        let key = pyjson::sorted_compact(&plain);
+        let key = sorted_compact(&plain);
         let Some(token) = arguments.get("confirm").filter(|t| !t.is_null()) else {
             return self.call_app(call, definition, &plain, None, Some(&key), None);
         };
@@ -1095,7 +1087,7 @@ impl Server {
         if self.clock() > entry.expires {
             return Err(tool_fail(format!(
                 "确认令牌已过期（{} 分钟内有效），没有执行。请重新预览。",
-                g(CONFIRM_TTL_S / 60.0)
+                CONFIRM_TTL_S / 60.0
             )));
         }
         if entry.tool != definition["name"].as_str().unwrap_or_default() || entry.key != key {
@@ -1142,7 +1134,7 @@ impl Server {
         let mut preview = map.clone();
         preview.shift_remove("needs_confirmation");
         preview.shift_remove("fingerprint");
-        let ttl = g(CONFIRM_TTL_S / 60.0);
+        let ttl = CONFIRM_TTL_S / 60.0;
         let out = json!({"executed": false, "preview": preview, "confirm": token, "expires_in_s": CONFIRM_TTL_S as i64,
             "next": format!("还没有执行。先把预览里会删除或覆盖的内容告诉用户；用户同意后，用完全相同的参数加上 confirm（{token}）再调用一次。令牌 {ttl} 分钟内有效，只能用一次。")});
         Some(json_result(&out))
@@ -1174,7 +1166,7 @@ impl Server {
                 return Err(tool_fail(format!(
                     "预览来自 {}（pid {pid}），现在要用的是 pid {}，没有执行。请重新预览。",
                     self.app_name,
-                    py_str(&instance["pid"])
+                    plain(&instance["pid"])
                 )));
             }
             instance
@@ -1235,14 +1227,14 @@ impl Server {
                 };
                 return Err(tool_fail(format!(
                     "{who} {} 秒内没有接手这个请求（可能正忙或卡住），已撤回，没有执行。{why}",
-                    g(self.claim_timeout)
+                    self.claim_timeout
                 )));
             }
             Fate::Gone => return Err(tool_fail(format!("{who} 在处理请求时退出或停止了监听。"))),
             Fate::Timeout => {
                 return Err(tool_fail(format!(
                     "{who} 已接手请求，但 {} 秒内没有回执；它可能还在执行，之后的结果会被丢弃。",
-                    g(timeout_s)
+                    timeout_s
                 )));
             }
             Fate::Replied(reply) => reply,
@@ -1250,14 +1242,14 @@ impl Server {
         let outcome = (|| {
             if reply["ok"] != json!(true) {
                 let error = &reply["error"];
-                let message = py_str(&error["message"]);
+                let message = plain(&error["message"]);
                 if error["code"] == "disabled" {
                     // rule D5: only the user can turn it on, in the program itself
                     return Ok(failure(format!(
                         "{who} 没有开启这项功能，需要用户在 {app_name} 里自己打开，AI 无法代开。原文：{message}"
                     )));
                 }
-                return Ok(failure(format!("{who} 报告失败（{}）：{message}", py_str(&error["code"]))));
+                return Ok(failure(format!("{who} 报告失败（{}）：{message}", plain(&error["code"]))));
             }
             let blocks = reply["content"].as_array().cloned().unwrap_or_default();
             if let Some(key) = preview_key
@@ -1290,7 +1282,7 @@ impl Server {
                 self_check()
             )));
         } else if live.len() > 1 {
-            let pids: Vec<String> = live.iter().map(|p| py_str(&p["pid"])).collect();
+            let pids: Vec<String> = live.iter().map(|p| plain(&p["pid"])).collect();
             return Err(tool_fail(format!(
                 "有 {} 个 {name} 实例在监听（pid {}），请用 {app}_pid 指定一个。没有导出。",
                 live.len(),
@@ -1299,7 +1291,7 @@ impl Server {
         } else {
             live.into_iter().next().unwrap()
         };
-        let who = format!("{name}（pid {}）", py_str(&instance["pid"]));
+        let who = format!("{name}（pid {}）", plain(&instance["pid"]));
         if instance["busy"] == json!(true) {
             return Err(tool_fail(format!("{who} {}没有导出。", busy_text(&instance, name))));
         }
@@ -1368,7 +1360,7 @@ impl Server {
         if truthy(&here) && truthy(&there) && here != there {
             out.insert("note".into(), json!(format!(
                 "两边的 DazBlenderBridge 版本不同（{} {}，{other_name} {}）：请用同一个 Ferry 发布包把两边一起装好。",
-                self.app_name, py_str(&here), py_str(&there)
+                self.app_name, plain(&here), plain(&there)
             )));
         }
         Ok(json_result(&Value::Object(out)))

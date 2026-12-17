@@ -12,9 +12,9 @@ mod catalog;
 mod content;
 mod installer;
 mod mailbox;
-mod pyjson;
 mod records;
 mod server;
+mod text;
 mod toml;
 mod win;
 

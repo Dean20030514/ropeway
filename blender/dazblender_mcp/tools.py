@@ -69,7 +69,7 @@ def op_of(where, item, ops, keys, required):
 
 def reply(out):
     """A tool's result: its JSON as one text block."""
-    return [text(json.dumps(out, ensure_ascii=False))]
+    return [text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))]
 
 
 def absolute(path, what, limit=None):
@@ -179,7 +179,7 @@ def custom_value(value, limit):
     """A custom property's value (B3): cut as from_file says; a list or object still longer than MAX_VALUE
     characters of JSON is said in a few words instead."""
     out = from_file(value, limit)
-    if isinstance(value, (list, dict)) and len(json.dumps(out, ensure_ascii=False)) > MAX_VALUE:
+    if isinstance(value, (list, dict)) and len(json.dumps(out, ensure_ascii=False, separators=(",", ":"))) > MAX_VALUE:
         kind = "list" if isinstance(value, list) else "object"
         return f"{kind} of {len(value)} entries, not shown: run_blender_python reads it"
     return out

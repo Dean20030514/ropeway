@@ -12,8 +12,8 @@ description = "DazBlenderMCP: MCP server and installer for Daz Studio and Blende
 publish = false
 
 # The only external crates (human decision 2026-12-10, plan item 30). preserve_order keeps JSON objects in the
-# order they were written, as Python's dicts do: tools/list and every reply must match the Python server byte for byte.
-# float_roundtrip reads every number as Python does (without it 6.626e-34 read as 6.626000000000001e-34).
+# order they were written: tools/list and every reply keep their source's order (tests/golden holds them to it).
+# float_roundtrip reads every number as written (without it 6.626e-34 read as 6.626000000000001e-34).
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"

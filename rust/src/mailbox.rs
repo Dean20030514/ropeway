@@ -14,7 +14,7 @@
 //!     <root>/replies/<id>.json             Reply to request <id>
 //!     <root>/results/<id>/<file>           Files that the reply's image blocks name
 
-use crate::pyjson;
+use crate::text;
 use crate::records;
 use serde_json::{Map, Value, json};
 use std::fs;
@@ -167,20 +167,12 @@ pub fn new_id() -> String {
 
 /// `value` as text of at most `limit` characters; a longer one ends with an ellipsis (M13).
 pub fn clip(value: &str, limit: usize) -> String {
-    if pyjson::len(value) <= limit {
+    if text::len(value) <= limit {
         value.to_string()
     } else {
         let mut s: String = value.chars().take(limit - 1).collect();
         s.push('…');
         s
-    }
-}
-
-/// `str(value)` of a JSON value, as `clip` would get it in Python.
-fn py_str(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        other => pyjson::repr(other),
     }
 }
 
@@ -200,7 +192,7 @@ pub fn busy_reason(value: Option<&Value>) -> Option<Value> {
         let kept: Vec<Value> = buttons
             .iter()
             .filter(|b| b.is_string())
-            .map(|b| json!(clip(&py_str(b), records::MAX_BUTTON_CHARS)))
+            .map(|b| json!(clip(&text::plain(b), records::MAX_BUTTON_CHARS)))
             .take(records::MAX_BUTTONS)
             .collect();
         out.insert("buttons".into(), Value::Array(kept));
@@ -238,7 +230,7 @@ pub fn write_message(path: &Path, record: &str, message: &Value) -> Result<(), M
         fs::create_dir_all(parent).map_err(io)?;
     }
     let tmp = with_suffix(path, ".tmp");
-    fs::write(&tmp, pyjson::compact(message).as_bytes()).map_err(io)?;
+    fs::write(&tmp, message.to_string().as_bytes()).map_err(io)?;
     retry(|| fs::rename(&tmp, path)).map_err(io)
 }
 
@@ -325,7 +317,7 @@ pub fn listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
             Err(_) => (None, STALE_S + 1.0),
         };
         let matches = message.as_ref().is_some_and(|m| {
-            name == format!("{app}-{}.json", pyjson::repr(&m["pid"])) && m["program"]["app"] == app_name(app)
+            name == format!("{app}-{}.json", m["pid"]) && m["program"]["app"] == app_name(app)
         });
         if message.is_none() || !matches || age > STALE_S {
             if clean && age > STALE_S {
@@ -415,7 +407,7 @@ pub fn take_reply(root: &Path, request_id: &str) -> Result<Option<Value>, Mailbo
         return Err(MailboxError(format!(
             "{}: reply id {} does not match",
             path.display(),
-            pyjson::repr(&reply["id"])
+            reply["id"]
         )));
     }
     Ok(Some(reply))
@@ -492,7 +484,7 @@ pub fn wait(
 
 /// The file an image block of reply `request_id` names, confined to its results folder (M12).
 pub fn result_path(root: &Path, request_id: &str, name: &str) -> Result<PathBuf, MailboxError> {
-    let quoted = pyjson::repr_str(name);
+    let quoted = text::quote(name);
     if !records::is_file_name(name) {
         return Err(MailboxError(format!("result file {quoted} is not a plain file name")));
     }
@@ -509,7 +501,7 @@ pub fn result_path(root: &Path, request_id: &str, name: &str) -> Result<PathBuf,
 
 pub fn read_result(root: &Path, request_id: &str, name: &str) -> Result<Vec<u8>, MailboxError> {
     let path = result_path(root, request_id, name)?;
-    let quoted = pyjson::repr_str(name);
+    let quoted = text::quote(name);
     let io = |e: io::Error| MailboxError(format!("cannot read result file {quoted}: {e}"));
     let size = fs::metadata(&path).map_err(io)?.len();
     if size > MAX_RESULT_BYTES {

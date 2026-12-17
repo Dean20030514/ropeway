@@ -26,6 +26,8 @@ class PyRunTest(unittest.TestCase):
         self.assertEqual(run("")[0], None)
         self.assertEqual(run("{'a': [1, 2.5, None, True]}")[0], {"a": [1, 2.5, None, True]})
         self.assertEqual(run("n + 1", n=4)[0], 5)  # the caller's names are there
+        # rule S13: the value's JSON is compact; a string keeps its own spaces
+        self.assertEqual(pyrun.value_json({"k": [1, 2], "v": "a, b: c"}), '{"k":[1,2],"v":"a, b: c"}')
 
     def test_errors_name_the_line_and_keep_what_was_printed(self):
         # rule B5

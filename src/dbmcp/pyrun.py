@@ -115,7 +115,7 @@ def value_json(value, describe=None, limit=MAX_TEXT):
     if isinstance(value, str):
         return json.dumps(clip(value, limit), ensure_ascii=False)
     try:
-        text = json.dumps(to_data(value, describe), ensure_ascii=False, allow_nan=False)
+        text = json.dumps(to_data(value, describe), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     except (TypeError, ValueError, RecursionError):
         text = json.dumps(clip(str(value), limit), ensure_ascii=False)
     return text if len(text) <= limit else json.dumps(clip(text, limit), ensure_ascii=False)

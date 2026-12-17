@@ -1520,6 +1520,12 @@ class RawPythonTest(unittest.TestCase):
     def run_code(self, world, code):
         return reply(world.tools.run_blender_python(types.SimpleNamespace(arguments={"code": code})))
 
+    def test_results_are_compact_json(self):
+        # rule S13: no space after , and : in a result's JSON (test_pyrun checks the code's value); text keeps its own
+        world = self.world()
+        self.assertEqual(world.tools.reply({"a": [1, "x, y: z"], "b": {"c": None}}),
+                         [{"type": "text", "text": '{"a":[1,"x, y: z"],"b":{"c":null}}'}])
+
     def test_a_load_is_told(self):
         world = self.world()
         self.assertEqual(self.run_code(world, "x = 1\nx + 1"), {"value": 2})  # nothing loaded: as before

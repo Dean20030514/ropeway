@@ -57,7 +57,7 @@ def handlers(app="daz", scene="fake-scene.duf"):
         info = {"app": program["app"], "app_version": program["app_version"],
                 "plugin_version": program["plugin_version"], "pid": os.getpid(), "scene": scene,
                 "raw_script": False}
-        return [text(json.dumps(info))]
+        return [text(json.dumps(info, separators=(",", ":")))]
 
     def echo(call):
         return [text(call.arguments.get("text", ""))]

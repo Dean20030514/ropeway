@@ -11,7 +11,7 @@
 //! (rule S17); `_export` names the first step of a tool of rule S18; `_stop` marks an app tool that stops when asked
 //! (rule M17: a cancelled call, or wait_for_job with `cancel`).
 
-use crate::pyjson::{len, num_str, repr, repr_str};
+use crate::text::{len, quote};
 use serde_json::{Map, Value};
 
 pub const JOB_WAIT_S: i64 = 45; // S17: wait_for_job waits at most this long
@@ -134,13 +134,13 @@ fn check_object(schema: &Value, value: &Map<String, Value>, path: &str, errors: 
         if let Some(name) = name.as_str()
             && !value.contains_key(name)
         {
-            errors.push(format!("missing argument {}", repr_str(&format!("{path}{name}"))));
+            errors.push(format!("missing argument {}", quote(&format!("{path}{name}"))));
         }
     }
     for (name, item) in value {
         let Some(spec) = props.and_then(|p| p.get(name)) else {
             if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
-                errors.push(format!("unknown argument {}", repr_str(&format!("{path}{name}"))));
+                errors.push(format!("unknown argument {}", quote(&format!("{path}{name}"))));
             }
             continue;
         };
@@ -149,7 +149,7 @@ fn check_object(schema: &Value, value: &Map<String, Value>, path: &str, errors: 
 }
 
 fn check_value(spec: &Value, value: &Value, place: &str, errors: &mut Vec<String>) {
-    let at = repr_str(place);
+    let at = quote(place);
     let kinds: Vec<&str> = match spec.get("type") {
         Some(Value::Array(k)) => k.iter().filter_map(Value::as_str).collect(),
         Some(Value::String(k)) if !k.is_empty() => vec![k.as_str()],
@@ -162,23 +162,23 @@ fn check_value(spec: &Value, value: &Value, place: &str, errors: &mut Vec<String
     if let Some(Value::Array(choices)) = spec.get("enum")
         && !choices.iter().any(|c| py_eq(c, value))
     {
-        errors.push(format!("argument {at} must be one of {}", repr(&spec["enum"])));
+        errors.push(format!("argument {at} must be one of {}", spec["enum"]));
     }
     if let Value::Number(n) = value {
         if let Some(Value::Number(m)) = spec.get("minimum")
             && less(n, m)
         {
-            errors.push(format!("argument {at} must be at least {}", num_str(m)));
+            errors.push(format!("argument {at} must be at least {}", m));
         }
         if let Some(Value::Number(m)) = spec.get("exclusiveMinimum")
             && !less(m, n)
         {
-            errors.push(format!("argument {at} must be more than {}", num_str(m)));
+            errors.push(format!("argument {at} must be more than {}", m));
         }
         if let Some(Value::Number(m)) = spec.get("maximum")
             && less(m, n)
         {
-            errors.push(format!("argument {at} must be at most {}", num_str(m)));
+            errors.push(format!("argument {at} must be at most {}", m));
         }
     }
     if let Value::String(s) = value {
@@ -371,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn errors_read_as_python_wrote_them() {
+    fn errors_quote_names_as_json() {
         let schema = json!({"type": "object", "properties": {
             "n": {"type": "integer", "minimum": 1, "maximum": 5},
             "f": {"type": "number", "exclusiveMinimum": 0.5},
@@ -388,18 +388,18 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                "missing argument 'n'",
-                "argument 'f' must be more than 0.5",
-                "argument 's' must have at most 3 characters",
-                "argument 'c' must have at least 3 items",
-                "argument 'c[1]' must be at least 0",
-                "missing argument 'o.x'",
-                "unknown argument 'z'",
+                "missing argument \"n\"",
+                "argument \"f\" must be more than 0.5",
+                "argument \"s\" must have at most 3 characters",
+                "argument \"c\" must have at least 3 items",
+                "argument \"c[1]\" must be at least 0",
+                "missing argument \"o.x\"",
+                "unknown argument \"z\"",
             ]
         );
         assert_eq!(
             check_arguments(&schema, &json!({"n": true, "e": 3}), "export."),
-            vec!["argument 'export.n' must be a integer", "argument 'export.e' must be one of [512, 1024]",]
+            vec!["argument \"export.n\" must be a integer", "argument \"export.e\" must be one of [512,1024]",]
         );
         assert_eq!(check_arguments(&schema, &json!([1]), ""), vec!["arguments must be an object"]);
     }

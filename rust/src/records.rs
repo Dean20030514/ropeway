@@ -6,7 +6,7 @@
 //! the Blender extension keeps using. The record tables in SPEC.md, RECORDS there and RECORDS here say the same thing
 //! (tests/test_spec_sync.py).
 
-use crate::pyjson::{cut, len, repr};
+use crate::text::{cut, len};
 use serde_json::{Map, Value};
 
 pub const FORMAT: &str = "dazblender-mcp-mailbox";
@@ -219,7 +219,7 @@ fn check_value(value: &Value, kind: &str, place: &str, errors: &mut Vec<String>,
         other => panic!("unknown type {other}"),
     };
     if !ok {
-        errors.push(format!("{place}: expected {kind}, got {}", cut(&repr(value), 80)));
+        errors.push(format!("{place}: expected {kind}, got {}", cut(&value.to_string(), 80)));
     }
 }
 
@@ -245,7 +245,7 @@ fn check_record(value: &Value, record: &str, place: &str, errors: &mut Vec<Strin
         };
         check_value(item, field.kind, &path, errors, strict);
         if !field.values.is_empty() && !allowed(item, field.values) {
-            errors.push(format!("{path}: {} is not one of {}", cut(&repr(item), 80), field.values.join(", ")));
+            errors.push(format!("{path}: {} is not one of {}", cut(&item.to_string(), 80), field.values.join(", ")));
         }
     }
     if strict {
@@ -270,7 +270,7 @@ fn check_record(value: &Value, record: &str, place: &str, errors: &mut Vec<Strin
 fn check_busy_reason(map: &Map<String, Value>, place: &str, errors: &mut Vec<String>) {
     let kind = map["kind"].as_str().unwrap_or_default();
     if !BUSY_KINDS.contains(&kind) {
-        errors.push(format!("{place}.kind: {} is not one of {}", cut(&repr(&map["kind"]), 80), BUSY_KINDS.join(", ")));
+        errors.push(format!("{place}.kind: {} is not one of {}", cut(&map["kind"].to_string(), 80), BUSY_KINDS.join(", ")));
     }
     for (name, limit) in BUSY_LIMITS {
         if let Some(text) = map.get(name).and_then(Value::as_str)
@@ -301,7 +301,7 @@ fn check_content(map: &Map<String, Value>, place: &str, errors: &mut Vec<String>
     } else if !map.contains_key("file") || !map.contains_key("mime_type") || map.contains_key("text") {
         errors.push(format!("{place}: an image block has file and mime_type and no text"));
     } else if !map["file"].as_str().is_some_and(is_file_name) {
-        errors.push(format!("{place}.file: {} is not a plain file name", cut(&repr(&map["file"]), 80)));
+        errors.push(format!("{place}.file: {} is not a plain file name", cut(&map["file"].to_string(), 80)));
     }
 }
 
@@ -315,7 +315,7 @@ pub fn validate(message: &Value, record: &str, strict: bool) -> Vec<String> {
         return errors;
     }
     if !is_readable(&message["format_version"]) {
-        errors.push(format!("format_version: {} is not readable by {VERSION}", repr(&message["format_version"])));
+        errors.push(format!("format_version: {} is not readable by {VERSION}", message["format_version"]));
     }
     if record == "Reply" {
         // M11: ok and error agree
@@ -415,14 +415,14 @@ mod tests {
     }
 
     #[test]
-    fn errors_read_as_python_wrote_them() {
+    fn errors_quote_values_as_json() {
         let reply = json!({"format": "x", "format_version": "0.1", "id": "a", "created": "2026-12-10T00:00:00Z",
             "program": {"app": "Blender", "app_version": "5.3", "plugin_version": "0.2.0"}, "pid": 1, "ok": true,
             "content": [{"type": "image", "file": "../x.png", "mime_type": "image/png"}], "error": null,
             "seconds": 0.1, "extra": 1});
         assert_eq!(
             validate(&reply, "Reply", true),
-            vec!["format: 'x' is not one of dazblender-mcp-mailbox".to_string(), "extra: unknown field".to_string(),]
+            vec!["format: \"x\" is not one of dazblender-mcp-mailbox".to_string(), "extra: unknown field".to_string(),]
         );
     }
 }

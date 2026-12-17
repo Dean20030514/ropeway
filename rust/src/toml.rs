@@ -3,8 +3,9 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! A TOML 1.1 reader, a port of Python 3.15's tomllib (same rules for redefined tables, dotted keys and frozen inline
-//! values, same error messages). The installer only reads TOML, to check that its edit of Codex's config.toml leaves
-//! every other setting as it was (plan item 30.2; the crates are serde_json, flate2 and windows-sys only).
+//! values, the same error messages except that keys and characters are quoted as JSON, plan item 40). The installer
+//! only reads TOML, to check that its edit of Codex's config.toml leaves every other setting as it was (plan item
+//! 30.2; the crates are serde_json, flate2 and windows-sys only).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -113,13 +114,13 @@ fn nest<'a>(root: &'a mut Table, key: &[String], access_lists: bool) -> Option<&
     Some(cont)
 }
 
+/// A key as TOML writes it quoted: `"a"."b c"`.
 fn key_repr(key: &[String]) -> String {
-    let parts: Vec<String> = key.iter().map(|k| crate::pyjson::repr_str(k)).collect();
-    if parts.len() == 1 { format!("({},)", parts[0]) } else { format!("({})", parts.join(", ")) }
+    key.iter().map(|k| crate::text::quote(k)).collect::<Vec<_>>().join(".")
 }
 
 fn char_repr(c: char) -> String {
-    crate::pyjson::repr_str(&c.to_string())
+    crate::text::quote(&c.to_string())
 }
 
 fn is_ctrl(c: char) -> bool {
@@ -184,7 +185,7 @@ impl Parser {
         let new_pos = match self.find(pos, expect) {
             Some(p) => p,
             None if error_on_eof => {
-                return self.err(format!("Expected {}", crate::pyjson::repr_str(expect)), self.src.len());
+                return self.err(format!("Expected {}", crate::text::quote(expect)), self.src.len());
             }
             None => self.src.len(),
         };
@@ -389,7 +390,7 @@ impl Parser {
             }
             let Some(cont) = nest(&mut table, parent, false) else { return self.err("Cannot overwrite a value", pos) };
             if cont.contains_key(stem) {
-                return self.err(format!("Duplicate inline table key {}", crate::pyjson::repr_str(stem)), pos);
+                return self.err(format!("Duplicate inline table key {}", crate::text::quote(stem)), pos);
             }
             let compound = matches!(value, Toml::Table(_) | Toml::Array(_));
             cont.insert(stem.clone(), value);
@@ -756,7 +757,7 @@ mod tests {
     fn errors_say_where() {
         assert_eq!(parse("a = 1\nb = \"x").unwrap_err().0, "Unterminated string (at end of document)");
         assert_eq!(parse("a = 1\na = 2\n").unwrap_err().0, "Cannot overwrite a value (at line 2, column 6)");
-        assert_eq!(parse("[a]\n[a]").unwrap_err().0, "Cannot declare ('a',) twice (at line 2, column 3)");
+        assert_eq!(parse("[a]\n[a]").unwrap_err().0, "Cannot declare \"a\" twice (at line 2, column 3)");
     }
 
     #[test]

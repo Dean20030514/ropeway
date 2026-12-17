@@ -22,7 +22,8 @@
 //! Messages for users are Simplified Chinese.
 
 use crate::toml::{self, Table, Toml};
-use crate::{mailbox, pyjson, win};
+use crate::text::{plain, pretty};
+use crate::{mailbox, text, win};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -76,7 +77,7 @@ print('DBMCP-STATE ' + json.dumps({
 "#;
 
 fn blender_state_expr() -> String {
-    format!("exec({})", pyjson::repr_str(BLENDER_SCRIPT))
+    format!("exec({})", text::quote(BLENDER_SCRIPT))
 }
 
 // ---- errors, text, files ---------------------------------------------------------------------------------------------
@@ -291,16 +292,6 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     match (fs::read(a), fs::read(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => false,
-    }
-}
-
-/// Python's `str(x)` of a JSON value as an f-string shows it.
-fn py_str(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Null => "None".to_string(),
-        Value::Bool(b) => (if *b { "True" } else { "False" }).to_string(),
-        other => pyjson::repr(other),
     }
 }
 
@@ -713,14 +704,14 @@ fn entries(env: &Env) -> Entries {
 }
 
 fn args_of(server: &Value) -> Vec<String> {
-    server.get("args").and_then(Value::as_array).map(|a| a.iter().map(py_str).collect()).unwrap_or_default()
+    server.get("args").and_then(Value::as_array).map(|a| a.iter().map(plain).collect()).unwrap_or_default()
 }
 
 fn command_of(server: &Value) -> String {
     match server.get("command") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => String::new(),
         Some(Value::String(s)) => s.clone(),
-        Some(other) => py_str(other),
+        Some(other) => plain(other),
     }
 }
 
@@ -987,7 +978,7 @@ fn servers_json(text: Option<&str>, entries: &Entries, file: &str, typed: bool) 
             servers.insert(name.clone(), entry);
         }
     }
-    Ok(pyjson::indented(&data, 2) + "\n")
+    Ok(pretty(&data) + "\n")
 }
 
 // dsh: $DSH_HOME/profiles/<profile>/cordis.patch.yml, a YAML list of Cordis patch rows
@@ -1450,7 +1441,7 @@ fn claude_install(env: &Env, entries: &Entries) -> Step<Vec<String>> {
                 notes.push(format!("替换了原来的 {name}"));
             }
         }
-        let spec = pyjson::spaced(&json!({"type": "stdio", "command": e.command, "args": e.args}));
+        let spec = json!({"type": "stdio", "command": e.command, "args": e.args}).to_string();
         let r = claude_run(&exe, &["mcp", "add-json", name, &spec, "-s", "user"])?;
         if r.code != Some(0) {
             return refused(format!("claude mcp add-json {name} 失败：{}", tail(&r, 600)));
@@ -1464,7 +1455,7 @@ fn claude_install(env: &Env, entries: &Entries) -> Step<Vec<String>> {
             return refused(format!(
                 "登记后 {} 里的 {name} 和预期不符：{}",
                 show(&claude_config(env)),
-                pyjson::repr(&got)
+                got
             ));
         }
     }
@@ -1602,9 +1593,9 @@ fn install_blender(env: &Env, package: &Path, blenders: &[((u32, u32), PathBuf)]
         let r = run(exe, &args, &env.blender_environ(*v), Duration::from_secs(300))?;
         let state = blender_state(env, *v, exe)?; // install-file can end with 0 after a failure: look for ourselves
         if !(truthy(&state["installed"]) && truthy(&state["enabled"])) {
-            return refused(format!("{} 没装上扩展（{}）：{}", label_of(*v), pyjson::repr(&state), tail(&r, 600)));
+            return refused(format!("{} 没装上扩展（{}）：{}", label_of(*v), state, tail(&r, 600)));
         }
-        notes.push(format!("{}：已安装并启用（{}）", label_of(*v), py_str(&state["folder"])));
+        notes.push(format!("{}：已安装并启用（{}）", label_of(*v), plain(&state["folder"])));
     }
     Ok(notes)
 }
@@ -1977,7 +1968,7 @@ fn install(env: &Env, args: &Args, package: &Path) -> u8 {
     record.insert("installed".to_string(), json!(format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}")));
     record.insert("clients".to_string(), json!(clients_done));
     record.insert("blenders".to_string(), json!(blenders_done));
-    if let Err(e) = fs::write(record_path(env), pyjson::indented(&Value::Object(record), 1)) {
+    if let Err(e) = fs::write(record_path(env), pretty(&Value::Object(record))) {
         report.add(Kind::Fail, format!("安装记录：没有写好。{e}"), &[]);
     }
     finish(&report, "安装")
@@ -2193,7 +2184,7 @@ fn check_blender(env: &Env, report: &mut Report, blenders: &[((u32, u32), PathBu
                 continue;
             }
         };
-        let ext = py_str(&s["version"]);
+        let ext = plain(&s["version"]);
         if !truthy(&s["installed"]) {
             report.fail(format!("{label}：没装扩展"), "运行 install.cmd（装了新版本的 Blender 后要再运行一次）");
         } else if !truthy(&s["enabled"]) {
@@ -2323,13 +2314,13 @@ fn check_running(env: &Env, report: &mut Report, version: Option<&str>) {
         }
         for p in live {
             let plugin = &p["program"]["plugin_version"];
-            let pid = py_str(&p["pid"]);
+            let pid = plain(&p["pid"]);
             match version {
                 Some(v) if plugin.as_str() != Some(v) => report.add(
                     Kind::Note,
                     format!(
                         "{label}（pid {pid}）在监听，但插件是 {}，服务器是 {v}：重开 {label} 才会用上新装的",
-                        py_str(plugin)
+                        plain(plugin)
                     ),
                     &[],
                 ),

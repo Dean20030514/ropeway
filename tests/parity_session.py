@@ -144,14 +144,14 @@ def normalize(lines, paths):
         twice = json.dumps(once)[1:-1]  # inside JSON text inside a JSON string (a tool result)
         text = text.replace(twice, name).replace(once, name)
     text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", "<time>", text)
-    text = re.sub(r'(\\"confirm\\": \\")[0-9a-f]{16}(\\")', r"\1<token>\2", text)
+    text = re.sub(r'(\\"confirm\\": ?\\")[0-9a-f]{16}(\\")', r"\1<token>\2", text)
     text = re.sub(r"confirm（[0-9a-f]{16}）", "confirm（<token>）", text)
     text = re.sub(r"仍不行时运行发布包里的 status\.cmd 自检，或在命令行运行 .*?status。", "<self-check>", text)
     # the server's version in serverInfo and the fake plugins' (of the same version): a release keeps the session.
     # Only there: a tool's description may name another program's version that happens to be the same
     version = re.escape(fakeapp.VERSION)
     text = re.sub(r'(serverInfo":\{[^{}]*"version":")' + version + '"', r'\1<version>"', text)  # and _meta's
-    text = re.sub(r'(\\"plugin_version\\": \\")' + version + r'\\"', r'\1<version>\\"', text)
+    text = re.sub(r'(\\"plugin_version\\": ?\\")' + version + r'\\"', r'\1<version>\\"', text)
     return text
 
 
@@ -327,7 +327,7 @@ def daz_with_apps_started(s, root, lib, stop, threads, listeners):
     def get_app_info(call):
         info = {"app": "DAZ Studio", "app_version": "6.26.0.0", "名字": "测试 \"x\"",
                 "content_directories": [lib, os.path.join(lib, "gone"), 7], "numbers": NUMBERS}
-        return [mailbox.text(json.dumps(info, ensure_ascii=False))]
+        return [mailbox.text(json.dumps(info, ensure_ascii=False, separators=(",", ":")))]
 
     def zap(call):
         given = call.arguments.get("_confirmed")
@@ -335,8 +335,8 @@ def daz_with_apps_started(s, root, lib, stop, threads, listeners):
             raise mailbox.ToolError("failed", "changed since the preview")
         if given is None and call.arguments["target"] != "new":
             return [mailbox.text(json.dumps({"needs_confirmation": True, "fingerprint": seen["fingerprint"],
-                                             "will_delete": [call.arguments["target"]], "numbers": NUMBERS}))]
-        return [mailbox.text(json.dumps({"deleted": call.arguments["target"]}))]
+                                             "will_delete": [call.arguments["target"]], "numbers": NUMBERS}, separators=(",", ":")))]
+        return [mailbox.text(json.dumps({"deleted": call.arguments["target"]}, separators=(",", ":")))]
 
     def off(call):
         raise mailbox.ToolError("disabled", "Running DAZ Script is off. Turn it on in Daz Studio.")
@@ -348,11 +348,11 @@ def daz_with_apps_started(s, root, lib, stop, threads, listeners):
 
     def export_to_blender(call):
         return [mailbox.text(json.dumps({"manifest": "C:/exports/G9-1/manifest.json", "bridge_version": "0.12",
-                                         "next": "import it", "numbers": NUMBERS}, ensure_ascii=False))]
+                                         "next": "import it", "numbers": NUMBERS}, ensure_ascii=False, separators=(",", ":")))]
 
     def import_daz_package(call):
         return [mailbox.text(json.dumps({"bridge_version": "0.13", "objects": ["Genesis 9", "头发"],
-                                         "arguments": call.arguments}, ensure_ascii=False))]
+                                         "arguments": call.arguments}, ensure_ascii=False, separators=(",", ":")))]
 
     tools.update(get_app_info=get_app_info, zap=zap, run_daz_script=off, export_to_blender=export_to_blender,
                  snapshot=snapshot)

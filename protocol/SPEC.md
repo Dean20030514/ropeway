@@ -188,7 +188,9 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   cancellation.
 - **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
   Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
-  `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result.
+  `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result. JSON in a result is compact,
+  with no space after `,` and `:`: the server's own results, the Blender side's and Daz's (`JSON.stringify`) alike.
+  A message that quotes a name or a value it did not expect quotes it as JSON (`missing argument "pid"`).
 - **S14 Language.** Tool names, descriptions and `instructions` are English. Messages in results, which users read,
   are Simplified Chinese.
 - **S15 Content search.** `search_content` runs in the server, not in Daz Studio, whose main thread a walk through a

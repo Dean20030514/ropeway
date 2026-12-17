@@ -19,10 +19,12 @@ Acceptance 2, for each shape v<i>: pkg-shape imported, its shape sliders set to 
   Apply (timed): the motion kept (SHAPE_TOL_CM), the shape locked again; the animation converted back, by 10.4's
   measure at every frame against the baseline (the same bake, rig made again and conversion on pkg-v1's import, the
   shape not changed): with every limb at FK within ANIM_TOL_CM beyond the baseline's (the hands' deepest chains carry
-  float32 there), at IK (the joints) within SHAPE_TOL_CM of the baseline's (plan.md "已答复" 35: the baseline's own IK
-  error with this random animation is recorded, not judged); each limb's main IK control moves it at IK and not at
-  FK; with the controls at rest the Daz bones where they rest without the rig (ALIGN_TOL_CM). Recorded too: the IK
-  joints split into limbs bent STRAIGHT_DEG or more and straighter ones (plan item 26.1's measure).
+  float32 there), at IK (the joints) by plan item 26.1's limits, after the apply and in the baseline (plan.md "已答复"
+  41, replacing 35's "within SHAPE_TOL_CM of the baseline's"): within IK_BENT_TOL_CM where a limb's Daz bones bend
+  STRAIGHT_DEG or more (and on the bones outside the limbs), within IK_STRAIGHT_TOL_CM where they are straighter (the
+  IK solver stops short near straight, platform-facts.md "Rigify and Daz animation"); each limb's main IK control
+  moves it at IK and not at FK; with the controls at rest the Daz bones where they rest without the rig
+  (ALIGN_TOL_CM).
 Acceptance 3, with v0 applied:
   - 14.2: pkg-pose-sent (Daz at the shape sent) refused, saying the shape was applied in Blender; pkg-pose-v0 taken,
     the shape kept, and what Daz showed in that pose (truth-pose-v0.json) within SHAPE_TOL_CM (vertices that
@@ -63,7 +65,9 @@ ANIM_TOL_CM = 1e-3  # 10.4's FK measure
 ALIGN_TOL_CM = 1e-3
 MOVED_CM = 1.0  # an IK control moved 5 cm moves its limb by more than this
 STILL_CM = 1e-4
-STRAIGHT_DEG = 0.5  # tests/blender/test_rigify_ik_synth.py's
+STRAIGHT_DEG = 0.5  # plan item 26.1's limits, as tests/blender/test_rigify_ik_synth.py has them
+IK_BENT_TOL_CM = 1e-2
+IK_STRAIGHT_TOL_CM = 0.2
 LIMBS = {"l_arm": ("l_upperarm", "l_forearm", "l_hand"), "r_arm": ("r_upperarm", "r_forearm", "r_hand"),
          "l_leg": ("l_thigh", "l_shin", "l_foot"), "r_leg": ("r_thigh", "r_shin", "r_foot")}
 SEED = 20261212
@@ -381,7 +385,7 @@ def main():
     rig_info["kept_cm"] = kept
     converted, rig_info["muted_curves"] = converted_error(fig.arm, rig, rigify_rig, scene, 1.0)
     rig_info["converted_cm"] = converted
-    ik_joints = rig_info["ik_joints_cm"] = converted_error(fig.arm, rig, rigify_rig, scene, 0.0)[0]
+    rig_info["ik_joints_cm"] = converted_error(fig.arm, rig, rigify_rig, scene, 0.0)[0]
     rig_info["ik_by_bend_cm"] = ik_by_bend(fig.arm, rig, rigify_rig, scene)
     rig_info["locked"] = fig.importer.shape_lock(fig.arm) == rig.name
     rig_info["blend_bytes"] = blend_size(out_dir, "rigify")
@@ -415,9 +419,10 @@ def main():
     checks["rigify_animation_converted"] = converted[0] <= baseline["fk"][0] + ANIM_TOL_CM and \
         rig_info["muted_curves"] > 0
     checks["rigify_motion_kept"] = kept["bones"][0] <= SHAPE_TOL_CM and kept["vertices"] <= SHAPE_TOL_CM
-    # at IK the apply changes nothing beyond 21.1's tolerance: the baseline's own IK error (about 3 cm at a shoulder
-    # with this random animation, 10.4's conversion) is recorded, not judged here (plan.md "已答复" 35)
-    checks["rigify_ik_fk"] = len(buttons) == 4 and abs(ik_joints[0] - baseline["ik_joints"][0]) <= SHAPE_TOL_CM and \
+    # at IK the joints by plan item 26.1's limits, after the apply and in the baseline (plan.md "已答复" 41)
+    ik_ok = all(b["bent"][0] <= IK_BENT_TOL_CM and b["straight"][0] <= IK_STRAIGHT_TOL_CM
+                for b in (rig_info["ik_by_bend_cm"], baseline["ik_by_bend"]))
+    checks["rigify_ik_fk"] = len(buttons) == 4 and ik_ok and \
         all(g["ik"] > MOVED_CM and g["fk"] < STILL_CM for g in limbs.values())
     checks["rigify_controls_aligned"] = alignment[0] <= ALIGN_TOL_CM
 

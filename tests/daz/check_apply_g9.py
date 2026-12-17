@@ -25,7 +25,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
-from check_shape_g9 import TOL_CM, compare, load  # noqa: E402
+from check_shape_g9 import TOL_CM, compare  # noqa: E402
+from _support import load_json as load  # noqa: E402  (check_shape_g9 put tests/ on sys.path)
 from dbb_format import package  # noqa: E402
 
 TOL_OWN = 1e-6  # plan.md 21.2 acceptance 2 (Daz keeps single precision)

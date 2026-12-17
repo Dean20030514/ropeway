@@ -35,7 +35,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
-from check_sliders_g9 import NEGATIVE, TOL, TOL_OWN, compare, load  # noqa: E402
+from check_sliders_g9 import NEGATIVE, TOL, TOL_OWN, compare  # noqa: E402
+from _support import load_json as load  # noqa: E402  (check_sliders_g9 put tests/ on sys.path)
 from dbb_format import dson, package  # noqa: E402
 
 MIN_FRAMES = 12

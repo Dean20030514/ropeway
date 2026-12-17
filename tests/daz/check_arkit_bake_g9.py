@@ -24,7 +24,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from check_sliders_g9 import NEGATIVE, TOL, compare, load  # noqa: E402  (also puts src/ on sys.path)
+from check_sliders_g9 import NEGATIVE, TOL, compare  # noqa: E402  (also puts tests/ and src/ on sys.path)
+from _support import load_json as load  # noqa: E402
 from dbb_format import arkit, package  # noqa: E402
 
 

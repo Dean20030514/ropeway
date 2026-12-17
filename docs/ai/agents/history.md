@@ -712,6 +712,10 @@
   - DAZ 一侧的 `tests/daz/check_shape_g9.py`、`check_sliders_g9.py`：只改了 `load_json`、`carried` 从哪里来。21.1、9.1、9.2 的检查运行已经不在 `work/daz-runs` 里，只确认了两个脚本能导入、`carried` 的结果正确。
   - 其余改了共用部分的实机验收脚本，Blender 一侧的 `check_shape_g9.py`、`check_sliders_g9.py`、`check_clothing_g9.py`、`check_smoothing_probe.py`、`check_pose_g9.py`、`check_topup_g9.py`、`check_sim_g9.py`、`check_perf_g9.py`：没有对应的运行目录，没有重跑，只做了名字检查。
   - `camera_compare.dsa`：没在 DAZ 里跑。
+- 遗漏（2026-12-17，做第 27 项实机验收时发现，单独一次提交修好）：
+  - 合并 `load_json` 时漏改了四个 DAZ 一侧的检查脚本：`check_anim_to_daz_g9.py`（10.2）、`check_arkit_g9.py`、`check_arkit_bake_g9.py` 从 `check_sliders_g9` 导入 `load`，`check_apply_g9.py` 从 `check_shape_g9` 导入 `load`，这两个模块里已经没有 `load` 了，四个脚本一运行就报 ImportError。上面的"名字检查"只查了改过的 28 个文件，没查导入它们的文件。
+  - 改法：四个脚本改为 `from _support import load_json as load`。
+  - 新测试 `tests/test_live_scripts.py`：逐个导入 `tests/daz/` 下有 main 保护的脚本（只导入，不运行），随 `cargo xtask check` 跑。负向对照：改之前跑，正好这四个（加上导入 `check_anim_to_daz_g9` 的新脚本）报错。
 
 ## 已答复（原 plan.md，第 1–35 条，编号不变）
 

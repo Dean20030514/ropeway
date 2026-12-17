@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
-      BLENDER_52: "5.2.5"
-      BLENDER_52_SHA256: "6a93f1316ea794dec3027129fbc05f48b368184be25a8f993dd0301a6020a204"
+      BLENDER_52: "5.2.6"
+      BLENDER_52_SHA256: "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e"
       BLENDER_53: "5.3.1"
       BLENDER_53_SHA256: "32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe"
     steps:

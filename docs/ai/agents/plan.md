@@ -281,6 +281,12 @@
   - 对照：先跑 Rust 版（`item22-20261217-114854`），紧接着在同一份代码上跑 Python 版（`item22-20261217-115102`），Blender 5.2.6、5.3.1 带窗口和 5.3.1 后台，两边都是 115 条全过、3 条 notes（这两版 Blender 没有探测的不可复制修改器类型，相应检查跳过），逐条比过完全相同，record 的键也相同。用时 128 秒和 124 秒。
   - 负向对照：把后台阶段 edit_shader 预期的贴图名改成 tiny2.png，只跑 5.3 后台，“without a window edit_shader patches ...” 变红（20 过 1 不过）。已还原并重新编译。
   - 和原版的出入：notes 里内嵌的 JSON 由 serde_json 写，分隔符和 Python 的 `json.dumps` 不同（逗号和冒号后没有空格），只影响说明文字，不影响判断。
+- 2026-12-17 实测第六批（第 5a、5b 项，Blender）：
+  - 做了什么：`tests/blender/accept_item5a.py`、`accept_item5b.py` 的驱动改写成 `xtask/src/accept/blender5a.rs`、`blender5b.rs`（`cargo xtask accept blender 5a`、`5b`），5a 到 5d 共用的部分放在 `blender5.rs`（带窗口启动、DBB_MAILBOX 和 DBMCP_BRIDGE_REPO、选项、Tester）；`live/blender.rs` 的 `Run` 加了 `env`，让驱动给之后启动的 Blender 多设几个变量。检查的名字和顺序、发给 Blender 的 Python 代码照原样。两个 Python 文件不能整个删：Python 版 5c、5d 和 `tests/daz/check_item12.py`（以及基于它的 19、25、33、34）还导入它们的 Run、Tester、STATE、SHAPE_AND_POSE、COMPARE 等，所以只删掉 5a、5b 自己的检查和入口，留下共用部分（5a 从 572 行减到 139 行，5b 从 679 行减到 212 行），照第 4b 项的做法，等最后一个导入者改完再删。文档：acceptance.md 两行、SPEC.md 一处、`item5a_scene.py` 和 `accept_item4b.py`、`accept_item5c.py`、`accept_item5d.py` 的说明，`tests/test_blender_ext.py` 两处注释。
+  - DazBlenderBridge 的 Python 部分照旧经子进程调用：相机和灯光的合成包（`dbb_format.synth`）、扩展的组装（`tools/build_blender_ext.py`），属于“关键依赖只有别的语言有”。Ferry 正把 `dbb_format` 改成 Rust，对照用它已提交的 `f6c3612`，用 `git archive` 导出到 `work/bridge-f6c3612`，两边都传 `--bridge`，不碰它的工作区。
+  - 对照：先 Rust 后 Python，同一份代码，Blender 5.2.6 和 5.3.1。5a 两边 55 条全过（`item5a-20261217-121526`、`121556`），5b 两边 59 条全过（`item5b-20261217-121623`、`121703`），逐条比过完全相同，record.json 的键相同，5b 的 handoff.json 结构相同。用时 5a 32 秒和 28 秒，5b 38 秒和 43 秒。
+  - 负向对照：只跑 5.3。5a 把灯光的预期行数改成 6，“set_world false brings the lights ...” 变红（28 过 1 不过）；5b 把烘焙贴图的预期尺寸改成 1024，“bake_detail sends the sculpted bump ...” 变红（30 过 1 不过）。都已还原并重新编译。
+  - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查）。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

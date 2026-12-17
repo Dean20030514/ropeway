@@ -2,10 +2,11 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""What the Python Blender drivers built on item 4b's (accept_item5a.py to 46) still share: the Tester that calls a
-tool and reads the scene back, the Run that starts Blender on tests/blender/item4b_scene.py, diff() and the system
-temp folder's quit.blend. Item 4b's own checks are now `cargo xtask accept blender 4b`
-(xtask/src/accept/blender4b.rs, plan item 37); this file goes with the last Python driver that imports it.
+"""What the Python Blender drivers built on item 4b's (accept_item5c.py, 5d and tests/daz/check_item12.py) still
+share: the Tester that calls a tool and reads the scene back, the Run that starts Blender on
+tests/blender/item4b_scene.py, diff() and the system temp folder's quit.blend. Item 4b's own checks are now
+`cargo xtask accept blender 4b` (xtask/src/accept/blender4b.rs, plan item 37); this file goes with the last Python
+driver that imports it.
 
 Undo bookkeeping: run_blender_python pushes an undo step of its own after its code, so a read is one step, a tool call
 one step, and a failed call none. after_undo() reads the state and then undoes inside one call, before its own step.

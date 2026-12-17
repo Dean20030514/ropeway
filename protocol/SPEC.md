@@ -672,8 +672,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
 enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`cargo xtask accept blender 3`
-B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `tests/blender/accept_item5a.py` B13,
-`accept_item5b.py` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender 13` B19 and B3's
+B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
+`cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender 13` B19 and B3's
 animation, `cargo xtask accept blender 22` B20 with S16 and B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.

@@ -15,6 +15,9 @@ mod blender29;
 mod blender3;
 mod blender46;
 mod blender4b;
+mod blender5;
+mod blender5a;
+mod blender5b;
 mod blender9a;
 mod scene;
 
@@ -26,6 +29,10 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]
       plan item 4b: the tools that change a scene, each undone in one step (rules B2, B6-B12, S9)
+  blender 5a [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
+      plan item 5a: import_daz_package of a Daz package, its cameras, lights and world (rules B13, S9)
+  blender 5b [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
+      plan item 5b: export_to_daz of clothing, a morph and pose, a baked displacement (rules B14, S9, S10)
   blender 9a [--only window,background] [--versions 5.2,5.3]
       plan item 9a: set_world, export_file, save_file, delete_objects and the confirmation (rules B15-B18, S16)
   blender 11 [--versions 5.2,5.3] [--seconds 90]
@@ -52,6 +59,8 @@ pub fn main(args: &[String]) -> u8 {
     let run = match (side, item) {
         ("blender", "3") => blender3::main,
         ("blender", "4b") => blender4b::main,
+        ("blender", "5a") => blender5a::main,
+        ("blender", "5b") => blender5b::main,
         ("blender", "9a") => blender9a::main,
         ("blender", "11") => blender11::main,
         ("blender", "11-claude") => blender11claude::main,

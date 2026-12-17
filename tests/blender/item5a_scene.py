@@ -5,12 +5,13 @@
 """Plan item 5a live checks, inside Blender: install this repository's extension and DazBlenderBridge's into this run's
 throwaway profile, enable both, then listen as a user's Blender would.
 
-Started by tests/blender/accept_item5a.py only (it sets a temporary BLENDER_USER_RESOURCES, a scratch DBB_MAILBOX and
+Started by the Blender drivers of plan items 5a to 5d only (`cargo xtask accept blender 5a`, xtask/src/accept/blender5.rs,
+and tests/blender/accept_item5a.py's Run: they set a temporary BLENDER_USER_RESOURCES, a scratch DBB_MAILBOX and
 DBMCP_BRIDGE_REPO; this script refuses to install anywhere else):
   blender --factory-startup --no-window-focus --python item5a_scene.py
 DBMCP_TEST_DIR is this Blender's folder in the run. A test timer plays the user through trigger files in that folder:
 `allow-python` clicks the sidebar switch, `stop` quits Blender.
-Rule: protocol/SPEC.md B13 (named by tests/blender/accept_item5a.py, which checks what this script sets up).
+Rule: protocol/SPEC.md B13 (named by xtask/src/accept/blender5a.rs, which checks what this script sets up).
 """
 
 import json

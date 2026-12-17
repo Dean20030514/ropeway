@@ -166,6 +166,8 @@ impl Instance {
 pub struct Run {
     pub dir: PathBuf,
     pub record: Record,
+    /// More environment for the Blenders launched from now on (a driver's own, such as DazBlenderBridge's mailbox).
+    pub env: Vec<(String, OsString)>,
     scene: PathBuf,
     procs: Vec<Arc<Proc>>,
 }
@@ -175,7 +177,7 @@ impl Run {
     pub fn new(item: &str, scene: &Path) -> Run {
         let dir = util::root().join("work").join("blender-runs").join(format!("{item}-{}", win::local_compact()));
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        Run { dir, record: Record::default(), scene: scene.to_path_buf(), procs: Vec::new() }
+        Run { dir, record: Record::default(), env: Vec::new(), scene: scene.to_path_buf(), procs: Vec::new() }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {
@@ -209,6 +211,7 @@ impl Run {
             .env("DBMCP_TEST_DIR", &folder)
             .env("TEMP", &temp)
             .env("TMP", &temp)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(err);

@@ -6,7 +6,7 @@
 
 usage: python -I tests/blender/accept_item5c.py [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]
 
-Each version in turn, never two at once, as tests/blender/accept_item5a.py runs them (a window behind other windows,
+Each version in turn, never two at once, as `cargo xtask accept blender 5a` runs them (a window behind other windows,
 tests/blender/item5a_scene.py installing this repository's extension and DazBlenderBridge's from --bridge into a
 throwaway profile, --factory-startup, temporary BLENDER_USER_RESOURCES, TEMP/TMP and mailboxes in the run folder). The
 packages are pkg-anim and pkg-still of the newest Daz run of tests/daz/accept_item5c.py, or --package (pkg-still next

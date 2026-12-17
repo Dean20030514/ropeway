@@ -235,7 +235,7 @@ class BlenderExtensionTest(unittest.TestCase):
 
     def test_import_undo(self):
         # rule B13: the importer is called directly and one undo step is pushed after it; no operator wraps it (one
-        # crashed Blender 5.3, measured 2026-12-06: bridge.py's docstring). tests/blender/accept_item5a.py checks
+        # crashed Blender 5.3, measured 2026-12-06: bridge.py's docstring). `cargo xtask accept blender 5a` checks
         # that one undo takes the import back
         bridge = constants("bridge.py")
         self.assertEqual((bridge["UNDO_NAME"], bridge["BRIDGE_ID"]), ("DazBlenderMCP import_daz_package", "dbb_bridge"))
@@ -267,7 +267,7 @@ class BlenderExtensionTest(unittest.TestCase):
                               ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y")},
                              set(bridge["SCENE_SETTINGS"]))
         # and set_world (0.4.0, its lighting.set_world: report["scene"] world, exposure); the fake user it gives the
-        # world it replaced is put back by Snapshot (tests/blender/accept_item5a.py checks it in Blender)
+        # world it replaced is put back by Snapshot (`cargo xtask accept blender 5a` checks it in Blender)
         self.assertLessEqual({("", "world"), ("view_settings", "exposure")}, set(bridge["SCENE_SETTINGS"]))
         self.assertIn("self.world[0].use_fake_user = self.world[1]", text)
 

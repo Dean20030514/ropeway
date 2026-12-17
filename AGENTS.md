@@ -150,9 +150,10 @@ session as text when it has one (user decision, 2026-12-05).
 - Qt 6.10.3 msvc2022_64 is on this machine twice: `%USERPROFILE%\Qt\6.10.3\msvc2022_64` (DazBlenderBridge's plugin
   build) and `%USERPROFILE%\Dev\Qt\6.10.3\msvc2022_64` (DAZ汉化's). Build against one of them; never download a third.
 - A new Daz Studio release (DAZ汉化 tracks them in its plan item 3) means rebuilding the plugin. DazBlenderBridge
-  flags changes to its `format/SPEC.md` "Mailbox" and `DbbMailbox.*` in its commit messages: carry a change to the
-  shared writing, presence or claim rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our
-  copy of `DbbMailbox` (plan item 2; copy it from Bridge's `029c519` or later, which claims by the marker).
+  flags changes to its `format/SPEC.md` "Mailbox" and its plugin's mailbox core (Rust since its item 28:
+  `daz/plugin/mailbox`, behind `DbbMailbox.h`) in its commit messages: carry a change to the shared writing, presence
+  or claim rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our `DbmcpMailbox` (plan item 2,
+  copied from its C++ `DbbMailbox` at `029c519`; plan item 43 replaces it).
 
 ## Human decisions
 
@@ -213,7 +214,7 @@ session as text when it has one (user decision, 2026-12-05).
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-34 and 39, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-11: the plan keeps one table row per item, this file the full text (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-36, 39, 40, 42, 45, 46, item 37's batches 1-12, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-16: the plan keeps one table row per item, this file the full text (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

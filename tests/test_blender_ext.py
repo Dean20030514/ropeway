@@ -1699,7 +1699,9 @@ class RenderChildTest(unittest.TestCase):
         # it a moment late, stops it from render_pre): nothing is rendered either way
         got = self.render(self.module(), stop_after=0, load_s=1, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
-        self.assertLess(got.elapsed, 2.5)
+        # the render alone takes 20 s; measured 1.2 s idle and up to 2.6 s during cargo xtask check (2026-12-17), so
+        # the bound only tells a skipped render from one that ran
+        self.assertLess(got.elapsed, 10)
         self.assert_clean(got)
 
     def test_a_child_that_does_not_stop_is_ended(self):

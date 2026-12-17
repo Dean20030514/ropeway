@@ -195,6 +195,40 @@
         });
     }
 
+    // plan item 34 (tests/daz/check_item34.py): the viewport camera, the render settings a camera load may change
+    // outside the undo history, and every camera with what Blender's values become in Daz Studio
+    function cameras() {
+        const rm = App.getRenderMgr();
+        const opts = rm.getRenderOptions();
+        const view = MainWindow.getViewportMgr().getActiveViewport().get3DViewport();
+        const cam = view.getCamera();
+        let constrain = null;
+        (rm.getRenderElementObjects() || []).forEach(function (e) {
+            if (String(e.getName()) === "General Render" && e.findProperty("Constrain Proportions")) {
+                constrain = !!e.findProperty("Constrain Proportions").getValue();
+            }
+        });
+        const renderer = rm.getActiveRenderer();
+        function value(n, name) {
+            const p = n.findProperty(name);
+            return p ? p.getValue() : null;
+        }
+        return {
+            viewport: cam ? { name: String(cam.getName()), label: String(cam.getLabel()) } : null,
+            image_size: [opts.imageSize.width, opts.imageSize.height], aspect: [opts.aspectWidth, opts.aspectHeight],
+            aspect_constrained: !!opts.isAspectConstrained, constrain_proportions: constrain,
+            render_type: opts.renderType, renderer: renderer ? String(renderer.getName()) : null,
+            cameras: Scene.getNodeList().filter(function (n) {
+                return n.inherits("DzCamera") && !n.inherits("DzLight");
+            }).map(function (n) {
+                const p = n.getWSPos();
+                return { name: String(n.getName()), label: String(n.getLabel()), focal_length: value(n, "Focal Length"),
+                    frame_width: value(n, "Frame Width"), ws_pos: [p.x, p.y, p.z],
+                    local_dimensions: !!value(n, "Local Dimensions") };
+            }),
+        };
+    }
+
     function nodes() {
         // every node but bones: what an undo must take out again
         return Scene.getNodeList().filter(function (n) { return !n.inherits("DzBone"); }).map(function (n) {
@@ -394,6 +428,7 @@
                 : cmd.op === "nodes" ? nodes() : cmd.op === "animate" ? animate(cmd) : cmd.op === "keys" ? keys(cmd)
                 : cmd.op === "timeline" ? timeline(cmd) : cmd.op === "prekey" ? prekey(cmd)
                 : cmd.op === "sample" ? sample(cmd) : cmd.op === "bridge_load" ? bridgeLoad(cmd, job)
+                : cmd.op === "cameras" ? cameras()
                 : null;
             if (value === null) { throw new Error("unknown op " + cmd.op); }
             ack = { ok: true, value: value };

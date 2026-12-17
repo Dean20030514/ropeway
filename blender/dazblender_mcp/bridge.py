@@ -48,6 +48,7 @@ PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dre
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
                   "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing", "smoothing", "face_groups", "content_type")
+CAMERA_OPTIONS = ("animation", "frame_start", "frame_end")  # what a package of cameras only takes (plan item 34)
 # what plan_clothing takes from DazBlenderBridge 0.4.0 on (its plan item 20, exchange format 0.12): looked up in its
 # signature, as importer_options does
 NEWER_CLOTHING = ("smoothing", "face_groups", "content_type")
@@ -374,7 +375,7 @@ def package_target(spec, imported_from, name, content_dir):
                 "the figure has no import package to put it next to (was it imported from Daz Studio?)"))
         clean = "".join(c if c.isalnum() or c in " ._-" else "_" for c in name).strip(" .")[:60] or "Figure"
         folder = tools.numbered(os.path.join(imported_from, "to-daz", clean))
-    if inside(folder, content_dir):
+    if content_dir is not None and inside(folder, content_dir):
         raise invalid(f"the package folder {folder!r} is inside the content directory: Daz Studio would list it as "
                       "content; choose a folder outside it")
     return folder
@@ -418,9 +419,28 @@ def put_back(saved):
 
 
 def export_kind(a):
-    """B14: True for clothing (`figure` given), False for a figure's changes; options of the other kind, and options
-    that do not go together, are refused."""
+    """B14: "clothing" (`figure` given), "figure" (a figure's changes) or "cameras" (plan item 34: `cameras` without a
+    figure's changes, a package of cameras only); options of another kind, and options that do not go together, are
+    refused."""
     wear = "figure" in a
+    if wear and "cameras" in a:
+        raise invalid("cameras do not go with clothing (figure is given): send them in a call of their own, or with "
+                      "the figure's shape_keys or pose")
+    if "cameras" in a and not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
+        wrong = [k for k in ("object", "replace") + FIGURE_OPTIONS + CLOTHING_OPTIONS
+                 if k in a and k not in CAMERA_OPTIONS and a[k] is not False]
+        if wrong:
+            raise invalid(f"{', '.join(wrong)} do not apply to cameras alone: give shape_keys, pose: true or "
+                          "bake_detail: true to send the figure with them")
+        if not a.get("animation") and ("frame_start" in a or "frame_end" in a):
+            raise invalid("frame_start and frame_end apply only with animation: true")
+        if "folder" not in a:
+            raise invalid("give folder (a new folder for the package): cameras alone have no import package to put "
+                          "it next to")
+        return "cameras"
+    if "content_dir" not in a:
+        raise invalid("give content_dir: a content directory the Daz server's get_app_info lists (cameras alone "
+                      "need none)")
     wrong = [k for k in (FIGURE_OPTIONS if wear else CLOTHING_OPTIONS) if k in a]
     if wrong:
         raise invalid(f"{', '.join(wrong)} " + ("do not apply to clothing (figure is given)" if wear else
@@ -431,8 +451,31 @@ def export_kind(a):
         raise invalid("the animation is sent as the pose preset, one key per frame: give pose: true too")
     if not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
         raise invalid("nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a "
-                      "Blender-made mesh as clothing)")
-    return wear
+                      "Blender-made mesh as clothing, or cameras)")
+    return "clothing" if wear else "figure"
+
+
+def camera_objects(scene, names):
+    """B14 (plan item 34): the camera objects `cameras` names, each once."""
+    out = []
+    for name in names:
+        obj = tools.find_object(scene, name)
+        if obj.type != "CAMERA":
+            raise invalid(f"{obj.name!r} is a {obj.type.lower()} object, not a camera")
+        if obj not in out:
+            out.append(obj)
+    return out
+
+
+def camera_support(exporter):
+    """B14 (plan item 34): an exporter that sends no cameras (before DazBlenderBridge 0.4.0, its plan item 19.3: no
+    plan_cameras, a plan_export without `cameras`) is refused before anything is planned."""
+    if hasattr(exporter, "plan_cameras") and "cameras" in inspect.signature(exporter.plan_export).parameters:
+        return
+    raise ToolError("failed", "cameras need DazBlenderBridge 0.4.0 or later; its Blender extension here (version "
+                              f"{tools.clip(getattr(exporter, 'PLUGIN_VERSION', '?'), 40)}) sends no cameras. The user "
+                              "can install Ferry 0.4.0 or later, which installs DazBlenderBridge's Daz scripts and "
+                              "Blender extension together, and try again.")
 
 
 def clothing_options(plan_clothing, a, version):
@@ -502,9 +545,13 @@ def export_to_daz(call):
     t0 = time.monotonic()
     context = bpy.context
     scene = context.scene
-    content_dir = content_folder(a["content_dir"])
-    wear = export_kind(a)
-    if "object" in a:
+    kind = export_kind(a)
+    wear = kind == "clothing"
+    content_dir = content_folder(a["content_dir"]) if "content_dir" in a else None
+    cams = camera_objects(scene, a["cameras"]) if "cameras" in a else []
+    if kind == "cameras":
+        obj = None
+    elif "object" in a:
         obj = tools.find_object(scene, a["object"])
     else:
         obj = context.view_layer.objects.active
@@ -515,6 +562,8 @@ def export_to_daz(call):
     exporter = importlib.import_module(bridge.__name__ + ".exporter")
     clothing = importlib.import_module(bridge.__name__ + ".clothing")
     dson = importlib.import_module(bridge.__name__ + ".dbb_format.dson")
+    if cams:
+        camera_support(exporter)
     edit.need_object_mode()  # the exporter would switch modes itself; the other tools refuse instead
 
     # what the exporter raises for what it refuses (anything else is a failure of its own)
@@ -528,12 +577,17 @@ def export_to_daz(call):
 
     report = {}
     try:
-        rig = exporter.figure_parts(figure if wear else obj)[1]
+        rig = exporter.figure_parts(figure if wear else obj)[1] if kind != "cameras" else None
     except expected:
         rig = None
     pose = pose_of(rig)
     try:
-        if wear:
+        if kind == "cameras":  # B14 (plan item 34): no content directory, nothing written into one
+            folder = package_target(a["folder"], None, "Cameras", content_dir)
+            files, manifest = exporter.plan_cameras(context, cams, folder, report=report,
+                                                    **{k: a[k] for k in CAMERA_OPTIONS if k in a})
+            warnings = []
+        elif wear:
             folder = package_target(a.get("folder"), imported_package(parts(figure)), obj.name, content_dir)
             files, manifest, warnings = clothing.plan_clothing(
                 context, obj, figure, content_dir, folder, projection=a.get("projection", "figure"),
@@ -547,6 +601,8 @@ def export_to_daz(call):
                        "bake_detail": bool(a.get("bake_detail", False)), "map_size": a.get("map_size", 2048),
                        "report": report}
             options.update((k, a[k]) for k in ("pose_name", "animation", "frame_start", "frame_end") if k in a)
+            if cams:  # keyed over the pose's frames with animation
+                options["cameras"] = cams
             files, manifest = exporter.plan_export(context, obj, content_dir, folder, **options)
             warnings = []
             if options["shape_keys"] and not options["bake_detail"] and mesh is not None:
@@ -555,6 +611,7 @@ def export_to_daz(call):
             warnings += (report.get("shape") or {}).get("warnings", [])  # shape sliders a preset cannot name
             warnings += report.get("pose_warnings", [])
             warnings += report.get("bake", {}).get("warnings", [])
+        warnings += report.get("camera_warnings", [])  # as DazBlenderBridge's own export adds them: last
     except expected as e:
         raise invalid(f"DazBlenderBridge refused: {tools.clip(e, 1000)}; nothing was written") from None
     except ToolError:
@@ -582,23 +639,30 @@ def export_to_daz(call):
         exporter.write_export(files, manifest, folder)
     except Exception as e:
         raise ToolError("failed", f"DazBlenderBridge could not write the package: {type(e).__name__}: "
-                                  f"{tools.clip(e, 1000)} (files it wrote may be in {folder} and in "
-                                  f"{content_dir})") from None
-    shape, more = (None, []) if wear else shape_sent(exporter, obj, report)
+                                  f"{tools.clip(e, 1000)} (files it wrote may be in {folder}" +
+                                  (f" and in {content_dir})" if content_dir is not None else ")")) from None
+    shape, more = shape_sent(exporter, obj, report) if kind == "figure" else (None, [])
     warnings += more
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
     out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
-           "content_dir": content_dir.replace("\\", "/"), "format_version": manifest.get("format_version"),
-           "bridge_version": bridge.exporter.PLUGIN_VERSION, "kind": "clothing" if wear else "figure", "object": obj.name, "figure": figure.name if figure is not None else None,
+           "content_dir": content_dir.replace("\\", "/") if content_dir is not None else None,
+           "format_version": manifest.get("format_version"), "bridge_version": bridge.exporter.PLUGIN_VERSION,
+           "kind": kind, "object": obj.name if obj is not None else None,
+           "figure": figure.name if figure is not None else None,
            "assets": rows, "assets_total": len(assets), "files_written": len(files),
            "replaced": [shown(p, content_dir) for p in existing[:20]], "replaced_total": len(existing),
            "sliders": report.get("sliders"),
            "animation": report.get("animation") if isinstance(report.get("animation"), dict) else None,
            "warnings": warnings[:MAX_WARNINGS], "warnings_total": len(warnings),
            "seconds": round(time.monotonic() - t0, 2),
-           "next": "Daz Studio: load_from_blender with this manifest (the figure must be in Daz Studio's scene)"}
+           "next": "Daz Studio: load_from_blender with this manifest" +
+                   ("" if kind == "cameras" else " (the figure must be in Daz Studio's scene)")}
+    if cams:  # B14 (plan item 34): the cameras that went, by the package id Daz Studio's result names them by
+        sent = report.get("cameras") or []
+        out["cameras"] = [{k: c.get(k) for k in ("id", "name", "label", "animated")} for c in sent[:MAX_ROWS]]
+        out["cameras_total"] = len(sent)
     if "bake" in report:
         bake = report["bake"]
         out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),

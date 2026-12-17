@@ -830,7 +830,7 @@
     {
       "name": "load_from_blender",
       "title": "Load a package from Blender",
-      "description": "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their Blender values (earlier ones updated), the shape (shape sliders changed in Blender), pose, displacement maps, and clothing fitted by the Transfer Utility and saved as a wearable in the package's content directory (existing ones need replace). figure (default: selected) must be in the scene. Animated packages key the pose per frame and set the timeline. On failure the scene is put back. Reports whether the content directory is mapped (else morphs are lost on reopening). Undo leaves loaded morphs at 0 and keeps fitted clothing.",
+      "description": "Load what the Blender server's export_to_daz sent into the open Daz Studio scene. Morphs at their Blender values (earlier ones updated), the shape (shape sliders changed in Blender), pose, displacement maps, clothing fitted by the Transfer Utility and saved as a wearable in the package's content directory (existing ones need replace), and cameras (or only cameras; set_camera makes Blender's scene camera the viewport's and sets the render size, outside undo: the result gives the old values). figure (default: selected) must be in the scene. Animated packages key the pose and cameras per frame and set the timeline. On failure the scene is put back, viewport camera and render settings included. Reports whether the content directory is mapped (else morphs are lost on reopening). Undo leaves loaded morphs at 0 and keeps fitted clothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -862,6 +862,14 @@
             "default": true
           },
           "clothing": {
+            "type": "boolean",
+            "default": true
+          },
+          "cameras": {
+            "type": "boolean",
+            "default": true
+          },
+          "set_camera": {
             "type": "boolean",
             "default": true
           },

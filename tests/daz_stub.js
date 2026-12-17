@@ -672,9 +672,33 @@ const importModule = withVersion({
     loadPackage: (opts) => {
         bridgeCalls.push({call: "loadPackage", manifest: opts.manifest, figure: opts.figure ? opts.figure.getName() : null,
                           morphs: opts.morphs, shape: "shape" in opts ? opts.shape : "absent", pose: opts.pose,
-                          maps: opts.maps, clothing: opts.clothing, busyCursor: busyCursor, undo: undo.slice()});
+                          maps: opts.maps, clothing: opts.clothing,
+                          cameras: "cameras" in opts ? opts.cameras : "absent",
+                          camera: "camera" in opts ? opts.camera : "absent", busyCursor: busyCursor, undo: undo.slice()});
         if (loadSpec.timeline) {
             Object.assign(timeline, JSON.parse(JSON.stringify(loadSpec.timeline)));
+        }
+        // what DazBlenderBridge's showCamera changes outside the undo history (its plan item 19.3), as `load.show`
+        // says: {camera: <node name>, size: [w, h], aspect: [w, h], renderType, renderer}
+        const show = loadSpec.show;
+        if (show && opts.camera !== false) {
+            if (show.camera) {
+                viewportCamera = all.find((n) => n.getName() === show.camera);
+            }
+            constrainProp.setBoolValue(false);
+            options.isAspectConstrained = false;
+            if (show.size) {
+                options.imageSize = new Size(show.size[0], show.size[1]);
+            }
+            if (show.aspect) {
+                options.setAspectRatio(show.aspect[0], show.aspect[1]);
+            }
+            if (show.renderType !== undefined) {
+                options.renderType = show.renderType;
+            }
+            if (show.renderer) {
+                render.renderer = show.renderer;
+            }
         }
         if (loadSpec.throws) {
             throw new Error(loadSpec.throws);
@@ -804,10 +828,25 @@ function created(cls) {
 }
 
 const options = Object.assign({renderImgToId: 1, renderImgFilename: "C:/Render Library/.png", renderViewport: true,
-                               isAspectConstrained: true, isCurrentFrameRender: true},
+                               isAspectConstrained: true, isCurrentFrameRender: true, aspectWidth: 16, aspectHeight: 9,
+                               renderType: 2},
                               render.options || {});
 options.imageSize = new Size(...(render.size || [1920, 1080]));
+// DzRenderOptions: aspectWidth and aspectHeight are read-only, set with setAspectRatio (SDK)
+Object.defineProperty(options, "setAspectRatio", {enumerable: false, value: (w, h) => {
+    if (typeof w !== "number" || typeof h !== "number") {
+        throw new Error("stub: setAspectRatio(" + w + ", " + h + ")");
+    }
+    options.aspectWidth = w;
+    options.aspectHeight = h;
+}});
 const optionsBefore = JSON.stringify(options);
+// General Render's Constrain Proportions (DazBlenderBridge's showCamera turns it off); `render.constrain`
+const constrainProp = makeProp({name: "Constrain Proportions", cls: "DzBoolProperty",
+                                value: render.constrain === false ? 0 : 1});
+const generalRender = {getName: () => "General Render", getPropertyList: () => [constrainProp],
+                       findProperty: (n) => (n === "Constrain Proportions" ? constrainProp : null)};
+const rendererLog = [];  // setActiveRenderer calls, by name
 
 class DzRenderOptions {
     copyFrom(o) {
@@ -904,16 +943,22 @@ const sandbox = {
             findExporterByClassName: (cls) => (exportSpec.missing === cls || !EXPORT_DEFAULTS[cls] ? null : makeExporter(cls)),
         }),
         getRenderMgr: () => ({
+            // a renderer keeps its name: what a script holds is the renderer, not "the active one"
             getActiveRenderer: () => (render.renderer === null ? null
-                : {getName: () => render.renderer || "NVIDIA Iray", className: () => render.rendererClass || "DzIrayRenderer",
+                : {getName: ((name) => () => name)(render.renderer || "NVIDIA Iray"),
+                   className: () => render.rendererClass || "DzIrayRenderer",
                    inherits: (c) => c === (render.rendererClass || "DzIrayRenderer"),
                    isRendering: () => renderingNow,
                    killRender: () => {  // measured: harmless when nothing renders
                        timerLog.kills++;
                        killAsked = killAsked || renderingNow;
                    }}),
+            setActiveRenderer: (r) => {
+                rendererLog.push(r.getName());
+                render.renderer = r.getName();
+            },
             isRendering: () => !!render.rendering,
-            getRenderElementObjects: () => [{getPropertyList: () => []}, holder],
+            getRenderElementObjects: () => [{getPropertyList: () => []}, holder, generalRender],
             getRenderOptions: () => options,
             doRender: (o) => {
                 const size = o.renderViewport ? [view.width || 0, view.height || 0] : [o.imageSize.width, o.imageSize.height];
@@ -1094,6 +1139,10 @@ const state = all.filter((n) => !n.inherits("DzBone")).map((n) => {
 process.stdout.write(JSON.stringify({
     out: JSON.parse(written.toString("latin1")), undo, saved, printed, state, settings, loads, renders, events,
     viewportCamera: viewportCamera.getName(), maxTime: maxTime.getValue(),
+    renderState: {size: [options.imageSize.width, options.imageSize.height],
+                  aspect: [options.aspectWidth, options.aspectHeight], constrained: options.isAspectConstrained,
+                  constrain: constrainProp.getBoolValue(), type: options.renderType,
+                  renderer: render.renderer === undefined ? "NVIDIA Iray" : render.renderer, set: rendererLog},
     optionsChanged: JSON.stringify(options) !== optionsBefore, bridge: bridgeCalls, finds, cursor, timeline, timelineCalls,
     exports: exported, saves, removed, sceneFile, needsSave: dirty, primary: primary ? primary.getName() : null,
     maps: mapCalls, timers: timerLog,

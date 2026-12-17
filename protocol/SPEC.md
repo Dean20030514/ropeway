@@ -498,16 +498,24 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   `invalid_arguments` a path that does not exist, another file, a folder without `manifest.json`, a manifest the
   loader's `readManifest` refuses (not an exchange package, another format version, a `daz_to_blender` package), a
   `figure` that is not a figure, a package with nothing left to load once `morphs`, `shape` (a shape preset, plan item
-  33), `pose`, `maps` and `clothing` (each default true, and each passed on to the loader) are applied, and clothing
+  33), `pose`, `maps`, `clothing` and `cameras` (the package's cameras, which may be all it holds: DazBlenderBridge's
+  plan item 19.3, our plan item 34) (each default true, and each passed on to the loader) are applied, and clothing
   whose saved `.duf` or data folder (`data/DazBlenderBridge/Clothing/<name>` in the package's content directory)
-  already exists, unless `replace` is true. `figure` is passed on (without
+  already exists, unless `replace` is true. A package with cameras and a loader older than 0.4.0 (which reads exchange
+  format 0.12 without them) is `failed` before anything changes, naming `cameras: false` when there is more to
+  load. `figure` is passed on (without
   it the loader finds the figure each asset names). The load runs under a busy cursor, as in D11, inside one undo step
   named `DazBlenderMCP load_from_blender`. A package with a timeline (exchange format 0.10's "Animation") has its pose
   presets keyed at every frame, linear, and Daz Studio takes its frame rate, animation and play range and current
-  frame, unless `pose` is false. When the loader throws or
+  frame, unless `pose` is false and no camera is animated. `set_camera` (default true, the loader's `camera`) makes the
+  package's scene camera (Blender's, else its first) the active viewport's camera and sets the render settings' image
+  size to its render size with General Render's Constrain Proportions off. Neither is in Daz Studio's undo history,
+  so before the load the call reads the viewport camera, the image size, the aspect ratio and its lock, Constrain
+  Proportions, the render type and the active renderer. When the loader throws or
   reports that it did not load everything, the step is cancelled, which puts the scene back as far as Daz Studio's undo
-  reaches, the time step, both ranges and the time are set back to what they were before the call, and the call is
-  `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
+  reaches, the time step, both ranges and the time are set back to what they were before the call, with `set_camera`
+  the viewport camera and the render settings it read are put back (the message names what could not be), and the
+  call is `failed` with the loader's warnings, naming the clothing it saved. (This is a safety net for the loader's own undo:
   one that puts the play range back before the animation range leaves a play range wider than the package's frames
   cut to them, as DazBlenderBridge's loader did before its commit `57d57e2`, measured 2026-12-07.) Files the loader
   writes stay: morph
@@ -517,7 +525,8 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   to fitted items while the pose was on: Daz Studio's file merges do not go into the undo history. Fitted clothing
   stays: Daz Studio's Transfer Utility drops every undo item recorded before it in the enclosing hold, so
   DazBlenderBridge (from its commit `a087fd2`) opens, fits and saves clothing with the undo stack locked; the user
-  deletes the clothing if it is not wanted. The result gives
+  deletes the clothing if it is not wanted. Undo does not take back the viewport camera and the render settings
+  `set_camera` changed either (Ferry 0.4.0's own notes say so): the result gives what they were. The result gives
   `manifest`, the format version, DazBlenderBridge's version, up to 50 each of the morphs (name, label, figure, value, whether an existing one was
   updated, whether its
   content directory is mapped), the timeline Daz Studio took (frame rate, first frame, frame count, current frame;
@@ -529,7 +538,13 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`tools/build_daz_plu
   min, max, subdivision level, the map it replaced) and clothing (label, figure, vertices, bones, fit error in cm, the
   saved file and, with DazBlenderBridge 0.4.0, what its loader reads back from the fitted item: `smoothing`, the mesh
   smoothing modifier's enabled, type, iterations, collision item, collision iterations and interactive update, null
-  without one, and `content_type`; left out with an older loader), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
+  without one, and `content_type`; left out with an older loader), cameras (DazBlenderBridge 0.4.0: up to 50, each
+  with its package id, name, label, whether it was created and is animated, its frames, how many problems the
+  loader's read-back found, `local_dimensions` when Use Local Dimensions is on and `point_at` naming the node its
+  Point At aims it at, each of these two also a warning; left out with an older loader, whose package cameras that
+  did not load are a warning), `scene` when `set_camera` put a camera into the viewport (its name, the render size
+  set and `before`: the viewport camera's label and name, image size, aspect ratio, aspect lock, Constrain
+  Proportions, render type and renderer as they were), the package's content directories with whether Daz Studio has each mapped, the files replaced, up to 20
   warnings and their total, seconds and the undo step's name.
 - **D13 Environment.** `set_environment` sets Iray's environment on the scene's `DzEnvironmentNode` (Daz Studio's
   "Environment Options"; the first, said in a note, when there are several) inside one undo step named
@@ -837,10 +852,10 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   (figure, armature, and what it set or added), text clipped and lists and objects at most 50 items, three levels deep.
 - **B14 Sending to Daz Studio.** `export_to_daz` writes a DazBlenderBridge exchange package for Daz Studio with the
   exporter of the enabled DazBlenderBridge extension, as its Send to Daz does; without the extension, or with one older
-  than 0.2.0 (B13), the call is `failed`, saying so. `content_dir` (required, no default) is an absolute path without `..` of an existing Daz content
-  directory: morph, pose and texture files go into it where Daz Studio looks for them (DazBlenderBridge's
+  than 0.2.0 (B13), the call is `failed`, saying so. `content_dir` (required, no default, except for cameras alone) is an absolute path
+  without `..` of an existing Daz content directory: morph, pose and texture files go into it where Daz Studio looks for them (DazBlenderBridge's
   `format/SPEC.md`); the tool's description tells the model to take one that Daz Studio's `get_app_info` lists, and
-  not the user's main library unless the user asks. A call is one of two kinds. Without `figure`, `object` (default:
+  not the user's main library unless the user asks. A call is one of three kinds. Without `figure`, `object` (default:
   the active object) is a figure imported from Daz Studio (B13) and the call sends the named `shape_keys` as morphs,
   with `pose` its pose and slider values as a pose preset (`pose_name`), and with `bake_detail` what is sculpted on its
   Multires modifier above the base level as displacement maps of `map_size` pixels; at least one of the three is
@@ -853,7 +868,14 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   `frame_end` (by default the scene's frame range, its preview range when that is on) and the manifest given a
   timeline (frame rate, first frame, frame count, current frame; exchange format 0.10's "Animation"); the exporter sets
   each frame and ends at the one it was at. `frame_start` or `frame_end` without `animation`, and `animation` without
-  `pose`, are `invalid_arguments`. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
+  `pose`, are `invalid_arguments`. `cameras` (plan item 34), names of camera objects (each sent once; another object is
+  `invalid_arguments`), go along with such a call (`plan_export`'s `cameras`, keyed over the same frames with
+  `animation`). Without `shape_keys`, `pose` or `bake_detail`, `cameras` makes the third kind: a package of cameras
+  only (`plan_cameras`, DazBlenderBridge's plan item 19.3), which takes `folder` (required), `animation`,
+  `frame_start` and `frame_end` (`animation` keys what Daz Studio can key of each camera, and the manifest gets a
+  timeline when one changes), `content_dir` (optional, unused but for the check below), and no other option. Cameras need
+  DazBlenderBridge 0.4.0 or later (its exporter has `plan_cameras` and `plan_export` takes `cameras`): an older one is
+  `failed` before anything is planned, sending the user to Ferry 0.4.0 or later. Cameras never go with clothing. With `figure`, `object` is a mesh made in Blender, sent as clothing for that figure, fitted in Daz Studio by
   the Transfer Utility (`projection`) and saved as a Daz asset unless `save_clothing` is false. Clothing also takes
   `smoothing`, the fitted item's mesh smoothing modifier (true, the default, gives the exporter's own default, which is
   what Daz's own clothing has: `base_shape_matching`, 2 iterations, colliding with the figure, 3 collision iterations;
@@ -873,7 +895,7 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   figure's), and files that already exist in `content_dir` (with clothing's saved `.duf` and its
   `data/DazBlenderBridge/Clothing/<name>` folder), listing up to 10, unless `replace` is true; any mode but Object Mode
   is `failed`. The exporter plans every file before any is written (`plan_export` or `plan_clothing`, then
-  `write_export`). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
+  `write_export`; `plan_cameras` for cameras alone). The call changes nothing in the scene and pushes no undo step: every pose channel of the figure is
   then set back exactly as it was, a safety net for the exporter's bake (one that puts the pose back through each
   bone's matrix rounds the last digits of the channels and of the shape keys they drive, as DazBlenderBridge's did
   before its commit `048b389`). An exception while writing is
@@ -885,9 +907,10 @@ B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's he
   a map's material) and their total, the number of files written, up to 20 files replaced and their total, the
   exporter's slider report, the animation (the timeline and whether the figure's own movement is in it; null without
   it), the bake (maps, level, size, largest displacement in cm, seconds), the shape when one went (`shape`: how many
-  sliders and up to 50 of them with their values), up to 20 warnings and
-  their total (with sculpting on a Multires modifier that `shape_keys` does not send, and shape sliders a preset cannot
-  name, which keep their value in Daz Studio), seconds and the next step.
+  sliders and up to 50 of them with their values), the cameras when `cameras` was given (up to 50, with the package id
+  D12's result names them by, name, label and whether animated, and their total), up to 20 warnings and
+  their total (with sculpting on a Multires modifier that `shape_keys` does not send, shape sliders a preset cannot
+  name, which keep their value in Daz Studio, and the exporter's camera warnings, last), seconds and the next step.
 - **B15 World.** `set_world` sets the scene's world as one undo step (B6, Object Mode): `color` (as B10's colors,
   without alpha), or `hdri`, an absolute path without `..` of an existing file or the name of one of Blender's own
   studio light HDRIs in its `datafiles/studiolights/world` (`city`, `courtyard`, `forest`, `interior`, `night`,

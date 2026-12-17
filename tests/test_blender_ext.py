@@ -79,7 +79,7 @@ def handler_names(tools_source):
     return []
 
 
-EXPORT_STEPS = ("plan_export", "plan_clothing", "lexists", "write_export", "export_to_daz", "export_clothing")
+EXPORT_STEPS = ("plan_cameras", "plan_export", "plan_clothing", "lexists", "write_export", "export_to_daz", "export_clothing")
 
 
 def export_calls(text):
@@ -385,13 +385,108 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn("noting it on the armature failed (KeyError: 'dbb_daz_shape'): the next export sends it again",
                       warnings[0])
         # export_to_daz: the shape's warnings join the plan's (before the pose's, as DazBlenderBridge's own export
-        # does), shape_sent runs only after write_export, never for clothing, and its shape goes into the result
+        # does), shape_sent runs only after write_export and only for a figure (never for clothing or cameras alone),
+        # and its shape goes into the result
         self.assertIn('warnings += (report.get("shape") or {}).get("warnings", [])', text)
         lines = text.splitlines()
         write = next(i for i, s in enumerate(lines) if "exporter.write_export(files, manifest, folder)" in s)
-        call = next(i for i, s in enumerate(lines) if "(None, []) if wear else shape_sent(exporter, obj, report)" in s)
+        call = next(i for i, s in enumerate(lines) if "shape_sent(exporter, obj, report) if kind == \"figure\" else (None, [])" in s)
         self.assertLess(write, call)
         self.assertIn('out["shape"] = shape', text)
+
+    def test_export_cameras(self):
+        """Rule B14 (plan item 34): `cameras` goes with a figure's changes (plan_export's cameras), or alone (a package
+        of cameras only, plan_cameras: a folder and no content directory, only animation and its frames); never with
+        clothing. Cameras are camera objects, each once, and an exporter without plan_cameras or plan_export's
+        cameras (before DazBlenderBridge 0.4.0, its plan item 19.3) is refused before anything is planned."""
+        text = source("bridge.py")
+        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+                and n.name in ("export_kind", "camera_objects", "camera_support")]
+        bridge = constants("bridge.py")
+        objects = {"Cam": types.SimpleNamespace(name="Cam", type="CAMERA"),
+                   "Cam.001": types.SimpleNamespace(name="Cam.001", type="CAMERA"),
+                   "Genesis 9": types.SimpleNamespace(name="Genesis 9", type="ARMATURE")}
+
+        def invalid(message):  # tools.invalid
+            return ToolError("invalid_arguments", message)
+
+        def find_object(scene, name):
+            if name not in objects:
+                raise invalid(f"no object named {name!r}")
+            return objects[name]
+        namespace = {"inspect": inspect, "ToolError": ToolError, "invalid": invalid,
+                     "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n], find_object=find_object),
+                     **{k: bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")}}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        kind, objs, support = namespace["export_kind"], namespace["camera_objects"], namespace["camera_support"]
+        alone = {"cameras": ["Cam"], "folder": "C:/out/cams"}
+        for given in (alone, dict(alone, animation=True, frame_start=1, frame_end=48), dict(alone, content_dir="C:/L"),
+                      dict(alone, pose=False, bake_detail=False)):
+            self.assertEqual(kind(given), "cameras", given)
+        self.assertEqual(kind({"content_dir": "C:/L", "pose": True, "cameras": ["Cam"]}), "figure")
+        self.assertEqual(kind({"content_dir": "C:/L", "shape_keys": ["Belly"]}), "figure")
+        self.assertEqual(kind({"content_dir": "C:/L", "figure": "Genesis 9"}), "clothing")
+        for given, words in ((dict(alone, object="Genesis 9"), "object do not apply to cameras alone"),
+                             (dict(alone, replace=True, pose_name="P"), "replace, pose_name do not apply to cameras"),
+                             (dict(alone, map_size=1024), "map_size do not apply to cameras alone"),
+                             (dict(alone, projection="figure"), "projection do not apply to cameras alone"),
+                             (dict(alone, frame_start=1), "frame_start and frame_end apply only with animation"),
+                             ({"cameras": ["Cam"]}, "give folder (a new folder for the package): cameras alone"),
+                             ({"cameras": ["Cam"], "figure": "Genesis 9", "content_dir": "C:/L"},
+                              "cameras do not go with clothing"),
+                             ({"pose": True}, "give content_dir"),
+                             ({"content_dir": "C:/L"}, "Blender-made mesh as clothing, or cameras)")):
+            with self.assertRaises(ToolError) as caught:
+                kind(given)
+            self.assertEqual(caught.exception.code, "invalid_arguments", given)
+            self.assertIn(words, str(caught.exception), given)
+        # camera objects, each once; another object is refused
+        self.assertEqual([o.name for o in objs(None, ["Cam", "Cam.001", "Cam"])], ["Cam", "Cam.001"])
+        with self.assertRaises(ToolError) as caught:
+            objs(None, ["Cam", "Genesis 9"])
+        self.assertIn("'Genesis 9' is a armature object, not a camera", str(caught.exception))
+
+        class New:  # DazBlenderBridge e410500
+            PLUGIN_VERSION = "0.4.0"
+
+            @staticmethod
+            def plan_cameras(context, cameras, package_dir, animation=False, frame_start=None, frame_end=None,
+                             report=None):
+                pass
+
+            @staticmethod
+            def plan_export(context, obj, content_dir, package_dir, shape_keys=(), report=None, animation=False,
+                            frame_start=None, frame_end=None, cameras=()):
+                pass
+
+        class Old:  # before its plan item 19.3
+            PLUGIN_VERSION = "0.3.0"
+
+            @staticmethod
+            def plan_export(context, obj, content_dir, package_dir, shape_keys=(), report=None):
+                pass
+
+        class Half(Old):  # plan_cameras without plan_export's cameras
+            plan_cameras = New.plan_cameras
+        self.assertIsNone(support(New))
+        for exporter in (Old, Half):
+            with self.assertRaises(ToolError) as caught:
+                support(exporter)
+            self.assertEqual(caught.exception.code, "failed")
+            self.assertIn("cameras need DazBlenderBridge 0.4.0 or later; its Blender extension here (version 0.3.0) "
+                          "sends no cameras", str(caught.exception))
+        # the options a package of cameras only passes on are plan_cameras' own
+        takes = inspect.signature(New.plan_cameras).parameters
+        self.assertLessEqual(set(bridge["CAMERA_OPTIONS"]), set(takes))
+        # export_to_daz: the exporter is asked before anything is planned, the cameras go to plan_export with a
+        # figure, their warnings join the rest, and the result lists them
+        export = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "export_to_daz")
+        code = ast.unparse(export)
+        self.assertLess(code.index("camera_support(exporter)"), code.index("edit.need_object_mode()"))
+        self.assertLess(code.index("camera_support(exporter)"), code.index("exporter.plan_cameras("))
+        self.assertIn("options['cameras'] = cams", code)
+        self.assertIn("warnings += report.get('camera_warnings', [])", code)
+        self.assertIn("out['cameras'] = ", code)
 
     def test_camera_and_light_rows(self):
         """Rule B13: a camera or light DazBlenderBridge 0.4.0 made (its report's "cameras" and "lights", by package
@@ -415,12 +510,13 @@ class BlenderExtensionTest(unittest.TestCase):
         # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked
         # (os.path.lexists) before write_export, and export_to_daz / export_clothing, which write at once, are not used
         text = source("bridge.py")
-        self.assertEqual(export_calls(text), ["plan_clothing", "plan_export", "lexists", "write_export"])
+        self.assertEqual(export_calls(text), ["plan_cameras", "plan_clothing", "plan_export", "lexists", "write_export"])
         # negative controls: writing before the check, and the exporter's own writing entry point, show up
         early = text.replace("    # B14: files already in the content directory",
                              "    exporter.write_export(files, manifest, folder)\n"
                              "    # B14: files already in the content directory")
-        self.assertEqual(export_calls(early), ["plan_clothing", "plan_export", "write_export", "lexists", "write_export"])
+        self.assertEqual(export_calls(early), ["plan_cameras", "plan_clothing", "plan_export", "write_export", "lexists",
+                                              "write_export"])
         direct = text.replace("exporter.write_export(files, manifest, folder)", "exporter.export_to_daz(context, obj)")
         self.assertIn("export_to_daz", export_calls(direct))
         # the lists the extension checks against are the ones the schema offers

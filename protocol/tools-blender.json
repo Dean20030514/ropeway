@@ -1016,7 +1016,7 @@
     {
       "name": "export_to_daz",
       "title": "Send to Daz Studio",
-      "description": "Send a figure imported with import_daz_package back to Daz Studio, or a Blender mesh as clothing, as a DazBlenderBridge package. Returns the manifest path for the Daz server's load_from_blender. A figure (object: mesh or armature) sends shape_keys as morphs, its shape when shape sliders changed since Daz sent it (Ferry 0.4.0+), pose (with slider values), bake_detail (Multires sculpting as displacement maps); animation (with pose) keys frame_start to frame_end. Clothing: object is the mesh, figure the imported figure (at rest) it is for. content_dir: one the Daz server's get_app_info lists, not the main library unless asked; existing files there need replace. folder: new or empty, outside content_dir. Needs Object Mode.",
+      "description": "Send a figure imported with import_daz_package back to Daz Studio, a Blender mesh as clothing, or cameras, as a DazBlenderBridge package. Returns the manifest path for the Daz server's load_from_blender. A figure (object: mesh or armature) sends shape_keys as morphs, its shape when shape sliders changed since Daz sent it (Ferry 0.4.0+), pose (with slider values), bake_detail (Multires sculpting as displacement maps); animation (with pose) keys frame_start to frame_end; cameras (Ferry 0.4.0+) go along, or alone (then folder, no object or content_dir; animation keys them). Clothing: object is the mesh, figure the imported figure (at rest) it is for. content_dir: one the Daz server's get_app_info lists, not the main library unless asked; existing files there need replace. folder: new or empty, outside content_dir. Needs Object Mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1082,6 +1082,17 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 1000000
+          },
+          "cameras": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Camera object names."
           },
           "figure": {
             "type": "string",
@@ -1159,10 +1170,7 @@
             "default": false
           }
         },
-        "additionalProperties": false,
-        "required": [
-          "content_dir"
-        ]
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Send to Daz Studio",
@@ -1408,6 +1416,14 @@
                 "default": true
               },
               "clothing": {
+                "type": "boolean",
+                "default": true
+              },
+              "cameras": {
+                "type": "boolean",
+                "default": true
+              },
+              "set_camera": {
                 "type": "boolean",
                 "default": true
               },

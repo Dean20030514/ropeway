@@ -1300,8 +1300,8 @@ class DazScriptTest(unittest.TestCase):
         self.assertEqual([c["call"] for c in got["bridge"]], ["require", "readManifest", "loadPackage"])
         e = self.error("load_from_blender", {"manifest": pkg, "pose": False, "shape": False}, **base)
         self.assertEqual(e["code"], "invalid_arguments")
-        self.assertIn("nothing to load: the package has only what morphs, shape, pose, maps and clothing turned off",
-                      e["message"])
+        self.assertIn("nothing to load: the package has only what morphs, shape, pose, maps, clothing and cameras "
+                      "turned off", e["message"])
         # an older loader: no shapes in its result, none in ours
         older = {k: v for k, v in result.items() if k != "shapes"}
         r = self.text("load_from_blender", {"manifest": pkg}, **dict(base, bridge={"load": {"result": older}}))
@@ -1366,6 +1366,120 @@ class DazScriptTest(unittest.TestCase):
             got = self.ok("load_from_blender", args, **dict(base, bridge={"load": {"result": still_result}}))
             self.assertIsNone(json.loads(got["out"]["content"][0]["text"])["timeline"], args)
             self.assertEqual(got["timeline"], mine, args)
+
+    def test_load_from_blender_cameras(self):
+        # rule D12 (plan item 34): a package's cameras (DazBlenderBridge 0.4.0, its plan item 19.3), alone or with
+        # assets, are loaded unless cameras is false, and set_camera (the loader's `camera`) puts the scene camera into
+        # the viewport and its render size into the render settings: outside the undo history, so what they were is
+        # read first, given back as scene.before, and put back when the load fails
+        tmp = self.folder()
+        lib, content, cams, both = tmp + "/lib", tmp + "/content", tmp + "/cams", tmp + "/both"
+        for d in (lib + "/Scripts/DazBlenderBridge", content, cams, both):
+            os.makedirs(d)
+        open(lib + "/Scripts/DazBlenderBridge/dbb_import.js", "w").close()
+        camera = {"id": "Cam", "name": "Blender Cam", "active": True, "render_size": [1080, 1920]}
+        pose = {"type": "pose", "name": "Pose", "content_dir": content, "path": content + "/People/p.duf"}
+        for folder, assets, extra in ((cams, [], {}), (both, [pose], {})):
+            with open(folder + "/manifest.json", "w", encoding="utf-8") as f:
+                json.dump(dict({"format": "dazblender-exchange", "format_version": "0.12",
+                                "direction": "blender_to_daz", "assets": assets, "cameras": [camera]}, **extra), f)
+        row = {"id": "Cam", "name": "BlenderCam", "label": "Blender Cam", "created": True, "animated": False,
+               "frames": 1, "problems": 0}
+        result = {"ok": True, "warnings": [], "morphs": [], "shapes": [], "poses": [], "maps": [], "clothing": [],
+                  "cameras": [row], "timeline": None, "scene": {"camera": "BlenderCam", "render_size": [1080, 1920]}}
+        # the camera as the loader left it in the scene: Use Local Dimensions on, Point At the figure
+        nodes = scene()["nodes"] + [{"name": "BlenderCam", "label": "Blender Cam", "id": 80, "cls": "DzBasicCamera",
+                                     "props": [{"name": "Local Dimensions", "cls": "DzBoolProperty", "value": 1},
+                                               {"name": "Point At", "cls": "DzNodeProperty", "target": "Genesis9"}]}]
+        show = {"camera": "BlenderCam", "size": [1080, 1920], "aspect": [9, 16]}
+        base: dict[str, Any] = {"content": {"dirs": [lib], "loads": {}}, "nodes": nodes,
+                                "bridge": {"version": "0.4.0", "load": {"result": result, "show": show}}}
+        before = {"camera": "Perspective View", "camera_name": "PerspectiveView", "render_size": [1920, 1080],
+                  "aspect": [16, 9], "aspect_constrained": True, "constrain_proportions": True, "render_type": 2,
+                  "renderer": "NVIDIA Iray"}
+        untouched = {"size": [1920, 1080], "aspect": [16, 9], "constrained": True, "constrain": True, "type": 2,
+                     "renderer": "NVIDIA Iray", "set": []}
+
+        # cameras alone are something to load; the loader is asked for cameras and the scene camera
+        got = self.ok("load_from_blender", {"manifest": cams}, **base)
+        r = json.loads(got["out"]["content"][0]["text"])
+        self.assertEqual(r["cameras"], [dict(row, local_dimensions=True, point_at="Genesis 9")])
+        self.assertEqual(r["scene"], {"camera": "BlenderCam", "render_size": [1080, 1920], "before": before})
+        self.assertEqual(r["warnings"], [
+            "Blender Cam: Point At turns it toward Genesis 9 in Daz Studio, not where Blender's camera looks",
+            "Blender Cam: Use Local Dimensions is on, so Daz Studio renders it at its own Pixel Size (set to "
+            "Blender's render size), not the render settings'"])
+        load = got["bridge"][-1]
+        self.assertEqual((load["cameras"], load["camera"], load["undo"]), (True, True, ["hold"]))
+        # a load that went through leaves what the loader set
+        self.assertEqual((got["viewportCamera"], got["renderState"]["size"], got["renderState"]["constrain"]),
+                         ("BlenderCam", [1080, 1920], False))
+        self.assertEqual(got["undo"], ["hold", "DazBlenderMCP load_from_blender"])
+
+        # set_camera false: the loader leaves the viewport and the render settings, and the result has no scene
+        quiet = dict(result, scene={})
+        got = self.ok("load_from_blender", {"manifest": cams, "set_camera": False},
+                      **dict(base, bridge={"version": "0.4.0", "load": {"result": quiet, "show": show}}))
+        self.assertEqual((got["bridge"][-1]["cameras"], got["bridge"][-1]["camera"]), (True, False))
+        self.assertNotIn("scene", json.loads(got["out"]["content"][0]["text"]))
+        self.assertEqual((got["viewportCamera"], got["renderState"]), ("PerspectiveView", untouched))
+
+        # cameras false: a package of cameras only has nothing to load; with assets the rest loads without them
+        e = self.error("load_from_blender", {"manifest": cams, "cameras": False}, **base)
+        self.assertEqual(e["code"], "invalid_arguments")
+        self.assertIn("nothing to load: the package has only what morphs, shape, pose, maps, clothing and cameras "
+                      "turned off", e["message"])
+        got = self.ok("load_from_blender", {"manifest": both, "cameras": False},
+                      **dict(base, bridge={"version": "0.4.0", "load": {"result": dict(result, cameras=[], scene={})}}))
+        self.assertEqual(got["bridge"][-1]["cameras"], False)
+        self.assertEqual((got["viewportCamera"], got["renderState"]), ("PerspectiveView", untouched))
+
+        # a failed load puts the viewport camera and the render settings back, the render type and renderer too
+        wild = dict(show, renderType=0, renderer="3Delight")
+        for load, words in [({"result": dict(result, ok=False, warnings=["Blender Cam: placed 3 cm off"])},
+                             "placed 3 cm off"), ({"throws": "boom"}, "boom")]:
+            got = self.run_tool("load_from_blender", {"manifest": both},
+                                **dict(base, bridge={"version": "0.4.0", "load": dict(load, show=wild)}))
+            self.assertEqual(got["out"]["error"]["code"], "failed", load)
+            message = got["out"]["error"]["message"]
+            self.assertIn(words, message)
+            self.assertIn("The scene was put back, with the viewport camera and the render settings", message)
+            self.assertNotIn(" except ", message)
+            self.assertEqual(got["undo"], ["hold", "cancel"])
+            self.assertEqual(got["viewportCamera"], "PerspectiveView", load)
+            self.assertEqual(got["renderState"], dict(untouched, set=["NVIDIA Iray"]), load)
+
+        # an animated camera with the pose left out still has the timeline read first and put back on failure
+        mine = {"step": 200, "anim": [0, 24000], "play": [200, 4000], "time": 600}
+        bridged = {"step": 160, "anim": [0, 4640], "play": [0, 4640], "time": 1920}
+        with open(cams + "/manifest.json", "w", encoding="utf-8") as f:
+            json.dump({"format": "dazblender-exchange", "format_version": "0.12", "direction": "blender_to_daz",
+                       "assets": [], "cameras": [dict(camera, animation={"frames": 30})],
+                       "timeline": {"fps": 30, "start_frame": 0, "frame_count": 30, "current_frame": 12}}, f)
+        got = self.run_tool("load_from_blender", {"manifest": cams, "pose": False}, timeline=mine,
+                            **dict(base, bridge={"version": "0.4.0",
+                                                 "load": {"throws": "boom", "timeline": bridged, "show": show}}))
+        self.assertEqual(got["out"]["error"]["code"], "failed")
+        self.assertEqual((got["timeline"], got["viewportCamera"]), (mine, "PerspectiveView"))
+
+        # DazBlenderBridge's Daz scripts before 0.4.0 load no cameras: refused before anything is loaded
+        older = dict(base, bridge={"version": "0.3.0", "load": {"result": result}})
+        for manifest, tail in ((cams, "and try again; nothing was loaded"),
+                               (both, "and try again, or pass cameras: false; nothing was loaded")):
+            got = self.run_tool("load_from_blender", {"manifest": manifest}, **older)
+            self.assertEqual(got["out"]["error"]["code"], "failed", manifest)
+            self.assertIn("the package has 1 camera, which need DazBlenderBridge 0.4.0 or later",
+                          got["out"]["error"]["message"])
+            self.assertIn("(version 0.3.0) load no cameras", got["out"]["error"]["message"])
+            self.assertTrue(got["out"]["error"]["message"].endswith(tail), got["out"]["error"]["message"])
+            self.assertNotIn("loadPackage", [c["call"] for c in got["bridge"]])
+            self.assertEqual((got["cursor"], got["undo"]), ([], []))
+        self.ok("load_from_blender", {"manifest": both, "cameras": False}, **older)
+        # a loader whose result has no cameras: the result says they were not loaded
+        r = self.text("load_from_blender", {"manifest": both}, **dict(base, bridge={"version": "0.4.0", "load": {
+            "result": {k: v for k, v in result.items() if k not in ("cameras", "scene")}}}))
+        self.assertNotIn("cameras", r)
+        self.assertIn("the package's 1 camera was not loaded", r["warnings"])
 
     def test_bridge_version(self):
         # rules D11 and D12: DazBlenderBridge's Daz scripts older than 0.2.0 (their PLUGIN_VERSION compared as

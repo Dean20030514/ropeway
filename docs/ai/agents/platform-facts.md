@@ -654,6 +654,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   lower `MCH-*_ik` bones of 30 degrees left no such frame in 180 (15 degrees left one, 3.3 cm), but the random
   animation was made on a rig with it too, it moves the Daz bones at rest at IK by 0.005 cm (0.0006 without), and it
   changes every rig: not kept. Neither was turning the first control half a turn when a round stalled (no help).
+  Accepted as a known limitation of plan item 26 (user decision 2026-12-17, plan.md "已答复" 42): FK is exact and the
+  limbs stay at FK after the conversion.
 - G9's joints and the Rigify ORG bones' heads coincide within 3e-7 m at rest.
 - Hands (plan item 14.2 found it, 17.4 fixed it; `tests/blender/test_rigify_hands_synth.py`): Rigify's
   `super_finger` makes the first segment's ORG bone copy the transforms of its stretch bone `MCH-<f>.01`, which hangs

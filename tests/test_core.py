@@ -19,13 +19,22 @@ import _support
 import dbb_format
 from dbb_format import _core, axes, formula, lights, png, retarget, rotation, shells, strands, subd
 
-MODULES = ("axes", "lights", "png", "retarget", "rotation", "shells", "strands", "subd")
+MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
     "axes": {"matrix_to_blender": "(m)", "matrix_to_daz": "(m)", "point_to_blender": "(p)", "point_to_daz": "(p)",
              "points_to_blender_flat": "(points)", "quat_to_blender": "(q)", "quat_to_daz": "(q)",
              "quat_to_matrix": "(q)", "transform_point": "(m, p)", "vector_to_blender": "(v)", "vector_to_daz": "(v)"},
+    "formula": {"atom": "(s)", "combine": "(control, contributions)",
+                "evaluate": "(controls, read_source, own=None, roots=None)", "fold": "(controls, roots, sliders=())",
+                "folded_expression": "(folded, cid, var_of, digits=10, cut=None)",
+                "input_expression": "(inp, var, scale=1.0, digits=None)", "input_value": "(inp, x)",
+                "node_value": "(node, values)", "num": "(x, digits=None)", "order": "(controls)",
+                "plan_drivers": "(folded, targets, keyof, limit=255)", "product_node": "(folded, factors, divisors=())",
+                "segments": "(keys, interpolation)", "spline": "(keys, interpolation, x)",
+                "spline_expression": "(keys, interpolation, var, scale=1.0, digits=None)",
+                "sum_node": "(folded, terms, constant=0.0)", "variable_name": "(i)"},
     "lights": {"_mul": "(a, b)", "_rot": "(axis, degrees)", "blender_light": "(light)", "candela": "(light)",
                "dome_mapping": "(env)", "dome_matrix": "(env)", "emission_strength": "(units, value, efficacy=15.0)",
                "euler_xyz": "(m)", "exposure": "(tm)", "exposure_scale": "(tm)", "flux": "(light)",
@@ -55,6 +64,7 @@ SIGNATURES = {
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
+    "formula": {"DIGITS": int, "EXPAND_LIMIT": float, "EXPRESSION_LIMIT": int, "INTERPOLATIONS": tuple, "OPS": tuple},
     "lights": {"EMISSION_CD": float, "EMISSION_UNITS": dict, "IES_K": float, "LUX": float, "PLAIN_AREA": float,
                "POINT_FLUX": float, "SKY_K": float, "SKY_MULTIPLIER": float, "SKY_TABLE": tuple, "SPOT_PLAIN": float,
                "SPOT_PLAIN_EXPONENT": float, "SPOT_SHAPE_POWER": dict, "TONE_ISO": float, "TONE_ISO0": float,
@@ -67,7 +77,8 @@ CONSTANTS = {
     "strands": {"MIN_POINTS": int, "STRAND_DIR": str},
     "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
 }
-ERRORS = {("png", "PNGError"): Exception, ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception}
+ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
+          ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception}
 CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
 
 
@@ -187,6 +198,24 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(list(mapping), ["source", "target", "map", "unknown", "missing"])
         self.assertIs(type(retarget.source_kind(["Hips"])), tuple)
 
+    def test_formula(self):
+        """formula takes any hashable id and hands the caller's own objects back (exporter keys are tuples)."""
+        self.assertIs(type(formula.segments([[0, 0], [1, 1]], "tcb")[0]), tuple)
+        with self.assertRaises(formula.FormulaError):
+            formula.segments([], "tcb")
+        controls = {("a", 1): {"value": 0.5, "clamped": False, "min": 0, "max": 1, "inputs": []}}
+        self.assertEqual(formula.evaluate(controls, lambda s: 0), {("a", 1): 0.5})
+        self.assertEqual(formula.order(controls), [("a", 1)])
+        raised = KeyError("custom")
+
+        def read(_src):
+            raise raised
+
+        bone = {"b": {"value": 0, "clamped": False, "min": 0, "max": 1,
+                      "inputs": [{"op": "add", "source": {"bone": "x"}, "scalar": 1, "addend": 0}]}}
+        with self.assertRaises(KeyError) as cm:
+            formula.evaluate(bone, read)
+        self.assertIs(cm.exception, raised)
 
 if __name__ == "__main__":
     unittest.main()

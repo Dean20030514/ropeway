@@ -56,6 +56,7 @@ MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
 # script resets them (read_factory_settings).
 INSTALLED_MODE = os.environ.get("DBB_TEST_INSTALLED") == "1"
 ENABLED_AT_START = MODULE in bpy.context.preferences.addons
+_ASSEMBLED = []  # the repositories install() assembled the extension into in this process
 
 
 def script_args():
@@ -73,8 +74,11 @@ def install():
     if INSTALLED_MODE:
         if not os.path.isfile(os.path.join(repo, build_blender_ext.EXT_ID, "blender_manifest.toml")):
             raise RuntimeError(f"installed mode: no {build_blender_ext.EXT_ID} in {repo}")
-    else:
+    elif repo not in _ASSEMBLED:
+        # once per process: Windows keeps the loaded _core.pyd locked, so assembling again (scripts that start fresh
+        # with read_factory_settings) could not replace it; the tree does not change during a run
         build_blender_ext.assemble(repo)
+        _ASSEMBLED.append(repo)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
     if errors or MODULE not in sys.modules:

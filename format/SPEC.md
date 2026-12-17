@@ -489,7 +489,7 @@ is
   its keys a spline holds the first or the last value. `linear` joins the keys with lines, `constant` holds each
   key's value up to the next key, and `tcb` (tension, continuity and bias 0, all Genesis 9 uses) is cubic Hermite
   per segment with slope 0 at the first and the last key and slope `(y[i+1] - y[i-1]) / (x[i+1] - x[i-1])` at the
-  keys between. `src/dbb_format/formula.py` implements this.
+  keys between. `crates/dbb-format/src/formula.rs` implements this.
 - A source is another control or a bone's rotation channel. A bone source's value is the Daz channel in degrees as
   Daz evaluates it (`BonePose.rotation`: what the user posed plus what formulas add); importers read it from the
   posed bone (`importer.channel_map` gives the Blender Euler axis and sign).

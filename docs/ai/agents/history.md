@@ -774,6 +774,37 @@
   - `THIRD-PARTY-NOTICES.md` 写的是安装程序编进了 Rust 标准库，现在插件 DLL 也编进了（许可全文发布包里本来就有）；草稿定的是这个文件不动，下次做发布时补一句。
   - DLL 大了约 3 倍。
 
+### 29.1 交换格式库改用 Rust 第一批：完成记录（范围和验收在 `plan.md` 第 29 项）
+
+- 2026-12-17，按用户确认的草稿做（plan.md “已答复”第 46 条），没有偏离。本地三个提交，按全局规则每次交付的生产代码不超过约 4000 行拆开：7262f13（底座加 `axes`、`rotation`、`shells`、`strands`、`png`、`subd`）、f788062（`lights`、`retarget`）、第三个（`formula`、验收和文档）。每个提交删掉它替换的旧 Python 模块和旧测试，各自跑过 `cargo xtask check`，前两个各在 5.2、5.3 跑过 `test_core_load.py`。
+- 改动：
+  - `crates/dbb-format`（纯 Rust，依赖 `serde_json`、`flate2`）：9 个模块，生产代码 4086 行（另有单元测试 541 行）。`num` 照 Python 算：int 和 float 分开、`sum()`、`**`、`%`、`min`/`max`，math 函数走同一个 C 库，`repr` 和 `round` 一样；`text` 是 Python 的 `isspace`、`isdecimal`、`splitlines`、`split()`、`strip()`、`float(str)`、`repr`，字符表取自 Python 3.13.13。所以结果和旧版逐位相同，旧版给 int 的地方也给 int。
+  - `crates/dbb-format-py`（PyO3 0.30.1，abi3 最低 3.13，2162 行）：模块 `dbb_format._core`，9 个子模块保留旧模块的函数、签名（12 个函数加了 `text_signature`，`inspect.signature` 和旧版相同）、常量、异常和 Python 类型（tuple、list、`array.array` 的类型码、调用方传进来的对象原样交回）。`src/dbb_format/__init__.py` 先载入它，把子模块按旧名字注册进 `sys.modules`，`from . import axes`、`from .subd import grid`、`bl_ext.user_default.dbb_bridge.dbb_format.axes` 都照旧能用。
+  - 载入失败：`dbb_format` 报带 `name` 的 `ImportError`，说明原因（Blender 的 `addon_utils.enable` 遇到 `name` 为 `None` 时自己崩掉，实测出来的）；扩展打印出来，有窗口时弹出 “Ferry could not load”。
+  - 构建：`cargo xtask pymodule` 编到 `src/dbb_format/_core.pyd`（Linux `_core.abi3.so`，不提交）；`cargo xtask check` 先编模块，再跑 `cargo test`（不含 `dbb-format-py`）和三个 Python 的测试；`tools/build_blender_ext.py` 把模块拷进扩展，没有就拒绝；CI 在 Linux 上编 `.so`，Windows 那一步类型检查不含绑定层。扩展 zip 从 0.4.0 的 247,126 字节变成 775,834 字节（`_core.pyd` 1,282,048 字节）。
+  - 测试：旧的 9 个 `tests/test_<模块>.py` 改写成 `crates/dbb-format/tests/<模块>.rs`（99 个用例，和原来的测试方法一一对应，共 2986 行；`subd` 原来钉死的摘要换成同一组索引字节的 SHA-256，值由旧代码算出；`strands` 的包测试挪到 `tests/test_package.py`）；新加 `tests/test_core.py`（只有 Python 看得到的部分：注册、签名、常量和类型、异常、`OSError` 带的文件名）和 `tests/blender/test_core_load.py`（坏模块和真模块各启用一次，再停用、启用一次）。
+  - 文档：AGENTS.md（命令表两行，`src/dbb_format` 和扩展两条）、README、`安装与使用.md`（Smart App Control、升级前先关 Blender）、SPEC.md 和 `platform-facts.md` 里的实现路径、`acceptance-commands.md` 三行，`check_erc.py` 的说明。
+- 行为对照：换之前，旧的 Python 测试对 Rust 模块全部通过；差分对照（旧模块对 Rust 模块，随机输入和边界输入，3 个种子，每个约 3 万次调用，用 Blender 5.2、5.3 的 Python 和 Python 3.15）结果逐位相同，类型也相同。
+- 验收：
+  1. `cargo xtask check` 退出码 0，先删掉编好的模块、像全新检出那样跑：Rust 测试 209 个，Python 测试 278 个，三个 Python 各一遍（本轮开始时是 362 个）。
+  2. `tests/blender` 的 39 个合成测试在 5.2.6、5.3.1 全过（13:27–13:36，逐个跑）。
+  3. `python -I tools/build_blender_ext.py --zip` 退出码 0；zip 由新加的 `tests/blender/check_ext_zip.py`（29.2–29.4 每批照跑）用 Blender 自己的安装操作（`extensions.package_install_files`）装进 `blender-run` 的临时配置，5.2、5.3 都已启用，`_core.pyd` 从临时配置的扩展目录载入，9 个子模块已注册，没有旧的 `.py`，调用正常。做法第 2 条要求的 5.2 实测就是这一条和 `test_core_load.py`。
+  4. 负向对照：去掉 `sys.modules` 注册，`tests/test_core.py` 的两个测试报 `No module named 'dbb_format.subd'`；模块换成坏文件时扩展拒绝启用，报出原因，别的模块一个也没载入（`test_core_load.py`）；`_ext.install` 每次都重新组装时（修正前），7 个合成测试报 `PermissionError`；`check_ext_zip.py` 装 0.4.0 的 zip（没有模块）时变红，没有模块时 `build_blender_ext.py --zip` 拒绝（退出码 1）。
+  5. Linux：没有 Git remote，CI 一次也没跑过，`.so` 没在本机编过。
+- 实测中发现：
+  - `cargo xtask check` 原来先跑 `cargo test` 再编模块。xtask 的 `daz_plugin` 有个测试用 `dbb_format.schema` 校验信箱样本，拿到的是上一次编的模块；全新检出时根本没有模块，CI 第一次跑就会红。改成先编模块。
+  - 一个 Blender 进程载入过扩展后，Windows 锁着 `_core.pyd`，再组装一次扩展删不掉它（`PermissionError`）。用户这边是已知代价“Blender 开着时更新不了扩展”；测试里多次 `fresh()` 的脚本因此失败，`tests/blender/_ext.py` 改成每个进程只组装一次（源码在一次运行里不变）。
+  - Copy-Item 复原的文件带着旧的修改时间，cargo 判成没改、不重编（第 28 项记过的坑又碰到一次）：拆提交时从备份放回的 `lib.rs` 没被重编，模块里少了 `formula`。把修改时间改成现在后正常。
+- 和旧版的差异（旧测试和差分对照没覆盖到的地方；记为已知局限）：
+  - PNG 解码出的像素相同，压缩出的字节不同（`flate2`，不是 zlib）。只有 Blender 端的 `bake.py` 写 PNG，测试包不写，29.2 的“写出的字节相同”不受影响。
+  - numpy 标量传进去，回来的是 Python 数。
+  - `strands.write`、`png.write_gray16` 先编码再开文件（编码出错时不会留下空文件）。
+  - 灯光记录里的 NaN、无穷大报 `ValueError`（记录经 JSON 读进 Rust；DAZ 的 `JSON.stringify` 本来就写不出它们）。
+  - 格式不对的输入报的消息不同；`axes.vector_to_blender([1, 'a', 2])` 原来返回 `(1, -2, 'a')`，现在报 `TypeError`。
+  - 旧模块的私有辅助函数（`_mul3`、`_expand` 等）没了，本仓库和 DazBlenderMCP 里都没有用到的地方。
+  - `tests/daz/check_erc.py --negative` 停用（以 2 退出；它靠替换 `formula` 的 Python 函数做负向对照），换 `check_erc.py` 时恢复（候选 R5）。
+- 没测到：有窗口时的弹窗（只在无头 Blender 里跑过，那里只打印）；Linux 的 `.so` 和 CI；Smart App Control 开着时的表现（本机没开，代价照第 29 项写的）。在 Windows 上本地编的 zip 只有 `.pyd`，发布包要带 Linux 模块，等用户要发布时再定。
+
 ## 已答复（原 plan.md，第 1–35 条，编号不变）
 
 1. 技术路线：自己写，DAZ 端纯 DAZ Script，Blender 端只面向 5.x 的扩展；官方桥和 Diffeomorphic 只作参考（不 fork Diffeomorphic，不移植官方 C++ 桥）。

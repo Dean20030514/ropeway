@@ -13,6 +13,7 @@
 use std::fmt;
 
 pub mod axes;
+pub mod formula;
 pub mod lights;
 pub mod num;
 pub mod png;

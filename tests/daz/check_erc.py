@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 6: check the ERC rules of src/dbb_format/formula.py against Daz Studio.
+"""Plan item 6: check the ERC rules of crates/dbb-format/src/formula.rs against Daz Studio.
 
 Reads a tests/daz/probe_erc.dsa run (work/daz-runs/<run>: erc_graph.json, samples.json), evaluates every property of
 Genesis 9 the graph reaches from the raw values alone (bone channels and controls as set in each sample) and compares
@@ -14,9 +14,10 @@ have an alias on a bone (and for the alias), which ones depending on what the sc
 (docs/ai/agents/platform-facts.md). Only exact doubling of body_bs_Flex* morphs and their aliases is set aside; any
 other difference fails.
 
-With --negative it also checks that two wrong rules (chord slopes at the spline ends; multiplying before adding) fail.
+--negative checked that two wrong rules (chord slopes at the spline ends; multiplying before adding) fail by replacing
+formula's Python functions; since plan item 29.1 formula is Rust, so it stops with exit 2 (candidate R5 brings it back).
 
-Run: python -I tests/daz/check_erc.py work/daz-runs/<run> [--negative]   (exit 0 = all within tolerance)
+Run: python -I tests/daz/check_erc.py work/daz-runs/<run>   (exit 0 = all within tolerance)
 """
 
 import json
@@ -134,34 +135,13 @@ def main():
     sworst, swhere, sn = compare_splines(nodes)
     ok = ok and sworst <= 1e-9 and sn > 0
     print(f"splines: {sn} getKeyOpValue samples, worst difference {sworst:.3g} at {swhere}")
-    if "--negative" in sys.argv:
-        saved_segments, saved_combine = formula.segments, formula.combine
-
-        def chord_segments(keys, interpolation):
-            # wrong rule: chord slopes at the end keys instead of 0
-            pieces = saved_segments(keys, "linear" if len(keys) == 2 and interpolation == "tcb" else interpolation)
-            return pieces
-
-        def multiply_first(control, contributions):
-            total, factor = 0.0, 1.0
-            for inp, c in zip(control["inputs"], contributions):
-                if inp["op"] == "multiply":
-                    factor *= c
-                else:
-                    total += c
-            v = control["value"] * factor + total  # wrong rule: own value scaled, inputs added after
-            return min(max(v, control["min"]), control["max"]) if control["clamped"] else v
-
-        for name, patch in (("chord slopes", ("segments", chord_segments)), ("multiply first", ("combine", multiply_first))):
-            setattr(formula, patch[0], patch[1])
-            try:
-                w, at, _, _ = compare(controls_from_probe(nodes), samples, nodes)
-            finally:
-                formula.segments, formula.combine = saved_segments, saved_combine
-            fails = w > TOL
-            print(f"negative control '{name}': worst {w:.3g} at {at} -> {'fails as it should' if fails else 'PASSES (bad)'}")
-            ok = ok and fails
     print("OK" if ok else "FAILED")
+    if "--negative" in sys.argv:
+        # the negative controls replaced formula.segments and formula.combine; since plan item 29.1 formula is Rust
+        # and evaluate calls its own functions, so replacing the Python names changes nothing (candidate R5)
+        print("--negative is unavailable since plan item 29.1 (dbb_format.formula is Rust): the check above ran"
+              " without it")
+        return 2 if ok else 1
     return 0 if ok else 1
 
 

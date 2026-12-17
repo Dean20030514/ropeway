@@ -128,7 +128,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ
 - Measured rule (24 random poses, every Genesis 9 property the graph reaches, worst relative error 2.75e-7): value =
   clamp((raw + sum of add inputs `scalar * x + addend` or spline(x)) * product of multiply inputs, min, max). TCB
   splines are Hermite pieces with slope 0 at both end keys and Catmull-Rom slopes inside; outside the keys they hold
-  the end values. `format/SPEC.md` "Controls" has the rule; `src/dbb_format/formula.py` implements it.
+  the end values. `format/SPEC.md` "Controls" has the rule; `crates/dbb-format/src/formula.rs` implements it.
 - Aliases (`isAlias()`, `getAliasTarget()`): a bone's alias of a morph reads the target. Anomaly: Daz reads some
   Genesis 9 Flex morphs (`body_bs_Flex*`, aliased on bones) at twice the formula (clamped), which ones depending on
   what the script did before (one run: hamstring, triceps, calf, upper back; another: biceps). Within one script run it

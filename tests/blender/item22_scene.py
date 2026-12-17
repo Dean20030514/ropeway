@@ -6,7 +6,7 @@
 scene for set_modifiers and edit_shader, find out what Blender itself does where the checks depend on it, save it,
 write truth.json, then listen as a user's Blender would.
 
-Started by tests/blender/accept_item22.py only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
+Started by `cargo xtask accept blender 22` only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
 install anywhere else):
   window:     blender --factory-startup --no-window-focus --python item22_scene.py
   background: blender -b --factory-startup --python item22_scene.py --command dbmcp --max-seconds N --allow-python
@@ -22,7 +22,7 @@ truth.json "probes": Blender's own behaviour, found on a scratch object before t
                     "Phys" has it ("Physics"), or no such modifier.
   armature_pointer  an Armature modifier's object set to a mesh: whether Blender raises, or takes it; then set to an
                     armature.
-Rules: protocol/SPEC.md B20 and B21 (named by tests/blender/accept_item22.py, which checks what this script sets up).
+Rules: protocol/SPEC.md B20 and B21 (named by `cargo xtask accept blender 22`, which checks what this script sets up).
 """
 
 import json

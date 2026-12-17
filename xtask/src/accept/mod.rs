@@ -10,6 +10,7 @@
 mod blender11;
 mod blender11claude;
 mod blender13;
+mod blender22;
 mod blender29;
 mod blender3;
 mod blender46;
@@ -33,6 +34,8 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 11 with Claude Code: one claude -p (uses Claude quota) waits for the render's job
   blender 13 [--only window,background] [--versions 5.2,5.3]
       plan item 13: set_keyframes, read back through bpy and undone in one step (rule B19, with B3, B6, B8)
+  blender 22 [--only window,background] [--versions 5.2,5.3]
+      plan item 22: set_modifiers and edit_shader, read back through bpy and undone in one step (rules B20, B21, S16)
   blender 29 [--versions 5.2,5.3]
       plan item 29: notes after code that loads a file, and on a Blender that restarted (rules B5, S21)
   blender 46 [--only window,background] [--versions 5.2,5.3]
@@ -53,6 +56,7 @@ pub fn main(args: &[String]) -> u8 {
         ("blender", "11") => blender11::main,
         ("blender", "11-claude") => blender11claude::main,
         ("blender", "13") => blender13::main,
+        ("blender", "22") => blender22::main,
         ("blender", "29") => blender29::main,
         ("blender", "46") => blender46::main,
         _ => {

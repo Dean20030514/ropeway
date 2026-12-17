@@ -276,6 +276,11 @@
   - 负向对照：9a 把 save_file 预期的 `overwritten` 改成 false，只跑 5.3 后台（8 过 1 不过）；13 把后台 keys 的个数改成 [6, 3]（5 过 1 不过）；29 把提示词“已不在监听”改坏，只跑 5.3（17 过 2 不过）；第 11 项的心跳检查在上面第一次实测时自己变红过。11-claude 没做负向对照（要用 Claude 额度），它解析 stream-json 的部分有单元测试。都已还原并重新编译。
   - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查，job 对象）。9a、13 两个文件允许了 clippy 的 `approx_constant`：0.7071、1.5708、0.7854 是 Python 版发送和比对的值，换成常量会改变发出去的数。第 29 项的窗口位置用 `Run::launch` 的 (60, 60, 1100×700)，Python 版是 (80, 80, 1000×650)。
   - 测试改动：`xtask/src/license_headers.rs` 的 `every_source_file_starts_with_the_header` 原先要求列出的文件超过 100 个，用来确认 `git ls-files` 确实列出了仓库文件。这批删掉 5 个 Python 文件后只剩 99 个（`.rs` 不在这项检查里），测试变红。改成要求列表里有四份留在宿主语言里的文件（Blender 扩展和 `src/dbmcp` 的 `__init__.py`、`dbmcp_tools.dsa`、`DbmcpPlugin.cpp`），这样之后每批删 Python 都不会再碰到它。负向对照：把其中一份换成不存在的文件名，测试变红。
+- 2026-12-17 实测第五批（第 22 项，Blender）：
+  - 做了什么：`tests/blender/accept_item22.py` 改写成 `xtask/src/accept/blender22.rs`（`cargo xtask accept blender 22`），115 条检查的名字和顺序照原样，删掉 Python 版，没有别的文件导入它。整场景的状态照旧由 Blender 写进运行目录的文件再读回（`run_blender_python` 的结果有 20,000 字符上限）；其他会话的 Blender 来去记成 notes，和探测结果一起写进 check.json。文档：acceptance.md 一行、SPEC.md 一处、`item22_scene.py` 的两处说明。
+  - 对照：先跑 Rust 版（`item22-20261217-114854`），紧接着在同一份代码上跑 Python 版（`item22-20261217-115102`），Blender 5.2.6、5.3.1 带窗口和 5.3.1 后台，两边都是 115 条全过、3 条 notes（这两版 Blender 没有探测的不可复制修改器类型，相应检查跳过），逐条比过完全相同，record 的键也相同。用时 128 秒和 124 秒。
+  - 负向对照：把后台阶段 edit_shader 预期的贴图名改成 tiny2.png，只跑 5.3 后台，“without a window edit_shader patches ...” 变红（20 过 1 不过）。已还原并重新编译。
+  - 和原版的出入：notes 里内嵌的 JSON 由 serde_json 写，分隔符和 Python 的 `json.dumps` 不同（逗号和冒号后没有空格），只影响说明文字，不影响判断。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

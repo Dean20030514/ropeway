@@ -15,7 +15,7 @@
 ## 现状（2026-12-16）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 25.2、26–29 项（2026-12-16 起草，同日确认；25.1 和第 22 项同日完成，第 22 项留下 exe 经 UAC 删除插件失败过一次、原因待查）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 第 1–21、23、24 项都已完成，提交号见下面各规划项；还没做的是第 16 项的发布步骤（等用户要求）和本轮的第 25.2、26–29 项（2026-12-16 起草，同日确认；25.1 和第 22 项同日完成）。本轮另把 Blender 5.2 从 5.2.5 升到 5.2.6（本机和 CI，“已答复”第 37 条），单独一次改动。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起，2026-12-07、12-10、12-11、12-16 四次挪过去）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`（2026-12-16 第 22 项验收 3 时经同意用 `ferry-install.exe` 卸下脚本和插件再装回，文件与原来相同，记录由 exe 重写）。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
 - 本机：DAZ Studio 6.26.2026.30901（Qt 6.10.3）；DazScriptServer 已于 2026-12-07 由 DazBlenderMCP 会话经用户同意从插件目录删掉（本项目只读核对过，`cargo xtask daz-run` 对它的设置和令牌的比对仍保留）；Blender 5.2（有用户配置）和 5.3；Python 3.15；Visual Studio 2026（MSVC 14.52，自带 CMake 4.3，不在 PATH 上）；Qt 6.10.3 msvc2022_64 开发包在 `%USERPROFILE%\Qt\6.10.3\msvc2022_64`（qtbase、qtdeclarative、qt5compat，2026-12-05 经用户同意下载并核对 SHA1）；DS6 SDK 由用户用 DAZ Install Manager 装在 `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest`（2026-12-05，只读引用）。
@@ -137,11 +137,12 @@
   - 试打发布包（原 0.4.0 包先挪开，打完删掉、放回，哈希核对未变）：审计通过，比原包多 `ferry-install.exe`、`THIRD-PARTY-LICENSES.txt`，少 `install.py`；DLL、脚本、扩展包等 11 个文件与原包相同。打包时发现 `build-release` 按 DLL 的修改时间判断它是否比 `daz/plugin` 新，25.1 只改了两行注释，MSBuild 不重新链接，`build-daz-plugin` 也消不掉这个拦截；改为 `build-daz-plugin` 带 SDK 编完并通过测试后在构建目录写 `built-from-sources.txt`（DLL 的 SHA-256），`build-release` 在它对得上当前 DLL 时用它的时间（去掉哈希核对后测试变红）。
   - 与 `install.py` 的差别：提权时以参数重启 exe 自己（UAC 里显示的是没有签名的 `ferry-install.exe`，不再是 `cmd.exe`）；`inside` 按路径分段比较（`install.py` 比字符串开头，`Scripts2` 会被当成 `Scripts` 里面）；记录里含 `/`、`\`、`:` 或 `..` 的名字跳过不删；命令行不认 argparse 的选项缩写；系统错误的说明文字是 Rust 的；安装中途按 Ctrl+C 不写记录。
   3. 2026-12-16 经用户在对话里同意（“同意，开始验收 3”：用新 exe 卸掉再装回真实的 DAZ 脚本和插件，Blender 不动，UAC 由用户点）：新包照上面的办法试打（原包挪开、打完放回，哈希未变），安装程序都从桌面应用外启动（`Win32_Process.Create`）。
-     - 新包的 `uninstall.cmd --skip blender`：真实脚本删掉、记录随之更新；插件一步报“没有删掉”：UAC 点了“是”，提权进程跑完了，DLL 还在，当时 exe 没有带回提权进程的退出码。系统日志（CodeIntegrity、AppLocker、Defender）没有拦截记录，没有进程加载着这个 DLL，Administrators 对它有完全控制权限，也没有 VirtualStore 副本。同一个 exe 的同一条隐藏删除命令从管理员 PowerShell 启动时删掉了它（退出码 0，多弹了一次 UAC）。原因没查清；exe 改为让隐藏命令以系统错误码退出、提示里写出提权进程报告了什么（负向对照：改回只返回 1 时测试变红）。
+     - 新包的 `uninstall.cmd --skip blender`：真实脚本删掉、记录随之更新；插件一步报“没有删掉”：UAC 点了“是”，提权进程跑完了，DLL 还在，当时 exe 没有带回提权进程的退出码。系统日志（CodeIntegrity、AppLocker、Defender）没有拦截记录，没有进程加载着这个 DLL，Administrators 对它有完全控制权限，也没有 VirtualStore 副本。同一个 exe 的同一条隐藏删除命令从管理员 PowerShell 启动时删掉了它（退出码 0，多弹了一次 UAC）。exe 改为让隐藏命令以系统错误码退出、提示里写出提权进程报告了什么（负向对照：改回只返回 1 时测试变红）。
+     - 根因（同日查清）：DazBlenderMCP 的隔离 Daz（`work\daz-runs\20261216-223037-Item34`，22:30:37–22:31:26）正好在这一步（22:30:24–22:31:19）中间启动，加载了 `plugins` 里的这个 DLL。exe 看 Daz 有没有开着是在弹 UAC 之前，Daz 是 UAC 提示弹着时才起来的；被加载的文件谁都删不掉，管理员也一样，Windows 报的是“拒绝访问”，和权限不够时一样（本机实测：正在运行的程序文件删除时报 0x80070005；被加载的文件写入时报“正在使用”）。事后排查时那个 Daz 已经退出，所以什么也没查到。修复：插件一步复制或删除失败、文件还是原样时，再看一次 Daz：开着就把这一步留到以后（“DAZ Studio 正开着：关掉所有 DAZ Studio 后再运行一次”，退出码 0），不再报一个说不出原因的失败。测试 `daz_started_during_the_plugin_step_skips_it` 在 Windows 上让 DLL 变成一个正在运行的程序（PING.EXE 的副本），在 Linux 上用只读文件夹，再模拟 Daz 在 UAC 提示期间启动；整个去掉复查、或三处调用各去掉一处时测试都变红，Daz 没开着时照旧报失败。
      - `install.cmd --skip scripts,blender` 装回插件：提权复制成功，哈希与原来相同。
      - `tests/accept_release.py --zip <新包> --upgrade-from release/Ferry-0.3.0.zip`（run 20261216-223747；第一次启动时有一个别人的 Blender 开着，退出码 2，它退出后重跑）：31 项全过。0.3.0 的 `install.py` 先装，新 exe 原地升级，两个 Blender 的扩展偏好保留，菜单检查和 G9 来回通过，卸载干净，真实环境不变；`BxMenuActions`、`BxLinkG9` 已删，没有新增项。
      - `install.cmd --skip plugin,blender` 装回脚本。前后对比：真实脚本、`plugins` 里 58 个 DLL、两个 Blender 配置都相同；记录内容相同，`scripts` 挪到最后，安装时间变成 2026-12-16 22:40:37。
-     - 遗留：exe 经 UAC 提权删除插件这条路只跑过这一次，失败了，原因待查。
+     - 遗留：修复只在测试里验证过，没有在真实的 `plugins` 文件夹里再跑一次（要再卸装一次真实插件，还要碰巧有 Daz 在 UAC 提示期间启动）。
 
 ### 23. `live-testing.md` 瘦身
 

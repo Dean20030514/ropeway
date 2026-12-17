@@ -8,7 +8,7 @@
 //! setup: the registry, the process list, the programs run and elevation all go through [`Fake`].
 
 use super::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -61,6 +61,59 @@ struct Fake {
     real_prefs_loaded: RefCell<Vec<String>>,
     /// what a person types at the prompt; None: nobody can answer
     answer: Option<String>,
+    /// Daz Studio starts once the process list has been looked at this many times (while a UAC prompt is up)
+    daz_after: Cell<Option<usize>>,
+    looks: Cell<usize>,
+    /// the exit code of a hidden command run as administrator; None: a test must never get that far
+    elevation: Cell<Option<u32>>,
+}
+
+/// Holds `file` so it can be neither replaced nor removed, as a Daz Studio holds the plugin DLL it loaded. On Windows
+/// the file becomes a running program (a copy of PING.EXE, stopped when dropped): Windows then refuses to delete it with
+/// "access denied", as for a loaded DLL and as when rights are missing, and to write it as in use. Elsewhere a
+/// read-only file in a read-only folder (put back when dropped).
+#[cfg(windows)]
+struct Held(std::process::Child);
+#[cfg(not(windows))]
+struct Held(PathBuf);
+
+impl Held {
+    #[cfg(windows)]
+    fn new(file: &Path) -> Held {
+        let ping = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("PING.EXE");
+        fs::copy(ping, file).unwrap();
+        let child = std::process::Command::new(file)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        Held(child)
+    }
+
+    #[cfg(not(windows))]
+    fn new(file: &Path) -> Held {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(file.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+        Held(file.to_path_buf())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for Held {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(self.0.parent().unwrap(), fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o644));
+    }
 }
 
 impl Fake {
@@ -75,6 +128,9 @@ impl Fake {
             commands: RefCell::new(Vec::new()),
             real_prefs_loaded: RefCell::new(Vec::new()),
             answer: None,
+            daz_after: Cell::new(None),
+            looks: Cell::new(0),
+            elevation: Cell::new(None),
         }
     }
 
@@ -96,7 +152,13 @@ impl World for Fake {
     }
 
     fn processes(&self) -> BTreeSet<String> {
-        self.running.borrow().clone()
+        let looks = self.looks.get();
+        self.looks.set(looks + 1);
+        let mut running = self.running.borrow().clone();
+        if self.daz_after.get().is_some_and(|n| looks >= n) {
+            running.insert("dazstudio.exe".into());
+        }
+        running
     }
 
     fn run(&self, program: &str, args: &[String], envs: &[(String, String)], _timeout: Duration) -> io::Result<Ran> {
@@ -141,7 +203,7 @@ impl World for Fake {
     }
 
     fn elevate(&self, _args: &[String]) -> Result<Option<u32>, u32> {
-        panic!("a test must never ask for administrator rights")
+        Ok(Some(self.elevation.get().expect("a test must never ask for administrator rights")))
     }
 
     fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String> {
@@ -325,6 +387,64 @@ fn daz_running_skips_the_daz_uninstall() {
     assert_eq!(code, 0, "{out}");
     assert_eq!(files_under(&c.scripts(&env)).len(), 2);
     assert_eq!(files_under(env.daz_plugins.as_ref().unwrap()), vec![DLL.to_string()]);
+}
+
+/// Plan item 22 acceptance 3: a sibling project's isolated Daz Studio started while the UAC prompt was up and loaded
+/// the plugin, so its DLL could be neither replaced nor removed, by the administrator either. Then the step is left
+/// for later (close Daz Studio, run again), not reported as a failure with no reason; when no Daz Studio is open, the
+/// failure stays a failure.
+#[test]
+fn daz_started_during_the_plugin_step_skips_it() {
+    for daz in [Some(1), None] {
+        let c = Case::new();
+        let env = c.env(&ALL);
+        assert_eq!(run(&env, "install", Some(&c.pkg), &[]).0, 0);
+        let dll = env.daz_plugins.as_ref().unwrap().join(DLL);
+        let held = Held::new(&dll);
+        let before = fs::read(&dll).unwrap();
+        c.world.looks.set(0);
+        c.world.daz_after.set(daz);
+        c.world.elevation.set(Some(5));
+        let (code, out) = run(&env, "uninstall", None, &["--skip", "scripts,blender"]);
+        drop(held);
+        assert_eq!(fs::read(&dll).unwrap(), before);
+        if daz.is_some() {
+            assert_eq!(code, 0, "{out}");
+            assert!(out.contains("– DAZ 插件：跳过"), "{out}");
+            assert!(fs::read_to_string(record_path(&env)).unwrap().contains("\"plugin\""));
+        } else {
+            assert_eq!(code, 1, "{out}");
+            assert!(out.contains("✗ DAZ 插件"), "{out}");
+        }
+
+        // read-only too: writing it is then refused as "access denied" (on Windows, else "in use"), so the copy is
+        // tried as administrator, as in Program Files
+        for readonly in [false, true] {
+            write(&dll, b"MZ old");
+            let held = Held::new(&dll);
+            set_readonly(&dll, readonly);
+            let before = fs::read(&dll).unwrap();
+            c.world.looks.set(0);
+            let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
+            drop(held);
+            set_readonly(&dll, false);
+            assert_eq!(fs::read(&dll).unwrap(), before);
+            if daz.is_some() {
+                assert_eq!(code, 0, "{out}");
+                assert!(out.contains("– DAZ 插件：跳过"), "{out}");
+            } else {
+                assert_eq!(code, 1, "{out}");
+                assert!(out.contains("✗ DAZ 插件"), "{out}");
+            }
+        }
+    }
+}
+
+#[allow(clippy::permissions_set_readonly_false)] // Windows: the read-only attribute only
+fn set_readonly(file: &Path, readonly: bool) {
+    let mut permissions = fs::metadata(file).unwrap().permissions();
+    permissions.set_readonly(readonly);
+    fs::set_permissions(file, permissions).unwrap();
 }
 
 #[test]

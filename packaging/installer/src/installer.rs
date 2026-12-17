@@ -517,6 +517,13 @@ fn guard_daz_closed(env: &Env) -> Step<()> {
     Ok(())
 }
 
+/// After the plugin DLL could not be replaced or removed: a Daz Studio that started after [`guard_daz_closed`] looked
+/// (while the UAC prompt was up, a sibling project's isolated test instance too) has it loaded, and a loaded DLL refuses
+/// both, to an administrator as well (access denied, as when rights are missing). Then the step is left for later.
+fn guard_daz_closed_since(env: &Env) -> Step<()> {
+    guard_daz_closed(env)
+}
+
 fn guard_blender_closed(env: &Env) -> Step<()> {
     if env.world.processes().contains("blender.exe") {
         return skipped("Blender 正开着（它退出时会写回偏好设置）：关掉所有 Blender 后再运行一次");
@@ -804,9 +811,13 @@ fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>) ->
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             Some(elevate(env, &[COPY_PLUGIN.into(), show(&src), show(&dst)], "装上")?)
         }
-        Err(e) => return Err(os_error(&e, &dst)),
+        Err(e) => {
+            guard_daz_closed_since(env)?;
+            return Err(os_error(&e, &dst));
+        }
     };
     if !dst.is_file() || sha256(&dst)? != sha256(&src)? {
+        guard_daz_closed_since(env)?;
         let why = child.map(|c| format!("（{}）", child_said(c))).unwrap_or_default();
         return refused(format!("插件没有复制到 {}{why}", show(&dst)));
     }
@@ -826,6 +837,7 @@ fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<Stri
         Err(e) => return Err(os_error(&e, &dst)),
     };
     if dst.is_file() {
+        guard_daz_closed_since(env)?;
         let why = child.map(|c| format!("（{}）", child_said(c))).unwrap_or_default();
         return refused(format!("{} 没有删掉{why}", show(&dst)));
     }

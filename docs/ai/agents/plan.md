@@ -294,6 +294,11 @@
   - 5d 那两条失败的原因：第 40 项（`c2e446a`）把服务器消息里参数名的引号从 Python 的 `'frame_start'` 改成 JSON 的 `"frame_start"`（SPEC.md S13），而 5d 上次实测在 12-08，这条检查还按旧写法找，过时了，不是移植引起的。Rust 版改成找服务器现在的整句 `argument "frame_start" must be at least 0`、`argument "frame_end" must be a integer`（比原来的 `'frame_end' must be a` 更严），重跑 31 条全过（`item5d-20261217-123903`，24 秒）。别的实测驱动和检查没有按旧引号找服务器消息的（`test_blender_ext`、`test_daz_tools` 里的单引号是 Python 参照检查器 `tooldefs.check` 自己的写法，和服务器无关）。
   - 负向对照：只跑 5.3。5c 把包里当前帧的预期从 12 改成 13，“the scene takes the package's frame rate ...” 和直接调用 Bridge 导入器那条变红（15 过 2 不过）；5d 把 l_upperarm 第 10 帧的预期从 -40.0 改成 -40.2（容差 0.05），“the preset has a value at every frame ...” 变红，导入那条因共用 5c 的时间轴常量也变红（15 过 2 不过）。都已还原并重新编译。
   - 和原版的出入：与前几批相同；5d 的期望文字按上面改了。
+- 2026-12-17 实测第八批（第 2 项，Daz）：
+  - 做了什么：`tests/daz/accept_item2.py`（180 行）和 `check_item2.py`（492 行）改写成 `xtask/src/accept/daz2.rs`（`cargo xtask accept daz 2`，运行中的检查是 `accept daz-check 2 <运行目录>`），Daz 各项共用的部分放在 `daz.rs`（装的插件是不是这次编的、插件在 presence 里列的工具、以子进程直接跑本程序的 `daz-run`、运行目录里的 job、pid、信箱、客户端和 check.json）。`daz-run` 加了 `--then-check <项>`：内层用同一个程序跑 Rust 检查，不经 cargo，所以跑的时候不会触发重新编译。检查的名字和顺序照原样，只有找不到 check.json 时那条改名为 “the check (accept daz-check 2) ran”。删掉 `check_item2.py`；`accept_item2.py` 还有 15 个 Python 驱动导入它的 `ROOT`、`BUILT`、`INSTALLED`、`DRIVER`、`digest`，只留这几个（180 → 23 行），等最后一个导入者改完再删。文档：acceptance.md 一行、SPEC.md 两处、`item2_scene.dsa` 两处注释。
+  - 对照：先 Rust 后 Python，同一个插件（`CAE1FCAD`，装的就是这次编的），五轮各起一次隔离 Daz（McItem2Tools、Raw、Off、Modal、Cursor）。两边都是 76 条全过（`work/daz-runs/item2-20261217-131236.json`、`item2-20261217-131747.json`），每轮逐条相同，每轮的键和 record 的键相同。Rust 版各轮 28、27、32、132、52 秒。modal 一轮两边都碰到 DAZ 自己的欢迎框接着弹出、实例 90 秒后被强制结束（和 12-08 记录的一样，不替用户点），检查照预期报出了它。每次都由驱动删掉了实例目录和注册表键；跑之前告诉了 Ferry 会话。
+  - 负向对照：只跑 tools 一轮，把 “summary counts” 的骨骼数预期加 1，这条变红（25 过 1 不过，`item2-20261217-132249.json`），已还原。
+  - 和原版的出入：与前几批相同（细节按 JSON 写，panic 记成失败的检查）；不认识的选项直接拒绝（原版忽略）。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 

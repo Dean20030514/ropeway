@@ -9,7 +9,7 @@ setup).
 
 | When | Command |
 |---|---|
-| Plan item 2 acceptance (heavy, five Daz runs) | `python -I tests/daz/accept_item2.py [--only tools,raw,off,modal,cursor]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time) |
+| Plan item 2 acceptance (heavy, five Daz runs) | `cargo xtask accept daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]` (refuses unless the installed `dsp_DazBlenderMCP.dll` is this build: installing it needs approval each time; runs `daz-run --then-check 2`, so the check is `cargo xtask accept daz-check 2 <run folder>` inside the run; record `work\daz-runs\item2-<time>.json`) |
 | Plan item 3 acceptance (heavy: Blenders with windows on the user's screen) | `cargo xtask accept blender 3 [--only window,background] [--versions 5.2,5.3]` (starts its own Blenders with throwaway profiles and temp folders, each in a job object; background mode uses the newest listed version; record in `work\blender-runs\`) |
 | Plan item 4a acceptance (heavy, one Daz run with Genesis 9 and Iray) | `python -I tests/daz/accept_item4a.py [--repo-scripts]` (same install check; Daz's prompts are on, its own welcome wizard is left unanswered and the instance killed after 90 s; reads the user's content library, renders into the run folder) |
 | Plan item 4b acceptance (heavy, same Blenders; Cycles renders of about 10 s) | `cargo xtask accept blender 4b [--only window,background] [--versions 5.2,5.3]` (same isolation; checks undo, the scene through `bpy`, the heartbeat and that the user's profile and `quit.blend` are untouched) |

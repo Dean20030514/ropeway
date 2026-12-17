@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
-//! [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>]
+//! [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>]
 //! [--bridge-scripts <folder>] [--keep]`: run one DAZ Script in an isolated Daz Studio 6 instance (Mc<Name>) with the
 //! DazBlenderMCP plugin listening on a scratch mailbox, optionally check it from outside while it runs, and clean up
 //! after it. It replaced tools/daz_run.ps1 (plan item 36) and is adapted from Ferry's (DazBlenderBridge's) `cargo
@@ -13,7 +13,9 @@
 //! The script is copied to work\daz-runs\<time>-<Name>\job.dsa (with job.json next to it) and opened by Daz with
 //! -instanceName Mc<Name> -noPrompt -noCMSWarning. It finds its folder with getScriptFileName(), writes result.json
 //! ({"ok": true|false, ...}) and then done.json. With --then, `python -I <check.py> <run folder>` runs next while Daz
-//! is still open (at most --then-timeout seconds); its output goes to then.txt and a non-zero exit code fails the run.
+//! is still open (at most --then-timeout seconds), with --then-check `<this program> accept daz-check <item> <run folder>`
+//! (plan item 37: the Rust checks replacing tests/daz/check_*.py); its output goes to then.txt and a non-zero exit code
+//! fails the run.
 //! Daz is then closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself).
 //! The check runs in a job object: one killed at its time limit takes the programs it started with it. --prompts
 //! leaves out -noPrompt, so dialogs can open; a fresh instance may then show the Improvement Program consent prompt,
@@ -64,7 +66,7 @@ const SHARED_KEY: &str = r"Software\DAZ 3D\DazScriptServer";
 const SETTINGS: &str = "DazScriptServer settings";
 const TOKEN: &str = "DazScriptServer token file";
 const USAGE: &str = "usage: cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
-                     [--then <check.py>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
+                     [--then <check.py> | --then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
                      [--repo-scripts] [--scripts-folder <folder>] [--bridge-scripts <folder>] [--keep]";
 
 pub fn main(args: &[String]) -> u8 {
@@ -80,6 +82,7 @@ struct Options {
     instance: String,
     timeout: u64,
     then: Option<PathBuf>,
+    then_check: Option<String>,
     then_timeout: u64,
     then_at_start: bool,
     prompts: bool,
@@ -104,6 +107,7 @@ fn take_options(args: &mut Vec<String>) -> Result<Options, String> {
         instance: take_value(args, "--instance")?.unwrap_or_else(|| "Smoke".into()),
         timeout,
         then: path(take_value(args, "--then")?),
+        then_check: take_value(args, "--then-check")?,
         then_timeout,
         then_at_start: take_flag(args, "--then-at-start"),
         prompts: take_flag(args, "--prompts"),
@@ -125,6 +129,9 @@ fn option_args(o: &Options) -> Vec<String> {
         if let Some(p) = value {
             a.extend([name.to_string(), text(p)]);
         }
+    }
+    if let Some(item) = &o.then_check {
+        a.extend(["--then-check".into(), item.clone()]);
     }
     for (on, flag) in [(o.then_at_start, "--then-at-start"), (o.prompts, "--prompts"), (o.no_listen, "--no-listen"),
         (o.repo_scripts, "--repo-scripts"), (o.keep, "--keep")] {
@@ -269,12 +276,28 @@ struct Check {
     started: Instant,
 }
 
-fn start_check(check: &Path, python: &Path, run_dir: &Path, environment: &dyn Fn(&mut Command))
-    -> Result<Check, String> {
+/// The --then check's command: `python -I <check.py> <run folder>` or, with --then-check, this program's
+/// `accept daz-check <item> <run folder>`.
+enum CheckCommand<'a> {
+    Python(&'a Path, &'a Path),
+    Rust(&'a str),
+}
+
+fn start_check(check: &CheckCommand, run_dir: &Path, environment: &dyn Fn(&mut Command)) -> Result<Check, String> {
     let file = |name: &str| fs::File::create(run_dir.join(name)).map_err(|e| format!("{name}: {e}"));
-    let mut cmd = Command::new(python);
-    cmd.arg("-I").arg(check).arg(run_dir).stdin(Stdio::null()).stdout(file("then.txt")?)
-        .stderr(file("then-stderr.txt")?);
+    let mut cmd = match check {
+        CheckCommand::Python(script, python) => {
+            let mut c = Command::new(python);
+            c.arg("-I").arg(script);
+            c
+        }
+        CheckCommand::Rust(item) => {
+            let mut c = Command::new(std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?);
+            c.args(["accept", "daz-check", item]);
+            c
+        }
+    };
+    cmd.arg(run_dir).stdin(Stdio::null()).stdout(file("then.txt")?).stderr(file("then-stderr.txt")?);
     environment(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("starting the check: {e}"))?;
     match job::Tree::of(&child) {
@@ -355,10 +378,12 @@ fn run_inner(o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), S
             cmd.env_remove(k);
         }
     };
-    let then = match (&o.then, python) {
-        (Some(check), Some(python)) => Some((check.as_path(), python)),
-        (Some(_), None) => return Err("--then needs --python".into()),
-        _ => None,
+    let then = match (&o.then, python, &o.then_check) {
+        (Some(_), _, Some(_)) => return Err("--then or --then-check, not both".into()),
+        (Some(check), Some(python), None) => Some(CheckCommand::Python(check.as_path(), python)),
+        (Some(_), None, None) => return Err("--then needs --python".into()),
+        (None, _, Some(item)) => Some(CheckCommand::Rust(item)),
+        (None, _, None) => None,
     };
 
     let mut daz = Command::new(DAZ_EXE);
@@ -373,8 +398,8 @@ fn run_inner(o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), S
     fs::write(&pid_file, format!("{}\r\n", daz.id())).map_err(|e| io("writing", &pid_file, e))?;
     summary.insert("dazPid".into(), json!(daz.id()));
     let mut check = None;
-    if let (Some((script, python)), true) = (then, o.then_at_start) {
-        check = Some(start_check(script, python, run_dir, &environment)?);
+    if let (Some(command), true) = (&then, o.then_at_start) {
+        check = Some(start_check(command, run_dir, &environment)?);
     }
     let deadline = Instant::now() + Duration::from_secs(o.timeout);
     let log = inst_dir.join("log.txt");
@@ -406,12 +431,12 @@ fn run_inner(o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), S
     summary.insert("doneSeen".into(), json!(done_seen));
     summary.insert("dazExitedByItself".into(), json!(exited));
     summary.insert("scriptSeconds".into(), json!((started.elapsed().as_secs_f64() * 10.0).round() / 10.0));
-    if let Some((script, python)) = then
+    if let Some(command) = &then
         && check.is_none()
         && done_seen
         && !exited
     {
-        check = Some(start_check(script, python, run_dir, &environment)?);
+        check = Some(start_check(command, run_dir, &environment)?);
     }
     if let Some(mut c) = check {
         let left = Duration::from_secs(o.then_timeout).saturating_sub(c.started.elapsed()).max(Duration::from_secs(1));
@@ -424,7 +449,7 @@ fn run_inner(o: &Options, run_dir: &Path, python: Option<&Path>) -> Result<(), S
             let _ = c.child.wait();
             summary.insert("thenExit".into(), json!(format!("killed after {} s", o.then_timeout)));
         }
-    } else if o.then.is_some() {
+    } else if then.is_some() {
         summary.insert("thenExit".into(), json!("not run: no done.json or Daz exited"));
     }
     if daz.try_wait().map_err(|e| e.to_string())?.is_none() {
@@ -530,6 +555,10 @@ fn outer(mut args: Vec<String>) -> u8 {
         o.bridge_scripts = Some(absolute(folder));
     }
     o.scripts_folder = o.scripts_folder.as_deref().map(absolute);
+    if o.then.is_some() && o.then_check.is_some() {
+        println!("--then or --then-check, not both");
+        return 2;
+    }
     let mut python = None;
     if let Some(check) = &o.then {
         if !check.is_file() {
@@ -630,14 +659,15 @@ fn outer(mut args: Vec<String>) -> u8 {
             println!("{}", last_lines(&String::from_utf8_lossy(&log), 30).join("\n"));
         }
     }
-    if o.then.is_some() {
+    let checked = o.then.is_some() || o.then_check.is_some();
+    if checked {
         let exit = summary.get("thenExit").map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string));
         println!("then.txt (exit {}):", exit.unwrap_or_default());
         print!("{}", String::from_utf8_lossy(&fs::read(run_dir.join("then.txt")).unwrap_or_default()));
         let err = fs::read(run_dir.join("then-stderr.txt")).unwrap_or_default();
         println!("{}", last_lines(&String::from_utf8_lossy(&err), 20).join("\n"));
     }
-    let v = verdict(&summary, o.keep, o.then.is_some());
+    let v = verdict(&summary, o.keep, checked);
     if !v.profile_ok {
         println!("real profile changed and was not restored: see summary.json and backup-real");
     }
@@ -692,6 +722,10 @@ mod tests {
         let mut again = option_args(&o);
         assert_eq!(take_options(&mut again).unwrap(), o);
         assert!(again.is_empty());
+        let mut rust: Vec<String> = ["--then-check", "2", "--instance", "Item2Tools"].map(String::from).to_vec();
+        let r = take_options(&mut rust).unwrap();
+        assert_eq!((r.then.as_deref(), r.then_check.as_deref()), (None, Some("2")));
+        assert_eq!(take_options(&mut option_args(&r)).unwrap(), r);
         let defaults = take_options(&mut Vec::new()).unwrap();
         assert_eq!((defaults.instance.as_str(), defaults.timeout, defaults.then_timeout), ("Smoke", 300, 300));
         assert!(take_options(&mut vec!["--timeout".into(), "soon".into()]).is_err());

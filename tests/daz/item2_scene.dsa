@@ -3,9 +3,9 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 2 acceptance, Daz side (tests/daz/accept_item2.py runs it through cargo xtask daz-run): builds a small
-// scene from code (no user content), records what Daz Studio itself reads about it in truth.json for
-// tests/daz/check_item2.py, and by job.mode:
+// Plan item 2 acceptance, Daz side (cargo xtask accept daz 2 runs it through cargo xtask daz-run): builds a small
+// scene from code (no user content), records what Daz Studio itself reads about it in truth.json for the check
+// (xtask/src/accept/daz2.rs), and by job.mode:
 //   tools  nothing more (the raw-script switch stays off)
 //   raw    turns on Connect > DazBlenderMCP > Allow AI Scripts (This Session) by triggering its action
 //   off    nothing more (the instance runs with DBMCP_LISTEN=0)
@@ -50,7 +50,7 @@
         step("modal", function () {
             const dlg = new DzBasicDialog();
             dlg.caption = "DazBlenderMCP modal test";
-            // what the presence must report (tests/daz/check_item2.py MODAL_*): never answered by the plugin
+            // what the presence must report (xtask/src/accept/daz2.rs MODAL_*): never answered by the plugin
             const first = new DzLabel(dlg);
             first.text = "Line one of the test dialog.";
             dlg.addWidget(first);

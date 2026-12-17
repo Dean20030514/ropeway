@@ -21,6 +21,8 @@ mod blender5b;
 mod blender5c;
 mod blender5d;
 mod blender9a;
+mod daz;
+mod daz2;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -52,7 +54,11 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
   blender 29 [--versions 5.2,5.3]
       plan item 29: notes after code that loads a file, and on a Blender that restarted (rules B5, S21)
   blender 46 [--only window,background] [--versions 5.2,5.3]
-      plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)";
+      plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)
+  daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]
+      plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)
+  daz-check <item> <run folder>
+      the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
 pub fn main(args: &[String]) -> u8 {
     let (side, item, rest) = match args {
@@ -76,6 +82,8 @@ pub fn main(args: &[String]) -> u8 {
         ("blender", "22") => blender22::main,
         ("blender", "29") => blender29::main,
         ("blender", "46") => blender46::main,
+        ("daz", "2") => daz2::main,
+        ("daz-check", "2") => daz2::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

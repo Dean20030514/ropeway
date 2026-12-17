@@ -1,6 +1,6 @@
 # 规划
 
-> 状态（2026-12-16 整理）：第 1–15、17–32 项完成（第 28 项 Claude 桌面版、第 29 项简便化 a–d、第 31 项衣服选项、第 32 项升级 Codex 和清理 `work/`，都在 12-11 完成）。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 39–44 项 12-16 起草，用户同日在对话里确认（见“已答复（2026-12-16）”）；顺序 39 → 33 → 34 → 35 → 40 → 36 → 37 → 41 → 42 → 43 → 44，下一项是 39。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
+> 状态（2026-12-16 整理）：第 1–15、17–32 项完成（第 28 项 Claude 桌面版、第 29 项简便化 a–d、第 31 项衣服选项、第 32 项升级 Codex 和清理 `work/`，都在 12-11 完成）。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 39–44 项 12-16 起草，用户同日在对话里确认（见“已答复（2026-12-16）”）；顺序 39 → 33 → 34 → 35 → 40 → 36 → 37 → 41 → 42 → 43 → 44；第 39、33 项 12-16 完成，下一项是 34。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）；第 15–26 项 2026-12-10 移过去；第 27、30 项、第 16 项作废的旧步骤和之前的状态行 2026-12-11 移过去；第 28、29、31、32 项和 12-10 以前的“已答复” 2026-12-16 移过去。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -133,12 +133,12 @@
   - 做法：Blender 端 `write_export` 成功后，Ferry 有 `shape_sent` 就调（照第 31 项按函数是否存在判断，旧版不调），`report["shape"]["warnings"]` 并进结果的 warnings，结果加 `shape`（写入的滑块数、发出的滑块）。DAZ 端 `load_from_blender` 加 `shape` 开关（默认 true，`LOAD_KINDS` 加 `shape`，交给 `loadPackage`），结果加 `shapes` 行（`name`、`figure`、`channels`、`sliders`、`changed`、`unlocked`，旧版 Ferry 的结果没有就不列），“没有可载入的”提示带上身材。规格 B14、D12，工具说明同步；工具定义预算按实测提高。
   - 验收：`test_blender_ext` 覆盖有、无 `shape_sent` 两种 Ferry 和警告合并；`test_daz_tools` 覆盖 `shapes` 行和 `shape: false`；负向对照（去掉 `shape_sent` 调用、去掉 `shape` 过滤）测试变红。实测用 Ferry 含 21.2c 的最新提交的 `git archive` 快照：Blender 5.2.5、5.3.1 导入 G9 后拨身材滑块再 `export_to_daz`，包里有身材资产，再导一次不重发；隔离 DAZ 里 `load_from_blender` 载入身材并列出，之后 `send_to_blender` 带 `update: "pose"` 不被拒。
   - 2026-12-16 加（调研第二十四节，随第 39–44 项确认）：Blender 改用 5.2.6；再送一次时只拨另一个身材滑块、把第一个归零，DAZ 里第一个读回 0（Diffeomorphic 的导出默认写零值，不写的话预设清不掉它）；结果里列出 Ferry 报的锁住或被夹住的控制（`unlocked`、`changed`）。DAZ 读回的值和 Blender 不符时先报给 Ferry 的会话，不在本项目里绕。
-- 进展（2026-12-16）：完成；验收补的一步待用户确认（见下面“和原验收的出入”）。
+- 进展（2026-12-16）：完成（`9a36ff3`）；验收补的一步用户同日确认（“已答复（2026-12-16，本轮选题）”）。
   - 改动：`sliderKeys` 认身材组的键（`/Actor/...`，开头的 `/` 可省；带 `/` 写时先找身材组，表情滑块组 `/Pose Controls/Actor/...` 去掉前缀后同名也不会撞），`"all"` 不含；只在要身材组或要列出可用组时才调 `shapeGroups`（它要量每个身材键）；不认识的组名的报错把身材组也列出来，模型由此知道有哪些；Ferry 没有 `shapeGroups` 时报“要 Ferry 0.4.0”；`update: "sliders"` 带身材组事先拒绝。`load_from_blender` 加 `shape` 开关，结果在 `poses` 前加 `shapes` 行。Blender 端 `shape_sent`：`write_export` 之后有就调，没有或调失败给警告（下次导出会重发），结果加 `shape`。规格 D11、D12、B14，四个工具的说明；预算 DAZ 20,250/16,800、Blender 23,500/19,920（实测 20,244/16,793、23,495/19,912）；工具清单变了，parity 金样从 exe 重录（只差说明和 `shape` 参数）。
   - 测试：`test_daz_tools` 39 项、`test_blender_ext` 29 项等全过；负向对照 9 处改动（去掉身材组查找、去掉 `update` 拒绝、`"all"` 混入身材组、不把 `shape` 交给载入器、`LOAD_KINDS` 去掉 `shape`、旧版载入器也列 `shapes`、不调 `shape_sent`、丢掉身材警告、结果不带 `shape`）在绿的基线上全部变红。
   - 实测（Ferry `e410500` 的 `git archive` 快照 `work/bridge-e410500`，安装的插件 ACE111A4 加 `-RepoScripts`）：`python -I tests/daz/accept_item33.py --bridge work/bridge-e410500 --blender 5.3|5.2 --repo-scripts`，5.3.1、5.2.6 各 39 项全过（`daz-runs/item33-20261216-215135.json`、`item33-20261216-215254.json`，各约 70 秒）。G9 有 17 个身材组；带 `/Actor/People/Feminine` 发到 Blender，5 个身材滑块拨到 1 网格最多移动 2.2–11.4 cm；拨一个（5.3 是 Kat，5.2 是 Amala）送回，包里身材预设在姿势之前，DAZ 读回 1，`shapes` 行 `channels 5, sliders 5, changed 0, unlocked 0`；再导一次不重发；第二次把第一个归零、拨另一个，DAZ 读回 0 和 1。
-  - 和原验收的出入（待用户确认）：原文写“载入身材之后 `send_to_blender` 带 `update: "pose"` 不被拒”。实测只拨滑块、没在 Blender 里“应用身材”时，Ferry 有意拒绝（它自己的验收 `pose_at_shape_sent_refused`；上面 12-11 记的 Ferry 答复也是按“应用过身材”说的），报错原话说明要先应用；本项目把原因原样转给模型、Blender 不变。检查改成两种都测：只拨时被拒且原因清楚，应用身材（Ferry 的 `dbb_apply_shape`）之后同样的姿势更新被接受（143 根骨骼）。
-  - 第 16 项记的问题（真实环境的开发版在 Blender 里应用身材后送回 DAZ）这次修好；要装进真实环境另问用户。
+  - 和原验收的出入（2026-12-16 用户确认）：原文写“载入身材之后 `send_to_blender` 带 `update: "pose"` 不被拒”。实测只拨滑块、没在 Blender 里“应用身材”时，Ferry 有意拒绝（它自己的验收 `pose_at_shape_sent_refused`；上面 12-11 记的 Ferry 答复也是按“应用过身材”说的），报错原话说明要先应用；本项目把原因原样转给模型、Blender 不变。检查改成两种都测：只拨时被拒且原因清楚，应用身材（Ferry 的 `dbb_apply_shape`）之后同样的姿势更新被接受（143 根骨骼）。
+  - 第 16 项记的问题（真实环境的开发版在 Blender 里应用身材后送回 DAZ）这次修好；装进真实环境等第 34 项做完一起装，到时再问（用户 2026-12-16 选“34 做完一起装”）。
 
 ### 34. 相机回 DAZ
 
@@ -161,7 +161,7 @@
 - 范围：`tools/` 里的 `check.py`、`build_release.py`、`build_blender_ext.py`、`build_daz_plugin.py`、`codex_lease_check.py`、`tool_choice_check.py`、`daz_run.ps1`、`claude_code_check.ps1`（约 1,230 行）改成工作区里的 `xtask` crate（不进发布包），用 `cargo xtask <命令>` 跑。同一次改动里删掉旧脚本，改 AGENTS.md 的命令表、`acceptance.md`、调用它们的测试和文档。
 - 只用标准库和现有三个 crate，不加依赖：zip 用 `flate2` 的 `DeflateEncoder` 和 `Crc` 手写，SHA-256 手写（已知向量测），进程树用 Job Object，注册表清理用 `windows-sys`。`.cmd` 只给简单参数（BatBadBut 以后 `Command` 会拒绝转义不了的参数）。
 - 不改：实测验收脚本（Python，`daz-run` 的 `-Then` 照旧跑它们，见待答问题 Y）；Ferry 的 `build_blender_ext.assemble()` 照旧经 Python 调。
-- 验收：每个子命令做的事和旧脚本相同：`build-release` 打的发布包和旧脚本打的逐文件相同（zip 里的时间戳除外）、SHA-256 文件格式相同；`check` 跑出同样的测试数；`daz-run` 在隔离 DAZ 里跑一次第 2 项验收并清理干净；`claude-code-check` 两个服务器各一次；`build-daz-plugin` 编出的插件 C++ 测试通过。负向对照：zip 里写错一个 CRC，Python 的 `zipfile` 和 Blender 的 `extension validate` 报错。
+- 验收：每个子命令做的事和旧脚本相同：`build-release` 打的发布包和旧脚本打的逐文件相同（zip 里的时间戳除外）、SHA-256 文件格式相同；`check` 跑出同样的测试数；`daz-run` 在隔离 DAZ 里跑一次第 2 项验收并清理干净；`claude-code-check` 两个服务器各一次；`build-daz-plugin` 编出的插件 C++ 测试通过。负向对照：zip 里写错一个 CRC，Python 的 `zipfile.testzip()` 报错。（2026-12-16 改，用户选“只要求 zipfile 报错”：原文还要求 Blender 的 `extension validate` 报错，Ferry 同日实测它只读 `blender_manifest.toml`，别的条目 CRC 写错也通过。）
 
 ### 37. 黑盒测试改成 Rust 集成测试（单独一次改动，可分批）
 
@@ -193,7 +193,7 @@
 - Blender 5.2.6 LTS（12-15 发布，比 5.2.5 多 42 个提交）：2026-12-16 Ferry 的会话来信，它的用户同意后由它来换：本机的 5.2 是 zip 解开的，它把 `Blender 5.2` 文件夹改名 `Blender 5.2.5-old`，把核对过 sha256 的官方 `blender-5.2.6-windows-x64.zip` 解到原来的 `Blender 5.2`（用户点 UAC），路径和 5.2 的用户配置不变；换的时候本项目不启动 Blender 5.2 和它自带的 Python，等它报完。本项目只做：核对装好的版本和自带的 Python，测试、文档、AGENTS.md 里写 5.2.5 的地方改成 5.2.6（扩展 manifest 的最低版本 5.2.0 不变）；12-06 留下的 `Blender 5.2.3-old` 是本项目的，经同意删掉（`Blender 5.2.5-old` 是 Ferry 的，不动）。#167406、#167012 的修复不在 5.2.6 里，已知问题照旧。
 - Codex：`npm i -g @openai/codex@0.178.0`。Claude Code：`claude update`（12-16 最新 2.1.351）。
 - 验收：`tools/check.py` 在 Blender 5.2.6 的 Python 上全过；第 4b、9a、13 项的 Blender 实测在 5.2.6 上重跑（照第 17 项）；`tools/codex_lease_check.py` 和 `claude_code_check.ps1` 两个服务器各一次。
-- 进展（2026-12-16）：完成，只剩删 `Blender 5.2.3-old`（等用户同意）。
+- 进展（2026-12-16）：完成。`Blender 5.2.3-old`（`blender --version` 核对是 5.2.3 LTS，902 MB，没有进程在用）经用户同意（“删（推荐）”）用管理员权限删掉，用户点了 UAC；`Blender 5.2.5-old` 是 Ferry 的，没动。
   - Ferry 的会话换好了 5.2：`blender --version` 是 `Blender 5.2.6 LTS`（build 2026-12-15），自带 Python 3.13.13；`Blender 5.2.5-old` 是 Ferry 留的。
   - Codex、Claude Code 在终端面板里升级（应用包外面，避免写进 Claude 桌面版虚拟化的 `%APPDATA%`）：`npm i -g @openai/codex@0.178.0` 后 `codex --version` 是 `codex-cli 0.178.0`；`claude update` 从 2.1.337 升到 2.1.351。本会话里看到的也是这两个版本。
   - 写 5.2.5 的地方：大多是当时的实测记录（“在 5.2.5 上量过”），照实保留；描述现状的三处改了：`files.py` 的 `UNDO_NOTE`（`delete_objects` 预览里的提示）、规格 B18、`docs/安装与使用.md`，都改成“Blender 5.2、5.3 里可能崩溃（#167406，5.2.6、5.3.1 都还没修）”；README 加了在 5.2.6 上重跑过。`CHANGELOG.md` 没改：发布说明等用户要求发布时再写。
@@ -247,6 +247,11 @@
   - AB 顺序：“功能先（推荐）”：39 → 33 → 34 →（35）→ 40 → 36 → 37 → 41 → 42 → 43 → 44。没选的：“替换先”，39 → 40 → 36 → 37 → 33 → 34 → …，第 33、34 项的实测检查直接写成 Rust，代价是它们晚好几天。
   - AC 第 35 项：“放回 34 之后（推荐）”。没选的：排到第 44 项之后。
   - AD 第 42 项的 `.pyd`：“用 PyO3 0.30.1”。推荐的是手写 CPython 稳定接口（`extern "C"` 加 `raw-dylib` 链 `python3.dll`，不加 crate）；问时写明了 PyO3 要加 `pyo3`、`pyo3-ffi`、`pyo3-macros`（带 `syn`、`quote`、`proc-macro2`、`heck`）、`pyo3-build-config`（带 `target-lexicon`）、`libc`、`once_cell`，改掉 2026-12-10“只用三个 crate”的裁决。这一条只放开编 `.pyd` 的 crate，`dbmcp.exe` 仍是三个（AGENTS.md 人类裁决 2026-12-16）。
+- 第 33 项做完后（同日）问了四件事，用户都选了推荐：
+  - 第 33 项的验收：“确认（推荐）”：载入身材之后的姿势更新，只拨滑块没应用身材时被拒（原因清楚）、应用身材之后接受，两种都测（第 33 项“和原验收的出入”）。没选的：要求只拨也不被拒（要 Ferry 改它的导入）。
+  - 删掉 `Blender 5.2.3-old`：“删（推荐）”，当天删了（第 39 项）。没选的：先留着。
+  - 第 33 项的新版装进真实环境：“34 做完一起装（推荐）”，到时再问。没选的：现在就装；本轮不装。
+  - 第 36 项的负向对照：“只要求 zipfile 报错（推荐）”（Ferry 2026-12-16 实测：Blender 5.2.6、5.3.1 的 `extension validate` 只读 `blender_manifest.toml`，别的条目 CRC 写错也通过）。没选的：到第 36 项再说。
 
 ## 已答复（2026-12-11，第 30 项收尾）
 

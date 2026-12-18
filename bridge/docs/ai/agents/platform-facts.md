@@ -107,7 +107,20 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   `<name>-1` (rechecked in shipped Genesis 9 morphs).
 - Merging a morph file again after rewriting it keeps the deltas Daz cached. `DzMorphDeltas` (`modifier.getDeltas()`)
   replaces them in place: `removeAllDeltas()`, then `addDelta(index, new DzVec3(x, y, z))` per delta
-  (`getNumDeltas()`, `getDeltaIndex(i)`, `getDeltaVec(i)` read them). What a saved scene then holds is not tested.
+  (`getNumDeltas()`, `getDeltaIndex(i)`, `getDeltaVec(i)` read them). A scene saved after that holds the new deltas
+  and loads them back (within 6e-7 cm, plan item 39).
+- What a morph's `assetUri` is (plan item 39, `tests/daz/resend_morph.dsa`, run 20261218-044135-ResendMorph): loaded
+  from a file outside the content directories, the file (`/C%3A/.../x.dsf#name`); from a mapped content directory,
+  its asset id (`/data/.../x.dsf#name`, also when Daz loaded it with the figure); once its deltas were replaced in
+  the scene, `#name`; loaded from a saved scene after that, the scene file (`/C%3A/.../scene.duf#name`). Its control's
+  group (`getValueControl().getPath()`) is the file's `group` in all four (what a scene saved with the morph unchanged
+  gives was not measured). The loader before plan item 39 accepted only the first two as its own, so it refused
+  the same shape key sent again: the third send with the same content directory, the second with a new content
+  directory for each send or with the content directory mapped, and any send after the scene was saved and loaded.
+  Since then (`ferryMorph` in `dbb_import.js`) a `.dsf` URI must be the package's file or end in its asset id, any
+  other URI needs the group `/Morphs/DazBlenderBridge`. A user's own morph of the same name (another folder and
+  group: as loaded, edited in the scene, and that saved and loaded again) is still refused and keeps its deltas; a
+  negative control that takes every morph as Ferry's fails exactly those checks (run 20261218-044600-ResendMorphMut).
 - A pose preset sets raw values: what ERC adds comes on top (Genesis 9's eyes: the preset's 1 degree showed as
   1 - 3), and locked channels ignore `setValue()`; `lock(false)`, `setValue()`, `lock(true)` works. Setting
   raw += target - `getValue()` reaches the target in one pass for the eyes. Genesis 9: 138 bones, 294 locked
@@ -355,11 +368,11 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   0.5, 0.25, 0; a saved scene loads back the same; the graft figure's `getFollowModeControl()` is 0,
   "Redirect Transforms"). The target's morph also goes, by projection, to the figures fitted to it (Genesis 9's
   eyelashes, tear, eyes, mouth and eyebrows got the eye socket's seam morph).
-- Sending the same morph again (`loadMorph`'s update path, `graft_follow.dsa` info `resend_*`): a morph loaded from
-  a package has its file as `assetUri` (`/C%3A/.../x.dsf#name`, or `/data/...` when the content directory is mapped);
-  once the loader has replaced its deltas, `assetUri` is `#name`, so a third send is refused ("already a morph ...;
-  rename the shape key"). With the package's content directory mapped, Daz loads the morph with the figure (the
-  first send already updates it), and the second send is refused.
+- Sending the same morph again (`loadMorph`'s update path, `graft_follow.dsa` info `resend_*`): before plan item 39
+  the third send was refused on the target and the graft alike ("already a morph ...; rename the shape key"), with
+  the package's content directory mapped already the second (Daz loads the morph with the figure, so the first send
+  updates it). Since item 39 all three are taken on both (run 20261218-044802-GraftFollow); the `assetUri` forms
+  are in "Daz: loading what Blender wrote".
 
 ## Daz: hair and shells (DS 6.26, plan item 8.2, `tests/daz/probe_hair.dsa`)
 

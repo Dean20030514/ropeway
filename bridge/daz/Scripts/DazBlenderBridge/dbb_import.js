@@ -165,6 +165,21 @@ function selectOnly(node) {
 
 // ---------------------------------------------------------------- morphs
 
+function ferryMorph(m, data, path) {
+    // whether m, a morph named like the one in the morph file `data` (at `path`), is one Ferry loaded before (plan item
+    // 39). Loaded from a morph file: that file, or one at the same place under any content directory (the asset id
+    // "/data/.../Morphs/DazBlenderBridge/<name>.dsf", or a file URL ending in it). Otherwise Daz names it "#<name>" (its
+    // deltas were replaced in this scene) or "<scene>.duf#<name>" (a scene saved with it): then it is in that file's
+    // group. A user's own morph of that name is neither (platform-facts.md "Daz: loading what Blender wrote").
+    const uri = decodeURIComponent(String(m.assetUri || "").split("#")[0]).replace(/\\/g, "/").toLowerCase();
+    if (/\.dsf$/.test(uri)) {
+        const id = decodeURIComponent(String(data.asset_info.id)).toLowerCase();
+        return uri === ("/" + String(path).replace(/\\/g, "/")).toLowerCase()
+            || (uri.length >= id.length && uri.slice(uri.length - id.length) === id);
+    }
+    return String(m.getValueControl().getPath()) === String(data.modifier_library[0].group);
+}
+
 function loadMorph(fig, asset, packageDir, warnings) {
     const data = readJson(asset.path);
     const lib = data.modifier_library && data.modifier_library[0];
@@ -183,9 +198,8 @@ function loadMorph(fig, asset, packageDir, warnings) {
     let updated = false;
     if (m) {
         // loaded before (an earlier export of the same shape key): Daz keeps the old deltas cached, replace them
-        const uri = decodeURIComponent(String(m.assetUri || "").split("#")[0]);
-        const ours = [decodeURIComponent(String(data.asset_info.id)), "/" + String(asset.path).replace(/\\/g, "/")];
-        if (ours.indexOf(uri) < 0) {
+        if (!ferryMorph(m, data, asset.path)) {
+            const uri = decodeURIComponent(String(m.assetUri || "").split("#")[0]);
             throw new Error("already a morph of " + fig.getLabel() + " (" + uri + "); rename the shape key in Blender");
         }
         const d = m.getDeltas();

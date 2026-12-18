@@ -1,0 +1,262 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 39: a shape key sent back to Daz again updates the morph Ferry loaded before, however Daz now names it,
+// and a morph of the same name that Ferry did not write is still refused. job.package: a Blender to Daz package
+// with a morph for Genesis 9 (its first morph is used, its other assets are left out). In the run folder the test
+// writes that morph again for each send, its deltas times a factor, as Blender would after a change to the shape key:
+// - fixed: an unmapped content directory, the same file each send (three sends);
+// - moving: an unmapped content directory of its own for each send;
+// - mapped: a content directory mapped for this session only, holding the morph before Genesis 9 loads (so Daz loads
+//   it with the figure, as in a later session);
+// each then saved as a scene, loaded in a new scene and sent once more. And:
+// - user_file, user_local, user_scene: a morph of the same name from another folder and group (a user's own), as
+//   loaded, after its deltas changed in the scene, and that saved with a scene and loaded again: the send is refused
+//   and the user's morph keeps its deltas.
+// Checks per send: the package loads without failing, one morph of that name on the figure, its deltas are this
+// send's within 1e-4 cm, its value is the package's. info.<mode> records the morph's assetUri and group before and
+// after each send. Self-checking: result.json's ok is the verdict, its failed lists the checks that failed.
+// Negative control: job.scripts, a folder with the scripts before plan item 39 (sends after the first fail).
+// Run: cargo xtask daz-run --script tests\daz\resend_morph.dsa --instance ResendMorph --job <job.json> --timeout 1200
+//      job {"package": "<package>/manifest.json"} (and "scripts": "<old DazBlenderBridge folder>")
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const FACTORS = [1, 0.5, 2];
+    const RELOAD_FACTOR = 1.5;
+    const VALUE = 0.7;
+    const DELTA_TOL = 1e-4;
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.scripts || job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const dbbIn = require(scripts + "/dbb_import.js");
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0
+            && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+        out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+        h.finish(dbb, dir, out);
+    }
+    function settle() {
+        for (let i = 0; i < 3; i++) { processEvents(); }
+    }
+    function fileUrl(path) {
+        return "/" + String(path).replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
+    }
+
+    const src = JSON.parse(dbb.readText(job.package));
+    const asset = src.assets.filter(function (a) { return a.type === "morph"; })[0];
+    const base = JSON.parse(dbb.readText(asset.path));
+    const NAME = String(base.modifier_library[0].id);
+    // the morph file's place under its content directory: "/data/.../Morphs/DazBlenderBridge/<name>.dsf"
+    const REL = String(asset.path).slice(String(asset.content_dir).length);
+    const BASE = base.modifier_library[0].morph.deltas.values;
+    out.info.morph = { name: NAME, file: REL, deltas: BASE.length };
+
+    function writeMorph(contentDir, factor, edit) {
+        // the package's morph with its deltas times factor at contentDir + REL (edit(json) changes it further)
+        const d = JSON.parse(JSON.stringify(base));
+        d.modifier_library[0].morph.deltas.values = BASE.map(function (v) {
+            return [v[0], v[1] * factor, v[2] * factor, v[3] * factor];
+        });
+        let rel = REL;
+        if (edit) { rel = edit(d) || REL; }
+        const path = contentDir + rel;
+        new DzDir(dir).mkpath(new DzFileInfo(path).path());
+        dbb.writeText(path, dbb.asciiJson(d, false));
+        return path;
+    }
+    function writePackage(tag, contentDir, factor) {
+        // a package holding only the morph, at VALUE
+        const path = writeMorph(contentDir, factor);
+        const m = JSON.parse(JSON.stringify(src));
+        const a = JSON.parse(JSON.stringify(asset));
+        a.path = path;
+        a.content_dir = contentDir;
+        a.value = VALUE;
+        m.assets = [a];
+        const folder = dir + "/packages/" + tag;
+        new DzDir(dir).mkpath(folder);
+        dbb.writeText(folder + "/manifest.json", dbb.asciiJson(m, false));
+        return folder + "/manifest.json";
+    }
+    function newScene() {
+        Scene.clear();
+        settle();
+        App.getContentMgr().openFile(G9, false);
+        settle();
+        const fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis 9 did not load"); }
+        return fig;
+    }
+    function select(fig) {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    }
+    function named(fig) {
+        const obj = fig.getObject();
+        const list = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (String(m.getName()) === NAME) { list.push(m); }
+        }
+        return list;
+    }
+    function state(fig) {
+        // what the morph of that name is now: its URI, group, value and how far its deltas are from BASE x factor
+        const list = named(fig);
+        if (list.length !== 1) { return { count: list.length }; }
+        const m = list[0];
+        const ctl = m.getValueControl();
+        const d = m.getDeltas();
+        if (d.usesDeferredLoading()) { d.loadDeltas(); }
+        const got = {};
+        for (let i = 0; i < d.getNumDeltas(); i++) {
+            const v = d.getDeltaVec(i);
+            got[d.getDeltaIndex(i)] = [v.x, v.y, v.z];
+        }
+        return { count: 1, uri: String(m.assetUri || ""), group: String(ctl.getPath()), value: ctl.getValue(),
+            deltas: d.getNumDeltas(), got: got };
+    }
+    function off(s, factor) {
+        // the largest difference (cm) between the morph's deltas and BASE x factor; Infinity when the indices differ
+        if (s.count !== 1 || s.deltas !== BASE.length) { return Infinity; }
+        let worst = 0;
+        BASE.forEach(function (v) {
+            const g = s.got[v[0]];
+            if (!g) { worst = Infinity; return; }
+            for (let k = 0; k < 3; k++) { worst = Math.max(worst, Math.abs(g[k] - v[k + 1] * factor)); }
+        });
+        return worst;
+    }
+    function brief(s, factor) {
+        return { count: s.count, uri: s.uri, group: s.group, value: s.value, deltas: s.deltas, off: off(s, factor) };
+    }
+    function send(fig, manifest) {
+        select(fig);
+        const r = dbbIn.loadPackage({ manifest: manifest, pose: false });
+        settle();
+        return r;
+    }
+    function failures(r) {
+        // the warnings that are not the "not a Daz content directory" notice of an unmapped one
+        return r.warnings.filter(function (w) { return w.indexOf("is not a Daz content directory") < 0; });
+    }
+    function sendChecked(key, fig, manifest, factor, rec) {
+        const before = state(fig);
+        const r = send(fig, manifest);
+        const after = state(fig);
+        rec[key] = { ok: r.ok, warnings: r.warnings, morphs: r.morphs.map(function (m) { return [m.name, m.updated]; }),
+            before: brief(before, factor), after: brief(after, factor) };
+        out.checks[key + "_loads"] = r.ok === true && failures(r).length === 0;
+        out.checks[key + "_one_morph"] = after.count === 1;
+        out.checks[key + "_deltas"] = off(after, factor) <= DELTA_TOL;
+        out.checks[key + "_value"] = after.count === 1 && Math.abs(after.value - VALUE) < 1e-6;
+    }
+    function saveScene(path) {
+        new DzDir(dir).mkpath(new DzFileInfo(path).path());
+        const f = new DzSceneAssetFilter();
+        const s = new DzFileIOSettings();
+        f.getDefaultOptions(s);
+        s.setStringValue("RunSilent", "yes");
+        f.doSave(s, path, "");
+        if (!new DzFileInfo(path).exists()) { throw new Error("no scene written: " + path); }
+    }
+
+    // ---- a morph of the same name that Ferry did not write: refused, kept as it is
+    ["user_file", "user_local", "user_scene"].forEach(function (mode) {
+        step(mode, function () {
+            const rec = {};
+            let fig = newScene();
+            const userDir = dir + "/c-" + mode + "-user";
+            const userPath = writeMorph(userDir, 3, function (d) {
+                d.asset_info.id = "/data/Someone/Morphs/Mine/" + encodeURIComponent(NAME) + ".dsf";
+                d.asset_info.contributor = { author: "Someone", email: "", website: "" };
+                d.modifier_library[0].group = "/Morphs/Mine";
+                return "/data/Someone/Morphs/Mine/" + NAME + ".dsf";
+            });
+            const loader = dir + "/c-" + mode + "-user/loader.duf";
+            dbb.writeText(loader, dbb.asciiJson({
+                file_version: "0.6.0.0",
+                asset_info: { id: fileUrl(loader), type: "scene_subset", contributor: { author: "Someone" } },
+                scene: { modifiers: [{ id: NAME + "-1", url: fileUrl(userPath) + "#" + encodeURIComponent(NAME),
+                    parent: "name://@selection:" }] },
+            }, false));
+            select(fig);
+            App.getContentMgr().openFile(loader, true);
+            settle();
+            let factor = 3;
+            if (mode !== "user_file") {
+                // the user's morph changed in the scene (its deltas times 4)
+                const m = named(fig)[0];
+                const d = m.getDeltas();
+                if (d.usesDeferredLoading()) { d.loadDeltas(); }
+                d.removeAllDeltas();
+                BASE.forEach(function (v) { d.addDelta(v[0], new DzVec3(v[1] * 4, v[2] * 4, v[3] * 4)); });
+                settle();
+                factor = 4;
+            }
+            if (mode === "user_scene") {
+                // that saved with a scene and loaded again: Daz names it "<scene>.duf#<name>"
+                const scene = dir + "/scene/" + mode + ".duf";
+                saveScene(scene);
+                Scene.clear();
+                settle();
+                App.getContentMgr().openFile(scene, false);
+                settle();
+                fig = Scene.findNode("Genesis9");
+            }
+            const before = state(fig);
+            const r = send(fig, writePackage(mode, dir + "/c-" + mode + "-send", 1));
+            const after = state(fig);
+            rec.user = { before: brief(before, factor), after: brief(after, factor) };
+            rec.send = { ok: r.ok, warnings: r.warnings };
+            out.info[mode] = rec;
+            out.checks[mode + "_loaded_first"] = before.count === 1 && off(before, factor) <= DELTA_TOL;
+            out.checks[mode + "_refused"] = r.ok === false && r.warnings.some(function (w) {
+                return w.indexOf("already a morph") >= 0;
+            });
+            out.checks[mode + "_kept"] = after.count === 1 && off(after, factor) <= DELTA_TOL;
+        });
+    });
+
+    // ---- Ferry's own morph sent again
+    ["fixed", "moving", "mapped"].forEach(function (mode) {
+        step(mode, function () {
+            const rec = {};
+            const content = function (k) { return dir + "/c-" + mode + (mode === "moving" ? "-" + k : ""); };
+            if (mode === "mapped") {
+                // the morph is in the content directory before Genesis 9 loads
+                writeMorph(content(1), FACTORS[0]);
+                App.getContentMgr().addContentDirectory(content(1), false);
+                rec.mapped = !!App.getContentMgr().contentDirectoryIsMapped(content(1));
+                out.checks.mapped_is_mapped = rec.mapped;
+            }
+            let fig = newScene();
+            rec.atLoad = brief(state(fig), FACTORS[0]);
+            FACTORS.forEach(function (factor, i) {
+                const k = i + 1;
+                sendChecked(mode + "_send" + k, fig, writePackage(mode + "-" + k, content(k), factor), factor, rec);
+            });
+            const scene = dir + "/scene/" + mode + ".duf";
+            saveScene(scene);
+            Scene.clear();
+            settle();
+            App.getContentMgr().openFile(scene, false);
+            settle();
+            fig = Scene.findNode("Genesis9");
+            rec.reloaded = brief(state(fig), FACTORS[FACTORS.length - 1]);
+            out.checks[mode + "_reloaded_same"] = rec.reloaded.off <= DELTA_TOL;
+            sendChecked(mode + "_after_reload", fig, writePackage(mode + "-reload", content(FACTORS.length + 1),
+                RELOAD_FACTOR), RELOAD_FACTOR, rec);
+            out.info[mode] = rec;
+        });
+    });
+    finish();
+})();

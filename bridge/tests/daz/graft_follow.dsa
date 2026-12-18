@@ -169,8 +169,8 @@
         return path;
     }
     function removeMorphs(pk) {
-        // a first send each time: once the loader has updated a morph, Daz gives it the URI "#name" and the loader
-        // refuses the next send (info.resend_*, platform-facts.md "Daz: geografts")
+        // a first send each time: once the loader has updated a morph, Daz gives it the URI "#name", and before plan
+        // item 39 the loader refused the next send (info.resend_*, platform-facts.md "Daz: geografts")
         [pk.host, pk.graft].forEach(function (n) {
             const o = n.getObject();
             const m = o.findModifier(pk.p.morph);

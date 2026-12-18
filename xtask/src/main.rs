@@ -16,6 +16,7 @@ mod daz_run;
 mod pymodule;
 mod release;
 mod util;
+mod validate;
 mod win;
 mod zip;
 
@@ -35,7 +36,9 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
       the Daz plugin and its mailbox test (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
-      release/Ferry-<version>/ and its zip (heavy)";
+      release/Ferry-<version>/ and its zip (heavy)
+  validate <package folder> [--strict]
+      reads and checks an exchange package (exit code 1 = invalid, the problems printed)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +51,7 @@ fn main() -> ExitCode {
         Some("daz-run") => daz_run::main(rest),
         Some("build-daz-plugin") => daz_plugin::main(rest),
         Some("build-release") => release::main(rest),
+        Some("validate") => validate::main(rest),
         _ => {
             println!("{USAGE}");
             2

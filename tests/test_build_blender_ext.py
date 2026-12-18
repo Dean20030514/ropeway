@@ -25,7 +25,7 @@ class ExtensionTest(unittest.TestCase):
         (plan item 29)."""
         with tempfile.TemporaryDirectory(prefix="ferry-ext-") as tmp:
             names = os.listdir(os.path.join(build_blender_ext.assemble(tmp), "dbb_format"))
-        self.assertIn("schema.py", names)
+        self.assertIn("mailbox.py", names)
         self.assertNotIn("synth.py", names)
         self.assertEqual(sorted(set(names) & {"_core.pyd", "_core.abi3.so"}), build_blender_ext.modules())
         self.assertTrue(build_blender_ext.modules())

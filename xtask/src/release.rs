@@ -656,7 +656,7 @@ mod tests {
         fn ext(&self, extra: Option<&str>) {
             let mut z = zip::ZipWriter::new(Vec::new());
             z.add("blender_manifest.toml", b"id = 'dbb_bridge'\n").unwrap();
-            z.add("dbb_format/schema.py", b"").unwrap();
+            z.add("dbb_format/__init__.py", b"").unwrap();
             if let Some(name) = extra {
                 z.add(name, b"").unwrap();
             }

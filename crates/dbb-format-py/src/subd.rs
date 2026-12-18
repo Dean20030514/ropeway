@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
 /// The faces as the Python code read them: every face up to the first that is not a quad, which is reported
-fn quads(faces: &Bound<'_, PyAny>) -> PyResult<D::Quads> {
+pub(crate) fn quads(faces: &Bound<'_, PyAny>) -> PyResult<D::Quads> {
     let mut out = Vec::new();
     for (j, f) in items(faces)?.iter().enumerate() {
         let n = f.len()?;

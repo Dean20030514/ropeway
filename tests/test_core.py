@@ -10,6 +10,7 @@ import array
 import importlib
 import inspect
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -17,9 +18,11 @@ import unittest
 
 import _support
 import dbb_format
-from dbb_format import _core, axes, formula, lights, png, retarget, rotation, shells, strands, subd
+from dbb_format import (_core, arrays, axes, formula, hd, lights, mailbox, package, png, pointcache, retarget, rotation,
+                         schema, shells, strands, subd, synth)
 
-MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd")
+MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
+           "pointcache", "package")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
@@ -61,6 +64,29 @@ SIGNATURES = {
     "subd": {"base_edges": "(faces)", "blender_order": "(faces, nv, edges, level)", "counts": "(nv, nf, ne, level)",
              "faces_at": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)",
              "grid": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)"},
+    # plan item 29.2; the old modules' regex constants (ABSOLUTE_PATH_PATTERN and so on) and pointcache.HEADER had no
+    # user outside them, here or in DazBlenderMCP, and are gone
+    "schema": {"check_record": "(value, record, path, errors, strict)",
+               "check_type": "(value, type_, path, errors, strict)", "image_path_problem": "(image)",
+               "is_compatible": f"(version, own={schema.FORMAT_VERSION!r})",
+               "validate_mailbox_message": "(message, record, strict=True)",
+               "validate_manifest": "(manifest, strict=True)", "validate_object": "(obj, strict=True, path='object')",
+               "validate_package_data": "(manifest, objects, strict=True)"},
+    "arrays": {"decode": "(rec, data, path, errors, strict=False)", "encode": "(obj)", "file_name": "(object_id)"},
+    "hd": {"file_name": "(object_id)", "file_size": "(vertex_count)", "pack": "(points)", "read": "(folder, obj)",
+           "to_blender": "(points, perm)", "unpack": "(data, count)", "vertex_count": "(mesh, level)",
+           "write": "(folder, record, points)"},
+    "pointcache": {"check_file": "(path, record)", "file_name": "(object_id)",
+                   "file_size": "(vertex_count, frame_count)", "from_daz": "(points)",
+                   "header": "(vertex_count, frame_count, start_frame)",
+                   "pack": "(points, vertex_count, frame_count, start_frame)", "read": "(folder, obj)",
+                   "read_header": "(data)", "to_daz": "(points)", "unpack": "(data, vertex_count, frame_count)",
+                   "write": "(folder, record, points, start_frame)"},
+    "package": {"dump_json": "(data, path, pretty=False)", "load_json": "(path)",
+                "new_manifest": "(direction, app, app_version, plugin_version, objects=(), assets=(), created=None)",
+                "read_object": "(folder, object_id, errors=None, strict=False)", "read_package": "(folder, strict=False)",
+                "resolve_image": "(folder, image)", "utc_now": "()", "write_bytes": "(data, path)",
+                "write_package": "(folder, manifest, objects, strict=True)"},
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
@@ -76,9 +102,22 @@ CONSTANTS = {
     "rotation": {"AXES": dict, "ORDERS": tuple},
     "strands": {"MIN_POINTS": int, "STRAND_DIR": str},
     "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
+    "schema": {n: tuple for n in ("ANIMATED_BONE_CHANNELS", "BASE_TYPES", "CLOTHING_FIELDS", "CLOTHING_OPTIONAL",
+                                  "DISPLACEMENT_FIELDS", "ENVIRONMENT_MODES", "FACE_GROUPS", "LIGHT_KINDS",
+                                  "LIGHT_SHAPES", "MAILBOX_RECORDS", "PROJECTIONS", "ROTATION_ORDERS",
+                                  "SMOOTHING_TYPES", "UPDATES")}
+    | {n: str for n in ("CONTENT_TYPE_ROOT", "FORMAT", "FORMAT_VERSION", "MAILBOX_FORMAT", "MAILBOX_VERSION",
+                        "TEXTURE_DIR")}
+    | {"CREATED_PATTERN": re.Pattern, "ID_PATTERN": re.Pattern, "MAX_DETAIL_LEVEL": int, "RECORDS": dict, "F": type,
+       "Field": type},
+    "arrays": {"ALIGN": int, "FIELDS": tuple, "SUFFIX": str},
+    "hd": {"HD_DIR": str},
+    "pointcache": {"CACHE_DIR": str, "MAGIC": bytes, "VERSION": int},
+    "package": {"Package": type},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
-          ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception}
+          ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
+          ("hd", "HDError"): Exception, ("pointcache", "CacheError"): Exception, ("package", "PackageError"): Exception}
 CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
 
 
@@ -102,9 +141,11 @@ class ModulesTest(unittest.TestCase):
 
     def test_submodule_imports(self):
         from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
-        from dbb_format import schema  # noqa: PLC0415
         self.assertIs(grid, subd.grid)
-        self.assertIs(schema.formula, formula)
+        # a Python module that imports a Rust one gets the registered module (schema, which this checked before
+        # plan item 29.2, is Rust itself now)
+        self.assertIs(mailbox.package, package)
+        self.assertIs(mailbox.schema, schema)
 
     def test_names_and_signatures(self):
         for name, functions in SIGNATURES.items():
@@ -216,6 +257,94 @@ class ModulesTest(unittest.TestCase):
         with self.assertRaises(KeyError) as cm:
             formula.evaluate(bone, read)
         self.assertIs(cm.exception, raised)
+
+    def test_schema(self):
+        """What the Rust tests (crates/dbb-format/tests/schema*.rs) cannot see: Python types and the caller's list."""
+        field = schema.RECORDS["Manifest"]["format"]
+        self.assertIs(type(field), schema.Field)
+        self.assertIs(schema.F, schema.Field)
+        self.assertEqual((field.type, field.required, field.values), ("string", "yes", ("dazblender-exchange",)))
+        made = schema.Field("integer", "figure", ("a",))
+        self.assertEqual((made.type, made.required, made.values), ("integer", "figure", ("a",)))
+        self.assertIs(type(schema.RECORDS["Mesh"]), dict)
+        errors = ["kept"]  # the checks append to the caller's list and return nothing
+        self.assertIsNone(schema.check_type("x", "integer", "p", errors, True))
+        self.assertIsNone(schema.check_record({"zz": 1}, "Generator", "g", errors, True))
+        self.assertEqual(errors, ["kept", "p: expected integer", "g.app: missing", "g.app_version: missing",
+                                  "g.plugin_version: missing", "g.zz: unknown field"])
+        self.assertFalse(schema.is_compatible(1))  # not a str
+        with self.assertRaises(ValueError):
+            schema.is_compatible("0.12", "x")
+        self.assertIn("object.id: expected string", schema.validate_object({"id": True}, True))  # bool is no str
+        manifest = dict(package.new_manifest("daz_to_blender", "a", "b", "c"), objects=())
+        self.assertIn("objects: expected array<ObjectEntry>", schema.validate_manifest(manifest, True))  # nor a tuple
+        self.assertTrue(schema.ID_PATTERN.match("Cube_1.a-b"))
+        self.assertIsNone(schema.ID_PATTERN.match("../x"))
+
+    def test_package(self):
+        e = package.PackageError("bad", ["a", "b"])
+        self.assertEqual((e.errors, str(e), package.PackageError("x").errors), (["a", "b"], "bad\n  - a\n  - b", []))
+        e.errors = ["z"]  # settable; the text is made once
+        self.assertEqual((e.errors, str(e)), (["z"], "bad\n  - a\n  - b"))
+
+        class Mine(package.PackageError):
+            pass
+
+        self.assertEqual(str(Mine("m", ["q"])), "m\n  - q")
+        pkg = package.Package({"objects": [{"id": "b"}, {"id": "a"}]}, {"a": 1, "b": 2})
+        self.assertEqual((pkg.object_list(), pkg.objects), ([2, 1], {"a": 1, "b": 2}))
+        asset = {"k": 1}
+        self.assertIs(package.new_manifest("blender_to_daz", "a", "b", "c", assets=[asset])["assets"][0], asset)
+        self.assertIsNone(package.resolve_image("C:/pkg", None))
+        manifest, objects = synth.cube_figure_package()
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            missing = os.path.join(d, "none")
+            with self.assertRaises(FileNotFoundError) as cm:
+                package.read_package(missing)
+            self.assertEqual(cm.exception.filename, os.path.join(missing, "manifest.json"))
+            folder = os.path.join(d, "pkg")
+            package.write_package(folder, manifest, list(objects.values()))  # a list of Objects as well as a dict
+            pkg = package.read_package(folder)
+            mesh = pkg.objects["CubeFigure"]["mesh"]
+            self.assertEqual((type(pkg.objects), type(mesh["vertices"]), type(mesh["vertices"][0])), (dict, list, list))
+            self.assertEqual((type(mesh["vertices"][0][0]), type(mesh["faces"][0][0])), (float, int))
+            self.assertIs(type(pkg.objects["CubeFigure"]["morphs"][0]["deltas"][0][0]), int)
+
+    def test_arrays(self):
+        obj = synth.cube_figure()
+        rec, data = arrays.encode(obj)
+        self.assertEqual((type(rec), type(data), rec["mesh"]["vertices"]), (dict, bytes, {"offset": 0, "count": 12}))
+        rec["mesh"] = dict(rec["mesh"])
+        target, errors = dict(rec), []
+        self.assertIs(arrays.decode(target, data, "o", errors), target)  # in place, as the old code
+        self.assertEqual((type(target["mesh"]["vertices"]), errors), (list, []))
+
+    def test_hd(self):
+        data = hd.pack([1.0] * 6)
+        self.assertIs(type(data), bytes)
+        self.assertEqual(hd.unpack(data, 2).typecode, "f")
+        out = hd.to_blender([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [1, 0])
+        self.assertEqual((out.typecode, list(out)), ("f", list(array.array("f", [0.04, -0.06, 0.05, 0.01, -0.03, 0.02]))))
+        with self.assertRaises(IndexError):
+            hd.to_blender([1.0, 2.0, 3.0], [5])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            with self.assertRaises(FileNotFoundError) as cm:
+                hd.read(d, {"hd": {"file": "hd/x.bin", "vertex_count": 2}})
+            self.assertEqual(os.path.normcase(cm.exception.filename), os.path.normcase(os.path.join(d, "hd", "x.bin")))
+
+    def test_pointcache(self):
+        self.assertEqual((pointcache.MAGIC, pointcache.VERSION), (b"POINTCACHE2\x00", 1))
+        data = pointcache.pack([0.0] * 3, 1, 1, 2)
+        self.assertEqual(pointcache.read_header(data), (1, 1, 2.0, 1.0))
+        self.assertEqual(pointcache.unpack(data, 1, 1).typecode, "f")
+        self.assertEqual(pointcache.from_daz([1.0, 2.0, 3.0]).typecode, "f")
+        self.assertEqual(pointcache.to_daz([1.0, 2.0, 3.0]), [100.0, 300.0, -200.0])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            with self.assertRaises(FileNotFoundError) as cm:
+                pointcache.read(d, {"cache": {"file": "cache/x.pc2", "vertex_count": 1, "frame_count": 1}})
+            self.assertEqual(os.path.normcase(cm.exception.filename),
+                             os.path.normcase(os.path.join(d, "cache", "x.pc2")))
+
 
 if __name__ == "__main__":
     unittest.main()

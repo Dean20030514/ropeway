@@ -4,7 +4,7 @@
 
 //! The binary strand file (format/SPEC.md "Strands"). (was tests/test_strands.py)
 //!
-//! Its class PackageTest is not here: it tests `dbb_format.package`, which stays Python.
+//! Its class PackageTest (strand files in a package) is in tests/package.rs, `strands_package`.
 
 use dbb_format::Error;
 use dbb_format::num::Num;

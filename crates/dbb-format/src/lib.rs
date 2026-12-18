@@ -15,10 +15,13 @@ use std::fmt;
 pub mod arrays;
 pub mod axes;
 pub mod formula;
+pub mod hd;
 pub mod json;
 pub mod lights;
 pub mod num;
+pub mod package;
 pub mod png;
+pub mod pointcache;
 pub mod retarget;
 pub mod rotation;
 pub mod schema;
@@ -43,6 +46,10 @@ pub enum Error {
     Subd(String),
     Png(String),
     Strands(String),
+    Hd(String),
+    Cache(String),
+    /// PackageError: the message and every problem found (its text lists the first 50)
+    Package { message: String, errors: Vec<String> },
     /// `struct.error` and `zlib.error`, which the old code let through on a damaged file
     Struct(String),
     Zlib(String),
@@ -95,9 +102,21 @@ impl fmt::Display for Error {
             | Error::Subd(m)
             | Error::Png(m)
             | Error::Strands(m)
+            | Error::Hd(m)
+            | Error::Cache(m)
             | Error::Struct(m)
             | Error::Zlib(m) => f.write_str(m),
             Error::Key(k) => write!(f, "{k:?}"),
+            Error::Package { message, errors } => {
+                f.write_str(message)?;
+                for e in errors.iter().take(50) {
+                    write!(f, "\n  - {e}")?;
+                }
+                if errors.len() > 50 {
+                    write!(f, "\n  ... and {} more", errors.len() - 50)?;
+                }
+                Ok(())
+            }
             Error::Io { error, path } => write!(f, "{path}: {error}"),
         }
     }

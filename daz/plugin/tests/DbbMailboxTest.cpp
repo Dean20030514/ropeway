@@ -6,7 +6,7 @@
 // interface once, with a non-ASCII folder, and where Qt computed a value before the library did (cleaned folders, the
 // default folder, times) the library's value against Qt's. The rules themselves are tested in daz/plugin/mailbox. Run
 // by cargo xtask build-daz-plugin. With DBB_MAILBOX_SAMPLES set it also leaves one presence and one reply there,
-// which the build checks with the Python validator (src/dbb_format/schema.py, SPEC.md rule 15).
+// which the build checks with the validator (crates/dbb-format/src/schema.rs, SPEC.md rule 15).
 #include "DbbMailbox.h"
 
 #include <QDir>

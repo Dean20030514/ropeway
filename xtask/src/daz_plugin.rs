@@ -10,7 +10,7 @@
 //! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH) and cargo, which CMake runs for
 //! the plugin's Rust mailbox library (daz/plugin/mailbox). Heavy: a native build, 4 workers. The test calls the
 //! library through its Qt wrapper and writes one presence and one reply into a temporary folder; they must pass the mailbox validator
-//! of `src/dbb_format` (run with Python until plan item 29). A full build that passed leaves `STAMP` in the build
+//! of `crates/dbb-format` (plan item 29.2; Python ran it before). A full build that passed leaves `STAMP` in the build
 //! folder for `cargo xtask build-release`. Exit code 0 = built and tested, 1 = a step failed, 2 = a tool or folder is
 //! missing.
 
@@ -20,16 +20,6 @@ use std::process::Command;
 use std::{env, fs};
 
 const JOBS: &str = "4"; // global rule: build tools use at most 4 workers
-
-/// Checks one mailbox message against SPEC.md with dbb_format's validator: argv = src folder, record, file.
-const VALIDATE: &str = "import json, sys
-sys.path.insert(0, sys.argv[1])
-from dbb_format.schema import validate_mailbox_message
-with open(sys.argv[3], encoding='utf-8') as f:
-    message = json.load(f)
-for e in validate_mailbox_message(message, sys.argv[2]):
-    print(e)
-";
 
 fn find_cmake() -> Option<PathBuf> {
     if let Some(found) = util::which("cmake") {
@@ -48,10 +38,10 @@ fn found(folder: &Path, matches: &dyn Fn(&str) -> bool) -> Vec<PathBuf> {
     walk(folder).map(|(files, _)| files).unwrap_or_default().into_iter().filter(|f| matches(f)).map(|f| folder.join(f)).collect()
 }
 
-/// Validates what the test left in `folder` against SPEC.md; returns error strings.
-fn check_samples(python: &Path, folder: &Path) -> Vec<String> {
+/// Validates what the test left in `folder` against SPEC.md (strict, as the Python validator was called); returns
+/// error strings.
+fn check_samples(folder: &Path) -> Vec<String> {
     let mut errors = Vec::new();
-    let src = util::root().join("src");
     let presence = found(folder, &|f| {
         f.strip_prefix("presence/").is_some_and(|n| !n.contains('/') && n.starts_with("daz-") && n.ends_with(".json"))
     });
@@ -62,12 +52,11 @@ fn check_samples(python: &Path, folder: &Path) -> Vec<String> {
         }
         for path in paths {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            match Command::new(python).args(["-I", "-c", VALIDATE]).arg(&src).arg(record).arg(&path).output() {
-                Ok(out) if out.status.success() => {
-                    errors.extend(String::from_utf8_lossy(&out.stdout).lines().map(|e| format!("{name}: {e}")));
-                }
-                Ok(out) => errors.push(format!("{name}: validator failed: {}", String::from_utf8_lossy(&out.stderr).trim())),
-                Err(e) => errors.push(format!("{name}: validator not started: {e}")),
+            let checked = dbb_format::package::load_json(&path.to_string_lossy())
+                .and_then(|message| dbb_format::schema::validate_mailbox_message(&message, record, true));
+            match checked {
+                Ok(found) => errors.extend(found.into_iter().map(|e| format!("{name}: {e}"))),
+                Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
     }
@@ -113,14 +102,6 @@ pub fn main(args: &[String]) -> u8 {
         println!("Daz Studio SDK not found at {}", s.display());
         return 2;
     }
-    let python = match util::require_python("checking the mailbox samples") {
-        Ok(p) => p,
-        Err(e) => {
-            println!("{e}");
-            return 2;
-        }
-    };
-
     let source = root.join("daz").join("plugin");
     let mut configure: Vec<String> = vec!["-S".into(), source.display().to_string(), "-B".into(), out.display().to_string(),
         "-G".into(), generator, "-A".into(), "x64".into(), format!("-DCMAKE_PREFIX_PATH={}", qt.display())];
@@ -162,14 +143,14 @@ pub fn main(args: &[String]) -> u8 {
     if !matches!(status, Ok(s) if s.success()) {
         return 1;
     }
-    let mut errors = check_samples(&python, &samples);
+    let mut errors = check_samples(&samples);
     if tmp.path().join("mailbox").exists() {
         errors.push("the test wrote into $DBB_MAILBOX".into());
     }
     for e in &errors {
         println!("sample: {e}");
     }
-    println!("samples: {}", if errors.is_empty() { "ok (presence and reply pass the Python validator)" } else { "FAIL" });
+    println!("samples: {}", if errors.is_empty() { "ok (presence and reply pass the validator)" } else { "FAIL" });
     if errors.is_empty()
         && with_sdk(&out)
         && let Err(e) = write_stamp(&out)
@@ -215,17 +196,18 @@ mod tests {
     use super::*;
     use crate::util::tests::scratch;
 
-    /// A sample the validator rejects, a missing one and a leftover temporary file each fail the build. Skipped
-    /// without a Python on PATH.
+    /// A sample the validator rejects, one that is no JSON, a missing one and a leftover temporary file each fail the
+    /// build.
     #[test]
     fn bad_or_missing_samples_are_reported() {
-        let Some(python) = util::python() else { return };
         let tmp = scratch("samples");
         fs::create_dir_all(tmp.path().join("presence")).unwrap();
         fs::write(tmp.path().join("presence").join("daz-1.json"), "{}").unwrap();
+        fs::write(tmp.path().join("presence").join("daz-2.json"), "nope").unwrap();
         fs::write(tmp.path().join("presence").join("left.tmp"), "").unwrap();
-        let errors = check_samples(&python, tmp.path());
-        assert!(errors.iter().any(|e| e.starts_with("daz-1.json: ") && !e.contains("validator")), "{errors:?}");
+        let errors = check_samples(tmp.path());
+        assert!(errors.iter().any(|e| e.starts_with("daz-1.json: ") && e.contains("missing")), "{errors:?}");
+        assert!(errors.iter().any(|e| e.starts_with("daz-2.json: ") && e.contains("not valid UTF-8 JSON")), "{errors:?}");
         assert!(errors.contains(&"MailboxReply: expected one file, found 0".to_string()), "{errors:?}");
         assert!(errors.iter().any(|e| e.starts_with("left behind: ") && e.ends_with("left.tmp")), "{errors:?}");
     }

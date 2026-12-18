@@ -15,20 +15,28 @@ use pyo3::exceptions::{
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyFloat, PyInt, PyList, PyTuple};
 
+mod arrays;
 mod axes;
 mod formula;
+mod hd;
 mod lights;
+mod package;
 mod png;
+mod pointcache;
 mod retarget;
 mod rotation;
+mod schema;
 mod shells;
 mod strands;
 mod subd;
+mod value;
 
 pyo3::create_exception!(dbb_format.formula, FormulaError, PyValueError);
 pyo3::create_exception!(dbb_format.subd, SubdError, PyException);
 pyo3::create_exception!(dbb_format.png, PNGError, PyException);
 pyo3::create_exception!(dbb_format.strands, StrandsError, PyException);
+pyo3::create_exception!(dbb_format.hd, HDError, PyException);
+pyo3::create_exception!(dbb_format.pointcache, CacheError, PyException);
 
 /// The Python exception for an error of the crate
 pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
@@ -43,6 +51,9 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Subd(m) => SubdError::new_err(m),
         Error::Png(m) => PNGError::new_err(m),
         Error::Strands(m) => StrandsError::new_err(m),
+        Error::Hd(m) => HDError::new_err(m),
+        Error::Cache(m) => CacheError::new_err(m),
+        Error::Package { message, errors } => package::package_error(py, message, errors),
         Error::Struct(m) => module_error(py, "struct", m),
         Error::Zlib(m) => module_error(py, "zlib", m),
         Error::Io { error, path } => os_error(py, &error, &path),
@@ -221,7 +232,7 @@ macro_rules! plain {
         }
     )*};
 }
-plain!(u8, i8, u16, i32, u32, f32, f64);
+plain!(u8, i8, u16, i32, u32, i64, f32, f64);
 
 /// `array.array(code, o)`'s values: Python's own conversion and its errors (OverflowError, TypeError)
 pub(crate) fn typed_values<T: Plain>(o: &Bound<'_, PyAny>, code: &str) -> PyResult<Vec<T>> {
@@ -263,6 +274,11 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         shells::module(py)?,
         strands::module(py)?,
         subd::module(py)?,
+        schema::module(py)?,
+        arrays::module(py)?,
+        hd::module(py)?,
+        pointcache::module(py)?,
+        package::module(py)?,
     ];
     let mut names = Vec::new();
     for sub in &subs {

@@ -13,7 +13,7 @@ on:
       - "**"
       - "!**/*.md"
       - "!docs/**"
-      - "format/SPEC.md" # tests/test_spec_sync.py reads it
+      - "format/SPEC.md" # crates/dbb-format/tests/spec_sync.rs reads it
       - "CHANGELOG.md" # xtask's release tests read its version
   schedule:
     - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early

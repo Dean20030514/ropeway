@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The Daz scripts read and write the exchange format version schema.py names, and export it: DazBlenderMCP reads
+"""The Daz scripts read and write the exchange format version dbb_format.schema names, and export it: DazBlenderMCP reads
 FORMAT_VERSION from dbb_export.js and dbb_import.js to see a version mismatch early (AGENTS.md "Sibling
 repositories")."""
 

@@ -5,8 +5,10 @@ writes DSON assets (`.dsf` morphs, `.duf` shape and pose presets) and displaceme
 directory, and
 clothing made in Blender (`.duf` props) into the package, with a package that lists them, which Daz Studio reads.
 
-The reference implementation is `src/dbb_format/` (Python standard library only). The record tables below are parsed
-by `tests/test_spec_sync.py` and must match `src/dbb_format/schema.py`: change both together.
+The reference implementation is `crates/dbb-format` (Rust; the Python package `src/dbb_format/` gives it to Blender and
+the tools) and what of `src/dbb_format/` is still Python. The record tables below are parsed by
+`crates/dbb-format/tests/spec_sync.rs` and must match `RECORDS` in `crates/dbb-format/src/schema.rs`: change both
+together.
 
 ## Package layout
 
@@ -121,8 +123,8 @@ Block before anything else, so the record tables, the rules and every program af
   and storing them as float32 would move 721 coordinates of the meshes and 27503 of the shape keys in Blender by one
   float32 step. Daz Studio keeps the UVs, weights and morph deltas it reads as float32; a delta the
   writer adds up from several morphs (a shape morph that drives others) is rounded to float32 when it is written.
-- `src/dbb_format/arrays.py` reads and writes array files; `package.read_package` and `package.read_object` give the
-  Objects with their arrays in place.
+- `crates/dbb-format/src/arrays.rs` (`dbb_format.arrays`) reads and writes array files; `package.read_package` and
+  `package.read_object` give the Objects with their arrays in place.
 
 ## Space and units
 
@@ -367,7 +369,7 @@ the vertices of level 3 takes about 3.5 s (its facets another 16 s; they are not
 Genesis 9 loads with two HD morphs on (`body_bs_Navel_HD3`, `head_bs_MouthRealism_HD3`, up to level 3).
 
 - `hd/<id>.bin`, little-endian, no header: `vertex_count` × 3 float32 coordinates in Daz's order of the subdivided
-  mesh. Its size is `12 × vertex_count` bytes. `src/dbb_format/hd.py` reads and writes it.
+  mesh. Its size is `12 × vertex_count` bytes. `crates/dbb-format/src/hd.rs` (`dbb_format.hd`) reads and writes it.
 - The points are the subdivided mesh Daz Studio shows with the bone channels at rest and the sliders' own values at
   0 (as for `Mesh.vertices`) and every other morph at its value, the exported ones included, in object space: the
   rest shape with every `shape` Morph at its `value` and every `corrective` and `expression` one at its control's
@@ -844,7 +846,7 @@ and morphs, so a `daz_to_blender` package with a timeline can carry the shape Da
 - `cache/<id>.pc2`, a PC2 point cache, little-endian: a 32-byte header (`POINTCACHE2` and a zero byte; int32 version
   1; int32 `vertex_count`; float32 start frame, `timeline.start_frame`; float32 sampling, 1; int32 `frame_count`), then
   for each frame of the timeline `vertex_count` × 3 float32 coordinates in the order of `Mesh.vertices`. Its size is
-  `32 + 12 × vertex_count × frame_count` bytes. `src/dbb_format/pointcache.py` reads and writes it.
+  `32 + 12 × vertex_count × frame_count` bytes. `crates/dbb-format/src/pointcache.rs` (`dbb_format.pointcache`) reads and writes it.
 - The points are the base mesh Daz shows at that frame (base resolution: the simulated cage, before SubD) in the
   object's space at that frame: Daz's world-space vertices through the inverse of the object's world matrix at that
   frame (`animation.world_matrices`, or `world_matrix` when it has none), the space of `Mesh.vertices`. They are
@@ -1419,7 +1421,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 
 ## Rules across fields
 
-The validator (`src/dbb_format/schema.py`) checks these besides the tables:
+The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks these besides the tables:
 
 1. `format_version` is compatible (see "Versions").
 2. `direction` matches the lists: `daz_to_blender` has objects, cameras, lights or an environment (any of them) and

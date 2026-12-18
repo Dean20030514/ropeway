@@ -70,8 +70,11 @@ starting work; the index at the end lists what else to read and when.
   `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, which stay until DazBlenderMCP has switched, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
   `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, `mixamo_skeleton(prefix)`,
-  `random_motion(skeleton, rng, frames)` and `bvh_text(skeleton, motion)` (its plan item 51, 2026-12-17), the `FORMAT_VERSION = "..."` line of `schema.py`
-  (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
+  `random_motion(skeleton, rng, frames)` and `bvh_text(skeleton, motion)` (its plan item 51, 2026-12-17), the `pub const FORMAT_VERSION: &str = "...";`
+  line of `crates/dbb-format/src/schema.rs` (read by a regex; `schema.py`'s `FORMAT_VERSION = "..."` line until plan
+  item 29.2), `schema.PROJECTIONS`, `SMOOTHING_TYPES`, `FACE_GROUPS` (it parsed them out of `schema.py`), and
+  `cargo xtask validate <folder> [--strict]` (replaces `python -I tools/validate.py <folder>`, which stays until
+  DazBlenderMCP has switched; its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
   `apply_motion`): `load_motion(context, path)` -> `(armature, warnings)`, `match_bones(motion, figure)` (`retarget`'s
   `bone_map` result plus `driven`), `mapping_of(motion, figure)`, `apply_motion(context, motion, figure, mapping,
   in_place, frame_start, frame_end)` (its other keyword arguments are not part of it) and its report keys `warnings`,
@@ -95,8 +98,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
 |---|---|
 | Before every commit | `cargo xtask check` (`pymodule`, then the synth fixtures, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
 | Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
-| One test file | `python -I -m unittest discover -s tests -p test_schema.py` |
-| Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
+| One test file | `python -I -m unittest discover -s tests -p test_dson.py`; Rust: `cargo test -p dbb-format --test schema` |
+| Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
@@ -116,7 +119,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
   which `tests/fixture_<group>.py` builds: `python -I tests/synth_fixtures.py <group>` after changing either (`check`
   writes all of them first).
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
-  `src/dbb_format/schema.py` together (`tests/test_spec_sync.py` fails otherwise), and follows SPEC.md "Versions".
+  `crates/dbb-format/src/schema.rs` together (`cargo test -p dbb-format --test spec_sync` fails otherwise), and follows
+  SPEC.md "Versions".
 - The DSON shapes in `tests/test_dson.py` come from files Daz Studio ships; change them only after looking at such
   files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz

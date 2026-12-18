@@ -3,11 +3,32 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The Windows calls the installer needs: Daz Studio's settings in the registry (read only), the names of the running
-//! processes, running a program as administrator (the user answers the UAC prompt), the local time. Adapted from
-//! DazBlenderMCP's `rust/src/win.rs` (same author, GPL-3.0-or-later): `registry_values`, `process_names`, `elevate`,
-//! `local_time`. Elsewhere the functions are stand-ins that find nothing, so the platform-independent parts build and
-//! test on Linux (CI).
+//! The Windows calls the installer needs: the registry (read only: Daz Studio's settings, Smart App Control's state),
+//! the names of the running processes, running a program as administrator (the user answers the UAC prompt), the local
+//! time, the events of a log (Code Integrity's, for `diagnose`, plan item 30). Adapted from DazBlenderMCP's
+//! `rust/src/win.rs` (same author, GPL-3.0-or-later): `registry_values`, `process_names`, `elevate`, `local_time`,
+//! `events`. Elsewhere the functions are stand-ins that find nothing, so the platform-independent parts build and test
+//! on Linux (CI).
+
+/// A registry value as the installer reads it: text (REG_SZ, REG_EXPAND_SZ as stored), a number (REG_DWORD), or
+/// anything else.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RegValue {
+    Text(String),
+    Number(u32),
+    Other,
+}
+
+/// The text values of HKCU\<key>, read only; empty when it cannot be read.
+pub fn registry_text(key: &str) -> std::collections::BTreeMap<String, String> {
+    registry_values(false, key)
+        .into_iter()
+        .filter_map(|(name, value)| match value {
+            RegValue::Text(text) => Some((name, text)),
+            _ => None,
+        })
+        .collect()
+}
 
 #[cfg(windows)]
 pub use imp::*;
@@ -16,7 +37,8 @@ pub use stand_in::*;
 
 #[cfg(windows)]
 mod imp {
-    use std::collections::{BTreeMap, BTreeSet};
+    use super::RegValue;
+    use std::collections::BTreeSet;
     use std::ffi::OsStr;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::Path;
@@ -24,8 +46,13 @@ mod imp {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
+    use windows_sys::Win32::System::EventLog::{
+        EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender,
+        EvtRenderEventXml,
+    };
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegEnumValueW, RegOpenKeyExW,
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
+        RegEnumValueW, RegOpenKeyExW,
     };
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
@@ -40,13 +67,15 @@ mod imp {
         std::ffi::OsString::from_wide(&buf[..end]).to_string_lossy().into_owned()
     }
 
-    /// The text values (REG_SZ, REG_EXPAND_SZ as stored) of HKCU\<key>, read only; empty when it cannot be read.
-    pub fn registry_text(key: &str) -> BTreeMap<String, String> {
-        let mut out = BTreeMap::new();
+    /// (name, value) of each value of `key` under HKCU (`machine` false) or HKLM, read only; empty when it cannot be
+    /// read.
+    pub fn registry_values(machine: bool, key: &str) -> Vec<(String, RegValue)> {
+        let hive = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
+        let mut out = Vec::new();
         let mut handle: HKEY = std::ptr::null_mut();
         let name = wide(OsStr::new(key));
         // SAFETY: valid NUL-terminated name and out pointer; the key is closed below.
-        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, name.as_ptr(), 0, KEY_READ, &mut handle) } != 0 {
+        if unsafe { RegOpenKeyExW(hive, name.as_ptr(), 0, KEY_READ, &mut handle) } != 0 {
             return out;
         }
         let (mut name_buf, mut data) = (vec![0u16; 16384], vec![0u8; 4096]);
@@ -65,11 +94,16 @@ mod imp {
             if status != 0 {
                 break;
             }
-            if kind == REG_SZ || kind == REG_EXPAND_SZ {
-                let bytes = &data[..data_len as usize];
-                let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-                out.insert(String::from_utf16_lossy(&name_buf[..name_len as usize]), from_wide(&units));
-            }
+            let bytes = &data[..data_len as usize];
+            let value = match kind {
+                REG_SZ | REG_EXPAND_SZ => {
+                    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+                    RegValue::Text(from_wide(&units))
+                }
+                REG_DWORD if bytes.len() == 4 => RegValue::Number(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
+                _ => RegValue::Other,
+            };
+            out.push((String::from_utf16_lossy(&name_buf[..name_len as usize]), value));
             index += 1;
         }
         // SAFETY: opened above.
@@ -137,15 +171,70 @@ mod imp {
         };
         (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
     }
+
+    /// Up to `max` events with id `id` from the event log channel `channel`, newest first, each as its XML. Err:
+    /// Windows' error code when the log cannot be read.
+    pub fn events(channel: &str, id: u32, max: usize) -> Result<Vec<String>, u32> {
+        let path = wide(OsStr::new(channel));
+        let query = wide(OsStr::new(&format!("*[System[(EventID={id})]]")));
+        // SAFETY: NUL-terminated strings; every handle EvtQuery and EvtNext give is closed below.
+        unsafe {
+            let results = EvtQuery(0, path.as_ptr(), query.as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+            if results == 0 {
+                return Err(GetLastError());
+            }
+            let mut out = Vec::new();
+            let mut batch: [EVT_HANDLE; 16] = [0; 16];
+            let mut returned = 0u32;
+            while out.len() < max
+                && EvtNext(results, batch.len() as u32, batch.as_mut_ptr(), INFINITE, 0, &mut returned) != 0
+            {
+                for &event in &batch[..returned as usize] {
+                    if out.len() < max
+                        && let Some(xml) = render_xml(event)
+                    {
+                        out.push(xml);
+                    }
+                    EvtClose(event);
+                }
+            }
+            EvtClose(results);
+            Ok(out)
+        }
+    }
+
+    /// An event's XML (EvtRenderEventXml), or None.
+    ///
+    /// # Safety
+    /// `event` is an open event handle.
+    unsafe fn render_xml(event: EVT_HANDLE) -> Option<String> {
+        let (mut used, mut count) = (0u32, 0u32);
+        // SAFETY: the first call only asks for the size; the second gets a buffer that large.
+        unsafe {
+            EvtRender(0, event, EvtRenderEventXml, 0, std::ptr::null_mut(), &mut used, &mut count);
+            let mut buf = vec![0u16; (used as usize).div_ceil(2)];
+            let size = (buf.len() * 2) as u32;
+            if EvtRender(0, event, EvtRenderEventXml, size, buf.as_mut_ptr().cast(), &mut used, &mut count) == 0 {
+                return None;
+            }
+            Some(from_wide(&buf))
+        }
+    }
 }
 
 #[cfg(not(windows))]
 mod stand_in {
-    use std::collections::{BTreeMap, BTreeSet};
+    use super::RegValue;
+    use std::collections::BTreeSet;
     use std::path::Path;
 
-    pub fn registry_text(_key: &str) -> BTreeMap<String, String> {
-        BTreeMap::new()
+    pub fn registry_values(_machine: bool, _key: &str) -> Vec<(String, RegValue)> {
+        Vec::new()
+    }
+
+    /// ERROR_NOT_SUPPORTED: there is no such log.
+    pub fn events(_channel: &str, _id: u32, _max: usize) -> Result<Vec<String>, u32> {
+        Err(50)
     }
 
     pub fn process_names() -> BTreeSet<String> {

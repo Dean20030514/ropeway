@@ -16,7 +16,8 @@
 //!   that extension only.
 //!
 //! A Daz step is skipped while Daz Studio runs, the Blender step while Blender runs. What was installed is recorded in
-//! %LOCALAPPDATA%\Ferry\install.json.
+//! %LOCALAPPDATA%\Ferry\install.json. `status` says what is installed; `diagnose` (diagnose.rs, plan item 30), read
+//! only too, also why it may not work.
 //!
 //! Tests pass --data <folder>: every step must then be redirected too (--content-dir, --daz-plugins,
 //! BLENDER_USER_RESOURCES), or it is refused, so a test never reaches the user's real setup. Everything outside the
@@ -43,7 +44,7 @@ const DAZ_KEY: &str = r"Software\DAZ\Studio6";
 pub const COPY_PLUGIN: &str = "__copy-plugin";
 pub const REMOVE_PLUGIN: &str = "__remove-plugin";
 /// The environment variables the installer reads.
-pub const VARS: [&str; 5] = ["BLENDER_USER_RESOURCES", "LOCALAPPDATA", "ProgramFiles", "PUBLIC", "USERPROFILE"];
+pub const VARS: [&str; 6] = ["APPDATA", "BLENDER_USER_RESOURCES", "LOCALAPPDATA", "ProgramFiles", "PUBLIC", "USERPROFILE"];
 
 /// Where the scripts go under a content directory: Scripts/DazBlenderBridge.
 fn scripts_rel() -> PathBuf {
@@ -120,14 +121,26 @@ pub trait World {
     fn elevate(&self, args: &[String]) -> Result<Option<u32>, u32>;
     /// Asks `prompt` on the console: the answer ("n" at the end of input), or None when nobody can answer there.
     fn ask(&self, out: &mut dyn Write, prompt: &str) -> Option<String>;
+    /// Smart App Control's state (0 off, 1 on, 2 evaluation), or None when it cannot be read.
+    fn smart_app_control(&self) -> Option<u32>;
+    /// The newest block events (3077) of Code Integrity as XML, newest first; Err(Windows error code) when the log
+    /// cannot be read.
+    fn code_integrity_blocks(&self) -> Result<Vec<String>, u32>;
+    /// True when the two above read nothing of this computer (System in test mode), for what diagnose says.
+    fn test_mode(&self) -> bool {
+        false
+    }
 }
 
-/// The real world.
-pub struct System;
+/// The real world. In test mode (--data) it reads nothing of the user's real setup: no Daz Studio settings (every step
+/// needs its own folder then), no Smart App Control state, no Code Integrity events.
+pub struct System {
+    pub sandbox: bool,
+}
 
 impl World for System {
     fn daz_settings(&self) -> BTreeMap<String, String> {
-        win::registry_text(DAZ_KEY)
+        if self.sandbox { BTreeMap::new() } else { win::registry_text(DAZ_KEY) }
     }
 
     fn processes(&self) -> BTreeSet<String> {
@@ -155,6 +168,29 @@ impl World for System {
             Ok(0) | Err(_) => Some("n".into()),
             Ok(_) => Some(line),
         }
+    }
+
+    fn smart_app_control(&self) -> Option<u32> {
+        if self.sandbox {
+            return None;
+        }
+        win::registry_values(true, diagnose::SAC_KEY).into_iter().find(|(n, _)| n == diagnose::SAC_VALUE).and_then(|(_, v)| {
+            match v {
+                win::RegValue::Number(n) => Some(n),
+                _ => None,
+            }
+        })
+    }
+
+    fn test_mode(&self) -> bool {
+        self.sandbox
+    }
+
+    fn code_integrity_blocks(&self) -> Result<Vec<String>, u32> {
+        if self.sandbox {
+            return Err(50); // ERROR_NOT_SUPPORTED: not in test mode
+        }
+        win::events(diagnose::CI_LOG, diagnose::CI_BLOCKED, diagnose::CI_LOOKED_AT)
     }
 }
 
@@ -427,6 +463,8 @@ pub struct Env<'w> {
     pub program_files: PathBuf,
     pub content_dir: Option<PathBuf>,
     pub daz_plugins: Option<PathBuf>,
+    /// --appdata (tests): the folder standing for %APPDATA%, where Daz Studio's log is
+    pub appdata: Option<PathBuf>,
     /// the environment variables in [`VARS`]; tests give their own
     pub vars: BTreeMap<String, String>,
 }
@@ -448,6 +486,7 @@ impl<'w> Env<'w> {
             program_files: PathBuf::new(),
             content_dir: given(&args.content_dir),
             daz_plugins: given(&args.daz_plugins),
+            appdata: given(&args.appdata),
             vars,
         };
         let local = env.var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| env.home().join("AppData").join("Local"));
@@ -849,10 +888,21 @@ fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<Stri
 
 /// The Python a Blender runs to say where its extensions are and whether ours is installed and enabled.
 fn blender_state_expr() -> String {
+    state_expr("")
+}
+
+/// The same, also saying whether the extension is loaded (its module imported at startup: not when its compiled module
+/// was blocked), for `diagnose` (plan item 30).
+fn blender_loaded_expr() -> String {
+    state_expr(&format!("'loaded': bool(__import__('addon_utils').check('bl_ext.user_default.{EXT_ID}')[1]), "))
+}
+
+/// blender_state_expr with `extra` (keys of the printed dict) before 'installed'.
+fn state_expr(extra: &str) -> String {
     format!(
         "import bpy, json, os; d = bpy.utils.user_resource('EXTENSIONS', path='user_default'); \
          print('FERRY-STATE ' + json.dumps({{'enabled': 'bl_ext.user_default.{EXT_ID}' in \
-         bpy.context.preferences.addons, 'installed': os.path.isfile(os.path.join(d, '{EXT_ID}', \
+         bpy.context.preferences.addons, {extra}'installed': os.path.isfile(os.path.join(d, '{EXT_ID}', \
          'blender_manifest.toml')), 'folder': d, 'user_data': os.path.join(bpy.utils.user_resource('EXTENSIONS'), \
          '.user', 'user_default', '{EXT_ID}')}}))"
     )
@@ -914,6 +964,7 @@ pub fn find_blenders(env: &Env, explicit: &[String]) -> Vec<((u32, u32), String)
 /// What a Blender says about our extension.
 struct State {
     enabled: bool,
+    loaded: bool,
     installed: bool,
     folder: String,
     user_data: String,
@@ -922,9 +973,14 @@ struct State {
 }
 
 fn blender_state(env: &Env, v: (u32, u32), exe: &str) -> Step<State> {
+    blender_state_by(env, v, exe, blender_state_expr())
+}
+
+/// The state, asked with `expr` (blender_state_expr or blender_loaded_expr; `loaded` is false without it).
+fn blender_state_by(env: &Env, v: (u32, u32), exe: &str, expr: String) -> Step<State> {
     // without --factory-startup: the preferences say whether the extension is enabled
     let envs = env.blender_environ(v)?;
-    let args = ["--background".to_string(), "--python-expr".into(), blender_state_expr()];
+    let args = ["--background".to_string(), "--python-expr".into(), expr];
     let r = env.world.run(exe, &args, &envs, Duration::from_secs(180)).at(Path::new(exe))?;
     for line in r.stdout.lines() {
         if let Some(rest) = line.strip_prefix("FERRY-STATE ") {
@@ -933,6 +989,7 @@ fn blender_state(env: &Env, v: (u32, u32), exe: &str) -> Step<State> {
             let text = |k: &str| state.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
             return Ok(State {
                 enabled: flag("enabled"),
+                loaded: flag("loaded"),
                 installed: flag("installed"),
                 folder: text("folder"),
                 user_data: text("user_data"),
@@ -1275,6 +1332,7 @@ pub enum Action {
     Install,
     Uninstall,
     Status,
+    Diagnose,
 }
 
 #[derive(Debug, Default)]
@@ -1289,6 +1347,7 @@ pub struct Args {
     pub content_dir: Option<String>,
     pub daz_plugins: Option<String>,
     pub program_files: Option<String>,
+    pub appdata: Option<String>,
 }
 
 /// Why the command line was not run: help asked for, or an error (exit code 2).
@@ -1298,15 +1357,16 @@ pub enum ParseStop {
     Usage(String),
 }
 
-pub const USAGE: &str = "用法：ferry-install.exe [install|uninstall|status] [--skip 步骤] [--blender blender.exe] \
+pub const USAGE: &str = "用法：ferry-install.exe [install|uninstall|status|diagnose] [--skip 步骤] [--blender blender.exe] \
                          [--package 文件夹] [--yes]";
 
-pub const HELP: &str = "用法：ferry-install.exe [install|uninstall|status] [--skip 步骤] [--blender blender.exe] \
+pub const HELP: &str = "用法：ferry-install.exe [install|uninstall|status|diagnose] [--skip 步骤] [--blender blender.exe] \
 [--package 文件夹] [--yes]
 
-Ferry 的安装、卸载和状态。
+Ferry 的安装、卸载、状态和诊断。
 
-  install|uninstall|status  要做的事（默认 install）
+  install|uninstall|status|diagnose
+                            要做的事（默认 install）；diagnose 只读，查出装不上或用不了的原因
   --skip 步骤               跳过这些步骤，逗号分隔：scripts,plugin,blender
   --blender blender.exe     只处理这个 blender.exe（可写多次）
   --package 文件夹          发布包文件夹（默认：ferry-install.exe 所在的文件夹）
@@ -1315,10 +1375,11 @@ Ferry 的安装、卸载和状态。
 ";
 
 /// The command line as install.py's argparse read it: one action anywhere (default install), `--name value` or
-/// `--name=value`, `--yes`; --data, --content-dir, --daz-plugins and --program-files for tests, not in the help.
+/// `--name=value`, `--yes`; --data, --content-dir, --daz-plugins, --program-files and --appdata for tests, not in the
+/// help.
 pub fn parse(argv: &[String]) -> Result<Args, ParseStop> {
-    const VALUED: [&str; 7] =
-        ["--skip", "--blender", "--package", "--data", "--content-dir", "--daz-plugins", "--program-files"];
+    const VALUED: [&str; 8] =
+        ["--skip", "--blender", "--package", "--data", "--content-dir", "--daz-plugins", "--program-files", "--appdata"];
     let usage = |text: String| Err(ParseStop::Usage(text));
     let mut args = Args::default();
     let mut action = None;
@@ -1358,6 +1419,7 @@ pub fn parse(argv: &[String]) -> Result<Args, ParseStop> {
                 "--data" => args.data = Some(value),
                 "--content-dir" => args.content_dir = Some(value),
                 "--daz-plugins" => args.daz_plugins = Some(value),
+                "--appdata" => args.appdata = Some(value),
                 _ => args.program_files = Some(value),
             }
             continue;
@@ -1369,12 +1431,15 @@ pub fn parse(argv: &[String]) -> Result<Args, ParseStop> {
             "install" => Action::Install,
             "uninstall" => Action::Uninstall,
             "status" => Action::Status,
-            _ => return usage(format!("要做的事只能是 install、uninstall 或 status，不认识：{arg}")),
+            "diagnose" => Action::Diagnose,
+            _ => return usage(format!("要做的事只能是 install、uninstall、status 或 diagnose，不认识：{arg}")),
         });
     }
     args.action = action.unwrap_or_default();
     Ok(args)
 }
+
+pub mod diagnose;
 
 #[cfg(test)]
 mod tests;

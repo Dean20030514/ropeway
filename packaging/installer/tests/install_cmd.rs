@@ -83,6 +83,69 @@ fn status_through_install_cmd() {
     assert!(out.contains("DAZ 插件：没有安装"), "{out}");
 }
 
+/// install.cmd passes diagnose on; in test mode the exe reads nothing real (no Daz settings, Smart App Control or
+/// Code Integrity events, Daz Studio's log only under --appdata).
+#[cfg(windows)]
+#[test]
+fn diagnose_through_install_cmd() {
+    let p = Package::new("diagnose");
+    let appdata = p.root.join("appdata").display().to_string();
+    let (code, out) = p.run("install.cmd", &["diagnose", "--appdata", &appdata]);
+    assert_eq!(code, 1, "{out}");
+    for line in ["✗ DAZ 插件：没有安装", "– DAZ 日志：没有 ", "– 智能应用控制：测试模式", "– 代码完整性：测试模式"] {
+        assert!(out.lines().any(|l| l.starts_with(line)), "{line}\n{out}");
+    }
+    assert!(out.contains("诊断：只读，不改任何东西。"), "{out}");
+}
+
+/// Plan item 30 with real Blender 5.2 and 5.3 (heavy, so `cargo test` skips it: after `cargo xtask build-blender-ext
+/// --zip`, run it alone with `cargo test -p ferry-install --test install_cmd -- --ignored`; Blender's folders as
+/// `cargo xtask blender-run` finds them, `DBB_BLENDER_ROOT`): the extension installed into the test profiles is
+/// reported loaded; with its compiled module overwritten by garbage, as when Windows blocks it, enabled but not loaded.
+#[cfg(windows)]
+#[test]
+#[ignore = "heavy: starts Blender 5.2 and 5.3"]
+fn diagnose_sees_the_compiled_module_fail_in_real_blender() {
+    let version = env!("CARGO_PKG_VERSION");
+    let zip = packaging().parent().unwrap().join("dist").join(format!("dbb_bridge-{version}.zip"));
+    assert!(zip.is_file(), "{} is missing: run cargo xtask build-blender-ext --zip", zip.display());
+    let blenders = std::env::var_os("DBB_BLENDER_ROOT")
+        .filter(|root| !root.is_empty())
+        .map_or_else(|| PathBuf::from(r"C:\Program Files\Blender Foundation"), PathBuf::from);
+    let p = Package::new("real-blender");
+    fs::write(p.pkg.join("VERSION"), version).unwrap();
+    fs::create_dir_all(p.pkg.join("blender")).unwrap();
+    fs::copy(&zip, p.pkg.join("blender").join(zip.file_name().unwrap())).unwrap();
+    let mut more = vec!["--appdata".to_string(), p.root.join("appdata").display().to_string()];
+    for v in ["5.2", "5.3"] {
+        let exe = blenders.join(format!("Blender {v}")).join("blender.exe");
+        assert!(exe.is_file(), "{}", exe.display());
+        more.extend(["--blender".to_string(), exe.display().to_string()]);
+    }
+    let run = |first: &[&str]| {
+        let args: Vec<&str> = first.iter().copied().chain(more.iter().map(String::as_str)).collect();
+        p.run("install.cmd", &args)
+    };
+    let (code, out) = run(&["install", "--yes", "--skip", "scripts,plugin"]);
+    assert_eq!(code, 0, "{out}");
+    let has = |out: &str, line: String| assert!(out.lines().any(|l| l.starts_with(&line)), "{line}\n{out}");
+    let out = run(&["diagnose"]).1;
+    for v in ["5.2", "5.3"] {
+        has(&out, format!("✓ Blender {v}：扩展已安装、启用并载入"));
+    }
+    for v in ["5.2", "5.3"] {
+        let extension = p.root.join("profiles").join(v).join("extensions").join("user_default").join("dbb_bridge");
+        let core = extension.join("dbb_format").join("_core.pyd");
+        assert!(core.is_file(), "{}", core.display());
+        fs::write(&core, [1u8; 64]).unwrap();
+    }
+    let (code, out) = run(&["diagnose"]);
+    assert_eq!(code, 1, "{out}");
+    for v in ["5.2", "5.3"] {
+        has(&out, format!("✗ Blender {v}：扩展已启用，但载入失败"));
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn uninstall_cmd_uninstalls() {

@@ -5,7 +5,7 @@
 //! `ferry-install.exe`, Ferry's installer at the root of the release package (plan item 22; until then
 //! `packaging/install.py`): install.cmd and uninstall.cmd run it.
 //!
-//!     ferry-install [install|uninstall|status] [--skip scripts,plugin,blender] [--blender <blender.exe>] [--yes]
+//!     ferry-install [install|uninstall|status|diagnose] [--skip scripts,plugin,blender] [--blender <blender.exe>] [--yes]
 //!
 //! The steps are in `installer.rs`. The program runs as the user who starts it (`ferry-install.manifest`); only
 //! copying or removing the plugin DLL in Program Files starts it again as administrator, with a hidden command
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let world = installer::System;
+    let world = installer::System { sandbox: args.data.is_some() };
     let env = Env::new(&world, installer::process_vars(), &args);
     // the package is the folder this program is in, unless --package says otherwise
     let package = match args.package.as_deref() {
@@ -52,6 +52,7 @@ fn main() -> ExitCode {
         Action::Install => installer::install(&env, &args, &package, &mut out),
         Action::Uninstall => installer::uninstall(&env, &args, &mut out),
         Action::Status => Ok(installer::status(&env, &args, &package, &mut out)),
+        Action::Diagnose => Ok(installer::diagnose::diagnose(&env, &args, &package, &mut out)),
     };
     let _ = out.flush();
     match result {

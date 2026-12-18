@@ -15,7 +15,7 @@
 ## 现状（2026-12-17）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 已完成：第 1–24、26–28 项（第 16 项只剩发布步骤），25.1，29.1；提交号见各规划项。待做：25.2（DazBlenderMCP 在等替代用法，见第 25 项）、29.2–29.4（下一步 29.2）、第 30–32 项，第 16 项的发布步骤等用户要求。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起挪过去六次，最近一次是 2026-12-17 第二次整理）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 已完成：第 1–24、26–28 项（第 16 项只剩发布步骤），25.1，29.1；提交号见各规划项。待做：25.2（DazBlenderMCP 在等替代用法，见第 25 项）、29.2–29.4、第 30–36 项，本轮顺序 33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0（“已答复”第 49 条）；第 16 项的发布步骤等用户要求。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起挪过去六次，最近一次是 2026-12-17 第二次整理）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 依赖（2026-12-17 查，同日第二轮开始时再查，相同）：`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、`pyo3` 0.30.1（只用在 `crates/dbb-format-py`）都是 crates.io 上的最新稳定版；Rust 1.100.1（`rustup check` 最新）、Python 3.15.3；Blender 5.2.6 和 5.3.1（5.2 在 2026-12-16 从 5.2.5 升，本机和 CI，“已答复”第 37 条）。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`（2026-12-16 第 22 项验收 3 时经同意用 `ferry-install.exe` 卸下脚本和插件再装回，文件与原来相同，记录由 exe 重写）。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
@@ -196,7 +196,7 @@
 ### 30. 安装器诊断
 
 - 来源：候选第 15 条（桥的安装和版本问题论坛约 15、GitHub 约 5）。
-- 范围：`ferry-install`（Rust，第 22 项）加只读的 `diagnose` 子命令：`plugins` 里有没有 DLL、哈希与安装记录是否一致；DAZ 的 `log.txt` 里插件是载入成功还是失败；Smart App Control 的状态（`VerifiedAndReputablePolicyState`），以及 CodeIntegrity 事件 3077 里有没有我们的 DLL；脚本是否在 DAZ 的第一个内容目录；每个 Blender 5.2+ 是否装上并启用了扩展。输出中文结论和下一步建议，什么都不改。思路参照 daz-script-server PR #91 的 `verify.py`（AGPL，只借思路），DazBlenderMCP `installer.rs` 里能用的函数照它的写法另写一份。顺带在真实的 `plugins` 文件夹里核对第 22 项留下的问题（DAZ 在 UAC 提示期间启动时）。
+- 范围：`ferry-install`（Rust，第 22 项）加只读的 `diagnose` 子命令：`plugins` 里有没有 DLL、与发布包里的 DLL 是否相同（同 `status`；原写“哈希与安装记录是否一致”，但 `install.json` 只记路径，2026-12-17 改，用户批准，“已答复”第 49 条）；DAZ 的 `log.txt` 里插件是载入成功还是失败；Smart App Control 的状态（`VerifiedAndReputablePolicyState`），以及 CodeIntegrity 事件 3077 里有没有我们的 DLL；脚本是否在 DAZ 的第一个内容目录；每个 Blender 5.2+ 是否装上并启用了扩展。输出中文结论和下一步建议，什么都不改。思路参照 daz-script-server PR #91 的 `verify.py`（AGPL，只借思路），DazBlenderMCP `installer.rs` 里能用的函数照它的写法另写一份。顺带在真实的 `plugins` 文件夹里核对第 22 项留下的问题（DAZ 在 UAC 提示期间启动时）。
 - 验收：
   1. 每一项检查在临时目录重定向下（同第 22 项的 `--data`、`--content-dir`、`--daz-plugins`、`BLENDER_USER_RESOURCES`）各有正常、缺失、被拦三种情形的单元测试（`cargo test`）；负向对照：把每项判断改坏一处，测试变红。
   2. 在真实环境只读跑一次（每次先问），结论写进记录。
@@ -206,8 +206,9 @@
 
 - 来源：候选第 9 条（第 8 项的已知局限；论坛、GitHub 各 4）。
 - 范围：做法 A。`dbb_import.js`（DAZ Script，调 DAZ 的接口）载入时，移植物上的形变若 `getFollowProperty()` 指向宿主的同名形变，就把移植物自己的值设成 0，由 DAZ 的 auto-follow 跟随宿主；其余照旧，不改交换格式。原因（调研第 17 节）：auto-follow 是加法，现在载入器把移植物自己的值也设成包里的值，值 0.5 时可能叠成双倍。
+- 2026-12-17 改做法（用户批准，“已答复”第 49 条；调研第 18 节）：先设宿主、`processEvents()`，再把移植物形变的原始值设成“原始值 + 目标值 − `getValue()`”（`dbb_import.js` 对骨骼通道已这样做）；只有 auto-follow 时就是上面的设 0，另外覆盖跟随的“重定向”模式（`FollowRedirect`）和经 ERC 驱动两边的预设。实测先探每个移植物的 `getFollowMode()`，形变的 `getFollowValue`、`isDynamicallyAutoFollow`、`getAutoFollowTargetUri`、控制器数，以及 `getValue()` 包不包括跟随值。
 - 验收：
-  1. 独立 DAZ 实例里宿主的值取 1、0.5、0.25、0，移植物的跟随值等于宿主的值（不叠加）；存进临时内容目录再载入，结果相同。
+  1. 独立 DAZ 实例里宿主的值取 1、0.5、0.25、0，移植物的跟随值等于宿主的值（不叠加；值 1 可能被限位夹住，以 0.25、0.5 为准）；存进临时内容目录再载入，结果相同。
   2. 负向对照：现在的载入器在 0.5 时叠成双倍；`setCanAutoFollow(false)` 时不跟随。
   3. 只用 DAZ 自带的 G9 移植物（只读）。
 - 代价：改动小；要一次独立 DAZ 实例的实测。
@@ -220,16 +221,55 @@
   1. 独立 DAZ 实例里（`DBB_SCRIPTS` 指向不存在的文件夹，插件不接管信箱）Blender → DAZ 来回通过；用时、CPU、内存写进记录；关 DAZ 后 10 s 内退出；插件在听时拒绝启动。
   2. 负向对照：不挂父对象的定时器被回收后不再接收。
 - 代价：在线状态拿不到进程号，要改 SPEC.md “Mailbox”（影响 DazBlenderMCP，开工前把改法写成文字问它的会话）；嵌套执行可能死锁（daz-script-server `MainThreadCall.h`），要实测；SAC 在本机关着，被拦的情形测不了。第 28 项改的是插件里的信箱代码，与这里的脚本接收端互不替代，开工时对一下两边对信箱的写法。
+- 2026-12-17 调研第 18 节补充的做法要点：回调用 `DzCallBack`（属于 `DzCallBackMgr`，脚本结束后还在），名字 `Ferry.listen`、组 `Ferry`，`setConnection(…, garbageCollect=true)`，`setScript(<.dsa 的绝对路径>, false)`；每次进来先停定时器、`finally` 里再开，状态放在回调对象的动态属性上；忙碌时（`App.hasActiveModalWidget()`、进度条、`Scene.isLoading()`、渲染中、`App.isClosing()`）跳过；先用 `DzDir` 看收件箱，有请求才载入 `dbb_link.js`。12-05 的定时器探测失败多半是脚本结束时 `connect()` 的连接被释放，探测时分开试从文件、嵌入代码和 `setScriptFunction` 三种。排在 29.3 之后（“已答复”第 49 条）。
+
+### 第 33–36 项（2026-12-17 第二轮起草，同日确认）
+
+用户 2026-12-17 选了候选第 18、17、16 条和调研第 18 节的一处新发现，同日确认对话里的草稿（“已答复”第 48、49 条）。本轮顺序：33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0，29.4 留到以后。
+
+### 33. 登记 `motion` 公共接口
+
+- 来源：候选第 18 条；DazBlenderMCP 会话 2026-12-17 来信（它的第 51 项要在 Blender 端加 `apply_motion` 工具）。
+- 范围：AGENTS.md “Sibling repositories”的公共接口里加上 `blender/dbb_bridge/motion.py` 的 `load_motion(context, path)` → `(armature, warnings)`、`match_bones(motion, figure)`（`retarget.bone_map` 的结果加 `driven`）、`mapping_of(motion, figure)`、`apply_motion(context, motion, figure, mapping=None, in_place=False, frame_start=None, frame_end=None)`（其余关键字参数不承诺）和报告键 `warnings`、`frames`、`first`、`last`、`bones`、`twist_bones`、`keys`、`in_place`、`seconds`（`rigify` 只在转到 Rigify 时有）、`figure_of(obj)`、`MotionError`；改完回信 DazBlenderMCP。不改代码。
+- 验收：AGENTS.md ≤ 30000 字节；回信已发。
+- 代价：以后改这些名字或返回结构要先告诉 DazBlenderMCP。
+- 已完成（2026-12-17）：AGENTS.md 登记了上面的名字（20312 字节），同日回信 DazBlenderMCP 会话，并告诉它本轮的顺序和第 32 项要改 SPEC.md “Mailbox”。
+
+### 34. DAZ Script 的重复
+
+- 来源：候选第 17 条（26.2 只能在 DAZ 里验证、没合并的部分；清单在 `history.md` 26.2 一节）。
+- 范围：
+  1. `dbb_link.js` 用的 `asciiJson`、`folderOf`、`readText`、`writeText`、`PLUGIN_VERSION` 挪进新模块 `dbb_util.js`；`dbb_export.js` 照旧导出同名（DazBlenderMCP 调它的公开名字），`dbb_link.js` 不再载入 3542 行的 `dbb_export.js`（第 32 项的轮询也受益）。
+  2. 26.2 留下的重复：`dbb_export.js` 相机和灯光的父对象、动画采样，`dbb_import.js` 的几个设置函数，`Send to Blender.dsa` 的 `shapesOn`；DAZ 一侧的测试里 G9 记录函数（合成 `tests/daz/g9_lib.js`）、三份 `waitFor`、三份 PNG 块遍历、`sliders_g9.dsa` 的 readJob/stepper/finish；`render_compare.dsa` 和 `iray_lib.js` 先查清为何各留一份。
+  - 合并的函数不带状态（`require()` 一次运行里每个文件只载一次，模块级状态会变成共用）；“旧导出器”对照改为复制整个文件夹；安装器、发布包审计和 DAZ汉化 的字符串检查覆盖新文件。
+- 验收：
+  1. 受影响的实测在独立 DAZ 实例里重跑，结果与改前逐项相同；`node --check`、`cargo xtask check` 通过，测试数不减。
+  2. 负向对照：去掉 `dbb_export.js` 时 `dbb_link.js` 仍能载入。
+  3. 行数变化写进记录。
+- 代价：几次独立 DAZ 实例的实测。排在第 32 项前。
+
+### 35. 套用动作的脚步锁定（先测量）
+
+- 来源：候选第 16 条；调研第 18 节（和 DAZ 相关的需求约 1 处，建议先测现在的滑步）。
+- 35.0（本轮只做这一步）：生成已知脚印和着地帧的合成走路 BVH（Mixamo 命名，和第 27 项的合成测试放在一起），套到改了大小腿比例、髋宽、脚长的合成 G9、G8 上，量着地帧脚的水平位移和入地深度（Blender 5.2、5.3）。都 < 1 cm：记为结论，不再做；否则起草 35.1 请用户确认。
+- 35.1（凭测量再定，草拟）：`apply_motion` 加 `foot_lock`（默认关，`in_place` 时跳过并提示）；脚踝、脚趾分开检测（高度 < 约 5 cm 且水平速度 < 约 15 cm/s，中值滤波，短于 3 帧的段丢掉），锁在该段平均位置（漂移超过 10 cm 不锁），前后约 0.15 s 平滑过渡，逐帧解析两段 IK（保持原膝盖平面）加防入地；不动髋，不留辅助骨骼和约束，不拉伸腿。计算放进 `crates/dbb-format`（Rust），`motion.py` 只留调 `bpy` 的部分。
+- 验收（35.0）：滑步和入地的数字写进记录；负向对照：故意不按髋高缩放时滑步变大。
+- 代价：合成测试约一两百行。
+
+### 36. 导入时无符号属性用 `'I'`
+
+- 来源：调研第 18 节：Blender 的 `foreach_set`/`foreach_get` 只有格式字母与属性类型完全一致才整块复制，否则逐项（Blender #167412）；`importer.py` 给无符号的 `vertex_index`、`loop_start`、`material_index` 传 `array("i")`，`bake.py`、`hdshape.py`、`hair.py` 用 `np.int32` 接 `foreach_get`（Windows 上是 `'l'`）。
+- 范围：改成与属性匹配的类型（`array("I")`、`np.uintc`/`np.intc`），结果不变。扩展本来就是 `bpy`，按全局约定属于小改动，照原语言改。29.2 的字节接口用同一张格式表。
+- 验收：
+  1. G9 性能测试（`tests/blender/check_perf_g9.py`）在 5.2、5.3 改前改后各测一次，导入结果逐项相同，用时写进记录；没变快就记下数字、撤回。
+  2. 加一个按表核对各字段格式字母的测试；负向对照：写错一个字母时变红。
+- 代价：小。
 
 ## 候选（还没排进规划；2026-12-17 第二次整理）
 
-每轮从这里和规划里待做的项选任务；选中的再起草范围和验收，用户在对话里确认后才排进规划。来源：`docs/安装与使用.md` 第 7 节的已知局限、`docs/调研-2026-12.md` 的需求统计（括号里是第 16 节 2025-09 至 12-16 按不同来源数的需求；12-17 核对没有新增）、各项记录里留下的问题。编号沿用，做完或排进规划的删去（2026-12-16 删去第 1、10、11、13、14 条和“发布”一行，分别做进或排进第 22–24、26、27 项；2026-12-17 新加第 15 条，同日删去第 5、9、15 条，排进第 32、31、30 项；同日第二次整理：第 27 项没实测的 Mixamo FBX 并进第 8 条，新加第 16–18 条）。
+每轮从这里和规划里待做的项选任务；选中的再起草范围和验收，用户在对话里确认后才排进规划。来源：`docs/安装与使用.md` 第 7 节的已知局限、`docs/调研-2026-12.md` 的需求统计（括号里是第 16 节 2025-09 至 12-16 按不同来源数的需求；12-17 核对没有新增）、各项记录里留下的问题。编号沿用，做完或排进规划的删去（2026-12-16 删去第 1、10、11、13、14 条和“发布”一行，分别做进或排进第 22–24、26、27 项；2026-12-17 新加第 15 条，同日删去第 5、9、15 条，排进第 32、31、30 项；同日第二次整理：第 27 项没实测的 Mixamo FBX 并进第 8 条，新加第 16–18 条，同日排成第 35、34、33 项删去）。
 
-- 规划里待做，按建议顺序：
-  1. 25.2 扩展组装换 Rust（`tools/build_blender_ext.py` 77 行）和 29.2 读写核心换 Rust：两项都要 DazBlenderMCP 改用法（见第 25 项的 25.2 一条），替代用法一次写成文字发给它的会话，它改好后再删旧的。25.2 小，可以和 29.2 同一轮做。
-  2. 29.3 → 29.4（29.2 之后）。
-  3. 30 安装器诊断 → 31 Geograft 形变跟随宿主 → 32 不靠 DLL 的接收端。
-  4. 第 16 项的发布步骤等用户要求（“已答复”第 38 条）。
+- 规划里待做，按本轮顺序（“已答复”第 49 条）：33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0；之后 29.4。25.2、29.2 都要 DazBlenderMCP 改用法（见第 25 项的 25.2 一条），替代用法一次写成文字发给它的会话，它改好后再删旧的。第 16 项的发布步骤等用户要求（“已答复”第 38 条）。
 - 功能：
   2. 灯光从 Blender 回 DAZ（19.3 只做相机；需求 0）。
   3. DAZ 自带衣服的网格平滑在 Blender 里近似：G9 Base Shirt 在一个大幅度姿势下 8038 个顶点里 49 个穿进身体超过 0.1 cm，DAZ 渲染里没有（约 5，多是旁及）。
@@ -237,10 +277,7 @@
   6. 身材滑块的性能：全勾时导入 1.0 → 3.9 s，只动骨骼的动画 706–808 → 278–284 fps（1–2）。
   7. aniBlock、材质和灯光的动画（现在 aniBlock 要先在 DAZ 里烘成关键帧，材质和灯光动画不导出；约 4）。
   8. 用用户的真实文件核对：面捕录制的左右和头部轴向（9.3 只用合成数据，“已答复”第 13 条；需求 1）；Mixamo FBX 的比例和绑定姿势（第 27 项没有真实文件，FBX 读入记为没实测，“已答复”第 39 条）。都要用户提供文件，只读，不进仓库。
-  16. 套用动作的脚步锁定和接触修正（第 27 项“不做”里写的“以后另议”，用户 2026-12-16 没选加进第 27 项，“已答复”第 39 条；toyxyz、Bulletproof-Retarget 有这类功能，调研第 16 节；需求没单独数）。
-- 精修与简便化（2026-12-17 第 12 条清理 `work/` 和 Blender 5.2.5 备份已做完，见“已答复”第 40 条）：
-  17. DAZ Script 的重复：26.2 因为只能在 DAZ 里验证而没合并的那部分（清单在 `history.md` 26.2 一节）。产品代码：`dbb_export.js` 里相机和灯光的父对象、动画采样，`dbb_import.js` 的几个设置函数，`Send to Blender.dsa` 的 `shapesOn`；DAZ 一侧的测试：G9 记录函数（可合成 `tests/daz/g9_lib.js`）、三份 `waitFor`、三份 PNG 块遍历、`sliders_g9.dsa` 自己的 readJob/stepper/finish、`render_compare.dsa` 和 `iray_lib.js` 各留一份。不改行为；要几次独立 DAZ 实例重跑受影响的实测。
-  18. 告诉 DazBlenderMCP 第 27 项已完成：它的规划里候选 a（Blender 端加一个工具调动作套用）写着“等 Ferry 做完、看了接口再起草”。它用上之后，`motion` 里被它调的函数算公共接口，登记进 AGENTS.md “Sibling repositories”。只发消息，可以和规划待做第 1 条的替代用法一起发。
+- 精修与简便化：（2026-12-17 第 12 条清理已做完；第 16、17、18 条同日排成第 35、34、33 项，“已答复”第 49 条；暂无别的。）
 - Rust 重构候选（全局约定每轮列出；2026-12-17 第二次重列，行数是仓库里的总行数）：
   - 已排进规划（2026-12-16 用户选“R2→R4→R3 依次排进”，“已答复”第 36 条）：R1 安装器是第 22 项（已完成）；R2 开发工具是第 25 项（25.1 已完成，剩 `tools/build_blender_ext.py` 77 行，即 25.2）；R4 信箱是第 28 项（已完成）；R3 交换格式库是第 29 项（29.1 已完成），剩 `src/dbb_format` 7677 行（其中测试数据 `synth.py` 2181 行）、`tools/validate.py` 和 `tools/fake_ifacialmocap.py`（142 行），以及测它们的 `tests/test_*.py`（约 4770 行）。
   - R5（还没排）：DAZ 跑完后核对结果和造任务的 `tests/daz/*.py`（26 个，4314 行）；顶层的实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`、`_support.py`，7 个，1027 行）；`tests/test_*.py` 里不测 `dbb_format` 的 4 个（`test_build_blender_ext.py`、`test_live_scripts.py`、`test_real_daz.py`、`test_render_job.py`，334 行）。都不调宿主 API。2026-12-17 定第 29 项范围时用户确认不放进第 29 项（“已答复”第 46 条）：它们照旧经 Python 接口读包，第 29 项之后可以整块换。驱动和不读包的核对脚本不依赖 R3，也可以先换。29.1 起 `tests/daz/check_erc.py --negative` 停用（它靠替换 `formula` 的 Python 函数做负向对照，`formula` 换成 Rust 后替换不起作用，现在以 2 退出），换 `check_erc.py` 时恢复。
@@ -280,6 +317,12 @@
    - 规划项：“25.2+29.2”“30 安装器诊断”“31 Geograft 跟随宿主”“32 不靠 DLL 的接收端”，四项全选。
    - 候选：“18 通知 MCP 第 27 项”“17 DAZ Script 重复审计”“16 脚步锁定”，三条全选；范围和验收起草后经用户在对话里确认再排进规划。没选“本轮不加候选”。
    - 调研：开工前先在 GitHub、X、论坛查（同第 36、40 条的做法），各项的结果补进 `docs/调研-2026-12.md` 第 18 节。
+
+49. 第二轮调研之后（2026-12-17，用户在对话里选择）：
+   - 顺序：“加做 29.3，排在 32 前”：33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0，29.4 留到以后。第 32 项要改在场文件的进程号，碰到 29.3 才换的 `mailbox.py`，按全局约定先换；30、31 不碰 Python 部分，提到 29.3、29.4 之前，是对第 43 条“排在 29 后面”的偏离。没选“照原顺序做完整个 29”和“32 先做，在 Python 里改”。
+   - 第 30 项的 DLL 核对：“和发布包里的 DLL 比”（同 `status`），不改安装记录格式；对第 30 项原文“哈希与安装记录是否一致”的偏离（`install.json` 只记路径）。没选“安装记录加 DLL 哈希”。
+   - 第 31 项的做法：“按差值设”（先设宿主，再把移植物形变的原始值设成原始值 + 目标值 − 当前值；只有 auto-follow 时等于原文的设 0），对第 31 项原文做法 A 的偏离。没选“照规划设 0”。
+   - 新草稿：“33 登记 motion 接口”“34 DAZ Script 重复审计”“35 脚步锁定（先测）”“36 导入无符号缓冲”，四条全选，按对话里的草稿排成第 33–36 项。
 
 ## 待答问题
 

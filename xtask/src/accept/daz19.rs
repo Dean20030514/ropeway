@@ -155,8 +155,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if !bridge.scripts.join("dbb_export.js").is_file() || !bridge.repo.join("tools").join("build_blender_ext.py").is_file()
-    {
+    if !bridge.scripts.join("dbb_export.js").is_file() || !bridge.builds_blender_ext() {
         println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.repo.display());
         return 2;
     }

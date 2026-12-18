@@ -247,7 +247,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no packages: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder> (with \
                       pkg-still next to it)";
-    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "tools/build_blender_ext.py") {
+    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "xtask/src/blender_ext.rs") {
         Ok(o) => o,
         Err(code) => return code,
     };

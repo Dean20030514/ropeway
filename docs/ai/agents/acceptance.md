@@ -7,6 +7,13 @@ While `cargo xtask accept` runs, leave xtask's sources alone: the Blender scene 
 with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
 setup).
 
+A `--bridge` snapshot of DazBlenderBridge (`git archive <commit>` extracted into `work\bridge-<commit>`, so the
+runs do not see its sessions' uncommitted work) needs its compiled module from its plan item 29.1 on: in the
+snapshot run `$env:CARGO_TARGET_DIR = "<snapshot>\target"; cargo xtask pymodule`. Cargo also reads the
+`.cargo\config.toml` of the folders above, so without that variable it builds into this repository's `build\rust`
+and puts its `xtask.exe` in place of ours (2026-12-17). The drivers set it for the cargo they run there themselves
+(`cargo xtask build-blender-ext`, `cargo xtask validate`).
+
 The Daz checks that start one Blender (items 12, 24, 25, 33, 34) end with "Blenders this run did not start are still
 running, untouched": a Blender of another session that runs when the check starts and ends on its own during it
 (DazBlenderBridge's background tests, measured 2026-12-17) fails it. Start them when no other Blender runs.

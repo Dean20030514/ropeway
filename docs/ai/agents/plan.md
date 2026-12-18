@@ -418,8 +418,9 @@
 - Ferry 那边：
   - 第 27 项（Mixamo、BVH 动画套到 Genesis）12-17 做完：Blender 扩展里的 `motion.apply_motion(context, motion, figure, mapping=None, in_place=False, frame_start=None, frame_end=None, …)`，还不在它 AGENTS.md 的公共接口里。见新候选 a。
   - 第 28 项做完，见第 43 项。
-  - 第 29 项（`dbb_format` 改 Rust，分四批）29.1 做完：从它的 `src` 导入 `dbb_format` 前要先 `cargo xtask pymodule`。本项目实测用的快照 `work/bridge-f6c3612` 早于 29.1，不受影响，换新快照时要先编模块。29.2 会挪走 `schema.py` 的版本行、把 `tools/validate.py` 换成 `cargo xtask validate`，29.4 把 `synth` 换成 `cargo xtask synth`；它说删前先发替代用法过来。
-  - 第 30 项（安装器诊断）照本项目 `installer.rs` 的函数另写一份，不影响本项目。第 32 项（不靠插件 DLL 的接收端）要改 SPEC.md “Mailbox”（在场文件拿不到进程号），开工前会问本项目。25.2（删 `tools/build_blender_ext.py`）还没做。
+  - 第 29 项（`dbb_format` 改 Rust，分四批）29.1 做完：从它的 `src` 导入 `dbb_format` 前要先 `cargo xtask pymodule`。29.2 做完（`7585a11`、`b0cc0af`、`2a36c8d`，`ec36b75` 记完成）：版本行和三个列表挪进 `crates/dbb-format/src/schema.rs`，`tools/validate.py` 换成 `cargo xtask validate`。29.4 会把 `synth` 换成 `cargo xtask synth`，删前先发替代用法过来。
+  - 第 30 项（安装器诊断）照本项目 `installer.rs` 的函数另写一份，不影响本项目。第 32 项（不靠插件 DLL 的接收端）要改 SPEC.md “Mailbox”（在场文件拿不到进程号），开工前会问本项目。25.2 做完（`065e34b`）：它的扩展改由 `cargo xtask build-blender-ext --out` 组装。
+  - 12-17 晚本项目改用 25.2、29.2 的替代用法，共四处：组装 Ferry 的扩展（`item5a_scene.py`）、“Bridge 在不在”的检查（看 `xtask/src/blender_ext.rs`，第 5d 项看 `validate.rs`）、格式版本（读 `schema.rs`，`test_bridge_lists_match` 也读它的三个列表）、校验（`cargo xtask validate`）。在 Ferry 的仓库里跑的 cargo 都设 `CARGO_TARGET_DIR=<它>\target`。实测改用快照 `work/bridge-ec36b75`（模块已编好，编法见 acceptance.md）。Ferry 等本项目的提交号再删它的旧脚本。
 - 新候选：
   - a. 动画套用工具（Ferry 第 27 项已做完）：Blender 端加一个工具，把 BVH 动作（FBX 的读入 Ferry 没实测）套到 Ferry 导入的 Genesis 9、8、3 上，参数大致是源文件、目标人物、原地、帧范围；可接着用 `send_to_daz` 发回 DAZ。要先请 Ferry 把 `apply_motion` 和它的结果列进公共接口。
   - e. 实测 Claude Code 的实验性 Code Mode（`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`，只在交互终端里能用，要用户来试）：一段代码能不能先取删除或覆盖的预览令牌、再带令牌确认，而用户看不到预览。能的话要改“预览 + 一次性令牌”的做法（调研第二十五节，没实测）。涉及确认破坏性操作的安全边界。

@@ -37,7 +37,7 @@
 //!       is named Cameras-<time> (removed afterwards). With job "lights" (DazBlenderBridge 32484a5) a point light too,
 //!       which all_cameras leaves out, and the same for all_lights (its package also carries the Iray environment and
 //!       tone mapping set_environment made; the default folder Lights-<time>).
-//! DazBlenderBridge's validator is its Python tools/validate.py, run with the `python` on PATH.
+//! DazBlenderBridge's validator is its `cargo xtask validate`, run in --bridge (blender5d::validate_in).
 //! Rules: protocol/SPEC.md D11 (named in each check), with S9.
 
 use super::blender5d::validate_in;
@@ -80,6 +80,12 @@ impl Bridge {
         };
         let scripts = repo.join("daz").join("Scripts").join("DazBlenderBridge");
         Ok(Bridge { repo, scripts })
+    }
+
+    /// Its `cargo xtask build-blender-ext` is there (its plan item 25.2), which tests/blender/item5a_scene.py
+    /// assembles its extension with.
+    pub fn builds_blender_ext(&self) -> bool {
+        self.repo.join("xtask").join("src").join("blender_ext.rs").is_file()
     }
 
     /// Its Daz script `name` is there; else Err(2), said.

@@ -72,6 +72,18 @@ def constants(name, text=None):
     return found
 
 
+def rust_str_arrays(text):
+    """The `pub const NAME: [&str; N] = [...];` of a Rust source (DazBlenderBridge's schema.rs) as tuples, each checked
+    against the length it declares."""
+    arrays = {}
+    for m in re.finditer(r"^pub const (\w+): \[&str; (\d+)\] =\s*\[(.*?)\];", text, re.M | re.S):
+        items = tuple(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3)))
+        if len(items) != int(m.group(2)):
+            raise ValueError(f"{m.group(1)}: {len(items)} items, {m.group(2)} declared")
+        arrays[m.group(1)] = items
+    return arrays
+
+
 def handler_names(tools_source):
     """The tool names tools.handlers() returns (the presence lists them, M15), read without importing bpy."""
     for node in ast.walk(ast.parse(tools_source)):
@@ -898,17 +910,17 @@ class BlenderExtensionTest(unittest.TestCase):
             self.assertNotEqual(applied(), [])
 
     def test_bridge_lists_match(self):
-        # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling
-        # repository when it is there
+        # the map sizes and projections are DazBlenderBridge's (bake.SIZES, and PROJECTIONS of its Rust schema, which
+        # its dbb_format is built from since its plan item 29.2): read from the sibling repository when it is there
         bake = os.path.join(BRIDGE_REPO, "blender", "dbb_bridge", "bake.py")
-        schema = os.path.join(BRIDGE_REPO, "src", "dbb_format", "schema.py")
+        schema = os.path.join(BRIDGE_REPO, "crates", "dbb-format", "src", "schema.rs")
         if not (os.path.isfile(bake) and os.path.isfile(schema)):
             self.skipTest("DazBlenderBridge is not next to this repository")
         with open(bake, encoding="utf-8") as f:
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:
-            ferry = constants("schema.py", f.read())
-        self.assertEqual((tuple(sizes), tuple(ferry["PROJECTIONS"])), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
+            ferry = rust_str_arrays(f.read())
+        self.assertEqual((tuple(sizes), ferry["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         # B14: its clothing smoothing types and face groups (exchange format 0.12)
         bridge = constants("bridge.py")
         self.assertEqual((ferry["SMOOTHING_TYPES"], ferry["FACE_GROUPS"]),

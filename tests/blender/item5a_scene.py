@@ -32,17 +32,6 @@ MODULE = "bl_ext.user_default.dazblender_mcp"
 BRIDGE_MODULE = "bl_ext.user_default.dbb_bridge"
 
 
-def bridge_builder():
-    """DazBlenderBridge's own tools/build_blender_ext.py (its assemble() copies its extension and dbb_format)."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("dbb_build_blender_ext",
-                                                  os.path.join(BRIDGE_REPO, "tools", "build_blender_ext.py"))
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def install():
     """Copy both assembled extensions into the throwaway user repository and enable them."""
     user = os.path.normcase(os.path.abspath(bpy.utils.resource_path("USER")))
@@ -55,7 +44,10 @@ def install():
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
     # the repository's extension, assembled by cargo xtask (plan item 36)
     subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
-    bridge_builder().assemble(repo)
+    # DazBlenderBridge's, assembled by its own cargo xtask (its plan item 25.2), with the build folder inside it:
+    # cargo also reads the .cargo\config.toml of the folders above a snapshot in this repository's work\
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(BRIDGE_REPO, "target"))
+    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=BRIDGE_REPO, env=env, check=True)
     for module in (MODULE, BRIDGE_MODULE):
         errors = []
         addon_utils.enable(module, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))

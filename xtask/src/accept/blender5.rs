@@ -6,7 +6,7 @@
 //!
 //! Each version in turn, never two at once, with a window opened behind other windows, running
 //! tests/blender/item5a_scene.py, which installs this repository's extension and DazBlenderBridge's (assembled from
-//! --bridge with its own tools/build_blender_ext.py, default ..\DazBlenderBridge) into the throwaway profile. Besides
+//! --bridge by its `cargo xtask build-blender-ext`, default ..\DazBlenderBridge) into the throwaway profile. Besides
 //! crate::live::blender's isolation every Blender gets DBB_MAILBOX inside its run folder. The Tester reads the scene
 //! back with run_blender_python (switched on by the scene script's test timer, as the user would), each driver with
 //! its own scene state. What a driver keeps besides its checks goes into <run>/record.json.
@@ -130,8 +130,18 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// `cargo`, run in DazBlenderBridge's repository `bridge` with the build folder inside it. Cargo also reads the
+/// .cargo\config.toml of every folder above, so in a snapshot under this repository's work\ it would otherwise build
+/// into this repository's build\rust and put Ferry's xtask.exe in place of ours (2026-12-17).
+pub fn bridge_cargo(bridge: &Path) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(bridge).env("CARGO_TARGET_DIR", bridge.join("target"));
+    cmd
+}
+
 /// Python run with DazBlenderBridge's src folder on its path, its argv after `-c` the `args`: its standard output.
-/// DazBlenderBridge's package writer and synthetic records are Python only (its dbb_format), so the drivers call them.
+/// DazBlenderBridge's package writer and synthetic records are called from Python (its dbb_format; since its plan
+/// item 29.1 that needs its compiled module, `cargo xtask pymodule` there), so the drivers call them.
 pub fn bridge_python(bridge: &Path, code: &str, args: &[&Path]) -> String {
     let out = Command::new("python")
         .arg("-I")

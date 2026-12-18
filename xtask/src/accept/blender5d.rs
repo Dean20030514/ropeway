@@ -24,7 +24,8 @@
 //! for `cargo xtask accept daz 5d`).
 
 use super::blender5::{
-    Options, Step, T5, busy_seen, catalog_order, copy_tree, listed, newest, options, scene, window_run, write_record,
+    Options, Step, T5, bridge_cargo, busy_seen, catalog_order, copy_tree, listed, newest, options, scene, window_run,
+    write_record,
 };
 use super::blender5b::{ARMATURE, MESH, compare, export, new_paths, normpath, read_manifest, refused, state5b, tester, written};
 use super::blender5c::{package_timeline, properties};
@@ -34,7 +35,7 @@ use crate::live::{at, get, nth, py_eq, py_sorted, py_str, tail, truthy, write_js
 use serde_json::{Map, Value, json};
 use std::fs::{self, File};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 const POSE_ANIM: &str = "McAnim";
@@ -57,12 +58,14 @@ pub(super) const ROUND_TRIP: [(&str, &[(usize, f64)]); 4] = [
 ];
 pub(super) const ROUND_TRIP_TOLERANCE: f64 = 0.05; // degrees or cm
 
-/// The exchange format version DazBlenderBridge's Blender side writes (its dbb_format), not one pinned here.
+/// The exchange format version DazBlenderBridge's Blender side writes (its crates/dbb-format, which its dbb_format
+/// module is built from: its plan item 29.2), not one pinned here.
 fn bridge_format(repo: &Path) -> String {
-    let path = repo.join("src").join("dbb_format").join("schema.py");
+    let path = repo.join("crates").join("dbb-format").join("src").join("schema.rs");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let start = "pub const FORMAT_VERSION: &str = \"";
     text.lines()
-        .find_map(|l| l.strip_prefix("FORMAT_VERSION = \"").and_then(|r| r.strip_suffix('"')).filter(|v| !v.contains('"')))
+        .find_map(|l| l.strip_prefix(start).and_then(|r| r.strip_suffix("\";")).filter(|v| !v.contains('"')))
         .unwrap_or_else(|| panic!("{}: no FORMAT_VERSION", path.display()))
         .to_string()
 }
@@ -153,30 +156,29 @@ fn validate(t: &T5, folder: &str) -> (Option<i32>, String) {
     validate_in(&t.bridge, &t.t.inst.folder, folder)
 }
 
-/// DazBlenderBridge's validator (its Python tools/validate.py, with the `python` on PATH) on a package folder,
-/// --strict, its output kept in `dir`: (exit code, the end of its output).
+/// DazBlenderBridge's validator (its `cargo xtask validate`, run in its repository: its plan item 29.2) on a package
+/// folder, --strict, its output kept in `dir`: (exit code, the end of its output).
 pub(super) fn validate_in(bridge: &Path, dir: &Path, folder: &str) -> (Option<i32>, String) {
     let (out, err) = (dir.join("validate-stdout.txt"), dir.join("validate-stderr.txt"));
     let file = |p: &Path| File::create(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    let mut child = Command::new("python")
-        .arg("-I")
-        .arg(bridge.join("tools").join("validate.py"))
+    let mut child = bridge_cargo(bridge)
+        .args(["xtask", "validate"])
         .arg(folder)
         .arg("--strict")
         .stdin(Stdio::null())
         .stdout(file(&out))
         .stderr(file(&err))
         .spawn()
-        .unwrap_or_else(|e| panic!("python: {e}"));
+        .unwrap_or_else(|e| panic!("cargo: {e}"));
     let deadline = Instant::now() + Duration::from_secs(300);
     let status = loop {
-        if let Some(status) = child.try_wait().unwrap_or_else(|e| panic!("validate.py: {e}")) {
+        if let Some(status) = child.try_wait().unwrap_or_else(|e| panic!("cargo xtask validate: {e}")) {
             break status;
         }
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("TimeoutExpired: validate.py {folder} --strict timed out after 300 seconds");
+            panic!("TimeoutExpired: cargo xtask validate {folder} --strict timed out after 300 seconds");
         }
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -452,7 +454,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
 
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no package: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder>";
-    let mut opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "tools/validate.py") {
+    let mut opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "xtask/src/validate.rs") {
         Ok(o) => o,
         Err(code) => return code,
     };
@@ -499,9 +501,10 @@ mod tests {
     #[test]
     fn the_format_version_is_read_from_the_bridge() {
         let dir = crate::util::TempDir::new("xtask-format").unwrap();
-        let folder = dir.path().join("src").join("dbb_format");
+        let folder = dir.path().join("crates").join("dbb-format").join("src");
         fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("schema.py"), "X = 1\nFORMAT_VERSION = \"0.12\"\n").unwrap();
+        let text = "pub const FORMAT: &str = \"x\";\r\npub const FORMAT_VERSION: &str = \"0.12\";\r\n";
+        fs::write(folder.join("schema.rs"), text).unwrap();
         assert_eq!(bridge_format(dir.path()), "0.12");
     }
 }

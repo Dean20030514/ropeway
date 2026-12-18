@@ -102,7 +102,7 @@ tools use the standard library only; run them with `python -I`. Run both from th
 |---|---|
 | Before every commit | `cargo xtask check` (`pymodule`, then the synth fixtures, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
 | Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
-| One test file | `python -I -m unittest discover -s tests -p test_dson.py`; Rust: `cargo test -p dbb-format --test schema` |
+| One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
@@ -125,8 +125,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
   `crates/dbb-format/src/schema.rs` together (`cargo test -p dbb-format --test spec_sync` fails otherwise), and follows
   SPEC.md "Versions".
-- The DSON shapes in `tests/test_dson.py` come from files Daz Studio ships; change them only after looking at such
-  files again (read only, never copied into the repository).
+- The DSON shapes in `crates/dbb-format/tests/dson.rs` come from files Daz Studio ships; change them only after
+  looking at such files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
 - `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`cargo xtask build-blender-ext`, with the compiled

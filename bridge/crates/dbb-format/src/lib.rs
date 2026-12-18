@@ -15,6 +15,8 @@ use std::fmt;
 pub mod arrays;
 pub mod axes;
 pub mod buffers;
+pub mod camera;
+pub mod dson;
 pub mod formula;
 pub mod hd;
 pub mod json;
@@ -23,10 +25,14 @@ pub mod num;
 pub mod package;
 pub mod png;
 pub mod pointcache;
+pub mod pose;
+pub mod record;
 pub mod retarget;
 pub mod rotation;
 pub mod schema;
+pub mod sha1;
 pub mod shells;
+pub mod sliders;
 pub mod strands;
 pub mod subd;
 pub mod text;
@@ -49,6 +55,9 @@ pub enum Error {
     Strands(String),
     Hd(String),
     Cache(String),
+    /// dson.DsonError (a ValueError) and its MorphMismatch
+    Dson(String),
+    MorphMismatch(String),
     /// PackageError: the message and every problem found (its text lists the first 50)
     Package { message: String, errors: Vec<String> },
     /// `struct.error` and `zlib.error`, which the old code let through on a damaged file
@@ -105,6 +114,8 @@ impl fmt::Display for Error {
             | Error::Strands(m)
             | Error::Hd(m)
             | Error::Cache(m)
+            | Error::Dson(m)
+            | Error::MorphMismatch(m)
             | Error::Struct(m)
             | Error::Zlib(m) => f.write_str(m),
             Error::Key(k) => write!(f, "{k:?}"),
@@ -126,12 +137,17 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// `os.path.join(folder, *parts)` for the plain relative names a package uses ("strands/X.bin" split at "/"): each
-/// part added after a separator unless the path already ends with one.
+/// part added after a separator unless the path already ends with one, or (Windows) is a bare drive: `C:` + `data`
+/// is `C:data`, as `ntpath.join` makes it.
 pub fn join_path(folder: &str, parts: &[&str]) -> String {
     let mut out = folder.to_string();
     for part in parts {
         let ends_sep = out.ends_with('/') || (cfg!(windows) && out.ends_with('\\'));
-        if !out.is_empty() && !ends_sep {
+        let bare_drive = cfg!(windows) && {
+            let mut c = out.chars();
+            c.next().is_some() && c.next() == Some(':') && c.next().is_none()
+        };
+        if !out.is_empty() && !ends_sep && !bare_drive {
             out.push(std::path::MAIN_SEPARATOR);
         }
         out.push_str(part);
@@ -159,6 +175,8 @@ mod tests {
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(join_path("C:/pkg", &["strands", "a.bin"]), format!("C:/pkg{sep}strands{sep}a.bin"));
         assert_eq!(join_path("pkg/", &["a.bin"]), "pkg/a.bin");
+        let drive = if cfg!(windows) { "C:data\\x" } else { "C:/data/x" };
+        assert_eq!(join_path("C:", &["data", "x"]), drive);
         assert_eq!(slice_bounds(10, 2, 5), (2, 5));
         assert_eq!(slice_bounds(10, -3, 100), (7, 10));
         assert_eq!(slice_bounds(10, 8, 3), (8, 8));

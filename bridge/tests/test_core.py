@@ -11,6 +11,7 @@ import copy
 import importlib
 import inspect
 import os
+import pathlib
 import re
 import struct
 import sys
@@ -19,11 +20,11 @@ import unittest
 
 import _support
 import dbb_format
-from dbb_format import (_core, arrays, axes, formula, hd, lights, mailbox, package, png, pointcache, retarget, rotation,
-                         schema, shells, strands, subd, synth)
+from dbb_format import (_core, arrays, axes, camera, dson, formula, hd, lights, mailbox, package, png, pointcache, pose,
+                        retarget, rotation, schema, shells, sliders, strands, subd, synth)
 
 MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
-           "pointcache", "package")
+           "pointcache", "package", "camera", "dson", "pose", "sliders")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
@@ -92,6 +93,42 @@ SIGNATURES = {
                 "read_package": "(folder, strict=False, buffers=False)",
                 "resolve_image": "(folder, image)", "utc_now": "()", "write_bytes": "(data, path)",
                 "write_package": "(folder, manifest, objects, strict=True)"},
+    # plan item 29.3; dson's NAME_PATTERN and FOLDER_PATTERN (regex constants) and camera's _C had no user outside them,
+    # here or in DazBlenderMCP, and are gone
+    "camera": {"blender_matrix": "(matrix)", "blender_settings": "(cam, frame=None)", "daz_camera": "(settings, matrix, size)",
+               "daz_matrix": "(matrix)", "fitted": "(settings, size)", "frame_values": "(cam, frame=None)",
+               "object_matrix": "(matrix)", "ortho_height": "(focal, focal_distance)",
+               "project": "(cam, point, frame=None, size=None)", "shift_offset": "(focal, frame_width)"},
+    "dson": {"animated_pose_duf": "(asset_id, frames, fps, start_frame, author='DazBlenderBridge', modified=None)",
+             "compute_deltas": "(base, edited, threshold=1e-05)", "content_asset_id": "(content_dir, file_path)",
+             "file_url": "(path)",
+             "morph_asset_location": "(content_dir, geometry_url, name, author='DazBlenderBridge', file_name=None)",
+             "morph_dsf": "(asset_id, geometry_url, name, label, group, vertex_count, deltas, min_value=0.0, max_value=1.0, "
+                          "author='DazBlenderBridge', modified=None)",
+             "pose_duf": "(asset_id, bones, figure=None, morphs=None, author='DazBlenderBridge', modified=None)",
+             "prop_duf": "(asset_id, name, label, mesh, materials, author='DazBlenderBridge', modified=None)",
+             "quote": "(path)", "read_dson": "(path)",
+             "shape_duf": "(asset_id, morphs, author='DazBlenderBridge', modified=None)", "shown_values": "(shown, own)",
+             "split_faces": "(faces)", "split_url": "(url)", "topology_fingerprint": "(vertex_count, faces)",
+             "uber_channels": "(base_color=(0.8, 0.8, 0.8), base_image=None, metallic=0.0, metallic_image=None, "
+                              "roughness=0.5, roughness_image=None, specular=0.5, normal_image=None, normal_strength=1.0, "
+                              "alpha=1.0, alpha_image=None)",
+             "unquote": "(url)", "write_dson": "(path, data, compress=False)"},
+    "pose": {"channels_from_local": "(bone, local, near=None)",
+             "channels_from_world": f"(skeleton, world_by_bone, object_matrix={pose.IDENTITY!r}, near=None)",
+             "compose": "(bone, parent, local, center=None)",
+             "current_centers": "(skeleton, driven_pivots, values, point='center')",
+             "deviation": f"(skeleton, pose, object_matrix={pose.IDENTITY!r}, centers=None)",
+             "local_from_world": "(bone, parent, world)", "local_matrix": "(bone, bone_pose, center=None)",
+             "mat_inverse": "(m)", "mat_mul": "(a, b)", "rigid_inverse": "(m)", "translation": "(t)",
+             "world_matrices": f"(skeleton, pose, object_matrix={pose.IDENTITY!r}, centers=None)",
+             # animation's until plan item 29.3's second commit moves it to Rust too
+             "_scale_free": "(m)"},
+    "sliders": {"channel_offsets": "(offset_channels, values)", "group_key": "(path)", "helper_name": "(bone, role)",
+                "helper_scale": "(entry, values)", "hidden_name": "(cid)", "modifier_name": "(control_id, figure_name)",
+                "own_pose": "(pose, formulas, own=None)", "own_scale": "(channels, scale)", "property_name": "(name)",
+                "scale_helpers": "(bones, scale_channels)", "scale_values": "(formulas, own=None)",
+                "slider_ids": "(controls)"},
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
@@ -119,10 +156,16 @@ CONSTANTS = {
     "hd": {"HD_DIR": str},
     "pointcache": {"CACHE_DIR": str, "MAGIC": bytes, "VERSION": int},
     "package": {"Package": type},
+    "camera": {n: float for n in ("DOF_FSTOP_SCALE", "ORTHO_VIEW", "SHIFT_MIN", "SHIFT_PER_FOCAL", "SHIFT_PER_FRAME", "SKEW")},
+    "dson": {"CONSTANT_TOLERANCE": float, "DEFAULT_AUTHOR": str, "DELTA_THRESHOLD": float, "DSF_FILE_VERSION": str,
+             "DUF_FILE_VERSION": str, "POSE_CHANNELS": tuple, "UBER_CHANNELS": dict, "UBER_TYPE": dict},
+    "pose": {"IDENTITY": tuple},
+    "sliders": {"NAME_BYTES": int, "SAME": float},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
           ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
-          ("hd", "HDError"): Exception, ("pointcache", "CacheError"): Exception, ("package", "PackageError"): Exception}
+          ("hd", "HDError"): Exception, ("pointcache", "CacheError"): Exception, ("package", "PackageError"): Exception,
+          ("dson", "DsonError"): ValueError, ("dson", "MorphMismatch"): dson.DsonError}
 CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
 
 
@@ -387,6 +430,9 @@ class ModulesTest(unittest.TestCase):
             for b in (basis, list(basis)):
                 key = arrays.key_coordinates(b, p["morphs"][0]["deltas"])
                 self.assertEqual((key.typecode, key.tobytes()), ("f", array.array("f", co).tobytes()))
+        # the importer hands topology_fingerprint the mesh's faces as a Buffer (plan item 29.3)
+        self.assertEqual(dson.topology_fingerprint(m["vertex_count"], m["faces"]),
+                         dson.topology_fingerprint(pm["vertex_count"], pm["faces"]))
         with self.assertRaises(ValueError):
             arrays.face_values([1], "q")
         with self.assertRaises(OverflowError):
@@ -422,6 +468,82 @@ class ModulesTest(unittest.TestCase):
             self.assertEqual(os.path.normcase(cm.exception.filename),
                              os.path.normcase(os.path.join(d, "cache", "x.pc2")))
 
+
+    def test_pose(self):
+        self.assertIs(type(pose.IDENTITY[0]), tuple)
+        fig = synth.cube_figure()
+        world = pose.world_matrices(fig["skeleton"], fig["pose"])
+        self.assertEqual(list(world), [b["name"] for b in fig["skeleton"]])
+        self.assertEqual((type(world["upper"]), type(world["upper"][0])), (list, list))
+        # an object_matrix of None is the identity (the Python module failed on it; nothing passed it)
+        self.assertEqual(pose.world_matrices(fig["skeleton"], fig["pose"], None), world)
+        got = pose.channels_from_world(fig["skeleton"], world)
+        self.assertEqual(list(got["upper"]), ["rotation", "translation", "scale", "general_scale"])
+        self.assertEqual(got["upper"]["general_scale"], 1.0)
+        self.assertIs(type(pose.translation((1, 2, 3))[0][3]), int)
+        self.assertIs(type(pose.mat_inverse(pose.IDENTITY)[0][0]), float)
+        with self.assertRaisesRegex(ValueError, "singular"):
+            pose.mat_inverse([[0] * 4] * 4)
+        # `values` is read with values[cid]: its own exception comes through
+        fig = synth.cube_figure(sliders=True)
+        with self.assertRaises(KeyError):
+            pose.current_centers(fig["skeleton"], fig["driven_pivots"], {})
+
+    def test_camera(self):
+        manifest, objects = synth.cube_figure_package()
+        synth.add_cube_cameras(manifest, objects)
+        cam = manifest["cameras"][0]
+        self.assertIs(type(camera.frame_values(cam)), tuple)
+        settings = camera.blender_settings(cam)
+        m = camera.blender_matrix(cam["world_matrix"])
+        self.assertEqual((type(settings), type(m), type(m[0])), (dict, list, list))
+        rec, problems = camera.daz_camera(settings, m, cam["render_size"])
+        self.assertEqual((type(rec), problems), (dict, []))
+        self.assertEqual((type(camera.fitted(settings, (800, 450))), type(camera.daz_matrix(m))), (tuple, tuple))
+        self.assertIs(type(camera.project(cam, (0.0, 10.0, 0.0))), tuple)
+        eye = [r[3] for r in cam["world_matrix"][:3]]
+        self.assertIsNone(camera.project(cam, [2 * eye[0], 2 * eye[1] - 10.0, 2 * eye[2]]))  # behind the camera
+
+    def test_sliders(self):
+        fig = synth.cube_figure(sliders=True)
+        before = copy.deepcopy(fig["pose"])
+        got, changed = sliders.own_pose(fig["pose"], fig, {"CubeFigure:Smile": 0.5})
+        self.assertEqual((type(got), type(changed)), (list, int))
+        self.assertIsNot(got[0], fig["pose"][0])
+        self.assertEqual(fig["pose"], before)  # new dicts: the pose given is left as it was
+        off = sliders.channel_offsets(fig["offset_channels"], synth.cube_slider_values())
+        self.assertIs(type(off[("upper", "rotation")]), list)
+        with self.assertRaises(KeyError):  # `values` is read with values[cid]
+            sliders.channel_offsets(fig["offset_channels"], {})
+        bones = [{"name": "a", "parent": None, "inherits_scale": True}]
+        self.assertEqual(sliders.scale_helpers(bones, [{"bone": "a", "control": "s"}]), {"a": (["s"], [])})
+        self.assertEqual(sliders.scale_values({"controls": [], "scale_channels": []}), {})
+        self.assertIs(type(sliders.own_scale({"scale": [1, 1, 1], "general_scale": 1.0}, (2.0, 1.0))["scale"]), list)
+
+    def test_dson(self):
+        g9 = "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1"
+        self.assertEqual(dson.compute_deltas([(0, 0, 0)], [(0, 1, 0)]), [[0, 0, 1, 0]])
+        self.assertIs(type(dson.compute_deltas([(0, 0, 0)], [(0, 1, 0)])[0]), list)
+        with self.assertRaises(dson.MorphMismatch):
+            dson.compute_deltas([], [(0, 1, 0)])
+        # a None given is not the default: the Python module told them apart
+        with self.assertRaisesRegex(dson.DsonError, "folder name None"):
+            dson.morph_asset_location("C:/c", g9, "Ok", author=None)
+        for call in (lambda: dson.uber_channels(specular=None), lambda: dson.compute_deltas([], [], threshold=None)):
+            with self.assertRaises(TypeError):
+                call()
+        self.assertEqual(dson.uber_channels(base_color=(1, 0, 0, 1))["diffuse"]["value"], [1.0, 0.0, 0.0])
+        self.assertIs(type(dson.split_faces([[0, 1, 2]])), tuple)
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            path = pathlib.Path(d) / "sub" / "x.duf"
+            dson.write_dson(path, {"a": [1, 2.5, "é"]}, compress=1)  # a path object; any true value compresses
+            self.assertEqual(path.read_bytes()[:2], b"\x1f\x8b")
+            self.assertEqual(dson.read_dson(path), {"a": [1, 2.5, "é"]})
+            with self.assertRaises(FileNotFoundError):
+                dson.read_dson(os.path.join(d, "missing.duf"))
+            path.write_bytes(b'{"a": 1,}')
+            with self.assertRaises(ValueError):
+                dson.read_dson(path)
 
 if __name__ == "__main__":
     unittest.main()

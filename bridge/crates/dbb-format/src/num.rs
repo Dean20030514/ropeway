@@ -546,6 +546,31 @@ pub fn fixed(x: f64, prec: usize) -> String {
     format!("{x:.prec$}")
 }
 
+/// `format(x, "g")` (`f"{x:g}"`): six significant digits, fixed from 1e-4 up to 1e6, else an exponent of at least
+/// two digits; trailing zeros dropped
+pub fn format_g(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    if x == 0.0 {
+        return if x.is_sign_negative() { "-0" } else { "0" }.into();
+    }
+    let strip = |s: String| {
+        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
+    };
+    let sci = format!("{x:.5e}");
+    let (mantissa, exp) = sci.split_once('e').expect("an exponent");
+    let exp: i32 = exp.parse().expect("an integer exponent");
+    if (-4..6).contains(&exp) {
+        strip(format!("{x:.*}", (5 - exp) as usize))
+    } else {
+        format!("{}e{}{:02}", strip(mantissa.to_string()), if exp < 0 { '-' } else { '+' }, exp.abs())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,6 +620,18 @@ mod tests {
         assert!(hypot(&[f64::NAN, f64::INFINITY]).is_infinite());
         assert_eq!(hypot(&[5e-324, 5e-324]), 5e-324); // subnormal: the scaled branch
         assert_eq!(degrees(radians(90.0)), 90.0);
+    }
+
+    #[test]
+    fn g_formatting() {
+        // format(x, "g") of each in Python
+        let xs = [0.0, -0.0, 1.0, 50.0, 35.5, 1e-5, 0.0001, 0.00012345678, 123456.0, 999999.5, 1234567.0, 1e16,
+                  -2.5e-7, 85.0, 24.000001, 1e100, f64::INFINITY, f64::NAN, 0.1 + 0.2];
+        let want = ["0", "-0", "1", "50", "35.5", "1e-05", "0.0001", "0.000123457", "123456", "1e+06", "1.23457e+06",
+                    "1e+16", "-2.5e-07", "85", "24", "1e+100", "inf", "nan", "0.3"];
+        for (x, w) in xs.iter().zip(want) {
+            assert_eq!(format_g(*x), w, "{x}");
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@
 // Genesis 9 (read only; every bone but the hip has inherits_scale false), records its skeleton as dbb_export.js writes
 // it, then sets the poses in POSES (scale per axis and general, translation, rotation on the hip, spine, an arm and a
 // leg) and records each bone's channels and world transform. tests/daz/check_scale.py compares them with
-// src/dbb_format/pose.py.
+// dbb_format.pose (crates/dbb-format/src/pose.rs).
 // Run: cargo xtask daz-run --script tests\daz\probe_scale.dsa --instance Scale --then
 //      tests\daz\check_scale.py
 (function () {

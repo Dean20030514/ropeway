@@ -175,6 +175,13 @@
   - DazBlenderMCP：其余名字不变；从 29.1 起它从本仓库 `src` 导入时要先编好模块；29.2 它用正则读的版本号那行换位置，`tools/validate.py` 换成 `cargo xtask validate`；29.4 `synth` 的几个函数换成 `cargo xtask synth`（2026-12-17 它的第 51 项又加了 `mixamo_skeleton`、`random_motion`、`bvh_text`，29.4 的替代用法要包括这三个）。每处删除前先把替代用法写成文字发给它的会话，等它改好再删。
 - 29.1、29.2 已完成（2026-12-17；29.1 7262f13、f788062、6c6ef6f，29.2 7585a11、b0cc0af、2a36c8d；都没有偏离，和旧版的差异记为局限，“已答复”第 47 条）。剩 29.3、29.4。原范围（用 wheel）、开工前的对照测量、DazBlenderMCP 当时用到的名字和两批的完成摘要在 `history.md`。
 - 2026-12-18 改（用户批准，“已答复”第 54 条；调研第 19 节）：`tools/fake_ifacialmocap.py` 从 29.3 挪到 29.4，和 `synth` 一起换：它的帧来自 `synth.capture_curves`，Rust 版要 `synth` 的样本和发出内容的记录，`tests/blender/test_ifacialmocap_synth.py` 对时间敏感。29.3 分四次提交：C1 SHA-1 加 `pose`、`camera`、`sliders`、`dson`；C2 `arkit`、`facecap`、`ifacialmocap`、`animation`；C3 `material`；C4 `mailbox`（接到 `daz/plugin/mailbox`，在第 32 项前）。`sliders.property_name` 的 SHA-1、`dson.file_url` 的转义（同 `urllib.parse.quote`，DazBlenderMCP 依赖）要逐位一致。
+- 29.3 C1（2026-12-18）：SHA-1 和 `pose`、`camera`、`sliders`、`dson` 换成 Rust；旧模块和 `tests/test_{pose,camera,sliders,dson}.py` 删掉，原有测试改写成 `crates/dbb-format/tests/{pose,camera,sliders,dson}.rs`（60 个），只有 Python 看得到的部分（名字、签名、类型、异常、传 None 和传默认值的区别）在 `tests/test_core.py`；synth 的样本由 `tests/fixture_{pose,sliders,dson}.py` 写出。删之前新模块跑通了旧的 Python 测试（test_pose 18、test_camera 3、test_sliders 9、test_dson 26、test_shape_synth 8）；另用 Blender 自带的 Python 3.13 把 git 里的旧模块和新模块逐个调用对照（26564 次，比较返回值、异常和对参数的改动；含 Bone、BonePose 记录各缺一个字段时每个函数的结果），只有 `read_dson` 读坏文件的 6 次不同，见下面第 1 条。和旧版的差异记为局限，不算偏离：
+  1. `read_dson`：坏 JSON、坏 UTF-8 报 `ValueError`（旧版是它的子类 `JSONDecodeError`、`UnicodeDecodeError`），截断的 gzip 报 `zlib.error`（旧版 `EOFError`），超过 64 位的整数不收。本仓库和 DazBlenderMCP 都没有按这些类型捕获的地方。
+  2. `write_dson(compress=True)` 写出的压缩字节和 Python 的 `gzip.compress` 不同（另一个 deflate 编码器）；头 10 字节和解压后的内容相同，同一份数据每次写出的字节相同。
+  3. 显式传 `object_matrix=None` 当作单位矩阵（旧版报错，没有调用方这样传）；传入的记录在调用开始时整个转换一次，不改调用方的对象；缺的字段和转换出错的字段到读它的地方才报错，和旧版报错的位置相同（只看缺字段时；字段内容有误时可能比旧版早一步报出）。tests/blender 第一遍跑出 `test_animation_export_synth` 拿不带 `parent` 的骨骼调 `local_matrix` 失败，改成这样后补了 `fields_are_read_where_used`。
+  4. `content_asset_id` 在 Windows 上比较路径时按 Rust 的规则转小写，少数字符可能和 Windows 自己的规则（`LCMapStringEx`）不同。
+  5. 删掉的名字：`dson.NAME_PATTERN`、`FOLDER_PATTERN`（正则常量）、`camera._C` 以及各模块的私有名字和导入的名字（如 `utc_now`），本仓库和 DazBlenderMCP 都没有在模块外用到；`pose._scale_free` 暂时留给 `animation.py`，C2 删掉。
+  6. 报错消息以 Python 3.13（Blender 自带的版本）为准；系统 Python 3.15 的除零消息和 gzip 头的 XFL 字节本身就和 3.13 不同。
 
 ### 第 30–32 项（2026-12-17 起草，同日确认）
 

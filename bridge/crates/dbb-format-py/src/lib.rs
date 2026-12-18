@@ -17,16 +17,20 @@ use pyo3::types::{PyBytes, PyFloat, PyInt, PyList, PyTuple};
 
 mod arrays;
 mod axes;
+mod camera;
+mod dson;
 mod formula;
 mod hd;
 mod lights;
 mod package;
 mod png;
 mod pointcache;
+mod pose;
 mod retarget;
 mod rotation;
 mod schema;
 mod shells;
+mod sliders;
 mod strands;
 mod subd;
 mod value;
@@ -37,6 +41,13 @@ pyo3::create_exception!(dbb_format.png, PNGError, PyException);
 pyo3::create_exception!(dbb_format.strands, StrandsError, PyException);
 pyo3::create_exception!(dbb_format.hd, HDError, PyException);
 pyo3::create_exception!(dbb_format.pointcache, CacheError, PyException);
+pyo3::create_exception!(dbb_format.dson, DsonError, PyValueError);
+pyo3::create_exception!(
+    dbb_format.dson,
+    MorphMismatch,
+    DsonError,
+    "The edited mesh cannot become a morph of the original (vertex count differs)."
+);
 
 /// The Python exception for an error of the crate
 pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
@@ -53,6 +64,8 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Strands(m) => StrandsError::new_err(m),
         Error::Hd(m) => HDError::new_err(m),
         Error::Cache(m) => CacheError::new_err(m),
+        Error::Dson(m) => DsonError::new_err(m),
+        Error::MorphMismatch(m) => MorphMismatch::new_err(m),
         Error::Package { message, errors } => package::package_error(py, message, errors),
         Error::Struct(m) => module_error(py, "struct", m),
         Error::Zlib(m) => module_error(py, "zlib", m),
@@ -86,6 +99,35 @@ fn os_error(py: Python<'_>, e: &IoError, path: &str) -> PyErr {
         Ok(PyErr::from_value(oserror.call1((errno, strerror, path))?))
     };
     made().unwrap_or_else(|e| e)
+}
+
+/// An argument whose Python default is not `None`: missing is `Given(None)`, a `None` given is kept
+/// (`Given(Some(None))`), as the Python functions told them apart (signature default `Given(None)`).
+pub(crate) struct Given<'py>(pub(crate) Option<Bound<'py, PyAny>>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Given<'py> {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        Ok(Given(Some(obj.to_owned())))
+    }
+}
+
+/// A Python error a callback raised while the crate ran, kept to raise once it returns
+#[derive(Default)]
+pub(crate) struct Raised(std::cell::RefCell<Option<PyErr>>);
+
+impl Raised {
+    /// Keep ; the crate gets an error it passes back up
+    pub(crate) fn keep(&self, e: PyErr) -> Error {
+        *self.0.borrow_mut() = Some(e);
+        Error::Value("callback failed".into())
+    }
+
+    /// The error to raise for what the crate returned: the callback's own when one raised
+    pub(crate) fn err(&self, py: Python<'_>, e: Error) -> PyErr {
+        self.0.borrow_mut().take().unwrap_or_else(|| err(py, e))
+    }
 }
 
 /// A crate result as a Python one
@@ -264,6 +306,7 @@ pub(crate) fn bytes_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    // by batch of plan item 29: 29.1, 29.2, 29.3
     let subs = [
         axes::module(py)?,
         formula::module(py)?,
@@ -279,6 +322,10 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         hd::module(py)?,
         pointcache::module(py)?,
         package::module(py)?,
+        camera::module(py)?,
+        dson::module(py)?,
+        pose::module(py)?,
+        sliders::module(py)?,
     ];
     let mut names = Vec::new();
     for sub in &subs {

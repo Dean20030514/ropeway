@@ -30,8 +30,9 @@ struct Parser<'a> {
     text: &'a str,
     b: &'a [u8],
     i: usize,
-    /// `parse_constant` for NaN, Infinity and -Infinity: the message of the ValueError it raises
-    constant: &'a dyn Fn(&str) -> String,
+    /// `parse_constant` for NaN, Infinity and -Infinity: the message of the ValueError it raises (None: they are
+    /// floats, as `json.loads` without it reads them)
+    constant: Option<&'a dyn Fn(&str) -> String>,
 }
 
 type PResult<T> = std::result::Result<T, String>;
@@ -79,11 +80,21 @@ impl<'a> Parser<'a> {
                 self.i += 5;
                 Ok(Value::Bool(false))
             }
-            b'N' if self.b[self.i..].starts_with(b"NaN") => Err((self.constant)("NaN")),
-            b'I' if self.b[self.i..].starts_with(b"Infinity") => Err((self.constant)("Infinity")),
-            b'-' if self.b[self.i..].starts_with(b"-Infinity") => Err((self.constant)("-Infinity")),
+            b'N' if self.b[self.i..].starts_with(b"NaN") => self.constant_value("NaN", f64::NAN),
+            b'I' if self.b[self.i..].starts_with(b"Infinity") => self.constant_value("Infinity", f64::INFINITY),
+            b'-' if self.b[self.i..].starts_with(b"-Infinity") => self.constant_value("-Infinity", f64::NEG_INFINITY),
             b'-' | b'0'..=b'9' => self.number(start),
             _ => self.err("Expecting value", start),
+        }
+    }
+
+    fn constant_value(&mut self, name: &str, x: f64) -> PResult<Value> {
+        match self.constant {
+            Some(c) => Err(c(name)),
+            None => {
+                self.i += name.len();
+                Ok(Value::Float(x))
+            }
         }
     }
 
@@ -281,6 +292,15 @@ impl<'a> Parser<'a> {
 /// `json.loads(text, parse_constant=...)`: the value, or the message of the error Python raised (`constant` gives the
 /// message for NaN, Infinity and -Infinity)
 pub fn loads(text: &str, constant: &dyn Fn(&str) -> String) -> std::result::Result<Value, String> {
+    parse(text, Some(constant))
+}
+
+/// `json.loads(text)`: NaN, Infinity and -Infinity are floats
+pub fn loads_any(text: &str) -> std::result::Result<Value, String> {
+    parse(text, None)
+}
+
+fn parse(text: &str, constant: Option<&dyn Fn(&str) -> String>) -> std::result::Result<Value, String> {
     let mut p = Parser { text, b: text.as_bytes(), i: 0, constant };
     if text.starts_with('\u{feff}') {
         return p.err("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0);
@@ -316,8 +336,22 @@ pub fn utf8_error(data: &[u8], e: &std::str::Utf8Error) -> String {
 /// separators "," and ": ". ValueError for a float that is not finite, TypeError for a value of another type.
 pub fn dumps(v: &Value, pretty: bool) -> Result<String> {
     let mut out = String::new();
-    write(&mut out, v, pretty, 0)?;
+    write(&mut out, v, Style { pretty, ascii: true }, 0)?;
     Ok(out)
+}
+
+/// `json.dumps(v, ensure_ascii=False, allow_nan=False, separators=(",", ":"))`: compact, characters beyond ASCII as
+/// they are (control characters, `"` and `\` still escaped)
+pub fn dumps_unicode(v: &Value) -> Result<String> {
+    let mut out = String::new();
+    write(&mut out, v, Style { pretty: false, ascii: false }, 0)?;
+    Ok(out)
+}
+
+#[derive(Clone, Copy)]
+struct Style {
+    pretty: bool,
+    ascii: bool,
 }
 
 fn newline(out: &mut String, level: usize) {
@@ -327,16 +361,17 @@ fn newline(out: &mut String, level: usize) {
     }
 }
 
-fn write(out: &mut String, v: &Value, pretty: bool, level: usize) -> Result<()> {
+fn write(out: &mut String, v: &Value, style: Style, level: usize) -> Result<()> {
+    let pretty = style.pretty;
     match v {
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
         Value::Bool(false) => out.push_str("false"),
         Value::Int(i) => out.push_str(&i.to_string()),
         Value::Float(f) => float(out, *f)?,
-        Value::Str(s) => string(out, s),
-        Value::List(items) => list(out, items, pretty, level)?,
-        Value::Arr(a) => list(out, &a.to_lists(), pretty, level)?,
+        Value::Str(s) => string(out, s, style.ascii),
+        Value::List(items) => list(out, items, style, level)?,
+        Value::Arr(a) => list(out, &a.to_lists(), style, level)?,
         Value::Dict(d) => {
             if d.is_empty() {
                 out.push_str("{}");
@@ -350,9 +385,9 @@ fn write(out: &mut String, v: &Value, pretty: bool, level: usize) -> Result<()> 
                 if pretty {
                     newline(out, level + 1);
                 }
-                string(out, k);
+                string(out, k, style.ascii);
                 out.push_str(if pretty { ": " } else { ":" });
-                write(out, item, pretty, level + 1)?;
+                write(out, item, style, level + 1)?;
             }
             if pretty {
                 newline(out, level);
@@ -360,14 +395,15 @@ fn write(out: &mut String, v: &Value, pretty: bool, level: usize) -> Result<()> 
             out.push('}');
         }
         Value::Other(o) => match &o.items {
-            Some(items) => list(out, items, pretty, level)?,
+            Some(items) => list(out, items, style, level)?,
             None => return Err(Error::Type(format!("Object of type {} is not JSON serializable", o.type_name))),
         },
     }
     Ok(())
 }
 
-fn list(out: &mut String, items: &[Value], pretty: bool, level: usize) -> Result<()> {
+fn list(out: &mut String, items: &[Value], style: Style, level: usize) -> Result<()> {
+    let pretty = style.pretty;
     if items.is_empty() {
         out.push_str("[]");
         return Ok(());
@@ -380,7 +416,7 @@ fn list(out: &mut String, items: &[Value], pretty: bool, level: usize) -> Result
         if pretty {
             newline(out, level + 1);
         }
-        write(out, item, pretty, level + 1)?;
+        write(out, item, style, level + 1)?;
     }
     if pretty {
         newline(out, level);
@@ -398,8 +434,9 @@ fn float(out: &mut String, f: f64) -> Result<()> {
     Ok(())
 }
 
-/// A str as json.dumps writes it with ensure_ascii: printable ASCII as it is, the rest escaped
-fn string(out: &mut String, s: &str) {
+/// A str as json.dumps writes it: with ensure_ascii printable ASCII as it is and the rest escaped, without it only
+/// control characters escaped
+fn string(out: &mut String, s: &str, ascii: bool) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -411,6 +448,7 @@ fn string(out: &mut String, s: &str) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(c),
+            c if !ascii && c >= ' ' => out.push(c),
             c => {
                 let mut units = [0u16; 2];
                 for u in c.encode_utf16(&mut units) {

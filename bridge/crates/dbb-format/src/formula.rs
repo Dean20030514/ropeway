@@ -25,6 +25,7 @@
 //! it, kept in the field until then), sources that are not controls are handed back by index.
 
 use crate::num::{self, Float, Num};
+use crate::value::Value;
 use crate::{Error, Result};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1070,6 +1071,181 @@ pub fn plan_drivers(
         put(&mut drivers, c, st.done[&c].clone());
     }
     Ok((drivers, order))
+}
+
+// ------------------------------------------------------------------ records, for callers in Rust (plan item 29.3)
+
+/// Ids interned by value, as a Python dict keys them (a str by its text; equal numbers share one)
+#[derive(Default)]
+pub struct Interner {
+    keys: Vec<Value>,
+    index: HashMap<String, Id>,
+}
+
+impl Interner {
+    fn key(v: &Value) -> String {
+        match v {
+            Value::Str(s) => format!("s{s}"),
+            v => match v.num_or_bool() {
+                Some(n) => format!("n{}", num::repr(n.f())),
+                None => format!("r{}", v.repr()),
+            },
+        }
+    }
+
+    pub fn intern(&mut self, v: &Value) -> Id {
+        let k = Interner::key(v);
+        if let Some(&id) = self.index.get(&k) {
+            return id;
+        }
+        let id = self.keys.len();
+        self.keys.push(v.clone());
+        self.index.insert(k, id);
+        id
+    }
+
+    /// The id of a key already interned
+    pub fn find(&self, v: &Value) -> Option<Id> {
+        self.index.get(&Interner::key(v)).copied()
+    }
+
+    pub fn value(&self, id: Id) -> &Value {
+        &self.keys[id]
+    }
+}
+
+impl Names for Interner {
+    fn repr(&self, id: Id) -> String {
+        self.keys[id].repr()
+    }
+    fn str(&self, id: Id) -> String {
+        self.keys[id].py_str()
+    }
+}
+
+/// Controls as records: `{c["id"]: c for c in controls}` (a later record of an id replaces the earlier one and keeps
+/// its place), fields read as the binding reads a Python record's, an error reading one raised where it is used.
+/// Sources that are not controls (bone channels) are kept in `sources`, by the index `Source::Other` holds.
+#[derive(Default)]
+pub struct Records {
+    order: Vec<Id>,
+    map: HashMap<Id, Rc<Control>>,
+    pub records: HashMap<Id, Value>,
+    pub sources: Vec<Value>,
+}
+
+fn rec_field<'a>(d: &'a Value, key: &str) -> Result<&'a Value> {
+    match d {
+        Value::Dict(dict) => dict.get(key).ok_or_else(|| Error::Key(key.to_string())),
+        v => Err(Error::Type(format!("'{}' object is not subscriptable", v.type_name()))),
+    }
+}
+
+fn rec_num(v: &Value) -> Result<Num> {
+    v.num_or_bool().ok_or_else(|| Error::Type(format!("unsupported operand type for arithmetic: '{}'", v.type_name())))
+}
+
+fn rec_items(v: &Value) -> Result<Vec<Value>> {
+    match v {
+        Value::List(_) | Value::Arr(_) => Ok(v.items().into_owned()),
+        Value::Other(o) if o.items.is_some() => Ok(o.items.clone().unwrap_or_default()),
+        v => Err(Error::Type(format!("'{}' object is not iterable", v.type_name()))),
+    }
+}
+
+impl Records {
+    /// The controls of a list of Control records
+    pub fn new(controls: &[Value], ids: &mut Interner) -> Result<Records> {
+        let mut out = Records::default();
+        for c in controls {
+            let id = ids.intern(rec_field(c, "id")?);
+            let control = out.control(c, ids);
+            if !out.map.contains_key(&id) {
+                out.order.push(id);
+            }
+            out.map.insert(id, Rc::new(control));
+            out.records.insert(id, c.clone());
+        }
+        Ok(out)
+    }
+
+    /// An input record as the crate takes it (`source` interned or kept)
+    pub fn input(&mut self, o: &Value, ids: &mut Interner) -> Input {
+        let source = rec_field(o, "source").map(|s| match s.get("control") {
+            Some(c) => Source::Control(ids.intern(c)),
+            None => {
+                self.sources.push(s.clone());
+                Source::Other(self.sources.len() - 1)
+            }
+        });
+        let parse_op = |v: &Value| match v.as_str().and_then(Op::parse) {
+            Some(op) => op,
+            None => Op::Other(v.repr()),
+        };
+        let parse_interp = |v: &Value| match v.as_str().and_then(Interp::parse) {
+            Some(i) => i,
+            None => Interp::Other(v.repr()),
+        };
+        let keys = rec_field(o, "keys").cloned().and_then(|k| {
+            if !k.truthy() {
+                return Ok(vec![]);
+            }
+            Ok(rec_items(&k)?
+                .iter()
+                .map(|key| {
+                    let at = |i: usize| -> Result<f64> {
+                        let xs = rec_items(key)?;
+                        Ok(rec_num(xs.get(i).ok_or_else(|| Error::Index("list index out of range".into()))?)?.f())
+                    };
+                    [at(0), at(1)]
+                })
+                .collect())
+        });
+        Input {
+            origin: None,
+            op: rec_field(o, "op").map(parse_op),
+            source,
+            scalar: rec_field(o, "scalar").and_then(rec_num),
+            addend: rec_field(o, "addend").and_then(rec_num),
+            keys,
+            interpolation: rec_field(o, "interpolation").map(parse_interp),
+        }
+    }
+
+    fn control(&mut self, c: &Value, ids: &mut Interner) -> Control {
+        let inputs = rec_field(c, "inputs").and_then(rec_items).map(|l| l.iter().map(|i| self.input(i, ids)).collect());
+        Control {
+            value: rec_field(c, "value").and_then(rec_num),
+            clamped: rec_field(c, "clamped").map(Value::truthy),
+            min: rec_field(c, "min").and_then(rec_num),
+            max: rec_field(c, "max").and_then(rec_num),
+            inputs,
+        }
+    }
+
+    /// `controls[id]`
+    pub fn get_control(&self, id: Id) -> Option<&Rc<Control>> {
+        self.map.get(&id)
+    }
+}
+
+impl Controls for Records {
+    fn ids(&mut self) -> FResult<Vec<Id>> {
+        Ok(self.order.clone())
+    }
+
+    fn get(&mut self, id: Id) -> FResult<Option<Rc<Control>>> {
+        Ok(self.map.get(&id).cloned())
+    }
+}
+
+/// An FErr as the error it stands for (a KeyError names the caller's key)
+pub fn error_of(e: FErr, ids: &Interner, raised: Option<Error>) -> Error {
+    match e {
+        FErr::E(e) => e,
+        FErr::Key(id) => Error::Key(ids.value(id).py_str()),
+        FErr::Callback => raised.unwrap_or_else(|| Error::Value("formula: lost error".into())),
+    }
 }
 
 #[cfg(test)]

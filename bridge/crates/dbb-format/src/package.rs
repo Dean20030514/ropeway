@@ -39,7 +39,7 @@ pub fn normpath(path: &str) -> String {
 }
 
 /// `ntpath.splitroot` of a path already using `\`
-fn nt_splitroot(p: &str) -> (&str, &str, &str) {
+pub(crate) fn nt_splitroot(p: &str) -> (&str, &str, &str) {
     let b = p.as_bytes();
     if b.first() == Some(&b'\\') {
         if b.get(1) == Some(&b'\\') {

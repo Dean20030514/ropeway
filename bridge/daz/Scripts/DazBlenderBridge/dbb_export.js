@@ -736,7 +736,7 @@ const SHAPE_KEY_BYTES = 12; // a Blender shape key holds every vertex: 3 float32
 
 function scaleHelperBones(bones, scaled) {
     // the bones Blender gives a scale helper when `scaled` (name -> true) get scale channels: those and the bones that
-    // do not inherit scale under one (src/dbb_format/sliders.py scale_helpers); bones: [{ name, parent, inherits }]
+    // do not inherit scale under one (crates/dbb-format/src/sliders.rs scale_helpers); bones: [{ name, parent, inherits }]
     const by = {};
     bones.forEach(function (b) { by[b.name] = b; });
     const memo = {};

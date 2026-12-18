@@ -152,7 +152,7 @@ Block before anything else, so the record tables, the rules and every program af
   this formula does, but its linear part is `Q * (O R O^-1) * (O S O^-1)` with `Q` the rotation of `W_parent`'s linear
   part (polar decomposition): a scaled parent moves it without scaling it. The figure's own scale (in
   `Object.world_matrix`) reaches every bone: Genesis 9 scaled to 0.9 has every bone at world scale 0.9 (2026-12-11).
-  `src/dbb_format/pose.py` implements this;
+  `crates/dbb-format/src/pose.rs` (`dbb_format.pose`) implements this;
   measured on Genesis 9 in Daz Studio 6.26 (138 bones, 3 poses) within 2.1e-5 cm, with scaled bones (2026-12-06,
   2 poses, per-axis and general scale on the hip, spine, arm and leg) within 2.7e-5 cm (full inheritance: 17.7 cm
   off), and with the shapes of three characters (figure scaled to 0.915-0.951, 112 bones scaled) within 3e-5 cm.
@@ -739,7 +739,7 @@ to the exporter, and with its option `allCameras` every camera in the scene; a p
 - `world_matrix` is the camera node's `getWSTransform()` (not moved by the node's origin, unlike
   `Object.world_matrix`): the camera sits at its translation and looks down its local -Z axis with +Y up, as Blender's
   cameras do. `parent` and `parent_bone` say what it hangs on in Daz; `world_matrix` already holds where that puts it.
-- The image, as Iray renders it (measured on markers in DS 6.26, 31 shots; `src/dbb_format/camera.py` holds the model,
+- The image, as Iray renders it (measured on markers in DS 6.26, 31 shots; `crates/dbb-format/src/camera.rs` holds the model,
   `project()` where a point lands):
   - Frame Width is the height of the image, whatever its aspect (landscape, portrait, square): a point at camera-space
     `(x, y, z)`, `z < 0`, lands `focal_length × x / -z` mm right of the image's centre on a frame `frame_width` mm

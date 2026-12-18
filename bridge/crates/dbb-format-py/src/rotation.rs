@@ -34,7 +34,7 @@ fn matrix3(r: &Bound<'_, PyAny>) -> PyResult<[[f64; 3]; 3]> {
 }
 
 /// `old[i]` for i < 3
-fn indexed3(o: &Bound<'_, PyAny>) -> PyResult<[Num; 3]> {
+pub(crate) fn indexed3(o: &Bound<'_, PyAny>) -> PyResult<[Num; 3]> {
     Ok([num(&at(o, 0)?)?, num(&at(o, 1)?)?, num(&at(o, 2)?)?])
 }
 

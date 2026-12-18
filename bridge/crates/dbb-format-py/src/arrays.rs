@@ -158,7 +158,7 @@ fn blender_points<'py>(py: Python<'py>, vertices: &Bound<'py, PyAny>, double: bo
 }
 
 /// (sizes, corners) of a list of faces (Mesh.faces, UVSet.face_indices: a Buffer or lists of indices)
-fn polys(o: &Bound<'_, PyAny>) -> PyResult<(Vec<u32>, Vec<u32>)> {
+pub(crate) fn polys(o: &Bound<'_, PyAny>) -> PyResult<(Vec<u32>, Vec<u32>)> {
     if let Some(b) = buffer_arr(o)
         && let Arr::Polys { sizes, corners } = b.get().arr()
     {

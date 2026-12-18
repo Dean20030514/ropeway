@@ -27,7 +27,7 @@ MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模�
 | foldhash | 0.2.0 | Zlib |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
-| indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
@@ -48,7 +48,7 @@ MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模�
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | MIT OR Apache-2.0 |
-| zlib-rs | 0.6.9 | Zlib |
+| zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
 
 ## 从 DazBlenderBridge 改写来的代码

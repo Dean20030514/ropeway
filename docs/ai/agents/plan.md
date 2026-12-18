@@ -90,6 +90,7 @@
 - 做法：根目录一个 `Cargo.toml`（两边共 10 个 crate）、一个 `Cargo.lock`、一个 `.cargo\config.toml`（输出目录、`-j 4`、测试线程 4）。两个都叫 `xtask` 的包改名（如 `mcp-xtask`、`bridge-xtask`），子目录的 `.cargo\config.toml` 只留别名，在各自子目录里 `cargo xtask <命令>` 照旧；写死输出目录的代码跟着改：本项目的 `build\rust`；Ferry 补：Ferry 写死 `target` 的不止 `xtask/src/pymodule.rs:35`（有 `CARGO_TARGET_DIR` 时用它），还有 `crates/dbb-format/tests/common/mod.rs:102`（`CARGO_MANIFEST_DIR/../../target/synth-fixtures`）、`tests/synth_fixtures.py`（默认写 `target/synth-fixtures`）、`xtask/src/check.rs`（注释和调 `synth_fixtures` 的地方）、`xtask/src/release.rs:547`（`root/target/<triple>/release/ferry-install.exe`）；各自的 check 只跑自己的 crate。
 - 验收：两边的 check 全过；`cargo tree -p dbmcp` 仍然没有 PyO3；两边编出的 exe、`.pyd`、DLL 和改前相同，或只差嵌进去的路径（逐个列出）。
 - 时机（Ferry 补）：Ferry 等本项做完才接着做它的 crate（29.3、29.4），两边碰不上。
+- 2026-12-18 定（用户在 Ferry 的会话里选，Ferry 规划“已答复”第 54 条；调研见 Ferry 的调研第 19 节）：`[profile]` 只读根清单，`release` 保持默认（Ferry 的产物不变），另加 `[profile.mcp-release]`（`inherits = "release"`，`lto = true`、`codegen-units = 1`、`strip = true`，即本项目现在的 release），本项目的发布构建改用 `--profile mcp-release`。没选两边共用本项目的设置（Ferry 的 DLL、`.pyd`、`ferry-install.exe` 都会变）。验收里“编出的产物和改前相同”照旧：本项目按 `mcp-release` 比。
 
 ### 57. 两边各一份的代码合成一份（含原第 43 项）
 

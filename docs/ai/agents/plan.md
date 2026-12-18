@@ -1,6 +1,6 @@
 # 规划（仓库根目录：合并和跨两边的项）
 
-> 状态（2026-12-18）：第 55 项进行中：两个仓库已合成 `DazBlender`（合并提交 `32a4a8b`），根目录的文件、两边跟着改的和跨两边的实测都做完了，进展见第 55 项末尾；剩用户的几步。之后的顺序 55 → 56 → mcp 52 → 57 → mcp 41 → 58 → mcp 53，mcp 54 照旧由用户定。2026-12-18 两边各自选了本轮的任务：第 56 项由 Ferry 的会话做，排在它的第 31、34 项之后；mcp 的草稿把顺序改成 mcp 59 → 60 → 52 → 61 → 62 → 63 → 56 → 57 → mcp 41 → mcp 64 → 58 → mcp 53（mcp 规划的待答问题 AM），第 57、58 项加了调研的补充，候选 p 起草成第 65 项（待答问题 AN）；都待确认。
+> 状态（2026-12-18）：第 55 项进行中：两个仓库已合成 `DazBlender`（合并提交 `32a4a8b`），根目录的文件、两边跟着改的和跨两边的实测都做完了，进展见第 55 项末尾；剩用户的几步。之后的顺序 55 → 56 → mcp 52 → 57 → mcp 41 → 58 → mcp 53，mcp 54 照旧由用户定。2026-12-18 两边各自选了本轮的任务：第 56 项由 Ferry 的会话做，排在它的第 31、34 项之后；mcp 的草稿把顺序改成 mcp 59 → 60 → 52 → 61 → 62 → 63 → 56 → 57 → mcp 41 → mcp 64 → 58 → mcp 53（mcp 规划的待答问题 AM），第 57、58 项加了调研的补充，同日确认（mcp 规划的“已答复（2026-12-18，本轮选题）”）；候选 p 起草成第 65 项，待答（待答问题 AN）。
 >
 > 本文件管两个仓库的合并和以后跨两边的项；两边自己的项照旧在 [`mcp/docs/ai/agents/plan.md`](../../../mcp/docs/ai/agents/plan.md)、[`bridge/docs/ai/agents/plan.md`](../../../bridge/docs/ai/agents/plan.md)（待答问题 AL）。第 55–58 项、它们的两节“已答复”和待答问题 AI–AL 是 2026-12-17 晚在 DazBlenderMCP 的规划里起草和确认的，2026-12-18 原样移到这里，编号照旧。移来的原文里：“本项目”指 DazBlenderMCP（`mcp\`），没标哪边的项号（52、41、43、44、53 等）是它的规划项，“Ferry 第 N 项”是 `bridge\` 的；文件路径相对 `mcp\`，标了 Ferry 的相对 `bridge\`。
 
@@ -98,7 +98,7 @@
 - 验收：每样换完两边的测试全过，用到它的实测各重跑一次；报告删了多少行。信箱部分：
   - 本项目：第 2 项和第 29d 项（中止渲染）的验收；新插件装进真实 DAZ 每次另问。
   - Ferry 补（它 `acceptance-commands.md` 第 28 项的几行）：`cargo test -p dbb-mailbox`；`cargo xtask build-daz-plugin --sdk <DS6 SDK>`（C++ 测试、`dumpbin /exports` 和 `/dependents`）；编好的 DLL 复制进 plugins（Ferry 的 DLL 有长期同意，用户点 UAC）；然后 `python -I tests/link_g9.py --plugin`、`python -I tests/link_g9.py --quick --plugin`，和 12.1 的菜单项那一行（`daz-run tests\daz\quick_action.dsa`，`{"plugin": true}`）。`link_g9` 同时起 DAZ 和 Blender，每次算一组重任务。
-- 2026-12-18 加（mcp 的调研第二十七节，草稿，随 mcp 规划的待答问题 AM 确认）：
+- 2026-12-18 加（mcp 的调研第二十七节，随 mcp 规划的待答问题 AM 同日确认）：
   - 量过的：SHA-256 两份逐字节相同，测试也相同（约 −135 行）；zip 写入部分相同，Ferry 多 `names()` 和一个样本测试，本项目的 `crc32` 还给第 22 项算 PNG 的 CRC（约 −235）；Windows 辅助四份（`rust\src\win.rs`、Ferry 安装程序的 `win.rs`、两边 xtask 的 `win.rs`）加本项目的 Job Object（约 −530，动两个发给用户的 exe）；daz-run 本项目的是 Ferry 的超集（约 −600，两边各起一次隔离 DAZ）。共约 −1,500 行，放在根目录的 `crates\`，顺序 sha256 → zip → Windows 辅助 → daz-run。
   - 注意：读注册表的两种返回形状里，xtask 把别的类型写成 `"type N: <hex>"`，daz-run 拿它比较 DazScriptServer 的设置前后，合并后要保留类型和字节；Ferry 的要在 Linux 的 CI 上编（`cfg(windows)` 加替身），本项目只在 Windows 上编；只有本项目有这些函数的测试。
   - 信箱（照旧等 Ferry 第 32 项）：能共用的是只用标准库的收件核心，做成普通的 lib，另加一个很薄的 staticlib 包（cargo#4280、#3169；Firefox 的 `gkrust` 这样做）。
@@ -109,7 +109,7 @@
 - 开工时先问用户产品形态：两个发布包，各自的安装程序共用代码；还是一个包、一个安装程序、两样可选。现在是 Ferry 的 `ferry-install.exe` 和本项目的 `dbmcp.exe install` 两套，加上本项目的三个 `.cmd`（原第 44 项）。
 - 不是发布：只改安装程序和包的构建，发布照旧等用户要求。
 - 验收：本项目 `cargo xtask accept install 6`；Ferry 补：`cargo test -p ferry-install`（含 `--ignored` 的真实 Blender 测试）和它第 22 项的发布验收 `python -I tests/accept_release.py`（重任务；要编好的 DLL 和 `cargo xtask build-release` 的发布包）。真实环境装不装另问（第 53 项）。
-- 2026-12-18 加（mcp 的调研第二十七节，草稿，随 mcp 规划的待答问题 AM 确认）：
+- 2026-12-18 加（mcp 的调研第二十七节，随 mcp 规划的待答问题 AM 同日确认）：
   - 要换掉的 `.cmd` 是五个：本项目的三个，加 Ferry 的 `install.cmd`、`uninstall.cmd`。
   - 双击 exe：别的 Rust、Go 工具多用 `GetConsoleProcessList == 1` 判断；从浏览器的下载列表或 SmartScreen 启动时父进程不是资源管理器，所以只看进程数；rustup-init 不判断，一律等回车。Windows Terminal 当默认终端时这个值是多少没找到第一手证据，开工时在本机实测。成功和失败都等回车。
   - 产品形态开工时照旧先问。调研的建议：一个包、一个安装程序、两部分可选（Ferry 是基础，MCP 默认装），DLL 名、扩展 id、信箱文件夹都不改。参照：mcp-for-blender 一个命令行做全部（登记客户端、装并启用插件、`update` 换旧配置并留 `.bak`）；DAZ 官方的桥每个目标软件一个产品，共用代码静态链接（`DazBridgeUtils`）；DAZ 论坛的抱怨是插件不出现、装到哪个 Blender 不清楚、卸载不干净，不是一个包还是两个。
@@ -145,5 +145,5 @@
   - AJ. 根目录：用户在 Ferry 的会话里按对照表选了 `DazBlender\bridge`、`DazBlender\mcp`（Ferry 的会话转达），本会话确认草稿时一并确认。没选的：沿用 `DazBlenderMCP` 或 `DazBlenderBridge` 当根目录。
   - AK. 合并后改对方子目录里的文件：推荐“要两边在同一次提交里改的，可以直接改，动手前告诉对方的会话”。另一种：照旧一律写成文字发给对方的会话。
   - AL. 规划：用户在 Ferry 的会话里按对照表选了根目录一份、两边各留自己的（Ferry 的会话转达），本会话确认草稿时一并确认。没选的：现在就把两份合成一份。
-- AM（mcp 规划）：mcp 的第 59–64 项草稿和新顺序，连同第 57、58 项的 12-18 补充。
+- AM（mcp 规划）：mcp 的第 59–64 项草稿和新顺序，连同第 57、58 项的 12-18 补充；12-18 同日确认（“照草稿确认（推荐）”）。
 - AN. 第 65 项（候选 p）：推荐现在不做，第 57、58 项做完再定。另一种：排在第 58 项之后做，开工前先量。

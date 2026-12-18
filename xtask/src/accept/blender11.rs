@@ -19,7 +19,7 @@
 use super::blender_versions;
 use super::blender3::tool_names;
 use super::scene::{Tester, allow_python, diff, first, path_text, quits, scene, watch_presence};
-use crate::live::blender::Run;
+use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
 use crate::live::long_call::long_render;
 use crate::live::{at, b64decode, data_of, get, images, jpeg_size, normcase, png_size, py_eq, py_str, round, truthy, write_json};
@@ -38,12 +38,14 @@ fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
     let stop = AtomicBool::new(false);
     let seen: Mutex<Vec<(f64, Value)>> = Mutex::new(Vec::new());
     let cpu: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+    let ages: Mutex<Vec<(f64, f64)>> = Mutex::new(Vec::new());
     let base = Instant::now();
     let unix_base = dbmcp_mailbox::mailbox::now();
     let (inst, client) = (t.inst, t.client);
     let (result, record, t0, t1) = std::thread::scope(|s| {
         s.spawn(|| watch_presence(inst, &stop, &seen, base));
         s.spawn(|| sample_cpu(inst.pid(), &stop, &cpu, base));
+        s.spawn(|| watch_ages(inst, &stop, &ages, base));
         let t0 = base.elapsed().as_secs_f64();
         let arguments = json!({"file": path_text(&file), "engine": "cycles", "max_seconds": seconds});
         let (result, record) =
@@ -87,15 +89,20 @@ fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
     let busy: Vec<bool> =
         seen.iter().filter(|(t, _)| t0 + 5.0 <= *t && *t <= t0 + limit - 5.0).map(|(_, b)| truthy(b)).collect();
     let max_gap = gaps.iter().copied().reduce(f64::max);
-    let ok = max_gap.is_some_and(|g| g < 7.5) && !busy.is_empty() && busy.iter().all(|b| *b);
-    // plan item 50: what Blender itself wrote meanwhile, and the CPU, tell a late heartbeat from a late reader
+    // plan item 50: judged as the server judges a presence (M6), by its own `updated`, and by what Blender wrote
+    // (its presence log); the gaps between the reads, which a reader held up on a fully loaded CPU stretches, and the
+    // CPU are only shown
+    let ages: Vec<f64> =
+        ages.into_inner().unwrap_or_default().into_iter().filter(|(t, _)| t0 <= *t && *t <= t1).map(|(_, a)| a).collect();
+    let max_age = ages.iter().copied().reduce(f64::max).map(|a| round(a, 2));
     let written = presence_log(&inst.file("presence-log.jsonl"), unix_base + t0, unix_base + t1);
+    let ok = stayed_fresh(&ages, written["max_gap"].as_f64(), FRESH_S) && !busy.is_empty() && busy.iter().all(|b| *b);
     let cpu = cpu.into_inner().unwrap_or_default();
     let load = cpu_summary(&cpu);
-    println!("plan item 50: read max gap {max_gap:?}; written {written}; cpu {load}");
+    println!("plan item 50: oldest presence read {max_age:?} s; read max gap {max_gap:?}; written {written}; cpu {load}");
     t.check("the presence stayed fresh and said busy during the whole render (rules B2, M13)", ok,
-        json!({"beats": seen.len(), "max_gap": max_gap,
-            "busy": format!("{}/{}", busy.iter().filter(|b| **b).count(), busy.len()), "written": written, "cpu": load}));
+        json!({"oldest_read": max_age, "reads": ages.len(), "written": written, "busy": format!("{}/{}",
+            busy.iter().filter(|b| **b).count(), busy.len()), "beats": seen.len(), "read_max_gap": max_gap, "cpu": load}));
     records.insert(format!("{} cpu", t.label), json!(cpu));
     let s1 = t.state();
     t.check("after the render the scene's render settings are as before, time limit included (rule B11)",
@@ -153,6 +160,30 @@ pub fn main(mut args: Vec<String>) -> u8 {
     });
     write_json(&run.dir.join("record.json"), &Value::Object(records));
     code
+}
+
+/// How old a presence may be during the render, by its own `updated`, and how far apart Blender may write them: one
+/// and a half times its heartbeat (5 s, rule B2), far inside the 20 s after which the server gives Blender up (M6).
+const FRESH_S: f64 = 7.5;
+
+/// Rule B2 as the server sees it (M6, plan item 50): every presence read during the render at most `limit` s old by
+/// its own `updated`, and the presences Blender wrote (its presence log) at most `limit` s apart.
+fn stayed_fresh(ages: &[f64], written_gap: Option<f64>, limit: f64) -> bool {
+    !ages.is_empty() && ages.iter().all(|a| *a <= limit) && written_gap.is_some_and(|g| g <= limit)
+}
+
+/// Every 0.1 s until `stop`: how old the presence is by its own `updated` (Blender's clock, as the server judges it),
+/// against the time taken just before the read: (seconds since `base`, age in seconds). A reader held up after
+/// taking the time reads a newer presence, never an older one.
+fn watch_ages(inst: &Instance, stop: &AtomicBool, ages: &Mutex<Vec<(f64, f64)>>, base: Instant) {
+    while !stop.load(Ordering::Relaxed) {
+        let (t, now) = (base.elapsed().as_secs_f64(), dbmcp_mailbox::mailbox::now());
+        let updated = inst.presence().and_then(|p| p["updated"].as_str().and_then(dbmcp_mailbox::mailbox::parse_utc));
+        if let Some(updated) = updated {
+            ages.lock().unwrap().push((t, now - updated));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Every second until `stop`: the share of the machine's CPU in use, and the parts of it that the Blender `parent`
@@ -249,5 +280,17 @@ mod tests {
         let samples = [json!({"machine": 50.0, "child": 40.0, "blender": 1.0}), json!({"machine": 100.0, "child": 90.0, "blender": 3.0})];
         let load = cpu_summary(&samples);
         assert_eq!((load["machine"]["max"].clone(), load["child"]["mean"].clone()), (json!(100.0), json!(65.0)));
+    }
+
+    #[test]
+    fn fresh_means_every_read_young_and_every_write_close() {
+        // reads 5 s old at most and writes 5.2 s apart: fresh, however late the reads came (plan item 50)
+        assert!(stayed_fresh(&[0.1, 4.9, 5.0], Some(5.2), FRESH_S));
+        assert!(stayed_fresh(&[7.5], Some(7.5), FRESH_S)); // the limit itself passes
+        // a presence read 8 s old, Blender writing 9 s apart, no log, no reads: not fresh
+        assert!(!stayed_fresh(&[0.2, 8.0], Some(5.1), FRESH_S));
+        assert!(!stayed_fresh(&[0.2, 4.0], Some(9.0), FRESH_S));
+        assert!(!stayed_fresh(&[0.2], None, FRESH_S));
+        assert!(!stayed_fresh(&[], Some(5.0), FRESH_S));
     }
 }

@@ -696,8 +696,12 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   the main thread only. It gets to run because
   Blender lets other threads run while an operator such as a render runs (a 5.3 s Cycles render left at most 0.26 s
   between beats, measured 2026-12-06 in background Blender 5.3.0; `cargo xtask accept blender 4b` checks it with a
-  window); one long call that keeps Python's lock would still stop it, and
-  `run_blender_python` asks for short calls. An error in the timer becomes a status line, never an exception that
+  window; a 90 s Cycles render in a child Blender that kept the CPU at 100% left at most 5.18 s between the
+  presences Blender wrote, ten renders each on 2026-12-17 before and after plan item 50); one long call that keeps
+  Python's lock would still stop it, and `run_blender_python` asks for short calls. For tests, `DBMCP_PRESENCE_LOG`
+  (a file path; unset, nothing is logged) makes the listener append one JSON line per presence it writes (by the
+  heartbeat or the host's thread, when, how long it took, the error) and per tool run's start and end, and one per
+  heartbeat that woke or waited for the state's lock more than 1 s late; the presence itself does not change. An error in the timer becomes a status line, never an exception that
   would unregister the timer.
 - **B3 Reading the scene.** `get_scene_summary` lists the current scene's objects in tree order (roots in scene
   order, then each one's children). `get_object_details` finds `object` by exact name, then by a unique

@@ -338,8 +338,22 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
 - Test side: reading cached geometry at base resolution (`LOD` 0) must put the level back before the next export, or
   that export records subdivision level 0.
 - Loading a morph of the same name onto a target and its graft (`load_graft.dsa`): Daz gives the graft's morph a
-  follow link to the target's (`getFollowProperty()` is the target's morph), yet with both set to 1 by the loader,
-  the target's set to 0 leaves the graft's at 1: each slider moves its own side.
+  follow link to the target's (`getFollowProperty()` is the target's morph; `pointersAreEqual(follow, targetCtl)` is
+  true). The link adds: the graft's `getValue()` is its own value (`getRawValue()`) plus `getFollowValue()`, the
+  target's value minus its default, clamped to the graft's limits (0 to 1 for Blender's morphs); `getLocalValue()` is
+  the own value; `getScaledFollowValue()` needs arguments (not used). Both at own value 1 show 1 only because of the
+  clamp: at 0.5 the graft showed 1 (moved twice as far), and the target at 0 left it at 1. Since plan item 31 the
+  loader gives a following morph the own value at which it shows the package's value, with the limits off for the
+  moment (`showValue`): own value 0 for a graft whose target got the same value, so the graft follows the target's
+  slider afterwards. Measured with `tests/daz/graft_follow.dsa` (Toon Eye Socket, Toon Base Shorts graft; values 1,
+  0.5, 0.25, 0; a saved scene loads back the same; the graft figure's `getFollowModeControl()` is 0,
+  "Redirect Transforms"). The target's morph also goes, by projection, to the figures fitted to it (Genesis 9's
+  eyelashes, tear, eyes, mouth and eyebrows got the eye socket's seam morph).
+- Sending the same morph again (`loadMorph`'s update path, `graft_follow.dsa` info `resend_*`): a morph loaded from
+  a package has its file as `assetUri` (`/C%3A/.../x.dsf#name`, or `/data/...` when the content directory is mapped);
+  once the loader has replaced its deltas, `assetUri` is `#name`, so a third send is refused ("already a morph ...;
+  rename the shape key"). With the package's content directory mapped, Daz loads the morph with the figure (the
+  first send already updates it), and the second send is refused.
 
 ## Daz: hair and shells (DS 6.26, plan item 8.2, `tests/daz/probe_hair.dsa`)
 

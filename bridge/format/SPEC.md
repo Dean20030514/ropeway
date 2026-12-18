@@ -1594,7 +1594,9 @@ What the Blender exporter writes:
   without the key gets a morph that moves only its paired vertices, by the target's deltas: Blender leaves the rest
   of the graft in place, and without a morph of that name Daz would project the target's morph onto it. Two figures
   whose geometry files share a folder get the object name appended to the file name (not to the morph name).
-  "Load from Blender" loads every morph of the package before it sets their values.
+  "Load from Blender" loads every morph of the package before it sets their values, and gives a morph that follows
+  another (Daz links the graft's to the target's, and adds the target's value) the own value at which it shows its
+  `value`.
 - Before writing a morph the exporter checks that the mesh still has Daz's vertices: the vertex count equals
   `Source.vertex_count`, and the topology fingerprint (SHA-1 of the little-endian int32 sequence vertex count, face
   count, then per face its corner count and vertex indices; `dson.topology_fingerprint`) equals the one the

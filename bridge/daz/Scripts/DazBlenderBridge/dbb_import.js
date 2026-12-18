@@ -228,6 +228,26 @@ function loadMorph(fig, asset, packageDir, warnings) {
     };
 }
 
+function showValue(ctl, value) {
+    // sets the own value of `ctl` at which it shows `value`. Daz clamps the own value plus what the property follows
+    // to the limits, so at a limit the difference is not what the follow link adds: the limits are off for the moment
+    // (a geograft's morph at 1 following its target's at 1 shows 1 with the own value 1 or 0)
+    const clamped = ctl.isClamped();
+    if (clamped) {
+        ctl.setIsClamped(false);
+    }
+    try {
+        const off = value - ctl.getValue();
+        if (Math.abs(off) > TOLERANCE) {
+            ctl.setValue(ctl.getRawValue() + off);
+        }
+    } finally {
+        if (clamped) {
+            ctl.setIsClamped(true);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- poses
 
 // name://@selection[/<bone>]:?<channel>/<axis>/value (a node's channel) or name://@selection#<modifier>:?value/value
@@ -1337,9 +1357,15 @@ function loadPackage(opts) {
                     result.warnings.push(asset.name + ": " + e.message);
                 }
             });
-            loaded.forEach(function (r) {
-                if (r.value !== null && r.value !== undefined) {
-                    r.ctl.setValue(r.value);
+            const valued = loaded.filter(function (r) { return r.value !== null && r.value !== undefined; });
+            valued.forEach(function (r) { r.ctl.setValue(r.value); });
+            dbb.settle();
+            // A morph that follows another (a geograft's morph follows its target's morph of the same name) shows its
+            // own value plus the other's change from its default (plan item 31, platform-facts.md "Daz: geografts"):
+            // it gets the own value at which it shows the package's value, now that the morphs it follows have theirs
+            valued.forEach(function (r) {
+                if (r.ctl.getFollowProperty && r.ctl.getFollowProperty()) {
+                    showValue(r.ctl, r.value);
                 }
             });
             dbb.settle();

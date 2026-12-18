@@ -1,0 +1,395 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 31 acceptance: a geograft's morph follows its target's. Loads what tests/daz/load_graft.dsa loads (Genesis 9
+// with the Toon Eye Socket, Toon Base Shorts with its graft; read only) and, for each package that
+// tests/blender/export_graft_to_daz.py wrote (a morph of the same name on the target and on the graft), loads it with
+// daz/Scripts/DazBlenderBridge/dbb_import.js at the values 1, 0.5, 0.25 and 0. Daz adds the target's value to the
+// graft's (auto-follow), so each time the graft must show the package's value and move by that much of its own morph,
+// not twice as much. Then: the graft follows when the target's value changes after loading; negative controls (the
+// graft's own value set as the loader before plan item 31 did; auto-follow off) fail those checks; and a scene saved
+// with every package at 0.5 loads again with the same values and shapes. Self-checking: result.json's ok is the
+// verdict, its failed lists the checks that failed. Not a check: info.resend_unmapped and info.resend_mapped, the first
+// package sent three times in a new scene, its content directory not mapped, then mapped for this session only
+// (addContentDirectory(dir, false)).
+// Run: cargo xtask daz-run --script tests\daz\graft_follow.dsa --instance GraftFollow
+//          --job work\to-daz-graft\job.json --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9 Toon/Anatomy/Daz Originals/Toon Anatomy/Genesis 9 Toon Eye Socket.duf",
+        "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf",
+    ];
+    const VALUES = [1, 0.5, 0.25, 0];
+    const VALUE_TOL = 1e-6;
+    const CM_TOL = 1e-3;
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {}, packages: [] };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0
+            && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+        out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+        h.finish(dbb, dir, out);
+    }
+    function settle() {
+        for (let i = 0; i < 3; i++) { processEvents(); }
+    }
+
+    const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });
+    const expected = (job.packages || []).map(function (p) { return JSON.parse(dbb.readText(p)); });
+    function loadScene() {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        settle();
+        // the state export_graft.dsa exported at rest: every rotation channel's own value at 0
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        settle();
+        return fig;
+    }
+    // the packages' content directory is not mapped (as in load_graft.dsa): the morphs load by file URL, and loading a
+    // package again updates them (a mapped directory is tried at the end)
+    const fig = step("load", loadScene);
+    if (!fig || !dbbIn || !expected.length) { finish(); return; }
+
+    function cached(node) {
+        processEvents();
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const r = new Array(g.getNumVertices());
+        for (let i = 0; i < r.length; i++) { const v = g.getVertex(i); r[i] = [v.x, v.y, v.z]; }
+        return r;
+    }
+    function minus(a, b) {
+        return a.map(function (p, i) { return [p[0] - b[i][0], p[1] - b[i][1], p[2] - b[i][2]]; });
+    }
+    function scaled(parts) {
+        // sum of [factor, movement] pairs
+        const n = parts[0][1].length;
+        const r = new Array(n);
+        for (let i = 0; i < n; i++) {
+            r[i] = [0, 0, 0];
+            parts.forEach(function (p) {
+                for (let k = 0; k < 3; k++) { r[i][k] += p[0] * p[1][i][k]; }
+            });
+        }
+        return r;
+    }
+    function maxDiff(a, b) {
+        let m = 0;
+        for (let i = 0; i < a.length; i++) {
+            for (let k = 0; k < 3; k++) { m = Math.max(m, Math.abs(a[i][k] - b[i][k])); }
+        }
+        return m;
+    }
+    function maxLen(a) {
+        return maxDiff(a, a.map(function () { return [0, 0, 0]; }));
+    }
+    function ctlOf(node, morph) {
+        const m = node.getObject().findModifier(morph);
+        return m ? m.getValueControl() : null;
+    }
+    function sameProperty(a, b) {
+        // [same, how]: `===` on wrapped properties is not reliable (platform research, 2026-12-18)
+        if (!a || !b) { return [false, "missing"]; }
+        if (typeof pointersAreEqual === "function") { return [!!pointersAreEqual(a, b), "pointersAreEqual"]; }
+        const ea = a.getOwner().elementID, eb = b.getOwner().elementID;
+        if (ea !== undefined && eb !== undefined) {
+            return [ea === eb && String(a.getName()) === String(b.getName()), "elementID"];
+        }
+        return [a === b, "==="];
+    }
+    function morphsOnNodes() {
+        // which nodes carry the packages' morphs, and which of those Daz made itself (projected: no asset file)
+        const names = pks.map(function (pk) { return pk.p.morph; });
+        const r = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            const o = n.getObject ? n.getObject() : null;
+            if (!o) { continue; }
+            const found = [];
+            for (let j = 0; j < o.getNumModifiers(); j++) {
+                const m = o.getModifier(j);
+                const name = String(m.getName());
+                if (names.indexOf(name) >= 0) { found.push(name + (String(m.assetUri || "") ? "" : " (no asset)")); }
+            }
+            if (found.length) { r[String(n.getName())] = found; }
+        }
+        return r;
+    }
+    function describe(ctl) {
+        // what Daz says about a morph's value and its follow link (methods guarded: some are undocumented)
+        const r = { value: ctl.getValue(), raw: ctl.getRawValue() };
+        ["getFollowValue", "getScaledFollowValue", "getLocalValue", "canAutoFollow", "isDynamicallyAutoFollow",
+            "getNumControllers", "isClamped", "getMin", "getMax"].forEach(function (k) {
+            if (typeof ctl[k] === "function") {
+                try { r[k] = ctl[k](); } catch (e) { r[k] = "error: " + e; }
+            }
+        });
+        if (typeof ctl.getAutoFollowTargetUri === "function") {
+            try { r.autoFollowTarget = String(ctl.getAutoFollowTargetUri()); } catch (e) { r.autoFollowTarget = "error"; }
+        }
+        const fp = ctl.getFollowProperty ? ctl.getFollowProperty() : null;
+        try {
+            r.follows = fp ? String(fp.getOwner().getName()) : null;
+        } catch (e) {
+            r.follows = "error: " + e;
+        }
+        return r;
+    }
+    function manifestAt(p, value, tag) {
+        // a copy of the package's manifest with every morph at `value`, in the run folder (the package stays as written)
+        const m = JSON.parse(dbb.readText(p.manifest));
+        m.assets.forEach(function (a) { if (a.type === "morph") { a.value = value; } });
+        new DzDir(dir).mkpath(dir + "/manifests");
+        const path = dir + "/manifests/" + tag + "-" + String(value).replace(".", "_") + ".json";
+        dbb.writeText(path, dbb.asciiJson(m, false));
+        return path;
+    }
+    function removeMorphs(pk) {
+        // a first send each time: once the loader has updated a morph, Daz gives it the URI "#name" and the loader
+        // refuses the next send (info.resend_*, platform-facts.md "Daz: geografts")
+        [pk.host, pk.graft].forEach(function (n) {
+            const o = n.getObject();
+            const m = o.findModifier(pk.p.morph);
+            if (m) { o.removeModifier(m); }
+            if (o.findModifier(pk.p.morph)) { throw new Error("could not remove " + pk.p.morph + " from " + n.getName()); }
+        });
+        settle();
+    }
+    function loadAt(pk, value) {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        const r = dbbIn.loadPackage({ manifest: manifestAt(pk.p, value, pk.tag), pose: false });
+        settle();
+        if (!r.ok) { throw new Error("loadPackage failed: " + JSON.stringify(r.warnings)); }
+        return r;
+    }
+    function shows(pk, value) {
+        // the target and the graft show `value` and their shapes moved by that much of their own morphs
+        const ch = ctlOf(pk.host, pk.p.morph), cg = ctlOf(pk.graft, pk.p.morph);
+        const r = {
+            values: [ch.getValue(), cg.getValue()],
+            errHost: maxDiff(minus(cached(pk.host), pk.h0), scaled([[value, pk.unitHost]])),
+            errGraft: maxDiff(minus(cached(pk.graft), pk.g0), scaled([[value, pk.unitGraft]])),
+        };
+        r.ok = Math.abs(r.values[0] - value) < VALUE_TOL && Math.abs(r.values[1] - value) < VALUE_TOL
+            && r.errHost <= CM_TOL && r.errGraft <= CM_TOL;
+        return r;
+    }
+    function follows(pk, from, to) {
+        // the target's own value changed after loading: the graft shows the new value
+        const ch = ctlOf(pk.host, pk.p.morph), cg = ctlOf(pk.graft, pk.p.morph);
+        ch.setValue(to);
+        settle();
+        const r = { target: ch.getValue(), graft: cg.getValue() };
+        r.ok = Math.abs(r.graft - to) < VALUE_TOL;
+        ch.setValue(from);
+        settle();
+        return r;
+    }
+
+    // every package: unit movements, then the loader at each value
+    const pks = [];
+    expected.forEach(function (e) {
+        e.packages.forEach(function (p) { pks.push({ tag: e.tag + "_" + p.graft, p: p }); });
+    });
+    pks.forEach(function (pk) {
+        const rec = { tag: pk.tag, morph: pk.p.morph, steps: {} };
+        out.packages.push(rec);
+        step(pk.tag, function () {
+            pk.host = Scene.findNode(pk.p.host);
+            pk.graft = Scene.findNode(pk.p.graft);
+            if (!pk.host || !pk.graft) { throw new Error("missing " + pk.p.host + " or " + pk.p.graft); }
+            const followMode = pk.graft.getFollowModeControl ? pk.graft.getFollowModeControl() : null;
+            rec.followMode = followMode ? { value: followMode.getValue(), text: String(followMode.getStringValue
+                ? followMode.getStringValue() : "") } : null;
+            pk.h0 = cached(pk.host);
+            pk.g0 = cached(pk.graft);
+            rec.steps.load1 = loadAt(pk, 1).morphs;
+            let ch = ctlOf(pk.host, pk.p.morph), cg = ctlOf(pk.graft, pk.p.morph);
+            if (!ch || !cg) { throw new Error("the morph is not on both: " + [!!ch, !!cg]); }
+            const same = sameProperty(cg.getFollowProperty ? cg.getFollowProperty() : null, ch);
+            rec.graftFollowsTarget = same[0];
+            rec.followCompare = same[1];
+            rec.assetUris = [String(pk.host.getObject().findModifier(pk.p.morph).assetUri || ""),
+                String(pk.graft.getObject().findModifier(pk.p.morph).assetUri || "")];
+            rec.afterLoad1 = { host: describe(ch), graft: describe(cg) };
+            // each side's own morph at 1, the other's at 0 (the graft's value is its own one plus the target's)
+            ch.setValue(0);
+            cg.setValue(1);
+            settle();
+            rec.graftAlone = describe(cg);
+            pk.unitGraft = minus(cached(pk.graft), pk.g0);
+            cg.setValue(0);
+            ch.setValue(1);
+            settle();
+            rec.targetAlone = { host: describe(ch), graft: describe(cg) };
+            pk.unitHost = minus(cached(pk.host), pk.h0);
+            ch.setValue(0);
+            settle();
+            rec.unitMovementCm = [maxLen(pk.unitHost), maxLen(pk.unitGraft)];
+            out.checks[pk.tag + "_morph_moves_both"] = rec.unitMovementCm[0] > 0.01 && rec.unitMovementCm[1] > 0.01;
+            out.checks[pk.tag + "_graft_follows_target"] = rec.graftFollowsTarget;
+            VALUES.forEach(function (v) {
+                const key = "v" + String(v).replace(".", "_");
+                removeMorphs(pk);
+                const load = loadAt(pk, v);
+                ch = ctlOf(pk.host, pk.p.morph);
+                cg = ctlOf(pk.graft, pk.p.morph);
+                const s = shows(pk, v);
+                s.reported = load.morphs.map(function (m) { return [m.figure, m.value]; });
+                s.graft = describe(cg);
+                rec.steps[key] = s;
+                out.checks[pk.tag + "_" + key] = s.ok;
+                if (v === 0.5) {
+                    rec.follow = follows(pk, 0.5, 0.25);
+                    out.checks[pk.tag + "_follows_after_load"] = rec.follow.ok;
+                    // negative control 1: the graft's own value at the package's value, as before plan item 31
+                    const own = cg.getRawValue();
+                    cg.setValue(0.5);
+                    settle();
+                    rec.negativeOldLoader = shows(pk, 0.5);
+                    rec.negativeOldLoader.follow = follows(pk, 0.5, 0.25);
+                    out.checks[pk.tag + "_negative_old_loader"] = !rec.negativeOldLoader.ok
+                        && !rec.negativeOldLoader.follow.ok;
+                    cg.setValue(own);
+                    settle();
+                    // negative control 2: auto-follow off
+                    if (typeof cg.setCanAutoFollow === "function") {
+                        cg.setCanAutoFollow(false);
+                        settle();
+                        rec.negativeNoFollow = follows(pk, 0.5, 0.25);
+                        rec.negativeNoFollow.shows = shows(pk, 0.5);
+                        cg.setCanAutoFollow(true);
+                        settle();
+                        out.checks[pk.tag + "_negative_no_follow"] = !rec.negativeNoFollow.ok;
+                    } else {
+                        rec.negativeNoFollow = "no setCanAutoFollow";
+                    }
+                    rec.restored = shows(pk, 0.5);
+                    out.checks[pk.tag + "_restored"] = rec.restored.ok;
+                }
+            });
+        });
+    });
+
+    // every package at 0.5, saved as a scene, loaded again in a new scene
+    const saved = dir + "/scene/graft_follow.duf";
+    step("save", function () {
+        pks.forEach(function (pk) {
+            removeMorphs(pk);
+            loadAt(pk, 0.5);
+        });
+        const before = {};
+        pks.forEach(function (pk) {
+            before[pk.tag] = [ctlOf(pk.host, pk.p.morph).getValue(), ctlOf(pk.graft, pk.p.morph).getValue(),
+                ctlOf(pk.graft, pk.p.morph).getRawValue()];
+        });
+        out.info.beforeSave = before;
+        out.info.morphsOnNodes = morphsOnNodes();
+        new DzDir(dir).mkpath(dir + "/scene");
+        if (typeof DzSceneAssetFilter === "function") {
+            const f = new DzSceneAssetFilter();
+            const s = new DzFileIOSettings();
+            f.getDefaultOptions(s);
+            s.setStringValue("RunSilent", "yes");
+            const e = f.doSave(s, saved, "");
+            out.info.saveResult = ["DzSceneAssetFilter", e && e.valueOf ? e.valueOf() : String(e)];
+        } else {
+            out.info.saveResult = ["Scene.saveScene", String(Scene.saveScene(saved))];
+        }
+        if (!new DzFileInfo(saved).exists()) { throw new Error("no scene written: " + out.info.saveResult); }
+    });
+    step("reload", function () {
+        Scene.clear();
+        settle();
+        App.getContentMgr().openFile(saved, false);
+        settle();
+        const after = {};
+        const byNode = {};
+        pks.forEach(function (pk) {
+            const host = Scene.findNode(pk.p.host), graft = Scene.findNode(pk.p.graft);
+            const ch = host && ctlOf(host, pk.p.morph), cg = graft && ctlOf(graft, pk.p.morph);
+            after[pk.tag] = ch && cg ? [ch.getValue(), cg.getValue(), cg.getRawValue()] : null;
+            out.checks[pk.tag + "_reload_values"] = !!after[pk.tag] && Math.abs(after[pk.tag][0] - 0.5) < VALUE_TOL
+                && Math.abs(after[pk.tag][1] - 0.5) < VALUE_TOL;
+            [[pk.p.host, pk.h0, pk.unitHost], [pk.p.graft, pk.g0, pk.unitGraft]].forEach(function (n) {
+                byNode[n[0]] = byNode[n[0]] || { base: n[1], parts: [] };
+                byNode[n[0]].parts.push([0.5, n[2]]);
+            });
+        });
+        out.info.afterReload = after;
+        out.info.morphsOnNodesAfterReload = morphsOnNodes();
+        // every morph on a node at 0.5: the shape is the sum
+        const err = {};
+        Object.keys(byNode).forEach(function (name) {
+            const node = Scene.findNode(name);
+            err[name] = node ? maxDiff(minus(cached(node), byNode[name].base), scaled(byNode[name].parts)) : null;
+            out.checks["reload_shape_" + name] = err[name] !== null && err[name] <= CM_TOL;
+        });
+        out.info.reloadShapeErrorCm = err;
+    });
+    // not a check: the first package sent three times in a new scene, with its content directory not mapped and then
+    // mapped for this session only: what URI Daz gives the morphs, and whether the loader takes the next send
+    ["unmapped", "mapped"].forEach(function (mode) {
+        step("resend_" + mode, function () {
+            const pk = pks[0];
+            const r = {};
+            Scene.clear();
+            settle();
+            if (mode === "mapped") {
+                App.getContentMgr().addContentDirectory(expected[0].content, false);
+                r.mapped = !!App.getContentMgr().contentDirectoryIsMapped(expected[0].content);
+            }
+            const f = loadScene();
+            pk.host = Scene.findNode(pk.p.host);
+            pk.graft = Scene.findNode(pk.p.graft);
+            const uris = function () {
+                return [pk.host, pk.graft].map(function (n) {
+                    const m = n ? n.getObject().findModifier(pk.p.morph) : null;
+                    return m ? String(m.assetUri || "") : null;
+                });
+            };
+            r.before = uris();
+            [1, 2, 3].forEach(function (k) {
+                Scene.selectAllNodes(false);
+                f.select(true);
+                Scene.setPrimarySelection(f);
+                const load = dbbIn.loadPackage({ manifest: manifestAt(pk.p, 0.5, pk.tag + "-" + mode + k), pose: false });
+                settle();
+                r["send" + k] = { ok: load.ok, warnings: load.warnings,
+                    morphs: load.morphs.map(function (m) { return [m.figure, m.updated, m.value]; }), uris: uris() };
+            });
+            out.info["resend_" + mode] = r;
+        });
+        if (out.errors["resend_" + mode]) {
+            out.info["resend_" + mode + "_error"] = out.errors["resend_" + mode];
+            delete out.errors["resend_" + mode];
+        }
+    });
+    finish();
+})();

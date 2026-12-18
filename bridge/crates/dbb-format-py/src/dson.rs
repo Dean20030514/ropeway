@@ -280,7 +280,7 @@ fn file_url(py: Python<'_>, path: PathBuf) -> PyResult<String> {
 }
 
 /// Iray Uber channel values {id: {"value", "image"}} of a PBR metallic/roughness material: the inverse of
-/// material.py's reading (Principled Specular IOR Level = Glossy Layered Weight x Glossy Reflectivity).
+/// material's reading (Principled Specular IOR Level = Glossy Layered Weight x Glossy Reflectivity).
 #[pyfunction]
 #[pyo3(
     signature = (base_color=Given(None), base_image=None, metallic=Given(None), metallic_image=None, roughness=Given(None), roughness_image=None, specular=Given(None), normal_image=None, normal_strength=Given(None), alpha=Given(None), alpha_image=None),

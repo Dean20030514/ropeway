@@ -444,7 +444,7 @@ class Builder:
             shader = self.principled(inputs, r).outputs["BSDF"]
             spec = r.get("specular")
             if spec is not None:
-                # plan item 18.2 (material.py _specular_layer): the specular layer's F0 / F90 on a copy of the
+                # plan item 18.2 (material.rs specular_layer): the specular layer's F0 / F90 on a copy of the
                 # surface, mixed over it by weight x F90; a dual lobe's second lobe on another copy, mixed into the
                 # layer by its share
                 full = M.constant(spec["weight"])

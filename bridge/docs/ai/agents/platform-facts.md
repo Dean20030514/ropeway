@@ -924,8 +924,8 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   dome radiance 0.75 to 0.7514 (8-bit 224); `render_compare.dsa` measures this with `"calibrate": true` in the job
   (64x64 renders of the dome). See "Lights and environment" for ISO above 0 and tone mapping off.
 - Iray MDL sources (read only): `C:\Program Files\DAZ 3D\DAZStudio6\shaders\iray\daz_3d\`. What
-  `src/dbb_format/material.py` takes from them: Uber's volume absorption is -ln(Transmitted Color) / distance and its
-  scattering SSS Amount (chromatic mode: SSS Color) / distance, anisotropy SSS Direction; PBRSkin scatters
+  `crates/dbb-format/src/material.rs` takes from them: Uber's volume absorption is -ln(Transmitted Color) / distance
+  and its scattering SSS Amount (chromatic mode: SSS Color) / distance, anisotropy SSS Direction; PBRSkin scatters
   -ln(SSS Color) / distance with its distances times 0.01 (cm to m); Uber's diffuse weight is 1 - translucency weight
   (Scatter Only) or (1 - weight) times the base intensity (Scatter & Transmit).
 - `make_render_job.py` cases: `g9-laura` (Genesis 9 + Laura G9 All MAT) and `g3f-genevieve7` (Genesis 3 Female +
@@ -950,7 +950,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 - Iray layers a custom-curve specular layer (Uber glossy layer and top coat, PBRSkin dual lobe and top coat) darker
   over its base than Blender's Principled layering: about 0.05 x weight x F90 more per pass (Uber; against Blender's
   multiscatter GGX 0.054), PBRSkin's dual lobe 0.072 and top coat 0.055 (fitted on its four specular swatches
-  together). Iray Uber's dual lobe, where the diffuse is the layer, showed none. `material.py` LAYER_DARKENING.
+  together). Iray Uber's dual lobe, where the diffuse is the layer, showed none. `material.rs` LAYER_DARKENING.
 - Iray Uber's dual lobe: the swatch (lobe 1 roughness 0.2, lobe 2 0.6, ratio 0.25) reflects like a mostly smooth
   layer at normal incidence (+0.0186 of the dome) and at grazing angles (+0.05, +0.10): lobe 1 holds 0.75, so the
   ratio is lobe 2's share, against the reading of `add_dual_lobe_specular` in the MDL. One Principled BSDF with the

@@ -13,6 +13,7 @@ import importlib
 import inspect
 import os
 import pathlib
+import pickle
 import re
 import struct
 import sys
@@ -22,11 +23,12 @@ import unittest
 import _support
 import dbb_format
 from dbb_format import (_core, animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights,
-                        mailbox, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders, strands,
-                        subd, synth)
+                        mailbox, material, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders,
+                        strands, subd, synth)
 
 MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
-           "pointcache", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation")
+           "pointcache", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
+           "material")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
@@ -146,6 +148,15 @@ SIGNATURES = {
                   "pose_properties": "(bone_poses)", "property_key": "(ch)", "same": "(a, b, eps=1e-09)",
                   "series": "(values, count)", "to_channels": "(static, per_frame)", "varies": "(values, eps=1e-09)",
                   "world_series": "(obj, count)"},
+    # plan item 29.3's third commit; recipe's default resolve was `lambda path: path` (None now, the same); the old
+    # private helpers (_mul, _div, _add, _sub, _lerp, _product, _Props, _uber...) and volume (whose first argument was
+    # a _Props) had no user outside the module and its tests, here or in DazBlenderMCP, and are gone
+    "material": {"_mean": "(v)", "_mix": "(fac, a, b)", "_mono": "(ch, mode)", "_one_minus": "(ch)",
+                 "_quotient": "(a, b)", "_reduce": "(v, mode)", "_sum": "(*terms)", "_times": "(a, b)",
+                 "bias_and_gain": "(t, bias, gain)", "constant": "(ch)", "describe": "(r)", "family": "(shader)",
+                 "interior_reflectance": "(vol)", "ior_from_f0": "(f0)", "ior_from_reflectivity": "(r)",
+                 "nominal": "(ch)", "recipe": "(material, resolve=None)",
+                 "root_to_tip_mean": "(bias, gain, samples=256)", "textures": "(ch)"},
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
@@ -183,6 +194,13 @@ CONSTANTS = {
                 "RATES": tuple},
     "ifacialmocap": {"MAX_DATAGRAM": int, "PORT": int, "RATE": int, "START": str, "TCP_END": str, "TOKEN": str},
     "animation": {"KINDS": tuple, "SAME": float, "UNIFORM": float},
+    "material": {n: float for n in ("BUMP_PIXELS", "DEFAULT_SSS_SCALE_M", "LAYER_DARKENING", "LAYER_DARKENING_PBRSKIN",
+                                    "LAYER_DARKENING_PBRSKIN_COAT", "MAX_SSS_SCALE_M", "MIN_SSS_SCALE_M",
+                                    "QUOTIENT_FLOOR", "REFLECTIVITY_F0", "VOLUME_PASSES_COAT", "VOLUME_PASSES_PBRSKIN",
+                                    "VOLUME_PASSES_SPECULAR")}
+    | {n: str for n in ("FAMILY_GENERIC", "FAMILY_HAIR", "FAMILY_PBRSKIN", "FAMILY_UBER")}
+    | {n: type for n in ("Value", "Texture", "Product", "OneMinus", "Mix", "Sum", "Mono", "Quotient")}
+    | {"DEFAULT_RADIUS": tuple, "RECIPE_VERSION": int},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
           ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
@@ -633,6 +651,82 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(animation.same([[1, 2]], [(1.0, 2.0)]), True)
         with self.assertRaises(TypeError):  # a str is no sequence of numbers here
             animation.same("ab", "ab")
+
+    def test_material(self):
+        M = material
+        # the channel classes: built as the Python ones were, equal by type and fields, unhashable
+        v = M.Value([1, "0.5", True])
+        self.assertEqual(v.v, (1.0, 0.5, 1.0))
+        self.assertIs(type(M.Value(2).v), float)
+        t = M.Texture("C:/t/a.png", 1)
+        self.assertIs(t.data, True)
+        p = M.Product((t, v))
+        self.assertIs(type(p.factors), list)
+        self.assertEqual(M.Sum("ab").terms, ["a", "b"])
+        self.assertEqual(M.Mix(t, v, v), M.Mix(M.Texture("C:/t/a.png", True), M.Value((1, 0.5, 1)), v))
+        self.assertNotEqual(M.Value(0.5), 0.5)
+        self.assertNotEqual(M.OneMinus(t), M.Mono(t, "max"))
+        self.assertNotEqual(M.Mono(t, "max"), M.Mono(t, "average"))
+        with self.assertRaisesRegex(TypeError, "unhashable type"):  # 'dbb_format.material.Value' (was 'Value')
+            hash(v)
+        self.assertEqual(type(v).__name__, "Value")
+        self.assertEqual(repr(p), "Product([Texture('C:/t/a.png', data=True), Value((1.0, 0.5, 1.0))])")
+        self.assertEqual(repr(M.Mono(t, "max")), "Mono(Texture('C:/t/a.png', data=True), 'max')")
+        q = M.Quotient(M.Mix(p, M.OneMinus(t), M.Sum([v])), M.Mono(t, "max"))
+        self.assertEqual(copy.deepcopy(q), q)
+        self.assertEqual(pickle.loads(pickle.dumps(q)), q)
+        self.assertEqual(M.Value.__module__, "dbb_format.material")
+        t.path = "C:/t/b.png"
+        self.assertEqual(t, M.Texture("C:/t/b.png", True))
+        # trees go to the crate and back: images and anything that is no channel come back as the same objects
+        marker = object()
+        tex = M.Texture(marker, False)
+        self.assertIs(M.textures(M.Mix(tex, M.Value(1.0), M.OneMinus(tex)))[1].path, marker)
+        self.assertIs(M._times(M.Value(1.0), marker), marker)
+        self.assertEqual((M.constant(marker), M.nominal(marker)), (None, 0.0))
+        self.assertIs(type(M._mono(M.Value((0.2, 0.4)), "max")), M.Value)
+        with self.assertRaisesRegex(TypeError, "Mono.mode must be a str"):
+            M.constant(M.Mono(M.Value(0.5), 3))
+        deep = M.Value(0.5)
+        for _ in range(500):
+            deep = M.OneMinus(deep)
+        with self.assertRaises(RecursionError):
+            M.constant(deep)
+        self.assertIs(type(M.interior_reflectance([[0.0] * 3, [1.0] * 3])), tuple)
+        self.assertEqual(M.describe({"family": 1, "surface": None}), "1/None")
+        # recipe: the old dict, resolve called with each true image, what it gives kept (a false answer: no map)
+        img = object()
+        seen = []
+
+        def resolve(path):
+            seen.append(path)
+            return img if path == "a.png" else ""
+
+        rec = {"shader": "Iray Uber", "properties": {
+            "Base Color": {"value": [1, 1, 1], "image": "a.png"}, "Normal Map": {"value": 1.0, "image": "n.png"},
+            "Emission Color": {"value": [1, 1, 1], "image": None}, "Luminance Units": {"value": "W", "image": None}}}
+        r = M.recipe(rec, resolve)
+        self.assertEqual(list(r), ["family", "surface", "inputs", "specular", "normal", "bump", "uv", "thin_glass",
+                                   "thin_walled", "hair", "warnings", "transparent", "emission_per_area"])
+        self.assertEqual(seen, ["a.png", "n.png"])
+        self.assertIs(r["inputs"]["Base Color"].path, img)
+        self.assertIsNone(r["normal"])
+        self.assertEqual(r["uv"], {"set": None, "tiles": (1.0, 1.0), "offset": (0.0, 0.0)})
+        self.assertIs(type(r["uv"]["tiles"]), tuple)
+        self.assertNotIn("emission_per_area", M.recipe({"shader": "Iray Uber"}))
+        self.assertEqual(M.recipe(rec)["inputs"]["Base Color"], M.Texture("a.png", False))  # default: the path itself
+
+        class Gone(LookupError):
+            pass
+
+        def boom(path):
+            raise Gone(path)
+
+        with self.assertRaises(Gone):  # resolve's own error comes out
+            M.recipe(rec, boom)
+        with self.assertRaisesRegex(TypeError, "string indices must be integers"):
+            M.recipe({"shader": "PBRSkin", "properties": {"Diffuse Enable": "on"}})
+
 
 if __name__ == "__main__":
     unittest.main()

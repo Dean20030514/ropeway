@@ -187,6 +187,13 @@
   2. 错类型参数的报错类型或文字和旧版不同（如 ValueError 变 TypeError，KeyError 显示 `'1'` 而不是 `1`）；超过 64 位的整数按浮点算（`facecap.frames`、`timecode_rate`）或报 OverflowError（`slots`）。
   3. 删掉的名字：`facecap._rx`、`_ry`、`_rz`、`_BY_LOWER`、`_TIMECODE`，`animation._closure`、`_flat`、`_uniform_scale`，C1 留下的 `pose._scale_free`；本仓库和 DazBlenderMCP 都没有在模块外用到。
   4. 顺带改了前几批的报错：“对象没有某属性”一类现在是 AttributeError，和旧 Python 一样（`camera`、`dson`、`lights` 自 29.1、C1 起报成 TypeError）；报错消息里 `repr` 的不可打印字符按 `str.isprintable`（Unicode 15.1，同 Python 3.13）转义成 `\xNN`、`\uNNNN`；拆包非序列的消息改成 Python 的 “cannot unpack non-iterable … object”；`_csv.Error` 的类名原来写错（`module '_csv' has no attribute 'error'`），C2 才第一次用到，已改。
+- 29.3 C3（2026-12-18）：`material` 换成 Rust（`crates/dbb-format/src/material.rs`）；旧模块和 `tests/test_material.py` 删掉，原有测试改写成 `crates/dbb-format/tests/material.rs`（39 个，另加了体积、光泽层和双瓣高光取较强的一个、玻璃折进双瓣高光、Weighted 混合、未知亮度单位的警告、坏记录的报错、`resolve` 的调用顺序和它抛出的异常）。通道树的 8 个类（`Value` … `Quotient`）在 `crates/dbb-format-py/src/material.rs` 里是 Python 类：构造时的转换同旧版，字段可读可改，按类型和字段比较，不可哈希，`repr`、`copy`、`pickle` 照旧；每次调用把树转换给 crate 再转回来，贴图和树里不是通道的对象原样带回。只有 Python 看得到的部分在 `tests/test_core.py`，对新加的检查和 Rust 测试做了 12 个变异，11 个使测试变红；“去掉 `__hash__ = None`”那个仍是绿的（PyO3 给实现了 `__richcmp__` 的类自动设成不可哈希），那几行因此删掉。删之前新模块跑通了旧的 Python 测试（test_material 34 个，它的辅助函数要用的 `_mul` 等私有函数从旧模块借来）；另用 Blender 自带的 Python 3.13 把 git 里的旧模块和新模块逐个调用对照（44106 次：随机材质记录，含坏值和坏结构；换 `resolve` 和 `resolve` 的调用顺序；随机通道树上的各个函数、`==`、`repr`；构造函数和常量），53 次不同，都是值为超过 64 位整数（`10**30`）的坏记录，换成 64 位以内的整数后 0 次不同。和旧版的差异记为局限，不算偏离：
+  1. 属性值或颜色分量是超过 64 位的整数时不当数用，按缺省值算（旧版换成浮点数）；`Value.v` 是含 NaN 的元组时按值比较（旧版元组比较先看是不是同一个对象，所以同一个 NaN 算相等）。
+  2. `Mono.mode` 不是 str、`Value.v` 被改成浮点和元组以外的值时报 TypeError（旧版前者当 "average" 算，后者到算术时才出错）；树深超过约 200 层报 RecursionError（旧版约 1000 层）；空 `Sum` 的值和整数元组的 `_reduce(…, "max")` 是浮点（旧版是 int）。
+  3. `recipe` 的 `resolve` 缺省是 None，意思同旧版的 `lambda path: path`（旧版显式传 None 会在第一张贴图处报错）。
+  4. 通道节点每次是新建的：旧版有的函数原样返回传入的节点（如 `_times(a, Value(1.0))` 就是 `a`），现在返回相等的新节点；贴图路径和非通道对象仍是原对象。
+  5. 对通道类求哈希的报错消息带模块名（`unhashable type: 'dbb_format.material.Value'`，旧版是 `'Value'`）。坏属性值（str、list、tuple）取 `"value"` 时的 TypeError 按 Python 的原话，在 `material.rs` 里单独处理（`record::field` 对它们的消息是 “object is not subscriptable”，其他模块没改）。
+  6. 删掉的名字：`volume`（第一个参数是 `_Props`）、`_Props`、`_mul`、`_div`、`_add`、`_sub`、`_lerp`、`_product` 和 `_uber` 等私有函数；本仓库和 DazBlenderMCP 都没有在模块和它的测试以外用到。`shading.py` 用的 `_reduce`、`_mean`、`_times`、`_one_minus`、`_mix`、`_sum`、`_mono`、`_quotient` 保留。
 
 ### 第 30–32 项（2026-12-17 起草，同日确认）
 

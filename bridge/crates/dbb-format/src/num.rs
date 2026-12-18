@@ -359,6 +359,11 @@ pub fn log2(x: f64) -> Result<f64> {
     math1(black_box(x).log2(), x, false)
 }
 
+/// `math.log(x)`, the natural logarithm
+pub fn log(x: f64) -> Result<f64> {
+    math1(black_box(x).ln(), x, false)
+}
+
 /// `math.atan2(y, x)` (CPython's m_atan2: its own answers for infinities and zeros, else the C library's)
 pub fn atan2(y: f64, x: f64) -> f64 {
     if x.is_nan() || y.is_nan() {

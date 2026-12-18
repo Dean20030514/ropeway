@@ -26,6 +26,7 @@ mod formula;
 mod hd;
 mod ifacialmocap;
 mod lights;
+mod material;
 mod package;
 mod png;
 mod pointcache;
@@ -336,6 +337,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         facecap::module(py)?,
         ifacialmocap::module(py)?,
         animation::module(py)?,
+        material::module(py)?,
     ];
     let mut names = Vec::new();
     for sub in &subs {

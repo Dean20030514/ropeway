@@ -4,8 +4,8 @@
 
 // Daz Studio's end of the DazBlenderBridge mailbox (format/SPEC.md "Mailbox"): a Qt wrapper of the Rust static
 // library in daz/plugin/mailbox (its C interface: daz/plugin/mailbox/include/dbb_mailbox.h; the rules and their tests
-// are there). The Python reference is src/dbb_format/mailbox.py and the DAZ Script one
-// daz/Scripts/DazBlenderBridge/dbb_link.js: all three follow the same rules. Qt Core only.
+// are there). Blender's end, dbb_format.mailbox (crates/dbb-format/src/mailbox.rs), takes its rules from that library,
+// and the DAZ Script one, daz/Scripts/DazBlenderBridge/dbb_link.js, follows the same rules. Qt Core only.
 #pragma once
 
 #include "dbb_mailbox.h"

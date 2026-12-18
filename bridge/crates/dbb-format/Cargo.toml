@@ -12,10 +12,12 @@ description = "Ferry's exchange format library (plan item 29): what src/dbb_form
 publish = false
 
 # serde_json: records as JSON values (preserve_order keeps a record's keys in order, float_roundtrip reads numbers
-# back as written); flate2: the PNG writer's zlib stream and CRC
+# back as written); flate2: the PNG writer's zlib stream and CRC; dbb-mailbox: the Daz Studio plugin's mailbox rules,
+# which the mailbox module shares (plan item 29.3)
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
+dbb-mailbox = { path = "../../daz/plugin/mailbox" }
 
 # the subd tests compare digests of the index arrays
 [dev-dependencies]

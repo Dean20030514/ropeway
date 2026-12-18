@@ -10,7 +10,7 @@
 //! library panicked, and the panic was caught here (one crossing `extern "C"` ends the process, Daz Studio with it).
 //! A mailbox function then has the panic's message as its last error; for the others `dbb_take_panic` gives it.
 
-mod mailbox;
+pub mod mailbox;
 #[cfg(test)]
 mod testing;
 

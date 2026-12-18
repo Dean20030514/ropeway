@@ -43,6 +43,7 @@ name = "dbb-format"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
+ "dbb-mailbox",
  "flate2",
  "serde_json",
 ]

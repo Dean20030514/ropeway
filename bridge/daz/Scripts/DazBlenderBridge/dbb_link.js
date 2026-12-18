@@ -3,8 +3,8 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; the Python reference is
-// src/dbb_format/mailbox.py and follows the same rules).
+// One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; Blender's end, dbb_format.mailbox in
+// crates/dbb-format/src/mailbox.rs, follows the same rules).
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)

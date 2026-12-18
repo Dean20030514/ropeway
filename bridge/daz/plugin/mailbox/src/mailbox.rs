@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The mailbox rules for Daz Studio's end (format/SPEC.md "Mailbox"), as src/dbb_format/mailbox.py and
-//! daz/Scripts/DazBlenderBridge/dbb_link.js follow them. Paths are strings with "/" separators, as Qt's are on the C++
-//! side, and times are milliseconds since 1970 (UTC).
+//! The mailbox rules for Daz Studio's end (format/SPEC.md "Mailbox"), as daz/Scripts/DazBlenderBridge/dbb_link.js
+//! follows them; `dbb_format.mailbox` (crates/dbb-format/src/mailbox.rs, the Blender end) uses the free functions
+//! here. Paths are strings with "/" separators, as Qt's are on the C++ side, and times are milliseconds since 1970
+//! (UTC).
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -13,7 +14,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const FORMAT: &str = "dazblender-mailbox";
 pub const VERSION: &str = "0.2";
@@ -156,13 +157,21 @@ pub fn marker_path(request: &str) -> String {
     format!("{}{CLAIM}", request.strip_suffix(".json").unwrap_or(request))
 }
 
-/// Claim `<inbox>/<id>.json` by creating its marker `<inbox>/<id>.claim` exclusively (the operating system lets exactly
-/// one creator succeed; a rename is not exclusive on Windows). Some(`request`) when this receiver now owns the request,
-/// None when another receiver or a withdrawing sender was first, or the request is gone. The request stays in place
-/// until finish().
+/// Create `marker` exclusively (the operating system lets exactly one creator succeed; a rename is not exclusive on
+/// Windows): true when this call created it, false when it exists (or is being removed) or its folder is gone. A
+/// receiver claims a request and a sender withdraws it by taking its marker, so exactly one of them wins.
+pub fn take_marker(marker: &str) -> bool {
+    OpenOptions::new().write(true).create_new(true).open(marker).is_ok()
+}
+
+/// Claim `<inbox>/<id>.json` by creating its marker `<inbox>/<id>.claim` (take_marker). Some(`request`) when this
+/// receiver now owns the request, None when another receiver or a withdrawing sender was first, or the request is
+/// gone. The request stays in place until finish().
 pub fn claim(request: &str) -> Option<String> {
     let marker = marker_path(request);
-    OpenOptions::new().write(true).create_new(true).open(&marker).ok()?;
+    if !take_marker(&marker) {
+        return None;
+    }
     if !Path::new(request).exists() {
         let _ = fs::remove_file(&marker); // withdrawn (or handled) before our marker existed: not ours
         return None;
@@ -220,8 +229,38 @@ fn hidden(name: &str, meta: &fs::Metadata) -> bool {
 
 /// Milliseconds since 1970 of a file's modification time, as Qt's QFileInfo::lastModified gives it
 /// (None before 1970: such a file is too old anyway)
-fn modified_ms(meta: &fs::Metadata) -> Option<i64> {
-    i64::try_from(meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+fn modified_ms(time: SystemTime) -> Option<i64> {
+    i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+}
+
+/// The requests in the folder `inbox` that have no marker, as (file time, name), unsorted: files only, not hidden
+/// ones (Qt's QDir::Files), named `<id>.json` with a request id. Empty when the folder cannot be read.
+pub fn unclaimed(inbox: &str) -> Vec<(SystemTime, String)> {
+    let Ok(entries) = fs::read_dir(inbox) else {
+        return Vec::new();
+    };
+    let mut claimed = HashSet::new();
+    let mut requests = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Ok(meta) = fs::metadata(entry.path()) else {
+            continue; // gone, or a broken link
+        };
+        if !meta.is_file() || hidden(&name, &meta) {
+            continue;
+        }
+        if let Some(id) = name.strip_suffix(CLAIM) {
+            claimed.insert(id.to_string());
+        } else if name.strip_suffix(".json").is_some_and(is_request_id)
+            && let Ok(time) = meta.modified()
+        {
+            requests.push((time, name));
+        }
+    }
+    requests.retain(|(_, name)| !claimed.contains(&name[..name.len() - 5]));
+    requests
 }
 
 /// Daz Studio's end of one mailbox folder
@@ -278,32 +317,10 @@ impl Mailbox {
     /// Unclaimed requests (no marker) for Daz Studio not older than a day, oldest first (file time, then name).
     pub fn pending(&self, now_ms: i64) -> Vec<String> {
         let inbox = format!("{}/to-daz", self.root);
-        let Ok(entries) = fs::read_dir(&inbox) else {
-            return Vec::new();
-        };
         let dir = if Path::new(&inbox).is_absolute() { inbox.clone() } else { clean_path(&absolute(Path::new(&inbox))) };
-        let mut claimed = HashSet::new();
-        let mut requests = Vec::new();
-        for entry in entries.flatten() {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            let Ok(meta) = fs::metadata(entry.path()) else {
-                continue; // gone, or a broken link
-            };
-            if !meta.is_file() || hidden(&name, &meta) {
-                continue;
-            }
-            if let Some(id) = name.strip_suffix(CLAIM) {
-                claimed.insert(id.to_string());
-            } else if name.strip_suffix(".json").is_some_and(is_request_id) {
-                requests.push((name, meta));
-            }
-        }
-        let mut found: Vec<(i64, String)> = requests
+        let mut found: Vec<(i64, String)> = unclaimed(&inbox)
             .into_iter()
-            .filter(|(name, _)| !claimed.contains(&name[..name.len() - 5]))
-            .filter_map(|(name, meta)| Some((modified_ms(&meta)?, name)))
+            .filter_map(|(time, name)| Some((modified_ms(time)?, name)))
             .filter(|(time, _)| now_ms.saturating_sub(*time) <= MAX_AGE_MS)
             .collect();
         found.sort();
@@ -516,7 +533,8 @@ mod tests {
     }
 
     /// Two receivers claim one request at the same moment, many times: exactly one may win each time
-    /// (tests/test_mailbox.py race(); a rename-based claim let both win in most trials on Windows).
+    /// (crates/dbb-format/tests/mailbox.rs races the Blender end the same way; a rename-based claim let both win in
+    /// most trials on Windows).
     #[test]
     fn claim_race() {
         let dir = TempDir::new();

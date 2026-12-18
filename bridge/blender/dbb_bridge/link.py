@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""One-click send through the mailbox (format/SPEC.md "Mailbox", dbb_format/mailbox.py).
+"""One-click send through the mailbox (format/SPEC.md "Mailbox", dbb_format.mailbox: crates/dbb-format/src/mailbox.rs).
 
 Listening: a persistent timer keeps Blender's presence fresh and imports every package Daz Studio's "Send to Blender"
 asks for, the way File > Import does, then replies. Sending: after "Export to Daz" has written a package, a request in

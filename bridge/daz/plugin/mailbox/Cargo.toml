@@ -12,10 +12,11 @@ description = "The Daz Studio plugin's mailbox core, a static library behind a C
 publish = false
 
 # A static library the plugin DLL links (daz/plugin/CMakeLists.txt builds it with cargo). The standard library only:
-# no crate goes into the DLL, and the system libraries CMake adds are the standard library's.
+# no crate goes into the DLL, and the system libraries CMake adds are the standard library's. Also a Rust library:
+# crates/dbb-format's mailbox (the Blender end, plan item 29.3) uses its rules (`dbb_mailbox::mailbox`).
 [lib]
 name = "dbb_mailbox"
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 
 # The tests read back what the library writes
 [dev-dependencies]

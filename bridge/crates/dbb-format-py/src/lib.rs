@@ -26,6 +26,7 @@ mod formula;
 mod hd;
 mod ifacialmocap;
 mod lights;
+mod mailbox;
 mod material;
 mod package;
 mod png;
@@ -53,6 +54,7 @@ pyo3::create_exception!(
     DsonError,
     "The edited mesh cannot become a morph of the original (vertex count differs)."
 );
+pyo3::create_exception!(dbb_format.mailbox, MailboxError, PyException, "A message that cannot be written or read.");
 
 /// The Python exception for an error of the crate
 pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
@@ -77,6 +79,13 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Zlib(m) => module_error(py, "zlib", "error", m),
         Error::Csv(m) => module_error(py, "_csv", "Error", m),
         Error::Io { error, path } => os_error(py, &error, &path),
+        Error::Mailbox(m) => MailboxError::new_err(m),
+        Error::MailboxRead { path, cause } => {
+            // "cannot read <path>: " and the error as Python prints it ("[Errno 2] No such file or directory: ...")
+            let cause = err(py, *cause);
+            let text = cause.value(py).str().map(|s| s.to_string()).unwrap_or_default();
+            MailboxError::new_err(format!("cannot read {path}: {text}"))
+        }
     }
 }
 
@@ -338,6 +347,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ifacialmocap::module(py)?,
         animation::module(py)?,
         material::module(py)?,
+        mailbox::module(py)?,
     ];
     let mut names = Vec::new();
     for sub in &subs {

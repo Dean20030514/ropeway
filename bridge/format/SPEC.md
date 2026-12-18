@@ -870,9 +870,9 @@ and morphs, so a `daz_to_blender` package with a timeline can carry the shape Da
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
 listening, to bring the package in. The package stays the only carrier of data; the mailbox carries small JSON
 messages (`MailboxPresence`, `MailboxRequest`, `MailboxReply`) with `format` `dazblender-mailbox` and their own
-`format_version` (`0.2`), read by the same rules as packages ("Versions"). `src/dbb_format/mailbox.py` implements it,
-and so do Daz Studio's two ends: the plugin's Rust library `daz/plugin/mailbox` and
-`daz/Scripts/DazBlenderBridge/dbb_link.js`.
+`format_version` (`0.2`), read by the same rules as packages ("Versions"). Blender's end `dbb_format.mailbox`
+(`crates/dbb-format/src/mailbox.rs`, which takes the shared rules from the plugin's library) implements it, and so do
+Daz Studio's two ends: the plugin's Rust library `daz/plugin/mailbox` and `daz/Scripts/DazBlenderBridge/dbb_link.js`.
 
 ```
 <mailbox>/

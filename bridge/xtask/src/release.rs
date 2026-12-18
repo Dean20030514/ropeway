@@ -24,7 +24,6 @@
 use crate::blender::Blenders;
 use crate::blender_ext::{self, EXT_ID};
 use crate::util::{self, copy_tree, walk};
-use crate::zip;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

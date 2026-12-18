@@ -31,7 +31,6 @@ mod spec_sync;
 mod tool_choice;
 mod util;
 mod win;
-mod zip;
 
 // The server's own code where a check must agree with it: its tool definitions and argument checks
 // (tool-choice-check). The mailbox crate (plan item 42) gives the record checks for the samples the plugin's test

@@ -43,7 +43,7 @@ pub fn main(args: &[String]) -> u8 {
     // ours (root plan item 56); and the code both sides share, in the root's crates\ (root plan item 57)
     let test = [
         "test", "-p", "dbmcp", "-p", "dbmcp-mailbox", "-p", "dbmcp-pyd", "-p", "mcp-xtask",
-        "-p", "dazblender-sha256",
+        "-p", "dazblender-sha256", "-p", "dazblender-zip",
     ];
     println!("== cargo {}", test.join(" "));
     if !matches!(Command::new(&cargo).args(test).current_dir(&root).status(), Ok(s) if s.success()) {

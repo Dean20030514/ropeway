@@ -23,3 +23,5 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Secu
 dbmcp-mailbox = { path = "../mailbox" }
 # SHA-256, shared with Ferry (the DazBlender root's crates/sha256, root plan item 57)
 sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
+# zip archives, shared with Ferry (the DazBlender root's crates/zip, root plan item 57)
+zip = { package = "dazblender-zip", path = "../../crates/zip" }

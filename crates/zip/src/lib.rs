@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! Zip archives (PKWARE APPNOTE 6.3), the parts the release needs: writing one with deflated files and a fixed time
-//! (1980-01-01 00:00, so two builds of the same files are the same bytes), and reading the names and contents of
-//! one (the extension zip Blender builds). No ZIP64: a release is far below 4 GiB and 65535 files.
+//! Zip archives (PKWARE APPNOTE 6.3), the parts both sides' release builds need (root plan item 57: Ferry's xtask
+//! `zip.rs`, of which DazBlenderMCP's xtask had a copy): writing one with deflated files and a fixed time (1980-01-01
+//! 00:00, so two builds of the same files are the same bytes), and reading the names and contents of one (the
+//! extension zip Blender builds; the tests). No ZIP64: a release is far below 4 GiB and 65535 files.
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
@@ -18,6 +20,7 @@ const UTF8: u16 = 0x0800; // general purpose flag bit 11: the name is UTF-8
 const DOS_DATE: u16 = (1 << 5) | 1; // 1980-01-01
 const DOS_TIME: u16 = 0;
 
+/// The CRC-32 of `data` (zip's; PNG uses the same, as DazBlenderMCP's tests do).
 pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = flate2::Crc::new();
     crc.update(data);
@@ -59,8 +62,8 @@ impl<W: Write> ZipWriter<W> {
         self.add_with_crc(name, data, crc32(data))
     }
 
-    /// As `add`, with the CRC-32 given (tests write a wrong one).
-    pub(crate) fn add_with_crc(&mut self, name: &str, data: &[u8], crc: u32) -> io::Result<()> {
+    /// As `add`, with the CRC-32 given: tests write a wrong one, to see a reader catch it.
+    pub fn add_with_crc(&mut self, name: &str, data: &[u8], crc: u32) -> io::Result<()> {
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(data)?;
         let packed = encoder.finish()?;
@@ -125,7 +128,6 @@ impl<W: Write> ZipWriter<W> {
 
 /// One file (or folder, its name ending in `/`) of an archive read with [`entries`].
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))] // only `read` (the tests') uses the rest
 pub struct Entry {
     pub name: String,
     method: u16,
@@ -175,7 +177,6 @@ pub fn entries(data: &[u8]) -> Result<Vec<Entry>, String> {
 }
 
 /// The contents of one entry, checked against its CRC-32.
-#[cfg(test)]
 pub fn read(data: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
     use flate2::read::DeflateDecoder;
     use std::io::Read;
@@ -208,16 +209,15 @@ pub fn names(path: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util;
-    use crate::util::tests::scratch;
-    use std::process::Command;
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
 
     fn sample(crc_of_second: Option<u32>) -> Vec<u8> {
         let mut z = ZipWriter::new(Vec::new());
-        z.add("Ferry-0.1.0/README.md", b"# Ferry\n").unwrap();
+        z.add("Package-0.1.0/README.md", b"# Package\n").unwrap();
         let data = "安装与使用".repeat(500).into_bytes();
-        z.add_with_crc("Ferry-0.1.0/安装与使用.md", &data, crc_of_second.unwrap_or(crc32(&data))).unwrap();
-        z.add("Ferry-0.1.0/empty", b"").unwrap();
+        z.add_with_crc("Package-0.1.0/安装与使用.md", &data, crc_of_second.unwrap_or(crc32(&data))).unwrap();
+        z.add("Package-0.1.0/empty", b"").unwrap();
         z.finish().unwrap()
     }
 
@@ -226,8 +226,8 @@ mod tests {
         let data = sample(None);
         let found = entries(&data).unwrap();
         let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["Ferry-0.1.0/README.md", "Ferry-0.1.0/安装与使用.md", "Ferry-0.1.0/empty"]);
-        assert_eq!(read(&data, &found[0]).unwrap(), b"# Ferry\n");
+        assert_eq!(names, ["Package-0.1.0/README.md", "Package-0.1.0/安装与使用.md", "Package-0.1.0/empty"]);
+        assert_eq!(read(&data, &found[0]).unwrap(), b"# Package\n");
         assert_eq!(read(&data, &found[1]).unwrap(), "安装与使用".repeat(500).into_bytes());
         assert!(read(&data, &found[2]).unwrap().is_empty());
         assert_eq!(sample(None), data, "the same files give the same bytes");
@@ -241,44 +241,47 @@ mod tests {
         assert!(entries(b"not a zip").is_err());
     }
 
-    /// Negative control (plan item 25 acceptance 2): Python's zipfile accepts what we write and reports a wrong CRC,
-    /// so its acceptance of the release zip means the CRCs are right. Skipped without a Python on PATH.
+    #[test]
+    fn names_lists_a_zip_file() {
+        let path = std::env::temp_dir().join(format!("dazblender-zip-names-{}.zip", std::process::id()));
+        std::fs::write(&path, sample(None)).unwrap();
+        let listed = names(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(listed.unwrap(), ["Package-0.1.0/README.md", "Package-0.1.0/安装与使用.md", "Package-0.1.0/empty"]);
+        assert!(names(&path).unwrap_err().contains(&path.display().to_string()));
+    }
+
+    /// `python` on PATH, else `python3` (Linux without a `python`), as both xtasks' `util::python` find it.
+    fn python() -> Option<PathBuf> {
+        let path = std::env::var_os("PATH")?;
+        ["python", "python3"].into_iter().find_map(|name| {
+            let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+            std::env::split_paths(&path).map(|dir| dir.join(&file)).find(|p| p.is_file())
+        })
+    }
+
+    /// Negative control (Ferry plan item 25 acceptance 2, DazBlenderMCP plan item 36): Python's zipfile accepts what
+    /// we write and reports a wrong CRC, so its acceptance of a release zip means the CRCs are right. Skipped without
+    /// a Python on PATH.
     #[test]
     fn python_reads_it_and_catches_a_wrong_crc() {
-        let Some(python) = util::python() else { return };
-        let tmp = scratch("zip");
-        let check = "import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nprint(z.testzip())\nprint(z.namelist()[1])";
-        for (crc, expect) in [(None, "None"), (Some(0x1234_5678), "Ferry-0.1.0/安装与使用.md")] {
-            let path = tmp.path().join("a.zip");
-            std::fs::write(&path, sample(crc)).unwrap();
-            let out = Command::new(&python).args(["-I", "-X", "utf8", "-c", check]).arg(&path).output().unwrap();
+        let Some(python) = python() else { return };
+        let check = "import io, sys, zipfile\nz = zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\n\
+                     print(z.testzip())\nprint(z.namelist()[1])";
+        for (crc, expect) in [(None, "None"), (Some(0x1234_5678), "Package-0.1.0/安装与使用.md")] {
+            let mut child = Command::new(&python)
+                .args(["-I", "-X", "utf8", "-c", check])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(&sample(crc)).unwrap();
+            let out = child.wait_with_output().unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
             let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
             let lines: Vec<&str> = text.lines().collect();
-            assert_eq!(lines, [expect, "Ferry-0.1.0/安装与使用.md"], "crc {crc:?}");
-        }
-    }
-
-    /// With DBB_ZIP_SAMPLES set to a folder: the assembled extension (build/dbb_bridge, from
-    /// `cargo xtask build-blender-ext`) zipped as we zip, into good.zip, and twice with one CRC wrong
-    /// (bad-crc-manifest.zip: blender_manifest.toml's, bad-crc-module.zip: the last .py file's), for
-    /// `blender --command extension validate` (plan item 25 acceptance 2, acceptance-commands.md). Else does nothing.
-    #[test]
-    fn samples_for_blender() {
-        let Some(out) = std::env::var_os("DBB_ZIP_SAMPLES").map(std::path::PathBuf::from) else { return };
-        let source = util::root().join("build").join("dbb_bridge");
-        let (files, _) = util::walk(&source).expect("build/dbb_bridge: run cargo xtask build-blender-ext");
-        let module = files.iter().rfind(|f| f.ends_with(".py")).expect("a .py file").clone();
-        std::fs::create_dir_all(&out).unwrap();
-        for (name, wrong) in [("good.zip", None), ("bad-crc-manifest.zip", Some("blender_manifest.toml")),
-            ("bad-crc-module.zip", Some(module.as_str()))] {
-            let mut z = ZipWriter::new(Vec::new());
-            for rel in &files {
-                let data = std::fs::read(source.join(rel)).unwrap();
-                let crc = if Some(rel.as_str()) == wrong { crc32(&data) ^ 1 } else { crc32(&data) };
-                z.add_with_crc(rel, &data, crc).unwrap();
-            }
-            std::fs::write(out.join(name), z.finish().unwrap()).unwrap();
+            assert_eq!(lines, [expect, "Package-0.1.0/安装与使用.md"], "crc {crc:?}");
         }
     }
 }

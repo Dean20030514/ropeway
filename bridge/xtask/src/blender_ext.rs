@@ -205,4 +205,28 @@ mod tests {
         assert!(files.contains(&"dbb_format/__init__.py".to_string()));
         assert!(!files.iter().any(|f| f.ends_with("synth.py") || f.ends_with(".pyc") || f.contains("__pycache__")));
     }
+
+    /// With DBB_ZIP_SAMPLES set to a folder: the assembled extension (build/dbb_bridge, from
+    /// `cargo xtask build-blender-ext`) zipped as we zip, into good.zip, and twice with one CRC wrong
+    /// (bad-crc-manifest.zip: blender_manifest.toml's, bad-crc-module.zip: the last .py file's), for
+    /// `blender --command extension validate` (plan item 25 acceptance 2, acceptance-commands.md). Else does nothing.
+    /// In xtask/src/zip.rs until the zip code became the root's crates/zip (root plan item 57).
+    #[test]
+    fn samples_for_blender() {
+        let Some(out) = std::env::var_os("DBB_ZIP_SAMPLES").map(std::path::PathBuf::from) else { return };
+        let source = util::root().join("build").join("dbb_bridge");
+        let (files, _) = util::walk(&source).expect("build/dbb_bridge: run cargo xtask build-blender-ext");
+        let module = files.iter().rfind(|f| f.ends_with(".py")).expect("a .py file").clone();
+        std::fs::create_dir_all(&out).unwrap();
+        for (name, wrong) in [("good.zip", None), ("bad-crc-manifest.zip", Some("blender_manifest.toml")),
+            ("bad-crc-module.zip", Some(module.as_str()))] {
+            let mut z = zip::ZipWriter::new(Vec::new());
+            for rel in &files {
+                let data = std::fs::read(source.join(rel)).unwrap();
+                let crc = if Some(rel.as_str()) == wrong { zip::crc32(&data) ^ 1 } else { zip::crc32(&data) };
+                z.add_with_crc(rel, &data, crc).unwrap();
+            }
+            std::fs::write(out.join(name), z.finish().unwrap()).unwrap();
+        }
+    }
 }

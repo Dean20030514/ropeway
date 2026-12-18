@@ -18,7 +18,6 @@ mod release;
 mod util;
 mod validate;
 mod win;
-mod zip;
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
   check [--only-this-python] [--require-blender]

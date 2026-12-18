@@ -18,6 +18,8 @@ serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtr
 flate2 = "1.1.11"
 # SHA-256, shared with ferry-install and DazBlenderMCP's xtask (the root's crates/sha256, root plan item 57)
 sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
+# zip archives, shared with DazBlenderMCP's xtask (the root's crates/zip, root plan item 57)
+zip = { package = "dazblender-zip", path = "../../crates/zip" }
 # validate: the exchange format library's package reader (plan item 29.2)
 dbb-format = { path = "../crates/dbb-format" }
 

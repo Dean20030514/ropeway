@@ -390,7 +390,7 @@ fn tiny_png(path: &Path, rgb: [u8; 3]) {
         let both = [kind, body].concat();
         let mut out = (body.len() as u32).to_be_bytes().to_vec();
         out.extend_from_slice(&both);
-        out.extend_from_slice(&crate::zip::crc32(&both).to_be_bytes());
+        out.extend_from_slice(&zip::crc32(&both).to_be_bytes());
         out
     }
     let mut rows = vec![0, rgb[0], rgb[1], rgb[2], 255, 255, 255, 255, 255, 0];

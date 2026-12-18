@@ -13,6 +13,7 @@ name = "bridge-xtask"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
+ "dazblender-zip",
  "dbb-format",
  "flate2",
  "serde_json",
@@ -37,6 +38,13 @@ dependencies = [
 [[package]]
 name = "dazblender-sha256"
 version = "0.0.0"
+
+[[package]]
+name = "dazblender-zip"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "dbb-format"
@@ -161,6 +169,7 @@ name = "mcp-xtask"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
+ "dazblender-zip",
  "dbmcp-mailbox",
  "flate2",
  "serde_json",

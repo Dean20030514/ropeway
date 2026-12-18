@@ -1356,7 +1356,7 @@ the fastest of three imports into an empty scene:
 
 - `blender --command extension validate <zip>` reads only `blender_manifest.toml` from a zip: a wrong CRC-32 there
   fails it (exit 1, `zipfile.BadZipFile: Bad CRC-32 for file 'blender_manifest.toml'`), a wrong CRC-32 on any other
-  entry passes (exit 0), in both versions (`xtask/src/zip.rs` `samples_for_blender`, the assembled extension zipped by
+  entry passes (exit 0), in both versions (`xtask/src/blender_ext.rs` `samples_for_blender`, the assembled extension zipped by
   `xtask`'s writer: `good.zip`, `bad-crc-manifest.zip`, `bad-crc-module.zip`; 2026-12-16). Python's
   `zipfile.ZipFile.testzip()` reports either (`python_reads_it_and_catches_a_wrong_crc`). So a zip this repository
   writes is checked with `testzip()` or by reading every entry, not with `extension validate`; whether Blender's

@@ -1816,7 +1816,7 @@ class RenderChildTest(unittest.TestCase):
         root = os.path.join(self.tmp, f"mailbox-{n}")
         folder = os.path.join(root, "results", "r1")
         os.makedirs(folder)
-        inbox = mailbox.inbox_path(root, "blender", os.getpid())
+        inbox = _support.inbox_path(root, "blender", os.getpid())
         os.makedirs(inbox)
         marker = os.path.join(inbox, "r1.stop")
         call = types.SimpleNamespace(root=root, id="r1", results_dir=lambda: folder, stop_file=marker)

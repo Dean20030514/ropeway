@@ -3,11 +3,13 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The mailbox module mailbox.pyd (plan item 42) as Python sees it: what crosses between Python and Rust (tool
-outcomes, arguments, results, busy states), the extension's check of its build, and listen.busy(). The mailbox rules
-themselves are the mailbox crate's tests (mailbox/src/listener.rs, records.rs); `cargo xtask check` runs these on
-this Python and on Blender's."""
+outcomes, arguments, results, busy states), the extension's check of its build, and listen.busy(). The module only
+listens (plan item 61): these tests play the server by writing requests and reading replies and presences as
+protocol/SPEC.md has them (_support.send, take_reply, listeners). The mailbox rules themselves are the mailbox crate's
+tests (mailbox/src/listener.rs, records.rs); `cargo xtask check` runs these on this Python and on Blender's."""
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -21,7 +23,7 @@ from dbmcp import mailbox
 
 
 def send(root, tool="get_app_info", arguments=None, pid=4242):
-    return mailbox.send(root, "daz", pid, tool, arguments or {}, _support.SERVER, 30.0)["id"]
+    return _support.send(root, tool, arguments, pid=pid)
 
 
 class PydTest(unittest.TestCase):
@@ -34,7 +36,7 @@ class PydTest(unittest.TestCase):
         listener.start()
         sent = {name: send(self.root, name) for name in ("fail", "crash", "bad_result", "nope", "get_app_info")}
         self.assertEqual(listener.tick(), 5)
-        replies = {name: mailbox.take_reply(self.root, rid) for name, rid in sent.items()}
+        replies = {name: _support.take_reply(self.root, rid) for name, rid in sent.items()}
         self.assertEqual(replies["fail"]["error"], {"code": "failed", "message": "the fake tool failed"})
         self.assertEqual(replies["crash"]["error"], {"code": "failed", "message": "RuntimeError: boom"})
         self.assertEqual(replies["bad_result"]["error"]["code"], "internal")
@@ -46,7 +48,7 @@ class PydTest(unittest.TestCase):
         plain.start()
         rid = send(other, "fail")
         plain.tick()
-        self.assertEqual(mailbox.take_reply(other, rid)["error"], {"code": "failed", "message": "ToolError: the fake tool failed"})
+        self.assertEqual(_support.take_reply(other, rid)["error"], {"code": "failed", "message": "ToolError: the fake tool failed"})
 
     def test_interrupt_releases_the_request(self):
         # rule M7: KeyboardInterrupt in a tool stops the tick; the request is released and has no reply
@@ -58,8 +60,8 @@ class PydTest(unittest.TestCase):
         rid = send(self.root, "stop")
         with self.assertRaises(KeyboardInterrupt):
             listener.tick()
-        self.assertEqual(os.listdir(mailbox.inbox_path(self.root, "daz", 4242)), [])
-        self.assertIsNone(mailbox.take_reply(self.root, rid))
+        self.assertEqual(os.listdir(_support.inbox_path(self.root, "daz", 4242)), [])
+        self.assertIsNone(_support.take_reply(self.root, rid))
 
     def test_values_cross_unchanged(self):
         # rule M12: a call's arguments and a tool's content come through as JSON values; others are refused
@@ -80,10 +82,10 @@ class PydTest(unittest.TestCase):
         listener.tick()
         self.assertEqual(seen["arguments"], arguments)
         self.assertEqual((seen["root"], seen["id"], seen["tool"]), (self.root, rid, "keep"))
-        self.assertEqual(seen["stop_file"], os.path.join(mailbox.inbox_path(self.root, "daz", 4242), rid + ".stop"))
+        self.assertEqual(seen["stop_file"], os.path.join(_support.inbox_path(self.root, "daz", 4242), rid + ".stop"))
         self.assertTrue(os.path.isdir(seen["results"]))
-        self.assertEqual(mailbox.take_reply(self.root, rid)["content"], [dbmcp.text("a"), dbmcp.text("头发")])
-        error = mailbox.take_reply(self.root, odd_id)["error"]
+        self.assertEqual(_support.take_reply(self.root, rid)["content"], [dbmcp.text("a"), dbmcp.text("头发")])
+        error = _support.take_reply(self.root, odd_id)["error"]
         self.assertEqual(error["code"], "internal")
         self.assertIn("not JSON serializable", error["message"])
 
@@ -94,17 +96,17 @@ class PydTest(unittest.TestCase):
         listener.start()
         rid = send(self.root)
         self.assertEqual(listener.tick(), 0)
-        self.assertEqual(mailbox.listeners(self.root, "daz")[0]["busy_reason"], {"kind": "dialog", "title": "Missing Files"})
+        self.assertEqual(_support.listeners(self.root, "daz")[0]["busy_reason"], {"kind": "dialog", "title": "Missing Files"})
         state[0] = 1
         listener.tick()
-        presence = mailbox.listeners(self.root, "daz")[0]
+        presence = _support.listeners(self.root, "daz")[0]
         self.assertEqual((presence["busy"], presence.get("busy_reason")), (True, None))
         listener.busy = lambda: 1 / 0
         with self.assertRaises(ZeroDivisionError):
             listener.tick()
         listener.busy = None
         self.assertEqual(listener.tick(), 1)
-        self.assertTrue(mailbox.take_reply(self.root, rid)["ok"])
+        self.assertTrue(_support.take_reply(self.root, rid)["ok"])
 
     def test_heartbeat_while_python_runs(self):
         # rule B2: the heartbeat is a thread of the module: it refreshes the presence while a Python tool holds the tick
@@ -113,12 +115,12 @@ class PydTest(unittest.TestCase):
         def slow(call):
             end = time.monotonic() + 0.6
             while time.monotonic() < end:  # busy in Python, not asleep
-                seen.append(mailbox.listeners(self.root, "daz", clean=False)[0])
+                seen.append(_support.listeners(self.root, "daz")[0])
             return [dbmcp.text("done")]
 
         listener = _support.listener(self.root, tools={"slow": slow}, heartbeat_s=0.1)
         listener.start()
-        first = mailbox.listeners(self.root, "daz")[0]["updated"]
+        first = _support.listeners(self.root, "daz")[0]["updated"]
         send(self.root, "slow")
         listener.tick()
         beats = {p["updated"] for p in seen if p["busy"]} - {first}
@@ -139,12 +141,28 @@ class PydTest(unittest.TestCase):
         self.assertEqual(mailbox.__version__, dbmcp.__version__)
         self.assertEqual(mailbox.default_root({"DBMCP_MAILBOX": self.root}), os.path.abspath(self.root))
 
-    def test_wait_hands_back_a_failing_cancel(self):
-        # rule M9: wait() asks cancelled() from its own loop; an exception there comes back to the caller
+    def test_requests_as_the_spec_has_them(self):
+        # rule M11: a request as _support.send writes it runs; without any one of its required fields (the Request
+        # table) it is unreadable and gets an internal error, so the other tests' requests are the spec's
+        listener = _support.listener(self.root, max_per_tick=20)
+        listener.start()
         rid = send(self.root)
-        with self.assertRaises(ZeroDivisionError):
-            mailbox.wait(self.root, "daz", 4242, rid, 5, cancelled=lambda: 1 / 0, poll=0.01)
-        self.assertEqual(mailbox.wait(self.root, "daz", 4242, send(self.root), 5, cancelled=lambda: True), ("cancelled", None))
+        listener.tick()
+        self.assertTrue(_support.take_reply(self.root, rid)["ok"])
+        inbox = _support.inbox_path(self.root, "daz", 4242)
+        for field in ("format", "format_version", "id", "created", "deadline", "sender", "sender_pid", "tool",
+                      "arguments"):
+            with self.subTest(field=field):
+                rid = send(self.root)
+                path = os.path.join(inbox, rid + ".json")
+                with open(path, encoding="utf-8") as f:
+                    request = json.load(f)
+                del request[field]
+                _support.write_json(path, request)
+                listener.tick()
+                error = _support.take_reply(self.root, rid)["error"]
+                self.assertEqual(error["code"], "internal")
+                self.assertIn(field, error["message"])
 
     def test_build_check(self):
         # the extension refuses a loaded module that is not the build installed with it (an update without a restart)
@@ -196,7 +214,7 @@ class PydTest(unittest.TestCase):
         listener.start()
         jobs.clear()
         listener.tick()
-        self.assertEqual(mailbox.listeners(self.root, "blender")[0]["busy_reason"],
+        self.assertEqual(_support.listeners(self.root, "blender")[0]["busy_reason"],
                          {"kind": "modal_operator", "operator": "WM_OT_open_mainfile"})
 
 

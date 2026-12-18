@@ -4,18 +4,18 @@
 
 //! `mailbox.pyd`, the Blender extension's mailbox module (plan item 42): the mailbox crate (`mailbox/`, which
 //! dbmcp.exe uses too) for Python 3.13 and later. Replaces the Python `src/dbmcp/mailbox.py` and `records.py` with
-//! the same names for what the extension and the tests call: `Listener` for a program's end, and the server's
-//! functions the tests use.
+//! the same names for what the extension calls: `Listener` for a program's end and `default_root()`. The server's
+//! side is dbmcp.exe's only: the tests write requests and read replies as protocol/SPEC.md has them (plan item 61).
 //!
 //! Only `str`, `bytes`, numbers, `None`, `bool`, `list`, `tuple` and `dict` cross into Rust (as JSON values); a tool's
 //! `call` and the results come back as plain Python objects. `ToolError`, `text()` and `image()` stay in
 //! `dbmcp/__init__.py`, so that the extension's tool modules import without this module.
 
 use dbmcp_mailbox::listener::{self, Aborted, Busy, Outcome, Stop};
-use dbmcp_mailbox::mailbox::{self, Fate};
+use dbmcp_mailbox::mailbox;
 use pyo3::exceptions::{PyException, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -243,21 +243,6 @@ impl PyListener {
         self.inner.set_max_per_tick(n);
     }
 
-    #[getter]
-    fn heartbeat_s(&self) -> Option<f64> {
-        self.inner.heartbeat_s()
-    }
-
-    #[setter]
-    fn set_heartbeat_s(&self, seconds: Option<f64>) {
-        self.inner.set_heartbeat_s(seconds);
-    }
-
-    /// The presence it writes at time `now`.
-    fn presence<'py>(&self, py: Python<'py>, now: f64) -> PyResult<Bound<'py, PyAny>> {
-        from_value(py, &self.inner.presence(now))
-    }
-
     /// Write the presence, after making the inbox (M4, M6).
     #[pyo3(signature = (now=None))]
     fn start(&self, now: Option<f64>) -> PyResult<()> {
@@ -267,11 +252,6 @@ impl PyListener {
     /// Remove the presence and the inbox, when empty.
     fn stop(&self) {
         self.inner.stop();
-    }
-
-    /// Unclaimed requests in this program's inbox, oldest first.
-    fn pending(&self) -> Vec<String> {
-        self.inner.pending().iter().map(|p| path_text(p)).collect()
     }
 
     /// Refresh the presence when due and answer up to `max_per_tick` requests. Returns how many.
@@ -336,7 +316,7 @@ impl PyListener {
     }
 }
 
-// ---------------------------------------------------------------- the server's side, for the tests
+// ---------------------------------------------------------------- the module
 
 /// `$DBMCP_MAILBOX` (from `environ`, default `os.environ`), else `<home>/.dazblendermcp/mailbox` (M1).
 #[pyfunction]
@@ -352,149 +332,6 @@ fn default_root(environ: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     Ok(path_text(&root))
 }
 
-/// UTC time `t` (seconds since the epoch, default now) as ISO 8601 with milliseconds and Z.
-#[pyfunction]
-#[pyo3(signature = (t=None))]
-fn utc(t: Option<f64>) -> String {
-    mailbox::utc(t.unwrap_or_else(mailbox::now))
-}
-
-/// Seconds since the epoch of a time written by `utc()` or JavaScript's `toISOString()`.
-#[pyfunction]
-fn parse_utc(text: &str) -> PyResult<f64> {
-    mailbox::parse_utc(text).ok_or_else(|| PyValueError::new_err(format!("not a time: {}", dbmcp_mailbox::text::quote(text))))
-}
-
-#[pyfunction]
-fn presence_path(root: &str, app: &str, pid: i64) -> PyResult<String> {
-    check_app(app)?;
-    Ok(path_text(&mailbox::presence_path(Path::new(root), app, pid)))
-}
-
-#[pyfunction]
-fn inbox_path(root: &str, app: &str, pid: i64) -> PyResult<String> {
-    check_app(app)?;
-    Ok(path_text(&mailbox::inbox_path(Path::new(root), app, pid)))
-}
-
-#[pyfunction]
-fn request_path(root: &str, app: &str, pid: i64, request_id: &str) -> PyResult<String> {
-    check_app(app)?;
-    Ok(path_text(&mailbox::request_path(Path::new(root), app, pid, request_id)))
-}
-
-/// Fresh presences of `app`, oldest first. Stale or unreadable ones are removed when `clean` (M6).
-#[pyfunction]
-#[pyo3(signature = (root, app, now=None, clean=true))]
-fn listeners<'py>(py: Python<'py>, root: &str, app: &str, now: Option<f64>, clean: bool) -> PyResult<Bound<'py, PyAny>> {
-    check_app(app)?;
-    let found = mailbox::listeners_at(Path::new(root), app, now.unwrap_or_else(mailbox::now), clean);
-    from_value(py, &Value::Array(found))
-}
-
-#[pyfunction]
-#[pyo3(signature = (root, app, pid, now=None))]
-fn is_listening(root: &str, app: &str, pid: i64, now: Option<f64>) -> PyResult<bool> {
-    check_app(app)?;
-    let found = mailbox::listeners_at(Path::new(root), app, now.unwrap_or_else(mailbox::now), false);
-    Ok(found.iter().any(|p| p["pid"].as_i64() == Some(pid)))
-}
-
-/// Write a request for the program `app`-`pid` (M8). Returns it.
-#[pyfunction]
-#[allow(clippy::too_many_arguments)]
-fn send<'py>(
-    py: Python<'py>,
-    root: &str,
-    app: &str,
-    pid: i64,
-    tool: &str,
-    arguments: &Bound<'py, PyAny>,
-    sender: &Bound<'py, PyAny>,
-    timeout_s: f64,
-) -> PyResult<Bound<'py, PyAny>> {
-    check_app(app)?;
-    let request = mailbox::send(Path::new(root), app, pid, tool, &to_value(arguments)?, &to_value(sender)?, timeout_s)
-        .map_err(mailbox_error)?;
-    from_value(py, &request)
-}
-
-/// Remove an unclaimed request (M9). False when the receiver had claimed it already.
-#[pyfunction]
-fn withdraw(root: &str, app: &str, pid: i64, request_id: &str) -> PyResult<bool> {
-    check_app(app)?;
-    Ok(mailbox::withdraw(Path::new(root), app, pid, request_id))
-}
-
-#[pyfunction]
-fn is_claimed(root: &str, app: &str, pid: i64, request_id: &str) -> PyResult<bool> {
-    check_app(app)?;
-    Ok(mailbox::is_claimed(Path::new(root), app, pid, request_id))
-}
-
-/// The reply to `request_id`, removed from the mailbox, or None when there is none yet.
-#[pyfunction]
-fn take_reply<'py>(py: Python<'py>, root: &str, request_id: &str) -> PyResult<Bound<'py, PyAny>> {
-    match mailbox::take_reply(Path::new(root), request_id).map_err(mailbox_error)? {
-        Some(reply) => from_value(py, &reply),
-        None => Ok(py.None().into_bound(py)),
-    }
-}
-
-/// Wait for the fate of a request sent with `send` (M9 and M10). Returns (state, reply): ("replied", reply),
-/// ("unclaimed", None), ("gone", None), ("timeout", None) or ("cancelled", None).
-#[pyfunction]
-#[pyo3(signature = (root, app, pid, request_id, timeout_s, claim_timeout=mailbox::CLAIM_WAIT_S, cancelled=None,
-                    poll=0.05))]
-#[allow(clippy::too_many_arguments)]
-fn wait<'py>(
-    py: Python<'py>,
-    root: &str,
-    app: &str,
-    pid: i64,
-    request_id: &str,
-    timeout_s: f64,
-    claim_timeout: f64,
-    cancelled: Option<Py<PyAny>>,
-    poll: f64,
-) -> PyResult<Bound<'py, PyTuple>> {
-    check_app(app)?;
-    let failed: Mutex<Option<PyErr>> = Mutex::new(None);
-    let is_cancelled = || -> bool {
-        let Some(f) = &cancelled else {
-            return false;
-        };
-        Python::attach(|py| match f.bind(py).call0().and_then(|v| v.is_truthy()) {
-            Ok(yes) => yes,
-            Err(e) => {
-                *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
-                true
-            }
-        })
-    };
-    let fate = py
-        .detach(|| mailbox::wait(Path::new(root), app, pid, request_id, timeout_s, claim_timeout, &is_cancelled, poll))
-        .map_err(mailbox_error)?;
-    if let Some(e) = failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
-        return Err(e);
-    }
-    let (state, reply) = match fate {
-        Fate::Replied(reply) => ("replied", from_value(py, &reply)?),
-        Fate::Unclaimed => ("unclaimed", py.None().into_bound(py)),
-        Fate::Gone => ("gone", py.None().into_bound(py)),
-        Fate::Timeout => ("timeout", py.None().into_bound(py)),
-        Fate::Cancelled { .. } => ("cancelled", py.None().into_bound(py)),
-    };
-    PyTuple::new(py, [PyString::new(py, state).into_any(), reply])
-}
-
-/// The bytes of the result file `name` of reply `request_id` (M12).
-#[pyfunction]
-fn read_result<'py>(py: Python<'py>, root: &str, request_id: &str, name: &str) -> PyResult<Bound<'py, PyBytes>> {
-    let data = mailbox::read_result(Path::new(root), request_id, name).map_err(mailbox_error)?;
-    Ok(PyBytes::new(py, &data))
-}
-
 #[pymodule]
 #[pyo3(name = "mailbox")]
 fn mailbox_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -506,29 +343,9 @@ fn mailbox_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
         apps.set_item(app, name)?;
     }
     m.add("APPS", apps)?;
-    m.add("REFRESH_S", mailbox::REFRESH_S)?;
-    m.add("STALE_S", mailbox::STALE_S)?;
-    m.add("CLAIM_WAIT_S", mailbox::CLAIM_WAIT_S)?;
-    m.add("MailboxError", py.get_type::<MailboxError>())?;
+    m.add("MailboxError", py.get_type::<MailboxError>())?; // what start() and tick() raise for the mailbox's files
     m.add_class::<PyListener>()?;
     m.add_class::<PyCall>()?;
-    for f in [
-        wrap_pyfunction!(default_root, m)?,
-        wrap_pyfunction!(utc, m)?,
-        wrap_pyfunction!(parse_utc, m)?,
-        wrap_pyfunction!(presence_path, m)?,
-        wrap_pyfunction!(inbox_path, m)?,
-        wrap_pyfunction!(request_path, m)?,
-        wrap_pyfunction!(listeners, m)?,
-        wrap_pyfunction!(is_listening, m)?,
-        wrap_pyfunction!(send, m)?,
-        wrap_pyfunction!(withdraw, m)?,
-        wrap_pyfunction!(is_claimed, m)?,
-        wrap_pyfunction!(take_reply, m)?,
-        wrap_pyfunction!(wait, m)?,
-        wrap_pyfunction!(read_result, m)?,
-    ] {
-        m.add_function(f)?;
-    }
+    m.add_function(wrap_pyfunction!(default_root, m)?)?;
     Ok(())
 }

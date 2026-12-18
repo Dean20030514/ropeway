@@ -66,15 +66,15 @@ starting work; the index at the end lists what else to read and when.
   write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
   writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
   `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `cargo xtask build-blender-ext --out <folder>`
-  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaces
-  `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, which stay until DazBlenderMCP has switched, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
+  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaced
+  `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
   `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, `mixamo_skeleton(prefix)`,
   `random_motion(skeleton, rng, frames)` and `bvh_text(skeleton, motion)` (its plan item 51, 2026-12-17), the `pub const FORMAT_VERSION: &str = "...";`
   line of `crates/dbb-format/src/schema.rs` (read by a regex; `schema.py`'s `FORMAT_VERSION = "..."` line until plan
   item 29.2), `schema.PROJECTIONS`, `SMOOTHING_TYPES`, `FACE_GROUPS` (it parsed them out of `schema.py`), and
-  `cargo xtask validate <folder> [--strict]` (replaces `python -I tools/validate.py <folder>`, which stays until
-  DazBlenderMCP has switched; its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
+  `cargo xtask validate <folder> [--strict]` (replaced `python -I tools/validate.py <folder>`, plan item 29.2; its
+  list of 2026-12-17, plan.md items 25.2 and 29; it switched in its cc3f5a7). Also `motion` (plan item 33, for DazBlenderMCP's tool
   `apply_motion`): `load_motion(context, path)` -> `(armature, warnings)`, `match_bones(motion, figure)` (`retarget`'s
   `bone_map` result plus `driven`), `mapping_of(motion, figure)`, `apply_motion(context, motion, figure, mapping,
   in_place, frame_start, frame_end)` (its other keyword arguments are not part of it) and its report keys `warnings`,

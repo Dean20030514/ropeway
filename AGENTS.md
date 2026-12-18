@@ -66,6 +66,12 @@ features into yours. mcp's release builds use `--profile mcp-release` (into `tar
   decisions on separate repositories next to each other.
 - 2026-12-18: commits carry the global git name (no local `user.name`); sessions keep starting in
   `C:\Users\16097\Desktop\DAZ`.
+- 2026-12-18 (root plan items 66-74, answers AQ and AR): the end point is one product. That means one name, one
+  package and installer, one Daz plugin and scripts folder, one Blender extension, one mailbox and spec, one xtask
+  and driver set, and one plan and rule set, laid out by function. Until an item lands, the layout above and each
+  side's decisions stand; an item that changes a decision asks the user when it starts. Don't add new two-copy
+  code or tooling meanwhile. After Ferry items 32, 35.0 and 29.4, the sessions split work by plan item, not by
+  subdirectory.
 
 ## Read on demand
 

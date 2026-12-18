@@ -14,7 +14,7 @@
 //! clear the scene and write result.json, which the driver reads after Daz closed.
 
 use crate::live::client::Client;
-use crate::live::{Record, clip, get, is_error, panic_text, py_str, read_json, text_of, truthy, wait_until};
+use crate::live::{Record, clip, get, is_error, normcase, panic_text, py_str, read_json, round, text_of, truthy, wait_until};
 use crate::{catalog, sha256, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -243,6 +243,11 @@ impl DazCheck {
 
     /// What Daz Studio reads itself, from the scene script: `op` with `fields`, answered within 90 s.
     pub fn daz(&mut self, op: &str, fields: Value) -> Result<Value, Stop> {
+        self.daz_within(op, fields, 90.0)
+    }
+
+    /// daz() answered within `timeout_s` (a dForce simulation, item 19).
+    pub fn daz_within(&mut self, op: &str, fields: Value, timeout_s: f64) -> Result<Value, Stop> {
         self.n += 1;
         let n = self.n;
         let mut command = fields.as_object().cloned().unwrap_or_default();
@@ -252,7 +257,7 @@ impl DazCheck {
         fs::rename(&tmp, self.run.join(format!("cmd-{n}.json"))).expect("cmd file");
         let ack = self.run.join(format!("ack-{n}.json"));
         // not there yet, or still being written: read again
-        let got = wait_until(|| read_json(&ack).filter(truthy), 90.0, 0.1)
+        let got = wait_until(|| read_json(&ack).filter(truthy), timeout_s, 0.1)
             .ok_or_else(|| Stop(format!("the scene script did not answer cmd-{n} ({op})")))?;
         if !truthy(&get(&got, "ok")) {
             return Err(Stop(format!("the scene script failed on cmd-{n} ({op}): {}", py_str(&get(&got, "error")))));
@@ -435,6 +440,37 @@ impl Driven {
         }
     }
 
+    /// Nothing in a content directory Daz Studio mapped (the check's record "content_dirs") or the two default
+    /// libraries was created or changed at or after `since`; the record gets "content_check". Daz Studio touches the
+    /// root of each content directory when it starts (measured 2026-12-08, item 19): a root's own time is a note;
+    /// anything created or changed below a root fails the check.
+    pub fn content_check(&mut self, since: SystemTime) {
+        let content_dirs = get(&get(&self.inner, "record"), "content_dirs").as_array().cloned().unwrap_or_default();
+        let mut dirs: Vec<String> = Vec::new();
+        for dir in content_dirs.iter().map(py_str).chain(libraries()) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        let t = Instant::now();
+        let changed = changed_since(&dirs, since);
+        let first = |items: &[String], n: usize| json!(items.iter().take(n).collect::<Vec<_>>());
+        self.record.insert("content_check".into(), json!({"folders": dirs, "entries": changed.count,
+            "seconds": round(t.elapsed().as_secs_f64(), 1), "unreadable": first(&changed.unreadable, 20),
+            "written": first(&changed.found, 50)}));
+        let roots: HashSet<String> = dirs.iter().map(|x| absolute_case(x)).collect();
+        let (touched, below): (Vec<String>, Vec<String>) =
+            changed.found.iter().cloned().partition(|p| roots.contains(&absolute_case(p)));
+        if !touched.is_empty() {
+            self.note(&format!("content directory roots whose own modification time changed (Daz Studio does this at \
+                start; nothing below them was created or changed unless the check above says so): {touched:?}"));
+        }
+        self.check("nothing in the content directories Daz Studio mapped (and the default libraries) was created or \
+            changed since the run began", !content_dirs.is_empty() && below.is_empty(),
+            json!({"written": first(&below, 20), "total": below.len(), "roots_touched": touched, "folders": dirs,
+                "entries": changed.count}));
+    }
+
     /// Prints the checks and notes, writes work/daz-runs/<name>-<started>.json and says `label`: PASS or FAIL; the
     /// exit code.
     pub fn finish(self, name: &str, label: &str) -> u8 {
@@ -481,6 +517,11 @@ pub fn record_start(repo_scripts: Option<bool>, digest: &str) -> Map<String, Val
 }
 
 // ---------------------------------------------------------------- what a run must not touch
+
+/// Python's normcase(abspath(path)).
+fn absolute_case(path: &str) -> String {
+    normcase(&std::path::absolute(path).map_or_else(|_| path.to_string(), |p| p.display().to_string()))
+}
 
 /// The user's two default content libraries (AGENTS.md: never written into).
 pub fn libraries() -> Vec<String> {

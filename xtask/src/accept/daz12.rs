@@ -143,23 +143,38 @@ impl Side {
 
     /// The value of Python run in Blender; a failed call ends the check.
     pub fn py(&self, code: &str) -> Value {
-        let r = self.client().tool_with("run_blender_python", json!({"code": code}), 180.0, None).0;
-        if is_error(&r) {
-            panic!("Problem: run_blender_python: {}", clip(&text_of(&r), 800));
-        }
-        at(&data_of(&r), "value").clone()
+        py_on(self.client(), code)
     }
 
     /// The scene as Blender reads it (blender5's STATE).
     pub fn state(&self) -> Value {
-        self.py(&format!("{STATE}\n_state()"))
+        state_on(self.client())
     }
 
     /// (state, state after `steps` undos), read in one call before its own undo step.
     pub fn after_undo(&self, steps: usize) -> (Value, Value) {
-        let v = self.py(&format!("{STATE}\n_a = _state()\n{}[_a, _state()]", "bpy.ops.ed.undo()\n".repeat(steps)));
-        (nth(&v, 0).clone(), nth(&v, 1).clone())
+        after_undo_on(self.client(), steps)
     }
+}
+
+/// The value of Python run in the Blender `client` uses; a failed call ends the check (Python's Problem).
+pub fn py_on(client: &Client, code: &str) -> Value {
+    let r = client.tool_with("run_blender_python", json!({"code": code}), 180.0, None).0;
+    if is_error(&r) {
+        panic!("Problem: run_blender_python: {}", clip(&text_of(&r), 800));
+    }
+    at(&data_of(&r), "value").clone()
+}
+
+/// The scene as that Blender reads it (blender5's STATE).
+pub fn state_on(client: &Client) -> Value {
+    py_on(client, &format!("{STATE}\n_state()"))
+}
+
+/// (state, state after `steps` undos), read in one call before its own undo step.
+pub fn after_undo_on(client: &Client, steps: usize) -> (Value, Value) {
+    let v = py_on(client, &format!("{STATE}\n_a = _state()\n{}[_a, _state()]", "bpy.ops.ed.undo()\n".repeat(steps)));
+    (nth(&v, 0).clone(), nth(&v, 1).clone())
 }
 
 /// A check whose steps (after start: Daz Studio listens, the Blender started on its mailbox, both clients) need the

@@ -184,8 +184,8 @@ fn dumps(v: &Value) -> String {
     }
 }
 
-/// Python's repr() of a value read from JSON, for the record.
-fn py_repr(v: &Value) -> String {
+/// Python's repr() of a value read from JSON, for the record and for Python code.
+pub fn py_repr(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),
         Value::Bool(b) => crate::live::py_bool(*b).into(),

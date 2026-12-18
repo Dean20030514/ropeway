@@ -26,6 +26,7 @@ mod daz;
 mod daz11;
 mod daz12;
 mod daz13;
+mod daz19;
 mod daz22;
 mod daz24;
 mod daz25;
@@ -94,6 +95,8 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 12: send_to_blender and send_to_daz with both programs open, against the two steps (rule S18)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
+  daz 19 [--bridge <repo>] [--versions 5.2,5.3]
+      plan item 19: clothing sent alone attaches in Blender, dForce caches go out, two Blenders at once (D11, B13)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
   daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]
@@ -154,6 +157,8 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "12") => daz12::check_main,
         ("daz", "13") => daz13::main,
         ("daz-check", "13") => daz13::check_main,
+        ("daz", "19") => daz19::main,
+        ("daz-check", "19") => daz19::check_main,
         ("daz", "22") => daz22::main,
         ("daz-check", "22") => daz22::check_main,
         ("daz", "24") => daz24::main,

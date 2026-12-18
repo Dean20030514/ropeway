@@ -39,7 +39,7 @@
 //! copy (not for the final acceptance). Writes work/daz-runs/item22-<time>.json; exit 0 = everything passed, 3 = a
 //! Daz is open.
 
-use super::daz::{Called, DazCheck, SetOnDrop, Step, Stop, app_tools, changed_since, daz_pids, drive, libraries,
+use super::daz::{Called, DazCheck, SetOnDrop, Step, Stop, app_tools, daz_pids, drive,
     plugin_is_this_build, record_start, run_steps_with};
 use super::daz4a::{FIGURE, SHIRT, ours};
 use crate::live::{at, clip, get, is_error, normcase, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
@@ -128,31 +128,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
             alone): {new_items}"));
     }
 
-    let content_dirs = get(&get(&d.inner, "record"), "content_dirs").as_array().cloned().unwrap_or_default();
-    let mut dirs: Vec<String> = Vec::new();
-    for dir in content_dirs.iter().map(py_str).chain(libraries()) {
-        if !dirs.contains(&dir) {
-            dirs.push(dir);
-        }
-    }
-    let t = Instant::now();
-    let changed = changed_since(&dirs, since);
-    d.record.insert("content_check".into(), json!({"folders": dirs, "entries": changed.count,
-        "seconds": round(t.elapsed().as_secs_f64(), 1), "unreadable": first(&changed.unreadable, 20),
-        "written": first(&changed.found, 50)}));
-    // Daz Studio touches the root of each content directory when it starts (measured 2026-12-08, item 19): a root's
-    // own time is a note; anything created or changed below a root fails the check
-    let roots: HashSet<String> = dirs.iter().map(|x| absolute_case(x)).collect();
-    let (touched, below): (Vec<String>, Vec<String>) =
-        changed.found.iter().cloned().partition(|p| roots.contains(&absolute_case(p)));
-    if !touched.is_empty() {
-        d.note(&format!("content directory roots whose own modification time changed (Daz Studio does this at \
-            start; nothing below them was created or changed unless the check above says so): {touched:?}"));
-    }
-    d.check("nothing in the content directories Daz Studio mapped (and the default libraries) was created or changed \
-        since the run began", !content_dirs.is_empty() && below.is_empty(),
-        json!({"written": first(&below, 20), "total": below.len(), "roots_touched": touched, "folders": dirs,
-            "entries": changed.count}));
+    d.content_check(since);
+
     let pid = get(&d.summary, "dazPid");
     let others: Vec<u32> = daz_pids().into_iter().filter(|p| Some(i64::from(*p)) != pid.as_i64()).collect();
     d.record.insert("dazes_after".into(), json!(others));
@@ -163,11 +140,6 @@ pub fn main(mut args: Vec<String>) -> u8 {
     let still = pid.as_i64().is_some_and(|p| daz_pids().iter().any(|q| i64::from(*q) == p));
     d.check("this run's Daz Studio is closed", truthy(&pid) && !still, json!({"pid": pid, "closed": closed}));
     d.finish("item22", "item 22 acceptance, Daz side")
-}
-
-/// Python's normcase(abspath(path)).
-fn absolute_case(path: &str) -> String {
-    normcase(&std::path::absolute(path).map_or_else(|_| path.to_string(), |p| p.display().to_string()))
 }
 
 /// Python's repr of a list of numbers.

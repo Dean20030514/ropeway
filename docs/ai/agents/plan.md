@@ -15,7 +15,7 @@
 ## 现状（2026-12-17）
 
 - 没有 Git remote，提交都在本地。第 16 项剩下的发布步骤（0.3.0、0.4.0 两个版本）等用户要求发布时再做：用户 2026-12-16 在对话里声明“在我要求发布之前，不考虑发布的事”（“已答复”第 38 条），原定的推送日 2026-12-20 取消。
-- 已完成：第 1–24、26–28 项（第 16 项只剩发布步骤），25.1，29.1；提交号见各规划项。待做：25.2（DazBlenderMCP 在等替代用法，见第 25 项）、29.2–29.4、第 30–36 项，本轮顺序 33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0（“已答复”第 49 条）；第 16 项的发布步骤等用户要求。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起挪过去六次，最近一次是 2026-12-17 第二次整理）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
+- 已完成：第 1–24、26–28、33、36 项（第 16 项只剩发布步骤），25.1，29.1，29.2；提交号见各规划项。待做：25.2 的验收 3（等 DazBlenderMCP 改完，见第 25 项）、29.3、29.4、第 30–32、34、35 项，本轮顺序 33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0（“已答复”第 49 条）；第 16 项的发布步骤等用户要求。各项的范围、做法和验收原文、完成记录（验收数字、偏离、已知局限）和对应的“已答复”在 `docs/ai/agents/history.md`（第 13.1 项起挪过去六次，最近一次是 2026-12-17 第二次整理）；面向用户的已知局限在 `docs/安装与使用.md` 第 7 节。
 - 依赖（2026-12-17 查，同日第二轮开始时再查，相同）：`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、`pyo3` 0.30.1（只用在 `crates/dbb-format-py`）都是 crates.io 上的最新稳定版；Rust 1.100.1（`rustup check` 最新）、Python 3.15.3；Blender 5.2.6 和 5.3.1（5.2 在 2026-12-16 从 5.2.5 升，本机和 CI，“已答复”第 37 条）。
 - 交换格式 0.12、插件 0.4.0：发布包 `release/Ferry-0.4.0.zip` 已备好并验收（第 24 项），还没发布。
 - Ferry 0.4.0 经用户在对话里同意装在真实环境（2026-12-11 19:31，先经同意卸掉了 2026-12-08 装的 0.3.0）：DAZ 脚本在第一个内容目录、插件 DLL 在 Program Files、Blender 5.2 和 5.3 的扩展已启用，记录在 `%LOCALAPPDATA%\Ferry\install.json`（2026-12-16 第 22 项验收 3 时经同意用 `ferry-install.exe` 卸下脚本和插件再装回，文件与原来相同，记录由 exe 重写）。装着时 `tests/menu_actions.py`、`tests/link_g9.py --installed` 和 `tests/accept_release.py`（不带 `--no-daz`）拒绝运行（`tests/_real_daz.py`）。
@@ -188,6 +188,7 @@
     3. 29.4 之后仓库里不再有 `src/dbb_format/*.py`、`tools/validate.py`、`tools/fake_ifacialmocap.py`（`history.md` 除外）。
   - 已知代价：开着 Smart App Control 时，Blender 侧整个用不了（现在是纯 Python，SAC 下能用），只显示说明；Blender 开着时更新不了扩展；发布包要带 Linux 模块，等用户要发布时再定怎么编；工作量约 9500 行库代码加约 6000 行测试，分多次会话做。
   - DazBlenderMCP：其余名字不变；从 29.1 起它从本仓库 `src` 导入时要先编好模块；29.2 它用正则读的版本号那行换位置，`tools/validate.py` 换成 `cargo xtask validate`；29.4 `synth` 的几个函数换成 `cargo xtask synth`（2026-12-17 它的第 51 项又加了 `mixamo_skeleton`、`random_motion`、`bvh_text`，29.4 的替代用法要包括这三个）。每处删除前先把替代用法写成文字发给它的会话，等它改好再删。
+- 29.2 已完成（2026-12-17，7585a11、b0cc0af、2a36c8d，没有偏离）：`schema`、`arrays`、`package`、`hd`、`pointcache` 换成 Rust，旧 `.py` 和旧测试已删；`read_package(..., buffers=True)` 给导入器整块的数组。验收：`cargo xtask check`、两版 `tests/blender`、`check_ext_zip.py` 通过；G9 读包加校验 0.446 → 0.050 s（5.2.6）、0.441 → 0.063 s（5.3.1），导入结果逐项相同，首次导入峰值 711 → 568 MB、704 → 554 MB。`tools/validate.py` 和 `tools/build_blender_ext.py` 等 DazBlenderMCP 改完再删（见 25.2）。数字、差异和局限在 `history.md`。
 - 29.1 已完成（2026-12-17，7262f13、f788062、6c6ef6f，没有偏离）：9 个模块换成 Rust；`cargo xtask check`、`tests/blender` 的 39 个合成测试（5.2.6、5.3.1）、扩展 zip 装进临时配置（`tests/blender/check_ext_zip.py`，以后每批照跑）都通过，5.2 上扩展目录直接带 `.pyd` 能用（做法第 2 条要的实测）。Linux 和 CI 没验证（没有 Git remote）。和旧版的差异记为已知局限（08d13f2，“已答复”第 47 条）。实现中定的做法、数字和局限在 `history.md`。
 
 ### 第 30–32 项（2026-12-17 起草，同日确认）

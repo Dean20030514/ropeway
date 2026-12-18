@@ -1261,6 +1261,13 @@ the fastest of three imports into an empty scene:
   0 of 6 runs of the code before 15.3 and 0 of 3 of 15.3 with the collector on. The live receiver places frames by
   arrival time (`ifacialmocap.slots`), so a main-thread pause of a full collection on top of the test's simulated
   stalls skips a slot.
+- Reading in Rust (plan item 29.2, 2026-12-17, run `20261217-160458-Perf`, 5.2.6 and 5.3.1, the fastest of three on
+  an idle machine): `read_package(folder, buffers=True)` (the arrays as `arrays.Buffer`, made into Blender's buffers
+  by `dbb_format.arrays` without Python lists) 0.050 and 0.063 s against 0.446 and 0.441 s for the Python reader;
+  with the default lists 0.24-0.25 s (5.3.1, a loaded machine), most of it making the Python objects. The meshes phase
+  0.18-0.20 s (0.25-0.27), first import's peak working set 554-568 MB (704-711), the whole import 0.80-0.91 s
+  (1.23-1.25). Other sessions' Daz and Blender running at the same time slowed every phase of the same code (drivers
+  0.69 s and pose 0.046 s against 0.42-0.45 s and 0.026 s idle): compare timings only between idle runs.
 - Daz Studio 6.26 writing the same G9 package (`timings.write_parts`, run `20261208-042648-Perf`): encoding the arrays
   and the JSON 0.15-0.19 s, writing the files 0.03 s (JSON text with the arrays: most of the 4.7 s write phase
   before). The write phase is now 3.1-3.4 s: skeleton and skin weights 2.0-2.3 s (nearly all of it the weights: the

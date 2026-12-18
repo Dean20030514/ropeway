@@ -197,7 +197,7 @@ tools use the standard library only; run them with `python -I`. Run both from th
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1, 26–28, 29.1) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35, 39, 41, 42, 44 or 45 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and twice on 2026-12-17). |
+| `docs/ai/agents/history.md` | Looking up how a finished item (1–24, 25.1, 26–28, 29.1, 29.2) was scoped, accepted or measured, its known limitations, or a user answer ("已答复") numbered 1–35, 39, 41, 42, 44 or 45 (moved out of the plan: item 13.1, 2026-12-10, 2026-12-11, 2026-12-16 and twice on 2026-12-17). |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, motion files and retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |

@@ -1,4 +1,4 @@
-# 规划项历史（第 1–24、26–28 项，第 25.1、29.1 项的完成记录）
+# 规划项历史（第 1–24、26–28 项，第 25.1、29.1、29.2 项的完成记录）
 
 > 2026-12-07 从 `plan.md` 原样挪来（第 13.1 项）：第 1–12 项的范围和验收原文，以及原“现状”里的完成记录、验收数字、偏离和已知局限。只作查阅；当前规划、用户的答复（“已答复”）和待答问题在 `plan.md`。
 > 2026-12-10 又从 `plan.md` 原样挪来第 13–18 项的范围和验收原文，以及原“现状”里第 13–19.2 项的完成记录（用户在对话里选“瘦身 plan.md”，`plan.md`“已答复”第 28 条），放在文末两节。
@@ -805,6 +805,32 @@
   - 旧模块的私有辅助函数（`_mul3`、`_expand` 等）没了，本仓库和 DazBlenderMCP 里都没有用到的地方。
   - `tests/daz/check_erc.py --negative` 停用（以 2 退出；它靠替换 `formula` 的 Python 函数做负向对照），换 `check_erc.py` 时恢复（候选 R5）。
 - 没测到：有窗口时的弹窗（只在无头 Blender 里跑过，那里只打印）；Linux 的 `.so` 和 CI；Smart App Control 开着时的表现（本机没开，代价照第 29 项写的）。在 Windows 上本地编的 zip 只有 `.pyd`，发布包要带 Linux 模块，等用户要发布时再定。
+
+### 29.2 交换格式库改用 Rust 第二批：完成记录（范围和验收在 `plan.md` 第 29 项）
+
+- 2026-12-17，按用户确认的草稿做（plan.md “已答复”第 46 条），没有偏离。本地三个提交，按全局规则每次交付的生产代码不超过约 4000 行拆开：7585a11（crate 里的 `value`、`json`、`schema`、`arrays` 和它们的 Rust 测试，Python 不动）、b0cc0af（`hd`、`pointcache`、`package`，五个模块的绑定，删掉旧 `.py` 和旧测试，`cargo xtask validate`）、2a36c8d（做法第 4 条的整块字节接口，功能改动单独一个提交）。每个提交各自跑过 `cargo xtask check`，后两个各在 5.2、5.3 跑过 `tests/blender` 和 `check_ext_zip.py`。
+- 改动：
+  - `crates/dbb-format`：`value`（读写器之间传的 JSON 值；数组文件里的数组保持读进来的样子，`Arr`）、`json`（照 `json.dumps`/`json.loads`：分隔符、`ensure_ascii`、浮点数的 `repr`、Python 的报错文字）、`schema`（`RECORDS` 和校验器）、`arrays`、`hd`、`pointcache`、`package`、`buffers`（给 Blender 的缓冲），生产代码 4233 行（旧的 5 个 Python 模块 2176 行；`schema` 2262 行，校验器的报错要逐字和旧版相同）。
+  - `crates/dbb-format-py`：五个模块照旧名字注册（1113 行）；签名、常量、异常、Python 类型（`hd`、`pointcache` 给 `array('f')`，`check_type`、`decode` 改调用方传进来的列表，`PackageError.errors`，`Package`）不变。
+  - 整块字节接口（2a36c8d）：`package.read_package(folder, strict=False, buffers=False)`、`read_object(..., buffers=False)`；`buffers=True` 时数组文件里的数组是 `arrays.Buffer`：读起来和默认给的列表一样（长度、下标和切片、迭代、`==`，第一次用时才做出列表并留着），只读，`copy`/`deepcopy` 给它自己，写回包、交给校验器时直接用里面的数组。`arrays.blender_points`、`loops`、`uv_loops`、`face_values`、`key_coordinates` 从它（或列表）直接做出 `foreach_set` 整块复制的缓冲，格式照第 36 项的表（`'f'`；`vertex_index`、`loop_start`、`material_index` 用 `'I'`，INT 属性用 `'i'`），算法和导入器原来用列表、numpy 算的逐位相同；`subd.blender_order`、`hd.vertex_count`、`shells.drawn_faces` 遇到 `Buffer` 直接读。导入器、`hdshape`（经导入器的记录）、`bake` 用它；`importer.key_coordinates` 换成 `arrays.key_coordinates`，`update.py` 传 numpy 的 float64 基准照样能用。
+  - `cargo xtask validate <folder> [--strict]` 换掉 `python -I tools/validate.py`（输出行、退出码 0/1/2 相同）；`tools/validate.py` 改成调 Rust 的薄壳，只为 DazBlenderMCP 留着，等它改完再删。`cargo xtask build-daz-plugin` 校验信箱样本改用 crate 的校验器，不再起 Python。
+  - 测试：`tests/test_schema.py`、`test_spec_sync.py`、`test_arrays.py`、`test_hd.py`、`test_pointcache.py`、`test_package.py` 改写成 `crates/dbb-format/tests/` 的 `schema.rs`、`schema_rules.rs`、`spec_sync.rs`、`arrays.rs`、`hd.rs`、`pointcache.rs`、`package.rs`（3719 行，和原来的测试方法一一对应）。`synth` 到 29.4 才换，Rust 测试要的样本由 `tests/fixture_<组>.py` 照原测试的造法做出、`tests/synth_fixtures.py` 写到 `target/synth-fixtures/<组>.json`，`cargo xtask check` 在 `cargo test` 前先写；只测 `synth` 自己的四个检查挪到 `tests/test_synth.py`；只有 Python 看得到的部分进 `tests/test_core.py`（含字节接口的 `test_buffers`）。`test_core.py` 原来用 `schema.formula is formula` 证明“Python 模块导入 Rust 模块拿到的是注册的那个”，`schema` 自己成了 Rust，改用 `mailbox.package`、`mailbox.schema`。`test_import_synth.py` 的形态键逐位检查改调 `arrays.key_coordinates`。
+  - 文档：SPEC.md（记录表和校验器、读写器在哪）、AGENTS.md（DazBlenderMCP 用的版本号那行、三个列表、`cargo xtask validate`；命令表和 synth 样本一条）、`ci.yml` 和插件测试的注释、`platform-facts.md` 读包一节。
+- 行为对照（换之前，旧 Python 模块对 Rust 模块）：`work/daz-runs` 里 59 个包严格、不严格各读一遍，118 个结果完全相同（116 个读出、2 个报错相同）；Python 测试套件写出的 222 个文件逐字节相同（清单的 `created` 除外）；随机变异的 16,200 个记录结果相同，只有旧代码抛出 `KeyError`/`TypeError` 的 59 个，新代码报成错误列表；`cargo xtask validate` 和 `tools/validate.py` 在 6 个真实包上输出和退出码相同。
+- 验收：
+  1. `cargo xtask check` 退出码 0：Rust 测试 325 个，Python 测试 193 个，三个 Python 各一遍。
+  2. `tests/blender` 的 39 个合成测试：第二个提交在 5.2.6、5.3.1 全过（18:03–18:33，逐个跑；中间按 DazBlenderMCP 的请求停了约 8 分钟）；第三个提交在两版上 38 个全过，`test_ifacialmocap_synth.py` 在 5.2 失败一次（同下面“实测中发现”第 3 条，18:37–18:40 和 DazBlenderMCP 的运行重叠），空闲时两版各重跑两次都过。
+  3. `cargo xtask build-blender-ext --zip` 退出码 0，`check_ext_zip.py` 在 5.2、5.3 装上、启用，14 个子模块已注册、能用（第二、第三个提交各一次；第三个的 zip 1,048,227 字节）。
+  4. G9 性能测试（`check_perf_g9.py`，run `20261217-160458-Perf`，和第 36 项撤回后的 `perf-before2` 比，三次取最快）：读包加校验 5.2.6 0.446 → 0.050 s（8.9 倍）、5.3.1 0.441 → 0.063 s（7.0 倍），六次里最慢的 0.079 s 也快 5.6 倍；导入结果逐项相同（`same_result`）；首次导入的峰值内存 711 → 568 MB、704 → 554 MB；整个导入 1.226 → 0.801 s、1.247 → 0.908 s。
+  5. 负向对照：`buffers.rs` 的 `blender_points` 去掉 -Z 的负号，`buffers.rs` 的单元测试（退出码 101）和 `tests/test_core.py` 的 `test_buffers` 变红；`read_package` 不理 `buffers=True` 时 `test_buffers` 变红（每次重编模块）；复原后源码的 SHA-256 与改前相同，测试通过。`test_import_synth.py` 的形态键逐位检查照旧有它的扰动对照。
+  6. Linux：没有 Git remote，CI 没跑过。
+- 实测中发现：
+  - 拆提交用的 git worktree 和主目录共用了 target 目录：cargo 给工作区成员的产物不按源码路径区分，主目录接着用了 worktree 编的旧 `dbb-format`（源码的修改时间更早，判成不用重编），xtask 编不过；`ferry-install` 的测试程序里写死了 worktree 的路径（`CARGO_MANIFEST_DIR`），worktree 删掉后报找不到 `install.cmd`。`cargo clean -p` 工作区的 6 个包后恢复。以后 worktree 用自己的 target。
+  - 性能测试受机器负载影响很大：DazBlenderMCP 的 Daz 和两个 Blender 在跑时，同一份代码的 drivers 阶段 0.69 s、pose 0.046 s，空闲时 0.42–0.45 s、0.026 s（读包也从 0.05 s 变成 0.07 s）。和第 36 项一样，只有空闲时测的那组算数。
+  - `test_ifacialmocap_synth.py` 在第二、第三个提交的两轮里各失败一次（5.3、5.2，`first_recording_steady`，帧间隔 0.8 而不是 0.4），两次都正赶上 DazBlenderMCP 的 Daz、Blender 在跑；空闲时重跑都过（第三个提交两版各两次，记下的垃圾回收每次最长 2.8 ms，没有全量回收）。`platform-facts.md` 记过它对主线程停顿敏感：机器忙时也会这样，不是 29.2 的改动引起的。
+- 和旧版的差异（都不影响合法的包读出和写出的内容）：超过 64 位的整数报 “expected integer”（Python 当整数检查）；`\u` 转义出的单个代理项被拒；非 str 的字典键照 `json.dumps` 转换；`is_compatible` 的 `own` 不合法时报 “not a version: 'x'”（旧版是 `int()` 的报错）；`load_json` 拒绝 NaN；`read_package` 跳过校验器已报出的坏 `strands`、`hd`、`cache` 记录，校验器对旧版抛 `KeyError`/`TypeError` 的坏输入报错误；`ABSOLUTE_PATH_PATTERN`、`VERSION_PATTERN`、`NAME_PATTERN`、`CONTENT_TYPE_PATTERN`、`SHOWN_URL_PATTERN` 和 `pointcache.HEADER` 没有了（只在旧模块里用，DazBlenderMCP 不用），私有函数也没有了。
+- DazBlenderMCP：`schema.py` 删了，它的 `test_bridge_lists_match` 改前会跳过，`xtask/src/accept/blender5d.rs` 的 `bridge_format()` 改前会报错（找不到 `schema.py`）；替代用法在第三个提交后连同 25.2 的一起发给它的会话。
+- 没测到：Linux 的 `.so` 和 CI；`dson.topology_fingerprint` 还是 Python，导入时对 `Buffer` 的面逐个读（做出列表），29.3 换成 Rust 时直接读。
 
 ## 规划项原文（第 25–29 项的总说明，第 26–28 项）
 

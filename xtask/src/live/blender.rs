@@ -6,8 +6,8 @@
 //! Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the run folder (made before it
 //! starts: Blender ignores one that does not exist), its own TEMP and TMP (Blender saves quit.blend and autosaves
 //! there, where they would replace the user's own) and the run's mailbox. Each one runs in a job object, so a run
-//! that ends early leaves none of them, nor what they started, behind. Blenders this run did not start are only
-//! listed, never touched.
+//! that ends early leaves none of them, nor what they started, behind. Blenders this run did not start are never
+//! touched; those that come or go meanwhile (other sessions) are a note, not a failure.
 
 use super::client::append;
 use super::{Record, panic_text, read_json, tail, wait_until};
@@ -76,6 +76,38 @@ pub fn stat_or_none(path: &Path) -> Option<(u64, i128)> {
 /// The process ids of the running blender.exe.
 pub fn blender_pids() -> BTreeSet<u32> {
     win::process_ids("blender.exe").into_iter().collect()
+}
+
+/// Of the running blender.exe `now` (pid, parent pid), the ones this run started (`ours`) and the ones they started
+/// in turn, such as a long render's child Blender (plan item 46).
+pub fn ours_among(now: &[(u32, u32)], ours: &BTreeSet<u32>) -> BTreeSet<u32> {
+    let mut found: BTreeSet<u32> = now.iter().map(|(p, _)| *p).filter(|p| ours.contains(p)).collect();
+    loop {
+        let more: Vec<u32> = now
+            .iter()
+            .filter(|(p, parent)| !found.contains(p) && (ours.contains(parent) || found.contains(parent)))
+            .map(|(p, _)| *p)
+            .collect();
+        if more.is_empty() {
+            return found;
+        }
+        found.extend(more);
+    }
+}
+
+/// A note on the Blenders this run did not start, when some went or came meanwhile (other sessions): `before` the
+/// blender.exe running when the run began, `now` (pid, parent pid) those running at its end, `ours` its own.
+pub fn others_note(before: &BTreeSet<u32>, now: &[(u32, u32)], ours: &BTreeSet<u32>) -> Option<String> {
+    let mine = ours_among(now, ours);
+    let after: BTreeSet<u32> = now.iter().map(|(p, _)| *p).filter(|p| !mine.contains(p)).collect();
+    let went: Vec<u32> = before.difference(&after).copied().collect();
+    let came: Vec<u32> = after.difference(before).copied().collect();
+    let still: Vec<u32> = before.intersection(&after).copied().collect();
+    let ours: Vec<u32> = ours.iter().copied().collect();
+    (!went.is_empty() || !came.is_empty()).then(|| {
+        format!("Blenders this run did not start changed meanwhile (other sessions; this run stops only the Blenders \
+                 it started, pids {ours:?}): went {went:?}, came {came:?}; still running {still:?}")
+    })
 }
 
 /// A Blender this run started, with everything it starts in turn.
@@ -259,9 +291,37 @@ impl Run {
         u8::from(failed > 0)
     }
 
+    /// Ends every Blender this run started and checks that they, and what they started, have exited. Blenders of
+    /// other sessions that went or came meanwhile (`before`: the blender.exe running when the run began) are only a
+    /// note, returned for check.json: this run never touches them (plan item 49, as item 22's driver does).
+    pub fn end_blenders(&mut self, before: &BTreeSet<u32>) -> Vec<String> {
+        for p in &self.procs {
+            p.kill(); // only processes this run started
+        }
+        let ours: BTreeSet<u32> = self.procs.iter().map(|p| p.pid()).collect();
+        // what the killed job objects held can take a moment to go
+        let settled = wait_until(
+            || {
+                let now = win::processes("blender.exe");
+                ours_among(&now, &ours).is_empty().then_some(now)
+            },
+            10.0,
+            0.25,
+        );
+        let now = settled.unwrap_or_else(|| win::processes("blender.exe"));
+        let left: Vec<u32> = ours_among(&now, &ours).into_iter().collect();
+        let detail = format!("pids {:?}; still running {left:?}", ours.iter().collect::<Vec<_>>());
+        self.check("the Blenders this run started, and those they started, have all exited", left.is_empty(), json!(detail));
+        let note = others_note(before, &now, &ours);
+        if let Some(note) = &note {
+            println!("note: {note}");
+        }
+        note.into_iter().collect()
+    }
+
     /// Runs `phases`, then the checks every Blender run ends with: the user's profile untouched, with `quit` the
-    /// system temp folder's quit.blend too, the Blenders this run did not start still running. A phase that panics
-    /// (Python's uncaught exception) is a failed check.
+    /// system temp folder's quit.blend too, and every Blender this run started gone (Blenders of other sessions that
+    /// went or came meanwhile are a note). A phase that panics (Python's uncaught exception) is a failed check.
     pub fn guarded(&mut self, quit: bool, phases: impl FnOnce(&mut Run)) -> u8 {
         let before = profile_snapshot();
         let before_quit = stat_or_none(&system_quit());
@@ -275,11 +335,8 @@ impl Run {
             let name = "the system temp folder's quit.blend (the user's Recover Last Session) is untouched";
             self.check(name, stat_or_none(&system_quit()) == before_quit, json!(system_quit().display().to_string()));
         }
-        let still = blender_pids();
-        let list = |s: &BTreeSet<u32>| format!("{:?}", s.iter().collect::<Vec<_>>());
-        let detail = format!("before {}, after {}", list(&others), list(&still));
-        self.check("Blenders this run did not start are still running, untouched", others.is_subset(&still), json!(detail));
-        self.finish(Vec::new())
+        let notes = self.end_blenders(&others);
+        self.finish(if notes.is_empty() { Vec::new() } else { vec![("notes", json!(notes))] })
     }
 }
 
@@ -288,5 +345,40 @@ impl Drop for Run {
         for p in &self.procs {
             p.kill();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(pids: &[u32]) -> BTreeSet<u32> {
+        pids.iter().copied().collect()
+    }
+
+    #[test]
+    fn other_sessions_blenders_coming_and_going_are_a_note() {
+        // 10 and 11 ran before; 11 went, 30 came (its parent is an Explorer), ours (20) has exited
+        let (before, ours) = (set(&[10, 11]), set(&[20]));
+        let now = [(10, 1), (30, 2)];
+        assert!(ours_among(&now, &ours).is_empty());
+        let note = others_note(&before, &now, &ours).expect("a note");
+        assert!(note.contains("went [11], came [30]; still running [10]") && note.contains("pids [20]"), "{note}");
+        // nothing came or went: no note
+        assert_eq!(others_note(&before, &[(10, 1), (11, 1)], &ours), None);
+        assert_eq!(others_note(&set(&[]), &[], &ours), None);
+    }
+
+    #[test]
+    fn a_blender_of_this_run_still_running_is_ours_not_another_sessions() {
+        let (before, ours) = (set(&[10]), set(&[20, 21]));
+        // 21 still runs
+        let now = [(10, 1), (21, 5)];
+        assert_eq!(ours_among(&now, &ours), set(&[21]));
+        assert_eq!(others_note(&before, &now, &ours), None);
+        // 20 has exited, but its render child 40 and that one's child 41 still run (parent pids 20 and 40)
+        let now = [(10, 1), (41, 40), (40, 20)];
+        assert_eq!(ours_among(&now, &ours), set(&[40, 41]));
+        assert_eq!(others_note(&before, &now, &ours), None);
     }
 }

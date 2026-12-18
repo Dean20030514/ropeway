@@ -224,8 +224,10 @@ pub fn main(args: Vec<String>) -> u8 {
         run.check("the run ends without an error", false, json!(panic_text(&*payload)));
     }
     run.check("the user's Blender profile is untouched", profile_snapshot() == snapshot, json!(""));
-    if !theirs.is_empty() {
-        println!("Blender processes this run did not start (left alone): {:?}", theirs.iter().collect::<Vec<_>>());
+    let notes = run.end_blenders(&theirs);
+    let mut more = vec![("versions", json!(versions))];
+    if !notes.is_empty() {
+        more.push(("notes", json!(notes)));
     }
-    run.finish(vec![("versions", json!(versions))])
+    run.finish(more)
 }

@@ -1,6 +1,6 @@
 # 规划
 
-> 状态（2026-12-17 第二次整理）：第 1–15、17–34、36、37、39、40、42、45、46 项完成；第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 37 项 2026-12-17 完成：单元级黑盒测试和十六批实测驱动都改成了 Rust。第 47–54 项和第 41 项的扩大 2026-12-17 晚起草、同晚确认（“已答复（2026-12-17 晚）”）；第 47–51 项 2026-12-17 完成；还没做的顺序 52 → 41 → 43 → 44 → 53，第 54 项由用户定时间。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
+> 状态（2026-12-17 第二次整理）：第 1–15、17–34、36、37、39、40、42、45、46 项完成；第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 37 项 2026-12-17 完成：单元级黑盒测试和十六批实测驱动都改成了 Rust。第 47–54 项和第 41 项的扩大 2026-12-17 晚起草、同晚确认（“已答复（2026-12-17 晚）”）；第 47–51 项 2026-12-17 完成；还没做的顺序 52 → 41 → 43 → 44 → 53，第 54 项由用户定时间。第 55–58 项（两个仓库合成一个）2026-12-17 晚起草，用户在 Ferry 的会话里定了本节为唯一的合并规划（Ferry 的会话转达），本会话里待确认，确认前照这个顺序。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）；第 15–26 项 2026-12-10 移过去；第 27、30 项、第 16 项作废的旧步骤和之前的状态行 2026-12-11 移过去；第 28、29、31、32 项和 12-10 以前的“已答复” 2026-12-16 移过去；第 33、34、39 项、第 16 项暂停前的步骤和 12-11 的“已答复” 2026-12-17 移过去；第 35、36、40、42、45、46 项，第 37 项第一至十二批的进展，第 35–46 项各批的引言，12-16 的“已答复”和 12-17 上午整理的“下一轮的候选” 2026-12-17 晚移过去。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -305,6 +305,74 @@
   3. 看预览和确认是不是在同一段代码里、用户有没有看到预览，结论写进本项；能绕过的话，按第 2 步的结果另起草修法给用户定（只有 Claude Code 认的写法，别的客户端照旧用令牌）。
 - 验收：两种模式、三种写法的记录和结论；正式代码不改。
 
+### 第 55–58 项：两个仓库合成一个（2026-12-17 晚起草，待用户确认）
+
+- 来由：用户 2026-12-17 晚同时向本会话和 Ferry 的会话提出“要不两个项目合并吧，感觉重合程度不低啊”，两边各起草了一份（Ferry 的是它规划的第 37 项，`e33b3c6`）。用户在 Ferry 的会话里看了两份的对照表，答“按这张表定”（Ferry 的会话 12-17 晚转达）：本节是唯一的合并规划，Ferry 的第 37 项改成指向本节，Ferry 提的四处补进本节（下面标“Ferry 补”）。本会话里还没确认：确认前不按本节推进，照上面的顺序；挪文件夹前在对话里再问一次。
+- 对照表定下的（用户在 Ferry 的会话里答，本会话确认草稿时一并确认）：
+  - 布局：并列的 `DazBlender\bridge`、`DazBlender\mcp`（待答问题 AJ）。理由：一个仓库套在另一个仓库的根目录里，会继承那个根目录的 `.cargo\config.toml` 和 AGENTS.md，12-17 晚 `xtask.exe` 被覆盖就是这样来的。
+  - 会话：两个会话并行，各在自己的子目录里，提交限定路径；DAZ、Blender 的重实测两边合起来仍然一次只跑一组。
+  - 规划：根目录一份，管合并和跨两边的项；两边各留自己的（待答问题 AL）。
+  - 共用的代码排成具体的项（第 57、58 项），不留作“以后的候选”。
+  - 历史：两边各加一个“挪进子目录”的提交，再 `--allow-unrelated-histories` 合并（两份草稿相同）。
+- 还没定：AI（顺序）、AK（改对方子目录里的文件），以及整份草稿的确认。
+- 为什么（12-17 晚查的，行数是 `git ls-files` 的非空行）：
+  - 核心功能不重：本项目的服务器（`rust/` 10,541 行）、DAZ 工具脚本（2,986 行）、Blender 工具（4,466 行）；Ferry 的格式库（`crates/` 18,037 行）、DAZ 脚本（`daz/Scripts` 5,799 行，其中 `dbb_export.js` 3,542 行）、Blender 扩展（`blender/dbb_bridge` 9,220 行）。Ferry 的数是它的会话在 `752d0ba` 上数的。
+  - 重的是基础设施，两边各一份：信箱核心（本项目 `mailbox/` 2,483 行 Rust 加插件里约 480 行 C++，Ferry `daz/plugin/mailbox` 1,017 行 Rust，规则靠手工同步）；两个 DAZ 插件（每个 DAZ 实例都加载两个，所以要 `DBMCP_LISTEN`、`DBB_MAILBOX` 这些互相避让的变量）；两个 Blender 扩展；两套安装程序（Ferry `packaging/` 3,368 行，本项目 `installer.rs` 2,904 行，互相照着改写）；两套 xtask（`check`、`build-blender-ext`、`build-daz-plugin`、`build-release`、`daz-run` 五个同名，zip、SHA-256、进程树、扩展打包互相改写）；两份隔离规则。依赖版本两边已经一样（`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、`pyo3` 0.30.1）。
+  - 协调成本：本项目 58 个文件 619 行提到 DazBlenderBridge，Ferry 30 个文件 149 行提到本项目（`752d0ba`；它的代码里没有指向本项目的路径）。本项目的 `export_to_blender`、`load_from_blender`、`send_to_daz`、`apply_motion` 调 Ferry 的代码，Ferry 每改一次接口就要发消息约用法、按功能探测、做 `git archive` 快照，实测时还要请对方暂停测试。12-17 晚的事故：快照放在本项目 `work\` 下，cargo 顺着上级目录读到本项目的 `.cargo\config.toml`，Ferry 的 `xtask.exe` 覆盖了本项目的（已重编复原）。
+  - 现在合最省：两边都没有远端、没发布过、没有标签；两边的安装记录里都没有仓库路径（已查），真实环境不受影响。
+- 要改的裁决（AGENTS.md “Human decisions”、“Sibling repositories”）：2026-12-05 “两个仓库并列”（第 55 项改）；2026-12-05 “对方要的改动写成文字发给它的会话”（待答问题 AK）。“`protocol/SPEC.md` 各自一份”（2026-12-05，同日再确认）这次不动：只共用代码，信箱的文件夹、格式版本照旧各自一份，要不要合成一份放在候选 p。
+- 顺序（待答问题 AI 的推荐）：先做完手上 Ferry 25.2、29.2 的四处替换（Ferry 等它删旧文件，第 55 项的负向对照也要用到它），然后 55 → 56 → 52 → 57 → 41 → 58 → 53；54 照旧由用户定。原第 43 项并进第 57 项，原第 44 项并进第 58 项。55、56 放前面：之后每一项都省掉跨仓库的协调。
+  - Ferry 补：Ferry 等第 55、56 项做完才接着做，顺序 31、34（只改 DAZ Script），然后 29.3、32、35.0、29.4；所以第 56 项碰不上 Ferry 改 crate。第 57 项的信箱部分排在 Ferry 第 32 项之后（它改 SPEC.md “Mailbox”：在场文件拿不到进程号）。
+- 每项开工前照本轮的做法先调研（GitHub、论坛）。
+
+### 55. 合成一个仓库，行为不变
+
+- 准备：
+  - 两边各自做完手上的一项并提交：本项目是四处替换；Ferry 没有进行中的改动（HEAD `752d0ba`，它把第 37 项改成指向本节的那次提交）。两边在各自的 HEAD 上跑 `cargo xtask check`，记下测试数和跳过数做基线。
+  - Ferry 补：两个会话都先结束。Windows 不让改名正在用的文件夹，两个会话的工作目录就在这两个文件夹里；用户关掉两个会话后挪文件夹，再在新路径开新会话。
+- 做法：
+  - 布局：新根目录 `C:\Users\16097\Desktop\DAZ\DazBlender`，下面 `bridge\`（原 DazBlenderBridge）和 `mcp\`（本项目），两边的内容原样。两个文件夹在同一个盘里改名挪进去，忽略的 `work\`（本项目 4.6 GB、Ferry 1.6 GB，规划里引用的运行记录在里面）、`build\`、`target\` 跟着走（缓存里有绝对路径，会重编）。
+  - Ferry 补：CMake 的缓存记着绝对路径（两边的 `build\daz-plugin\CMakeCache.txt` 都有 `CMAKE_HOME_DIRECTORY`，指向原来的 `...\DazBlenderBridge\daz\plugin`、`...\DazBlenderMCP\daz\plugin`），CMake 不接受别的文件夹的缓存：第一次重编插件之前删掉挪过去的两个 `build\daz-plugin`。
+  - 历史：根目录建一个仓库，两段历史各加一个“挪进子目录”的提交，再合并（`--allow-unrelated-histories`），不改写：两边原来的提交号都不变，规划和记录里引用的提交号照样能查。旧的两个 `.git` 先各打一个 bundle 放进备份处。
+  - 根目录只放：`AGENTS.md`（两边共有的安全规则、提交规则和按需阅读索引，两边 AGENTS.md 里重复的条目移过来）、`CLAUDE.md`（一行 `@AGENTS.md`）、`README.md`、根规划（本节和以后跨两边的项）。两边各自的 `AGENTS.md`、规划、`.cargo`、`Cargo.toml`、`xtask` 本项不动。
+  - 两个会话共用一个仓库：各在自己的子目录里工作；提交一律 `git commit -F <文件> -- <路径>`（只提交这些路径，不会带上对方暂存的）；不用 `stash`、`reset --hard`、`checkout -- .`；DAZ、Blender 的重实测两边合起来一次只跑一组，跑之前告诉对方。写进根 AGENTS.md。
+  - 跟着改的（合并之后单独一个提交）：
+    - 本项目找 Ferry 的默认路径（`tests/test_blender_ext.py` 的 `BRIDGE_REPO`，`xtask/src/accept/blender5.rs`、`daz5a.rs` 里 `--bridge` 的默认值 `..\DazBlenderBridge`）改成 `..\bridge`；实测不再做快照，直接用同一次提交的 `bridge\`（仍可用 `--bridge` 指定别的）。
+    - `daz24.rs` 对本仓库 HEAD 跑的 `git archive`：开工时核对合并后它打进去的是什么，只取 `mcp/`。
+    - Ferry 里写作路径的 `..\DazBlenderMCP` 只有它 AGENTS.md 的一行（Ferry 的会话查过；它的 `docs/ai/agents` 提到本项目，但不是路径），改成 `..\mcp`。本项目文档里写作路径的 `..\DazBlenderBridge`（AGENTS.md 等）改成 `..\bridge`。
+    - 写作路径的 `..\DAZ汉化` 改成 `..\..\DAZ汉化`：本项目 AGENTS.md 2 行；Ferry 4 处（AGENTS.md 2 行，`docs/ai/agents/live-testing.md`、`platform-facts.md` 各 1 行）。
+    - Ferry 的 `.github` 在子目录里不会跑（现在没有远端，CI 随第 16、38 项暂停，恢复时挪到根目录）。
+  - 本机的其它地方：Claude Code 的项目记忆里有几条记着这两个仓库的路径，挪完更新；新会话开在新路径时核对记忆目录是不是换了。DAZ汉化 有 3 个文件 25 行提到这两个仓库，写成文字发给它的会话。
+- 验收：
+  - 两段历史都在：两边各抽三个旧提交号能解析（本项目 `2865755`、`c42a065`、`e5ab4a9`，Ferry `80b0991`、`ec36b75`、`1559cab`）；`git log --follow` 能从子目录里的文件追到它最早的提交。
+  - 合并提交里两个子目录的内容和合并前两边的 HEAD 相同，用树哈希核对：`git rev-parse <本项目合并前的 HEAD>^{tree}` 等于 `git rev-parse HEAD:mcp`，`bridge` 同样。
+  - 两边的 `cargo xtask check` 全过，测试数和跳过数与准备时的基线相同。
+  - Ferry 补的负向对照：先只合并、不改路径，本项目的 `test_bridge_lists_match` 跳过（“DazBlenderBridge is not next to this repository”）；改了路径后照常运行、通过。这要先做完四处替换（12-17 晚它还读 Ferry 已删的 `schema.py`，本来就跳过）。
+  - 跨两边的实测：本项目 `accept blender 5d`（用 bridge 的扩展打包和校验）、`accept daz 5a`；Ferry 选的：`bridge\` 里的 `cargo xtask check`，`cargo test -p ferry-install --test install_cmd -- --ignored`（真的 Blender 5.2、5.3，测试 profile，约 20 秒），`cargo xtask build-blender-ext --zip` 之后 `cargo xtask blender-run --version all tests/blender/check_ext_zip.py`。
+  - 根 AGENTS.md 加上任一子目录的 AGENTS.md ≤ 30,000 字节（现在两份各约 22 KB，所以重复的条目要移到根目录，根目录的要短）。
+  - 真实环境前后相同；旧的 `.git` 和原来的两个文件夹删不删问用户。
+- 代价：两个会话要先结束、挪完在新路径重开，中间要停一段（估计半天以内，没量过）；以后两个会话共用一个仓库和一个暂存区。
+
+### 56. 一个 Cargo 工作区
+
+- 做法：根目录一个 `Cargo.toml`（两边共 10 个 crate）、一个 `Cargo.lock`、一个 `.cargo\config.toml`（输出目录、`-j 4`、测试线程 4）。两个都叫 `xtask` 的包改名（如 `mcp-xtask`、`bridge-xtask`），子目录的 `.cargo\config.toml` 只留别名，在各自子目录里 `cargo xtask <命令>` 照旧；写死输出目录的代码跟着改：本项目的 `build\rust`；Ferry 补：Ferry 写死 `target` 的不止 `xtask/src/pymodule.rs:35`（有 `CARGO_TARGET_DIR` 时用它），还有 `crates/dbb-format/tests/common/mod.rs:102`（`CARGO_MANIFEST_DIR/../../target/synth-fixtures`）、`tests/synth_fixtures.py`（默认写 `target/synth-fixtures`）、`xtask/src/check.rs`（注释和调 `synth_fixtures` 的地方）、`xtask/src/release.rs:547`（`root/target/<triple>/release/ferry-install.exe`）；各自的 check 只跑自己的 crate。
+- 验收：两边的 check 全过；`cargo tree -p dbmcp` 仍然没有 PyO3；两边编出的 exe、`.pyd`、DLL 和改前相同，或只差嵌进去的路径（逐个列出）。
+- 时机（Ferry 补）：Ferry 等本项做完才接着做它的 crate（29.3、29.4），两边碰不上。
+
+### 57. 两边各一份的代码合成一份（含原第 43 项）
+
+- 范围（开工时重量）：信箱核心（本项目 `mailbox/` 和插件的 C++ `DbmcpMailbox`，Ferry `daz/plugin/mailbox`）、SHA-256（Ferry `crates/sha256` 和本项目改自它的一份）、Windows 辅助（注册表、进程快照、Job Object）、zip、隔离 DAZ 的运行器（两边各一个 `daz-run`）。
+- 做法：每样一次改动，一个 crate 换掉两份，同一次改动里删掉两边的旧实现和测试。信箱规则不变，共用的代码按文件夹、格式版本参数化（规格仍各自一份）。原第 43 项变成：本项目插件链进共用的信箱静态库（照 Ferry 第 28 项定下的做法）；第 43 项记的“直接链 `dbmcp-mailbox` 还是另做只用标准库的静态库”开工时照旧问。信箱部分排在 Ferry 第 32 项（不靠插件 DLL 的接收端，改信箱规格）之后，其余几样不用等。
+- 验收：每样换完两边的测试全过，用到它的实测各重跑一次；报告删了多少行。信箱部分：
+  - 本项目：第 2 项和第 29d 项（中止渲染）的验收；新插件装进真实 DAZ 每次另问。
+  - Ferry 补（它 `acceptance-commands.md` 第 28 项的几行）：`cargo test -p dbb-mailbox`；`cargo xtask build-daz-plugin --sdk <DS6 SDK>`（C++ 测试、`dumpbin /exports` 和 `/dependents`）；编好的 DLL 复制进 plugins（Ferry 的 DLL 有长期同意，用户点 UAC）；然后 `python -I tests/link_g9.py --plugin`、`python -I tests/link_g9.py --quick --plugin`，和 12.1 的菜单项那一行（`daz-run tests\daz\quick_action.dsa`，`{"plugin": true}`）。`link_g9` 同时起 DAZ 和 Blender，每次算一组重任务。
+
+### 58. 安装程序和发布包（含原第 44 项）
+
+- 开工时先问用户产品形态：两个发布包，各自的安装程序共用代码；还是一个包、一个安装程序、两样可选。现在是 Ferry 的 `ferry-install.exe` 和本项目的 `dbmcp.exe install` 两套，加上本项目的三个 `.cmd`（原第 44 项）。
+- 不是发布：只改安装程序和包的构建，发布照旧等用户要求。
+- 验收：本项目 `cargo xtask accept install 6`；Ferry 补：`cargo test -p ferry-install`（含 `--ignored` 的真实 Blender 测试）和它第 22 项的发布验收 `python -I tests/accept_release.py`（重任务；要编好的 DLL 和 `cargo xtask build-release` 的发布包）。真实环境装不装另问（第 53 项）。
+
 ## 已答复（2026-12-17 晚，本轮选题）
 
 开工时整理了规划和候选（第 35、36、40、42、45、46 项，第 37 项第一至十二批的进展，各批引言，12-16 的“已答复”和上午的候选移到了 `plan-history.md`，`e5ab4a9`），用户在对话里选了：
@@ -364,6 +432,7 @@
   - l. 第 41 项扩大范围：原范围只有 `rust/src`；`xtask/src` 现在 51 个文件、约 1.88 万行（实测驱动逐段照 Python 移植，各驱动的 `window_run` 各写各的），`mailbox/src` 2,388 行。
   - m. 第 46 项的遗留：不停的子进程渲染和本进程渲染字节不同（尺寸、相机、采样一致），原因没查；GPU 和大场景下的停止延迟没量。
   - o. `mailbox.pyd` 里只剩测试在用的函数（第 37 项收尾时查的，见第 37 项的“收尾时查的”）：服务器那端的 `send`、`wait`、`take_reply`、`listeners` 只有 `test_pyd.py` 用，另有 7 个函数没有 Python 使用者。删掉能让扩展带的模块小一些、少几条要维护的测试；但 `test_pyd.py` 要换个法子从 Python 一侧给 `Listener` 发请求（比如直接写请求文件）。也可以留着当测试工具。
+  - p. 一个 DAZ 插件、一个 Blender 扩展、信箱规格合成一份（第 55–58 项草稿里留下的）：每个 DAZ 只加载一个 DLL，用户少装一样；但改的是两个产品的标识（扩展 id `dbb_bridge`、`dazblender_mcp`，DLL 名，信箱文件夹），真实环境要重装。第 57、58 项做完、量过再定。Ferry 第 37 项草稿还列了：去掉 MCP 检查 Ferry 版本的门槛（`BRIDGE_MIN`、`BRIDGE_LEAST` 等；两边总在同一次提交里时实测用不着，但用户装的 Ferry 版本仍可能不同）、一个发布包（第 58 项先定形态）。
   - n. 第 35 项顺带看到的：中文提示得到了英文回答（d2）。服务器的 `instructions` 和工具说明都是英文；要不要加一句“用用户的语言回答”，加了占预算。
 - 依赖（全局约定，12-17 晚在本机查）：Rust 1.100.1、`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、PyO3 0.30.1、Node 26.15.0、Python 3.15.3、Blender 5.2.6 和 5.3.1（GitHub 镜像的标签）都是最新；Codex 0.179.0、Claude Code 2.1.352 有新版（候选 j）。
 - Rust 重构候选（全局约定“编程语言”每轮列出）：
@@ -379,3 +448,8 @@
 - AB、AC、AD（2026-12-16）同日答复，见 `plan-history.md` 的“已答复（2026-12-16，本轮选题）”；S–AA（2026-12-11）的答复 2026-12-17 移到了 `plan-history.md`。
 - AE、AF（2026-12-17）同日答复，见“已答复（2026-12-17，本轮选题）”。
 - AG、AH（2026-12-17 晚）同晚答复，见“已答复（2026-12-17 晚，本轮选题）”。
+- AI–AL（2026-12-17 晚，第 55–58 项的草稿）：
+  - AI. 草稿和顺序：推荐照草稿，四处替换做完就做第 55、56 项。另一种：先做完第 52 项（独立的）再合。
+  - AJ. 根目录：用户在 Ferry 的会话里按对照表选了 `DazBlender\bridge`、`DazBlender\mcp`（Ferry 的会话转达），本会话确认草稿时一并确认。没选的：沿用 `DazBlenderMCP` 或 `DazBlenderBridge` 当根目录。
+  - AK. 合并后改对方子目录里的文件：推荐“要两边在同一次提交里改的，可以直接改，动手前告诉对方的会话”。另一种：照旧一律写成文字发给对方的会话。
+  - AL. 规划：用户在 Ferry 的会话里按对照表选了根目录一份、两边各留自己的（Ferry 的会话转达），本会话确认草稿时一并确认。没选的：现在就把两份合成一份。

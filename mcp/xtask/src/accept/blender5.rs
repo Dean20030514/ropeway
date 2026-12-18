@@ -130,12 +130,18 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// `cargo`, run in DazBlenderBridge's repository `bridge` with the build folder inside it. Cargo also reads the
-/// .cargo\config.toml of every folder above, so in a snapshot under this repository's work\ it would otherwise build
-/// into this repository's build\rust and put Ferry's xtask.exe in place of ours (2026-12-17).
+/// `cargo`, run in DazBlenderBridge's folder `bridge`. `..\bridge` is in this repository's Cargo workspace and builds
+/// into its target folder (root plan item 56; Ferry's xtask is bridge-xtask.exe there, next to our mcp-xtask.exe).
+/// Any other folder (a `--bridge` snapshot) builds into its own `target`: cargo also reads the .cargo\config.toml of
+/// every folder above, so under this repository it would build into ours, where the compiled module of a commit from
+/// before item 56 is not looked for (its `pymodule` reads CARGO_TARGET_DIR, else its own `target`).
 pub fn bridge_cargo(bridge: &Path) -> Command {
     let mut cmd = Command::new("cargo");
-    cmd.current_dir(bridge).env("CARGO_TARGET_DIR", bridge.join("target"));
+    cmd.current_dir(bridge);
+    let ours = util::workspace_root().join("bridge");
+    if fs::canonicalize(bridge).ok() != fs::canonicalize(&ours).ok() {
+        cmd.env("CARGO_TARGET_DIR", bridge.join("target"));
+    }
     cmd
 }
 
@@ -353,4 +359,20 @@ pub fn window_run(run: &mut Run, opts: &Options, record: &mut Map<String, Value>
 /// The run's record.json: what the checks saw besides their results.
 pub fn write_record(run: &Run, record: Map<String, Value>) {
     write_json(&run.dir.join("record.json"), &Value::Object(record));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_cargo_builds_a_snapshot_into_its_own_target() {
+        // root plan item 56: ..\bridge builds into the workspace's target folder, another folder into its own
+        let target = |cmd: &Command| {
+            cmd.get_envs().find(|(k, _)| *k == "CARGO_TARGET_DIR").and_then(|(_, v)| v.map(PathBuf::from))
+        };
+        assert_eq!(target(&bridge_cargo(&util::workspace_root().join("bridge"))), None);
+        let dir = util::TempDir::new("xtask-bridge-cargo").unwrap();
+        assert_eq!(target(&bridge_cargo(dir.path())), Some(dir.path().join("target")));
+    }
 }

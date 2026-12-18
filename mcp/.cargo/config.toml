@@ -3,15 +3,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
+# `cargo xtask <command>` here. The workspace, its build folder (..\target) and -j 4 are the repository root's
+# (root plan item 56).
 [alias]
-xtask = "run --quiet --package xtask --"
-
-[build]
-jobs = 4 # global rule: build tools use at most 4 workers
-# Build output goes under the repository's ignored build folder: build\rust\debug\dbmcp.exe and so on.
-target-dir = "build/rust"
-
-[env]
-# the same rule for the test programs: libtest runs as many tests at once as the machine has threads (32 here), and the
-# integration tests (rust/tests) each start dbmcp.exe and more
-RUST_TEST_THREADS = "4"
+xtask = "run --quiet --package mcp-xtask --"

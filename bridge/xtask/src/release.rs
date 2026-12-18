@@ -544,7 +544,7 @@ pub fn main(args: &[String]) -> u8 {
         .args(["build", "--release", "--locked", "-j", "4", "-p", INSTALLER_CRATE, "--target", TARGET])
         .current_dir(&root)
         .status();
-    let installer = root.join("target").join(TARGET).join("release").join(INSTALLER);
+    let installer = util::target_dir().join(TARGET).join("release").join(INSTALLER);
     if !matches!(status, Ok(s) if s.success()) || !installer.is_file() {
         println!("building the installer did not leave {}", installer.display());
         return 1;

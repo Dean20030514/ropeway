@@ -20,7 +20,8 @@ if(NOT Qt6_VERSION VERSION_GREATER_EQUAL 6.10 OR Qt6_VERSION VERSION_GREATER_EQU
 endif()
 
 # The mailbox core is the Rust static library in mailbox/ (plan item 28), behind src/DbbMailbox.h. cargo builds it on
-# every build (it decides what is stale) into this build folder, apart from the repository's target/; release only,
+# every build (it decides what is stale) into this build folder, apart from the Cargo workspace's target/ (the
+# DazBlender repository root's, root plan item 56; its Cargo.lock is the one --locked checks); release only,
 # with the release C runtime the C++ targets bring (/MD). It is the only Rust library in the DLL: two in one MSVC
 # binary clash (rust-lang/rust#143931).
 find_program(DBB_CARGO cargo REQUIRED)

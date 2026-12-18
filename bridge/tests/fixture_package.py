@@ -4,7 +4,7 @@
 
 """synth's samples for crates/dbb-format/tests/package.rs (was tests/test_package.py; plan item 29.2): packages as
 {"manifest", "objects"} roots, built as the Python test built them. tests/synth_fixtures.py writes them to
-target/synth-fixtures/package.json."""
+target/synth-fixtures/package.json in the Cargo workspace (the repository root above bridge)."""
 
 from dbb_format import synth
 

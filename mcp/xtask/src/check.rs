@@ -4,12 +4,12 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask check [--only-this-python]`: build dbmcp.exe and the mailbox module (into src/dbmcp/mailbox.pyd,
-//! which git ignores), run the Rust tests (`cargo test --workspace`), then every `tests/test_*.py` against the exe
-//! with this Python (`python` on PATH) and with the Python inside each installed Blender (5.2, 5.3). Exit code 0 =
-//! all passed. Starts no Blender, only its bundled interpreter: the mailbox module goes into the Blender extension
-//! and must load in Blender's Python 3.13; the tests' fake apps listen through it. The tests get `DBMCP_EXE` (the
-//! debug exe) and `DBMCP_XTASK` (this program, which assembles the extension for them). Adapted from Ferry's xtask
-//! `check.rs` (same author, GPL-3.0-or-later).
+//! which git ignores), run the Rust tests (`cargo test` of this side's packages), then every `tests/test_*.py`
+//! against the exe with this Python (`python` on PATH) and with the Python inside each installed Blender (5.2, 5.3).
+//! Exit code 0 = all passed. Starts no Blender, only its bundled interpreter: the mailbox module goes into the
+//! Blender extension and must load in Blender's Python 3.13; the tests' fake apps listen through it. The tests get
+//! `DBMCP_EXE` (the debug exe) and `DBMCP_XTASK` (this program, which assembles the extension for them). Adapted from
+//! Ferry's xtask `check.rs` (same author, GPL-3.0-or-later).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::pyd;
@@ -39,8 +39,11 @@ pub fn main(args: &[String]) -> u8 {
         println!("FAILED: the mailbox module (the tests need it): {e}");
         return 1;
     }
-    println!("== cargo test --workspace");
-    if !matches!(Command::new(&cargo).args(["test", "--workspace"]).current_dir(&root).status(), Ok(s) if s.success()) {
+    // this side's packages, never --workspace: that would also test Ferry's and unify its dependency features into
+    // ours (root plan item 56)
+    let test = ["test", "-p", "dbmcp", "-p", "dbmcp-mailbox", "-p", "dbmcp-pyd", "-p", "mcp-xtask"];
+    println!("== cargo {}", test.join(" "));
+    if !matches!(Command::new(&cargo).args(test).current_dir(&root).status(), Ok(s) if s.success()) {
         println!("FAILED: cargo test");
         return 1;
     }
@@ -57,7 +60,7 @@ pub fn main(args: &[String]) -> u8 {
             }
         }
     }
-    let dbmcp = root.join("build").join("rust").join("debug").join("dbmcp.exe");
+    let dbmcp = util::target_dir().join("debug").join("dbmcp.exe");
     let xtask = std::env::current_exe().unwrap_or_default();
     let mut failed: Vec<String> = Vec::new();
     for (label, exe) in interpreters {

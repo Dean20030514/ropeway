@@ -4,7 +4,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 [package]
-name = "xtask"
+name = "mcp-xtask"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"

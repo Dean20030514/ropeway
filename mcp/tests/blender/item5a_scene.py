@@ -44,9 +44,13 @@ def install():
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
     # the repository's extension, assembled by cargo xtask (plan item 36)
     subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
-    # DazBlenderBridge's, assembled by its own cargo xtask (its plan item 25.2), with the build folder inside it:
-    # cargo also reads the .cargo\config.toml of the folders above a snapshot in this repository's work\
-    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(BRIDGE_REPO, "target"))
+    # DazBlenderBridge's, assembled by its own cargo xtask (its plan item 25.2). ..\bridge is in this repository's
+    # Cargo workspace (root plan item 56); a --bridge snapshot elsewhere builds into its own target folder, as
+    # bridge_cargo in xtask/src/accept/blender5.rs has it
+    env = dict(os.environ)
+    ours = os.path.join(os.path.dirname(ROOT), "bridge")
+    if os.path.normcase(os.path.realpath(BRIDGE_REPO)) != os.path.normcase(os.path.realpath(ours)):
+        env["CARGO_TARGET_DIR"] = os.path.join(BRIDGE_REPO, "target")
     subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=BRIDGE_REPO, env=env, check=True)
     for module in (MODULE, BRIDGE_MODULE):
         errors = []

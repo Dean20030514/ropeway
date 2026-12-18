@@ -145,7 +145,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let prepared = (|| -> Result<_, String> {
-        let exe = server_exe().ok_or("no dbmcp.exe (DBMCP_EXE, else build/rust/debug/dbmcp.exe)")?;
+        let exe = server_exe().ok_or("no dbmcp.exe (DBMCP_EXE, else ../target/debug/dbmcp.exe)")?;
 
         let (node, script) = codex()?;
         let xtask = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;

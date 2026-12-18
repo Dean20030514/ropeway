@@ -8,6 +8,7 @@
 //! extension compares with the module's BUILD (an update without a restart leaves the old module loaded).
 
 use crate::sha256::Sha256;
+use crate::util;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,19 +19,22 @@ pub const BUILD_FILE: &str = "mailbox.build";
 const PACKAGE: &str = "dbmcp-pyd";
 
 /// The build of the module the sources make: the crate's version and a hash of what it is built from (the mailbox
-/// crate, the pyd crate, Cargo.lock), the same for the same sources so that cargo does not rebuild it.
+/// crate, the pyd crate, the workspace's Cargo.lock in the folder above `root`, root plan item 56), the same for the
+/// same sources so that cargo does not rebuild it.
 pub fn build_id(root: &Path) -> io::Result<String> {
-    let mut files = vec![root.join("Cargo.lock")];
+    let lock = root.parent().unwrap_or(root).join("Cargo.lock");
+    let mut files = vec![("Cargo.lock".to_string(), lock)];
     for krate in ["mailbox", "pyd"] {
-        files.push(root.join(krate).join("Cargo.toml"));
+        files.push((format!("{krate}/Cargo.toml"), root.join(krate).join("Cargo.toml")));
         let mut sources: Vec<PathBuf> =
             fs::read_dir(root.join(krate).join("src"))?.filter_map(|e| Some(e.ok()?.path())).collect();
         sources.sort();
-        files.extend(sources.into_iter().filter(|p| p.extension().is_some_and(|x| x == "rs")));
+        for file in sources.into_iter().filter(|p| p.extension().is_some_and(|x| x == "rs")) {
+            files.push((file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/"), file));
+        }
     }
     let mut hash = Sha256::new();
-    for file in &files {
-        let name = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+    for (name, file) in &files {
         let data = fs::read(file)?;
         hash.update(format!("{name}\0{}\0", data.len()).as_bytes());
         hash.update(&data);
@@ -48,20 +52,22 @@ fn version(root: &Path) -> String {
         .to_string()
 }
 
-/// Build the module (`release` or debug) with its build id; returns (the built file, the id).
+/// Build the module (`release`, the workspace's mcp-release profile, root plan item 56; or debug) with its build id;
+/// returns (the built file, the id).
 pub fn build(root: &Path, release: bool) -> Result<(PathBuf, String), String> {
     let id = build_id(root).map_err(|e| format!("the mailbox module's sources: {e}"))?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
     cmd.args(["build", "--package", PACKAGE]).env("DBMCP_MAILBOX_BUILD", &id).current_dir(root);
     if release {
-        cmd.arg("--release");
+        cmd.args(["--profile", "mcp-release"]);
     }
     if !matches!(cmd.status(), Ok(s) if s.success()) {
-        return Err(format!("cargo build --package {PACKAGE}{} failed", if release { " --release" } else { "" }));
+        let profile = if release { " --profile mcp-release" } else { "" };
+        return Err(format!("cargo build --package {PACKAGE}{profile} failed"));
     }
-    let profile = if release { "release" } else { "debug" };
-    Ok((root.join("build").join("rust").join(profile).join("mailbox.dll"), id))
+    let profile = if release { "mcp-release" } else { "debug" };
+    Ok((util::target_dir().join(profile).join("mailbox.dll"), id))
 }
 
 /// Copy the built module to `dest`. A Python that still has the old one loaded keeps it open, which Windows lets
@@ -91,20 +97,25 @@ mod tests {
         let id = build_id(&root).unwrap();
         assert!(id.starts_with(&format!("{}-", version(&root))) && id.len() == version(&root).len() + 17, "{id}");
         assert_eq!(build_id(&root).unwrap(), id);
-        // negative control: a copy whose mailbox crate differs gets another id
+        // negative control: a copy whose mailbox crate differs gets another id; so does one whose Cargo.lock differs
         let tmp = scratch("pyd-id");
+        let copy = tmp.path().join("mcp");
         for krate in ["mailbox", "pyd"] {
-            fs::create_dir_all(tmp.path().join(krate).join("src")).unwrap();
-            fs::copy(root.join(krate).join("Cargo.toml"), tmp.path().join(krate).join("Cargo.toml")).unwrap();
+            fs::create_dir_all(copy.join(krate).join("src")).unwrap();
+            fs::copy(root.join(krate).join("Cargo.toml"), copy.join(krate).join("Cargo.toml")).unwrap();
             for e in fs::read_dir(root.join(krate).join("src")).unwrap() {
                 let e = e.unwrap();
-                fs::copy(e.path(), tmp.path().join(krate).join("src").join(e.file_name())).unwrap();
+                fs::copy(e.path(), copy.join(krate).join("src").join(e.file_name())).unwrap();
             }
         }
-        fs::copy(root.join("Cargo.lock"), tmp.path().join("Cargo.lock")).unwrap();
-        assert_eq!(build_id(tmp.path()).unwrap(), id, "the same sources elsewhere");
-        fs::write(tmp.path().join("mailbox").join("src").join("lib.rs"), "// changed\n").unwrap();
-        assert_ne!(build_id(tmp.path()).unwrap(), id);
+        let lock = util::workspace_root().join("Cargo.lock");
+        fs::copy(&lock, tmp.path().join("Cargo.lock")).unwrap();
+        assert_eq!(build_id(&copy).unwrap(), id, "the same sources elsewhere");
+        fs::write(tmp.path().join("Cargo.lock"), "# changed\n").unwrap();
+        assert_ne!(build_id(&copy).unwrap(), id, "another Cargo.lock");
+        fs::copy(&lock, tmp.path().join("Cargo.lock")).unwrap();
+        fs::write(copy.join("mailbox").join("src").join("lib.rs"), "// changed\n").unwrap();
+        assert_ne!(build_id(&copy).unwrap(), id);
     }
 
     #[test]

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+
+# For the workspace of both sides (root plan item 56). The `cargo xtask` aliases are in mcp\.cargo and bridge\.cargo.
+[build]
+jobs = 4 # global rule: build tools use at most 4 workers
+# Build output for both sides: target\debug\dbmcp.exe, target\release\_core.dll and so on. The xtasks find it with
+# util::target_dir().
+target-dir = "target"
+
+[env]
+# the same rule for the test programs: libtest runs as many tests at once as the machine has threads (32 here), and
+# DazBlenderMCP's integration tests (mcp/rust/tests) each start dbmcp.exe and more
+RUST_TEST_THREADS = "4"

@@ -37,8 +37,8 @@ pub fn main(args: &[String]) -> u8 {
             return 1;
         }
     }
-    // the Rust tests of crates/dbb-format read synth's samples from target/synth-fixtures (plan item 29.2; synth stays
-    // Python, and so this step, until plan item 29.4)
+    // the Rust tests of crates/dbb-format read synth's samples from the workspace's target/synth-fixtures (plan item
+    // 29.2, root plan item 56; synth stays Python, and so this step, until plan item 29.4)
     println!("== synth fixtures");
     let written = util::python().map(|py| {
         Command::new(py).args(["-I", "tests/synth_fixtures.py"]).current_dir(&root).status()
@@ -48,8 +48,13 @@ pub fn main(args: &[String]) -> u8 {
     }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     println!("== cargo test");
-    // dbb-format-py is the Python module: `pymodule` builds it as one, and the Python tests test it
-    let test = ["test", "--workspace", "--exclude", "dbb-format-py", "--quiet"];
+    // this side's packages, never --workspace: that would also test DazBlenderMCP's and unify its dependency features
+    // into ours (root plan item 56). dbb-format-py is the Python module: `pymodule` builds it as one, and the Python
+    // tests test it
+    let test = [
+        "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "ferry-sha256", "-p", "dbb-mailbox", "-p", "dbb-format",
+        "--quiet",
+    ];
     match Command::new(&cargo).args(test).current_dir(&root).status() {
         Ok(s) if s.success() => {}
         _ => failed.push("cargo test".into()),

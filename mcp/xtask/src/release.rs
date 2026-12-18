@@ -411,8 +411,10 @@ pub fn main(args: &[String]) -> u8 {
             return 2;
         }
     };
-    let status = Command::new(cargo()).args(["build", "--release", "--package", "dbmcp"]).current_dir(&root).status();
-    let exe = root.join("build").join("rust").join("release").join(EXE);
+    // DazBlenderMCP's release profile is the workspace's mcp-release (root plan item 56)
+    let build = ["build", "--profile", "mcp-release", "--package", "dbmcp"];
+    let status = Command::new(cargo()).args(build).current_dir(&root).status();
+    let exe = util::target_dir().join("mcp-release").join(EXE);
     if !matches!(status, Ok(s) if s.success()) || !exe.is_file() {
         return 1;
     }

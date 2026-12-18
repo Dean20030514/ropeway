@@ -8,8 +8,11 @@ Blender 5.x, one repository since 2026-12-18 with both histories kept (plan item
 
 Each subdirectory's `AGENTS.md` (its safety rules, commands, conventions and decisions) applies, with this file, to
 everything under it; where it says "this repository" or "the repository root" it means that subdirectory. Work and
-run commands inside one subdirectory: until plan item 56 each is its own Cargo workspace with its own
-`.cargo\config.toml`, `xtask` and build folder (`mcp\build\rust`, `bridge\target`); the root has no Cargo files.
+run commands inside one subdirectory. Since plan item 56 both are one Cargo workspace at the root: `Cargo.toml` (all
+10 crates), one `Cargo.lock`, `.cargo\config.toml` (build folder `target\`, `-j 4`, 4 test threads); each
+subdirectory's `.cargo\config.toml` has only its `cargo xtask` alias (packages `mcp-xtask`, `bridge-xtask`). Name
+your side's packages with `-p`, never `--workspace`: it also builds the other side's and unifies their dependency
+features into yours. mcp's release builds use `--profile mcp-release` (into `target\mcp-release`), Ferry's `release`.
 
 ## Two sessions, one repository
 

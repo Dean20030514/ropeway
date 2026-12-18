@@ -19,6 +19,18 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask is a folder of the repository").to_path_buf()
 }
 
+/// The Cargo workspace: the DazBlender folder above this side's, with the Cargo.toml, Cargo.lock and
+/// .cargo\config.toml both sides share (root plan item 56).
+pub fn workspace_root() -> PathBuf {
+    root().parent().expect("this side is a folder of the DazBlender repository").to_path_buf()
+}
+
+/// Where cargo puts what it builds: CARGO_TARGET_DIR when set, else the workspace's `target` folder (the
+/// `target-dir` of its .cargo\config.toml).
+pub fn target_dir() -> PathBuf {
+    env_nonempty("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| workspace_root().join("target"))
+}
+
 /// The first `name` on PATH (with `.exe` on Windows), as a shell finds it.
 pub fn which(name: &str) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
@@ -271,6 +283,13 @@ pub mod tests {
     /// A scratch folder for one test.
     pub fn scratch(name: &str) -> TempDir {
         TempDir::new(&format!("dbmcp-xtask-{name}-")).unwrap()
+    }
+
+    #[test]
+    fn cargo_builds_into_the_target_dir() {
+        // root plan item 56: this test program is itself in the folder target_dir() names
+        let exe = env::current_exe().unwrap();
+        assert!(exe.starts_with(target_dir()), "{} is not under {}", exe.display(), target_dir().display());
     }
 
     #[test]

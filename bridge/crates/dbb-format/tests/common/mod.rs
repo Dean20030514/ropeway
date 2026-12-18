@@ -91,15 +91,17 @@ pub fn unit_quat(rng: &mut Rng) -> [Num; 4] {
 
 // ---- records (plan item 29.2): synth's samples, paths into records, validating ----
 
-/// The JSON synth wrote for a group: `target/synth-fixtures/<group>.json`, written by `tests/synth_fixtures.py` from
-/// `tests/fixture_<group>.py` (synth stays Python until plan item 29.4). Parsed once per test binary, cloned per call.
+/// The JSON synth wrote for a group: `target/synth-fixtures/<group>.json` in the Cargo workspace (the repository root
+/// above `bridge`, root plan item 56), written by `tests/synth_fixtures.py` from `tests/fixture_<group>.py` (synth
+/// stays Python until plan item 29.4). Parsed once per test binary, cloned per call.
 pub fn fixture(group: &str) -> Value {
     static CACHE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = cache.get(group) {
         return v.clone();
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/synth-fixtures").join(format!("{group}.json"));
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/synth-fixtures");
+    let path = fixtures.join(format!("{group}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "{}: {e}; write it with `python -I tests/synth_fixtures.py {group}` (cargo xtask check does this before \

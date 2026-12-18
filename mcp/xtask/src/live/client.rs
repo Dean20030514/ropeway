@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 pub fn server_exe() -> PathBuf {
     util::env_nonempty("DBMCP_EXE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| util::root().join("build").join("rust").join("debug").join("dbmcp.exe"))
+        .unwrap_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"))
 }
 
 /// A log file opened for appending (several servers of one run may write into the same one).

@@ -3,16 +3,17 @@
 Moved from `AGENTS.md`'s command table (plan item 15, 2026-12-07); the safety rules and the isolation rules in `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents. Exit code 0 = pass; each driver writes its record under `work/`.
 
 While `cargo xtask accept` runs, leave xtask's sources alone: the Blender scene scripts install the extension with
-`cargo xtask build-blender-ext`, which then tries to rebuild the `xtask.exe` that is running the acceptance and fails
+`cargo xtask build-blender-ext`, which then tries to rebuild the `mcp-xtask.exe` that is running the acceptance and fails
 with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
 setup).
 
-A `--bridge` snapshot of DazBlenderBridge (`git archive <commit>` extracted into `work\bridge-<commit>`, so the
-runs do not see its sessions' uncommitted work) needs its compiled module from its plan item 29.1 on: in the
-snapshot run `$env:CARGO_TARGET_DIR = "<snapshot>\target"; cargo xtask pymodule`. Cargo also reads the
-`.cargo\config.toml` of the folders above, so without that variable it builds into this repository's `build\rust`
-and puts its `xtask.exe` in place of ours (2026-12-17). The drivers set it for the cargo they run there themselves
-(`cargo xtask build-blender-ext`, `cargo xtask validate`).
+The drivers use `..\bridge` (root plan item 55). A `--bridge` snapshot of DazBlenderBridge (so the runs do not see
+its session's uncommitted work) needs its compiled module from its plan item 29.1 on: in the snapshot run
+`$env:CARGO_TARGET_DIR = "<snapshot>\target"; cargo xtask pymodule`. Cargo also reads the `.cargo\config.toml` of
+the folders above, so without that variable it builds into the root's `target\` (root plan item 56), where the
+snapshot's `pymodule` does not look for the module. The drivers set it for the cargo they run in any folder but
+`..\bridge` (`cargo xtask build-blender-ext`, `cargo xtask validate`). Since item 56 `bridge\` has no Cargo workspace
+of its own: snapshot such a commit whole, from the root (`git -C .. archive <commit>`), and pass its `bridge`.
 
 The Daz checks that start one Blender (items 12, 24, 25, 33, 34) end with "Blenders this run did not start are still
 running, untouched": a Blender of another session that runs when the check starts and ends on its own during it

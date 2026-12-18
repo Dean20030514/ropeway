@@ -92,7 +92,9 @@ starting work; the index at the end lists what else to read and when.
 
 ## Commands
 
-The dev tools are the `xtask` crate (`cargo xtask <command>`, alias in `.cargo/config.toml`; Rust stable; only
+The dev tools are the `bridge-xtask` crate in `xtask/` (`cargo xtask <command>`, alias in `.cargo/config.toml`; the
+Cargo workspace, its `Cargo.lock` and build folder `..\target` are the repository root's, root plan item 56: name
+this side's packages with `-p`, never `--workspace`; Rust stable; only
 `serde_json`, `flate2` and `windows-sys`, as in DazBlenderMCP, plus `pyo3` in `crates/dbb-format-py` only). Python
 tools use the standard library only; run them with `python -I`. Run both from the repository root. Exit code 0 = pass.
 
@@ -117,7 +119,7 @@ tools use the standard library only; run them with `python -I`. Run both from th
   `bpy`. Modules moved to Rust (plan item 29; `_core.MODULES`) live in `crates/dbb-format` (logic, `cargo test`) and
   `crates/dbb-format-py` (Python names and types, `tests/test_core.py`); `__init__.py` registers them under their old
   names. A changed binding needs `cargo xtask pymodule` before the Python tests see it.
-- Rust tests that need `synth`'s data (still Python until plan item 29.4) read `target/synth-fixtures/<group>.json`,
+- Rust tests that need `synth`'s data (still Python until plan item 29.4) read `..\target\synth-fixtures\<group>.json`,
   which `tests/fixture_<group>.py` builds: `python -I tests/synth_fixtures.py <group>` after changing either (`check`
   writes all of them first).
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in

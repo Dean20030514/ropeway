@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 /// dbmcp.exe: DBMCP_EXE, else the debug build `cargo xtask check` makes; None when it is not there.
 pub fn server_exe() -> Option<PathBuf> {
     let exe = util::env_nonempty("DBMCP_EXE")
-        .map_or_else(|| util::root().join(r"build\rust\debug\dbmcp.exe"), PathBuf::from);
+        .map_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"), PathBuf::from);
     exe.is_file().then_some(exe)
 }
 
@@ -43,7 +43,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let Some(exe) = server_exe() else {
-        println!("no dbmcp.exe (DBMCP_EXE, else build/rust/debug/dbmcp.exe): run cargo build --package dbmcp");
+        println!("no dbmcp.exe (DBMCP_EXE, else ../target/debug/dbmcp.exe): run cargo build --package dbmcp");
         return 2;
     };
     let (xtask, claude) = match (std::env::current_exe(), util::which("claude")) {

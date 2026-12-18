@@ -9,6 +9,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "bridge-xtask"
+version = "0.0.0"
+dependencies = [
+ "dbb-format",
+ "ferry-sha256",
+ "flate2",
+ "serde_json",
+ "windows-sys",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21,6 +32,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "dbb-format"
+version = "0.0.0"
+dependencies = [
+ "ferry-sha256",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
+name = "dbb-format-py"
+version = "0.0.0"
+dependencies = [
+ "dbb-format",
+ "pyo3",
+ "serde_json",
+]
+
+[[package]]
+name = "dbb-mailbox"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -54,6 +90,19 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "ferry-install"
+version = "0.4.0"
+dependencies = [
+ "ferry-sha256",
+ "serde_json",
+ "windows-sys",
+]
+
+[[package]]
+name = "ferry-sha256"
+version = "0.0.0"
 
 [[package]]
 name = "flate2"
@@ -105,6 +154,16 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "mcp-xtask"
+version = "0.0.0"
+dependencies = [
+ "dbmcp-mailbox",
+ "flate2",
+ "serde_json",
+ "windows-sys",
+]
 
 [[package]]
 name = "memchr"
@@ -295,16 +354,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link",
-]
-
-[[package]]
-name = "xtask"
-version = "0.0.0"
-dependencies = [
- "dbmcp-mailbox",
- "flate2",
- "serde_json",
- "windows-sys",
 ]
 
 [[package]]

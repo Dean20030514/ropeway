@@ -17,7 +17,7 @@ pub fn file_name() -> &'static str {
     if cfg!(windows) { "_core.pyd" } else { "_core.abi3.so" }
 }
 
-/// Builds the module; the path cargo left it at (under `target/`).
+/// Builds the module; the path cargo left it at (under the workspace's `target/`, `util::target_dir`).
 pub fn compile(root: &Path) -> Result<PathBuf, String> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(&cargo);
@@ -32,8 +32,7 @@ pub fn compile(root: &Path) -> Result<PathBuf, String> {
         Ok(s) => return Err(format!("cargo build -p dbb-format-py failed ({s})")),
         Err(e) => return Err(format!("cargo did not start: {e}")),
     }
-    let target = util::env_nonempty("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("target"));
-    Ok(target.join("release").join(if cfg!(windows) { "_core.dll" } else { "lib_core.so" }))
+    Ok(util::target_dir().join("release").join(if cfg!(windows) { "_core.dll" } else { "lib_core.so" }))
 }
 
 /// Builds the module and copies it into `src/dbb_format/`; its path there.

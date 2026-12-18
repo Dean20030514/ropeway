@@ -8,7 +8,8 @@ until plan item 29.4, which deletes this file and the tests/fixture_*.py it read
   python -I tests/synth_fixtures.py [<group> ...] [--out <folder>]
 
 Each tests/fixture_<group>.py has samples() -> a dict of JSON values (tuples become lists, keys must be strings, no
-NaN or infinity); it is written to <folder>/<group>.json (default target/synth-fixtures, which the Rust tests read).
+NaN or infinity); it is written to <folder>/<group>.json (default target/synth-fixtures in the Cargo workspace, the
+repository root above bridge (root plan item 56), which the Rust tests read).
 cargo xtask check runs this before cargo test; run it yourself before `cargo test -p dbb-format`. Needs the compiled
 module (cargo xtask pymodule). Exit code 0 = every group written, 1 = a group failed (the others are still written)."""
 
@@ -39,7 +40,7 @@ def write(group, out):
 
 
 def main(argv):
-    out = os.path.join(ROOT, "target", "synth-fixtures")
+    out = os.path.join(os.path.dirname(ROOT), "target", "synth-fixtures")
     if "--out" in argv:
         i = argv.index("--out")
         out = argv[i + 1]

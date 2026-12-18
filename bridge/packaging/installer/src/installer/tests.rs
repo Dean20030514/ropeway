@@ -1002,6 +1002,15 @@ fn diagnose_daz_log() {
     let (code, out) = diagnose_run(&c, &env);
     report_line(&out, "! DAZ 日志：插件是 DAZ Studio 最近一次启动（2026-12-10 16:04:59）之后装上的");
     assert_eq!(code, 0, "{out}");
+    // a start that loaded an earlier copy (the real setup on 2026-12-18: 0.3.0 in the log, 0.4.0 installed later)
+    let log = write_daz_log(&env, &[Some(LOADED)]);
+    let earlier = fs::File::options().write(true).open(&log).unwrap();
+    earlier.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+    drop(earlier);
+    let (code, out) = diagnose_run(&c, &env);
+    let line = report_line(&out, "! DAZ 日志：DAZ Studio 最近一次启动（2026-12-10 16:04:59）载入了插件").0;
+    assert!(line.ends_with("现在的插件是之后装上的，重开 DAZ Studio 才会载入"), "{out}");
+    assert_eq!(code, 0, "{out}");
     fs::remove_file(&log).unwrap();
     report_line(&diagnose_run(&c, &env).1, "– DAZ 日志：没有 ");
 }

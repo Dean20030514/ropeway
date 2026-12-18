@@ -189,6 +189,8 @@ fn check_daz_log(env: &Env, dll: Option<&Path>) -> Finding {
     let when = time.map(|t| format!("（{t}）")).unwrap_or_default();
     let name = DLL.to_lowercase();
     let message = |line: &str| line.split_once(":: ").map_or(line, |(_, m)| m).trim().to_string();
+    // the installed file is newer than the log: whatever that start said was about an earlier copy
+    let after = matches!((dll.and_then(written), fs::metadata(&path).and_then(|m| m.modified()).ok()), (Some(d), Some(l)) if d > l);
     match lines.iter().find(|l| l.to_lowercase().contains(&name)) {
         Some(line) if line.contains("successfully loaded") => {
             let started = lines
@@ -196,7 +198,14 @@ fn check_daz_log(env: &Env, dll: Option<&Path>) -> Finding {
                 .find_map(|l| l.split_once("DazBlenderBridge: plugin ").and_then(|(_, r)| r.strip_suffix(" started")))
                 .map(|v| format!("，插件 {v} 已启动"))
                 .unwrap_or_default();
-            finding(Mark::Fine, format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}"))
+            if after {
+                finding(
+                    Mark::Note,
+                    format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}；现在的插件是之后装上的，重开 DAZ Studio 才会载入"),
+                )
+            } else {
+                finding(Mark::Fine, format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}"))
+            }
         }
         Some(line) => {
             let said = message(line);
@@ -210,7 +219,6 @@ fn check_daz_log(env: &Env, dll: Option<&Path>) -> Finding {
             problem(format!("DAZ 日志：DAZ Studio 最近一次启动{when}没有载入插件：{said}"), next)
         }
         None => {
-            let after = matches!((dll.and_then(written), fs::metadata(&path).and_then(|m| m.modified()).ok()), (Some(d), Some(l)) if d > l);
             if after {
                 finding(Mark::Note, format!("DAZ 日志：插件是 DAZ Studio 最近一次启动{when}之后装上的，重开 DAZ Studio 才会载入"))
             } else if dll.is_some() {

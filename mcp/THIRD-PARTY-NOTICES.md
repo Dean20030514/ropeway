@@ -55,7 +55,7 @@ MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模�
 
 以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later，发布名 Ferry），各文件开头注明了来源，许可声明里另带 Ferry 的版权行：
 
-- `mailbox/src/mailbox.rs` 和 `listener.rs`（编进 `dbmcp.exe` 和随 Blender 扩展分发的 `mailbox.pyd`）：信箱的写入、在线和认领规则（来自 `src/dbb_format/mailbox.py`）。
+- `mailbox/src/mailbox.rs` 和 `listener.rs`（编进 `dbmcp.exe` 和随 Blender 扩展分发的 `mailbox.pyd`）：信箱的写入、在线和认领规则（来自它当时的 `src/dbb_format/mailbox.py`，2026-12-18 起它也改成了 Rust，提交 `d49eb15`）。
 - DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `029c519`）。
 
 仓库里另有几个构建和测试脚本改写自 DazBlenderBridge，不随发布包分发。

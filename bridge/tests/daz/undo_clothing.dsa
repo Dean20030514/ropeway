@@ -1,0 +1,196 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Undo after loading clothing (dbb_import.js loadClothing; reported by DazBlenderMCP 2026-12-06). Daz Studio 6.26's
+// Transfer Utility drops every undo item the enclosing hold recorded before it (tests/daz/probe_undo.dsa), so a load
+// wrapped in one hold used to undo into the unfitted prop back at the scene root and the figure in its rest pose.
+// On a posed Genesis 9 (read only), with the package of tests/daz/make_undo_job.py (a pose preset and a generated
+// skirt), records what Daz shows:
+//   hold       DazBlenderMCP's way: one hold around a recorded change (X of a node the loader never touches) and
+//              loadPackage: after the load, undo, redo, undo;
+//   ui         Load from Blender.dsa run with the manifest (no dialog): after the load, undo;
+//   clothonly  Load from Blender.dsa with the clothing-only package: the undo stack before and after;
+//   nesting    whether UndoStack.lock() counts (a change recorded after lock, lock, unlock?);
+//   reference  the loader's transfer() on a fresh prop at rest, outside any hold: how far the fitted item is from
+//              where the prop was modelled. The fit the loader reports in the hold case is within 0.01 cm of it, not
+//              equal: with the loader unchanged the two differed by 0.0025 cm (Daz's fit depends on what the scene
+//              loaded before); the checker's --baseline compares the hold case with a run before a change exactly.
+// tests/daz/check_undo_clothing.py checks result.json.
+// Run: python -I tests/daz/make_undo_job.py work/undo-job, then
+//      cargo xtask daz-run --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900
+//      python -I tests/daz/check_undo_clothing.py work/daz-runs/<run> [--baseline work/daz-runs/<run before a change>]
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, cases: {}, errors: {}, timings: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+    const dbbIn = require(scripts + "/dbb_import.js");
+
+    const step = h.stepper(out, "cases");
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out);
+    }
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    const MARKER = "DbbUndoMarker";
+    function channels(fig) {
+        // every bone rotation channel's own value, by bone and axis
+        const r = {};
+        fig.getAllBones().forEach(function (b) {
+            ROT.forEach(function (k, i) { r[String(b.getName()) + "/" + "xyz"[i]] = b[k]().getRawValue(); });
+        });
+        return r;
+    }
+    function nodes() {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            const bone = n.inherits("DzBone");
+            const skel = bone && n.getSkeleton ? n.getSkeleton() : null;
+            const target = !bone && n.getFollowTarget ? n.getFollowTarget() : null;
+            r.push({ id: String(n.elementID), name: String(n.getName()), label: String(n.getLabel()), cls: n.className(),
+                bone: bone, skeleton: skel ? String(skel.getName()) : null,
+                parent: n.getNodeParent() ? String(n.getNodeParent().getName()) : null,
+                follows: target ? String(target.getName()) : null });
+        }
+        return r;
+    }
+    // the scene and the figure now; base: the state before the load
+    function state(fig, extra) {
+        const r = { undoCaption: String(UndoStack.getUndoCaption()), undoItems: UndoStack.getNumUndoItems(),
+            redoItems: UndoStack.getNumRedoItems(), marker: Scene.findNode(MARKER).getXPosControl().getValue(),
+            channels: channels(fig), nodes: nodes() };
+        Object.keys(extra || {}).forEach(function (k) { r[k] = extra[k]; });
+        return r;
+    }
+    function posedScene() {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+        let seed = 4242;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        fig.getAllBones().forEach(function (b) { ROT.forEach(function (k) { b[k]().setValue(15 * rnd()); }); });
+        const marker = new DzNode(); // a node the loader never touches: a change to it recorded before the load
+        marker.setName(MARKER);
+        Scene.addNode(marker);
+        processEvents();
+        clearUndoStack();
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        return fig;
+    }
+    function summary(r) {
+        return { ok: r.ok, warnings: r.warnings, poses: r.poses.length,
+            clothing: r.clothing.map(function (c) { return { name: c.name, vertices: c.vertices, bones: c.bones,
+                fit_error: c.fit_error }; }) };
+    }
+    function menu(manifest) {
+        const s = new DzScript();
+        if (!s.loadFromFile(scripts + "/Load from Blender.dsa")) { throw new Error("could not load Load from Blender.dsa"); }
+        return String(s.execute([{ manifest: manifest }]));
+    }
+    function undo() { const r = UndoStack.undo(); processEvents(); return r; }
+    function redo() { const r = UndoStack.redo(); processEvents(); return r; }
+
+    step("hold", function () {
+        const fig = posedScene();
+        const r = { before: state(fig) };
+        UndoStack.beginHold();
+        try {
+            Scene.findNode(MARKER).getXPosControl().setValue(2);
+            r.load = summary(dbbIn.loadPackage({ manifest: job.manifest, figure: fig, morphs: true, pose: true,
+                maps: true, clothing: true }));
+        } finally {
+            UndoStack.accept("DazBlenderBridge Test Load");
+        }
+        processEvents();
+        r.loaded = state(fig);
+        r.undo = state(fig, { done: undo() });
+        r.redo = state(fig, { done: redo() });
+        r.undo2 = state(fig, { done: undo() });
+        return r;
+    });
+    step("ui", function () {
+        const fig = posedScene();
+        const r = { before: state(fig) };
+        r.execute = menu(job.manifest);
+        processEvents();
+        r.loaded = state(fig);
+        r.undo = state(fig, { done: undo() });
+        return r;
+    });
+    step("clothonly", function () {
+        const fig = posedScene();
+        const r = { before: state(fig) };
+        r.execute = menu(job.clothOnly);
+        processEvents();
+        r.loaded = state(fig);
+        return r;
+    });
+    step("nesting", function () {
+        // recorded only: does UndoStack.lock() count? a change in a hold after lock, lock, unlock
+        const fig = posedScene();
+        const r = { methods: [] };
+        for (const k in UndoStack) { if (typeof UndoStack[k] === "function") { r.methods.push(k); } }
+        UndoStack.lock();
+        UndoStack.lock();
+        UndoStack.unlock();
+        UndoStack.beginHold();
+        fig.getZPosControl().setValue(3);
+        UndoStack.accept("DazBlenderBridge Nested Lock");
+        r.itemsAfterLockLockUnlock = UndoStack.getNumUndoItems();
+        UndoStack.unlock();
+        UndoStack.beginHold();
+        fig.getZPosControl().setValue(4);
+        UndoStack.accept("DazBlenderBridge After Unlock");
+        r.itemsAfterSecondUnlock = UndoStack.getNumUndoItems();
+        return r;
+    });
+    step("reference", function () {
+        Scene.clear();
+        processEvents();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        dbb.setRestPose(fig, []);
+        processEvents();
+        const known = {};
+        nodes().forEach(function (n) { known[n.id] = true; });
+        App.getContentMgr().openFile(job.prop, true);
+        processEvents();
+        let prop = null;
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && !n.inherits("DzBone") && n.getObject()) { prop = n; }
+        }
+        function pts(node) {
+            processEvents();
+            const obj = node.getObject();
+            obj.forceCacheUpdate(node, false);
+            const g = obj.getCachedGeom();
+            const a = [];
+            for (let i = 0; i < g.getNumVertices(); i++) { const p = g.getVertex(i); a.push([p.x, p.y, p.z]); }
+            return a;
+        }
+        const modelled = pts(prop);
+        const item = dbbIn.transfer(fig, prop, null);
+        const fitted = pts(item);
+        let m = 0;
+        fitted.forEach(function (p, i) {
+            m = Math.max(m, Math.hypot(p[0] - modelled[i][0], p[1] - modelled[i][1], p[2] - modelled[i][2]));
+        });
+        return { fit_error: m, vertices: fitted.length };
+    });
+
+    finish();
+})();

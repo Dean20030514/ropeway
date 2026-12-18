@@ -1,0 +1,62 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 19.2: a scene without Iray's Environment and Tonemapper nodes (one Daz has not rendered yet; found by
+// DazBlenderMCP) exports a package without the environment and the tone mapper and with no warning (a warning would
+// turn every one-click send from such a scene into a report dialog: dbb_link.quietSend); with both nodes in the
+// scene, both are exported. A camera alone is exported (no Daz content). job.json may name another exporter
+// (`exporter`, a dbb_export.js path) for a negative control.
+// Run: cargo xtask daz-run --script tests\daz\export_no_env.dsa --instance NoEnv
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, timings: {}, info: {}, errors: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.exporter || job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+
+    function nodesOf(cls) {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) { if (Scene.getNode(i).inherits(cls)) { r.push(Scene.getNode(i)); } }
+        return r;
+    }
+    function send(name, cam) {
+        const folder = dir + "/pkg-" + name;
+        const exp = dbb.exportPackage({ folder: folder, nodes: [cam], morphs: [], activeMorphs: false });
+        const m = JSON.parse(dbb.readText(folder + "/manifest.json"));
+        return { ok: !!exp.ok, warnings: exp.warnings || [], environment: !!m.environment,
+                 tone_mapping: !!m.tone_mapping };
+    }
+
+    let cam = null;
+    step("setup", function () {
+        const rm = App.getRenderMgr();
+        const iray = rm.findRenderer("DzIrayRenderer");
+        if (!iray) { throw new Error("no DzIrayRenderer"); }
+        rm.setActiveRenderer(iray);
+        const had = nodesOf("DzEnvironmentNode").concat(nodesOf("DzTonemapperNode"));
+        out.info.nodesAtStart = had.map(function (n) { return String(n.className()); });
+        had.forEach(function (n) { Scene.removeNode(n); });
+        cam = new DzBasicCamera();
+        cam.setName("dbb_noenv_cam"); cam.setLabel("dbb_noenv_cam");
+        Scene.addNode(cam);
+    });
+    const without = cam ? step("without", function () { return send("without", cam); }) : null;
+    const withNodes = cam ? step("with", function () {
+        Scene.addNode(new DzEnvironmentNode());
+        Scene.addNode(new DzTonemapperNode());
+        return send("with", cam);
+    }) : null;
+    out.info.without = without;
+    out.info.with = withNodes;
+    out.checks = {
+        without_none: !!without && without.ok && !without.environment && !without.tone_mapping,
+        without_quiet: !!without && without.warnings.length === 0,
+        with_both: !!withNodes && withNodes.ok && withNodes.environment && withNodes.tone_mapping,
+        with_quiet: !!withNodes && withNodes.warnings.length === 0,
+    };
+    out.ok = h.noErrors(out) && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+    h.finish(dbb, dir, out);
+})();

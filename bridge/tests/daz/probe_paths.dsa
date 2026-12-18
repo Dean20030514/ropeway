@@ -1,0 +1,62 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 7 probe: the file and path API the mailbox needs in DAZ Script (temp folder, environment, rename,
+// remove, modification time). Results in result.json.
+// Run: cargo xtask daz-run --script tests\daz\probe_paths.dsa --instance Paths
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {} };
+    function probe(name, fn) {
+        try { out.info[name] = fn(); } catch (e) { out.errors[name] = String(e); }
+    }
+    function write(path, text) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { return false; }
+        f.write(text);
+        f.close();
+        return true;
+    }
+    function members(o, re) {
+        const names = [];
+        for (const k in o) { if (!re || re.test(k)) { names.push(k); } }
+        return names.sort();
+    }
+    probe("appPaths", function () {
+        return members(App, /Path|path|Dir|Env|env/);
+    });
+    probe("appTempPath", function () { return String(App.getTempPath()); });
+    probe("appDocumentsPath", function () { return String(App.getDocumentsPath()); });
+    probe("appDataPath", function () { return String(App.getAppDataPath()); });
+    probe("dzDirStatics", function () { return members(DzDir, /ath|temp|home|root|current/); });
+    probe("dzDirTempPath", function () { return String(DzDir.tempPath()); });
+    probe("dzDirHomePath", function () { return String(DzDir.homePath()); });
+    probe("dirMembers", function () { return members(new DzDir(dir)); });
+    probe("fileMembers", function () { return members(new DzFile(dir + "/x.txt")); });
+    probe("fileInfoMembers", function () { return members(new DzFileInfo(dir + "/job.json")); });
+    probe("envTEMP", function () { return typeof App.getEnvironmentVariable === "function" ? String(App.getEnvironmentVariable("TEMP")) : "no App.getEnvironmentVariable"; });
+    probe("globalGetenv", function () { return typeof getenv; });
+    probe("processEnv", function () { return typeof DzProcess === "function" ? members(new DzProcess(), /env|Env/) : null; });
+    probe("isoDate", function () { return new Date().toISOString(); });
+    probe("renameAndRemove", function () {
+        const d = new DzDir(dir);
+        write(dir + "/a.json.tmp", "{}");
+        const renamed = d.rename("a.json.tmp", "a.json");
+        const second = d.rename("a.json.tmp", "b.json"); // source gone: must fail
+        write(dir + "/c.json", "{}");
+        const clash = d.rename("a.json", "c.json"); // target exists
+        const info = new DzFileInfo(dir + "/a.json");
+        const modified = info.lastModified ? String(info.lastModified()) : null;
+        const removed = new DzFile(dir + "/a.json").remove();
+        const removedAgain = new DzFile(dir + "/a.json").remove();
+        const list = d.entryList(["*.json"], DzDir.Files).map(String);
+        return { renamed: renamed, renameMissing: second, renameOntoExisting: clash, modified: modified,
+            removed: removed, removedAgain: removedAgain, list: list };
+    });
+    probe("random", function () { return Math.floor(Math.random() * 0x100000000).toString(16); });
+    out.ok = Object.keys(out.errors).length === 0;
+    write(dir + "/result.json", JSON.stringify(out, null, 1));
+    write(dir + "/done.json", "{}");
+})();

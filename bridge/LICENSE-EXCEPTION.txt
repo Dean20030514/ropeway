@@ -1,0 +1,21 @@
+Ferry: additional permission under GNU GPL version 3 section 7
+
+Ferry is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version (see LICENSE). The following additional permission applies to it.
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it
+with DAZ Studio (including its DzCore library), the DAZ Studio SDK, or the
+libraries that DAZ Studio ships with (or modified versions of any of these),
+containing parts covered by the terms of their own licenses, the licensors of
+this Program grant you additional permission to convey the resulting work.
+
+This permission covers only those parts of DAZ Studio, the DAZ Studio SDK and
+the libraries DAZ Studio ships with. Every other part of the combination
+remains under the GNU General Public License, and the Corresponding Source of
+the covered work must still be provided as that license requires. You may
+remove this additional permission from your own copies or modified versions of
+the Program, as section 7 of the GNU General Public License allows.

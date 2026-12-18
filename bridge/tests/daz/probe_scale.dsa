@@ -1,0 +1,98 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// How Daz composes bone transforms with scale channels and inherits_scale (format/SPEC.md "Space and units"). Loads
+// Genesis 9 (read only; every bone but the hip has inherits_scale false), records its skeleton as dbb_export.js writes
+// it, then sets the poses in POSES (scale per axis and general, translation, rotation on the hip, spine, an arm and a
+// leg) and records each bone's channels and world transform. tests/daz/check_scale.py compares them with
+// src/dbb_format/pose.py.
+// Run: cargo xtask daz-run --script tests\daz\probe_scale.dsa --instance Scale --then
+//      tests\daz\check_scale.py
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const out = { ok: false, errors: {}, skeleton: [], poses: {} };
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    const CH = [["rotation", ["getXRotControl", "getYRotControl", "getZRotControl"]],
+        ["translation", ["getXPosControl", "getYPosControl", "getZPosControl"]],
+        ["scale", ["getXScaleControl", "getYScaleControl", "getZScaleControl"]]];
+    const POSES = {
+        mixed: {
+            hip: { rotation: [5, -10, 3], scale: [1.1, 0.95, 1.05], translation: [1, -2, 0.5] },
+            pelvis: { rotation: [4, 2, -6], scale: [1.05, 1.0, 0.9] },
+            spine1: { rotation: [6, 3, -2], general_scale: 1.08 },
+            l_upperarm: { rotation: [10, 20, 30], scale: [1.15, 1.0, 1.1], translation: [1, 2, -1] },
+            l_forearm: { rotation: [15, -25, 5], scale: [0.9, 1.1, 1.05], translation: [0.5, 0, 0.3] },
+            l_hand: { rotation: [5, 10, -20], general_scale: 0.9 },
+            l_thigh: { rotation: [-20, 5, 10], general_scale: 1.12 },
+            l_shin: { rotation: [30, 0, 0] },
+        },
+        uniform: {
+            l_upperarm: { rotation: [-7, -24, 3], general_scale: 1.08 },
+            l_forearm: { rotation: [26, 12, -5] },
+            l_thigh: { rotation: [-1, 7, -28], scale: [0.99, 0.99, 0.99] },
+        },
+    };
+    function v3(v) { return [v.x, v.y, v.z]; }
+    try {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        const bones = fig.getAllBones();
+        bones.forEach(function (b) {
+            const p = b.getNodeParent();
+            const q = b.getOrientation();
+            out.skeleton.push({ name: String(b.getName()), parent: p && p.inherits("DzBone") ? String(p.getName()) : null,
+                center: v3(b.getOrigin()), end: v3(b.getEndPoint()), orientation: [q.w, -q.x, -q.y, -q.z],
+                rotation_order: String(b.getRotationOrder()), inherits_scale: !!b.inheritsScale() });
+        });
+        function clear() {
+            bones.forEach(function (b) {
+                CH.forEach(function (c) {
+                    c[1].forEach(function (g) {
+                        const p = b[g]();
+                        if (p.isLocked && p.isLocked()) { p.lock(false); }
+                        if (p.isClamped && p.isClamped()) { p.setIsClamped(false); }
+                        p.setValue(c[0] === "scale" ? 1 : 0);
+                    });
+                });
+                b.getScaleControl().setValue(1);
+            });
+        }
+        Object.keys(POSES).forEach(function (name) {
+            clear();
+            const pose = POSES[name];
+            Object.keys(pose).forEach(function (bn) {
+                const b = fig.findBone(bn);
+                CH.forEach(function (c) {
+                    if (pose[bn][c[0]]) { c[1].forEach(function (g, i) { b[g]().setValue(pose[bn][c[0]][i]); }); }
+                });
+                if (pose[bn].general_scale) { b.getScaleControl().setValue(pose[bn].general_scale); }
+            });
+            processEvents();
+            const rec = {};
+            bones.forEach(function (b) {
+                const r = {};
+                CH.forEach(function (c) { r[c[0]] = c[1].map(function (g) { return b[g]().getValue(); }); });
+                r.general_scale = b.getScaleControl().getValue();
+                const m = b.getWSTransform();
+                const o = b.getOrigin();
+                r.ws = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
+                rec[String(b.getName())] = r;
+            });
+            out.poses[name] = rec;
+        });
+        clear();
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    finish();
+})();

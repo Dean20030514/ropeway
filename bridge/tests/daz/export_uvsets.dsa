@@ -1,0 +1,103 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 17.1 acceptance, Daz side (read only content; packages stay in the run folder):
+// - Genesis 3 Female with Genevieve 7 and its Iray maps (every surface reads the "Genevieve 7" UV set), exported to
+//   pkg-g3f, and with the old exporter (job.oldExporter, from before 17.1) to pkg-g3f-old;
+// - the same with Fingernails and Toenails switched to "Base Female" (scene only): pkg-mixed;
+// - Genesis 9 with Laura G9's materials (every surface reads the default set), exported with this exporter and the old
+//   one: pkg-g9 and pkg-g9-old, whose object files must be the same bytes; then with this exporter again
+//   (pkg-g9-again, the time to compare with the old one's: the first export after loading takes longer).
+// Run: cargo xtask daz-run --script tests\daz\export_uvsets.dsa --instance UvExport --job <job.json>
+//      --timeout 1200, job.json {"oldExporter": "<dbb_export.js from before plan item 17.1>"}; then
+//      python -I tests/daz/check_export_uvsets.py work/daz-runs/<run>.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G3F = LIB + "/People/Genesis 3 Female/Characters/Genevieve 7.duf";
+    const G3F_MAPS = LIB + "/People/Genesis 3 Female/Materials/Genevieve 7/Iray/Genevieve 7 All Maps.duf";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const LAURA = LIB + "/People/Genesis 9/Characters/Daz Originals/Laura G9/Materials/Laura G9 All MAT.duf";
+    const MIXED = ["Fingernails", "Toenails"];
+    const out = { ok: false, info: {}, exports: {}, timings: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out, "info");
+    const run = h.stepper(out); // exports: their summaries go to out.exports, not the whole result
+    if (!job.oldExporter) {
+        out.errors.job = "job.oldExporter is not set";
+        h.finish(dbb, dir, out);
+        return;
+    }
+    const old = require(job.oldExporter);
+
+    function load(figure, presets) {
+        Scene.clear();
+        App.getContentMgr().openFile(figure, false);
+        processEvents();
+        presets.forEach(function (p) {
+            App.getContentMgr().openFile(p, true);
+            processEvents();
+        });
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && !n.getFollowTarget()) {
+                return n;
+            }
+        }
+        throw new Error("no figure loaded from " + figure);
+    }
+
+    function exportWith(mod, fig, name) {
+        const r = run("export_" + name, function () {
+            return mod.exportPackage({ folder: dir + "/" + name, nodes: [fig], morphs: [], activeMorphs: false });
+        });
+        out.exports[name] = r ? { ok: r.ok, objects: r.objects, warnings: r.warnings, total_ms: r.timings.total } : null;
+        return r;
+    }
+
+    let fig = run("load_g3f", function () { return load(G3F, [G3F_MAPS]); });
+    if (fig) {
+        out.info.g3f = { figure: String(fig.getName()), label: String(fig.getLabel()) };
+        exportWith(dbb, fig, "pkg-g3f");
+        exportWith(old, fig, "pkg-g3f-old");
+        step("mixed", function () {
+            const shape = fig.getObject().getCurrentShape();
+            const switched = [];
+            for (let i = 0; i < shape.getNumMaterials(); i++) {
+                const m = shape.getMaterial(i);
+                if (MIXED.indexOf(String(m.getName())) < 0) {
+                    continue;
+                }
+                const ctl = m.getUVSetControl();
+                for (let k = 0; k < ctl.getNumItems(); k++) {
+                    if (String(ctl.getItem(k)) === "Base Female") {
+                        ctl.setValue(k);
+                        switched.push(String(m.getName()));
+                    }
+                }
+            }
+            processEvents();
+            return switched;
+        });
+        exportWith(dbb, fig, "pkg-mixed");
+    }
+
+    fig = run("load_g9", function () { return load(G9, [LAURA]); });
+    if (fig) {
+        out.info.g9 = { figure: String(fig.getName()), label: String(fig.getLabel()) };
+        exportWith(dbb, fig, "pkg-g9");
+        exportWith(old, fig, "pkg-g9-old");
+        // again after the old one: the first export after loading is the slow one, so this time compares with the old
+        exportWith(dbb, fig, "pkg-g9-again");
+    }
+
+    out.ok = h.noErrors(out) && Object.keys(out.exports).length === 6 && Object.keys(out.exports).every(function (k) {
+        return out.exports[k] && out.exports[k].ok;
+    });
+    h.finish(dbb, dir, out);
+})();

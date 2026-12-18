@@ -1,0 +1,40 @@
+# 第三方声明
+
+Ferry 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 节附加许可（见 `LICENSE-EXCEPTION.txt`），允许 DAZ 端插件和 DAZ Studio 及其 SDK 链接、一起分发。
+
+## 不随发布包分发的组件
+
+| 组件 | 许可 | 怎么用到 |
+|---|---|---|
+| DAZ Studio 6（含 DzCore 库） | DAZ 3D 的最终用户许可协议 | DAZ 端插件 `dsp_DazBlenderBridge.dll` 运行时链接 DAZ Studio 的库，由用户自己安装的 DAZ Studio 提供；DAZ 端脚本在 DAZ Studio 里运行。 |
+| DAZ Studio SDK（DS6 SDK 6.26） | DAZ 3D 的 SDK 许可 | 编译插件时只用到 SDK 的头文件、导入库和宏，SDK 本身不放进仓库、不随包分发。 |
+| Qt 6（Core、Gui、Widgets） | LGPL-3.0 | 插件运行时动态链接 DAZ Studio 自带的 Qt 6 库，发布包不含 Qt，也没有改动 Qt。编译时用的是 Qt 6.10.3 开发包的头文件和工具（moc）。按 LGPL-3.0，你可以换用自己编译的兼容 Qt 库；Qt 的源代码和许可见 https://www.qt.io/licensing 和 https://code.qt.io 。 |
+| Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dbb_bridge` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
+
+## 编进安装程序的组件
+
+安装程序 `ferry-install.exe` 用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下表的 crate。每一项的许可全文在发布包的 `THIRD-PARTY-LICENSES.txt` 里（可选 MIT 的按 MIT 分发）。`cargo xtask build-release` 核对这张表和实际编进去的 crate 一致。
+
+| crate | 版本 | 许可 |
+|---|---|---|
+| equivalent | 1.0.3 | Apache-2.0 OR MIT |
+| foldhash | 0.2.0 | Zlib |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| indexmap | 2.15.0 | Apache-2.0 OR MIT |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
+| memchr | 2.8.4 | Unlicense OR MIT |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
+| zmij | 1.0.23 | MIT |
+
+## 参考过、没有拿代码的项目
+
+- Daz 3D 的 Daz to Blender 桥（daz3d/DazToBlender，Apache-2.0）和 Diffeomorphic DAZ Importer（GPL-2.0-or-later）：材质换算、骨骼和形变的做法只作参考，没有拿它们的代码（`src/dbb_format/material.py` 开头注明）。
+- ARKit 52 个面捕名字是 Apple ARKit 的公开名称（`ARFaceAnchor.BlendShapeLocation`）；与 Genesis 9 滑块的对应表由本项目自己从 DAZ Studio 导出的数据做出，和 Diffeomorphic 的 `data/facs/genesis9.json`、daz3d/DazToRoblox（Apache-2.0）对照过（`src/dbb_format/arkit.py` 开头注明）。
+- iFacialMocap 的 UDP 收发格式按其公开说明实现，没有用它的代码。
+
+## DAZ 内容
+
+发布包和仓库里都没有 DAZ 3D 或其他商家的几何体、贴图、形变或 `.duf`/`.dsf` 文件。测试用的样例由本仓库自己的工具生成。

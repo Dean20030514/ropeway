@@ -1,0 +1,131 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 8.1 acceptance, Daz side of "a morph across the seam goes back to Daz": loads what
+// tests/daz/export_graft.dsa loads (Genesis 9 with the Toon Eye Socket, Toon Base Shorts with its graft; read only)
+// with every rotation channel at 0, then for each package that tests/blender/export_graft_to_daz.py wrote loads its
+// morphs with daz/Scripts/DazBlenderBridge/dbb_import.js and records what Daz shows: each morph's value and label on
+// the target and on the graft, whether the graft's value follows the target's, and the cached base-resolution
+// vertices of both with the morphs as loaded against both at 0 (measured.json). tests/daz/check_load_graft.py builds
+// the welded movement from these and compares it with expected.json. No content directory is added to Daz.
+// Run: cargo xtask daz-run --script tests\daz\load_graft.dsa --instance LoadGraft
+//          --job work\to-daz-graft\job.json --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9 Toon/Anatomy/Daz Originals/Toon Anatomy/Genesis 9 Toon Eye Socket.duf",
+        "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf",
+    ];
+    const out = { ok: false, info: {}, errors: {}, timings: {}, packages: [] };
+    const measured = { packages: [] };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const dbb = require(scripts + "/dbb_export.js");
+
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, {"measured.json": measured});
+    }
+
+    const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });
+    step("load", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig || !dbbIn) { finish(); return; }
+    // the state export_graft.dsa exported at rest: every rotation channel's own value at 0
+    step("zeroPose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        processEvents();
+    });
+
+    function cached(node) {
+        processEvents();
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const r = new Array(g.getNumVertices());
+        for (let i = 0; i < r.length; i++) { const v = g.getVertex(i); r[i] = [v.x, v.y, v.z]; }
+        return r;
+    }
+    function movement(a, b) {
+        const d = [];
+        for (let i = 0; i < a.length; i++) {
+            const x = [b[i][0] - a[i][0], b[i][1] - a[i][1], b[i][2] - a[i][2]];
+            if (Math.abs(x[0]) > 1e-6 || Math.abs(x[1]) > 1e-6 || Math.abs(x[2]) > 1e-6) { d.push([i, x[0], x[1], x[2]]); }
+        }
+        return d;
+    }
+
+    (job.packages || []).forEach(function (expPath, k) {
+        const exp = JSON.parse(dbb.readText(expPath));
+        exp.packages.forEach(function (p, j) {
+            const key = k + "_" + j;
+            const rec = { expected: expPath, graft: p.graft, morph: p.morph };
+            const meas = { expected: expPath, graft: p.graft };
+            out.packages.push(rec);
+            measured.packages.push(meas);
+            step("package" + key, function () {
+                const host = Scene.findNode(p.host), graft = Scene.findNode(p.graft);
+                if (!host || !graft) { throw new Error("missing " + p.host + " or " + p.graft); }
+                const a0 = cached(host), g0 = cached(graft);
+                Scene.selectAllNodes(false);
+                fig.select(true);
+                Scene.setPrimarySelection(fig);
+                rec.module = dbbIn.loadPackage({ manifest: p.manifest, pose: false });
+                const mh = host.getObject().findModifier(p.morph), mg = graft.getObject().findModifier(p.morph);
+                rec.found = [!!mh, !!mg];
+                if (!mh || !mg) { return; }
+                const ch = mh.getValueControl(), cg = mg.getValueControl();
+                rec.values = [ch.getValue(), cg.getValue()];
+                rec.labels = [String(ch.getLabel()), String(cg.getLabel())];
+                rec.graftFollow = cg.getFollowProperty ? String(cg.getFollowProperty() ? cg.getFollowProperty().getOwner().getName() : null) : "n/a";
+                const a1 = cached(host), g1 = cached(graft);
+                meas.host = movement(a0, a1);
+                meas.graft = movement(g0, g1);
+                // does the graft's value follow the target's? target to 0, then back
+                ch.setValue(0);
+                processEvents();
+                rec.graftWhenTargetAtZero = cg.getValue();
+                ch.setValue(rec.values[0]);
+                processEvents();
+                rec.valuesAfter = [ch.getValue(), cg.getValue()];
+                // both at 0 again: the shape is the one before loading
+                ch.setValue(0);
+                cg.setValue(0);
+                const a2 = cached(host), g2 = cached(graft);
+                rec.backToStart = [movement(a0, a2).length, movement(g0, g2).length];
+            });
+        });
+    });
+    // the content directories Daz knows (none of them may be under work/)
+    step("contentDirs", function () {
+        const cm = App.getContentMgr();
+        const dirs = [];
+        for (let i = 0; i < cm.getNumContentDirectories(); i++) { dirs.push(String(cm.getContentDirectoryPath(i))); }
+        out.info.contentDirs = dirs;
+    });
+    finish();
+})();

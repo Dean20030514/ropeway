@@ -1,0 +1,172 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 8.2 acceptance (strands), Daz side: loads, read only, Genesis 9 with G9 Base dForce Pixie Hair (job
+// "case" "pixie", the default) or the G8F Strand-Based Hair Mohawk, which brings Genesis 8 Female ("sbh"); exports
+// packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three random poses, and records the render
+// strands Daz draws in each state ("Preview PR Hairs" on; Strand-Based Hair as polylines): truth-rest.bin in the strand
+// file layout (SPEC.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
+// groups and each strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these.
+// Everything is written into the run folder (work/, not committed).
+// Run: cargo xtask daz-run --script tests\daz\export_strands.dsa --instance Strands --timeout 1800
+//   [--job <job.json>]  job: {"case": "sbh"}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const CASES = {
+        pixie: { figure: "Genesis 9/Genesis 9.duf", figName: "Genesis9",
+            items: ["Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf"] },
+        sbh: { figure: null, figName: "Genesis8Female",
+            items: ["Genesis 8 Female/Hair/Strand-Based Hair Samples/G8F Strand-Based Hair Mohawk.duf"] },
+    };
+    const SBH_LINE_SIDES = 1; // as dbb_export.js
+    const STATES = ["rest", "pose1", "pose2", "pose3"];
+    const out = { ok: false, timings: {}, exports: {}, info: { truth: {} }, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const CASE = CASES[job.case || "pixie"];
+    out.info.case = job.case || "pixie";
+
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out)
+            && STATES.every(function (k) { return out.exports["pkg-" + k] && out.exports["pkg-" + k].ok; });
+        h.finish(dbb, dir, out);
+    }
+    function writeBinary(path, buffers) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { throw new Error("cannot write " + path); }
+        buffers.forEach(function (b) {
+            if (f.writeBytes(b) !== b.byteLength) { throw new Error("short write to " + path); }
+        });
+        f.close();
+    }
+
+    step("load", function () {
+        Scene.selectAllNodes(false);
+        if (CASE.figure) {
+            App.getContentMgr().openFile(PEOPLE + CASE.figure, false);
+        }
+        CASE.items.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            const f = Scene.findNode(CASE.figName);
+            if (f) {
+                f.select(true);
+                Scene.setPrimarySelection(f);
+            }
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+    });
+    const fig = Scene.findNode(CASE.figName);
+    if (!fig) { finish(); return; }
+
+    let hair = null, gen = null;
+    step("hair", function () {
+        for (let i = 0; i < Scene.getNumNodes() && !hair; i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzStrandHairNode")) { hair = n; break; }
+            const obj = n.getObject ? n.getObject() : null;
+            if (!obj || !n.inherits("DzFigure")) { continue; }
+            for (let k = 0; k < obj.getNumModifiers(); k++) {
+                const m = obj.getModifier(k);
+                if (m.inherits("DzDForceHairGenerationModifier") && m.getGeneratesForRender()) { hair = n; gen = m; }
+            }
+        }
+        if (!hair) { throw new Error("no dForce hair with a render generator and no Strand-Based Hair"); }
+        out.info.hair = String(hair.getName());
+        const t = gen ? hair.getFollowTarget() : hair.getTargetNode();
+        out.info.followTarget = t ? String(t.getName()) : null;
+        out.info.previewBefore = gen ? !!gen.getPreviewRenderHairsControl().getValue() : hair.getPreviewPreRenderHairs();
+    });
+    if (!hair) { finish(); return; }
+
+    // rest: every rotation channel's own value at 0 (the exporter measures the same)
+    step("zeroPose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+    });
+
+    function truthStrands(state, all) {
+        // the render strands as Daz draws them now; the preview switch (and SBH's line sides) are put back
+        processEvents();
+        const preview = gen ? gen.getPreviewRenderHairsControl() : null;
+        const was = gen ? !!preview.getValue() : !!hair.getPreviewPreRenderHairs();
+        const sides = gen ? null : hair.getRenderLineTessellationSides();
+        if (gen && !was) { preview.setValue(true); }
+        if (!gen) {
+            hair.setPreviewPreRenderHairs(true);
+            hair.setRenderLineTessellationSides(SBH_LINE_SIDES);
+            processEvents(); // the render lines are rebuilt from the event loop
+        }
+        try {
+            const obj = hair.getObject();
+            obj.forceCacheUpdate(hair, false);
+            const c = obj.getCachedGeom();
+            const n = c.getNumPolylines();
+            const counts = new Uint32Array(n), groups = new Uint32Array(n);
+            const lists = new Array(n);
+            let total = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = c.getPolylineVertexIndices(i);
+                lists[i] = idx; counts[i] = idx.length; total += idx.length;
+                groups[i] = c.getPolylineMaterialGroupIndex(i);
+            }
+            const pts = new Float32Array((all ? total : n) * 3);
+            let o = 0;
+            for (let i = 0; i < n; i++) {
+                const idx = lists[i];
+                const m = all ? idx.length : 1;
+                for (let j = 0; j < m; j++) {
+                    const p = c.getVertex(idx[j]);
+                    pts[o++] = p.x; pts[o++] = p.y; pts[o++] = p.z;
+                }
+            }
+            writeBinary(dir + "/truth-" + state + ".bin", [counts.buffer, groups.buffer, pts.buffer]);
+            out.info.truth[state] = { strands: n, points: total, written: all ? "all" : "roots" };
+        } finally {
+            if (gen && !was) { preview.setValue(false); }
+            if (!gen) {
+                hair.setRenderLineTessellationSides(sides);
+                hair.setPreviewPreRenderHairs(was);
+            }
+        }
+    }
+    function record(state) {
+        step("export_" + state, function () {
+            const r = dbb.exportPackage({ folder: dir + "/pkg-" + state, nodes: [fig], morphs: [], activeMorphs: false });
+            out.exports["pkg-" + state] = { ok: r.ok, objects: r.objects, warnings: r.warnings, timings: r.timings };
+        });
+        step("truth_" + state, function () { truthStrands(state, state === "rest"); });
+    }
+
+    record("rest");
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    [{ name: "pose1", amp: 10 }, { name: "pose2", amp: 30 }, { name: "pose3", amp: 45, translate: true }].forEach(function (p) {
+        step("pose_" + p.name, function () {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(p.amp * rnd());
+                b.getYRotControl().setValue(p.amp * rnd());
+                b.getZRotControl().setValue(p.amp * rnd());
+            });
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+            }
+        });
+        record(p.name);
+    });
+    out.info.previewAfter = gen ? !!gen.getPreviewRenderHairsControl().getValue() : hair.getPreviewPreRenderHairs();
+    out.info.sidesAfter = gen ? null : hair.getRenderLineTessellationSides();
+    finish();
+})();

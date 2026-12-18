@@ -1,0 +1,286 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 19.2, Iray side: renders the shots of tests/daz/make_light_job.py (a grey plane lit by one light, the
+// dome, an emitting plate, the tone mapper's settings) and writes truth.json (per shot: the image, the camera's world
+// matrix, every property as Daz read it back, each light's world matrix) for tests/blender/light_compare.py. No Daz
+// content is loaded but Daz's own Iray Uber shader preset. With job.export (make_light_job.py --accept) each shot is
+// also exported as a package (pkg-<shot>: the camera, the lights, the plate when it emits, the environment and the
+// tone mapper), the plane left out: tests/blender/light_compare.py imports it and renders it in Cycles.
+// Run: python -I tests/daz/make_light_job.py work/light-job, then
+// cargo xtask daz-run --script tests\daz\light_compare.dsa --instance Light --job work\light-job\job.json --timeout 3600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, timings: {}, info: { renders: {}, items: {} }, errors: {}, settings: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const step = h.stepper(out);
+    const truth = { files: job.files, shots: [], items: out.info.items };
+
+    // ---- properties by name (labels can be translated), else by label
+
+    function propOf(holder, key) {
+        const all = iray.propsOf(holder);
+        for (const p of all) { if (String(p.getName()) === key) { return p; } }
+        for (const p of all) { if (String(p.getLabel()) === key) { return p; } }
+        for (const p of all) { if (String(p.getLabel()).indexOf(key) === 0) { return p; } }
+        return null;
+    }
+    function enumItems(p) {
+        const items = [];
+        for (let i = 0; i < p.getNumItems(); i++) { items.push(String(p.getItem(i))); }
+        return items;
+    }
+    // Daz converts 8-bit colours with gamma 2.2 (platform-facts.md "Colours")
+    function to8bit(x) { return Math.round(255 * Math.pow(Math.max(0, Math.min(1, x)), 1 / 2.2)); }
+    function readBack(p) {
+        if (p.inherits("DzFloatColorProperty")) { const c = p.getFloatColorValue(); return [c.red, c.green, c.blue]; }
+        if (p.inherits("DzColorProperty")) {
+            const c = p.getColorValue();
+            return [c.red, c.green, c.blue].map(function (v) { return Math.pow(v / 255, 2.2); });
+        }
+        if (p.inherits("DzEnumProperty")) { return String(p.getItem(p.getValue())); }
+        if (p.inherits("DzBoolProperty")) { return !!p.getValue(); }
+        if (p.inherits("DzStringProperty")) { return String(p.getValue()); }
+        return p.getValue();
+    }
+    // sets and reads back; an enum takes an item or an index, a colour [r, g, b] in linear values
+    function setValue(p, key, value) {
+        if (p.inherits("DzEnumProperty")) {
+            let k = typeof value === "number" ? value : -1;
+            if (typeof value !== "number") {
+                enumItems(p).forEach(function (it, i) { if (it === value) { k = i; } });
+            }
+            if (k < 0 || k >= p.getNumItems()) { throw new Error(key + ": no item " + value + " in " + JSON.stringify(enumItems(p))); }
+            p.setValue(k);
+            return readBack(p);
+        }
+        if (p.inherits("DzBoolProperty")) { p.setBoolValue(!!value); return readBack(p); }
+        if (p.inherits("DzStringProperty")) { p.setValue(String(value)); return readBack(p); }
+        if (p.inherits("DzFloatColorProperty")) {
+            const f = p.getFloatColorValue();
+            f.setValue(value[0], value[1], value[2]);
+            p.setFloatColorValue(f);
+        } else if (p.inherits("DzColorProperty")) {
+            p.setColorValue(new Color(to8bit(value[0]), to8bit(value[1]), to8bit(value[2])));
+        } else {
+            if (p.getMin && (value < p.getMin() || value > p.getMax())) { p.setIsClamped(false); }
+            p.setValue(value);
+        }
+        const got = readBack(p);
+        const want = Array.isArray(value) ? value : [value];
+        const have = Array.isArray(got) ? got : [got];
+        const tol = p.inherits("DzColorProperty") && !p.inherits("DzFloatColorProperty") ? 0.01 : 1e-4;
+        const same = want.length === have.length && want.every(function (w, i) {
+            return Math.abs(w - have[i]) <= tol * Math.max(1, Math.abs(w));
+        });
+        if (!same) { throw new Error(key + ": set " + JSON.stringify(value) + ", Daz has " + JSON.stringify(got)); }
+        return got;
+    }
+    function set(holder, key, value) {
+        const p = propOf(holder, key);
+        if (!p) { throw new Error(String(holder.getName ? holder.getName() : holder) + ": no property " + key); }
+        return setValue(p, key, value);
+    }
+    // on the node, and on any render settings holder with a property of that name (noted in `log`)
+    function setRender(node, key, value, log) {
+        const got = set(node, key, value);
+        iray.renderHolders().forEach(function (hd) {
+            for (const p of iray.propsOf(hd)) {
+                if (String(p.getName()) === key) {
+                    setValue(p, key, value);
+                    log.copies = (log.copies || []).concat([key + " @ " + String(hd.className ? hd.className() : hd)]);
+                }
+            }
+        });
+        return got;
+    }
+    function nodesOf(cls) {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) { if (Scene.getNode(i).inherits(cls)) { r.push(Scene.getNode(i)); } }
+        return r;
+    }
+    function setPos(node, p) {
+        node.getXPosControl().setValue(p[0]); node.getYPosControl().setValue(p[1]); node.getZPosControl().setValue(p[2]);
+    }
+    function setRot(node, r) {
+        node.getXRotControl().setValue(r[0]); node.getYRotControl().setValue(r[1]); node.getZRotControl().setValue(r[2]);
+    }
+    // the node's local -Z in world coordinates (columns of the world matrix are its axes, the fourth its position)
+    function minusZ(node) {
+        const m = iray.matrixOf(node);
+        return [-m[0][2], -m[1][2], -m[2][2]];
+    }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+    // ---- the scene: plane, plate, camera, Iray
+
+    function shaded(path, name, props) {
+        const node = iray.importObj(path);
+        node.setName(name); node.setLabel(name);
+        iray.selectOnly(node);
+        const shape = node.getObject().getCurrentShape();
+        for (let i = 0; i < shape.getNumMaterials(); i++) { shape.getMaterial(i).select(true); }
+        App.getContentMgr().openFile(job.uber, true);
+        processEvents();
+        const mat = node.getObject().getCurrentShape().getMaterial(0);
+        if (String(mat.getMaterialName()) !== "Iray Uber") { throw new Error(name + ": the preset gave " + mat.getMaterialName()); }
+        const got = {};
+        Object.keys(props).forEach(function (k) { got[k] = set(mat, k, props[k]); });
+        return { node: node, mat: mat, got: got };
+    }
+
+    let plane = null;
+    let plate = null;
+    let cam = null;
+    let env = null;
+    let tm = null;
+    const ready = step("load", function () {
+        plane = shaded(job.files.plane, "dbb_plane", job.plane);
+        out.info.plane = plane.got;
+        plate = shaded(job.files.plate, "dbb_plate", { "Base Color": [0, 0, 0], "Emission Color": [1, 1, 1] });
+        setPos(plate.node, job.plateAt);
+        plate.node.setVisibleInRender(false);
+        const units = propOf(plate.mat, "Luminance Units");
+        out.info.items.luminanceUnits = units ? enumItems(units) : null;
+        ["Luminance", "Luminous Efficacy", "Emission Temperature", "Emission Two Sided"].forEach(function (k) {
+            const p = propOf(plate.mat, k);
+            out.info.items["plate " + k] = p ? readBack(p) : "missing";
+        });
+        cam = new DzBasicCamera();
+        cam.setName("dbb_light_cam"); cam.setLabel("dbb_light_cam");
+        Scene.addNode(cam);
+        set(cam, "Frame Width", 36);
+        tm = iray.configureIray({ hdr: job.files.uniform, environment: 1, cm2Factor: 1, maxSamples: job.maxSamples,
+            maxTimeSec: job.maxTimeSec, drawDome: false }, out.settings);
+        env = nodesOf("DzEnvironmentNode")[0];
+        out.info.items.environmentMode = enumItems(propOf(env, "Environment Mode"));
+        return true;
+    });
+
+    let map = "uniform";
+    function setMap(name) {
+        if (name === map) { return; }
+        const p = propOf(env, "Environment Map");
+        p.setMap(App.getImageMgr().getImage(job.files[name]));
+        const t = p.getMapValue();
+        const norm = function (f) { return String(f).split("\\").join("/").toLowerCase(); };
+        if (!t || norm(t.getFilename()) !== norm(job.files[name])) { throw new Error("environment map not set to " + name); }
+        map = name;
+    }
+    // every environment property a shot may change, back to these before each shot
+    const ENV_BASE = { "Environment Mode": "Dome Only", "Environment Intensity": 1, "Environment Tint": [1, 1, 1],
+        "Draw Dome": false, "Dome Rotation": 0, "Dome Orientation X": 0, "Dome Orientation Y": 0, "Dome Orientation Z": 0 };
+    const TM_KEYS = ["Tone Mapping Enable", "Film ISO", "Exposure Value", "Shutter Speed", "Aperture", "cm2 Factor",
+        "Burn Highlights", "Crush Blacks", "Saturation", "Vignetting", "Gamma", "White Point Scale"];
+
+    function aimCamera(c) {
+        setPos(cam, c.pos);
+        setRot(cam, [0, 0, 0]);
+        if (c.rotate) { setRot(cam, c.rotate); } else { cam.aimAt(new DzVec3(c.target[0], c.target[1], c.target[2])); }
+        set(cam, "Focal Length", c.focal);
+        return { matrix: iray.matrixOf(cam), focal_length: propOf(cam, "Focal Length").getValue(),
+            frame_width: propOf(cam, "Frame Width").getValue() };
+    }
+
+    function makeLight(spec, i) {
+        const l = new (spec["class"] === "DzSpotLight" ? DzSpotLight : spec["class"] === "DzDistantLight" ? DzDistantLight : DzPointLight)();
+        l.setName("dbb_light_" + i); l.setLabel("dbb_light_" + i);
+        Scene.addNode(l);
+        const got = {};
+        Object.keys(spec.props).forEach(function (k) {
+            // a Light Profile names one of the job's IES files
+            const v = k === "Light Profile" ? job.files[spec.props[k]] : spec.props[k];
+            got[k] = set(l, k, v);
+        });
+        setPos(l, spec.pos);
+        setRot(l, spec.rotate);
+        let d = minusZ(l);
+        let flipped = false;
+        if (dot(d, spec.dir) < 0.999) {
+            setRot(l, spec.rotate.map(function (a) { return -a; }));
+            d = minusZ(l);
+            flipped = true;
+            if (dot(d, spec.dir) < 0.999) { throw new Error("light " + i + " points " + JSON.stringify(d) + ", not " + JSON.stringify(spec.dir)); }
+        }
+        return { node: l, info: { "class": spec["class"], props: got, matrix: iray.matrixOf(l), minus_z: d, flipped: flipped } };
+    }
+
+    // one render: environment, tone mapper, plane and plate, lights, camera
+    function shoot(s, extra) {
+        const log = {};
+        out.info.renders[s.name] = log;
+        const t = { name: s.name, group: s.group, level: s.level, size: s.size, plane: !!s.plane };
+        Object.keys(extra || {}).forEach(function (k) { t[k] = extra[k]; });
+        const lights = [];
+        const r = step("render_" + s.name, function () {
+            const e = Object.assign({}, ENV_BASE, s.environment);
+            setMap(e.map || "uniform");
+            t.environment = {};
+            Object.keys(e).forEach(function (k) { if (k !== "map") { t.environment[k] = setRender(env, k, e[k], log); } });
+            t.environment.map = map;
+            t.tonemapper = {};
+            Object.keys(s.tonemapper).forEach(function (k) { t.tonemapper[k] = setRender(tm, k, s.tonemapper[k], log); });
+            // read again once all are set: Exposure Value, Shutter Speed and F/Stop change one another
+            t.tonemapper_final = {};
+            TM_KEYS.forEach(function (k) { const p = propOf(tm, k); t.tonemapper_final[k] = p ? readBack(p) : "missing"; });
+            t.environment_final = {};
+            Object.keys(ENV_BASE).forEach(function (k) { t.environment_final[k] = readBack(propOf(env, k)); });
+            plane.node.setVisibleInRender(!!s.plane);
+            plate.node.setVisibleInRender(!!s.emitter);
+            if (s.emitter) {
+                t.emitter = {};
+                Object.keys(s.emitter).forEach(function (k) { t.emitter[k] = set(plate.mat, k, s.emitter[k]); });
+            }
+            t.lights = s.lights.map(function (spec, i) { const m = makeLight(spec, i); lights.push(m.node); return m.info; });
+            t.camera = aimCamera(s.camera);
+            t.file = "light-" + s.name.replace("@", "_L") + ".png";
+            iray.render(cam, dir + "/" + t.file, log, [s.size, s.size]);
+            if (job.export) {
+                t.package = "pkg-" + s.name.replace("@", "_L");
+                t.check = s.check || null;
+                const nodes = [cam].concat(lights).concat(s.emitter ? [plate.node] : []);
+                const exp = dbb.exportPackage({ folder: dir + "/" + t.package, nodes: nodes, morphs: [],
+                    activeMorphs: false });
+                t.export = { ok: !!exp.ok, warnings: exp.warnings || [], cameras: exp.cameras || [],
+                    lights: exp.lights || [], objects: (exp.objects || []).map(function (o) { return o.label; }) };
+                if (!exp.ok) { throw new Error("export of " + s.name + " failed: " + JSON.stringify(exp.warnings)); }
+            }
+            return true;
+        });
+        lights.forEach(function (l) { Scene.removeNode(l); });
+        if (r) { truth.shots.push(t); }
+        return !!r;
+    }
+
+    let allOk = !!ready;
+    if (ready) {
+        job.shots.forEach(function (s) { if (!shoot(s)) { allOk = false; } });
+        const em = job.emission;
+        if (em && out.info.items.luminanceUnits) {
+            out.info.items.luminanceUnits.forEach(function (unit, u) {
+                const variants = [{ suffix: "", efficacy: null }];
+                if (unit.indexOf("W") >= 0) { variants.push({ suffix: "-eff", efficacy: em.efficacy }); }
+                variants.forEach(function (v) {
+                    em.tonemappers.forEach(function (tmv, level) {
+                        const emitter = { "Luminance Units": u, "Luminance": em.luminance };
+                        if (v.efficacy) { emitter["Luminous Efficacy"] = v.efficacy; }
+                        const s = { name: "emission-" + u + v.suffix + "@" + level, group: "emission-" + u + v.suffix,
+                            level: level, camera: em.camera, plane: false, emitter: emitter, environment: em.environment,
+                            tonemapper: tmv, lights: [], size: em.size };
+                        if (!shoot(s, { unit: unit })) { allOk = false; }
+                    });
+                    // back to the preset's efficacy for the next item
+                    if (v.efficacy) { set(plate.mat, "Luminous Efficacy", out.info.items["plate Luminous Efficacy"]); }
+                });
+            });
+        }
+    }
+
+    out.ok = allOk && h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

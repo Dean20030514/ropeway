@@ -1,0 +1,408 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 8.2): what DAZ Script sees of hair in DS 6.26. Loads Genesis 9 and the hair items the job lists
+// (paths under the Public library's People folder), then records per scene node: class, geometry (facets, polylines),
+// modifiers and their properties, materials, shell targets; for polyline geometry the strand counts and how long
+// reading them takes, base versus cached geometry, preview versus render hairs, and where the strands go when the head
+// turns. Read only; writes result.json into the run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_hair.dsa --instance Hair --job <job.json> --timeout 1200
+//   job: {"items": ["Genesis 9/Hair/Daz Originals/Base Hair/G9 Base dForce Pixie Hair.duf", ...], "figure": "Genesis 9/Genesis 9.duf"}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const out = { ok: false, errors: {}, info: { loads: [], nodes: [] } };
+
+    function tryCall(label, fn) {
+        try { return fn(); } catch (e) { out.errors[label] = String(e); return undefined; }
+    }
+    function arr(v) {
+        if (v === undefined || v === null) { return null; }
+        if (Array.isArray(v)) { return v.map(Number); }
+        if (typeof v.length === "number") { const r = []; for (let i = 0; i < v.length; i++) { r.push(Number(v[i])); } return r; }
+        return String(v);
+    }
+    function methodsOf(obj, pattern) {
+        const r = [];
+        for (const k in obj) {
+            if (typeof obj[k] === "function" && pattern.test(k)) { r.push(k); }
+        }
+        return r.sort();
+    }
+    function vtx(mesh, i) { const p = mesh.getVertex(i); return [p.x, p.y, p.z]; }
+    function dist(a, b) { return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2); }
+    function propValue(p) {
+        try {
+            if (p.inherits("DzFloatColorProperty")) { const c = p.getFloatColorValue(); return [c.red, c.green, c.blue]; }
+            if (p.inherits("DzColorProperty")) { const c = p.getColorValue(); return [c.red, c.green, c.blue]; }
+            if (p.inherits("DzEnumProperty")) { return String(p.getStringValue()) + " (" + p.getValue() + ")"; }
+            if (p.inherits("DzNodeProperty")) { const n = p.getValue(); return n ? "node:" + n.getName() : null; }
+            if (p.inherits("DzImageProperty")) { const m = p.getValue(); return m ? "image:" + m.getFilename() : null; }
+            if (p.getValue) {
+                const v = p.getValue();
+                return typeof v === "number" || typeof v === "boolean" || typeof v === "string" ? v : String(v);
+            }
+        } catch (e) {
+            return "error: " + e;
+        }
+        return null;
+    }
+    function propsOf(el, limit) {
+        const r = [];
+        const n = el.getNumProperties ? el.getNumProperties() : 0;
+        for (let i = 0; i < n && i < limit; i++) {
+            const p = el.getProperty(i);
+            const entry = { name: String(p.getName()), label: String(p.getLabel()), cls: String(p.className()), value: propValue(p) };
+            const map = p.getMapValue ? tryCall("map " + p.getName(), function () { return p.getMapValue(); }) : null;
+            if (map && map.getFilename) { entry.map = String(map.getFilename()); }
+            r.push(entry);
+        }
+        return r;
+    }
+    const CLASSES = ["DzFigure", "DzGeometryShellNode", "DzStrandHairNode", "DzBone", "DzLegacyFigure"];
+
+    // polyline statistics of a facet mesh; reads every strand (timed)
+    function polylineStats(mesh, label, readPoints) {
+        if (!mesh) { return null; }
+        const s = {};
+        s.vertices = mesh.getNumVertices();
+        s.facets = mesh.getNumFacets ? mesh.getNumFacets() : null;
+        s.polylines = tryCall("getNumPolylines " + label, function () { return mesh.getNumPolylines(); });
+        s.segments = tryCall("getNumPolylineSegments " + label, function () { return mesh.getNumPolylineSegments(); });
+        if (!s.polylines) { return s; }
+        const t0 = Date.now();
+        let minPts = 1e9, maxPts = 0, total = 0;
+        const hist = {};
+        const lists = [];
+        for (let i = 0; i < s.polylines; i++) {
+            const idx = mesh.getPolylineVertexIndices(i);
+            const n = idx.length;
+            total += n;
+            if (n < minPts) { minPts = n; }
+            if (n > maxPts) { maxPts = n; }
+            hist[n] = (hist[n] || 0) + 1;
+            if (i < 3 || i === s.polylines - 1) { lists.push({ index: i, vertices: arr(idx) }); }
+        }
+        s.readIndicesMs = Date.now() - t0;
+        s.points = total; s.minPoints = minPts; s.maxPoints = maxPts;
+        s.pointHistogramTop = Object.keys(hist).map(Number).sort(function (a, b) { return hist[b] - hist[a]; })
+            .slice(0, 8).map(function (k) { return [k, hist[k]]; });
+        s.firstStrands = lists;
+        s.uvIndicesFirst = tryCall("getPolylineUVIndices " + label, function () { return arr(mesh.getPolylineUVIndices(0)); });
+        s.materialGroupFirst = tryCall("getPolylineMaterialGroupIndex " + label, function () { return mesh.getPolylineMaterialGroupIndex(0); });
+        s.materialGroupLast = tryCall("getPolylineMaterialGroupIndex last " + label, function () { return mesh.getPolylineMaterialGroupIndex(s.polylines - 1); });
+        s.uvCount = tryCall("uvs " + label, function () { const u = mesh.getUVs(); return u ? u.getNumValues() : null; });
+        if (readPoints) {
+            const t1 = Date.now();
+            let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+            for (let i = 0; i < s.vertices; i++) {
+                const p = mesh.getVertex(i);
+                if (p.x < lo[0]) { lo[0] = p.x; } if (p.y < lo[1]) { lo[1] = p.y; } if (p.z < lo[2]) { lo[2] = p.z; }
+                if (p.x > hi[0]) { hi[0] = p.x; } if (p.y > hi[1]) { hi[1] = p.y; } if (p.z > hi[2]) { hi[2] = p.z; }
+            }
+            s.readVerticesMs = Date.now() - t1;
+            s.bboxMin = lo; s.bboxMax = hi;
+            s.firstStrandPoints = lists[0].vertices.slice(0, 4).map(function (k) { return vtx(mesh, k); });
+        }
+        return s;
+    }
+
+    function modifiersOf(obj, withProps) {
+        const r = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            const cls = String(m.className());
+            if (/Morph$/.test(cls) && !withProps) { continue; }
+            if (/Morph$/.test(cls)) { continue; }
+            const e = { cls: cls, name: String(m.getName()) };
+            if (withProps) { e.props = propsOf(m, 80); }
+            r.push(e);
+        }
+        return r;
+    }
+
+    function lineTessellation(obj) {
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (m.inherits("DzLineTessellationModifier")) { return m; }
+        }
+        return null;
+    }
+    function generateHair(obj) {
+        // the render hair generator: its "Preview PR Hairs" switches the viewport between guides and render hairs
+        let found = null;
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if ((m.inherits("DzDForceGenerateHairModifier") || m.inherits("DzDForceHairGenerationModifier"))
+                && (!found || m.getGeneratesForRender())) { found = m; }
+        }
+        return found;
+    }
+
+    try {
+        let t = Date.now();
+        App.getContentMgr().openFile(lib + (job.figure || "Genesis 9/Genesis 9.duf"), false);
+        const fig = Scene.getPrimarySelection() || Scene.findNode("Genesis9");
+        out.info.figure = String(fig.getName());
+        out.info.loads.push({ file: job.figure || "Genesis 9/Genesis 9.duf", ms: Date.now() - t });
+        (job.items || []).forEach(function (item) {
+            Scene.selectAllNodes(false); fig.select(true); Scene.setPrimarySelection(fig);
+            t = Date.now();
+            const ok = App.getContentMgr().openFile(lib + item, true);
+            out.info.loads.push({ file: item, ok: ok, ms: Date.now() - t });
+        });
+        processEvents();
+
+        const nodes = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!n.inherits("DzBone")) { nodes.push(n); }
+        }
+        nodes.forEach(function (n) {
+            const r = { name: String(n.getName()), label: String(n.getLabel()), cls: String(n.className()) };
+            r.inherits = CLASSES.filter(function (c) { return n.inherits(c); });
+            const ft = n.getFollowTarget ? tryCall("ft " + r.name, function () { return n.getFollowTarget(); }) : null;
+            r.followTarget = ft ? String(ft.getName()) : null;
+            const p = n.getNodeParent();
+            r.parent = p ? String(p.getName()) : null;
+            r.assetUri = tryCall("assetUri " + r.name, function () { return n.assetUri ? String(n.assetUri) : null; });
+            if (n.inherits("DzGeometryShellNode")) {
+                const tg = tryCall("shell target " + r.name, function () { return n.getTarget(); });
+                r.shellTarget = tg ? String(tg.getName()) : null;
+                r.shellPushModifiers = tryCall("shell push " + r.name, function () { return arr(n.getTargetPushModifierNames()) || String(n.getTargetPushModifierNames()); });
+                r.shellMethods = methodsOf(n, /^(get|find|is|has)/).filter(function (k) { return !/^(getNode|getLocal|getWS|get[XYZ]|getOrient|getOrigin|getEnd)/.test(k); });
+            }
+            if (!/DzFigure|DzBone|DzNode$|Camera|Light/.test(r.cls) || r.inherits.indexOf("DzStrandHairNode") >= 0) {
+                r.methods = methodsOf(n, /[Hh]air|[Ss]trand|[Gg]uide|[Ss]hell|[Tt]arget|[Gg]enerat|[Ss]urface|[Rr]oot|[Tt]ip|[Ww]idth|[Dd]ensity/);
+            }
+            const obj = n.getObject ? n.getObject() : null;
+            if (!obj) { out.info.nodes.push(r); return; }
+            const shape = obj.getCurrentShape();
+            const mesh = shape ? shape.getGeometry() : null;
+            r.objectCls = String(obj.className());
+            r.shapeCls = shape ? String(shape.className()) : null;
+            r.geometryCls = mesh ? String(mesh.className()) : null;
+            const hairLike = /[Hh]air|[Ss]have|[Mm]ohawk|[Pp]ixie|[Ee]irgrid|[Mm]avick|[Aa]nime|[Cc]ap|[Bb]row/.test(r.name + " " + r.label)
+                || r.inherits.indexOf("DzGeometryShellNode") >= 0 || r.inherits.indexOf("DzStrandHairNode") >= 0;
+            r.modifiers = modifiersOf(obj, hairLike);
+            if (shape) {
+                r.materials = [];
+                for (let k = 0; k < shape.getNumMaterials(); k++) {
+                    const m = shape.getMaterial(k);
+                    r.materials.push({ name: String(m.getName()), shader: String(m.getMaterialName ? m.getMaterialName() : m.className()) });
+                }
+            }
+            if (mesh) {
+                r.base = polylineStats(mesh, r.name + " base", true);
+            }
+            if (hairLike && (r.inherits.indexOf("DzStrandHairNode") >= 0 || !r.inherits.length || r.inherits.indexOf("DzGeometryShellNode") >= 0)) {
+                r.nodeProps = propsOf(n, 400);
+            }
+            out.info.nodes.push(r);
+        });
+
+        // materials of hair nodes: one property list per shader type
+        out.info.shaderProps = {};
+        nodes.forEach(function (n) {
+            const obj = n.getObject ? n.getObject() : null;
+            const shape = obj ? obj.getCurrentShape() : null;
+            if (!shape || n === fig) { return; }
+            for (let k = 0; k < shape.getNumMaterials(); k++) {
+                const m = shape.getMaterial(k);
+                const key = String(m.getMaterialName ? m.getMaterialName() : m.className()) + " @ " + n.getName() + "/" + m.getName();
+                const shader = key.split(" @ ")[0];
+                if (Object.keys(out.info.shaderProps).some(function (x) { return x.split(" @ ")[0] === shader; })) { continue; }
+                out.info.shaderProps[key] = propsOf(m, 300);
+            }
+        });
+
+        // polyline nodes: cached geometry (what Daz draws), with the tessellation sides at 0, preview vs render hairs
+        out.info.strands = [];
+        nodes.forEach(function (n) {
+            const obj = n.getObject ? n.getObject() : null;
+            const shape = obj ? obj.getCurrentShape() : null;
+            const mesh = shape ? shape.getGeometry() : null;
+            const basePl = mesh ? tryCall("npl " + n.getName(), function () { return mesh.getNumPolylines(); }) : 0;
+            const isStrand = n.inherits("DzStrandHairNode");
+            if (!basePl && !isStrand) { return; }
+            const s = { name: String(n.getName()) };
+            const lt = lineTessellation(obj);
+            const gh = generateHair(obj);
+            if (lt) {
+                s.sides = { viewport: lt.getNumViewportSides(), render: lt.getNumRenderSides() };
+            }
+            const preview = gh && gh.getGeneratesForRender() ? gh.getPreviewRenderHairsControl() : null;
+            if (gh) {
+                s.generate = { name: String(gh.getName()), methods: methodsOf(gh, /[Hh]air|[Gg]enerat|[Pp]review|[Ss]eed/),
+                    preview: preview ? preview.getValue() : null };
+            }
+            if (isStrand) {
+                // Strand-Based Hair: no base geometry; find out what yields its strands
+                s.nodeMethods = methodsOf(n, /[Uu]pdate|[Cc]ache|[Rr]ender|[Pp]review|[Tt]essel|[Pp]ercent|[Tt]arget|[Gg]uide|[Ss]trand|[Gg]eom/);
+                s.objectMethods = methodsOf(obj, /[Cc]ache|[Uu]pdate|[Gg]eom|[Ss]hape/);
+                s.modifierMethods = {};
+                for (let i = 0; i < obj.getNumModifiers(); i++) {
+                    const m = obj.getModifier(i);
+                    s.modifierMethods[String(m.className())] = methodsOf(m, /^[a-z]/).filter(function (k) { return !/^(connect|disconnect|destroyed|deleteLater|objectName|inherits|className|blockSignals|signalsBlocked|setObjectName|iskindof|isA)/i.test(k); });
+                }
+                const tn = tryCall("getTargetNode", function () { return n.getTargetNode(); });
+                s.targetNode = tn ? String(tn.getName()) : null;
+                s.attempts = [];
+                const attempt = function (how, fn) {
+                    const a = { how: how };
+                    try {
+                        const t1 = Date.now();
+                        fn();
+                        a.ms = Date.now() - t1;
+                        const c = obj.getCachedGeom();
+                        a.cachedCls = c ? String(c.className()) : null;
+                        a.stats = polylineStats(c, n.getName() + " " + how, true);
+                    } catch (e) {
+                        a.error = String(e);
+                    }
+                    s.attempts.push(a);
+                    return a;
+                };
+                attempt("forceCacheUpdate false", function () { obj.forceCacheUpdate(n, false); });
+                attempt("forceCacheUpdate true", function () { obj.forceCacheUpdate(n, true); });
+                if (n.update) { attempt("node.update false", function () { n.update(false); obj.forceCacheUpdate(n, false); }); }
+                attempt("processEvents", function () { processEvents(); obj.forceCacheUpdate(n, false); });
+                attempt("preview PR hairs on", function () { n.setPreviewPreRenderHairs(true); processEvents(); obj.forceCacheUpdate(n, false); });
+                attempt("preview PR hairs on, render", function () { obj.forceCacheUpdate(n, true); });
+                tryCall("preview off", function () { n.setPreviewPreRenderHairs(false); processEvents(); });
+                // fit to the primary figure instead of its own (G8F hair on G9)
+                if (tn && tn !== fig && n.setTargetNode) {
+                    const tf = tryCall("bbox " + tn.getName(), function () { const b = tn.getWSBoundingBox(); return [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]]; });
+                    s.ownTargetBox = tf;
+                    s.retarget = attempt("setTargetNode " + fig.getName(), function () { n.setTargetNode(fig); processEvents(); obj.forceCacheUpdate(n, false); });
+                    const tn2 = tryCall("getTargetNode 2", function () { return n.getTargetNode(); });
+                    s.retarget.targetAfter = tn2 ? String(tn2.getName()) : null;
+                    s.retarget.figureBox = tryCall("bbox fig", function () { const b = fig.getWSBoundingBox(); return [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]]; });
+                    tryCall("restore target", function () { n.setTargetNode(tn); processEvents(); obj.forceCacheUpdate(n, false); });
+                }
+                out.info.strands.push(s);
+                return;
+            }
+            const savedSides = lt ? lt.getViewportSidesControl().getValue() : null;
+            try {
+                if (lt) { lt.getViewportSidesControl().setValue(0); }
+                let t1 = Date.now();
+                obj.forceCacheUpdate(n, false);
+                s.cacheUpdateMs = Date.now() - t1;
+                s.cachedPreview = polylineStats(obj.getCachedGeom(), n.getName() + " cached", true);
+                if (preview && !preview.getValue()) {
+                    preview.setValue(1);
+                    processEvents();
+                    t1 = Date.now();
+                    obj.forceCacheUpdate(n, false);
+                    s.cacheUpdateRenderMs = Date.now() - t1;
+                    s.cachedRender = polylineStats(obj.getCachedGeom(), n.getName() + " cached render", true);
+                    // the same again: are the render hairs the same strands every time (seeded)?
+                    obj.forceCacheUpdate(n, false);
+                    const again = obj.getCachedGeom();
+                    s.renderVerticesAgain = again.getNumVertices();
+                    s.renderFirstPointsAgain = arr(again.getPolylineVertexIndices(0)).slice(0, 4).map(function (k) { return vtx(again, k); });
+                    preview.setValue(0);
+                    processEvents();
+                }
+                if (lt) {
+                    lt.getViewportSidesControl().setValue(1);
+                    obj.forceCacheUpdate(n, false);
+                    const c1 = obj.getCachedGeom();
+                    s.cachedSides1 = { vertices: c1.getNumVertices(), facets: c1.getNumFacets(), polylines: c1.getNumPolylines() };
+                    lt.getViewportSidesControl().setValue(3);
+                    obj.forceCacheUpdate(n, false);
+                    const c3 = obj.getCachedGeom();
+                    s.cachedSides3 = { vertices: c3.getNumVertices(), facets: c3.getNumFacets(), polylines: c3.getNumPolylines() };
+                }
+            } finally {
+                if (lt) { lt.getViewportSidesControl().setValue(savedSides); obj.forceCacheUpdate(n, false); }
+            }
+            out.info.strands.push(s);
+        });
+
+        // shells: cached geometry against the target's
+        out.info.shells = [];
+        nodes.forEach(function (n) {
+            if (!n.inherits("DzGeometryShellNode")) { return; }
+            const tg = n.getTarget();
+            const obj = n.getObject(), tobj = tg ? tg.getObject() : null;
+            const s = { name: String(n.getName()), target: tg ? String(tg.getName()) : null };
+            if (!tobj) { out.info.shells.push(s); return; }
+            obj.forceCacheUpdate(n, false); tobj.forceCacheUpdate(tg, false);
+            const c = obj.getCachedGeom(), tc = tobj.getCachedGeom();
+            s.cached = [c.getNumVertices(), c.getNumFacets()]; s.targetCached = [tc.getNumVertices(), tc.getNumFacets()];
+            const g = obj.getCurrentShape().getGeometry(), tgm = tobj.getCurrentShape().getGeometry();
+            s.base = [g.getNumVertices(), g.getNumFacets()]; s.targetBase = [tgm.getNumVertices(), tgm.getNumFacets()];
+            s.sameGeometryObject = g === tgm;
+            if (c.getNumVertices() === tc.getNumVertices()) {
+                let worst = 0, sum = 0;
+                for (let i = 0; i < c.getNumVertices(); i++) {
+                    const d = dist(vtx(c, i), vtx(tc, i));
+                    sum += d; if (d > worst) { worst = d; }
+                }
+                s.offsetMax = worst; s.offsetMean = sum / c.getNumVertices();
+            }
+            s.ownModifiers = modifiersOf(obj, true);
+            s.targetPushModifiers = [];
+            for (let i = 0; i < tobj.getNumModifiers(); i++) {
+                const m = tobj.getModifier(i);
+                if (m.inherits("DzPushModifier")) {
+                    s.targetPushModifiers.push({ name: String(m.getName()), value: m.getValueControl().getValue(),
+                        props: propsOf(m, 40) });
+                }
+            }
+            s.visibility = [];
+            const sh = obj.getCurrentShape();
+            for (let k = 0; k < sh.getNumMaterials(); k++) {
+                const m = sh.getMaterial(k);
+                const vis = tryCall("vis " + m.getName(), function () { return n.findMaterialGroupVisibilityControl(m.getName()); });
+                s.visibility.push([String(m.getName()), vis ? vis.getValue() : null]);
+            }
+            out.info.shells.push(s);
+        });
+
+        // turn the head: do the cached strand roots move with the head bone?
+        // every root figure's head (G9, and the G8F an SBH sample brings along)
+        const heads = nodes.filter(function (n) { return n.inherits("DzFigure") && !n.getNodeParent() && n.findBone("head"); })
+            .map(function (n) { return n.findBone("head"); });
+        const head = fig.findBone("head");
+        if (head) {
+            const before = {};
+            out.info.strands.forEach(function (s) {
+                const n = Scene.findNode(s.name);
+                const obj = n.getObject();
+                obj.forceCacheUpdate(n, false);
+                const c = obj.getCachedGeom();
+                if (!c || !c.getNumPolylines()) { return; }
+                const idx = arr(c.getPolylineVertexIndices(0));
+                before[s.name] = idx.map(function (k) { return vtx(c, k); });
+            });
+            const rest = head.getWSTransform();
+            heads.forEach(function (h) { h.getYRotControl().setValue(30); h.getXRotControl().setValue(15); });
+            processEvents();
+            const posed = head.getWSTransform();
+            out.info.headTurn = { restMatrix: [rest.m11, rest.m12, rest.m13, rest.m14, rest.m21, rest.m22, rest.m23, rest.m24, rest.m31, rest.m32, rest.m33, rest.m34],
+                posedMatrix: [posed.m11, posed.m12, posed.m13, posed.m14, posed.m21, posed.m22, posed.m23, posed.m24, posed.m31, posed.m32, posed.m33, posed.m34],
+                headOrigin: vtx({ getVertex: function () { return head.getOrigin(); } }, 0), strands: [] };
+            Object.keys(before).forEach(function (name) {
+                const n = Scene.findNode(name);
+                const obj = n.getObject();
+                obj.forceCacheUpdate(n, false);
+                const c = obj.getCachedGeom();
+                const idx = arr(c.getPolylineVertexIndices(0));
+                out.info.headTurn.strands.push({ name: name, before: before[name], after: idx.map(function (k) { return vtx(c, k); }) });
+            });
+            heads.forEach(function (h) { h.getYRotControl().setValue(0); h.getXRotControl().setValue(0); });
+        }
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

@@ -1,0 +1,66 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 21.1 baseline (read only content): Genesis 9 with shape controls set and baked the way Ferry exports them
+// today (no sliders), one package per state, and the mesh Daz makes (truth.json). States: the figure's own scale at
+// 0.9 alone, then characters that move centres, scale bones and the figure, and translate one bone (Laura, Kat, Base
+// Anime Feminine, all at 1). tests/blender/check_shape_baked.py imports each package and compares.
+// Run: cargo xtask daz-run --script tests\daz\probe_shape_baked.dsa --instance ShapeBaked --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const STATES = [
+        { name: "figure_scale", scale: 0.9 },
+        { name: "laura", control: "Laura_figure_ctrl_Character" },
+        { name: "kat", control: "Kat_figure_ctrl_Character" },
+        { name: "anime_f", control: "BaseAnimeF_figure_ctrl_Character" },
+    ];
+    const out = { ok: false, errors: {}, timings: {}, states: {} };
+    const truth = { states: {} };
+    const step = h.stepper(out);
+
+    let fig = null;
+    step("load", function () {
+        Scene.clear();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        dbb.settle();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+    });
+    if (!fig) { h.finish(dbb, dir, out, {}); return; }
+    const obj = fig.getObject();
+
+    function mesh() {
+        processEvents();
+        dbb.settle();
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const flat = [];
+        for (let i = 0; i < g.getNumVertices(); i++) { const v = g.getVertex(i); flat.push(v.x, v.y, v.z); }
+        return flat;
+    }
+    STATES.forEach(function (s) {
+        step(s.name, function () {
+            const p = s.control ? fig.findProperty(s.control) : fig.getScaleControl();
+            if (!p) { throw new Error(s.control + " not found"); }
+            const was = p.getValue();
+            p.setValue(s.scale !== undefined ? s.scale : 1);
+            try {
+                truth.states[s.name] = mesh();
+                const r = dbb.exportPackage({ folder: dir + "/pkg-" + s.name, nodes: [fig], morphs: [], activeMorphs: false });
+                out.states[s.name] = { ok: r.ok, warnings: r.warnings, value: p.getValue(),
+                    figure_scale: fig.getScaleControl().getValue() };
+            } finally {
+                p.setValue(was);
+            }
+        });
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

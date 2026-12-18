@@ -1,0 +1,105 @@
+# Plan item 16.1: the unit tests with this Python and with the Python inside Blender 5.2 and 5.3, and Blender's own
+# check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
+# are made on the maintainer's machine (cargo xtask build-release). The Windows installer (plan item 22) is only
+# type-checked here for its Windows target; its tests that need no Windows run with the others. `cargo xtask check`
+# builds dbb_format's compiled module (plan item 29) for Linux, src/dbb_format/_core.abi3.so, before the Python tests,
+# and the extension check below packs it.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "format/SPEC.md" # crates/dbb-format/tests/spec_sync.rs reads it
+      - "CHANGELOG.md" # xtask's release tests read its version
+  schedule:
+    - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      BLENDER_52: "5.2.6"
+      BLENDER_52_SHA256: "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e"
+      BLENDER_53: "5.3.1"
+      BLENDER_53_SHA256: "32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Rust (latest stable; cargo xtask runs the dev tools; the Windows target for the installer)
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target x86_64-pc-windows-msvc
+          rustup default stable
+
+      - name: Cached Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-linux-${{ hashFiles('Cargo.lock') }}
+
+      - name: Where Blender goes
+        run: echo "DBB_BLENDER_ROOT=$HOME/blender" >> "$GITHUB_ENV"
+
+      - name: Cached Blender
+        id: blender-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/blender
+          key: blender-linux-${{ env.BLENDER_52 }}-${{ env.BLENDER_53 }}
+
+      - name: Download Blender (5.2's Python only, 5.3 whole)
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          get() { # version, sha256 -> the official Linux build, checked
+            local file="blender-$1-linux-x64.tar.xz"
+            curl -fsSL --retry 3 -o "$file" "https://download.blender.org/release/Blender${1%.*}/$file"
+            echo "$2  $file" | sha256sum -c -
+          }
+          get "$BLENDER_52" "$BLENDER_52_SHA256"
+          tar -xJf "blender-$BLENDER_52-linux-x64.tar.xz" "blender-$BLENDER_52-linux-x64/5.2/python"
+          mkdir -p "$DBB_BLENDER_ROOT/Blender 5.2"
+          mv "blender-$BLENDER_52-linux-x64/5.2" "$DBB_BLENDER_ROOT/Blender 5.2/"
+          get "$BLENDER_53" "$BLENDER_53_SHA256"
+          tar -xJf "blender-$BLENDER_53-linux-x64.tar.xz"
+          mv "blender-$BLENDER_53-linux-x64" "$DBB_BLENDER_ROOT/Blender 5.3"
+          rm -f blender-*.tar.xz
+
+      - name: Libraries Blender needs
+        run: |
+          missing=$(ldd "$DBB_BLENDER_ROOT/Blender 5.3/blender" | grep "not found" || true)
+          if [ -n "$missing" ]; then
+            echo "$missing"
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends \
+              libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+          fi
+
+      - name: Unit tests (the Linux module, then this Python, Blender 5.2 and 5.3 Python)
+        run: cargo xtask check --require-blender
+
+      # dbb-format-py is left out: a Python module for Windows is built on Windows (cargo xtask pymodule)
+      - name: The installer's Windows code compiles
+        run: cargo check --locked --workspace --exclude dbb-format-py --all-targets --target x86_64-pc-windows-msvc
+
+      - name: Blender's check of the extension
+        run: cargo xtask build-blender-ext --zip

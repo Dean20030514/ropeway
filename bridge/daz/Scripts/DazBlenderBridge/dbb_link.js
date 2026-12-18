@@ -1,0 +1,457 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; the Python reference is
+// src/dbb_format/mailbox.py and follows the same rules).
+// CommonJS module: const link = require("./dbb_link.js");
+// - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
+// - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
+// A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
+// one program wins; a rename or a delete is not exclusive on Windows.
+// A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
+// presence and the automatic loading come from the DazBlenderBridge plugin, which runs Load from Blender with a
+// claimed request. Without it, Load from Blender loads the newest pending request when the user runs it.
+"use strict";
+
+const dbb = require("./dbb_export.js");
+
+const FORMAT = "dazblender-mailbox";
+const VERSION = "0.2";
+const INBOX = { blender: "to-blender", daz: "to-daz" };
+const STALE_MS = 20000;
+const CLAIM_WAIT_MS = 10000;
+const MAX_AGE_MS = 24 * 3600 * 1000;
+const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <id>
+// QIODevice::NewOnly: open fails when the file exists, and the operating system lets exactly one creator succeed
+const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
+const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const SETTINGS = "DazBlenderBridge/Link";
+
+function sender() {
+    return { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: dbb.PLUGIN_VERSION };
+}
+
+function slashes(path) {
+    return String(path).replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function nameOf(path) {
+    return slashes(path).replace(/^.*\//, "");
+}
+
+// ---------------------------------------------------------------- where the mailbox is
+
+function envMailbox() {
+    try {
+        const p = new DzProcess();
+        const env = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
+        const list = env ? Array.prototype.slice.call(env) : [];
+        for (let i = 0; i < list.length; i++) {
+            const s = String(list[i]);
+            if (s.toUpperCase().indexOf("DBB_MAILBOX=") === 0) {
+                return s.slice("DBB_MAILBOX=".length);
+            }
+        }
+    } catch (e) {
+        // no environment access: the default folder
+    }
+    return "";
+}
+
+function systemTemp() {
+    // the system temp folder (QDir::tempPath); App.getTempPath() is a folder of this Daz instance
+    return slashes(new DzDir(App.getHomePath()).tempPath());
+}
+
+function defaultRoot() {
+    return slashes(envMailbox() || systemTemp() + "/DazBlenderBridge/mailbox");
+}
+
+// The mailbox folder: `custom` (tests), else the setting "DazBlenderBridge/Link" mailbox, else the default.
+function root(custom) {
+    if (custom) {
+        return slashes(custom);
+    }
+    const set = String(new DzAppSettings(SETTINGS).getStringValue("mailbox", ""));
+    return set ? slashes(set) : defaultRoot();
+}
+
+// ---------------------------------------------------------------- messages
+
+function newId() {
+    const d = new Date().toISOString(); // 2026-12-05T13:23:46.242Z
+    const compact = d.slice(0, 4) + d.slice(5, 7) + d.slice(8, 10) + "T" + d.slice(11, 13) + d.slice(14, 16) + d.slice(17, 19);
+    const hex = ("00000000" + Math.floor(Math.random() * 0x100000000).toString(16)).slice(-8);
+    return compact + "-daz-" + hex;
+}
+
+function ensureDir(path) {
+    const d = new DzDir(path);
+    if (!d.exists() && !d.mkpath(path)) {
+        throw new Error("cannot create folder " + path);
+    }
+}
+
+// written as <name>.tmp, then renamed: readers only take *.json
+function writeMessage(path, message) {
+    const folder = dbb.folderOf(path);
+    const name = nameOf(path);
+    ensureDir(folder);
+    dbb.writeText(path + ".tmp", dbb.asciiJson(message, true));
+    const dir = new DzDir(folder);
+    if (!dir.rename(name + ".tmp", name)) {
+        new DzFile(path).remove(); // a stale file of the same name
+        if (!dir.rename(name + ".tmp", name)) {
+            throw new Error("cannot write " + path);
+        }
+    }
+}
+
+function readMessage(path) {
+    const text = dbb.readText(path);
+    if (text === null) {
+        return null;
+    }
+    const m = JSON.parse(text);
+    if (!m || m.format !== FORMAT) {
+        throw new Error(path + " is not a DazBlenderBridge mailbox message");
+    }
+    if (m.format_version !== VERSION) {
+        throw new Error(path + " has mailbox version " + m.format_version + "; this script reads " + VERSION
+            + " (update the Blender add-on and the Daz scripts together)");
+    }
+    return m;
+}
+
+function requestPath(rootPath, to, id) {
+    return rootPath + "/" + INBOX[to] + "/" + id + ".json";
+}
+
+function replyPath(rootPath, id) {
+    return rootPath + "/replies/" + id + ".json";
+}
+
+function requestIdOf(path) {
+    const name = nameOf(path);
+    if (name.slice(-5) === ".json") {
+        return name.slice(0, -5);
+    }
+    return name.slice(-CLAIM.length) === CLAIM ? name.slice(0, -CLAIM.length) : name;
+}
+
+// <inbox>/<id>.json -> <inbox>/<id>.claim
+function markerPath(path) {
+    return (path.slice(-5) === ".json" ? path.slice(0, -5) : path) + CLAIM;
+}
+
+// Create `marker` only if it does not exist: true for exactly one of any number of concurrent callers.
+function takeMarker(marker) {
+    const f = new DzFile(marker);
+    if (!f.open(NEW_ONLY | DzFile.WriteOnly)) {
+        return false; // exists, or the inbox is gone
+    }
+    f.close();
+    return true;
+}
+
+// ---------------------------------------------------------------- presence
+
+// Fresh presences of `app` ("blender" or "daz") that import packages.
+function listeners(rootPath, app) {
+    const folder = rootPath + "/presence";
+    const dir = new DzDir(folder);
+    if (!dir.exists()) {
+        return [];
+    }
+    const now = Date.now();
+    const out = [];
+    dir.entryList([app + "-*.json"], DzDir.Files).forEach(function (n) {
+        try {
+            const m = readMessage(folder + "/" + n);
+            const age = now - Date.parse(m.updated);
+            if (m && age <= STALE_MS && m.actions.indexOf("import_package") >= 0) {
+                out.push(m);
+            }
+        } catch (e) {
+            // unreadable or another version: not a listener we can talk to
+        }
+    });
+    return out;
+}
+
+// ---------------------------------------------------------------- sending
+
+function sendRequest(rootPath, to, manifest, options) {
+    const request = {
+        format: FORMAT, format_version: VERSION, id: newId(), created: new Date().toISOString(), sender: sender(),
+        action: "import_package", manifest: slashes(manifest), options: options || {},
+    };
+    writeMessage(requestPath(rootPath, to, request.id), request);
+    return request;
+}
+
+function readReply(rootPath, id, keep) {
+    const path = replyPath(rootPath, id);
+    if (!new DzFile(path).exists()) {
+        return null;
+    }
+    const reply = readMessage(path);
+    if (!keep) {
+        new DzFile(path).remove();
+    }
+    return reply;
+}
+
+// Remove an unclaimed request: true when removed, false when a receiver had claimed it (its reply may still come).
+// The sender takes the marker a receiver claims with, so exactly one of them wins.
+function withdraw(rootPath, to, id) {
+    const path = requestPath(rootPath, to, id);
+    const marker = markerPath(path);
+    if (!takeMarker(marker)) {
+        return false;
+    }
+    const removed = new DzFile(path).remove();
+    new DzFile(marker).remove();
+    return removed;
+}
+
+// True while a receiver holds the request's marker, and once the request is gone (handled or withdrawn).
+function isClaimed(rootPath, to, id) {
+    const path = requestPath(rootPath, to, id);
+    return new DzFile(markerPath(path)).exists() || !new DzFile(path).exists();
+}
+
+// Wait for a request's fate, keeping Daz responsive: { state: "replied", reply }, { state: "withdrawn" } when
+// nobody claimed it in `claimMs` (it is removed), or { state: "no_reply" } when claimed but not answered in `replyMs`.
+function wait(rootPath, to, id, claimMs, replyMs) {
+    let start = Date.now();
+    let claimed = false;
+    for (;;) {
+        const reply = readReply(rootPath, id);
+        if (reply) {
+            return { state: "replied", reply: reply };
+        }
+        if (!claimed) {
+            claimed = isClaimed(rootPath, to, id);
+            if (!claimed && Date.now() - start > claimMs) {
+                if (withdraw(rootPath, to, id)) {
+                    return { state: "withdrawn", reply: null };
+                }
+                claimed = true;
+            }
+            if (claimed) {
+                start = Date.now();
+            }
+        } else if (Date.now() - start > replyMs) {
+            return { state: "no_reply", reply: null };
+        }
+        processEvents();
+        sleep(50);
+    }
+}
+
+// The plugin versions of presences `found` (from listeners()) that differ from this side's, sorted: anything here
+// means the two sides come from different releases (plan item 11.1).
+function otherVersions(found) {
+    const seen = {};
+    found.forEach(function (m) {
+        if (m.program.plugin_version !== dbb.PLUGIN_VERSION) { seen[m.program.plugin_version] = true; }
+    });
+    return Object.keys(seen).sort();
+}
+
+// One-click send of a written package (Send to Blender): never throws.
+// { state: "not_listening" } when no fresh presence of `to` exists (nothing is written), else the request's fate from
+// wait() ("replied" with reply, "withdrawn", "no_reply") with `otherVersions` (see there), or { state: "error", message }.
+function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
+    try {
+        const found = listeners(rootPath, to);
+        if (!found.length) {
+            return { state: "not_listening", mailbox: rootPath };
+        }
+        const request = sendRequest(rootPath, to, manifest, options || {});
+        const w = wait(rootPath, to, request.id, claimMs || CLAIM_WAIT_MS, replyMs || 300000);
+        return { state: w.state, reply: w.reply, id: request.id, mailbox: rootPath, otherVersions: otherVersions(found) };
+    } catch (e) {
+        return { state: "error", message: String(e && e.message ? e.message : e), mailbox: rootPath };
+    }
+}
+
+// Whether Send to Blender can end without its report dialog (plan item 12.1): the export `r` worked with no warning
+// and Blender replied that it imported the package with no warning, from the same release. Anything else, including
+// "nobody listens", is worth a dialog.
+function quietSend(r) {
+    const l = r && r.link;
+    return !!(r && r.ok && !(r.warnings || []).length && l && l.state === "replied" && l.reply && l.reply.ok
+        && !(l.reply.warnings || []).length && !(l.otherVersions || []).length);
+}
+
+// ---------------------------------------------------------------- receiving
+
+// Unclaimed requests (no marker) in `inbox` not older than a day, oldest first (newest first when `newestFirst`).
+function pending(rootPath, inbox, newestFirst) {
+    const folder = rootPath + "/" + INBOX[inbox];
+    const dir = new DzDir(folder);
+    if (!dir.exists()) {
+        return [];
+    }
+    const now = Date.now();
+    const found = [];
+    const claimed = {};
+    dir.entryList(["*" + CLAIM], DzDir.Files).forEach(function (n) { claimed[requestIdOf(String(n))] = true; });
+    dir.entryList(["*.json"], DzDir.Files).forEach(function (n) {
+        const name = String(n);
+        const id = name.slice(0, -5);
+        if (!ID_PATTERN.test(id) || claimed.hasOwnProperty(id)) {
+            return;
+        }
+        const path = folder + "/" + name;
+        const t = new Date(new DzFileInfo(path).lastModified()).getTime();
+        if (isFinite(t) && now - t <= MAX_AGE_MS) {
+            found.push({ t: t, name: name, path: path });
+        }
+    });
+    found.sort(function (a, b) { return a.t - b.t || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
+    if (newestFirst) {
+        found.reverse();
+    }
+    return found.map(function (f) { return f.path; });
+}
+
+// Claim the request <inbox>/<id>.json by creating its marker: `path` when this program now owns it, or null when
+// another receiver or a withdrawing sender was first, or the request is gone. The request stays until finish().
+function claim(path) {
+    const marker = markerPath(path);
+    if (!takeMarker(marker)) {
+        return null;
+    }
+    if (!new DzFile(path).exists()) {
+        new DzFile(marker).remove(); // withdrawn (or handled) before our marker existed: not ours
+        return null;
+    }
+    return path;
+}
+
+// After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again).
+function finish(path) {
+    new DzFile(path).remove();
+    new DzFile(markerPath(path)).remove();
+}
+
+function writeReply(rootPath, id, ok, message, warnings, seconds) {
+    const reply = {
+        format: FORMAT, format_version: VERSION, id: id, created: new Date().toISOString(), sender: sender(),
+        ok: !!ok, message: String(message), warnings: (warnings || []).map(String), seconds: Number(seconds) || 0,
+    };
+    writeMessage(replyPath(rootPath, id), reply);
+    return reply;
+}
+
+function summary(r) {
+    const parts = [];
+    r.morphs.forEach(function (m) { parts.push("morph " + m.label + (m.updated ? " (updated)" : "")); });
+    (r.shapes || []).forEach(function (s) { parts.push("shape " + s.name + " (" + s.sliders + " sliders)"); });
+    r.poses.forEach(function (p) {
+        parts.push("pose " + p.name + " (" + p.channels + " channels" + (p.frames ? ", " + p.frames + " frames" : "")
+            + ")");
+    });
+    (r.maps || []).forEach(function (m) { parts.push("displacement map on " + m.material); });
+    (r.clothing || []).forEach(function (c) { parts.push("clothing " + c.label + (c.saved ? " (saved)" : "")); });
+    const first = r.morphs[0] || (r.shapes || [])[0] || r.poses[0] || (r.maps || [])[0] || (r.clothing || [])[0];
+    const on = first ? first.figure : "";
+    const cams = (r.cameras || []).map(function (c) {
+        return "camera " + c.label + (c.created ? " (new)" : "") + (c.animated ? " (" + c.frames + " frames)" : "");
+    });
+    const all = parts.length ? [parts.join(", ") + (on ? " on " + on : "")].concat(cams) : cams;
+    return all.length ? "Daz Studio loaded " + all.join(", ") : "Daz Studio loaded nothing";
+}
+
+// Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker.
+// Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
+function handleClaimed(rootPath, claimedPath) {
+    const t0 = Date.now();
+    let ok = false;
+    let message = "";
+    let warnings = [];
+    let result = null;
+    try {
+        const request = readMessage(claimedPath);
+        if (!request) {
+            throw new Error("the request is gone");
+        }
+        if (request.action !== "import_package") {
+            throw new Error("unknown action " + request.action);
+        }
+        const opts = request.options || {};
+        const dbbIn = require("./dbb_import.js");
+        result = dbbIn.loadPackage({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        ok = result.ok;
+        warnings = result.warnings;
+        message = summary(result);
+    } catch (e) {
+        message = "Daz Studio could not load it: " + (e && e.message ? e.message : e);
+    }
+    let reply = null;
+    try {
+        reply = writeReply(rootPath, requestIdOf(claimedPath), ok, message, warnings, (Date.now() - t0) / 1000);
+    } finally {
+        finish(claimedPath);
+    }
+    return { reply: reply, result: result };
+}
+
+// The newest pending request for Daz, read but not claimed (for asking the user), or null.
+function newestPending(rootPath) {
+    const paths = pending(rootPath, "daz", true);
+    for (let i = 0; i < paths.length; i++) {
+        try {
+            const request = readMessage(paths[i]);
+            if (request) {
+                return { path: paths[i], request: request };
+            }
+        } catch (e) {
+            // skip what cannot be read; the user can still pick a file
+        }
+    }
+    return null;
+}
+
+// Claim and load the newest pending request; null when there is none (or another receiver took it).
+function loadNewestPending(rootPath) {
+    const paths = pending(rootPath, "daz", true);
+    for (let i = 0; i < paths.length; i++) {
+        const claimed = claim(paths[i]);
+        if (claimed) {
+            return handleClaimed(rootPath, claimed);
+        }
+    }
+    return null;
+}
+
+module.exports = {
+    FORMAT: FORMAT,
+    VERSION: VERSION,
+    CLAIM_WAIT_MS: CLAIM_WAIT_MS,
+    root: root,
+    defaultRoot: defaultRoot,
+    systemTemp: systemTemp,
+    listeners: listeners,
+    sendRequest: sendRequest,
+    readReply: readReply,
+    withdraw: withdraw,
+    isClaimed: isClaimed,
+    wait: wait,
+    sendPackage: sendPackage,
+    quietSend: quietSend,
+    pending: pending,
+    claim: claim,
+    finish: finish,
+    writeReply: writeReply,
+    handleClaimed: handleClaimed,
+    newestPending: newestPending,
+    loadNewestPending: loadNewestPending,
+    requestPath: requestPath,
+    readMessage: readMessage,
+};

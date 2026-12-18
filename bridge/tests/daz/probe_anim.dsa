@@ -1,0 +1,196 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 10.1: the DS 6.26 animation API the exporter samples with. Loads Genesis 9 (read only), keys a bone
+// channel, the hip's translation, the figure node's rotation, a slider's own value (it drives bone channels through
+// ERC) and a shape morph, then records: the scene's time step and ranges and their types; which property, node and
+// scene methods about keys and time exist; whether reading at a time (getValue(tm), getRawValue(tm),
+// getWSTransform(tm)) gives what Scene.setTime() then reading gives, between keys too; whether setValue(v) on a keyed
+// property adds a key at the current time, and how such a key goes away again; the keys' interpolation types; cached
+// geometry at two times.
+// Run: cargo xtask daz-run --script tests\daz\probe_anim.dsa --instance Anim --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const out = { ok: false, errors: {}, info: {} };
+    const info = out.info;
+    function step(name, fn) {
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        }
+    }
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function names(obj, re) {
+        const seen = {};
+        const found = [];
+        function add(k) { if (!seen[k] && re.test(k)) { seen[k] = true; found.push(k); } }
+        try { for (const k in obj) { add(String(k)); } } catch (e) { found.push("for-in failed: " + e); }
+        try {
+            let p = obj;
+            for (let d = 0; p && d < 6; d++) { Object.getOwnPropertyNames(p).forEach(add); p = Object.getPrototypeOf(p); }
+        } catch (e) { found.push("getOwnPropertyNames failed: " + e); }
+        return found.sort();
+    }
+    function ws(node, tm) {
+        const m = tm === undefined ? node.getWSTransform() : node.getWSTransform(tm);
+        return [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34];
+    }
+    function maxDiff(a, b) {
+        let d = 0;
+        for (let i = 0; i < a.length; i++) { d = Math.max(d, Math.abs(a[i] - b[i])); }
+        return d;
+    }
+    function keys(p) {
+        const n = p.getNumKeys();
+        const list = [];
+        for (let i = 0; i < n; i++) {
+            const k = { time: p.getKeyTime(i), value: p.getKeyValue(i) };
+            step("keyInterp", function () { k.interp = p.getKeyInterpolationType(i); });
+            list.push(k);
+        }
+        return list;
+    }
+
+    try {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        const stepT = Scene.getTimeStep();
+        info.timing = step("timing", function () {
+            const play = Scene.getPlayRange();
+            const anim = Scene.getAnimRange();
+            return { step: stepT, stepType: typeof stepT, stepClass: stepT && stepT.className ? stepT.className() : null,
+                play: [play.start, play.end], playType: typeof play.start, anim: [anim.start, anim.end],
+                time: Scene.getTime(), frame: Scene.getFrame ? Scene.getFrame() : null };
+        });
+        const arm = fig.findBone("l_upperarm").getXRotControl();
+        info.propMethods = names(arm, /key|Key|Time|Raw|Value|Interp|Anim/);
+        info.nodeMethods = names(fig, /WS|Time|Transform/);
+        info.sceneMethods = names(Scene, /Time|Frame|Range|Anim|Play|Key|Interp/);
+
+        // keys at frames 0, 10, 20
+        const T = function (f) { return f * stepT; };
+        const hip = fig.findBone("hip").getXPosControl();
+        const figRot = fig.getYRotControl();
+        const slider = fig.findProperty("body_ctrl_WaistBend");
+        let shape = null;
+        const obj = fig.getObject();
+        for (let i = 0; i < obj.getNumModifiers() && !shape; i++) {
+            const m = obj.getModifier(i);
+            const c = m.getValueControl ? m.getValueControl() : null;
+            if (c && m.inherits("DzMorph") && String(c.getPath ? c.getPath() : "").indexOf("/Actor") === 0) {
+                shape = c;
+                info.shape = [String(m.getName()), String(c.getPath())];
+            }
+        }
+        const keyed = { arm: arm, hip: hip, figRot: figRot, slider: slider, shape: shape };
+        const VALUES = { arm: [0, 40, 10], hip: [0, 5, -5], figRot: [0, 30, 60], slider: [0, 0.6, 0], shape: [0, 1, 0] };
+        Object.keys(keyed).forEach(function (k) {
+            step("key_" + k, function () {
+                const p = keyed[k];
+                VALUES[k].forEach(function (v, i) { p.setValue(T(10 * i), v); });
+            });
+        });
+        step("playRange", function () { Scene.setPlayRange(new DzTimeRange(T(0), T(20))); });
+        info.keys = {};
+        Object.keys(keyed).forEach(function (k) { info.keys[k] = step("keys_" + k, function () { return keys(keyed[k]); }); });
+        info.isAnimated = step("isAnimated", function () {
+            return { arm: arm.isAnimated ? arm.isAnimated() : "no method", unkeyed: fig.findBone("l_forearm")
+                .getXRotControl().getNumKeys() };
+        });
+
+        // reading at a time vs setTime and reading
+        const bones = fig.getAllBones();
+        const CH = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl",
+            "getZPosControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];
+        info.compare = [];
+        [0, 5, 10, 15, 20].forEach(function (f) {
+            step("compare_" + f, function () {
+                const atTime = { ch: [], ws: [], raw: [] };
+                bones.forEach(function (b) {
+                    CH.forEach(function (g) { atTime.ch.push(b[g]().getValue(T(f))); });
+                    atTime.ws = atTime.ws.concat(ws(b, T(f)));
+                });
+                atTime.ws = atTime.ws.concat(ws(fig, T(f)));
+                atTime.raw = [slider.getRawValue(T(f)), shape ? shape.getRawValue(T(f)) : 0, arm.getRawValue(T(f))];
+                Scene.setTime(T(f));
+                const now = { ch: [], ws: [], raw: [] };
+                bones.forEach(function (b) {
+                    CH.forEach(function (g) { now.ch.push(b[g]().getValue()); });
+                    now.ws = now.ws.concat(ws(b));
+                });
+                now.ws = now.ws.concat(ws(fig));
+                now.raw = [slider.getRawValue(), shape ? shape.getRawValue() : 0, arm.getRawValue()];
+                const spine = fig.findBone("spine1");
+                info.compare.push({ frame: f, channels: maxDiff(atTime.ch, now.ch), ws: maxDiff(atTime.ws, now.ws),
+                    raw: maxDiff(atTime.raw, now.raw), rawNow: now.raw, arm: arm.getValue(),
+                    spine1: [spine.getXRotControl().getValue(), spine.getYRotControl().getValue(),
+                        spine.getZRotControl().getValue()] });
+            });
+        });
+
+        // setValue(v) at the current time on a keyed property
+        step("setValueOnKeyed", function () {
+            Scene.setTime(T(5));
+            const before = arm.getNumKeys();
+            const raw = arm.getRawValue();
+            arm.setValue(raw + 7);
+            const during = arm.getNumKeys();
+            const value7 = arm.getValue();
+            arm.setValue(raw);
+            info.setValueOnKeyed = { before: before, during: during, after: arm.getNumKeys(), raw: raw, value7: value7,
+                keys: keys(arm) };
+        });
+        // ways to take the added key away again
+        step("deleteKeys", function () {
+            if (arm.getNumKeys() > 3) {
+                arm.deleteKeys(new DzTimeRange(T(5), T(5)));
+            }
+            info.afterDeleteKeys = keys(arm);
+        });
+        step("slider_setValue", function () {
+            Scene.setTime(T(15));
+            const before = slider.getNumKeys();
+            const raw = slider.getRawValue();
+            slider.setValue(0);
+            const during = slider.getNumKeys();
+            slider.setValue(raw);
+            info.sliderSetValue = { before: before, during: during, after: slider.getNumKeys(), keys: keys(slider) };
+        });
+        step("undoHold", function () {
+            Scene.setTime(T(15));
+            const n0 = hip.getNumKeys();
+            beginUndo();
+            hip.setValue(3);
+            const n1 = hip.getNumKeys();
+            cancelUndo();
+            info.cancelUndo = { before: n0, during: n1, after: hip.getNumKeys(), value: hip.getValue(), keys: keys(hip) };
+        });
+
+        // cached geometry at two times
+        step("cached", function () {
+            const o = fig.getObject();
+            const read = function (f) {
+                Scene.setTime(T(f));
+                try { o.forceCacheUpdate(fig, false); } catch (e) { o.forceCacheUpdate(fig); }
+                const g = o.getCachedGeom();
+                const v = g.getVertex(1000);
+                return [v.x, v.y, v.z];
+            };
+            info.cached = { f5: read(5), f15: read(15), f5again: read(5) };
+        });
+        info.timeAtEnd = Scene.getTime();
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    finish();
+})();

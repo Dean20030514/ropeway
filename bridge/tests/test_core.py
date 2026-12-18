@@ -1,0 +1,427 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""dbb_format._core, the compiled module (plan item 29): its modules stand where the Python modules stood, with their
+names, signatures, Python types and exceptions. What the functions compute is tested in Rust
+(crates/dbb-format/tests); this file tests what only Python sees."""
+
+import array
+import copy
+import importlib
+import inspect
+import os
+import re
+import struct
+import sys
+import tempfile
+import unittest
+
+import _support
+import dbb_format
+from dbb_format import (_core, arrays, axes, formula, hd, lights, mailbox, package, png, pointcache, retarget, rotation,
+                         schema, shells, strands, subd, synth)
+
+MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
+           "pointcache", "package")
+
+# the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
+SIGNATURES = {
+    "axes": {"matrix_to_blender": "(m)", "matrix_to_daz": "(m)", "point_to_blender": "(p)", "point_to_daz": "(p)",
+             "points_to_blender_flat": "(points)", "quat_to_blender": "(q)", "quat_to_daz": "(q)",
+             "quat_to_matrix": "(q)", "transform_point": "(m, p)", "vector_to_blender": "(v)", "vector_to_daz": "(v)"},
+    "formula": {"atom": "(s)", "combine": "(control, contributions)",
+                "evaluate": "(controls, read_source, own=None, roots=None)", "fold": "(controls, roots, sliders=())",
+                "folded_expression": "(folded, cid, var_of, digits=10, cut=None)",
+                "input_expression": "(inp, var, scale=1.0, digits=None)", "input_value": "(inp, x)",
+                "node_value": "(node, values)", "num": "(x, digits=None)", "order": "(controls)",
+                "plan_drivers": "(folded, targets, keyof, limit=255)", "product_node": "(folded, factors, divisors=())",
+                "segments": "(keys, interpolation)", "spline": "(keys, interpolation, x)",
+                "spline_expression": "(keys, interpolation, var, scale=1.0, digits=None)",
+                "sum_node": "(folded, terms, constant=0.0)", "variable_name": "(i)"},
+    "lights": {"_mul": "(a, b)", "_rot": "(axis, degrees)", "blender_light": "(light)", "candela": "(light)",
+               "dome_mapping": "(env)", "dome_matrix": "(env)", "emission_strength": "(units, value, efficacy=15.0)",
+               "euler_xyz": "(m)", "exposure": "(tm)", "exposure_scale": "(tm)", "flux": "(light)",
+               "ies_flux": "(text)", "ies_scale": "(text, light)", "light_rgb": "(light)", "linear_color": "(color)",
+               "luminance": "(rgb)", "sky_ratios": "(elevation)", "sky_rotation": "(x, y)", "sky_strength": "(sky)",
+               "sky_world": "(sky)", "spot_cos": "(light)", "spot_exponent": "(light)",
+               "spot_profile": "(light, angle)", "sun_direction": "(sky)", "temperature_rgb": "(kelvin)"},
+    "png": {"encode_gray16": "(width, height, values)", "encode_gray16_raw": "(width, height, raw)",
+            "read_gray16": "(path)", "write_gray16": "(path, width, height, values)"},
+    "retarget": {"bone_map": "(source_names, target_names, kind=None, leaves=())",
+                 "canonical_pairs": "(mapping, source_kind_, target_kind_)", "is_leaf": "(name, children=0)",
+                 "normalize": "(name)", "source_kind": "(names)", "target_kind": "(names)",
+                 "twist_pairs": "(target_kind_, mapping)"},
+    "rotation": {"axis_angle_quat": "(axis, degrees)", "channel_rotation": "(channels, rotation_order)",
+                 "channels_from_matrix": "(r, rotation_order)", "channels_near": "(r, rotation_order, near)",
+                 "compatible_euler": "(eul, old)", "euler_solutions": "(r, rotation_order)",
+                 "local_rotation": "(channels, rotation_order, orientation)", "quat_conj": "(q)",
+                 "quat_from_daz": "(q)", "quat_mul": "(a, b)", "quat_to_daz": "(q)", "rotate_vector": "(q, v)"},
+    "shells": {"drawn_faces": "(target, shell)"},
+    "strands": {"check": "(counts, materials, points, n_materials)", "file_name": "(object_id)",
+                "file_size": "(strand_count, point_count)", "pack": "(counts, materials, points)",
+                "read": "(folder, obj)", "unpack": "(data, strand_count, point_count)",
+                "write": "(folder, record, counts, materials, points)"},
+    "subd": {"base_edges": "(faces)", "blender_order": "(faces, nv, edges, level)", "counts": "(nv, nf, ne, level)",
+             "faces_at": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)",
+             "grid": "(faces, nv, level, interior_from_face=True, halves_from_mid=True)"},
+    # plan item 29.2; the old modules' regex constants (ABSOLUTE_PATH_PATTERN and so on) and pointcache.HEADER had no
+    # user outside them, here or in DazBlenderMCP, and are gone
+    "schema": {"check_record": "(value, record, path, errors, strict)",
+               "check_type": "(value, type_, path, errors, strict)", "image_path_problem": "(image)",
+               "is_compatible": f"(version, own={schema.FORMAT_VERSION!r})",
+               "validate_mailbox_message": "(message, record, strict=True)",
+               "validate_manifest": "(manifest, strict=True)", "validate_object": "(obj, strict=True, path='object')",
+               "validate_package_data": "(manifest, objects, strict=True)"},
+    "arrays": {"decode": "(rec, data, path, errors, strict=False)", "encode": "(obj)", "file_name": "(object_id)",
+               # plan item 29.2's buffers for foreach_set
+               "blender_points": "(vertices, double=False)", "face_values": "(values, typecode)",
+               "key_coordinates": "(basis, deltas)", "loops": "(faces)", "uv_loops": "(coords, face_indices)"},
+    "hd": {"file_name": "(object_id)", "file_size": "(vertex_count)", "pack": "(points)", "read": "(folder, obj)",
+           "to_blender": "(points, perm)", "unpack": "(data, count)", "vertex_count": "(mesh, level)",
+           "write": "(folder, record, points)"},
+    "pointcache": {"check_file": "(path, record)", "file_name": "(object_id)",
+                   "file_size": "(vertex_count, frame_count)", "from_daz": "(points)",
+                   "header": "(vertex_count, frame_count, start_frame)",
+                   "pack": "(points, vertex_count, frame_count, start_frame)", "read": "(folder, obj)",
+                   "read_header": "(data)", "to_daz": "(points)", "unpack": "(data, vertex_count, frame_count)",
+                   "write": "(folder, record, points, start_frame)"},
+    "package": {"dump_json": "(data, path, pretty=False)", "load_json": "(path)",
+                "new_manifest": "(direction, app, app_version, plugin_version, objects=(), assets=(), created=None)",
+                "read_object": "(folder, object_id, errors=None, strict=False, buffers=False)",
+                "read_package": "(folder, strict=False, buffers=False)",
+                "resolve_image": "(folder, image)", "utc_now": "()", "write_bytes": "(data, path)",
+                "write_package": "(folder, manifest, objects, strict=True)"},
+}
+CONSTANTS = {
+    "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
+    "formula": {"DIGITS": int, "EXPAND_LIMIT": float, "EXPRESSION_LIMIT": int, "INTERPOLATIONS": tuple, "OPS": tuple},
+    "lights": {"EMISSION_CD": float, "EMISSION_UNITS": dict, "IES_K": float, "LUX": float, "PLAIN_AREA": float,
+               "POINT_FLUX": float, "SKY_K": float, "SKY_MULTIPLIER": float, "SKY_TABLE": tuple, "SPOT_PLAIN": float,
+               "SPOT_PLAIN_EXPONENT": float, "SPOT_SHAPE_POWER": dict, "TONE_ISO": float, "TONE_ISO0": float,
+               "TONE_OFF": float, "_C": list, "_CT": list},
+    "png": {"SIGNATURE": bytes},
+    "retarget": {n: tuple for n in ("CALIBRATED", "ESSENTIAL", "FEET", "FINGERS", "G38_MIDDLE", "G38_SIDE", "LEFT",
+                                    "SIDES", "UP_FROM", "UP_TO")}
+    | {n: dict for n in ("FINGERPRINTS", "SOURCES", "SOURCE_LABELS", "TARGETS", "TARGET_LABELS", "TWISTS")},
+    "rotation": {"AXES": dict, "ORDERS": tuple},
+    "strands": {"MIN_POINTS": int, "STRAND_DIR": str},
+    "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
+    "schema": {n: tuple for n in ("ANIMATED_BONE_CHANNELS", "BASE_TYPES", "CLOTHING_FIELDS", "CLOTHING_OPTIONAL",
+                                  "DISPLACEMENT_FIELDS", "ENVIRONMENT_MODES", "FACE_GROUPS", "LIGHT_KINDS",
+                                  "LIGHT_SHAPES", "MAILBOX_RECORDS", "PROJECTIONS", "ROTATION_ORDERS",
+                                  "SMOOTHING_TYPES", "UPDATES")}
+    | {n: str for n in ("CONTENT_TYPE_ROOT", "FORMAT", "FORMAT_VERSION", "MAILBOX_FORMAT", "MAILBOX_VERSION",
+                        "TEXTURE_DIR")}
+    | {"CREATED_PATTERN": re.Pattern, "ID_PATTERN": re.Pattern, "MAX_DETAIL_LEVEL": int, "RECORDS": dict, "F": type,
+       "Field": type},
+    "arrays": {"ALIGN": int, "Buffer": type, "FIELDS": tuple, "SUFFIX": str},
+    "hd": {"HD_DIR": str},
+    "pointcache": {"CACHE_DIR": str, "MAGIC": bytes, "VERSION": int},
+    "package": {"Package": type},
+}
+ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
+          ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
+          ("hd", "HDError"): Exception, ("pointcache", "CacheError"): Exception, ("package", "PackageError"): Exception}
+CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+
+
+class ModulesTest(unittest.TestCase):
+    def test_registered_where_the_python_modules_were(self):
+        self.assertEqual(_core.MODULES, MODULES)
+        for name in MODULES:
+            module = getattr(_core, name)
+            full = f"dbb_format.{name}"
+            self.assertEqual(module.__name__, full)
+            self.assertIs(sys.modules[full], module, full)
+            self.assertIs(getattr(dbb_format, name), module)
+            self.assertIs(importlib.import_module(full), module)
+            self.assertFalse(hasattr(module, "__file__"), f"{full} is a Python file, not the Rust module")
+
+    def test_old_python_files_gone(self):
+        """A dbb_format/<name>.py next to the Rust module would be shadowed, never run: none is left."""
+        folder = os.path.dirname(dbb_format.__file__)
+        for name in MODULES:
+            self.assertFalse(os.path.exists(os.path.join(folder, name + ".py")), name)
+
+    def test_submodule_imports(self):
+        from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
+        self.assertIs(grid, subd.grid)
+        # a Python module that imports a Rust one gets the registered module (schema, which this checked before
+        # plan item 29.2, is Rust itself now)
+        self.assertIs(mailbox.package, package)
+        self.assertIs(mailbox.schema, schema)
+
+    def test_names_and_signatures(self):
+        for name, functions in SIGNATURES.items():
+            module = getattr(dbb_format, name)
+            for fn, signature in functions.items():
+                self.assertEqual(str(inspect.signature(getattr(module, fn))), signature, f"{name}.{fn}")
+            for const, kind in CONSTANTS.get(name, {}).items():
+                self.assertIs(type(getattr(module, const)), kind, f"{name}.{const}")
+            public = {n for n in dir(module) if not n.startswith("__")}
+            known = set(functions) | set(CONSTANTS.get(name, {})) | {e for m, e in ERRORS if m == name}
+            self.assertEqual(public - known, set(), f"{name}: new names (add them here, and to the docs)")
+
+    def test_errors(self):
+        for (name, error), base in ERRORS.items():
+            cls = getattr(getattr(dbb_format, name), error)
+            self.assertEqual(cls.__module__, f"dbb_format.{name}")
+            self.assertIs(cls.__mro__[1], base, error)
+
+    def test_axes(self):
+        self.assertEqual(axes.vector_to_blender((1, 2, 3)), (1, -3, 2))
+        self.assertIs(type(axes.vector_to_blender((1, 2, 3))[0]), int)
+        self.assertIs(type(axes.point_to_blender((1, 2, 3))), tuple)
+        self.assertIs(type(axes.points_to_blender_flat([(1, 2, 3)])), list)
+        self.assertIs(type(axes.matrix_to_blender([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])[0]), list)
+        with self.assertRaisesRegex(ValueError, "not enough values to unpack"):
+            axes.vector_to_blender([1, 2])
+        with self.assertRaises(TypeError):
+            axes.vector_to_blender(5)
+
+    def test_rotation(self):
+        self.assertIs(type(rotation.euler_solutions([[1, 0, 0], [0, 1, 0], [0, 0, 1]], "XYZ")[0]), tuple)
+        self.assertEqual(rotation.compatible_euler([1, 2, 3], [0, 0, 0]), (1, 2, 3))
+        with self.assertRaisesRegex(ValueError, "unknown rotation order 'XXY'"):
+            rotation.channel_rotation([1, 2, 3], "XXY")
+
+    def test_shells(self):
+        target = {"mesh": {"face_materials": [0, 1], "face_group_indices": [0, 0]}}
+        # a material is drawn where its entry is not None (Daz's material index), a face group where it is truthy
+        self.assertEqual(shells.drawn_faces(target, {"materials": [0, None], "face_groups": [1]}), [True, False])
+
+    def test_strands(self):
+        data = strands.pack([2], [0], [0.5] * 6)
+        self.assertIs(type(data), bytes)
+        self.assertEqual(struct.unpack("<2I6f", data), (2, 0) + (0.5,) * 6)
+        counts, materials, points = strands.unpack(data, 1, 2)
+        self.assertEqual((counts.typecode, materials.typecode, points.typecode), ("I", "I", "f"))
+        self.assertIs(type(strands.check([2], [0], [0.0] * 6, 1)), list)
+        with self.assertRaises(strands.StrandsError):
+            strands.unpack(b"abc", 1, 2)
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            record = {"strands": {"file": "strands/x.bin", "strand_count": 1, "point_count": 2}, "materials": []}
+            with self.assertRaises(FileNotFoundError) as cm:
+                strands.read(d, record)
+            self.assertEqual(os.path.normcase(cm.exception.filename),
+                             os.path.normcase(os.path.join(d, "strands", "x.bin")))
+
+    def test_png(self):
+        with self.assertRaises(png.PNGError):
+            png.encode_gray16(0, 1, [])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            path = os.path.join(d, "x.png")
+            with self.assertRaises(FileNotFoundError) as cm:
+                png.read_gray16(path)
+            self.assertEqual(cm.exception.filename, path)
+            self.assertIs(png.write_gray16(path, 1, 1, [7]), path)
+            width, height, values = png.read_gray16(path)
+            self.assertEqual((width, height, values.typecode, list(values)), (1, 1, "H", [7]))
+
+    def test_subd(self):
+        size, table, vertex_count = subd.grid(CUBE, 8, 1)
+        self.assertEqual((size, table.typecode, vertex_count), (2, "i", 26))
+        edges, directions, n = subd.base_edges(CUBE)
+        self.assertEqual((edges.typecode, directions.typecode, n), ("i", "b", 12))
+        self.assertIsInstance(subd.faces_at(CUBE, 8, 1), array.array)
+        self.assertIs(type(subd.counts(8, 6, 12, 1)), tuple)
+        with self.assertRaises(subd.SubdError):
+            subd.grid(CUBE, 8, 5)
+
+    def test_lights(self):
+        self.assertIs(type(lights.temperature_rgb(6500)), list)
+        self.assertIs(type(lights.emission_strength("cd/m^2", 5)), tuple)
+        self.assertIs(type(lights.sky_ratios(30)[0]), list)
+        with self.assertRaises(ValueError):
+            lights.blender_light({"kind": "point", "photometric": True, "flux": float("nan"), "color": [1, 1, 1]})
+
+    def test_retarget(self):
+        # a bone with children is never a leaf, whatever its name (the binding checks this before the name rules)
+        self.assertEqual([retarget.is_leaf("LeftToe_End"), retarget.is_leaf("LeftToe_End", children=1),
+                          retarget.is_leaf("LeftToe_End", 0)], [True, False, True])
+        mapping = retarget.bone_map(["Hips", "Spine"], list(retarget.TARGETS["genesis9"].values()))
+        self.assertEqual(list(mapping), ["source", "target", "map", "unknown", "missing"])
+        self.assertIs(type(retarget.source_kind(["Hips"])), tuple)
+
+    def test_formula(self):
+        """formula takes any hashable id and hands the caller's own objects back (exporter keys are tuples)."""
+        self.assertIs(type(formula.segments([[0, 0], [1, 1]], "tcb")[0]), tuple)
+        with self.assertRaises(formula.FormulaError):
+            formula.segments([], "tcb")
+        controls = {("a", 1): {"value": 0.5, "clamped": False, "min": 0, "max": 1, "inputs": []}}
+        self.assertEqual(formula.evaluate(controls, lambda s: 0), {("a", 1): 0.5})
+        self.assertEqual(formula.order(controls), [("a", 1)])
+        raised = KeyError("custom")
+
+        def read(_src):
+            raise raised
+
+        bone = {"b": {"value": 0, "clamped": False, "min": 0, "max": 1,
+                      "inputs": [{"op": "add", "source": {"bone": "x"}, "scalar": 1, "addend": 0}]}}
+        with self.assertRaises(KeyError) as cm:
+            formula.evaluate(bone, read)
+        self.assertIs(cm.exception, raised)
+
+    def test_schema(self):
+        """What the Rust tests (crates/dbb-format/tests/schema*.rs) cannot see: Python types and the caller's list."""
+        field = schema.RECORDS["Manifest"]["format"]
+        self.assertIs(type(field), schema.Field)
+        self.assertIs(schema.F, schema.Field)
+        self.assertEqual((field.type, field.required, field.values), ("string", "yes", ("dazblender-exchange",)))
+        made = schema.Field("integer", "figure", ("a",))
+        self.assertEqual((made.type, made.required, made.values), ("integer", "figure", ("a",)))
+        self.assertIs(type(schema.RECORDS["Mesh"]), dict)
+        errors = ["kept"]  # the checks append to the caller's list and return nothing
+        self.assertIsNone(schema.check_type("x", "integer", "p", errors, True))
+        self.assertIsNone(schema.check_record({"zz": 1}, "Generator", "g", errors, True))
+        self.assertEqual(errors, ["kept", "p: expected integer", "g.app: missing", "g.app_version: missing",
+                                  "g.plugin_version: missing", "g.zz: unknown field"])
+        self.assertFalse(schema.is_compatible(1))  # not a str
+        with self.assertRaises(ValueError):
+            schema.is_compatible("0.12", "x")
+        self.assertIn("object.id: expected string", schema.validate_object({"id": True}, True))  # bool is no str
+        manifest = dict(package.new_manifest("daz_to_blender", "a", "b", "c"), objects=())
+        self.assertIn("objects: expected array<ObjectEntry>", schema.validate_manifest(manifest, True))  # nor a tuple
+        self.assertTrue(schema.ID_PATTERN.match("Cube_1.a-b"))
+        self.assertIsNone(schema.ID_PATTERN.match("../x"))
+
+    def test_package(self):
+        e = package.PackageError("bad", ["a", "b"])
+        self.assertEqual((e.errors, str(e), package.PackageError("x").errors), (["a", "b"], "bad\n  - a\n  - b", []))
+        e.errors = ["z"]  # settable; the text is made once
+        self.assertEqual((e.errors, str(e)), (["z"], "bad\n  - a\n  - b"))
+
+        class Mine(package.PackageError):
+            pass
+
+        self.assertEqual(str(Mine("m", ["q"])), "m\n  - q")
+        pkg = package.Package({"objects": [{"id": "b"}, {"id": "a"}]}, {"a": 1, "b": 2})
+        self.assertEqual((pkg.object_list(), pkg.objects), ([2, 1], {"a": 1, "b": 2}))
+        asset = {"k": 1}
+        self.assertIs(package.new_manifest("blender_to_daz", "a", "b", "c", assets=[asset])["assets"][0], asset)
+        self.assertIsNone(package.resolve_image("C:/pkg", None))
+        manifest, objects = synth.cube_figure_package()
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            missing = os.path.join(d, "none")
+            with self.assertRaises(FileNotFoundError) as cm:
+                package.read_package(missing)
+            self.assertEqual(cm.exception.filename, os.path.join(missing, "manifest.json"))
+            folder = os.path.join(d, "pkg")
+            package.write_package(folder, manifest, list(objects.values()))  # a list of Objects as well as a dict
+            pkg = package.read_package(folder)
+            mesh = pkg.objects["CubeFigure"]["mesh"]
+            self.assertEqual((type(pkg.objects), type(mesh["vertices"]), type(mesh["vertices"][0])), (dict, list, list))
+            self.assertEqual((type(mesh["vertices"][0][0]), type(mesh["faces"][0][0])), (float, int))
+            self.assertIs(type(pkg.objects["CubeFigure"]["morphs"][0]["deltas"][0][0]), int)
+
+    def test_arrays(self):
+        obj = synth.cube_figure()
+        rec, data = arrays.encode(obj)
+        self.assertEqual((type(rec), type(data), rec["mesh"]["vertices"]), (dict, bytes, {"offset": 0, "count": 12}))
+        rec["mesh"] = dict(rec["mesh"])
+        target, errors = dict(rec), []
+        self.assertIs(arrays.decode(target, data, "o", errors), target)  # in place, as the old code
+        self.assertEqual((type(target["mesh"]["vertices"]), errors), (list, []))
+
+    def test_buffers(self):
+        """read_package(buffers=True) (plan item 29.2): the array file's arrays as arrays.Buffer, which read as the lists
+        the reader gives by default; the arrays functions give from either what the importer made from the lists."""
+        manifest, objects = synth.cube_figure_package()
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            folder, again = os.path.join(d, "pkg"), os.path.join(d, "again")
+            package.write_package(folder, manifest, objects)
+            lists, bufs = package.read_package(folder), package.read_package(folder, buffers=True)
+            # written back from Buffers, the package is the same bytes
+            package.write_package(again, bufs.manifest, bufs.objects)
+            for name in sorted(os.listdir(os.path.join(folder, "objects"))):
+                with open(os.path.join(folder, "objects", name), "rb") as a, \
+                        open(os.path.join(again, "objects", name), "rb") as b:
+                    self.assertEqual(a.read(), b.read(), name)
+            one = package.read_object(folder, "CubeFigure", buffers=True)
+        rec, plain = bufs.objects["CubeFigure"], lists.objects["CubeFigure"]
+        self.assertEqual(one, rec)
+        m, pm = rec["mesh"], plain["mesh"]
+        uv, puv = m["uv_sets"][0], pm["uv_sets"][0]
+        skin = next(iter(rec["skin"]["weights"]))
+        pairs = [(m["vertices"], pm["vertices"]), (m["faces"], pm["faces"]),
+                 (m["face_group_indices"], pm["face_group_indices"]), (m["face_materials"], pm["face_materials"]),
+                 (uv["coords"], puv["coords"]), (uv["face_indices"], puv["face_indices"]),
+                 (rec["skin"]["weights"][skin], plain["skin"]["weights"][skin]),
+                 (rec["morphs"][0]["deltas"], plain["morphs"][0]["deltas"])]
+        for buf, want in pairs:
+            self.assertIs(type(buf), arrays.Buffer)
+            self.assertEqual((len(buf), buf, list(buf), buf[0], buf[-1], buf[1:3]),
+                             (len(want), want, want, want[0], want[-1], want[1:3]))
+            self.assertFalse(buf != want)
+            made = buf.tolist()
+            self.assertEqual(made, want)
+            self.assertIsNot(made, buf.tolist())
+        self.assertEqual((m["vertex_count"], m["face_groups"]), (pm["vertex_count"], pm["face_groups"]))
+        self.assertIs(copy.deepcopy(rec)["mesh"]["vertices"], m["vertices"])  # read-only, so shared
+        self.assertEqual(schema.validate_object(rec, True), [])
+        with self.assertRaises(TypeError):
+            m["vertices"][0] = [0.0, 0.0, 0.0]
+
+        s = axes.DAZ_TO_BLENDER_SCALE
+        flat = axes.points_to_blender_flat(pm["vertices"])
+        corners = [k for f in pm["faces"] for k in f]
+        starts = [sum(len(f) for f in pm["faces"][:j]) for j in range(len(pm["faces"]))]
+        uvs = [x for k in (k for f in puv["face_indices"] for k in f) for x in puv["coords"][k]]
+        basis = array.array("d", flat)
+        co = list(flat)  # importer.key_coordinates before plan item 29.2, without numpy
+        for i, dx, dy, dz in plain["morphs"][0]["deltas"]:
+            co[3 * i], co[3 * i + 1], co[3 * i + 2] = (basis[3 * i] + dx * s, basis[3 * i + 1] + -(dz * s),
+                                                      basis[3 * i + 2] + dy * s)
+        for src, p in ((m, rec), (pm, plain)):  # a Buffer or the lists: the same buffers
+            out = arrays.blender_points(src["vertices"])
+            self.assertEqual((out.typecode, out.tobytes()), ("f", array.array("f", flat).tobytes()))
+            self.assertEqual(arrays.blender_points(src["vertices"], double=True).tobytes(), basis.tobytes())
+            vertex_index, loop_start = arrays.loops(src["faces"])
+            self.assertEqual((vertex_index.typecode, list(vertex_index), loop_start.typecode, list(loop_start)),
+                             ("I", corners, "I", starts))
+            uv_out = arrays.uv_loops(src["uv_sets"][0]["coords"], src["uv_sets"][0]["face_indices"])
+            self.assertEqual(uv_out.tobytes(), array.array("f", uvs).tobytes())
+            self.assertEqual(arrays.face_values(src["face_group_indices"], "i"), array.array("i", pm["face_group_indices"]))
+            self.assertEqual(arrays.face_values(src["face_materials"], "I"), array.array("I", pm["face_materials"]))
+            for b in (basis, list(basis)):
+                key = arrays.key_coordinates(b, p["morphs"][0]["deltas"])
+                self.assertEqual((key.typecode, key.tobytes()), ("f", array.array("f", co).tobytes()))
+        with self.assertRaises(ValueError):
+            arrays.face_values([1], "q")
+        with self.assertRaises(OverflowError):
+            arrays.face_values([2 ** 31], "i")
+        with self.assertRaisesRegex(IndexError, "index 9 is out of bounds for axis 0 with size 2"):
+            arrays.key_coordinates([0.0] * 6, [[9, 1.0, 0.0, 0.0]])
+        with self.assertRaises(IndexError):
+            arrays.uv_loops([[0.0, 0.0]], [[0, 1]])
+
+    def test_hd(self):
+        data = hd.pack([1.0] * 6)
+        self.assertIs(type(data), bytes)
+        self.assertEqual(hd.unpack(data, 2).typecode, "f")
+        out = hd.to_blender([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [1, 0])
+        self.assertEqual((out.typecode, list(out)), ("f", list(array.array("f", [0.04, -0.06, 0.05, 0.01, -0.03, 0.02]))))
+        with self.assertRaises(IndexError):
+            hd.to_blender([1.0, 2.0, 3.0], [5])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            with self.assertRaises(FileNotFoundError) as cm:
+                hd.read(d, {"hd": {"file": "hd/x.bin", "vertex_count": 2}})
+            self.assertEqual(os.path.normcase(cm.exception.filename), os.path.normcase(os.path.join(d, "hd", "x.bin")))
+
+    def test_pointcache(self):
+        self.assertEqual((pointcache.MAGIC, pointcache.VERSION), (b"POINTCACHE2\x00", 1))
+        data = pointcache.pack([0.0] * 3, 1, 1, 2)
+        self.assertEqual(pointcache.read_header(data), (1, 1, 2.0, 1.0))
+        self.assertEqual(pointcache.unpack(data, 1, 1).typecode, "f")
+        self.assertEqual(pointcache.from_daz([1.0, 2.0, 3.0]).typecode, "f")
+        self.assertEqual(pointcache.to_daz([1.0, 2.0, 3.0]), [100.0, 300.0, -200.0])
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            with self.assertRaises(FileNotFoundError) as cm:
+                pointcache.read(d, {"cache": {"file": "cache/x.pc2", "vertex_count": 1, "frame_count": 1}})
+            self.assertEqual(os.path.normcase(cm.exception.filename),
+                             os.path.normcase(os.path.join(d, "cache", "x.pc2")))
+
+
+if __name__ == "__main__":
+    unittest.main()

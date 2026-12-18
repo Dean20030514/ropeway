@@ -1,0 +1,404 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// API probe (plan item 2): loads Genesis 9 read-only, lists the methods Daz Studio 6 really exposes on the objects
+// the exporter needs, times bulk reads, and records posed-bone data for working out rotation semantics offline.
+// Run: cargo xtask daz-run --script tests\daz\probe_api.dsa --instance Probe --timeout 600
+(function () {
+    var dir = new DzFileInfo(getScriptFileName()).path();
+    var G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    var out = { ok: false, timings: {}, methods: {}, data: {}, errors: {} };
+
+    function asciiJson(value) {
+        return JSON.stringify(value, null, 1).replace(/[\u007f-\uffff]/g, function (c) {
+            return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
+    }
+
+    function writeRaw(name, text) {
+        var f = new DzFile(dir + "/" + name);
+        if (f.open(DzFile.WriteOnly | DzFile.Truncate)) {
+            f.write(text);
+            f.close();
+        }
+    }
+
+    function probe(name, fn) {
+        try {
+            out.data[name] = fn();
+        } catch (e) {
+            out.errors[name] = String(e);
+        }
+    }
+
+    function listMethods(label, obj) {
+        try {
+            var names = [];
+            for (var k in obj) {
+                try {
+                    names.push(typeof obj[k] === "function" ? k + "()" : k);
+                } catch (e) {
+                    names.push(k + "!");
+                }
+            }
+            out.methods[label] = { className: (obj.className ? obj.className() : typeof obj), members: names.sort() };
+        } catch (e) {
+            out.errors["methods " + label] = String(e);
+        }
+    }
+
+    function timed(name, fn) {
+        var t = Date.now();
+        try {
+            return fn();
+        } finally {
+            out.timings[name] = Date.now() - t;
+        }
+    }
+
+    function vec(v) { return v ? [v.x, v.y, v.z] : null; }
+    function quat(q) { return q ? [q.w, q.x, q.y, q.z] : null; }
+
+    // --- file encoding: two ways to get UTF-8 bytes through DzFile.write ---
+    probe("utf8Trick", function () {
+        writeRaw("utf8_trick.txt", unescape(encodeURIComponent("\u4e2d\u6587\u00e9\u2713\n")));
+        return true;
+    });
+    probe("asciiEscapedJson", function () {
+        writeRaw("ascii.json", asciiJson({ s: "\u4e2d\u6587\u00e9\u2713" }));
+        return true;
+    });
+
+    // --- load Genesis 9 ---
+    var opened = timed("loadG9", function () { return App.getContentMgr().openFile(G9, false); });
+    out.data.opened = opened;
+    var fig = null;
+    for (var i = 0; i < Scene.getNumNodes(); i++) {
+        var n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && !fig) {
+            fig = n;
+        }
+    }
+    out.data.figure = fig ? { name: fig.getName(), label: fig.getLabel() } : null;
+    if (!fig) {
+        writeRaw("result.json", asciiJson(out));
+        writeRaw("done.json", "{}");
+        return;
+    }
+    listMethods("figure", fig);
+    listMethods("App", App);
+    listMethods("AssetMgr", App.getAssetMgr());
+    listMethods("ContentMgr", App.getContentMgr());
+
+    var obj = fig.getObject();
+    listMethods("object", obj);
+    var shape = obj.getCurrentShape();
+    listMethods("shape", shape);
+    var mesh = shape.getGeometry();
+    listMethods("mesh", mesh);
+    probe("assetIds", function () {
+        var r = {};
+        var tries = {
+            "fig.getAssetUri": function () { return String(fig.getAssetUri()); },
+            "fig.getAssetId": function () { return String(fig.getAssetId()); },
+            "shape.getAssetUri": function () { return String(shape.getAssetUri()); },
+            "mesh.getAssetUri": function () { return String(mesh.getAssetUri()); },
+            "mesh.getAssetId": function () { return String(mesh.getAssetId()); },
+            "fig.getAssetFileInfo": function () { var a = fig.getAssetFileInfo(); return a ? String(a.getUri ? a.getUri() : a) : null; },
+        };
+        for (var k in tries) {
+            try { r[k] = tries[k](); } catch (e) { r[k] = "ERR " + e; }
+        }
+        return r;
+    });
+
+    // --- vertices and facets ---
+    probe("vertexCount", function () { return mesh.getNumVertices(); });
+    probe("vertexRead", function () {
+        var nv = mesh.getNumVertices();
+        var flat = timed("readVerticesPerCall", function () {
+            var a = new Array(nv * 3);
+            for (var j = 0; j < nv; j++) {
+                var v = mesh.getVertex(j);
+                a[j * 3] = v.x; a[j * 3 + 1] = v.y; a[j * 3 + 2] = v.z;
+            }
+            return a;
+        });
+        return { first: flat.slice(0, 6), count: flat.length / 3 };
+    });
+    probe("facet0", function () {
+        var f = mesh.getFacet(0);
+        var r = {};
+        for (var k in f) { try { r[k] = typeof f[k] === "function" ? "()" : f[k]; } catch (e) { r[k] = "!"; } }
+        return { count: mesh.getNumFacets(), members: r };
+    });
+    probe("facetRead", function () {
+        return timed("readFacets", function () {
+            var nf = mesh.getNumFacets();
+            var sample = [];
+            for (var j = 0; j < nf; j++) {
+                var f = mesh.getFacet(j);
+                if (j < 2) { sample.push(JSON.parse(JSON.stringify(f))); }
+            }
+            return { count: nf, sample: sample };
+        });
+    });
+    probe("groups", function () {
+        var r = {};
+        try { r.faceGroups = mesh.getNumFaceGroups(); } catch (e) { r.faceGroups = "ERR " + e; }
+        try { r.materialGroups = mesh.getNumMaterialGroups(); } catch (e) { r.materialGroups = "ERR " + e; }
+        try { r.uvs = mesh.getUVs() ? mesh.getUVs().className() : null; } catch (e) { r.uvs = "ERR " + e; }
+        return r;
+    });
+    try { listMethods("uvs", mesh.getUVs()); } catch (e) { out.errors["uvs methods"] = String(e); }
+
+    // --- materials ---
+    probe("materials", function () {
+        var r = [];
+        for (var j = 0; j < shape.getNumMaterials(); j++) {
+            var m = shape.getMaterial(j);
+            r.push({ name: m.getName(), label: m.getLabel(), className: m.className(), props: m.getNumProperties() });
+        }
+        return r;
+    });
+    try { listMethods("material0", shape.getMaterial(0)); } catch (e) { out.errors["material methods"] = String(e); }
+    probe("material0Props", function () {
+        var m = shape.getMaterial(0);
+        var r = [];
+        for (var j = 0; j < m.getNumProperties(); j++) {
+            var p = m.getProperty(j);
+            var e = { label: p.getLabel(), name: p.getName(), className: p.className() };
+            try { e.value = p.getValue(); } catch (x) { e.value = "ERR"; }
+            try { var img = p.getMapValue ? p.getMapValue() : null; e.image = img ? img.getFilename() : null; } catch (x) { e.image = "ERR"; }
+            r.push(e);
+        }
+        return r;
+    });
+
+    // --- skeleton ---
+    var bones = fig.getAllBones();
+    out.data.boneCount = bones.length;
+    listMethods("bone", bones[0]);
+    probe("bones", function () {
+        return timed("readBones", function () {
+            var r = [];
+            for (var j = 0; j < bones.length; j++) {
+                var b = bones[j];
+                var e = { name: b.getName(), parent: b.getNodeParent() ? b.getNodeParent().getName() : null };
+                try { e.origin = vec(b.getOrigin()); } catch (x) { e.origin = "ERR " + x; }
+                try { e.end = vec(b.getEndPoint()); } catch (x) { e.end = "ERR " + x; }
+                try { e.orientation = quat(b.getOrientation()); } catch (x) { e.orientation = "ERR " + x; }
+                try { var ro = b.getRotationOrder(); e.rotationOrder = String(ro); e.rotationOrderType = typeof ro; } catch (x) { e.rotationOrder = "ERR " + x; }
+                if (j < 3) { r.push(e); }
+            }
+            return r;
+        });
+    });
+
+    // --- skin binding ---
+    var skin = null;
+    probe("modifiers", function () {
+        var r = { count: obj.getNumModifiers(), classes: {} };
+        for (var j = 0; j < obj.getNumModifiers(); j++) {
+            var m = obj.getModifier(j);
+            var c = m.className();
+            r.classes[c] = (r.classes[c] || 0) + 1;
+            if (!skin && m.inherits("DzSkinBinding")) { skin = m; }
+        }
+        return r;
+    });
+    if (skin) {
+        listMethods("skin", skin);
+        try {
+            var bb = skin.getBoneBinding(0);
+            listMethods("boneBinding", bb);
+            listMethods("weightMap", bb.getWeights());
+        } catch (e) { out.errors["bone binding"] = String(e); }
+        probe("weights", function () {
+            return timed("readAllWeights", function () {
+                var total = 0, nonzero = 0, sample = null;
+                for (var j = 0; j < skin.getNumBoneBindings(); j++) {
+                    var w = skin.getBoneBinding(j).getWeights();
+                    if (!w) { continue; }
+                    var nw = w.getNumWeights();
+                    for (var k = 0; k < nw; k++) {
+                        var v = w.getFloatWeight(k);
+                        total++;
+                        if (v > 0) { nonzero++; if (!sample) { sample = [j, k, v]; } }
+                    }
+                }
+                return { bindings: skin.getNumBoneBindings(), total: total, nonzero: nonzero, sample: sample };
+            });
+        });
+        probe("bindingMode", function () {
+            var r = {};
+            try { r.getBindingMode = String(skin.getBindingMode()); } catch (e) { r.getBindingMode = "ERR " + e; }
+            try { r.getGeneralMapMode = String(skin.getGeneralMapMode()); } catch (e) { r.getGeneralMapMode = "ERR " + e; }
+            return r;
+        });
+    }
+
+    // --- morphs ---
+    probe("morphs", function () {
+        var morphs = [];
+        for (var j = 0; j < obj.getNumModifiers(); j++) {
+            var m = obj.getModifier(j);
+            if (m.inherits("DzMorph")) { morphs.push(m); }
+        }
+        if (!morphs.length) { return { count: 0 }; }
+        listMethods("morph", morphs[0]);
+        var withDeltas = null;
+        for (var j = 0; j < morphs.length && !withDeltas; j++) {
+            var d = morphs[j].getDeltas();
+            if (d && d.getNumDeltas && d.getNumDeltas() > 0) { withDeltas = morphs[j]; }
+        }
+        var r = { count: morphs.length };
+        if (withDeltas) {
+            var deltas = withDeltas.getDeltas();
+            listMethods("morphDeltas", deltas);
+            r.sampleMorph = { name: withDeltas.getName(), label: withDeltas.getLabel(), numDeltas: deltas.getNumDeltas() };
+            try { listMethods("morphValueControl", withDeltas.getValueControl()); } catch (e) { r.valueControl = "ERR " + e; }
+        }
+        r.readAll = timed("readAllMorphDeltas", function () {
+            var nd = 0, nm = 0, failed = null;
+            for (var j = 0; j < morphs.length; j++) {
+                var d = morphs[j].getDeltas();
+                if (!d) { continue; }
+                var c = d.getNumDeltas();
+                nm++;
+                for (var k = 0; k < c; k++) {
+                    try {
+                        var idx = d.getDeltaIndex(k);
+                        var v = d.getDeltaVec(k);
+                        nd += (idx >= 0 && v) ? 1 : 0;
+                    } catch (e) { failed = String(e); break; }
+                }
+                if (failed) { break; }
+            }
+            return { morphsWithDeltas: nm, deltasRead: nd, failed: failed };
+        });
+        return r;
+    });
+
+    // --- posed bones for rotation semantics ---
+    probe("posedBones", function () {
+        var picks = ["l_upperarm", "r_forearm", "head", "l_thigh"];
+        var r = [];
+        for (var j = 0; j < picks.length; j++) {
+            var b = fig.findBone(picks[j]);
+            if (!b) { r.push({ name: picks[j], missing: true }); continue; }
+            b.getXRotControl().setValue(30 + j);
+            b.getYRotControl().setValue(20 - j);
+            b.getZRotControl().setValue(10 + 2 * j);
+        }
+        Scene.update ? Scene.update() : null;
+        for (var j = 0; j < picks.length; j++) {
+            var b = fig.findBone(picks[j]);
+            if (!b) { continue; }
+            var p = b.getNodeParent();
+            r.push({
+                name: picks[j],
+                rotationOrder: String(b.getRotationOrder()),
+                channels: [b.getXRotControl().getValue(), b.getYRotControl().getValue(), b.getZRotControl().getValue()],
+                orientation: quat(b.getOrientation()),
+                origin: vec(b.getOrigin()),
+                wsRot: quat(b.getWSRot()),
+                wsPos: vec(b.getWSPos()),
+                parent: p ? p.getName() : null,
+                parentWsRot: p ? quat(p.getWSRot()) : null,
+            });
+        }
+        return r;
+    });
+
+    // --- round 2: asset URIs, deferred deltas, UV access, quaternion and matrix conventions ---
+    probe("assetUris", function () {
+        var r = {};
+        var reads = {
+            "fig.assetUri": function () { return String(fig.assetUri); },
+            "fig.assetId": function () { return String(fig.assetId); },
+            "mesh.assetUri": function () { return String(mesh.assetUri); },
+            "mesh.assetId": function () { return String(mesh.assetId); },
+            "uvs.assetUri": function () { return String(mesh.getUVs().assetUri); },
+            "skin.assetUri": function () { return String(skin.assetUri); },
+            "assetMgr.getAssetUriForNode(fig)": function () { return String(App.getAssetMgr().getAssetUriForNode(fig)); },
+            "bone0.assetUri": function () { return String(bones[0].assetUri); },
+        };
+        for (var k in reads) {
+            try { r[k] = reads[k](); } catch (e) { r[k] = "ERR " + e; }
+        }
+        return r;
+    });
+    probe("deferredDeltas", function () {
+        var morphs = [];
+        for (var j = 0; j < obj.getNumModifiers(); j++) {
+            var m = obj.getModifier(j);
+            if (m.inherits("DzMorph")) { morphs.push(m); }
+        }
+        var before = 0, deferred = 0;
+        for (var j = 0; j < morphs.length; j++) {
+            var d = morphs[j].getDeltas();
+            before += d.getNumDeltas();
+            if (d.usesDeferredLoading()) { deferred++; }
+        }
+        var after = timed("loadAllDeltas", function () {
+            var n = 0;
+            for (var j = 0; j < morphs.length; j++) {
+                var d = morphs[j].getDeltas();
+                if (!d.hasDeltas() || d.getNumDeltas() === 0) { d.loadDeltas(); }
+                n += d.getNumDeltas();
+            }
+            return n;
+        });
+        var sample = morphs[5];
+        var sd = sample.getDeltas();
+        var ctl = sample.getValueControl();
+        var info = { name: sample.getName(), assetUri: String(sample.assetUri), numDeltas: sd.getNumDeltas() };
+        try { info.delta0 = [sd.getDeltaIndex(0), vec(sd.getDeltaVec(0))]; } catch (e) { info.delta0 = "ERR " + e; }
+        try { info.controllers = ctl.getControllerList().length; } catch (e) { info.controllers = "ERR " + e; }
+        try { info.slaves = ctl.getSlaveControllerList().length; } catch (e) { info.slaves = "ERR " + e; }
+        try { info.values = [ctl.getValue(), ctl.getRawValue(), ctl.getLocalValue(), ctl.getMin(), ctl.getMax()]; } catch (e) { info.values = "ERR " + e; }
+        try { info.group = String(ctl.getGroup ? ctl.getGroup() : ""); } catch (e) { info.group = "ERR " + e; }
+        try { info.label = ctl.getLabel(); info.path = ctl.getPath ? String(ctl.getPath()) : null; } catch (e) { info.label = "ERR " + e; }
+        return { morphs: morphs.length, deferred: deferred, deltasBefore: before, deltasAfter: after, sample: info };
+    });
+    probe("uvAccess", function () {
+        var uvs = mesh.getUVs();
+        var r = { className: uvs.className(), label: uvs.getLabel ? uvs.getLabel() : null };
+        listMethods("uvsAll", uvs);
+        try { r.numValues = uvs.getNumValues(); } catch (e) { r.numValues = "ERR " + e; }
+        try { var v = uvs.getPnt2Vec(0); r.v0 = [v.x, v.y]; } catch (e) { r.v0 = "ERR " + e; }
+        try { var v = uvs.getValue(0); r.getValue0 = [v.x, v.y, v.z]; } catch (e) { r.getValue0 = "ERR " + e; }
+        try { r.uvSetCount = shape.getNumUVSets ? shape.getNumUVSets() : (mesh.getNumUVSets ? mesh.getNumUVSets() : "n/a"); } catch (e) { r.uvSetCount = "ERR " + e; }
+        return r;
+    });
+    probe("conventions", function () {
+        var arm = fig.findBone("l_upperarm");
+        var fore = fig.findBone("l_forearmbend") || fig.findBone("l_forearm");
+        var q = arm.getWSRot();
+        listMethods("quat", q);
+        var m = arm.getWSTransform();
+        listMethods("wsTransform", m);
+        var r = {
+            armOrigin: vec(arm.getOrigin()), armWsPos: vec(arm.getWSPos()), armWsRot: quat(q),
+            foreName: fore ? fore.getName() : null,
+            foreOrigin: fore ? vec(fore.getOrigin()) : null, foreWsPos: fore ? vec(fore.getWSPos()) : null,
+        };
+        try { r.multVecX = vec(q.multVec(new DzVec3(1, 0, 0))); } catch (e) { r.multVecX = "ERR " + e; }
+        var rows = {};
+        var names = ["m11", "m12", "m13", "m14", "m21", "m22", "m23", "m24", "m31", "m32", "m33", "m34", "m41", "m42", "m43", "m44"];
+        for (var j = 0; j < names.length; j++) {
+            try { if (m[names[j]] !== undefined) { rows[names[j]] = m[names[j]]; } } catch (e) { rows[names[j]] = "!"; }
+        }
+        r.matrixFields = rows;
+        try { r.matrixMultVecX = vec(m.multVec(new DzVec3(1, 0, 0))); } catch (e) { r.matrixMultVecX = "ERR " + e; }
+        try { r.matrixMultVecO = vec(m.multVec(new DzVec3(0, 0, 0))); } catch (e) { r.matrixMultVecO = "ERR " + e; }
+        return r;
+    });
+
+    out.ok = !!fig && out.data.vertexCount > 0 && out.data.boneCount > 0;
+    writeRaw("result.json", asciiJson(out));
+    writeRaw("done.json", "{}");
+})();

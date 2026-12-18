@@ -1,0 +1,321 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe for plan item 6: dumps the ERC graph behind Genesis 9's pose-driven correctives (JCMs) and expressions (link
+// classes and fields, spline keys, what drives what) and samples Daz's evaluated values in random poses, so the
+// formula semantics can be checked offline. Loads content read only; writes erc_graph.json, samples.json and
+// result.json into its run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_erc.dsa --instance Erc --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const out = { ok: false, errors: {}, timings: {}, info: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = Date.now() - t; }
+    }
+    function tryCall(fn) { try { return fn(); } catch (e) { return "ERR " + e; } }
+    function plain(v) {
+        if (v === null || v === undefined) { return null; }
+        if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") { return v; }
+        return String(v);
+    }
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf", false);
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const followers = [];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === "Genesis9") { followers.push(n); }
+    }
+    out.info.followers = followers.map(function (n) { return String(n.getName()); });
+
+    // property ids: "<node>/<owner>:<property>", e.g. "Genesis9/l_forearm:YRotate", "Genesis9/pJCMForeArmFwd_75_L:Value"
+    const ownerInfo = {};
+    [fig].concat(followers).forEach(function (n) {
+        const name = String(n.getName());
+        ownerInfo[n.elementID] = { node: name, kind: "node" };
+        n.getAllBones().forEach(function (b) { ownerInfo[b.elementID] = { node: name, kind: "bone" }; });
+        const o = n.getObject();
+        for (let i = 0; i < o.getNumModifiers(); i++) {
+            ownerInfo[o.getModifier(i).elementID] = { node: name, kind: "modifier" };
+        }
+    });
+    function ownerOf(p) { return p.getOwner ? p.getOwner() : null; }
+    function pid(p) {
+        const o = ownerOf(p);
+        const info = o ? ownerInfo[o.elementID] : null;
+        return (info ? info.node : "?") + "/" + (o ? String(o.getName()) : "?") + ":" + String(p.getName());
+    }
+    function isTransform(p) {
+        const o = ownerOf(p);
+        if (!o || !o.inherits || !o.inherits("DzNode")) { return false; }
+        const getters = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl",
+            "getZPosControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];
+        for (let i = 0; i < getters.length; i++) {
+            const c = tryCall(function () { return o[getters[i]](); });
+            if (c && typeof c === "object" && String(c.getName()) === String(p.getName())) { return true; }
+        }
+        return false;
+    }
+
+    out.info.ercConstants = step("constants", function () {
+        const r = {};
+        for (const k in DzERCLink) { if (typeof DzERCLink[k] === "number") { r[k] = DzERCLink[k]; } }
+        return r;
+    });
+
+    const nodes = {};
+    const props = {};
+    let maxDepth = 0;
+    function linkInfo(c, depth) {
+        const r = { className: String(c.className()), fields: {} };
+        const lo = tryCall(function () { return c.getOwner(); });
+        r.owner = lo && typeof lo === "object" && lo.getName ? (lo.getOwner ? pid(lo) : String(lo.getName())) : plain(lo);
+        for (const k in c) {
+            const v = tryCall(function () { return c[k]; });
+            if (typeof v !== "function" && k !== "objectName") { r.fields[k] = plain(v); }
+        }
+        const n = c.getNumKeyValues ? c.getNumKeyValues() : 0;
+        r.keys = [];
+        for (let i = 0; i < n; i++) {
+            r.keys.push([
+                plain(tryCall(function () { return c.getKey(i); })),
+                plain(tryCall(function () { return c.getKeyValue(i); })),
+                plain(tryCall(function () { return c.getKeyParamT(i); })),
+                plain(tryCall(function () { return c.getKeyParamC(i); })),
+                plain(tryCall(function () { return c.getKeyParamB(i); })),
+                plain(tryCall(function () { return c.getKeyOpValue(i); })),
+            ]);
+        }
+        // Daz's own spline evaluation (getKeyOpValue takes a source value), densely over the keys and beyond
+        if (n > 0 && c.getKeyOpValue) {
+            const x0 = Number(c.getKey(0)), x1 = Number(c.getKey(n - 1));
+            const pad = Math.max(1, (x1 - x0) * 0.2);
+            r.op_samples = [];
+            for (let i = 0; i <= 120; i++) {
+                const x = x0 - pad + (x1 - x0 + 2 * pad) * i / 120;
+                r.op_samples.push([x, plain(tryCall(function () { return c.getKeyOpValue(x); }))]);
+            }
+        }
+        const dp = c.getProperty ? c.getProperty() : null;
+        r.from = dp ? visit(dp, depth + 1) : null;
+        return r;
+    }
+    function visit(p, depth) {
+        const id = pid(p);
+        if (nodes[id]) { return id; }
+        maxDepth = Math.max(maxDepth, depth);
+        const o = ownerOf(p);
+        const rec = {
+            owner_class: o ? String(o.className()) : null,
+            label: String(p.getLabel()),
+            path: String(p.getPath ? p.getPath() : ""),
+            min: p.getMin ? p.getMin() : null,
+            max: p.getMax ? p.getMax() : null,
+            clamped: p.isClamped ? p.isClamped() : null,
+            raw: p.getRawValue ? p.getRawValue() : null,
+            value: p.getValue ? p.getValue() : null,
+            hidden: p.isHidden ? p.isHidden() : null,
+            overriding: p.isOverridingControllers ? p.isOverridingControllers() : null,
+            transform: isTransform(p),
+            alias: p.isAlias ? tryCall(function () { return p.isAlias(); }) : null,
+            alias_target: null,
+            links: [],
+            follow: null,
+            linked: null,
+        };
+        nodes[id] = rec;
+        props[id] = p;
+        const at = rec.alias === true && p.getAliasTarget ? p.getAliasTarget() : null;
+        if (at) { rec.alias_target = visit(at, depth + 1); }
+        const n = p.getNumControllers ? p.getNumControllers() : 0;
+        for (let i = 0; i < n; i++) { rec.links.push(linkInfo(p.getController(i), depth)); }
+        // links this property drives: the property each one belongs to
+        rec.slaves = [];
+        const ns = p.getNumSlaveControllers ? p.getNumSlaveControllers() : 0;
+        for (let i = 0; i < ns; i++) {
+            const sl = p.getSlaveController(i);
+            const so = sl ? tryCall(function () { return sl.getOwner(); }) : null;
+            rec.slaves.push(so && typeof so === "object" && so.getOwner ? pid(so) : plain(so));
+        }
+        const fp = p.getFollowProperty ? p.getFollowProperty() : null;
+        if (fp) { rec.follow = visit(fp, depth + 1); }
+        if (p.isLinked && p.isLinked() && p.getLinkProperty) { rec.linked = visit(p.getLinkProperty(), depth + 1); }
+        return id;
+    }
+
+    // roots: every morph value, every bone channel and every node property that something drives
+    const morphInfo = {};
+    step("graph", function () {
+        [fig].concat(followers).forEach(function (n) {
+            const o = n.getObject();
+            for (let i = 0; i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                if (!m.inherits("DzMorph")) { continue; }
+                const ctl = m.getValueControl();
+                const id = visit(ctl, 0);
+                const d = m.getDeltas();
+                morphInfo[id] = { deltas: d ? (d.usesDeferredLoading() ? -1 : d.getNumDeltas()) : 0 };
+            }
+            [n].concat(n.getAllBones()).forEach(function (b) {
+                for (let i = 0; i < b.getNumProperties(); i++) {
+                    const p = b.getProperty(i);
+                    if ((p.getNumControllers && p.getNumControllers() > 0) || isTransform(p)) { visit(p, 0); }
+                }
+            });
+        });
+    });
+
+    // delta counts of the graph's morphs that something drives (loads deltas: read only)
+    step("deltaCounts", function () {
+        Object.keys(morphInfo).forEach(function (id) {
+            const p = props[id];
+            const m = ownerOf(p);
+            if (morphInfo[id].deltas === -1) {
+                const d = m.getDeltas();
+                d.loadDeltas();
+                morphInfo[id].deltas = d.getNumDeltas();
+            }
+        });
+    });
+
+    // statistics
+    out.info.stats = step("stats", function () {
+        const ids = Object.keys(nodes);
+        const reach = {};
+        function poseDriven(id, seen) {
+            if (reach[id] !== undefined) { return reach[id]; }
+            if (seen[id]) { return false; }
+            seen[id] = true;
+            const r = nodes[id];
+            let res = false;
+            const from = r.links.map(function (l) { return l.from; }).concat([r.follow, r.linked]).filter(Boolean);
+            for (let i = 0; i < from.length && !res; i++) {
+                res = nodes[from[i]].transform || poseDriven(from[i], seen);
+            }
+            reach[id] = res;
+            return res;
+        }
+        const s = { nodes: ids.length, withLinks: 0, linkClasses: {}, fieldValues: {}, keyCounts: {}, transformDriven: [],
+            leafTransforms: {}, leafControls: 0, morphs: { total: 0, poseDriven: 0, poseDrivenWithDeltas: 0,
+            propertyDriven: 0, propertyDrivenWithDeltas: 0, followers: 0 }, maxDepth: maxDepth, overriding: 0 };
+        ids.forEach(function (id) {
+            const r = nodes[id];
+            if (r.overriding) { s.overriding++; }
+            if (r.links.length) { s.withLinks++; }
+            r.links.forEach(function (l) {
+                s.linkClasses[l.className] = (s.linkClasses[l.className] || 0) + 1;
+                Object.keys(l.fields).forEach(function (k) {
+                    const key = k + "=" + (typeof l.fields[k] === "number" && k !== "type" && k !== "keyInterpolation" ? "num" : l.fields[k]);
+                    s.fieldValues[key] = (s.fieldValues[key] || 0) + 1;
+                });
+                s.keyCounts[l.keys.length] = (s.keyCounts[l.keys.length] || 0) + 1;
+                if (l.from && nodes[l.from].transform) { s.leafTransforms[l.from] = (s.leafTransforms[l.from] || 0) + 1; }
+            });
+            if (r.transform && r.links.length) { s.transformDriven.push(id); }
+            if (!r.transform && !r.links.length && !r.follow && !r.linked) { s.leafControls++; }
+            if (morphInfo[id]) {
+                s.morphs.total++;
+                const nd = morphInfo[id].deltas;
+                if (id.indexOf("Genesis9/") !== 0) { s.morphs.followers++; }
+                if (poseDriven(id, {})) {
+                    s.morphs.poseDriven++;
+                    if (nd > 0) { s.morphs.poseDrivenWithDeltas++; }
+                } else if (r.links.length || r.follow || r.linked) {
+                    s.morphs.propertyDriven++;
+                    if (nd > 0) { s.morphs.propertyDrivenWithDeltas++; }
+                }
+                morphInfo[id].poseDriven = reach[id] || false;
+            }
+        });
+        s.leafTransformCount = Object.keys(s.leafTransforms).length;
+        s.transformDrivenCount = s.transformDriven.length;
+        s.transformDriven = s.transformDriven.slice(0, 60);
+        return s;
+    });
+
+    // samples: Daz's evaluated value of every graph property, at rest and in random poses; the second half also
+    // sets random values on the leaf controls (properties nothing drives), e.g. expression sliders
+    const ids = Object.keys(nodes).sort();
+    const samples = { ids: ids, poses: [] };
+    let seed = 20261205;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+    const bones = fig.getAllBones();
+    // leaf controls: figure properties nothing drives that are not shapes themselves (controller morphs without deltas)
+    const leafControls = ids.filter(function (id) {
+        const r = nodes[id];
+        if (id.indexOf("Genesis9/") !== 0 || r.transform || r.links.length || r.follow || r.linked) { return false; }
+        return !morphInfo[id] || morphInfo[id].deltas === 0;
+    });
+    out.info.leafControlsSampled = leafControls.length;
+    const saved = [];
+    function setRaw(p, v) {
+        const locked = p.isLocked ? p.isLocked() : false;
+        if (locked) { p.lock(false); }
+        saved.push([p, p.getRawValue ? p.getRawValue() : p.getValue(), locked]);
+        p.setValue(v);
+    }
+    function record(label, settings) {
+        processEvents();
+        samples.poses.push({ label: label, settings: settings, values: ids.map(function (id) {
+            const v = props[id].getValue();
+            return typeof v === "number" ? v : null;
+        }) });
+    }
+    step("samples", function () {
+        record("load", []);
+        const amps = [15, 30, 60, 90];
+        for (let k = 0; k < 24; k++) {
+            const settings = [];
+            const amp = amps[k % amps.length];
+            bones.forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                    const c = b[g]();
+                    const v = (rnd() * 2 - 1) * amp;
+                    setRaw(c, v);
+                    settings.push([pid(c), v]);
+                });
+            });
+            if (k >= 12) {
+                leafControls.forEach(function (id) {
+                    const p = props[id];
+                    const lo = Math.max(p.getMin(), -1), hi = Math.min(p.getMax(), 1);
+                    if (hi > lo) {
+                        const v = lo + rnd() * (hi - lo);
+                        setRaw(p, v);
+                        settings.push([id, v]);
+                    }
+                });
+            }
+            record("random-" + k + "-amp" + amp + (k >= 12 ? "-controls" : ""), settings);
+        }
+    });
+    step("restore", function () {
+        for (let i = saved.length - 1; i >= 0; i--) {
+            saved[i][0].setValue(saved[i][1]);
+            if (saved[i][2]) { saved[i][0].lock(true); }
+        }
+    });
+
+    step("write", function () {
+        dbb.writeText(dir + "/erc_graph.json", dbb.asciiJson({ nodes: nodes, morphs: morphInfo }, false));
+        dbb.writeText(dir + "/samples.json", dbb.asciiJson(samples, false));
+    });
+    out.ok = Object.keys(out.errors).length === 0;
+    finish();
+})();

@@ -1,0 +1,183 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe for plan item 9: which of Genesis 9's user controls (expressions, FACS, visemes, body pose controls, shapes)
+// move bone pivots (centre point, end point, orientation) through formulas, and by how much. For every bone of
+// Genesis 9 and its followers it lists the origin, end and orientation properties that have controllers, with their
+// ERC links; then it sets each visible control under /Pose Controls to its extremes one at a time and records which
+// bone centres move (getOrigin) and which rotation and translation channels change (getValue). Loads content read
+// only; writes pivot.json and result.json into its run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_pivot.dsa --instance Pivot --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const out = { ok: false, errors: {}, timings: {}, info: {} };
+    const EPS = 1e-4; // cm or degrees
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = Date.now() - t; }
+    }
+    function tryCall(fn) { try { return fn(); } catch (e) { return null; } }
+    function settle() { if (typeof processEvents === "function") { processEvents(); } }
+    function vec(v) { return [v.x, v.y, v.z]; }
+
+    step("load", function () {
+        App.getContentMgr().openFile("C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf", false);
+    });
+    settle();
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const figures = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === "Genesis9") { figures.push(n); }
+    }
+    out.info.figures = figures.map(function (n) { return String(n.getName()); });
+
+    const bones = [];
+    figures.forEach(function (f) {
+        f.getAllBones().forEach(function (b) { bones.push({ figure: String(f.getName()), name: String(b.getName()), bone: b }); });
+    });
+    out.info.bones = bones.length;
+
+    function pid(p) {
+        const o = p.getOwner ? p.getOwner() : null;
+        return (o ? String(o.getName()) : "?") + ":" + String(p.getName());
+    }
+    const PIVOT_GETTERS = ["getOriginXControl", "getOriginYControl", "getOriginZControl", "getEndXControl",
+        "getEndYControl", "getEndZControl", "getOrientXControl", "getOrientYControl", "getOrientZControl"];
+    const CHANNEL_GETTERS = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl",
+        "getZPosControl", "getXScaleControl", "getYScaleControl", "getZScaleControl", "getScaleControl"];
+
+    // 1. pivot properties with controllers
+    out.info.pivotProps = step("pivotProps", function () {
+        const list = [];
+        const missing = {};
+        bones.forEach(function (e) {
+            PIVOT_GETTERS.forEach(function (g) {
+                const p = tryCall(function () { return e.bone[g](); });
+                if (!p) { missing[g] = (missing[g] || 0) + 1; return; }
+                const n = p.getNumControllers ? p.getNumControllers() : 0;
+                if (!n) { return; }
+                const links = [];
+                for (let i = 0; i < n; i++) {
+                    const c = p.getController(i);
+                    const src = c && c.getProperty ? c.getProperty() : null;
+                    links.push({ cls: String(c ? c.className() : "null"), type: c ? c.type : null,
+                        scalar: c ? c.scalar : null, addend: c ? c.addend : null,
+                        keys: c && c.getNumKeyValues ? c.getNumKeyValues() : 0,
+                        from: src ? pid(src) : null, fromLabel: src ? String(src.getLabel()) : null,
+                        fromPath: src && src.getPath ? String(src.getPath()) : null,
+                        fromHidden: src && src.isHidden ? src.isHidden() : null });
+                }
+                list.push({ figure: e.figure, bone: e.name, getter: g, prop: String(p.getName()), value: p.getValue(),
+                    raw: p.getRawValue ? p.getRawValue() : null, links: links });
+            });
+        });
+        out.info.pivotGettersMissing = missing;
+        return list;
+    });
+
+    // 2. candidate controls: visible properties of the figures' nodes and morphs under /Pose Controls or /Actor
+    const controls = step("controls", function () {
+        const seen = {}, list = [];
+        function add(p) {
+            if (!p || !p.getPath) { return; }
+            const path = String(p.getPath());
+            if (path.indexOf("/Pose Controls") !== 0 && path.indexOf("/Actor") !== 0) { return; }
+            if (p.isHidden && p.isHidden()) { return; }
+            const id = pid(p);
+            if (seen[id]) { return; }
+            seen[id] = true;
+            list.push(p);
+        }
+        figures.forEach(function (f) {
+            for (let i = 0; i < f.getNumProperties(); i++) { add(f.getProperty(i)); }
+            const o = f.getObject();
+            for (let i = 0; o && i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                if (m.inherits("DzMorph")) { add(m.getValueControl()); }
+            }
+        });
+        return list;
+    }) || [];
+    out.info.controls = controls.length;
+
+    function snapshot() {
+        const s = [];
+        bones.forEach(function (e) {
+            const b = e.bone;
+            const ch = CHANNEL_GETTERS.map(function (g) { const c = tryCall(function () { return b[g](); }); return c ? c.getValue() : 0; });
+            s.push({ o: vec(b.getOrigin()), e: vec(b.getEndPoint()), ch: ch });
+        });
+        return s;
+    }
+    function diff(a, b) {
+        const moved = [];
+        for (let i = 0; i < a.length; i++) {
+            let dOrigin = 0, dEnd = 0;
+            for (let k = 0; k < 3; k++) {
+                dOrigin = Math.max(dOrigin, Math.abs(a[i].o[k] - b[i].o[k]));
+                dEnd = Math.max(dEnd, Math.abs(a[i].e[k] - b[i].e[k]));
+            }
+            const dch = [];
+            for (let k = 0; k < a[i].ch.length; k++) {
+                if (Math.abs(a[i].ch[k] - b[i].ch[k]) > EPS) { dch.push([k, Math.round((b[i].ch[k] - a[i].ch[k]) * 1e5) / 1e5]); }
+            }
+            if (dOrigin > EPS || dEnd > EPS || dch.length) {
+                moved.push({ bone: bones[i].figure + "/" + bones[i].name, dOrigin: Math.round(dOrigin * 1e5) / 1e5,
+                    dEnd: Math.round(dEnd * 1e5) / 1e5, channels: dch });
+            }
+        }
+        return moved;
+    }
+
+    // 3. one control at a time at its extremes
+    out.info.effects = step("effects", function () {
+        const base = snapshot();
+        const res = [];
+        controls.forEach(function (p) {
+            const saved = p.getValue();
+            const lo = Math.min(p.getMin(), p.getMax()), hi = Math.max(p.getMin(), p.getMax());
+            const values = [];
+            values.push(hi >= 1 ? 1 : hi);
+            if (lo <= -1) { values.push(-1); } else if (lo < 0) { values.push(lo); }
+            values.forEach(function (v) {
+                if (v === saved) { return; }
+                p.setValue(v);
+                settle();
+                const moved = diff(base, snapshot());
+                p.setValue(saved);
+                const pivots = moved.filter(function (m) { return m.dOrigin > EPS; });
+                res.push({ id: pid(p), label: String(p.getLabel()), path: String(p.getPath()), value: v,
+                    bonesMoved: moved.length, pivotsMoved: pivots.length,
+                    maxPivot: pivots.reduce(function (a, m) { return Math.max(a, m.dOrigin); }, 0), moved: moved });
+            });
+        });
+        settle();
+        out.info.restoredMatches = diff(base, snapshot()).length === 0;
+        return res;
+    });
+
+    function finish() {
+        dbb.writeText(dir + "/pivot.json", dbb.asciiJson({ pivotProps: out.info.pivotProps, effects: out.info.effects }, false));
+        delete out.info.pivotProps;
+        if (out.info.effects) {
+            const e = out.info.effects;
+            out.info.effectsSummary = { entries: e.length,
+                withPivot: e.filter(function (x) { return x.pivotsMoved > 0; }).length };
+            delete out.info.effects;
+        }
+        out.ok = Object.keys(out.errors).length === 0;
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    finish();
+})();

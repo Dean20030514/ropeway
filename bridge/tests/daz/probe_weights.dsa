@@ -1,0 +1,104 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 15.4): reading skin weights is 2 s of the Genesis 9 export (DzWeightMap.getFloatWeight per vertex
+// per bone; DAZ Script has no bulk read). Can the scan stop once DzWeightMap.getNumAffected() non-zero weights are
+// found? Loads Genesis 9 (with the followers it loads with; read only) and, for every bone binding of every figure,
+// compares getNumAffected() and hasNonZeroWeight() with a full scan (count, first and last non-zero index), and times
+// the full scan against one that stops at the last non-zero weight (also with the method looked up once), and counts
+// what a scan from the end or over the first-to-last span alone would read.
+// Run: cargo xtask daz-run --script tests\daz\probe_weights.dsa --instance Weights --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, figures: {}, errors: {} };
+    function finish() {
+        const f = new DzFile(dir + "/result.json");
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(JSON.stringify(out, null, 1));
+        f.close();
+        const d = new DzFile(dir + "/done.json");
+        d.open(DzFile.WriteOnly | DzFile.Truncate);
+        d.write("{}");
+        d.close();
+    }
+    try {
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const node = Scene.getNode(i);
+            if (!node.inherits("DzFigure") || !node.getSkinBinding) {
+                continue;
+            }
+            const binding = node.getSkinBinding();
+            const nv = node.getObject().getCurrentShape().getGeometry().getNumVertices();
+            const fig = { vertices: nv, bindings: 0, empty: 0, affected_mismatch: [], nonzero_mismatch: [],
+                full_reads: 0, early_reads: 0, full_ms: 0, early_ms: 0, early_bound_ms: 0, weights: 0,
+                backward_reads: 0, span_reads: 0, best_direction_reads: 0 };
+            for (let b = 0; b < binding.getNumBoneBindings(); b++) {
+                const map = binding.getBoneBinding(b).getWeights();
+                if (!map) {
+                    continue;
+                }
+                fig.bindings++;
+                const n = Math.min(map.getNumWeights(), nv);
+                let t = Date.now();
+                let count = 0, first = -1, last = -1;
+                for (let k = 0; k < n; k++) {
+                    if (map.getFloatWeight(k) > 0) {
+                        count++;
+                        if (first < 0) {
+                            first = k;
+                        }
+                        last = k;
+                    }
+                }
+                fig.full_ms += Date.now() - t;
+                fig.full_reads += n;
+                fig.weights += count;
+                const affected = map.getNumAffected();
+                const nonzero = map.hasNonZeroWeight();
+                if (affected !== count) {
+                    fig.affected_mismatch.push([String(binding.getBoneBinding(b).getBone().getName()), affected, count]);
+                }
+                if (nonzero !== count > 0) {
+                    fig.nonzero_mismatch.push([String(binding.getBoneBinding(b).getBone().getName()), nonzero, count]);
+                }
+                if (!count) {
+                    fig.empty++;
+                }
+                // the scan that stops after `affected` non-zero weights
+                t = Date.now();
+                let found = 0, k = 0;
+                for (; k < n && found < affected; k++) {
+                    if (map.getFloatWeight(k) > 0) {
+                        found++;
+                    }
+                }
+                fig.early_ms += Date.now() - t;
+                fig.early_reads += k;
+                // the same with the method looked up once
+                t = Date.now();
+                const get = map.getFloatWeight;
+                found = 0;
+                for (k = 0; k < n && found < affected; k++) {
+                    if (get.call(map, k) > 0) {
+                        found++;
+                    }
+                }
+                fig.early_bound_ms += Date.now() - t;
+                // what scanning from the end, or only from the first to the last non-zero weight, would read
+                fig.backward_reads += count ? n - first : 0;
+                fig.span_reads += count ? last - first + 1 : 0;
+                fig.best_direction_reads += count ? Math.min(last + 1, n - first) : 0;
+            }
+            out.figures[String(node.getName())] = fig;
+        }
+        out.ok = true;
+    } catch (e) {
+        out.errors.run = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    finish();
+})();

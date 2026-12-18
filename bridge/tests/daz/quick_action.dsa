@@ -1,0 +1,74 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 12.1 acceptance 1, the menu part: the plugin's one-click item "Send to Blender" (DbbQuickSendToBlenderAction)
+// exists next to "Send to Blender..." and "Load from Blender..." and sits in File > Send To; plan item 14.2 acceptance 3:
+// so does "Send Pose to Blender" (DbbQuickSendPoseToBlenderAction). Records the four actions (text, group, default
+// menu, class) and a name no action has (negative control: findAction returns null), the items of every File > Send To
+// submenu, then triggers each one-click item once. With a job {"plugin": true} daz-run points
+// DBB_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
+// "Send to Blender: prompts are off (-noPrompt), so <path> was not run" instead of running it (DbbActions.cpp); without
+// that job DBB_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
+// Needs no content directory, so a real Ferry install does not matter (tests/menu_actions.py covers the
+// content-directory search and refuses while Ferry is installed).
+// Run: cargo xtask daz-run --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
+// then check <run>/result.json and that <run>/daz-log.txt holds the line above.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, cases: {}, errors: {} };
+    const NAMES = ["DbbQuickSendToBlenderAction", "DbbQuickSendPoseToBlenderAction", "DbbSendToBlenderAction",
+        "DbbLoadFromBlenderAction", "DbbNoSuchAction"];
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    const step = h.stepper(out, "cases");
+    function plain(label) { return String(label).replace(/&/g, ""); }
+    function menuItems(menu) {
+        return menu ? menu.getItemList().map(function (it) {
+            return { label: String(it.label), action: String(it.action || ""), sub: it.getSubMenu() };
+        }) : [];
+    }
+
+    step("actions", function () {
+        const mgr = MainWindow.getActionMgr();
+        const r = {};
+        NAMES.forEach(function (n) {
+            const a = mgr.findAction(n);
+            r[n] = a ? { text: String(a.text), group: String(a.actionGroup), menu: String(a.defaultMenu),
+                className: String(a.className()) } : null;
+        });
+        return r;
+    });
+
+    step("sendTo", function () {
+        const r = [];
+        menuItems(MainWindow.getActionMgr().getMenu()).forEach(function (f) {
+            if (plain(f.label) !== "File" || !f.sub) { return; }
+            menuItems(f.sub).forEach(function (i) {
+                if (plain(i.label) === "Send To" && i.sub) {
+                    r.push(menuItems(i.sub).map(function (s) { return { label: s.label, action: s.action }; }));
+                }
+            });
+        });
+        return r;
+    });
+
+    step("trigger", function () {
+        const r = {};
+        ["DbbQuickSendToBlenderAction", "DbbQuickSendPoseToBlenderAction"].forEach(function (n) {
+            const a = MainWindow.getActionMgr().findAction(n);
+            if (!a) { throw new Error(n + " not found"); }
+            a.trigger();
+            processEvents();
+            r[n] = true;
+        });
+        return { triggered: r };
+    });
+
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

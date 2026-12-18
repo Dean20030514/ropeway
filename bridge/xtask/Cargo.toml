@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "Ferry's development tools: cargo xtask <command> (plan item 25)"
+publish = false
+
+# The same three crates as DazBlenderMCP's Rust program, and no others (plan item 25). preserve_order keeps JSON
+# objects in the order they were written (summary.json, a script's result); float_roundtrip prints numbers back as read.
+[dependencies]
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+flate2 = "1.1.11"
+# SHA-256, shared with ferry-install (crates/sha256)
+sha256 = { package = "ferry-sha256", path = "../crates/sha256" }
+# validate: the exchange format library's package reader (plan item 29.2)
+dbb-format = { path = "../crates/dbb-format" }
+
+# daz-run: processes, the registry, closing Daz's window, local time
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

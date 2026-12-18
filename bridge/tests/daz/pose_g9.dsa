@@ -1,0 +1,244 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 14.2 acceptance (2), Daz side. Loads Genesis 9 (with the followers it loads with) and the G9 Base Shirt
+// (read only) and exports the family whole at rest with every slider group (pkg-whole). Then, as pose updates
+// (exportPackage poseOnly): three poses (random rotations of every bone, three sliders dialled; pose3 also moves the
+// hip, a shoulder and the figure node): pkg-pose1 with Genesis 9 selected, pkg-pose2 with only the shirt selected (its
+// figure goes), pkg-pose3; pkg-pose-action through Send to Blender.dsa (no dialog) in pose1; an animation of 30 frames
+// (keys on 14 bones, the hip, the figure node and a slider: pkg-anim, poseOnly with animation). What Daz shows of every
+// object of the family (cached geometry at base resolution, cm) goes into truth/<state>.json for each pose and 5 frames
+// of the animation. Negative control: a body morph dialled, then pkg-pose-changed (Blender must refuse it). The
+// export times (whole and pose only) are in result.json. Everything is written into the run folder (work/).
+// Run: cargo xtask daz-run --script tests\daz\pose_g9.dsa --instance Pose --timeout 2400
+// then: cargo xtask blender-run --version all tests/blender/check_pose_g9.py -- --run <run folder>
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const SLIDER_VALUES = { body_ctrl_WaistBend: 0.3, facs_ctrl_vW: 0.4, body_ctrl_rThumbFist: 0.7 };
+    const LAST = 29, CURRENT = 15;
+    const ANIM_FRAMES = [0, 7, 15, 22, 29];
+    const ANIM_BONES = ["pelvis", "spine1", "spine2", "spine4", "neck1", "head", "l_upperarm", "l_forearm",
+        "r_upperarm", "r_hand", "l_thigh", "l_shin", "r_thigh", "r_foot"];
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+    function finish() { h.finish(dbb, dir, out); }
+
+    let sliders = [];
+    function summary(r) {
+        return r ? { ok: r.ok, objects: r.objects, warnings: r.warnings.slice(0, 20), warningCount: r.warnings.length,
+            total_ms: r.timings.total, animation: r.animation } : null;
+    }
+    function exportTo(name, nodes, poseOnly, animation) {
+        out.exports[name] = summary(step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false,
+                sliders: sliders, poseOnly: poseOnly, animation: !!animation });
+        }));
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        const g9 = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        g9.select(true);
+        Scene.setPrimarySelection(g9);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    const shirt = family.filter(function (n) { return String(n.getLabel()).indexOf("Shirt") >= 0; })[0] || null;
+    out.info.family = family.map(function (n) { return String(n.getName()); });
+    out.info.shirt = shirt ? String(shirt.getName()) : null;
+    const bones = fig.getAllBones();
+    const byName = {};
+    bones.forEach(function (b) { byName[String(b.getName())] = b; });
+    sliders = step("sliders", function () { return dbb.sliderGroups([fig]).map(function (g) { return g.key; }); }) || [];
+    out.info.sliderGroups = sliders.length;
+
+    // what Daz shows of every object of the family: { node name: [x, y, z, ...] } (cm, base resolution)
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    function record(state) {
+        processEvents(); // auto-follow morphs are added from the event loop
+        const text = "{" + family.map(function (n) {
+            return JSON.stringify(String(n.getName())) + ":" + baseCached(n);
+        }).join(",") + "}";
+        dbb.writeText(dir + "/truth/" + state + ".json", text);
+    }
+    step("truthDir", function () {
+        if (!new DzDir(dir).mkpath(dir + "/truth")) { throw new Error("cannot make truth"); }
+    });
+
+    // 1. the whole family at rest
+    exportTo("pkg-whole", [fig], false);
+
+    // 2. three poses, each sent as a pose update
+    let seed = 14200;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    const POS = ["getXPosControl", "getYPosControl", "getZPosControl"];
+    function makePose(amp, k, translate) {
+        const p = { rot: bones.map(function () { return [amp * rnd(), amp * rnd(), amp * rnd()]; }), pos: {}, node: null,
+            sliders: {} };
+        Object.keys(SLIDER_VALUES).forEach(function (n) { p.sliders[n] = SLIDER_VALUES[n] * k / 3; });
+        if (translate) {
+            p.pos = { hip: [3, -4, 2], l_shoulder: [0.5, 0.3, -0.2] };
+            p.node = { x: 20, z: -10, yRot: 30 };
+        }
+        return p;
+    }
+    const ZERO = { rot: bones.map(function () { return [0, 0, 0]; }), pos: {}, node: null, sliders: {} };
+    Object.keys(SLIDER_VALUES).forEach(function (n) { ZERO.sliders[n] = 0; });
+    const POSES = { pose1: makePose(10, 1, false), pose2: makePose(30, 2, false), pose3: makePose(45, 3, true) };
+    function setPose(p) {
+        bones.forEach(function (b, i) {
+            ROT.forEach(function (g, k) { b[g]().setValue(p.rot[i][k]); });
+            const t = p.pos[String(b.getName())] || [0, 0, 0];
+            POS.forEach(function (g, k) { b[g]().setValue(t[k]); });
+        });
+        fig.getXPosControl().setValue(p.node ? p.node.x : 0);
+        fig.getZPosControl().setValue(p.node ? p.node.z : 0);
+        fig.getYRotControl().setValue(p.node ? p.node.yRot : 0);
+        Object.keys(p.sliders).forEach(function (n) {
+            const prop = fig.findProperty(n);
+            if (!prop) { throw new Error("no property " + n); }
+            prop.setValue(p.sliders[n]);
+        });
+    }
+    ["pose1", "pose2", "pose3"].forEach(function (name) {
+        step("set_" + name, function () { setPose(POSES[name]); });
+        exportTo("pkg-" + name, name === "pose2" && shirt ? [shirt] : [fig], true);
+        step("truth_" + name, function () { record(name); });
+        if (name === "pose1") {
+            step("actionScript", function () {
+                Scene.selectAllNodes(false);
+                fig.select(true);
+                Scene.setPrimarySelection(fig);
+                const s = new DzScript();
+                if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+                    throw new Error("could not load Send to Blender.dsa");
+                }
+                out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-pose-action", sliders: sliders,
+                    poseOnly: true }]));
+            });
+        }
+    });
+    step("pose_back", function () { setPose(ZERO); });
+
+    // 3. negative control: a body morph dialled since pkg-whole (the one moving the most vertices of those looked at)
+    const morph = step("pickMorph", function () {
+        const obj = fig.getObject();
+        const cands = [];
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph")) { continue; }
+            const ctl = m.getValueControl();
+            if (String(ctl.getPath()).indexOf("/Actor/") !== 0 || ctl.isHidden() || ctl.getNumControllers() > 0
+                || ctl.getMax() < 1 || ctl.getValue() !== 0) {
+                continue;
+            }
+            cands.push(m);
+        }
+        cands.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+        let best = null, most = 0;
+        const stride = Math.max(1, Math.floor(cands.length / 40));
+        for (let i = 0; i < cands.length; i += stride) {
+            const d = cands[i].getDeltas();
+            if (d.usesDeferredLoading()) { d.loadDeltas(); }
+            if (d.getNumDeltas() > most) { most = d.getNumDeltas(); best = cands[i]; }
+        }
+        out.info.changedMorph = { name: best ? String(best.getName()) : null, deltas: most };
+        return best;
+    });
+    if (morph) {
+        step("dialMorph", function () { morph.getValueControl().setValue(0.6); });
+        exportTo("pkg-pose-changed", [fig], true);
+        step("undialMorph", function () { morph.getValueControl().setValue(0); });
+    }
+
+    // 4. an animation, sent as a pose update with animation
+    const T = function (f) { return f * Scene.getTimeStep(); };
+    step("keys", function () {
+        let s = 20261208;
+        function random() { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; }
+        function keys(count, lo, hi) {
+            const frames = { 0: true };
+            while (Object.keys(frames).length < count) { frames[Math.floor(random() * (LAST + 1))] = true; }
+            return Object.keys(frames).map(Number).sort(function (a, b) { return a - b; }).map(function (f, i) {
+                return [f, i === 0 ? 0 : lo + (hi - lo) * random()];
+            });
+        }
+        const keyed = [];
+        ANIM_BONES.forEach(function (name) {
+            const b = byName[name];
+            if (!b) { throw new Error("no bone " + name); }
+            ROT.forEach(function (g) { keyed.push([b[g](), keys(3 + Math.floor(random() * 3), -25, 25)]); });
+        });
+        keyed.push([byName.hip.getXPosControl(), keys(4, -6, 6)]);
+        keyed.push([byName.hip.getYPosControl(), keys(4, -8, 3)]);
+        keyed.push([fig.getXPosControl(), [[0, 0], [15, 30], [29, 60]]]);
+        keyed.push([fig.getYRotControl(), [[0, 0], [14, 60], [29, 120]]]);
+        keyed.push([fig.findProperty("body_ctrl_WaistBend"), [[0, 0], [15, 0.6], [29, 0]]]);
+        keyed.forEach(function (k) { k[1].forEach(function (fv) { k[0].setValue(T(fv[0]), fv[1]); }); });
+        Scene.setAnimRange(new DzTimeRange(T(0), T(LAST)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(LAST)));
+        Scene.setTime(T(CURRENT));
+        out.info.keyedProperties = keyed.length;
+    });
+    exportTo("pkg-anim", [fig], true, true);
+    step("truth_anim", function () {
+        const lods = family.map(function (n) {
+            const sh = n.getObject().getCurrentShape();
+            const c = sh.getLODControl ? sh.getLODControl() : null;
+            return [c, c ? c.getValue() : 0];
+        });
+        try {
+            ANIM_FRAMES.forEach(function (f) {
+                Scene.setTime(T(f));
+                record("frame-" + f);
+            });
+        } finally {
+            Scene.setTime(T(0)); // frame 0 first: set at another time, Daz would key the level there
+            lods.forEach(function (l) { if (l[0] && l[0].getValue() !== l[1]) { l[0].setValue(l[1]); } });
+            Scene.setTime(T(CURRENT));
+        }
+    });
+    out.info.animFrames = ANIM_FRAMES;
+
+    out.ok = h.noErrors(out) && Object.keys(out.exports).every(function (k) {
+        return out.exports[k] && out.exports[k].ok;
+    });
+    finish();
+})();

@@ -1,0 +1,221 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 19): what Daz's cameras, lights and environment hold in DS 6.26, before the exporter reads them.
+// Loads no content. Records, for a new DzBasicCamera, DzPointLight, DzSpotLight, DzDistantLight, DzEnvironmentNode and
+// DzTonemapperNode (and the scene's existing ones, if any): every property (name, label, class, value, min, max,
+// clamped, whether it can be keyed) and the script methods the object has; for the camera, the getters' results at
+// focal lengths 18/50/135 mm and two frame widths, with the render's Pixel Size square, landscape and portrait (does
+// any getter change with the aspect?); keys on Focal Length at frames 0 and 10 read back at frame 5 (how animation is
+// read); and the camera's world transform before and after turning it.
+// Run: cargo xtask daz-run --script tests\daz\probe_cameras.dsa --instance Cameras
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, timings: {}, errors: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out, "info");
+
+    function val(v) {
+        if (v === null || v === undefined) { return null; }
+        if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") { return v; }
+        try {
+            if (v.red !== undefined) { return [v.red, v.green, v.blue]; }
+            if (v.x !== undefined && v.y !== undefined) { return v.z !== undefined ? [v.x, v.y, v.z] : [v.x, v.y]; }
+            if (v.width !== undefined) { return [v.width, v.height]; }
+        } catch (e) { /* fall through */ }
+        return String(v);
+    }
+
+    function properties(obj) {
+        const r = [];
+        for (let i = 0; i < obj.getNumProperties(); i++) {
+            const p = obj.getProperty(i);
+            const e = { name: String(p.getName()), label: String(p.getLabel()), cls: String(p.className()) };
+            try { e.path = String(p.getPath()); } catch (x) { /* no path */ }
+            try {
+                if (p.inherits("DzFloatColorProperty")) { e.value = val(p.getColorValue()); e.float = val(p.getFloatColorValue()); }
+                else if (p.inherits("DzColorProperty")) { e.value = val(p.getColorValue()); }
+                else if (p.inherits("DzEnumProperty")) {
+                    e.value = p.getValue();
+                    e.items = [];
+                    for (let k = 0; k < p.getNumItems(); k++) { e.items.push(String(p.getItem(k))); }
+                } else if (p.inherits("DzStringProperty")) { e.value = String(p.getValue()); }
+                else if (p.inherits("DzImageProperty")) { const im = p.getValue(); e.value = im ? String(im.getFilename()) : null; }
+                else if (p.getValue) { e.value = val(p.getValue()); }
+            } catch (x) { e.value_error = String(x); }
+            try { if (p.getMin) { e.min = p.getMin(); e.max = p.getMax(); } } catch (x) { /* none */ }
+            try { if (p.isClamped) { e.clamped = p.isClamped(); } } catch (x) { /* none */ }
+            try { if (p.canAnimate) { e.animatable = p.canAnimate(); } } catch (x) { /* none */ }
+            try { if (p.isHidden) { e.hidden = p.isHidden(); } } catch (x) { /* none */ }
+            try { if (p.getDoubleValue && p.inherits("DzFloatProperty")) { e.display_units = String(p.getDisplayAsPercent ? p.getDisplayAsPercent() : ""); } } catch (x) { /* none */ }
+            r.push(e);
+        }
+        return r;
+    }
+
+    function methods(obj) {
+        const r = [];
+        for (const k in obj) {
+            try { if (typeof obj[k] === "function") { r.push(k); } } catch (e) { /* skip */ }
+        }
+        return r.sort();
+    }
+
+    function matrix(node) {
+        const m = node.getWSTransform();
+        return [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34]];
+    }
+
+    function getters(cam) {
+        const r = {};
+        ["getFocalLength", "getFrameWidth", "getFieldOfView", "getAspectRatio", "getNearClippingPlane",
+         "getFarClippingPlane", "getFocalDistance", "getDepthOfField", "getFStop", "getLensShiftX", "getLensShiftY",
+         "getPixelAspect", "getType", "getAperture", "getAperatureBlades", "getAperatureBladeRotation", "getHeadlampMode",
+         "isPerspective", "isOrthographic", "getOrthoWidth"].forEach(function (g) {
+            if (typeof cam[g] !== "function") { return; }
+            try { r[g] = val(cam[g]()); } catch (e) { r[g] = "error: " + e; }
+        });
+        return r;
+    }
+
+    function renderElement(name) {
+        const els = App.getRenderMgr().getRenderElementObjects();
+        for (let i = 0; i < els.length; i++) {
+            if (String(els[i].getName()) === name) { return els[i]; }
+        }
+        return null;
+    }
+
+    function findProp(holder, name) {
+        for (let i = 0; i < holder.getNumProperties(); i++) {
+            const p = holder.getProperty(i);
+            if (String(p.getName()) === name) { return p; }
+        }
+        return null;
+    }
+
+    function setPixelSize(w, h) {
+        const g = renderElement("General Render");
+        const c = g ? findProp(g, "Constrain Proportions") : null;
+        if (c) { c.setValue(false); }
+        const ps = g ? findProp(g, "Pixel Size") : null;
+        if (ps) { ps.setValue(new Point(w, h)); }
+        const opts = App.getRenderMgr().getRenderOptions();
+        return { pixel: ps ? val(ps.getValue()) : null, aspect: [opts.aspectWidth, opts.aspectHeight],
+                 image: val(opts.imageSize) };
+    }
+
+    let cam = null;
+    step("camera_new", function () {
+        cam = new DzBasicCamera();
+        cam.setName("probe_cam");
+        cam.setLabel("probe_cam");
+        Scene.addNode(cam);
+    });
+
+    step("existing", function () {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            r.push({ label: String(n.getLabel()), cls: String(n.className()) });
+        }
+        return r;
+    });
+
+    if (cam) {
+        step("camera_class", function () {
+            const r = [];
+            ["DzNode", "DzCamera", "DzBasicCamera", "DzLight"].forEach(function (c) { if (cam.inherits(c)) { r.push(c); } });
+            return { cls: String(cam.className()), inherits: r };
+        });
+        step("camera_properties", function () { return properties(cam); });
+        step("camera_methods", function () { return methods(cam); });
+        step("camera_getters_default", function () { return getters(cam); });
+        step("camera_aspects", function () {
+            const r = [];
+            [[1000, 1000], [1600, 900], [900, 1600]].forEach(function (s) {
+                const size = setPixelSize(s[0], s[1]);
+                [18, 50, 135].forEach(function (f) {
+                    cam.getFocalLengthControl().setValue(f);
+                    [36, 24].forEach(function (fw) {
+                        let fwOk = null;
+                        try { cam.getFrameWidthControl().setValue(fw); fwOk = cam.getFrameWidthControl().getValue(); } catch (e) { fwOk = String(e); }
+                        r.push({ pixel: s, size: size, focal: f, frame_width: fwOk, getters: getters(cam) });
+                    });
+                });
+            });
+            setPixelSize(1000, 1000);
+            return r;
+        });
+        step("camera_animation", function () {
+            const fl = cam.getFocalLengthControl();
+            const tick = Scene.getTimeStep();
+            const r = { time_step: val(tick) };
+            try {
+                fl.setValue(Scene.getAnimRange().start, 35);
+                fl.setValue(Scene.getAnimRange().start + tick * 10, 85);
+                r.keys = fl.getNumKeys ? fl.getNumKeys() : null;
+                r.at0 = fl.getValue(Scene.getAnimRange().start);
+                r.at5 = fl.getValue(Scene.getAnimRange().start + tick * 5);
+                r.at10 = fl.getValue(Scene.getAnimRange().start + tick * 10);
+                r.range = [val(Scene.getAnimRange().start), val(Scene.getAnimRange().end)];
+                r.interp = fl.getKeyInterpolation ? String(fl.getKeyInterpolation(0)) : null;
+            } catch (e) { r.error = String(e); }
+            return r;
+        });
+        step("camera_transform", function () {
+            const r = { rest: matrix(cam) };
+            cam.getXPosControl().setValue(10); cam.getYPosControl().setValue(150); cam.getZPosControl().setValue(300);
+            cam.getXRotControl().setValue(-10); cam.getYRotControl().setValue(30); cam.getZRotControl().setValue(5);
+            r.turned = matrix(cam);
+            r.rotation_order = String(cam.getRotationOrder ? cam.getRotationOrder() : "");
+            try { r.origin = val(cam.getOrigin()); } catch (e) { r.origin = String(e); }
+            return r;
+        });
+    }
+
+    ["DzPointLight", "DzSpotLight", "DzDistantLight"].forEach(function (cls) {
+        step(cls, function () {
+            const l = eval("new " + cls + "()");
+            l.setName("probe_" + cls);
+            Scene.addNode(l);
+            const inh = [];
+            ["DzLight", "DzDistantLight", "DzSpotLight", "DzPointLight", "DzAreaLight"].forEach(function (c) { if (l.inherits(c)) { inh.push(c); } });
+            const r = { cls: String(l.className()), inherits: inh, properties: properties(l), methods: methods(l) };
+            const g = {};
+            ["getDiffuseColor", "getIntensity", "getShadowType", "getSpreadAngle", "getConeAngle", "getPenumbraAngle",
+             "getFalloffStart", "getFalloffEnd", "getDecay", "getLightColor"].forEach(function (k) {
+                if (typeof l[k] === "function") { try { g[k] = val(l[k]()); } catch (e) { g[k] = "error: " + e; } }
+            });
+            r.getters = g;
+            return r;
+        });
+    });
+
+    ["DzEnvironmentNode", "DzTonemapperNode"].forEach(function (cls) {
+        step(cls, function () {
+            let n = null;
+            for (let i = 0; i < Scene.getNumNodes(); i++) {
+                if (Scene.getNode(i).inherits(cls)) { n = Scene.getNode(i); break; }
+            }
+            const existed = n !== null;
+            if (!n) {
+                n = eval("new " + cls + "()");
+                Scene.addNode(n);
+            }
+            return { existed: existed, cls: String(n.className()), properties: properties(n), methods: methods(n) };
+        });
+    });
+
+    step("render_general", function () {
+        const g = renderElement("General Render");
+        return g ? properties(g) : null;
+    });
+
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out);
+})();

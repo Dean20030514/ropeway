@@ -1,0 +1,190 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 8.3, second): probe_hd.dsa found that getCachedGeom() keeps the base resolution (25182 vertices on
+// Genesis 9) at High Resolution with View SubD Level 1-3 after forceCacheUpdate(node, false). This tries the other ways
+// to get Daz's subdivided mesh from DAZ Script and records the vertex and facet counts of each: forceCacheUpdate(node,
+// true) (isRender), node.finalize(true, true), processEvents() before reading, and the cached mesh's own SubD state.
+// For the first way that subdivides, dumps the cached meshes at levels 1-3 (same file layout as probe_hd.dsa) and how an
+// HD morph (body_bs_Navel_HD3) changes them. Dumps are derived from Daz content: work/ only, never committed.
+// Run: cargo xtask daz-run --script tests\daz\probe_hd2.dsa --instance Hd --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {}, dumps: {} };
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+
+    function writeText(name, text) {
+        const f = new DzFile(dir + "/" + name);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text);
+        f.close();
+    }
+    function writeBinary(name, buffer) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { throw new Error("cannot write " + name); }
+        const n = f.writeBytes(buffer);
+        f.close();
+        if (n !== buffer.byteLength) { throw new Error("short write " + name); }
+    }
+    function tryCall(label, fn) {
+        try { return fn(); } catch (e) { out.errors[label] = String(e); return undefined; }
+    }
+    function readMesh(mesh, withUV) {
+        let t = Date.now();
+        const nv = mesh.getNumVertices();
+        const v = new Float32Array(nv * 3);
+        for (let i = 0; i < nv; i++) {
+            const p = mesh.getVertex(i);
+            v[i * 3] = p.x; v[i * 3 + 1] = p.y; v[i * 3 + 2] = p.z;
+        }
+        const vertMs = Date.now() - t;
+        t = Date.now();
+        const nf = mesh.getNumFacets();
+        const f = new Int32Array(nf * 4);
+        const uvf = withUV ? new Int32Array(nf * 4) : null;
+        for (let i = 0; i < nf; i++) {
+            const fc = mesh.getFacet(i);
+            f[i * 4] = fc.vertIdx1; f[i * 4 + 1] = fc.vertIdx2; f[i * 4 + 2] = fc.vertIdx3; f[i * 4 + 3] = fc.vertIdx4;
+            if (uvf) {
+                uvf[i * 4] = fc.uvwIdx1; uvf[i * 4 + 1] = fc.uvwIdx2; uvf[i * 4 + 2] = fc.uvwIdx3; uvf[i * 4 + 3] = fc.uvwIdx4;
+            }
+        }
+        const facetMs = Date.now() - t;
+        let uv = null;
+        if (withUV) {
+            const set = mesh.getUVs();
+            const n = set ? set.getNumValues() : 0;
+            uv = new Float32Array(n * 2);
+            for (let i = 0; i < n; i++) { const p = set.getPnt2Vec(i); uv[i * 2] = p.x; uv[i * 2 + 1] = p.y; }
+        }
+        return { nv: nv, nf: nf, v: v, f: f, uv: uv, uvf: uvf, vertMs: vertMs, facetMs: facetMs };
+    }
+    function dump(tag, m) {
+        writeBinary(tag + "-v.bin", m.v.buffer);
+        writeBinary(tag + "-f.bin", m.f.buffer);
+        const d = { vertices: m.nv, facets: m.nf, v: tag + "-v.bin", f: tag + "-f.bin" };
+        if (m.uv) {
+            writeBinary(tag + "-uv.bin", m.uv.buffer);
+            writeBinary(tag + "-uvf.bin", m.uvf.buffer);
+            d.uv = tag + "-uv.bin"; d.uvf = tag + "-uvf.bin"; d.uvs = m.uv.length / 2;
+        }
+        out.dumps[tag] = d;
+    }
+    function moved(a, b, n) {
+        let c = 0, mx = 0;
+        for (let i = 0; i < n; i++) {
+            const dx = a[i * 3] - b[i * 3], dy = a[i * 3 + 1] - b[i * 3 + 1], dz = a[i * 3 + 2] - b[i * 3 + 2];
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > 1e-5) { c++; }
+            if (d > mx) { mx = d; }
+        }
+        return { count: c, max: mx };
+    }
+
+    try {
+        App.getContentMgr().openFile(lib + "Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const fig = Scene.findNode("Genesis9");
+        const obj = fig.getObject();
+        const shape = obj.getCurrentShape();
+        const lod = shape.getLODControl();
+        const view = shape.getSubDLevelControl();
+        const render = shape.getSubDRenderLevelControl();
+        const saved = [lod.getValue(), view.getValue(), render.getValue()];
+        out.info.saved = saved;
+
+        function state(c) {
+            return {
+                vertices: c.getNumVertices(), facets: c.getNumFacets(),
+                subdEnabled: tryCall("isSubDivisionEnabled", function () { return c.isSubDivisionEnabled(); }),
+                subdLevel: tryCall("getCurrentSubDivisionLevel", function () { return c.getCurrentSubDivisionLevel(); }),
+            };
+        }
+        function setLevel(L) { lod.setValue(1); view.setValue(L); render.setValue(L); }
+
+        out.info.modes = {};
+        setLevel(2);
+        obj.forceCacheUpdate(fig, false);
+        out.info.modes.viewNoEvents = state(obj.getCachedGeom());
+        processEvents();
+        out.info.modes.viewAfterEvents = state(obj.getCachedGeom());
+        let t = Date.now();
+        obj.forceCacheUpdate(fig, true);
+        out.info.modes.renderCache = state(obj.getCachedGeom());
+        out.info.modes.renderCache.ms = Date.now() - t;
+        obj.forceCacheUpdate(fig, false);
+        out.info.modes.backToView = state(obj.getCachedGeom());
+        t = Date.now();
+        tryCall("finalize", function () { fig.finalize(true, true); });
+        out.info.modes.finalizeRender = state(obj.getCachedGeom());
+        out.info.modes.finalizeRender.ms = Date.now() - t;
+        tryCall("finalize2", function () { fig.finalize(false, true); });
+        out.info.modes.finalizeView = state(obj.getCachedGeom());
+
+        // which way subdivides
+        const base = obj.getCurrentShape().getGeometry().getNumVertices();
+        const ways = [
+            ["renderCache", function () { obj.forceCacheUpdate(fig, true); }],
+            ["finalizeRender", function () { fig.finalize(true, true); }],
+            ["viewAfterEvents", function () { obj.forceCacheUpdate(fig, false); processEvents(); }],
+        ];
+        const way = ways.filter(function (w) { return out.info.modes[w[0]].vertices > base; })[0];
+        out.info.way = way ? way[0] : null;
+        if (way) {
+            lod.setValue(0);
+            obj.forceCacheUpdate(fig, false);
+            const l0 = readMesh(obj.getCachedGeom(), true);
+            dump("cached-L0", l0);
+            const base0 = readMesh(obj.getCurrentShape().getGeometry(), true);
+            dump("base", base0);
+            const cached = {};
+            out.info.levels = [];
+            [1, 2, 3].forEach(function (L) {
+                setLevel(L);
+                t = Date.now();
+                way[1]();
+                const c = obj.getCachedGeom();
+                const cacheMs = Date.now() - t;
+                const m = readMesh(c, L <= 2);
+                cached[L] = m;
+                out.info.levels.push({
+                    level: L, cacheMs: cacheMs, vertMs: m.vertMs, facetMs: m.facetMs, state: state(c),
+                    firstVsL0: moved(m.v, l0.v, Math.min(l0.nv, m.nv)),
+                    firstFacets: Array.prototype.slice.call(m.f, 0, 32),
+                });
+                dump("cached-L" + L, m);
+            });
+            // HD effect: body_bs_Navel_HD3 (on at load) to 0, at level 3 and at the base resolution
+            const navel = obj.findModifier("body_bs_Navel_HD3");
+            if (navel) {
+                const prop = navel.getValueControl();
+                const was = prop.getRawValue();
+                prop.setValue(was === 0 ? 1 : 0);
+                processEvents();
+                setLevel(3);
+                way[1]();
+                const m3 = readMesh(obj.getCachedGeom(), false);
+                lod.setValue(0);
+                obj.forceCacheUpdate(fig, false);
+                const m0 = readMesh(obj.getCachedGeom(), false);
+                out.info.hdFlip = {
+                    morph: "body_bs_Navel_HD3", from: was, to: prop.getRawValue(),
+                    level3: moved(m3.v, cached[3].v, Math.min(m3.nv, cached[3].nv)),
+                    base: moved(m0.v, l0.v, Math.min(m0.nv, l0.nv)),
+                };
+                dump("cached-L3-flip", m3);
+                prop.setValue(was);
+                processEvents();
+            }
+        }
+        lod.setValue(saved[0]); view.setValue(saved[1]); render.setValue(saved[2]);
+        obj.forceCacheUpdate(fig, false);
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    out.ok = !out.errors.main;
+    writeText("result.json", JSON.stringify(out, null, 1));
+    writeText("done.json", "{}");
+})();

@@ -1,0 +1,477 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 21.1 acceptance 2 and 3, Daz side. Loads Genesis 9 (with its eyes, mouth, eyelashes, brows and tear) and
+// the G9 Base Shorts, read only; every bone rotation's own value at 0.
+//   mode "export": dials the shape SEND gives (a character controller, Base Feminine, Proportion Head and Foot Size),
+//                  lists dbb_export.js shapeGroups() (what the Send to Blender dialog shows) and builds the dialog's
+//                  shape group widgets without showing them; exports pkg-figure (every shape group kept adjustable);
+//                  loads the G9 Base Shirt and exports pkg-shape (the whole family, every shape group), pkg-baked (no
+//                  group: everything baked) and, with the exporter of job.oldExporter (the one before plan item 21.1),
+//                  pkg-old; records what Daz shows in truth-export.json. Plan items 12.4, 14.2 and 14.3: pkg-attach
+//                  (the shirt alone: fitted_to names Genesis 9), pkg-pose (POSE only, poseOnly) and truth-pose.json,
+//                  pkg-topup (one pose control group added, slidersOnly) and pkg-full (the whole family with the shape
+//                  groups and that group), and a slider update with a shape group, which the exporter must refuse.
+//   mode "check":  for each combination file tests/blender/check_shape_g9.py wrote (job field "combos"), sets each
+//                  combination's shape sliders' own values and the own rotations it gives (every other rotation 0;
+//                  limits and locks off on the bones it turns, as Blender's limits are off), and records what Daz
+//                  shows in ds-<combination file>/<label>.json.
+//   mode "apply" (plan item 21.2 acceptance 2 and 3): dials SEND, exports pkg-figure (before the shirt) and pkg-shape
+//                  (every shape group), then job.count (5) random shapes (seed job.seed; each a character
+//                  controller and 7 other shape sliders of pkg-shape's, the rest as SEND) and at each the whole family
+//                  as pkg-v<i>, what "Send to Blender" gives at that shape. At v0 also 12.4's pkg-attach-v0 (the shirt
+//                  alone), 14.3's pkg-topup-v0 and pkg-full-v0, 14.2's pkg-pose-v0 (POSE only) and truth-pose-v0.json;
+//                  back at SEND, pkg-pose-sent and pkg-attach-sent, which a figure with v0 applied in Blender refuses.
+//                  The shapes go into result.json info.shapes.
+//   mode "back" (plan item 21.2 acceptance 2): for each combination file tests/blender/apply_shape_g9.py wrote (job
+//                  field "combos"), from the shape sent (SEND, no pose; every rotation limit off, as in Blender) loads
+//                  each combination's package with Load from Blender's loader (dbb_import.js loadPackage: the shape
+//                  preset, then the pose) and records ds-<combination file>/<label>.json with every shape slider's
+//                  own value; then, from SEND again, loads its shape preset and its pose preset as double clicks do
+//                  (openFile only) and records ds-<combination file>-direct/<label>.json.
+// A record: { label, vertices: { node name: [x, y, z, ...] } (cached base-resolution geometry, cm), bones:
+//   { "Genesis9/bone": [m11, m12, m13, m14, m21, ..., m34, ox, oy, oz] } (world transform; current centre: a rest
+//   point p lands at M (p - o)), values: { control id: value }, own: { slider id: own value } }, for
+//   tests/daz/check_shape_g9.py, tests/daz/check_apply_g9.py and tests/blender/check_shape_g9.py.
+// Run: cargo xtask daz-run --script tests\daz\shape_g9.dsa --instance Shape211 --job <job.json>
+//      --timeout 2400, job.json {"mode": "export", "oldExporter": "<dbb_export.js from before plan item 21.1>"},
+//      {"mode": "check", "combos": ["<run>/shape-combos-5.2.5 LTS.json", ...]}, {"mode": "apply"} or
+//      {"mode": "back", "combos": ["<apply run>/apply-combos-5.2.5 LTS.json", ...]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
+    const SHORTS = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shorts.duf";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const SEND = {
+        "Genesis9:Kat_figure_ctrl_Character": 0.6, // centres, ends, bone and figure scale, the hip
+        "Genesis9:BaseFeminine_figure_ctrl_Character": 0.3,
+        "Genesis9:head_ctrl_ProportionHeadSize_scl": 0.4,
+        "Genesis9:body_ctrl_ProportionFootSize": -0.3,
+    };
+    // plan item 14.2: the pose of pkg-pose (Daz degrees)
+    const POSE = { l_upperarm: [10, -15, -40], l_forearm: [0, -60, 0], r_thigh: [-50, 0, 10], r_shin: [70, 0, 0],
+        head: [15, 20, 0], spine2: [10, 0, 5] };
+    const out = { ok: false, mode: job.mode, errors: {}, timings: {}, info: {}, exports: {} };
+    const step = h.stepper(out);
+    const finish = function (extra) { h.finish(dbb, dir, out, extra || {}); };
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+    function followersOf(fig) {
+        const list = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                list.push(n);
+            }
+        }
+        return list;
+    }
+    function loadOnto(fig, path) {
+        const before = {};
+        followersOf(fig).forEach(function (n) { before[String(n.getName())] = true; });
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(path, true);
+        processEvents();
+        const added = followersOf(fig).filter(function (n) { return !before[String(n.getName())]; });
+        if (added.length !== 1) { throw new Error(path + ": " + added.length + " new followers"); }
+        return added[0];
+    }
+
+    step("load", function () { App.getContentMgr().openFile(G9, false); processEvents(); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const figName = String(fig.getName());
+    const shorts = step("loadShorts", function () { return loadOnto(fig, SHORTS); });
+    if (!shorts) { finish(); return; }
+    const bones = {}, byName = {};
+    fig.getAllBones().forEach(function (b) {
+        bones[figName + "/" + b.getName()] = b;
+        byName[String(b.getName())] = b;
+    });
+    const obj = fig.getObject();
+    function propOf(id) {
+        const k = id.lastIndexOf(":");
+        const owner = id.slice(0, k), name = id.slice(k + 1);
+        let o = byName[owner] || null;
+        if (!o && owner === figName) { o = fig; }
+        if (!o) {
+            const m = obj.findModifier(owner);
+            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
+            o = m;
+        }
+        return o && o.findProperty ? o.findProperty(name) : null;
+    }
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    function record(label, ids, ownIds) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const family = [fig].concat(followersOf(fig));
+        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
+        const bonesTxt = Object.keys(bones).map(function (key) {
+            const b = bones[key];
+            const m = b.getWSTransform();
+            const o = b.getOrigin();
+            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
+            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
+        });
+        const values = {}, own = {};
+        (ids || []).forEach(function (id) {
+            const p = propOf(id);
+            values[id] = p ? p.getValue() : null;
+        });
+        (ownIds || []).forEach(function (id) {
+            const p = propOf(id);
+            own[id] = p ? p.getRawValue() : null;
+        });
+        return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
+            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + ",\"own\":"
+            + dbb.asciiJson(own, false) + "}";
+    }
+    const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
+    function setRotations(rot, unlimit) {
+        // own rotations: rot's bones as given, every other bone at 0
+        fig.getAllBones().forEach(function (b) {
+            const r = rot[String(b.getName())] || [0, 0, 0];
+            ROT.forEach(function (g, k) {
+                const p = b[g]();
+                if (unlimit && r[k] !== 0) {
+                    if (p.isClamped && p.isClamped()) { p.setIsClamped(false); }
+                    if (p.isLocked && p.isLocked()) { p.lock(false); }
+                }
+                if (p.getRawValue() !== r[k]) { p.setValue(r[k]); }
+            });
+        });
+    }
+
+    function zeroPose() {
+        out.info.nonZeroAtLoad = [];
+        fig.getAllBones().forEach(function (b) {
+            ROT.forEach(function (g) {
+                const c = b[g]();
+                if (c.getValue() !== 0) {
+                    out.info.nonZeroAtLoad.push([String(b.getName()), g, c.getValue()]);
+                    c.setValue(0);
+                }
+            });
+        });
+    }
+    function dialSend() {
+        out.info.dialled = {};
+        Object.keys(SEND).forEach(function (id) {
+            const p = propOf(id);
+            if (!p) { throw new Error(id + " not found"); }
+            p.setValue(SEND[id]);
+            out.info.dialled[id] = p.getValue();
+        });
+        out.info.figureScale = fig.getScaleControl().getValue();
+        processEvents();
+    }
+    function summary(r) {
+        return r ? { ok: r.ok, timings: r.timings, warnings: r.warnings.slice(0, 60), warningCount: r.warnings.length,
+            objects: r.objects } : null;
+    }
+    function exportTo(name, nodes, sliders, more, exporter) {
+        const opts = { folder: dir + "/" + name, nodes: nodes, morphs: [], activeMorphs: false, sliders: sliders };
+        Object.keys(more || {}).forEach(function (k) { opts[k] = more[k]; });
+        out.exports[name] = summary(step("export_" + name, function () {
+            return (exporter || dbb).exportPackage(opts);
+        }));
+    }
+    function smallestPoseGroup() {
+        const groups = step("poseGroups", function () { return dbb.sliderGroups([fig]); }) || [];
+        out.info.poseGroups = groups;
+        return groups.slice().sort(function (a, b) { return a.count - b.count || (a.key < b.key ? -1 : 1); })[0];
+    }
+    function randomShapes(folder, seed, count) {
+        // job.count shapes of pkg-shape's shape sliders: a character controller (0.3 to 1) and 7 others (within -1..1
+        // and their limits), 3 decimals; mulberry32 from `seed`
+        const manifest = readJson(folder + "/manifest.json");
+        const entry = manifest.objects.filter(function (o) { return o.id === figName; })[0];
+        const controls = readJson(folder + "/" + entry.file).controls.filter(function (c) { return c.shape && c.slider; });
+        const byId = {};
+        controls.forEach(function (c) { byId[c.id] = c; });
+        const ids = Object.keys(byId).sort();
+        const characters = ids.filter(function (id) { return /_figure_ctrl_Character$/.test(id); });
+        let a = seed >>> 0;
+        function next() {
+            a = (a + 0x6D2B79F5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        function pick(list) { return list[Math.floor(next() * list.length)]; }
+        function value(id, lo, hi) {
+            const c = byId[id];
+            const x = Math.max(c.min, lo), y = Math.min(c.max, hi);
+            return Math.round((x + (y - x) * next()) * 1000) / 1000;
+        }
+        const shapes = [];
+        for (let i = 0; i < count; i++) {
+            const s = {};
+            const ch = pick(characters);
+            s[ch] = value(ch, 0.3, 1.0);
+            while (Object.keys(s).length < 8) {
+                const id = pick(ids);
+                if (!(id in s)) { s[id] = value(id, -1.0, 1.0); }
+            }
+            shapes.push(s);
+        }
+        return shapes;
+    }
+
+    if (job.mode === "apply") {
+        step("zeroPose", zeroPose);
+        step("dial", dialSend);
+        const groups = step("shapeGroups", function () { return dbb.shapeGroups([fig]); }) || [];
+        out.info.shapeGroups = groups;
+        const keys = groups.map(function (g) { return g.key; });
+        exportTo("pkg-figure", [fig], keys);
+        const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
+        if (!shirt) { finish(); return; }
+        exportTo("pkg-shape", [fig], keys);
+        const count = job.count || 5;
+        const shapes = step("shapes", function () { return randomShapes(dir + "/pkg-shape", job.seed || 20261212, count); })
+            || [];
+        out.info.shapes = shapes;
+        const topup = smallestPoseGroup();
+        out.info.topupGroup = topup ? topup.key : null;
+        shapes.forEach(function (s, i) {
+            const saved = {};
+            step("set_v" + i, function () {
+                Object.keys(s).forEach(function (id) {
+                    const p = propOf(id);
+                    if (!p) { throw new Error(id + " not found"); }
+                    saved[id] = p.getRawValue();
+                    if (p.isLocked && p.isLocked()) { p.lock(false); }
+                    p.setValue(s[id]);
+                });
+                processEvents();
+            });
+            exportTo("pkg-v" + i, [fig], keys);
+            if (i === 0) {
+                exportTo("pkg-attach-v0", [shirt], keys);
+                if (topup) {
+                    exportTo("pkg-topup-v0", [fig], [topup.key], { slidersOnly: true });
+                    exportTo("pkg-full-v0", [fig], keys.concat([topup.key]));
+                }
+                step("pose_v0", function () { setRotations(POSE, false); });
+                exportTo("pkg-pose-v0", [fig], keys, { poseOnly: true });
+                step("truthPose_v0", function () { dbb.writeText(dir + "/truth-pose-v0.json", record("pose-v0", [])); });
+                step("poseBack_v0", function () { setRotations({}, false); });
+            }
+            step("reset_v" + i, function () {
+                Object.keys(saved).forEach(function (id) { propOf(id).setValue(saved[id]); });
+                processEvents();
+            });
+        });
+        step("pose_sent", function () { setRotations(POSE, false); });
+        exportTo("pkg-pose-sent", [fig], keys, { poseOnly: true });
+        step("poseBack_sent", function () { setRotations({}, false); });
+        exportTo("pkg-attach-sent", [shirt], keys);
+        out.info.pose = POSE;
+        out.info.send = SEND;
+        out.ok = h.noErrors(out) && shapes.length === count && !!topup && Object.keys(out.exports).every(function (k) {
+            return out.exports[k] && out.exports[k].ok;
+        });
+        finish();
+        return;
+    }
+
+    if (job.mode === "back") {
+        step("zeroPose", zeroPose);
+        step("dial", dialSend);
+        const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
+        if (!shirt) { finish(); return; }
+        // Blender's limits are off (apply_shape_g9.py): Daz's too, before any value changes
+        step("unlimit", function () {
+            let n = 0;
+            fig.getAllBones().forEach(function (b) {
+                ROT.forEach(function (g) {
+                    const p = b[g]();
+                    if (p.isClamped && p.isClamped()) { p.setIsClamped(false); n++; }
+                    if (p.isLocked && p.isLocked()) { p.lock(false); }
+                });
+            });
+            out.info.unclampedChannels = n;
+        });
+        const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+        const start = {};
+        (job.combos || []).forEach(function (path) {
+            readJson(path).combos.forEach(function (c) {
+                Object.keys(c.sliders).forEach(function (id) {
+                    if (!(id in start)) {
+                        const p = propOf(id);
+                        start[id] = p ? p.getRawValue() : null;
+                    }
+                });
+            });
+        });
+        out.info.missingSliders = Object.keys(start).filter(function (id) { return start[id] === null; });
+        function reset() {
+            Object.keys(start).forEach(function (id) {
+                const p = propOf(id);
+                if (p && p.getRawValue() !== start[id]) { p.setValue(start[id]); }
+            });
+            setRotations({}, false);
+            processEvents();
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+        }
+        (job.combos || []).forEach(function (path) {
+            const base = String(new DzFileInfo(path).fileName()).replace(/\.json$/, "");
+            const folder = dir + "/ds-" + base;
+            step("back_" + base, function () {
+                const data = readJson(path);
+                if (!new DzDir(dir).mkpath(folder) || !new DzDir(dir).mkpath(folder + "-direct")) {
+                    throw new Error("cannot make " + folder);
+                }
+                const loads = [];
+                data.combos.forEach(function (c) {
+                    reset();
+                    const r = dbbIn.loadPackage({ manifest: c.manifest, morphs: false, pose: true, maps: false,
+                        clothing: false });
+                    loads.push({ label: c.label, ok: r.ok, shapes: r.shapes, poses: r.poses,
+                        warningCount: r.warnings.length, warnings: r.warnings.slice(0, 8), ms: r.timings.total });
+                    dbb.writeText(folder + "/" + c.label + ".json",
+                        record(c.label, Object.keys(c.values), Object.keys(c.sliders)));
+                    // as double clicks in the content library load them: the shape preset, then the pose preset
+                    reset();
+                    const assets = dbbIn.readManifest(c.manifest).assets;
+                    ["shape", "pose"].forEach(function (type) {
+                        const a = assets.filter(function (x) { return x.type === type; })[0];
+                        if (!a) { throw new Error(c.label + ": no " + type + " asset"); }
+                        App.getContentMgr().openFile(a.path, true);
+                        processEvents();
+                    });
+                    dbb.writeText(folder + "-direct/" + c.label + ".json",
+                        record(c.label, Object.keys(c.values), Object.keys(c.sliders)));
+                });
+                out.info[base] = { records: loads.length, loads: loads };
+            });
+        });
+        step("resetLast", reset);
+        out.ok = h.noErrors(out) && out.info.missingSliders.length === 0;
+        finish();
+        return;
+    }
+
+    if (job.mode === "export") {
+        step("zeroPose", zeroPose);
+        step("dial", dialSend);
+        const groups = step("shapeGroups", function () { return dbb.shapeGroups([fig]); }) || [];
+        out.info.shapeGroups = groups;
+        const keys = groups.map(function (g) { return g.key; });
+        // the widgets ask() in Send to Blender.dsa builds for the shape groups (the dialog itself needs a click)
+        step("dialog", function () {
+            const dlg = new DzBasicDialog();
+            const box = new DzGroupBox(dlg);
+            box.title = "Shape controls to keep adjustable in Blender (the others are baked at their current value)";
+            const grid = new DzGridLayout(box);
+            out.info.dialogTexts = groups.map(function (g, i) {
+                const cb = new DzCheckBox(box);
+                cb.text = g.key.replace(/^\/Actor\//, "") + " (" + g.count + "): " + g.morphs + " shape keys, "
+                    + (g.bytes / 1048576).toFixed(1) + " MB, " + g.helpers + " helper bones";
+                cb.checked = false;
+                grid.addWidget(cb, Math.floor(i / 2), i % 2);
+                return String(cb.text);
+            });
+            dlg.addWidget(box);
+        });
+        // 12.4's base: Genesis 9 with the shorts, before the shirt
+        exportTo("pkg-figure", [fig], keys);
+        const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
+        if (!shirt) { finish(); return; }
+        out.info.family = [fig].concat(followersOf(fig)).map(function (n) { return String(n.getName()); });
+        exportTo("pkg-shape", [fig], keys);
+        exportTo("pkg-baked", [fig], []);
+        step("oldExporter", function () {
+            if (!job.oldExporter) { throw new Error("job.oldExporter is not set"); }
+            exportTo("pkg-old", [fig], [], {}, require(job.oldExporter));
+        });
+        exportTo("pkg-attach", [shirt], keys);
+        step("truth", function () { dbb.writeText(dir + "/truth-export.json", record("export", [])); });
+        // 14.3: the smallest pose control group, added; and refused with a shape group
+        const topup = smallestPoseGroup();
+        out.info.topupGroup = topup ? topup.key : null;
+        if (topup) {
+            exportTo("pkg-topup", [fig], [topup.key], { slidersOnly: true });
+            exportTo("pkg-full", [fig], keys.concat([topup.key]));
+        }
+        exportTo("pkg-refused", [fig], keys.slice(0, 1), { slidersOnly: true });
+        // 14.2: the pose alone
+        step("pose", function () { setRotations(POSE, false); });
+        exportTo("pkg-pose", [fig], keys, { poseOnly: true });
+        step("truthPose", function () { dbb.writeText(dir + "/truth-pose.json", record("pose", [])); });
+        step("poseBack", function () { setRotations({}, false); });
+        out.info.pose = POSE;
+        out.info.send = SEND;
+        const refused = out.exports["pkg-refused"];
+        out.info.refusedAsExpected = !!refused && !refused.ok && refused.warnings.some(function (w) {
+            return w.indexOf("shape groups cannot be added") >= 0;
+        });
+        out.ok = h.noErrors(out) && out.info.refusedAsExpected && Object.keys(out.exports).every(function (k) {
+            return k === "pkg-refused" || (out.exports[k] && out.exports[k].ok);
+        });
+        finish();
+        return;
+    }
+
+    // ---- mode "check"
+    const shirt = step("loadShirt", function () { return loadOnto(fig, SHIRT); });
+    if (!shirt) { finish(); return; }
+    (job.combos || []).forEach(function (path) {
+        const base = String(new DzFileInfo(path).fileName()).replace(/\.json$/, "");
+        const folder = dir + "/ds-" + base;
+        step("check_" + base, function () {
+            const data = readJson(path);
+            if (!new DzDir(dir).mkpath(folder)) { throw new Error("cannot make " + folder); }
+            const props = {}, missing = {};
+            let records = 0;
+            data.combos.forEach(function (c) {
+                Object.keys(c.sliders).forEach(function (id) {
+                    if (!(id in props)) { props[id] = propOf(id); }
+                    const p = props[id];
+                    if (!p) { missing[id] = true; return; }
+                    if (p.isLocked && p.isLocked()) { p.lock(false); }
+                    p.setValue(c.sliders[id]);
+                });
+                setRotations(c.rotations, true);
+                dbb.writeText(folder + "/" + c.label + ".json", record(c.label, Object.keys(c.values)));
+                records++;
+            });
+            out.info[base] = { records: records, missingSliders: Object.keys(missing) };
+        });
+    });
+    out.ok = h.noErrors(out);
+    finish();
+})();

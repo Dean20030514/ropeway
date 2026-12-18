@@ -1,0 +1,137 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 15.4): does priming every morph at once (one turn of the event loop, primeAutoFollow() since 15.4)
+// project as much onto the followers as priming them one at a time did? Loads Genesis 9 (with the followers it loads
+// with; read only), exports it with every slider group into pkg-perf-1 (the new priming, the session's first export,
+// as tests/daz/perf_g9.dsa does), then primes every morph of Genesis 9 one at a time the way the exporter did before
+// 15.4 (own value 1, and 1 for a multiply link's source at 0; a turn of the event loop; values back), then exports
+// again into pkg-perf-2. The packages must hold the same morphs with the same values (compare them in canonical
+// order: the followers' morph order is the order Daz made them in). The followers' morph names before and after the
+// one-at-a-time pass go into result.json too.
+// Run: cargo xtask daz-run --script tests\daz\probe_prime_batch.dsa --instance Prime --timeout 1800
+// then: cargo xtask blender-run --version all tests/blender/check_perf_g9.py -- --run <run folder> --label after
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, timings: {}, exports: {}, info: {}, followers: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+
+    function folderBytes(path) {
+        const d = new DzDir(path);
+        let n = 0;
+        d.entryList(["*"], DzDir.Files).forEach(function (f) { n += new DzFileInfo(path + "/" + f).size(); });
+        d.entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).forEach(function (s) { n += folderBytes(path + "/" + s); });
+        return n;
+    }
+    function morphs(node) {
+        const obj = node.getObject();
+        const list = [];
+        for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (m.inherits("DzMorph")) {
+                list.push(m);
+            }
+        }
+        return list;
+    }
+    function followers(fig) {
+        const r = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget && n.getFollowTarget()) {
+                r[String(n.getName())] = morphs(n).map(function (m) { return String(m.getName()); }).sort();
+            }
+        }
+        return r;
+    }
+    function exportTo(name, fig, groups) {
+        const r = step("export_" + name, function () {
+            return dbb.exportPackage({ folder: dir + "/" + name, nodes: [fig], morphs: [], activeMorphs: false,
+                sliders: groups.map(function (g) { return g.key; }) });
+        });
+        out.exports[name] = r ? { ok: r.ok, objects: r.objects, warnings: r.warnings.slice(0, 20),
+            warningCount: r.warnings.length, timings: r.timings, bytes: folderBytes(dir + "/" + name) } : null;
+    }
+    function setOwn(prop, value, saved) {
+        const raw = prop.getRawValue ? prop.getRawValue() : prop.getValue();
+        if (raw === value) {
+            return;
+        }
+        const locked = prop.isLocked ? prop.isLocked() : false;
+        if (locked) {
+            prop.lock(false);
+        }
+        saved.push([prop, raw, locked]);
+        prop.setValue(value);
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) {
+        out.errors.load = out.errors.load || "no Genesis9";
+        h.finish(dbb, dir, out);
+        return;
+    }
+    const groups = step("sliders", function () { return dbb.sliderGroups([fig]); }) || [];
+    out.info.groups = groups.length;
+    out.info.sliders = groups.reduce(function (n, g) { return n + g.count; }, 0);
+    out.info.version = String(App.longVersionString);
+
+    exportTo("pkg-perf-1", fig, groups);
+    out.followers.after_batch = followers(fig);
+
+    step("one_at_a_time", function () {
+        let n = 0;
+        morphs(fig).forEach(function (m) {
+            const ctl = m.getValueControl();
+            const saved = [];
+            setOwn(ctl, 1, saved);
+            if (ctl.getValue() === 0) {
+                for (let i = 0; i < ctl.getNumControllers(); i++) {
+                    const c = ctl.getController(i);
+                    const src = c && c.inherits && c.inherits("DzERCLink") && c.type === 3 && c.getProperty
+                        ? c.getProperty() : null; // 3: multiply (dbb_export.js ERC_OPS)
+                    if (src && src.getValue() === 0) {
+                        setOwn(src, 1, saved);
+                    }
+                }
+            }
+            if (saved.length) {
+                processEvents();
+                for (let i = saved.length - 1; i >= 0; i--) {
+                    saved[i][0].setValue(saved[i][1]);
+                    if (saved[i][2]) {
+                        saved[i][0].lock(true);
+                    }
+                }
+                n++;
+            }
+        });
+        processEvents();
+        out.info.one_at_a_time = n;
+    });
+    out.followers.after_one_at_a_time = followers(fig);
+    out.followers.new = {};
+    Object.keys(out.followers.after_one_at_a_time).forEach(function (k) {
+        const had = {};
+        (out.followers.after_batch[k] || []).forEach(function (n) { had[n] = true; });
+        out.followers.new[k] = out.followers.after_one_at_a_time[k].filter(function (n) { return !had[n]; });
+    });
+
+    exportTo("pkg-perf-2", fig, groups);
+
+    out.ok = h.noErrors(out) && Object.keys(out.exports).every(function (k) {
+        return out.exports[k] && out.exports[k].ok;
+    });
+    h.finish(dbb, dir, out);
+})();

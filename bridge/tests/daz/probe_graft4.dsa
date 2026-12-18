@@ -1,0 +1,158 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe 4 (plan item 8.1): why posed G9 Base Shorts (with the Toon Base Shorts graft) differ from what Blender
+// computes from the package. Loads what tests/daz/export_graft.dsa loads (read only), applies its pose3, then records
+// for the shorts and its graft: every modifier (class, name, value, delta count, deltas on probe vertices), the skin
+// binding's enums, and for probe vertices the cached position next to the base vertex plus morph deltas moved by the
+// bones they are weighted to (computed here), so the gap is split into "before skinning" and "skinning".
+// Writes result.json into the run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_graft4.dsa --instance Graft --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9 Toon/Anatomy/Daz Originals/Toon Anatomy/Genesis 9 Toon Eye Socket.duf",
+        "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf",
+    ];
+    const PROBE = { EssentialShortsG9: [8197, 6093, 6088, 5888, 5037, 100], BaseShortsGeoGraft_318: [251, 36, 142] };
+    const out = { ok: false, info: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out);
+    }
+    function vec(v) { return [v.x, v.y, v.z]; }
+
+    step("load", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    // export_graft.dsa's poses, in the same order (the random sequence continues), stopping at pose3
+    step("pose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        let seed = 12345;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        const bones = fig.getAllBones();
+        [{ amp: 10 }, { amp: 30 }, { amp: 45, translate: true }].forEach(function (p) {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(p.amp * rnd());
+                b.getYRotControl().setValue(p.amp * rnd());
+                b.getZRotControl().setValue(p.amp * rnd());
+            });
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+            }
+        });
+        processEvents();
+    });
+
+    function apply(m, p) {
+        return [m.m11 * p[0] + m.m12 * p[1] + m.m13 * p[2] + m.m14,
+            m.m21 * p[0] + m.m22 * p[1] + m.m23 * p[2] + m.m24,
+            m.m31 * p[0] + m.m32 * p[1] + m.m33 * p[2] + m.m34];
+    }
+    Object.keys(PROBE).forEach(function (name) {
+        step(name, function () {
+            const node = Scene.findNode(name);
+            const o = node.getObject();
+            const shape = o.getCurrentShape();
+            const r = { modifiers: [], skin: {}, probes: {} };
+            const verts = PROBE[name];
+            const sums = {};
+            verts.forEach(function (v) { sums[v] = [0, 0, 0]; });
+            for (let i = 0; i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                const rec = { cls: String(m.className()), name: String(m.getName()) };
+                if (m.getValueControl) {
+                    const c = m.getValueControl();
+                    rec.value = c.getValue();
+                    rec.raw = c.getRawValue ? c.getRawValue() : null;
+                    const t = fig.getObject().findModifier(m.getName());
+                    rec.figValue = t && t.getValueControl ? t.getValueControl().getValue() : null;
+                }
+                if (m.getDeltas) {
+                    const d = m.getDeltas();
+                    rec.deltas = d ? d.getNumDeltas() : null;
+                    if (d) {
+                        for (let k = 0; k < d.getNumDeltas(); k++) {
+                            const idx = d.getDeltaIndex(k);
+                            if (sums[idx] !== undefined) {
+                                const dv = d.getDeltaVec(k);
+                                rec["at_" + idx] = vec(dv);
+                                sums[idx][0] += rec.value * dv.x; sums[idx][1] += rec.value * dv.y; sums[idx][2] += rec.value * dv.z;
+                            }
+                        }
+                    }
+                } else if (!/Morph/.test(rec.cls)) {
+                    rec.props = {};
+                    for (let k = 0; k < m.getNumProperties(); k++) {
+                        const p = m.getProperty(k);
+                        rec.props[String(p.getName())] = p.getValue ? String(p.getValue()) : String(p.className());
+                    }
+                }
+                r.modifiers.push(rec);
+            }
+            const sb = node.getSkinBinding ? node.getSkinBinding() : null;
+            if (sb) {
+                r.skin = { mode: sb.getBindingMode(), generalMapMode: sb.getGeneralMapMode(),
+                    instBlended: String(sb.Blended), instGeneral: String(sb.General), instDualQuat: String(sb.DualQuat),
+                    classBlended: String(typeof DzSkinBinding !== "undefined" ? DzSkinBinding.Blended : "n/a"),
+                    numBoneBindings: sb.getNumBoneBindings ? sb.getNumBoneBindings() : null,
+                    scaleMode: sb.getScaleMode ? String(sb.getScaleMode()) : null };
+                const methods = [];
+                for (const k in sb) { if (typeof sb[k] === "function" && /^get|^is|^has/.test(k)) { methods.push(k); } }
+                r.skin.methods = methods;
+            }
+            // probes: base + morphs, then each weighted bone's transform blended linearly (pelvis-only vertices
+            // need no blending)
+            o.forceCacheUpdate(node, false);
+            const geo = shape.getGeometry();
+            const cg = o.getCachedGeom();
+            r.cachedCount = cg.getNumVertices();
+            verts.forEach(function (v) {
+                const base = vec(geo.getVertex(v));
+                const pre = [base[0] + sums[v][0], base[1] + sums[v][1], base[2] + sums[v][2]];
+                const pb = { base: base, morphs: sums[v], cached: vec(cg.getVertex(v)), weights: {} };
+                if (sb) {
+                    for (let k = 0; k < sb.getNumBoneBindings(); k++) {
+                        const bb = sb.getBoneBinding(k);
+                        const w = bb.getWeights ? bb.getWeights() : null;
+                        const wv = w ? w.getFloatWeight(v) : 0;
+                        if (wv) {
+                            const bone = bb.getBone();
+                            const m = bone.getWSTransform();
+                            const c = vec(bone.getOrigin());
+                            pb.weights[String(bone.getName())] = { w: wv,
+                                moved: apply(m, [pre[0] - c[0], pre[1] - c[1], pre[2] - c[2]]) };
+                        }
+                    }
+                }
+                r.probes[v] = pb;
+            });
+            out.info[name] = r;
+        });
+    });
+    finish();
+})();

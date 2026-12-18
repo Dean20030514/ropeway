@@ -1,0 +1,41 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 8.4 acceptance, step 1 of 4: loads Genesis 9 (read only), sets every bone channel to 0 and exports it with
+// daz/Scripts/DazBlenderBridge/dbb_export.js into <run folder>/pkg-rest, for tests/blender/make_clothing_g9.py to make
+// clothing around. Everything is written into the run folder (work/, not committed).
+// Run: cargo xtask daz-run --script tests\daz\export_g9_rest.dsa --instance ClothFig --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, timings: {}, info: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    const step = h.stepper(out);
+
+    step("load", function () { App.getContentMgr().openFile(G9, false); processEvents(); });
+    const fig = Scene.findNode("Genesis9");
+    if (fig) {
+        // Genesis 9 loads with its eyes turned: rest means every channel at 0
+        step("zeroPose", function () {
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                    const c = b[k]();
+                    if (c.getValue() !== 0) { c.setValue(0); }
+                });
+            });
+        });
+        step("export", function () {
+            out.info.export = dbb.exportPackage({ folder: dir + "/pkg-rest", nodes: [fig], morphs: [], activeMorphs: false });
+        });
+    } else {
+        out.errors.load = out.errors.load || "Genesis9 not found";
+    }
+    out.ok = h.noErrors(out) && !!(out.info.export && out.info.export.ok);
+    h.finish(dbb, dir, out);
+})();

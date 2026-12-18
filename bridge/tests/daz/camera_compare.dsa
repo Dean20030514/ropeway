@@ -1,0 +1,193 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 19.1, Iray side: renders the markers of tests/daz/make_camera_job.py through every shot's camera (Iray,
+// uniform dome not drawn: white markers on black), and writes truth.json (each camera's world matrix and the values
+// its properties read back, per rendered frame; the markers' centres) for tests/blender/camera_compare.py. With the
+// job's "export", also writes the packages the Blender side imports. No Daz content is loaded.
+// Run: python -I tests/daz/make_camera_job.py work/camera-job [--export], then
+// cargo xtask daz-run --script tests\daz\camera_compare.dsa --instance Camera --job work\camera-job\job.json --timeout 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, timings: {}, info: { renders: {} }, errors: {}, settings: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
+    const step = h.stepper(out);
+    const truth = { markers: job.markers, dof: job.dof, shots: {}, packages: {} };
+
+    function prop(node, name) {
+        const p = node.findProperty(name);
+        if (!p) { throw new Error(String(node.getName()) + ": no property " + name); }
+        return p;
+    }
+    function setPos(node, p) {
+        node.getXPosControl().setValue(p[0]); node.getYPosControl().setValue(p[1]); node.getZPosControl().setValue(p[2]);
+    }
+
+    function readInt2(p) {
+        try {
+            const v = p.getInt2Value();
+            if (v && v.x !== undefined) { return [v.x, v.y]; }
+            if (v && v.length === 2) { return [v[0], v[1]]; }
+            return "getInt2Value: " + String(v);
+        } catch (e) { return "getInt2Value: " + e; }
+    }
+    function setInt2(p, w, h) {
+        const log = { tries: [] };
+        const tries = [
+            ["setInt2Value(Point)", function () { p.setInt2Value(new Point(w, h)); }],
+            ["setInt2Value(w, h)", function () { p.setInt2Value(w, h); }],
+            ["setInt2Value([w, h])", function () { p.setInt2Value([w, h]); }],
+        ];
+        for (const t of tries) {
+            let err = null;
+            try { t[1](); } catch (e) { err = String(e); }
+            const got = readInt2(p);
+            log.tries.push({ how: t[0], error: err, got: got });
+            if (got && got[0] === w && got[1] === h) { log.worked = t[0]; break; }
+        }
+        return log;
+    }
+
+    // the camera's properties as read back (at the current frame)
+    function readCamera(cam) {
+        const v = function (name) { return prop(cam, name).getValue(); };
+        const r = {
+            matrix: iray.matrixOf(cam),
+            focal_length: v("Focal Length"), frame_width: v("Frame Width"), perspective: !!v("Perspective"),
+            lens_shift: [v("Lens Shift X"), v("Lens Shift Y")], dof: !!v("DOF"), focal_distance: v("Depth of Field"),
+            fstop: v("Aperature"), local_dimensions: !!v("Local Dimensions"), field_of_view: cam.getFieldOfView(),
+            rotation: [cam.getXRotControl().getValue(), cam.getYRotControl().getValue(), cam.getZRotControl().getValue()],
+        };
+        r.pixel_size = readInt2(prop(cam, "Pixel Size"));
+        const global = iray.findIn(iray.renderHolders(), "Pixel Size");
+        r.global_pixel_size = global ? readInt2(global) : null;
+        const opts = App.getRenderMgr().getRenderOptions();
+        r.options_image_size = [opts.imageSize.width, opts.imageSize.height];
+        return r;
+    }
+
+    // a camera at `pos` aimed at `target`, then turned `roll` degrees more about its Z channel; returns its rotation
+    function aim(cam, pos, target, roll) {
+        setPos(cam, pos);
+        cam.getXRotControl().setValue(0); cam.getYRotControl().setValue(0); cam.getZRotControl().setValue(0);
+        cam.aimAt(new DzVec3(target[0], target[1], target[2]));
+        if (roll) { cam.getZRotControl().setValue(cam.getZRotControl().getValue() + roll); }
+        return [cam.getXRotControl().getValue(), cam.getYRotControl().getValue(), cam.getZRotControl().getValue()];
+    }
+
+    function makeCamera(s) {
+        const cam = new DzBasicCamera();
+        cam.setName("dbb_cam_" + s.name);
+        cam.setLabel("dbb_cam_" + s.name);
+        Scene.addNode(cam);
+       prop(cam, "Frame Width").setValue(s.frame_width);
+        prop(cam, "Lens Shift X").setValue(s.shift[0]);
+        prop(cam, "Lens Shift Y").setValue(s.shift[1]);
+        prop(cam, "Perspective").setBoolValue(s.perspective !== false);
+        prop(cam, "DOF").setBoolValue(!!s.dof);
+        if (s.focal_distance) { prop(cam, "Depth of Field").setValue(s.focal_distance); }
+        if (s.dof) {
+            prop(cam, "Depth of Field").setValue(s.dof.focal_distance);
+            prop(cam, "Aperature").setValue(s.dof.fstop);
+        }
+        if (s.local) {
+            prop(cam, "Local Dimensions").setBoolValue(true);
+            prop(cam, "Constrain Proportions").setBoolValue(false);
+            // a DzInt2Property: setValue(number) sets both values (setValue(0, 500), setValue(1, 700) gave 700 x 700,
+            // setValue(Point) 1 x 1), getValue() reads their mean
+            out.info.localSize = setInt2(prop(cam, "Pixel Size"), s.size[0], s.size[1]);
+        }
+        if (s.keys) {
+            // the aim of every key first (aimAt sets the rotation channels' values), then the keys themselves
+            const tick = Scene.getTimeStep();
+            const at = s.keys.map(function (k) { return aim(cam, k.pos, s.target, s.roll); });
+            const chans = [cam.getXPosControl(), cam.getYPosControl(), cam.getZPosControl(), cam.getXRotControl(),
+                cam.getYRotControl(), cam.getZRotControl(), prop(cam, "Focal Length")];
+            s.keys.forEach(function (k, i) {
+                const vals = k.pos.concat(at[i]).concat([k.focal]);
+                chans.forEach(function (c, j) { c.setValue(k.frame * tick, vals[j]); });
+            });
+        } else {
+            prop(cam, "Focal Length").setValue(s.focal);
+            aim(cam, s.pos, s.target, s.roll);
+        }
+        return cam;
+    }
+
+    let markers = null;
+    let dofMarkers = null;
+    let carrier = null;
+    const cams = {};
+    const loaded = step("load", function () {
+        markers = iray.importObj(job.markers.file);
+        markers.setName("dbb_markers"); markers.setLabel("dbb_markers");
+        dofMarkers = iray.importObj(job.dof.file);
+        dofMarkers.setName("dbb_dof"); dofMarkers.setLabel("dbb_dof");
+        job.shots.forEach(function (s) {
+            const cam = makeCamera(s);
+            cams[s.name] = cam;
+            if (s.parent) {
+                carrier = iray.importObj(job.carrier);
+                carrier.setName("dbb_carrier"); carrier.setLabel("dbb_carrier");
+                setPos(carrier, s.parent.centre);
+                carrier.getXRotControl().setValue(s.parent.rotation[0]);
+                carrier.getYRotControl().setValue(s.parent.rotation[1]);
+                carrier.getZRotControl().setValue(s.parent.rotation[2]);
+                carrier.addNodeChild(cam, true); // in place: the camera keeps its world transform
+                truth.carrier = { matrix: iray.matrixOf(carrier) };
+            }
+        });
+        return true;
+    });
+    const ready = loaded && step("iray", function () {
+        iray.configureIray({ hdr: job.hdr, environment: job.environment, cm2Factor: job.cm2Factor,
+            maxSamples: job.maxSamples, maxTimeSec: job.maxTimeSec, drawDome: false }, out.settings);
+        return true;
+    });
+
+    let allOk = !!ready;
+    if (ready) {
+        job.shots.forEach(function (s) {
+            const cam = cams[s.name];
+            const frames = s.keys ? s.keys.map(function (k) { return k.frame; }) : [0];
+            const t = { set: s.set || "markers", size: s.size, local: !!s.local, renders: [] };
+            truth.shots[s.name] = t;
+            frames.forEach(function (f) {
+                const log = {};
+                out.info.renders[s.name + "_" + f] = log;
+                const r = step("render_" + s.name + "_" + f, function () {
+                    Scene.setFrame(f);
+                    const samples = s.dof ? job.maxSamplesDof : job.maxSamples;
+                    iray.setProp(iray.renderHolders(), "Max Samples", samples, log);
+                    const file = "iray-" + s.name + "-f" + f + ".png";
+                    // a camera with its own dimensions renders at them: the render settings get another size
+                    if (s.local) { iray.setImageSize(App.getRenderMgr().getRenderOptions(), 800, 450, log); }
+                    iray.render(cam, dir + "/" + file, log, s.local ? null : s.size);
+                    t.renders.push({ frame: f, file: file, camera: readCamera(cam) });
+                    return true;
+                });
+                if (r === null) { allOk = false; }
+            });
+        });
+        Scene.setFrame(0);
+    }
+
+    if (allOk && job.export) {
+        const nodes = [markers, dofMarkers, carrier].concat(job.shots.map(function (s) { return cams[s.name]; }))
+            .filter(function (n) { return !!n; });
+        const exp = step("export", function () {
+            return dbb.exportPackage({ folder: dir + "/pkg", nodes: nodes, animation: true });
+        });
+        out.info.export = exp ? { ok: exp.ok, objects: exp.objects, warnings: exp.warnings } : null;
+        truth.packages.all = "pkg";
+        if (!exp || !exp.ok) { allOk = false; }
+    }
+
+    out.ok = allOk && h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

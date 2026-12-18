@@ -1,0 +1,122 @@
+# Plan item 16.2: the versions, the direction, the figure and the logs a report needs; no DAZ content.
+name: 问题报告
+description: 导出、导入、一键互传、安装或面捕出错
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **不要附 DAZ 素材**：`.duf`/`.dsf`、贴图、导出的交换包、含 DAZ 人物或衣服的 `.blend` 都受 DAZ 的许可保护，公开上传会侵权。截图、日志和下面的文字就够了。
+
+        安全问题不要在这里报：在本仓库的 Security 页点 “Report a vulnerability” 私下报告（见 `SECURITY.md`）。
+  - type: input
+    id: ferry
+    attributes:
+      label: Ferry 版本
+      description: Blender 里 编辑 > 偏好设置 > 插件 中 Ferry 的版本，或发布包的文件名。
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: direction
+    attributes:
+      label: 哪一部分
+      options:
+        - DAZ → Blender
+        - Blender → DAZ
+        - 一键互传（两边都开着时）
+        - 面捕
+        - 安装、卸载
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: daz
+    attributes:
+      label: DAZ Studio 版本
+      description: DAZ 里 Help > About DAZ Studio。
+      placeholder: "6.26.0.4"
+    validations:
+      required: true
+  - type: input
+    id: blender
+    attributes:
+      label: Blender 版本
+      placeholder: "5.3.1"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      description: 按 Win+R 运行 `winver`，抄下版本和内部版本号。
+      placeholder: "Windows 11 25H2 (26200.xxxx)"
+    validations:
+      required: true
+  - type: dropdown
+    id: figure
+    attributes:
+      label: 人物
+      options:
+        - Genesis 9
+        - Genesis 8 / 8.1
+        - Genesis 3
+        - 其他人物
+        - 没有人物（道具、衣服、场景）
+    validations:
+      required: true
+  - type: dropdown
+    id: sac
+    attributes:
+      label: Smart App Control（智能应用控制）
+      description: Windows 安全中心 > 应用和浏览器控制 > 智能应用控制。开着时 Ferry 的 DAZ 插件加载不了（见《安装与使用》第 7 节）。
+      options:
+        - 关
+        - 评估
+        - 开
+        - 不知道
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么，期望是什么
+      description: 弹出的提示原文照抄；有偏差时附截图（DAZ 和 Blender 并排更好）。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开场景起，加载了哪些商品（写商品名，不附文件）、点了哪些菜单项、对话框里改了哪些选项。
+      placeholder: |
+        1. 加载 Genesis 9 和 ...
+        2. File > Send To > Send to Blender...，勾选 ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: daz-log
+    attributes:
+      label: DAZ 日志
+      description: DAZ 里 Help > Troubleshooting > View Log File，贴出错那次运行前后的几十行（含 “DazBlenderBridge”、“Send to Blender”、“Load from Blender” 或 “Error” 的行）。
+      render: text
+  - type: textarea
+    id: blender-log
+    attributes:
+      label: Blender 控制台输出
+      description: Blender 里 窗口 > 切换系统控制台，贴出错前后的输出；有 Python 报错时贴完整的 Traceback。
+      render: text
+  - type: textarea
+    id: install-status
+    attributes:
+      label: install.cmd status 的输出（安装相关的问题）
+      description: 在解压的发布包文件夹里打开命令行，运行 `install.cmd status`。
+      render: text
+  - type: checkboxes
+    id: no-content
+    attributes:
+      label: 确认
+      options:
+        - label: 我没有附 DAZ 素材、交换包或含 DAZ 人物的 .blend。
+          required: true

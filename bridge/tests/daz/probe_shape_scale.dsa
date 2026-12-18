@@ -1,0 +1,84 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 21.0 probe, step 1 of 2 (read only content): Genesis 9 as loaded, exported at rest (pkg-rest), then each
+// of its shape controls that only scale bones (the Proportion ones, tests/daz/probe_shape_controls.dsa) at 1 alone:
+// every bone's scale channels (formula output), translation, centre and end point, the figure's scale, and the mesh
+// Daz makes (truth.json). tests/blender/check_shape_scale.py poses Blender's import of pkg-rest with those scales and
+// compares.
+// Run: cargo xtask daz-run --script tests\daz\probe_shape_scale.dsa --instance ShapeScale --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const CONTROLS = ["head_ctrl_ProportionHeadSize_scl", "body_ctrl_ProportionHandSize", "body_ctrl_ProportionFootSize",
+        "body_ctrl_ProportionChestSize_scl", "body_ctrl_ProportionPalmSize_scl"];
+    const out = { ok: false, errors: {}, timings: {}, export: null, states: {} };
+    const truth = { states: {} };
+    const step = h.stepper(out);
+
+    let fig = null;
+    step("load", function () {
+        Scene.clear();
+        App.getContentMgr().openFile(G9, false);
+        processEvents();
+        dbb.settle();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis9 not found"); }
+    });
+    if (!fig) { h.finish(dbb, dir, out, {}); return; }
+    const bones = fig.getAllBones();
+    const obj = fig.getObject();
+
+    function mesh() {
+        processEvents();
+        dbb.settle();
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const flat = [];
+        for (let i = 0; i < g.getNumVertices(); i++) { const v = g.getVertex(i); flat.push(v.x, v.y, v.z); }
+        return flat;
+    }
+    function bonesNow() {
+        const r = {};
+        bones.forEach(function (b) {
+            const o = b.getOrigin(false);
+            const e = b.getEndPoint(false);
+            r[String(b.getName())] = {
+                general_scale: b.getScaleControl().getValue(),
+                scale: [b.getXScaleControl().getValue(), b.getYScaleControl().getValue(), b.getZScaleControl().getValue()],
+                translation: [b.getXPosControl().getValue(), b.getYPosControl().getValue(), b.getZPosControl().getValue()],
+                center: [o.x, o.y, o.z], end: [e.x, e.y, e.z],
+            };
+        });
+        return r;
+    }
+    step("export", function () {
+        const r = dbb.exportPackage({ folder: dir + "/pkg-rest", nodes: [fig], morphs: [], activeMorphs: false });
+        out.export = { ok: r.ok, warnings: r.warnings };
+    });
+    step("rest", function () {
+        truth.states.rest = mesh();
+        out.states.rest = { bones: bonesNow(), figure_scale: fig.getScaleControl().getValue() };
+    });
+    CONTROLS.forEach(function (name) {
+        step(name, function () {
+            const p = fig.findProperty(name);
+            if (!p) { throw new Error(name + " not found"); }
+            p.setValue(1);
+            try {
+                truth.states[name] = mesh();
+                out.states[name] = { label: String(p.getLabel()), value: p.getValue(), bones: bonesNow(),
+                    figure_scale: fig.getScaleControl().getValue() };
+            } finally {
+                p.setValue(0);
+            }
+        });
+    });
+    out.ok = h.noErrors(out);
+    h.finish(dbb, dir, out, { "truth.json": truth });
+})();

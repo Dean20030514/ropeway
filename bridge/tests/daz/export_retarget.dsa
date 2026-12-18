@@ -1,0 +1,56 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 27 acceptance 2, step 1: loads Genesis 9 and then Genesis 8 Basic Female (read only, each into a cleared
+// scene), sets every bone rotation channel to 0 and exports each with daz/Scripts/DazBlenderBridge/dbb_export.js
+// (its correctives, no other morphs, no sliders) into <run folder>/pkg-g9 and pkg-g8, for
+// tests/blender/retarget_to_daz.py. Everything is written into the run folder (work/, not committed).
+// Run: cargo xtask daz-run --script tests\daz\export_retarget.dsa --instance RetargetFig --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const FIGURES = [
+        { key: "g9", file: "Genesis 9/Genesis 9.duf", node: "Genesis9" },
+        { key: "g8", file: "Genesis 8 Female/Genesis 8 Basic Female.duf", node: "Genesis8Female" },
+    ];
+    const out = { ok: false, timings: {}, info: {}, exports: {}, errors: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const step = h.stepper(out);
+
+    FIGURES.forEach(function (x) {
+        step("load_" + x.key, function () {
+            Scene.clear();
+            App.getContentMgr().openFile(PEOPLE + x.file, false);
+            processEvents();
+        });
+        const fig = Scene.findNode(x.node);
+        if (!fig) {
+            out.errors["find_" + x.key] = x.node + " not found";
+            return;
+        }
+        step("zero_" + x.key, function () {
+            let n = 0;
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                    const c = b[g]();
+                    if (c.getValue() !== 0) { c.setValue(0); n++; }
+                });
+            });
+            out.info["zeroed_" + x.key] = n;
+            out.info["bones_" + x.key] = fig.getAllBones().length;
+        });
+        step("export_" + x.key, function () {
+            const r = dbb.exportPackage({ folder: dir + "/pkg-" + x.key, nodes: [fig], morphs: [], activeMorphs: false,
+                sliders: [] });
+            out.exports[x.key] = { ok: r.ok, warnings: r.warnings.slice(0, 20), warningCount: r.warnings.length,
+                objects: r.objects.map(function (o) { return [o.id, o.vertices, o.morphs]; }), ms: r.timings.total };
+        });
+    });
+    out.ok = h.noErrors(out) && FIGURES.every(function (x) { return out.exports[x.key] && out.exports[x.key].ok; });
+    h.finish(dbb, dir, out);
+})();

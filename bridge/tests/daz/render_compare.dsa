@@ -1,0 +1,626 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 5 acceptance, Daz side: for each character in job.json (read only from the user's library) renders Iray
+// images under a uniform white dome through square cameras, then exports a package with
+// daz/Scripts/DazBlenderBridge/dbb_export.js for tests/blender/render_compare.py.
+// Tone mapping is made linear (Film ISO 0 = cm^2 Factor as a plain multiplier, no highlight burn, no black crush, no
+// vignetting) with gamma 2.2, so the PNGs decode to linear radiance; the visible dome calibrates the exposure.
+// Figures render at base resolution, as the package carries the base mesh, unless the case says `keepResolution`
+// (plan item 8.3: Genesis 9 at High Resolution with its HD morphs; `hd` then exports the HD shape too). A case with
+// `blenderPackage` first loads that blender_to_daz package with dbb_import.js (displacement maps) and records every
+// material's displacement properties; `export: false` skips the package.
+// A case with the "skin" check (plan item 18.1) also renders a cheek in close-up under the job's sky (iray-cheek.png),
+// and after the export the same again with every bump and normal map of the figure and its followers off
+// (iray-cheek-nobump.png; truth `detail`).
+// A job with `swatches` (plan item 18.1, make_render_job.py --set swatches) imports each swatch's OBJ, applies Daz's own
+// Iray Uber or PBRSkin shader preset, sets its properties (each read back: a value Daz clamps or rounds fails the run;
+// limits are lifted where a value lies outside them, as character presets do), and for each variant (full, nospec,
+// notrans) renders every swatch that lists it on its own camera, under the uniform dome or the sky, then exports all
+// swatches: swatches/iray-<variant>-<swatch>.png, swatches/pkg-<variant>.
+// Everything is written into the run folder (work/, not committed): <case>/iray-<shot>.png, <case>/pkg, truth.json.
+// Prepare: python -I tests/daz/make_render_job.py work/render-job
+// Run: cargo xtask daz-run --script tests\daz\render_compare.dsa --instance Render --job work\render-job\job.json --timeout 2400
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, timings: {}, info: {}, errors: {}, settings: {} };
+    const truth = { size: 0, environment: 0, cases: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    truth.size = job.size;
+    truth.environment = job.environment;
+
+    const step = h.stepper(out);
+    function finish() {
+        h.finish(dbb, dir, out, {"truth.json": truth});
+    }
+
+    // ---- properties by label, on the render settings or on a node
+
+    function propsOf(holder) {
+        const r = [];
+        if (holder && holder.getNumProperties) {
+            for (let i = 0; i < holder.getNumProperties(); i++) { r.push(holder.getProperty(i)); }
+        }
+        return r;
+    }
+    function renderHolders() {
+        const rm = App.getRenderMgr();
+        const list = [];
+        const els = rm.getRenderElementObjects ? rm.getRenderElementObjects() : [];
+        for (let i = 0; i < els.length; i++) { list.push(els[i]); }
+        const r = rm.getActiveRenderer();
+        if (r && r.getPropertyHolder) {
+            const h = r.getPropertyHolder();
+            if (h) { list.push(h); }
+        }
+        return list;
+    }
+    function findIn(holders, label) {
+        for (const h of holders) {
+            for (const p of propsOf(h)) {
+                if (String(p.getLabel()) === label || String(p.getName()) === label) { return p; }
+            }
+        }
+        return null;
+    }
+    function shown(p) {
+        if (p.inherits("DzEnumProperty")) { return String(p.getItem(p.getValue())); }
+        if (p.inherits("DzColorProperty")) { const c = p.getColorValue(); return [c.red, c.green, c.blue].join(","); }
+        return String(p.getValue());
+    }
+    // Labels and enum items are translated in a localized Daz (the user's is Chinese): match property names, and give
+    // enum values as item indices.
+    function setProp(holders, label, value, log) {
+        const p = findIn(holders, label);
+        if (!p) { log[label] = "missing"; return false; }
+        try {
+            if (p.inherits("DzEnumProperty")) {
+                if (typeof value !== "number" || value < 0 || value >= p.getNumItems()) { log[label] = "bad index " + value; return false; }
+                p.setValue(value);
+            } else if (p.inherits("DzBoolProperty")) {
+                p.setBoolValue(!!value);
+            } else {
+                p.setValue(value);
+            }
+        } catch (e) {
+            log[label] = "error: " + String(e);
+            return false;
+        }
+        log[label] = shown(p);
+        return true;
+    }
+
+    // ---- Iray, tone mapping, environment
+
+    function enumItems(p) {
+        const items = [];
+        for (let i = 0; i < p.getNumItems(); i++) { items.push(String(p.getItem(i))); }
+        return items;
+    }
+    function dump(h) {
+        const r = {};
+        propsOf(h).forEach(function (p) {
+            let v;
+            try { v = shown(p); } catch (e) { v = "?"; }
+            if (p.inherits("DzEnumProperty")) { v = p.getValue() + " of " + JSON.stringify(enumItems(p)); }
+            r[String(p.getName())] = v + " (" + String(p.className()) + ")";
+        });
+        return r;
+    }
+
+    const current = { tonemapper: null };
+
+    // DS 6.26: environment and tone mapping live in scene nodes (DzEnvironmentNode, DzTonemapperNode; the UI makes them
+    // with "New Environment Options Node..."); a scene without them renders with defaults. Made here for every scene.
+    function configureIray(log) {
+        const rm = App.getRenderMgr();
+        const iray = rm.findRenderer("DzIrayRenderer");
+        if (!iray) { throw new Error("no DzIrayRenderer"); }
+        rm.setActiveRenderer(iray);
+        const env = new DzEnvironmentNode();
+        Scene.addNode(env);
+        const tm = new DzTonemapperNode();
+        Scene.addNode(tm);
+        current.tonemapper = tm;
+        const hs = renderHolders().concat([env, tm]);
+        log.holders = hs.map(function (h) { return String(h.getName ? h.getName() : h.className()); });
+        const want = [
+            ["Auto Headlamp", 0], // Never
+            ["Rendering Quality Enable", false], ["Max Samples", job.maxSamples], ["Max Time", job.maxTimeSec],
+            ["Post Denoiser Enable", false], ["Bloom Filter Enable", false],
+            ["Tone Mapping Enable", true], ["Film ISO", 0], ["cm2 Factor", job.cm2Factor || 1], ["Burn Highlights", 1],
+            ["Crush Blacks", 0], ["Saturation", 1], ["Vignetting", 0], ["Gamma", 2.2],
+            ["Environment Mode", 1], // Dome Only (items: Dome and Scene, Dome Only, Sun-Skies Only, Scene Only)
+            ["Environment Intensity", job.environment], ["Draw Dome", true], ["Draw Ground", false],
+        ];
+        want.forEach(function (w) { setProp(hs, w[0], w[1], log); });
+        const map = findIn(hs, "Environment Map");
+        if (!map) { throw new Error("no Environment Map property"); }
+        map.setMap(App.getImageMgr().getImage(job.hdr));
+        const t = map.getMapValue ? map.getMapValue() : null;
+        log["Environment Map"] = t ? String(t.getFilename()) : "no map";
+        log.environmentNode = dump(env);
+        log.tonemapperNode = dump(tm);
+        if (log["Film ISO"] !== "0" || log["Environment Map"] === "no map") {
+            throw new Error("tone mapping or environment not set: ISO " + log["Film ISO"] + ", map " + log["Environment Map"]);
+        }
+    }
+
+    // ---- scene
+
+    function rootFigure() {
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && !n.getFollowTarget()) { return n; }
+        }
+        return null;
+    }
+    function familyOf(fig) {
+        const fam = [fig];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) { fam.push(n); }
+        }
+        return fam;
+    }
+    // material -> its displacement properties (map file and gamma, strength, range, SubD level) and the shape's levels
+    function displacementOf(node) {
+        const shape = node.getObject().getCurrentShape();
+        const r = { renderLevel: shape.getSubDRenderLevel ? shape.getSubDRenderLevel() : null,
+            resolution: shape.getLODControl ? shape.getLODControl().getValue() : null, materials: {} };
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            const e = {};
+            ["Displacement Strength", "Minimum Displacement", "Maximum Displacement", "SubD Displacement Level"].forEach(
+                function (label) {
+                    const p = m.findProperty(label);
+                    if (!p) { e[label] = "missing"; return; }
+                    e[label] = p.getValue();
+                    const t = p.isMappable && p.isMappable() ? p.getMapValue() : null;
+                    if (t) { e[label + " map"] = { file: String(t.getFilename()), gamma: t.getGamma() }; }
+                });
+            r.materials[String(m.getName())] = e;
+        }
+        return r;
+    }
+
+    function baseResolution(node) {
+        const o = node.getObject();
+        const shape = o ? o.getCurrentShape() : null;
+        const lod = shape && shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+    }
+
+    function makeCamera(name, pos, focal, yRot) {
+        const cam = new DzBasicCamera();
+        cam.setName(name);
+        cam.setLabel(name);
+        Scene.addNode(cam);
+        // a new camera starts with the active view's orientation: set every channel (looking down -Z, or turned about Y)
+        cam.getXPosControl().setValue(pos[0]); cam.getYPosControl().setValue(pos[1]); cam.getZPosControl().setValue(pos[2]);
+        cam.getXRotControl().setValue(0); cam.getYRotControl().setValue(yRot || 0); cam.getZRotControl().setValue(0);
+        cam.getFocalLengthControl().setValue(focal);
+        const log = {};
+        setProp([cam], "Depth of Field", false, log); // the headlamp follows "Auto Headlamp" (Never) by default
+        const m = cam.getWSTransform();
+        return {
+            cam: cam,
+            truth: {
+                matrix: [[m.m11, m.m12, m.m13, m.m14], [m.m21, m.m22, m.m23, m.m24], [m.m31, m.m32, m.m33, m.m34], [0, 0, 0, 1]],
+                focal_length_mm: cam.getFocalLengthControl().getValue(),
+                frame_width_mm: cam.getFrameWidthControl ? cam.getFrameWidthControl().getValue() : 36,
+                width: job.size, height: job.size,
+                settings: log,
+            },
+        };
+    }
+
+    // The render options' imageSize alone is ignored (a first run rendered at the viewport's size): the "General
+    // Render" element's Pixel Size and Aspect Ratio properties are what the render uses.
+    function setImageSize(opts, w, h, log) {
+        const general = renderHolders();
+        setProp(general, "Constrain Proportions", false, log);
+        const size = findIn(general, "Pixel Size");
+        const aspect = findIn(general, "Aspect Ratio");
+        const tries = [
+            function () { size.setValue(new Point(w, h)); },
+            function () { size.setValue(0, w); size.setValue(1, h); },
+        ];
+        for (let i = 0; i < tries.length && size; i++) {
+            try { tries[i](); } catch (e) { log["pixelSize " + i] = String(e); }
+            const v = size.getValue();
+            log.pixelSize = String(v && v.x !== undefined ? [v.x, v.y] : v);
+            if (v && v.x === w && v.y === h) { break; }
+        }
+        if (aspect) {
+            try { aspect.setValue(0, w); aspect.setValue(1, h); } catch (e) {
+                try { aspect.setValue(new Point(w, h)); } catch (e2) { log.aspectRatio = String(e2); }
+            }
+        }
+        try { opts.isAspectConstrained = false; } catch (e) { log.aspectConstrained = String(e); }
+        try { opts.aspectWidth = w; opts.aspectHeight = h; } catch (e) { log.aspectWH = String(e); }
+        try { opts.imageSize = new Size(w, h); } catch (e) { log.imageSize = String(e); }
+        log.optsImageSize = String(opts.imageSize);
+    }
+
+    function render(cam, file, log, size) {
+        const rm = App.getRenderMgr();
+        const opts = rm.getRenderOptions();
+        opts.renderImgToId = DzRenderOptions.DirectToFile;
+        opts.renderImgFilename = file;
+        try { opts.renderViewport = false; } catch (e) { log.renderViewport = String(e); }
+        setImageSize(opts, size || job.size, size || job.size, log);
+        // the options' camera alone was ignored (renders came from the viewport's camera): switch the view too
+        try { MainWindow.getViewportMgr().getActiveViewport().get3DViewport().setCamera(cam); } catch (e) { log.viewCamera = String(e); }
+        opts.camera = cam;
+        log.camera = opts.camera ? String(opts.camera.getName()) : "null";
+        try { opts.isCurrentFrameRender = true; } catch (e) { log.currentFrame = String(e); }
+        const t = Date.now();
+        const ok = rm.doRender(opts);
+        log.seconds = (Date.now() - t) / 1000;
+        log.doRender = String(ok);
+        log.written = new DzFileInfo(file).exists();
+        if (!log.written) { throw new Error("no image written: " + file); }
+    }
+
+    // ---- cases
+
+    let allOk = true;
+    job.cases.forEach(function (c, ci) {
+        const caseDir = dir + "/" + c.name;
+        new DzDir(dir).mkpath(caseDir);
+        const info = { shots: {} };
+        out.info[c.name] = info;
+        const ct = { shots: {}, eyes: {}, checks: c.checks || ["eyes", "lashes"], hair: c.hair || null };
+        truth.cases[c.name] = ct;
+        const loaded = step(c.name + "_load", function () {
+            Scene.clear();
+            App.getContentMgr().openFile(c.figure, true);
+            const fig = rootFigure();
+            if (!fig) { throw new Error("no figure after loading " + c.figure); }
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            c.presets.forEach(function (p) { App.getContentMgr().openFile(p, true); });
+            processEvents();
+            const fam = familyOf(fig);
+            if (!c.keepResolution) { fam.forEach(baseResolution); }
+            info.family = fam.map(function (n) { return String(n.getName()); });
+            info.materials = {};
+            fam.forEach(function (n) {
+                const shape = n.getObject().getCurrentShape();
+                const list = [];
+                for (let i = 0; i < shape.getNumMaterials(); i++) {
+                    const m = shape.getMaterial(i);
+                    list.push(String(m.getName()) + " (" + String(m.getMaterialName()) + ")");
+                }
+                info.materials[String(n.getName())] = list;
+            });
+            return fig;
+        });
+        if (loaded && c.blenderPackage) {
+            step(c.name + "_load_blender", function () {
+                const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+                info.blender = dbbIn.loadPackage({ manifest: c.blenderPackage, figure: loaded });
+                processEvents();
+                info.displacement = displacementOf(loaded);
+                if (!info.blender.ok) { throw new Error("Load from Blender failed: " + info.blender.warnings.join("; ")); }
+            });
+        }
+        if (!loaded) { allOk = false; return; }
+        const fig = loaded;
+        const settings = {};
+        out.settings[c.name] = settings;
+        if (step(c.name + "_iray", function () { configureIray(settings); return true; }) === null) { allOk = false; return; }
+        if (job.configureOnly) { return; } // quick check of the settings above, nothing rendered or exported
+        if (job.calibrate) {
+            // the dome alone (a camera in front of the figure looking away from it, at the horizon like the shots'
+            // background; straight up showed a dark spot at the map's pole) at several cm^2 factors, to find the one
+            // that maps the dome's radiance to the same pixel value as Blender's world (then job.cm2Factor)
+            const cam = makeCamera("dbb_calibrate", [0, 100, 300], 50);
+            cam.cam.getYRotControl().setValue(180);
+            info.calibration = {};
+            job.calibrate.forEach(function (f, i) {
+                const log = {};
+                step(c.name + "_calibrate_" + i, function () {
+                    setProp([current.tonemapper], "cm2 Factor", f, log);
+                    render(cam.cam, caseDir + "/calibrate-" + i + ".png", log, 64);
+                });
+                info.calibration[String(f)] = log;
+            });
+            return;
+        }
+
+        // cameras: whole figure, face, eyes (all square, looking down -Z at the figure's front), back of the head
+        // (looking down +Z); a case may list the ones it needs
+        const box = fig.getWSBoundingBox();
+        const h = box.max.y - box.min.y;
+        const cx = (box.min.x + box.max.x) / 2;
+        const eyes = c.eyes.map(function (b) { const p = fig.findBone(b).getWSPos(); return [p.x, p.y, p.z]; });
+        ct.eyes = { bones: c.eyes, positions: eyes };
+        const mid = [(eyes[0][0] + eyes[1][0]) / 2, (eyes[0][1] + eyes[1][1]) / 2, (eyes[0][2] + eyes[1][2]) / 2];
+        const shots = [
+            { name: "body", pos: [cx, box.min.y + h / 2, mid[2] + 1.6 * h], focal: 50 },
+            { name: "face", pos: [mid[0], mid[1] - 3, mid[2] + 60], focal: 85 },
+            { name: "eyes", pos: [mid[0], mid[1], mid[2] + 30], focal: 85 },
+            { name: "back", pos: [mid[0], mid[1] + 2, mid[2] - 70], focal: 85, yRot: 180 },
+            { name: "torso", pos: [cx, box.min.y + 0.64 * h, mid[2] + 55], focal: 85 }, // plan item 8.3: the belly
+        ].filter(function (s) { return c.shots ? c.shots.indexOf(s.name) >= 0 : s.name !== "torso"; });
+        shots.forEach(function (s) {
+            const shotLog = {};
+            info.shots[s.name] = shotLog;
+            const r = step(c.name + "_render_" + s.name, function () {
+                const cam = makeCamera("dbb_" + c.name + "_" + s.name, s.pos, s.focal, s.yRot);
+                ct.shots[s.name] = cam.truth;
+                render(cam.cam, caseDir + "/iray-" + s.name + ".png", shotLog);
+                return true;
+            });
+            if (r === null) { allOk = false; }
+        });
+        // plan item 18.1, bump detail: a cheek in close-up under the sky (a uniform dome hardly shows bumps on a diffuse
+        // surface), rendered again after the export with the figure's bump and normal maps off; Blender compares the
+        // difference of the two, where the colour texture cancels
+        let cheek = null;
+        if (ct.checks.indexOf("skin") >= 0 && job.skyHdr) {
+            const e = eyes[0];
+            const side = e[0] >= mid[0] ? 1 : -1; // a little away from the nose
+            cheek = step(c.name + "_render_cheek", function () {
+                setEnvironmentMap(job.skyHdr);
+                const cam = makeCamera("dbb_" + c.name + "_cheek", [e[0] + side, e[1] - 4, e[2] + 20], 85);
+                ct.shots.cheek = cam.truth;
+                info.shots.cheek = {};
+                render(cam.cam, caseDir + "/iray-cheek.png", info.shots.cheek);
+                return cam.cam;
+            });
+            if (cheek === null) { allOk = false; }
+        }
+
+        if (c.export === false) { return; }
+        const exp = step(c.name + "_export", function () {
+            return dbb.exportPackage({ folder: caseDir + "/pkg", nodes: [fig], hd: !!c.hd });
+        });
+        info.export = exp ? { ok: exp.ok, objects: exp.objects, warnings: exp.warnings } : null;
+        if (!exp || !exp.ok) { allOk = false; }
+        ct.package = c.name + "/pkg";
+        if (cheek) {
+            const r = step(c.name + "_render_cheek_nobump", function () {
+                const off = {}; // the figure and what follows it (Genesis 9's eyes, mouth and lashes are figures too)
+                familyOf(fig).forEach(function (n) { off[String(n.getName())] = bumpOff(n); });
+                info.shots.cheekNoBump = {};
+                render(cheek, caseDir + "/iray-cheek-nobump.png", info.shots.cheekNoBump);
+                ct.detail = { shot: "cheek", hdr: job.skyHdr, off: "iray-cheek-nobump.png", bumpOff: off };
+                setEnvironmentMap(job.hdr);
+                return true;
+            });
+            if (r === null) { allOk = false; }
+        }
+    });
+
+    // ---- plan item 18.1: swatches (job.swatches, from make_render_job.py --set swatches)
+
+    function selectOnly(node) {
+        Scene.selectAllNodes(false);
+        if (node) { node.select(true); Scene.setPrimarySelection(node); }
+    }
+    function sceneKeys() {
+        const known = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+        return known;
+    }
+    function importObj(path) {
+        // as tests/daz/fit_clothing_g9.dsa: Daz keeps the importer's last preset, so every option is explicit
+        const imp = App.getImportMgr().findImporterByClassName("DzObjImporter");
+        const s = new DzFileIOSettings();
+        imp.getDefaultOptions(s);
+        s.setFloatValue("Scale", 1.0);
+        s.setStringValue("LatAxis", "X");
+        s.setStringValue("VertAxis", "Y");
+        s.setStringValue("DepthAxis", "Z");
+        s.setBoolValue("InvertLat", false);
+        s.setBoolValue("InvertVert", false);
+        s.setBoolValue("InvertDepth", false);
+        s.setBoolValue("IncludeVT", true);
+        s.setBoolValue("IncludeF", true);
+        s.setBoolValue("IncludeL", true);
+        s.setBoolValue("IncludeG", true);
+        s.setBoolValue("IncludeO", false);
+        s.setBoolValue("IncludeUsemtl", true);
+        s.setBoolValue("IncludeMtllib", false);
+        s.setBoolValue("AutoAdapt", false);
+        s.setIntValue("RunSilent", 1);
+        const known = sceneKeys();
+        selectOnly(null);
+        const err = imp.readFile(path, s);
+        processEvents();
+        const code = err && err.valueOf ? err.valueOf() : err;
+        const added = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && n.getObject()) { added.push(n); }
+        }
+        if (code || added.length !== 1) { throw new Error("OBJ import of " + path + ": error " + code + ", " + added.length + " nodes"); }
+        return added[0];
+    }
+    // a material property by its label (the material labels are English in the isolated instances: the packages show
+    // them), else by name
+    function matProp(mat, label) {
+        for (let i = 0; i < mat.getNumProperties(); i++) {
+            const p = mat.getProperty(i);
+            if (String(p.getLabel()) === label) { return p; }
+        }
+        return mat.findProperty(label);
+    }
+    // Daz converts 8-bit colours with gamma 2.2, not the sRGB curve (platform-facts.md "Colours")
+    function to8bit(x) { return Math.round(255 * Math.pow(Math.max(0, Math.min(1, x)), 1 / 2.2)); }
+    function readBack(p) {
+        if (p.inherits("DzFloatColorProperty")) { const c = p.getFloatColorValue(); return [c.red, c.green, c.blue]; }
+        if (p.inherits("DzColorProperty")) {
+            const c = p.getColorValue();
+            return [c.red, c.green, c.blue].map(function (v) { return Math.pow(v / 255, 2.2); });
+        }
+        if (p.inherits("DzEnumProperty")) { return String(p.getItem(p.getValue())); }
+        if (p.inherits("DzBoolProperty")) { return !!p.getValue(); }
+        return p.getValue();
+    }
+    function setMatProp(mat, label, value) {
+        const p = matProp(mat, label);
+        if (!p) { throw new Error(String(mat.getName()) + ": no property " + label); }
+        if (p.inherits("DzEnumProperty")) {
+            let k = -1;
+            for (let i = 0; i < p.getNumItems(); i++) { if (String(p.getItem(i)) === value) { k = i; } }
+            if (k < 0) { throw new Error(label + ": no item " + value + " in " + JSON.stringify(enumItems(p))); }
+            p.setValue(k);
+        } else if (p.inherits("DzBoolProperty")) {
+            p.setBoolValue(!!value);
+        } else if (p.inherits("DzFloatColorProperty")) {
+            const c = Array.isArray(value) ? value : [value, value, value];
+            const f = p.getFloatColorValue(); // changed in place, as DazBlenderMCP does
+            f.setValue(c[0], c[1], c[2]);
+            p.setFloatColorValue(f);
+        } else if (p.inherits("DzColorProperty")) {
+            const c = Array.isArray(value) ? value : [value, value, value];
+            p.setColorValue(new Color(to8bit(c[0]), to8bit(c[1]), to8bit(c[2])));
+        } else {
+            // characters' presets lift limits too (Genevieve 7's SSS Amount is 2.07, the shader's maximum 1)
+            if (p.getMin && (value < p.getMin() || value > p.getMax())) { p.setIsClamped(false); }
+            p.setValue(value);
+        }
+        const got = readBack(p);
+        const want = Array.isArray(value) ? value : [value];
+        const have = Array.isArray(got) ? got : [got];
+        const tol = p.inherits("DzColorProperty") && !p.inherits("DzFloatColorProperty") ? 0.01 : 1e-4; // 8-bit steps
+        const same = want.length === have.length && want.every(function (w, i) {
+            return typeof w === "number" ? Math.abs(w - have[i]) <= tol * Math.max(1, Math.abs(w)) : w === have[i];
+        });
+        if (!same) { throw new Error(label + ": set " + JSON.stringify(value) + ", Daz has " + JSON.stringify(got)); }
+        return got;
+    }
+    function setEnvironmentMap(path) {
+        const map = findIn(renderHolders().concat(nodesOf("DzEnvironmentNode")), "Environment Map");
+        if (!map) { throw new Error("no Environment Map property"); }
+        map.setMap(App.getImageMgr().getImage(path));
+        const t = map.getMapValue();
+        const norm = function (f) { return String(f).split("\\").join("/").toLowerCase(); };
+        if (!t || norm(t.getFilename()) !== norm(path)) { throw new Error("environment map not set to " + path + ": " + (t ? t.getFilename() : "none")); }
+    }
+    // every bump and normal map of a node's surfaces off (Iray Uber and PBRSkin labels; a surface lacking one is left
+    // alone); returns {surface: [labels set]}
+    function bumpOff(node) {
+        const BUMP_OFF = [["Bump Enable", false], ["Base Bump", 0], ["Normal Map", 0], ["Detail Enable", false],
+            ["Detail Weight", 0]];
+        const shape = node.getObject().getCurrentShape();
+        const done = {};
+        for (let i = 0; i < shape.getNumMaterials(); i++) {
+            const m = shape.getMaterial(i);
+            done[String(m.getName())] = BUMP_OFF.filter(function (pv) { return !!matProp(m, pv[0]); })
+                .map(function (pv) { setMatProp(m, pv[0], pv[1]); return pv[0]; });
+        }
+        return done;
+    }
+    function nodesOf(cls) {
+        const r = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) { if (Scene.getNode(i).inherits(cls)) { r.push(Scene.getNode(i)); } }
+        return r;
+    }
+
+    function runSwatches() {
+        const swDir = dir + "/swatches";
+        new DzDir(dir).mkpath(swDir);
+        const info = { swatches: {}, variants: {} };
+        out.info.swatches = info;
+        const st = { size: job.swatchSize, swatches: {}, packages: {}, pixelSizeCm: job.pixelSizeCm, hdr: { uniform: job.hdr, sky: job.skyHdr } };
+        truth.swatches = st;
+        const nodes = {};
+        const cams = {};
+        const loaded = step("swatches_load", function () {
+            Scene.clear();
+            job.swatches.forEach(function (s) {
+                const node = importObj(s.geometry);
+                node.setName("dbb_sw_" + s.name);
+                node.setLabel("dbb_sw_" + s.name);
+                node.getXPosControl().setValue(s.position[0]);
+                node.getYPosControl().setValue(s.position[1]);
+                node.getZPosControl().setValue(s.position[2]);
+                selectOnly(node);
+                const shape = node.getObject().getCurrentShape();
+                for (let i = 0; i < shape.getNumMaterials(); i++) { shape.getMaterial(i).select(true); }
+                App.getContentMgr().openFile(s.preset, true);
+                processEvents();
+                const mat = node.getObject().getCurrentShape().getMaterial(0);
+                const kind = String(mat.getMaterialName());
+                if (kind !== (s.shader === "uber" ? "Iray Uber" : "PBRSkin")) { throw new Error(s.name + ": the preset gave " + kind); }
+                const maps = {};
+                Object.keys(s.maps).forEach(function (label) {
+                    const p = matProp(mat, label);
+                    if (!p) { throw new Error(s.name + ": no property " + label); }
+                    const tex = App.getImageMgr().getImage(s.maps[label]);
+                    tex.setGamma(1.0); // height data, not a colour
+                    p.setMap(tex);
+                    const t = p.getMapValue();
+                    maps[label] = t ? { file: String(t.getFilename()), gamma: t.getGamma(), size: String(t.getOriginalImageSize()) } : null;
+                    if (!t) { throw new Error(s.name + ": map not taken for " + label); }
+                });
+                nodes[s.name] = node;
+                info.swatches[s.name] = { node: String(node.getName()), material: String(mat.getName()) + " (" + kind + ")", maps: maps };
+                const cam = makeCamera("dbb_swcam_" + s.name, s.camera.pos, s.camera.focal);
+                cams[s.name] = cam.cam;
+                st.swatches[s.name] = { node: String(node.getName()), light: s.light, variants: s.variants, shader: s.shader,
+                    camera: cam.truth };
+            });
+            return true;
+        });
+        if (!loaded) { return false; }
+        if (step("swatches_iray", function () { configureIray(out.settings.swatches = {}); return true; }) === null) { return false; }
+        let ok = true;
+        Object.keys(job.variants).forEach(function (variant) {
+            const vinfo = { applied: {}, renders: {} };
+            info.variants[variant] = vinfo;
+            st.set = st.set || {};
+            st.set[variant] = {}; // what was asked for: Blender compares the exported values with it
+            const set = step("swatches_set_" + variant, function () {
+                job.swatches.forEach(function (s) {
+                    const mat = nodes[s.name].getObject().getCurrentShape().getMaterial(0);
+                    const props = Object.assign({}, s.properties, job.variants[variant][s.shader] || {});
+                    st.set[variant][s.name] = props;
+                    const got = {};
+                    Object.keys(props).forEach(function (label) { got[label] = setMatProp(mat, label, props[label]); });
+                    vinfo.applied[s.name] = got;
+                });
+                return true;
+            });
+            if (!set) { ok = false; return; }
+            ["uniform", "sky"].forEach(function (light) {
+                const these = job.swatches.filter(function (s) { return s.light === light && s.variants.indexOf(variant) >= 0; });
+                if (!these.length) { return; }
+                if (step("swatches_env_" + variant + "_" + light, function () { setEnvironmentMap(light === "sky" ? job.skyHdr : job.hdr); return true; }) === null) { ok = false; return; }
+                these.forEach(function (s) {
+                    const log = {};
+                    vinfo.renders[s.name] = log;
+                    const r = step("swatches_render_" + variant + "_" + s.name, function () {
+                        render(cams[s.name], swDir + "/iray-" + variant + "-" + s.name + ".png", log, job.swatchSize);
+                        return true;
+                    });
+                    if (r === null) { ok = false; }
+                });
+            });
+            const exp = step("swatches_export_" + variant, function () {
+                return dbb.exportPackage({ folder: swDir + "/pkg-" + variant, nodes: job.swatches.map(function (s) { return nodes[s.name]; }) });
+            });
+            vinfo.export = exp ? { ok: exp.ok, objects: exp.objects.length, warnings: exp.warnings } : null;
+            if (!exp || !exp.ok) { ok = false; }
+            st.packages[variant] = "swatches/pkg-" + variant;
+        });
+        return ok;
+    }
+    if (job.swatches) {
+        if (!runSwatches()) { allOk = false; }
+    }
+
+    out.ok = allOk && h.noErrors(out);
+    finish();
+})();

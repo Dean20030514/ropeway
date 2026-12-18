@@ -1,0 +1,175 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 8.1): what DAZ Script sees of geografts in DS 6.26. Loads Genesis 9, the Genesis 9 Toon Eye Socket
+// (a graft on the body that hides faces) and Toon Base Shorts (G9 Base Shorts plus a graft on the shorts), then records
+// the graft API (weld points, hidden faces, facet maps) and how the fused cached mesh is laid out. Read only; writes
+// result.json into the run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_graft.dsa --instance Graft --timeout 600
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const out = { ok: false, errors: {}, info: {} };
+
+    function tryCall(label, fn) {
+        try { return fn(); } catch (e) { out.errors[label] = String(e); return undefined; }
+    }
+    function arr(v) {
+        // DzIntVector / QVariantList / JS array -> JS array of numbers
+        if (v === undefined || v === null) { return null; }
+        if (Array.isArray(v)) { return v.map(Number); }
+        if (typeof v.length === "number") { const r = []; for (let i = 0; i < v.length; i++) { r.push(Number(v[i])); } return r; }
+        if (typeof v.count === "function") { const r = []; for (let i = 0; i < v.count(); i++) { r.push(Number(v.at ? v.at(i) : v[i])); } return r; }
+        return String(v);
+    }
+    function methodsOf(obj, pattern) {
+        const r = [];
+        for (const k in obj) { if (pattern.test(k)) { r.push(k + ":" + typeof obj[k]); } }
+        return r.sort();
+    }
+    function vtx(mesh, i) { const p = mesh.getVertex(i); return [p.x, p.y, p.z]; }
+    function dist(a, b) { return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2); }
+
+    try {
+        App.getContentMgr().openFile(lib + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false); fig.select(true); Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(lib + "Genesis 9 Toon/Anatomy/Daz Originals/Toon Anatomy/Genesis 9 Toon Eye Socket.duf", true);
+        Scene.selectAllNodes(false); fig.select(true); Scene.setPrimarySelection(fig);
+        App.getContentMgr().openFile(lib + "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf", true);
+        processEvents();
+
+        const figs = [];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure")) { figs.push(n); }
+        }
+        out.info.figures = figs.map(function (n) {
+            const t = n.getFollowTarget ? n.getFollowTarget() : null;
+            const shape = n.getObject() ? n.getObject().getCurrentShape() : null;
+            return {
+                name: String(n.getName()), label: String(n.getLabel()), cls: String(n.className()),
+                target: t ? String(t.getName()) : null,
+                isGraftFollowing: tryCall("isGraftFollowing " + n.getName(), function () { return n.isGraftFollowing(); }),
+                numGraftFigures: tryCall("getNumGraftFigures " + n.getName(), function () { return n.getNumGraftFigures(); }),
+                shapeClass: shape ? String(shape.className()) : null,
+            };
+        });
+        out.info.figureMethods = methodsOf(fig, /[Gg]raft|[Ww]eld|[Hh]idden|[Ff]ollowTarget/);
+        out.info.shapeMethods = methodsOf(fig.getObject().getCurrentShape(), /[Gg]raft|[Ww]eld|[Aa]ssembly|[Cc]urrentGeometry|[Hh]idden/);
+
+        out.info.grafts = [];
+        figs.forEach(function (g) {
+            const isGraft = tryCall("isGraftFollowing2 " + g.getName(), function () { return g.isGraftFollowing(); });
+            if (!isGraft) { return; }
+            const host = g.getFollowTarget();
+            const gMesh = g.getObject().getCurrentShape().getGeometry();
+            const hShape = host.getObject().getCurrentShape();
+            const hMesh = hShape.getGeometry();
+            const r = { graft: String(g.getName()), host: String(host.getName()) };
+            r.graftVerts = gMesh.getNumVertices(); r.graftFacets = gMesh.getNumFacets();
+            r.hostVerts = hMesh.getNumVertices(); r.hostFacets = hMesh.getNumFacets();
+            r.numWeldPoints = tryCall("getNumWeldPoints", function () { return g.getNumWeldPoints(); });
+            r.pairs = [];
+            for (let i = 0; i < (r.numWeldPoints || 0); i++) {
+                r.pairs.push([g.getFollowerWeldIndex(i), g.getFollowTargetWeldIndex(i)]);
+            }
+            r.numHidden = tryCall("getNumFollowTargetHiddenFaces", function () { return g.getNumFollowTargetHiddenFaces(); });
+            r.hiddenApi = typeof g.getFollowTargetHiddenFaces;
+            r.hidden = tryCall("getFollowTargetHiddenFaces", function () { return arr(g.getFollowTargetHiddenFaces()); });
+            r.willGraftInDraw = tryCall("willGraftInDraw", function () { return g.willGraftInDraw(); });
+            r.willGraftInRender = tryCall("willGraftInRender", function () { return g.willGraftInRender(); });
+            // conditional graft modifier on the graft, if any
+            const gObj = g.getObject();
+            r.modifiers = [];
+            for (let i = 0; i < gObj.getNumModifiers(); i++) {
+                const m = gObj.getModifier(i);
+                const cls = String(m.className());
+                if (!/Morph/.test(cls)) { r.modifiers.push(cls + ":" + m.getName()); }
+            }
+            out.info.grafts.push(r);
+        });
+
+        // host side: facet maps and the fused cached mesh
+        out.info.hosts = [];
+        const hostNames = {};
+        out.info.grafts.forEach(function (r) { hostNames[r.host] = true; });
+        Object.keys(hostNames).forEach(function (hn) {
+            const host = Scene.findNode(hn);
+            const obj = host.getObject();
+            const shape = obj.getCurrentShape();
+            const mesh = shape.getGeometry();
+            const h = { host: hn, shapeClass: String(shape.className()) };
+            h.lod = tryCall("lod " + hn, function () { return shape.getLODControl().getValue(); });
+            h.hasWeldedFollowers = tryCall("hasWeldedFollowers " + hn, function () { return shape.hasWeldedFollowers(); });
+            const o2w = tryCall("getOriginalToWeldMeshList " + hn, function () { return arr(shape.getOriginalToWeldMeshList()); });
+            const w2o = tryCall("getWeldMeshToOriginalList " + hn, function () { return arr(shape.getWeldMeshToOriginalList()); });
+            if (Array.isArray(o2w)) {
+                h.o2wSize = o2w.length;
+                h.o2wRemoved = o2w.map(function (v, i) { return v < 0 ? i : -1; }).filter(function (v) { return v >= 0; });
+                h.o2wIdentityPrefix = (function () { let k = 0; while (k < o2w.length && o2w[k] === k) { k++; } return k; })();
+            }
+            if (Array.isArray(w2o)) {
+                h.w2oSize = w2o.length;
+                h.w2oHead = w2o.slice(0, 5); h.w2oTail = w2o.slice(-5);
+                h.w2oNegative = w2o.filter(function (v) { return v < 0; }).length;
+            }
+            h.hasAssembly = tryCall("hasAssemblyGeometry " + hn, function () { return shape.hasAssemblyGeometry(); });
+            const asm = tryCall("getAssemblyGeometry " + hn, function () { return shape.getAssemblyGeometry(); });
+            if (asm) { h.assemblyVerts = asm.getNumVertices(); h.assemblyFacets = asm.getNumFacets ? asm.getNumFacets() : null; }
+            [0, 1, 2].forEach(function (k) {
+                const g = tryCall("getCurrentGeometry(" + k + ") " + hn, function () { return shape.getCurrentGeometry(k); });
+                if (g) { h["currentGeometry" + k] = [g.getNumVertices(), g.getNumFacets ? g.getNumFacets() : null]; }
+            });
+            obj.forceCacheUpdate(host, false);
+            const cached = obj.getCachedGeom();
+            h.cachedVerts = cached.getNumVertices(); h.cachedFacets = cached.getNumFacets();
+            h.baseVerts = mesh.getNumVertices(); h.baseFacets = mesh.getNumFacets();
+            // hypothesis: the host's vertices come first, in order, at their rest positions (no pose, no morphs)
+            let worst = 0, worstIdx = -1;
+            for (let i = 0; i < mesh.getNumVertices(); i++) {
+                const d = dist(vtx(mesh, i), vtx(cached, i));
+                if (d > worst) { worst = d; worstIdx = i; }
+            }
+            h.hostPrefixWorst = worst; h.hostPrefixWorstIdx = worstIdx;
+            // where do each graft's vertices land? try: appended after the host, unpaired graft vertices in order
+            h.graftLayout = [];
+            let offset = mesh.getNumVertices();
+            out.info.grafts.filter(function (r) { return r.host === hn; }).forEach(function (r) {
+                const g = Scene.findNode(r.graft);
+                const gm = g.getObject().getCurrentShape().getGeometry();
+                const paired = {};
+                r.pairs.forEach(function (p) { paired[p[0]] = p[1]; });
+                let k = offset, worstUnpaired = 0, worstPaired = 0, firstMismatch = -1;
+                for (let j = 0; j < gm.getNumVertices(); j++) {
+                    if (paired[j] !== undefined) {
+                        const d = dist(vtx(gm, j), vtx(cached, paired[j]));
+                        if (d > worstPaired) { worstPaired = d; }
+                        continue;
+                    }
+                    if (k >= cached.getNumVertices()) { firstMismatch = j; break; }
+                    const d = dist(vtx(gm, j), vtx(cached, k));
+                    if (d > worstUnpaired) { worstUnpaired = d; }
+                    if (d > 1e-3 && firstMismatch < 0) { firstMismatch = j; }
+                    k++;
+                }
+                h.graftLayout.push({ graft: r.graft, offset: offset, next: k, worstUnpaired: worstUnpaired,
+                    worstPairedToHost: worstPaired, firstMismatch: firstMismatch });
+                offset = k;
+            });
+            // facet flags of the cached mesh (hidden facets may stay, flagged)
+            const f0c = cached.getFacet(0);
+            h.facetFields = Object.keys(f0c).filter(function (k) { return typeof f0c[k] !== "function"; });
+            out.info.hosts.push(h);
+        });
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

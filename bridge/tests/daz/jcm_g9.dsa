@@ -1,0 +1,167 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 6 acceptance, Daz side. Loads Genesis 9 (and in mode "export" the G9 Base Shirt), read only.
+//   mode "export": every bone channel at 0, exports pkg-rest with daz/Scripts/DazBlenderBridge/dbb_export.js
+//                  (correctives, controls, driven channels; format 0.3).
+//   mode "check":  for each pose file written by tests/blender/check_jcm.py (job field "poses": paths), sets the
+//                  pose's channels on Genesis 9 (driven channels left to their formulas; limits and locks are turned
+//                  off, as Blender has neither) and records Daz's value of every control the pose file lists, in
+//                  ds_values.json for tests/daz/check_jcm.py.
+// Run: cargo xtask daz-run --script tests\daz\jcm_g9.dsa --instance Jcm --job <job.json> --timeout 1200
+//      with job.json {"mode": "export"} or {"mode": "check", "poses": ["<run>/jcm-poses-5.2.json", ...]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const out = { ok: false, mode: job.mode, errors: {}, timings: {}, info: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = Date.now() - t; }
+    }
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        if (job.mode === "export") {
+            const fig = Scene.findNode("Genesis9");
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf", true);
+        }
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const bones = {};
+    fig.getAllBones().forEach(function (b) { bones[String(b.getName())] = b; });
+
+    if (job.mode === "export") {
+        step("zeroPose", function () {
+            out.info.nonZeroAtLoad = [];
+            fig.getAllBones().forEach(function (b) {
+                ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                    const c = b[g]();
+                    if (c.getValue() !== 0) {
+                        out.info.nonZeroAtLoad.push([String(b.getName()), g, c.getValue()]);
+                        c.setValue(0);
+                    }
+                });
+            });
+        });
+        const family = [fig];
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+                family.push(n);
+            }
+        }
+        out.info.family = family.map(function (n) { return String(n.getName()); });
+        out.exports = step("export", function () {
+            return dbb.exportPackage({ folder: dir + "/pkg-rest", nodes: [fig], morphs: [], activeMorphs: false });
+        });
+        out.ok = Object.keys(out.errors).length === 0 && !!out.exports && !!out.exports.ok;
+        finish();
+        return;
+    }
+
+    // ---- mode "check"
+    const obj = fig.getObject();
+    function propOf(id) {
+        const k = id.lastIndexOf(":");
+        const owner = id.slice(0, k), name = id.slice(k + 1);
+        let o = bones[owner] || null;
+        if (!o && owner === String(fig.getName())) { o = fig; }
+        if (!o) {
+            const m = obj.findModifier(owner);
+            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
+            o = m;
+        }
+        return o && o.findProperty ? o.findProperty(name) : null;
+    }
+    const GETTERS = {
+        rotation: ["getXRotControl", "getYRotControl", "getZRotControl"],
+        translation: ["getXPosControl", "getYPosControl", "getZPosControl"],
+        scale: ["getXScaleControl", "getYScaleControl", "getZScaleControl"],
+    };
+    // Genesis 9 has every rotation limited and many channels locked (platform-facts.md); Blender has neither
+    const unclamped = {}, unlocked = {}, adjusted = {};
+    function setChannel(prop, v) {
+        const id = String(prop.getOwner().getName()) + ":" + String(prop.getName());
+        if (prop.isClamped && prop.isClamped()) {
+            prop.setIsClamped(false);
+            unclamped[id] = true;
+        }
+        if (prop.isLocked && prop.isLocked()) {
+            prop.lock(false);
+            unlocked[id] = true;
+        }
+        prop.setValue(v);
+        // formulas of non-pose controls add to some channels (Genesis 9's eyes: -3/+3 degrees): set the raw value so
+        // that the channel shows v, as Load from Blender does
+        const got = prop.getValue();
+        if (Math.abs(got - v) > 1e-6) {
+            prop.setValue(prop.getRawValue() + v - got);
+            adjusted[id] = true;
+        }
+    }
+    const results = {};
+    const missing = {};
+    (job.poses || []).forEach(function (path) {
+        const name = new DzFileInfo(path).fileName();
+        step("check_" + name, function () {
+            const data = readJson(path);
+            const driven = {};
+            data.driven.forEach(function (d) { driven[d[0] + "/" + d[1] + "/" + d[2]] = true; });
+            const props = {};
+            const records = [];
+            data.poses.forEach(function (p) {
+                Object.keys(p.channels).forEach(function (bn) {
+                    const b = bones[bn];
+                    if (!b) { missing[bn] = true; return; }
+                    const c = p.channels[bn];
+                    ["rotation", "translation", "scale"].forEach(function (ch) {
+                        for (let i = 0; i < 3; i++) {
+                            if (driven[bn + "/" + ch + "/" + "xyz"[i]]) { continue; }
+                            setChannel(b[GETTERS[ch][i]](), c[ch][i]);
+                        }
+                    });
+                    setChannel(b.getScaleControl(), c.general_scale);
+                });
+                processEvents();
+                const values = {};
+                Object.keys(p.values).forEach(function (id) {
+                    if (!(id in props)) { props[id] = propOf(id); }
+                    values[id] = props[id] ? props[id].getValue() : null;
+                });
+                records.push({ label: p.label, mode: p.mode, values: values });
+            });
+            results[name] = records;
+            out.info[name] = { poses: records.length, unresolved: Object.keys(props).filter(function (id) { return !props[id]; }) };
+        });
+    });
+    out.info.unclampedChannels = Object.keys(unclamped).length;
+    out.info.unlockedChannels = Object.keys(unlocked).length;
+    out.info.rawAdjustedChannels = Object.keys(adjusted);
+    out.info.missingBones = Object.keys(missing);
+    step("write", function () { dbb.writeText(dir + "/ds_values.json", dbb.asciiJson(results, false)); });
+    out.ok = Object.keys(out.errors).length === 0;
+    finish();
+})();

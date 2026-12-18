@@ -1,0 +1,139 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 8.1 acceptance, Daz side: loads Genesis 9 with the Genesis 9 Toon Eye Socket (a geograft on the body
+// that hides faces) and Toon Base Shorts (G9 Base Shorts with a geograft on the shorts), read only. Exports packages
+// with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses and records what Daz computes in
+// truth.json: each graft host's dropped faces and facet order (weld mesh), and the cached base-resolution meshes of
+// both hosts and both grafts in every state. tests/blender/check_graft.py builds Daz's welded mesh from these.
+// Everything is written into the run folder (work/, not committed).
+// Run: cargo xtask daz-run --script tests\daz\export_graft.dsa --instance Graft --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9 Toon/Anatomy/Daz Originals/Toon Anatomy/Genesis 9 Toon Eye Socket.duf",
+        "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf",
+    ];
+    const out = { ok: false, timings: {}, exports: {}, info: {}, errors: {} };
+    const truth = { grafts: {}, hosts: {}, states: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out)
+            && ["pkg-rest", "pkg-pose1", "pkg-pose2", "pkg-pose3"].every(function (k) { return out.exports[k] && out.exports[k].ok; });
+        h.finish(dbb, dir, out, {"truth.json": truth});
+    }
+    function intList(v) {
+        if (Array.isArray(v)) { return v.map(Number); }
+        const r = [];
+        const n = typeof v.length === "number" ? v.length : v.count();
+        for (let i = 0; i < n; i++) { r.push(Number(v.at ? v.at(i) : v[i])); }
+        return r;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+
+    // the grafts and their hosts
+    const grafts = [];
+    step("grafts", function () {
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (n.inherits("DzFigure") && n.isGraftFollowing && n.isGraftFollowing()) { grafts.push(n); }
+        }
+        grafts.forEach(function (g) {
+            const host = g.getFollowTarget();
+            const pairs = [];
+            for (let i = 0; i < g.getNumWeldPoints(); i++) { pairs.push([g.getFollowerWeldIndex(i), g.getFollowTargetWeldIndex(i)]); }
+            truth.grafts[g.getName()] = { host: String(host.getName()), pairs: pairs,
+                hidden: intList(g.getFollowTargetHiddenFaces()) };
+            const shape = host.getObject().getCurrentShape();
+            const o2w = intList(shape.getOriginalToWeldMeshList());
+            truth.hosts[host.getName()] = {
+                removed: o2w.map(function (v, k) { return v < 0 ? k : -1; }).filter(function (k) { return k >= 0; }),
+                weld_to_original: intList(shape.getWeldMeshToOriginalList()),
+            };
+        });
+        out.info.grafts = grafts.map(function (g) { return String(g.getName()); });
+        if (grafts.length !== 2) { throw new Error("expected 2 grafts, found " + grafts.length); }
+    });
+    const measured = [];
+    grafts.forEach(function (g) { measured.push(g.getFollowTarget()); measured.push(g); });
+
+    // rest: every rotation channel's own value at 0 (the exporter measures the same)
+    step("zeroPose", function () {
+        fig.getAllBones().forEach(function (b) {
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (k) {
+                const c = b[k]();
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+    });
+
+    function cached(node) {
+        processEvents();
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        // base resolution while reading, then back: the next export reads the subdivision level from it
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        const level = lod ? lod.getValue() : 0;
+        if (level !== 0) { lod.setValue(0); }
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        if (n !== shape.getGeometry().getNumVertices()) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices"); }
+        const flat = new Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = g.getVertex(i); flat[i * 3] = v.x; flat[i * 3 + 1] = v.y; flat[i * 3 + 2] = v.z; }
+        if (level !== 0) { lod.setValue(level); o.forceCacheUpdate(node, false); }
+        return flat;
+    }
+    function record(state) {
+        step("export_" + state, function () {
+            out.exports["pkg-" + state] = dbb.exportPackage({ folder: dir + "/pkg-" + state, nodes: [fig], morphs: [],
+                activeMorphs: false });
+        });
+        step("truth_" + state, function () {
+            const s = {};
+            measured.forEach(function (n) { s[n.getName()] = cached(n); });
+            truth.states[state] = s;
+        });
+    }
+
+    record("rest");
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    const bones = fig.getAllBones();
+    [{ name: "pose1", amp: 10 }, { name: "pose2", amp: 30 }, { name: "pose3", amp: 45, translate: true }].forEach(function (p) {
+        step("pose_" + p.name, function () {
+            bones.forEach(function (b) {
+                b.getXRotControl().setValue(p.amp * rnd());
+                b.getYRotControl().setValue(p.amp * rnd());
+                b.getZRotControl().setValue(p.amp * rnd());
+            });
+            if (p.translate) {
+                const hip = fig.findBone("hip");
+                hip.getXPosControl().setValue(3); hip.getYPosControl().setValue(-4); hip.getZPosControl().setValue(2);
+            }
+        });
+        record(p.name);
+    });
+    finish();
+})();

@@ -1,0 +1,412 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 7 acceptance, Daz side: one-click send between this Daz and headless Blender 5.2 and 5.3
+// (tests/blender/link_g9.py) through a test mailbox under work/. Started by tests/link_g9.py, which also runs the
+// check (tests/daz/check_link_g9.py). Per Blender: Genesis 9 (read only), posed, goes out with Send to Blender (the
+// module in the first round, the menu script without its dialog in the second); Blender imports it, sculpts and poses
+// it like plan item 4 and presses Send to Daz. Without job.plugin no Daz plugin listens (daz-run keeps it
+// silent), so the request waits and Load from Blender (menu script, no dialog) loads it; with job.plugin the
+// DazBlenderBridge plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
+// is recorded like tests/daz/load_g9.dsa does, and the negative cases run: nobody listening, a stale presence, a
+// presence that never claims, nothing pending, claims and withdrawals by marker in DAZ Script.
+// With job.quick (plan item 12.1) both rounds send the way the plugin's one-click "Send to Blender" item does: the
+// settings a dialog would have saved, then Send to Blender.dsa with {quick: true}. Under -noPrompt Daz quits on any
+// dialog, so reaching the end proves no dialog opened; the plugin's new action and the quietSend() rule are recorded.
+// No content directory is added to Daz; everything is written into the run folder and the test mailbox.
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, info: {}, errors: {}, timings: {}, rounds: [] };
+    const measured = { rounds: [] }; // bone matrices and morph deltas: measured.json (large)
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    // job.content (tests/link_g9.py --installed): the scripts the release installer put into that content directory,
+    // mapped for this session only so the plugin (no DBB_SCRIPTS) finds Load from Blender.dsa there too
+    const scripts = job.content ? job.content + "/Scripts/DazBlenderBridge" : job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    if (job.content) {
+        App.getContentMgr().addContentDirectory(job.content, false);
+    }
+    const dbb = require(scripts + "/dbb_export.js");
+    const link = require(scripts + "/dbb_link.js");
+    const waitMs = (job.waitSec || 600) * 1000;
+
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out, {"measured.json": measured});
+    }
+    function files(folder) {
+        const d = new DzDir(folder);
+        return d.exists() ? d.entryList(["*"], DzDir.Files).map(String).sort() : [];
+    }
+    function env(name) {
+        const p = new DzProcess();
+        const list = p.systemEnvironment ? Array.prototype.slice.call(typeof p.systemEnvironment === "function"
+            ? p.systemEnvironment() : p.systemEnvironment) : [];
+        for (let i = 0; i < list.length; i++) {
+            const s = String(list[i]);
+            if (s.toUpperCase().indexOf(name.toUpperCase() + "=") === 0) { return s.slice(name.length + 1); }
+        }
+        return null;
+    }
+    // fn() until it returns something; keeps Daz responsive
+    function waitFor(fn, ms, what) {
+        const t = Date.now();
+        for (;;) {
+            const v = fn();
+            if (v) { return v; }
+            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
+            processEvents();
+            sleep(100);
+        }
+    }
+    function presence(root, pid, ageMs) {
+        new DzDir(root).mkpath(root + "/presence");
+        const t = new Date(Date.now() - ageMs).toISOString();
+        dbb.writeText(root + "/presence/blender-" + pid + ".json", dbb.asciiJson({
+            format: link.FORMAT, format_version: link.VERSION,
+            program: { app: "Blender", app_version: "5.2.3", plugin_version: "0.0.0-test" },
+            pid: pid, started: t, updated: t, actions: ["import_package"],
+        }, true));
+    }
+
+    // where the real default mailbox is: the system temp folder, not this instance's temp folder
+    step("paths", function () {
+        out.info.paths = {
+            systemTemp: link.systemTemp(), defaultRoot: link.defaultRoot(), root: link.root(""),
+            appTemp: String(App.getTempPath()), envTemp: env("TEMP"), envMailbox: env("DBB_MAILBOX"),
+            envDbmcpMailbox: env("DBMCP_MAILBOX"), envDbmcpListen: env("DBMCP_LISTEN"),
+        };
+    });
+
+    // the plugin as Daz lists it, and its presence in the test mailbox (it writes one within 5 s of starting)
+    step("plugin", function () {
+        const info = { wanted: !!job.plugin, appRunning: App.isRunning ? App.isRunning() : null };
+        out.info.plugin = info;
+        const mgr = App.getPluginMgr();
+        const p = mgr && mgr.findPlugin ? mgr.findPlugin("DazBlenderBridge") : null;
+        if (p) {
+            info.version = String(p.getVersionString());
+            info.status = String(p.getStatusString());
+        }
+        const daz = function () { return files(job.mailbox + "/presence").filter(function (n) { return n.indexOf("daz-") === 0; }); };
+        if (job.plugin) {
+            waitFor(function () { return daz().length ? true : null; }, 30000, "no Daz presence from the plugin");
+        }
+        info.presence = daz().map(function (n) { return JSON.parse(dbb.readText(job.mailbox + "/presence/" + n)); });
+    });
+
+    const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });
+    step("load", function () { App.getContentMgr().openFile(G9, false); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig || !dbbIn) { finish(); return; }
+    const obj = fig.getObject();
+    const bones = fig.getAllBones();
+    const CH = ["getXRotControl", "getYRotControl", "getZRotControl", "getXPosControl", "getYPosControl", "getZPosControl"];
+    const loadedMorphs = [];
+
+    function selectFigure() {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    }
+    function baseVerts() {
+        processEvents();
+        const shape = obj.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const r = new Array(g.getNumVertices());
+        for (let i = 0; i < r.length; i++) { const v = g.getVertex(i); r[i] = [v.x, v.y, v.z]; }
+        return r;
+    }
+    function resetPose() {
+        bones.concat([fig]).forEach(function (b) {
+            CH.forEach(function (g) {
+                const c = b[g]();
+                if (c.getRawValue() === 0) { return; }
+                const locked = c.isLocked();
+                if (locked) { c.lock(false); }
+                c.setValue(0);
+                if (locked) { c.lock(true); }
+            });
+        });
+        processEvents();
+    }
+    // the same pose for every round (export_g9.dsa's pose1: every bone up to 10 degrees)
+    function setPose() {
+        let seed = 12345;
+        function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+        bones.forEach(function (b) {
+            b.getXRotControl().setValue(10 * rnd());
+            b.getYRotControl().setValue(10 * rnd());
+            b.getZRotControl().setValue(10 * rnd());
+        });
+        processEvents();
+    }
+    function boneMatrices() {
+        processEvents();
+        const r = {};
+        bones.forEach(function (b) {
+            const m = b.getWSTransform();
+            const c = b.getOrigin();
+            const L = [[m.m11, m.m12, m.m13], [m.m21, m.m22, m.m23], [m.m31, m.m32, m.m33]];
+            const t = [m.m14, m.m24, m.m34];
+            const W = L.map(function (row, i) {
+                return [row[0], row[1], row[2], t[i] - (row[0] * c.x + row[1] * c.y + row[2] * c.z)];
+            });
+            W.push([0, 0, 0, 1]);
+            const h = b.getWSPos();
+            r[b.getName()] = { W: W, head: [h.x, h.y, h.z] };
+        });
+        return r;
+    }
+
+    const used = {}; // Blender processes already served
+    (job.rounds || []).forEach(function (label, k) {
+        const rec = { label: label };
+        const meas = { deltas: {}, posed: null };
+        out.rounds.push(rec);
+        measured.rounds.push(meas);
+
+        // 0. the figure as sent: rest, earlier rounds' morphs at 0, posed
+        step("prepare" + k, function () {
+            resetPose();
+            loadedMorphs.forEach(function (n) { const m = obj.findModifier(n); if (m) { m.getValueControl().setValue(0); } });
+            setPose();
+            selectFigure();
+        });
+
+        // 1. a Blender that has not been served yet listens
+        const blender = step("listen" + k, function () {
+            return waitFor(function () {
+                const l = link.listeners(job.mailbox, "blender").filter(function (p) { return !used[p.pid]; });
+                return l.length ? l[0] : null;
+            }, waitMs, "no new Blender listened");
+        });
+        if (!blender) { return; }
+        used[blender.pid] = true;
+        rec.blender = { pid: blender.pid, version: blender.program.app_version };
+
+        // 2. Send to Blender. The package lists two content directories of this run (plan item 12.2), never Daz's
+        // own: a missing one, then the folder this round's Blender made; Blender saves into the first that exists
+        // (its preference left empty, tests/blender/link_g9.py)
+        const folder = dir + "/pkg-" + k;
+        const contentDirs = [dir + "/no-such-content",
+            job.out + "/" + rec.blender.version.split(".").slice(0, 2).join("") + "/content"];
+        rec.contentDirs = contentDirs;
+        step("send" + k, function () {
+            const t = Date.now();
+            if (job.quick) {
+                // what the dialog saves when accepted; no pose control group adjustable, as in the other rounds
+                const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
+                st.setStringValue("folderParent", dir + "/quick-" + k);
+                st.setStringValue("morphs", "");
+                st.setBoolValue("activeMorphs", false);
+                st.setBoolValue("hd", false);
+                st.setBoolValue("animation", false);
+                st.setBoolValue("simulation", true);
+                st.setBoolValue("send", true);
+                st.setStringValue("slidersOff", dbb.sliderGroups(null).map(function (g) { return g.key; }).join("\n"));
+                const s = new DzScript();
+                if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
+                rec.quickSend = String(s.execute([{ quick: true, mailbox: job.mailbox, contentDirs: contentDirs }]));
+                rec.folder = dir + "/quick-" + k + "/" + String(fig.getLabel());
+                rec.exported = new DzFile(rec.folder + "/manifest.json").exists();
+            } else if (k === 0) {
+                const r = dbb.exportPackage({ folder: folder, nodes: [fig], morphs: [], activeMorphs: false,
+                    contentDirs: contentDirs });
+                rec.exported = r.ok;
+                rec.send = r.ok ? link.sendPackage(job.mailbox, "blender", folder + "/manifest.json", {}) : null;
+            } else {
+                const s = new DzScript();
+                if (!s.loadFromFile(scripts + "/Send to Blender.dsa")) { throw new Error("could not load Send to Blender.dsa"); }
+                rec.menuSend = String(s.execute([{ folder: folder, morphs: [], send: true, mailbox: job.mailbox,
+                    contentDirs: contentDirs }]));
+                rec.exported = new DzFile(folder + "/manifest.json").exists();
+            }
+            rec.sendMs = Date.now() - t;
+            rec.toBlenderLeft = files(job.mailbox + "/to-blender");
+            rec.repliesLeft = files(job.mailbox + "/replies");
+            const m = JSON.parse(dbb.readText((rec.folder || folder) + "/manifest.json"));
+            rec.listedDirs = m.content_dirs === undefined ? null : m.content_dirs;
+        });
+
+        // 3. what Blender sent back: waiting in Daz's inbox, or (job.plugin) already loaded by the plugin while
+        // Blender's Send to Daz waited, which read the reply file; so the request and the reply come from what
+        // Blender wrote for the check
+        const waiting = step("wait" + k, function () {
+            if (job.plugin) {
+                const exp = job.out + "/" + rec.blender.version.split(".").slice(0, 2).join("") + "/expected.json";
+                const e = waitFor(function () {
+                    try { return new DzFile(exp).exists() ? JSON.parse(dbb.readText(exp)) : null; } catch (err) { return null; }
+                }, waitMs, "Blender sent nothing back");
+                return { request: { id: e.request_id, manifest: e.manifest }, reply: e.daz_reply, state: e.send_state };
+            }
+            return waitFor(function () {
+                const p = link.newestPending(job.mailbox);
+                return p && p.request.sender.app === "Blender" && p.request.sender.app_version === rec.blender.version ? p : null;
+            }, waitMs, "Blender sent nothing back");
+        });
+        if (!waiting) { return; }
+        rec.request = waiting.request;
+        const manifest = step("manifest" + k, function () { return dbbIn.readManifest(waiting.request.manifest); });
+        if (!manifest) { return; }
+        const morphNames = manifest.assets.filter(function (a) { return a.type === "morph"; }).map(function (a) { return a.name; });
+        const poseAsset = manifest.assets.filter(function (a) { return a.type === "pose"; })[0];
+        const posePath = poseAsset.path;
+
+        // 4. Load from Blender without its dialog: the newest package Blender sent; or the plugin's reply
+        step("load" + k, function () {
+            selectFigure();
+            const t = Date.now();
+            if (job.plugin) {
+                rec.reply = waiting.reply; // checked by check_link_g9.py (Blender's send state too)
+                rec.sendState = waiting.state;
+                rec.loadMs = waiting.reply ? Math.round(waiting.reply.seconds * 1000) : null;
+            } else {
+                const s = new DzScript();
+                if (!s.loadFromFile(scripts + "/Load from Blender.dsa")) { throw new Error("could not load Load from Blender.dsa"); }
+                rec.menuExecute = String(s.execute([{ pending: true, mailbox: job.mailbox }]));
+                rec.loadMs = Date.now() - t;
+                rec.reply = link.readReply(job.mailbox, waiting.request.id, true); // kept for Blender and the check
+            }
+            rec.toDazLeft = files(job.mailbox + "/to-daz");
+            rec.afterMenu = morphNames.map(function (name) {
+                let count = 0;
+                for (let i = 0; i < obj.getNumModifiers(); i++) { if (String(obj.getModifier(i).getName()) === name) { count++; } }
+                const m = obj.findModifier(name);
+                return { name: name, modifiers: count, deltas: m ? m.getDeltas().getNumDeltas() : -1, value: m ? m.getValueControl().getValue() : null };
+            });
+            meas.posed = boneMatrices();
+            // what Daz shows against what Blender showed: the manifest's `shown` where formulas add to the preset's
+            // own value (plan item 17.2), else the preset's value (as tests/daz/load_g9.dsa)
+            const duf = JSON.parse(dbb.readText(posePath));
+            const shown = poseAsset.shown || {};
+            const off = [];
+            let missing = 0;
+            duf.scene.animations.forEach(function (a) {
+                const p = dbbIn.channelOf(fig, a.url);
+                if (!p) { missing++; return; }
+                const want = shown[a.url] ? shown[a.url][0] : a.keys[0][1];
+                if (Math.abs(p.getValue() - want) > 1e-4) { off.push([a.url, want, p.getValue()]); }
+            });
+            rec.channels = { total: duf.scene.animations.length, missing: missing, off: off,
+                shown: Object.keys(shown).length };
+        });
+
+        // 5. the morph at rest: slider and the deltas Daz applies
+        step("morphs" + k, function () {
+            resetPose();
+            rec.morphs = morphNames.map(function (name) {
+                const m = obj.findModifier(name);
+                if (!m) { return { name: name, found: false }; }
+                loadedMorphs.push(name);
+                const c = m.getValueControl();
+                const info = {
+                    name: name, found: true, label: String(c.getLabel()), group: String(c.getPath()),
+                    min: c.getMin(), max: c.getMax(), value: c.getValue(),
+                };
+                c.setValue(0);
+                const a = baseVerts();
+                c.setValue(1);
+                const b = baseVerts();
+                c.setValue(info.value);
+                const deltas = [];
+                for (let i = 0; i < a.length; i++) {
+                    const d = [b[i][0] - a[i][0], b[i][1] - a[i][1], b[i][2] - a[i][2]];
+                    if (Math.abs(d[0]) > 1e-6 || Math.abs(d[1]) > 1e-6 || Math.abs(d[2]) > 1e-6) { deltas.push([i, d[0], d[1], d[2]]); }
+                }
+                info.vertexCount = a.length;
+                meas.deltas[name] = deltas;
+                return info;
+            });
+        });
+    });
+
+    // plan item 12.1: the one-click menu item, and when Send to Blender may leave its report dialog out
+    if (job.quick) {
+        step("quickAction", function () {
+            const a = MainWindow.getActionMgr().findAction("DbbQuickSendToBlenderAction");
+            out.info.quickAction = a ? { text: String(a.text), group: String(a.actionGroup), menu: String(a.defaultMenu) } : null;
+        });
+        step("quietSend", function () {
+            const good = { ok: true, warnings: [], link: { state: "replied", reply: { ok: true, warnings: [] }, otherVersions: [] } };
+            function variant(change) { const r = JSON.parse(JSON.stringify(good)); change(r); return link.quietSend(r); }
+            out.info.quietSend = {
+                good: link.quietSend(good),
+                exportWarning: variant(function (r) { r.warnings.push("w"); }),
+                importWarning: variant(function (r) { r.link.reply.warnings.push("w"); }),
+                importFailed: variant(function (r) { r.link.reply.ok = false; }),
+                exportFailed: variant(function (r) { r.ok = false; }),
+                notListening: variant(function (r) { r.link = { state: "not_listening" }; }),
+                withdrawn: variant(function (r) { r.link = { state: "withdrawn", reply: null }; }),
+                versionsDiffer: variant(function (r) { r.link.otherVersions = ["0.1.0"]; }),
+                notSent: variant(function (r) { delete r.link; }),
+            };
+        });
+    }
+
+    // negative cases, each in its own mailbox under the run folder
+    const pkg = (out.rounds[0] && out.rounds[0].folder ? out.rounds[0].folder : dir + "/pkg-0") + "/manifest.json";
+    step("notListening", function () {
+        const root = dir + "/mailbox-empty";
+        const r = link.sendPackage(root, "blender", pkg, {});
+        out.info.notListening = { state: r.state, written: files(root + "/to-blender") };
+    });
+    step("stalePresence", function () {
+        const root = dir + "/mailbox-stale";
+        presence(root, 424242, 60000);
+        const r = link.sendPackage(root, "blender", pkg, {});
+        out.info.stalePresence = { state: r.state, written: files(root + "/to-blender") };
+    });
+    step("silentListener", function () {
+        const root = dir + "/mailbox-silent";
+        presence(root, 434343, 0);
+        const t = Date.now();
+        const r = link.sendPackage(root, "blender", pkg, {}, 3000);
+        out.info.silentListener = { state: r.state, ms: Date.now() - t, left: files(root + "/to-blender") };
+    });
+    step("nothingPending", function () {
+        out.info.nothingPending = link.loadNewestPending(dir + "/mailbox-empty") === null;
+    });
+    // claims and withdrawals by the marker <id>.claim (DzFile opened NewOnly must refuse an existing file)
+    step("claimMarker", function () {
+        const root = dir + "/mailbox-claim";
+        const a = link.sendRequest(root, "daz", pkg, {});
+        const pa = link.requestPath(root, "daz", a.id);
+        const r = { first: link.claim(pa) === pa };
+        r.second = link.claim(pa);
+        r.whileClaimed = files(root + "/to-daz");
+        r.hidden = link.pending(root, "daz").length === 0;
+        r.claimedCounts = link.isClaimed(root, "daz", a.id);
+        r.withdrawClaimed = link.withdraw(root, "daz", a.id);
+        link.finish(pa);
+        r.afterFinish = files(root + "/to-daz");
+        const b = link.sendRequest(root, "daz", pkg, {});
+        r.unclaimedCounts = link.isClaimed(root, "daz", b.id);
+        r.withdrawUnclaimed = link.withdraw(root, "daz", b.id);
+        r.claimWithdrawn = link.claim(link.requestPath(root, "daz", b.id));
+        r.left = files(root + "/to-daz");
+        r.ids = [a.id, b.id];
+        out.info.claimMarker = r;
+    });
+    step("contentDirs", function () {
+        const cm = App.getContentMgr();
+        const dirs = [];
+        for (let i = 0; i < cm.getNumContentDirectories(); i++) { dirs.push(String(cm.getContentDirectoryPath(i))); }
+        out.info.contentDirs = dirs;
+        // plan item 12.2: what a package lists when no test gives its own folders (read only, nothing exported)
+        out.info.packageContentDirs = dbb.contentDirs();
+    });
+    out.info.mailboxAfter = {
+        toDaz: files(job.mailbox + "/to-daz"), toBlender: files(job.mailbox + "/to-blender"),
+        replies: files(job.mailbox + "/replies"), presence: files(job.mailbox + "/presence"),
+    };
+    finish();
+})();

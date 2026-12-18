@@ -1,0 +1,324 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 10.1 acceptance, Daz side. Loads Genesis 9 with its eyes, mouth, eyelashes, brows and tear, and the G9
+// Base Shirt (read only), and keys over the play range 0-89 at 30 fps: random keys (fixed seed) on the rotations of
+// 14 bones and the hip's translation, the figure node's translation and rotation, a pose control slider (body_ctrl_WaistBend: formulas on the spine), an expression control (a viseme) and a shape morph; the keys'
+// interpolation cycles through TCB, linear and constant. At frame 44 it exports with dbb_export.js:
+//   pkg-anim     animation on, every pose control group kept adjustable, the shape morph as a shape key;
+//   pkg-static   the same without animation;
+//   pkg-partial  animation on, no slider group and no shape morph (Daz must name the keyed ones it leaves out);
+//   pkg-action   Send to Blender.dsa (no dialog) with pkg-anim's options;
+// checks that the exports left every key, the current time and the play range as they were; records what Daz shows
+// at 18 frames of the play range (keys lie between most of them) in truth/frame-<f>.json: { frame, vertices: {
+// figure: [x, y, z, ...] } (cached base-resolution geometry, cm), bones: { "figure/bone": [m11, ..., m34, ox, oy,
+// oz] } (world transform and current centre: a rest point p lands at M (p - o)), values: { control id: value } (the
+// root's correctives and expression morphs in pkg-anim) }; last, with the exporter of job.oldExporter (the one before
+// plan item 10, which leaves keys behind) writes pkg-old for comparison with pkg-static.
+// For tests/blender/check_anim_g9.py.
+// Run: cargo xtask daz-run --script tests\daz\anim_g9.dsa --instance Anim --job <job.json>
+//      --timeout 2400, job.json {"oldExporter": "<a copy of dbb_export.js from before plan item 10>"}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
+    const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
+    const SHAPE = "head_bs_AsymmetryNoseWingSizeRight"; // a /Actor morph of Genesis 9 (probe_anim.dsa)
+    const LAST = 89, CURRENT = 44;
+    const TRUTH_FRAMES = [0, 1, 7, 13, 19, 25, 31, 37, 43, 44, 49, 55, 61, 67, 73, 79, 85, 89];
+    const BONES = ["pelvis", "spine1", "spine2", "spine4", "neck1", "head", "l_upperarm", "l_forearm", "r_upperarm",
+        "r_hand", "l_thigh", "l_shin", "r_thigh", "r_foot"];
+    const out = { ok: false, errors: {}, timings: {}, info: {} };
+
+    function step(name, fn) {
+        const t = Date.now();
+        try { return fn(); } catch (e) {
+            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
+            return null;
+        } finally { out.timings[name] = (out.timings[name] || 0) + Date.now() - t; }
+    }
+    function finish() {
+        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+        dbb.writeText(dir + "/done.json", "{}");
+    }
+    function readJson(path) {
+        const f = new DzFile(path);
+        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
+        const j = JSON.parse(f.read());
+        f.close();
+        return j;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "/People/Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        const g9 = Scene.findNode("Genesis9");
+        Scene.selectAllNodes(false);
+        g9.select(true);
+        Scene.setPrimarySelection(g9);
+        App.getContentMgr().openFile(SHIRT, true);
+        processEvents();
+    });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const figName = String(fig.getName());
+    const family = [fig];
+    for (let i = 0; i < Scene.getNumNodes(); i++) {
+        const n = Scene.getNode(i);
+        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
+            family.push(n);
+        }
+    }
+    out.info.family = family.map(function (n) { return String(n.getName()); });
+    // "figure/bone": the root's bones and the followers' own ones (Genesis 9 Mouth's tongue)
+    const bones = {}, byName = {};
+    fig.getAllBones().forEach(function (b) {
+        bones[figName + "/" + b.getName()] = b;
+        byName[String(b.getName())] = b;
+    });
+    family.slice(1).forEach(function (f) {
+        f.getAllBones().forEach(function (b) {
+            const name = String(b.getName());
+            if (!byName[name]) {
+                bones[String(f.getName()) + "/" + name] = b;
+                byName[name] = b;
+            }
+        });
+    });
+    const obj = fig.getObject();
+    const T = function (f) { return f * Scene.getTimeStep(); };
+
+    function propOf(id) {
+        const k = id.lastIndexOf(":");
+        const owner = id.slice(0, k), name = id.slice(k + 1);
+        let o = byName[owner] || null;
+        if (!o && owner === figName) { o = fig; }
+        if (!o) {
+            const m = obj.findModifier(owner);
+            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
+            o = m;
+        }
+        return o && o.findProperty ? o.findProperty(name) : null;
+    }
+
+    // ---- keys: [property, [[frame, value], ...]]
+    let seed = 20261207;
+    function random() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+    function randomKeys(count, lo, hi, rest) {
+        const frames = { 0: true };
+        while (Object.keys(frames).length < count) { frames[Math.floor(random() * (LAST + 1))] = true; }
+        return Object.keys(frames).map(Number).sort(function (a, b) { return a - b; }).map(function (f, i) {
+            return [f, i === 0 ? rest : lo + (hi - lo) * random()];
+        });
+    }
+    const keyed = [];
+    step("plan", function () {
+        const missing = [];
+        BONES.forEach(function (name) {
+            const b = byName[name];
+            if (!b) { missing.push(name); return; }
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                keyed.push([b[g](), randomKeys(3 + Math.floor(random() * 3), -25, 25, 0)]);
+            });
+        });
+        const hip = byName.hip;
+        keyed.push([hip.getXPosControl(), randomKeys(4, -6, 6, 0)]);
+        keyed.push([hip.getYPosControl(), randomKeys(4, -8, 3, 0)]);
+        keyed.push([hip.getZPosControl(), randomKeys(3, -5, 5, 0)]);
+        // no bone scale: a scaled bone where its weights blend with a turned neighbour's differs from Daz in Blender
+        // (l_hand at 1.30 with 3.8 degrees to l_forearmtwist2: 0.006 cm at the wrist, run 20261207-011820-Anim;
+        // platform-facts.md "Daz: animation"), static poses too
+        keyed.push([fig.getXPosControl(), [[0, 0], [45, 30], [89, 60]]]);
+        keyed.push([fig.getZPosControl(), [[0, 0], [20, -15], [70, 10]]]);
+        keyed.push([fig.getYRotControl(), [[0, 0], [40, 60], [89, 120]]]);
+        keyed.push([fig.getXRotControl(), [[0, 0], [60, 10]]]);
+        keyed.push([fig.findProperty("body_ctrl_WaistBend"), [[0, 0], [45, 0.6], [89, 0]]]);
+        keyed.push([fig.findProperty("facs_ctrl_vW"), [[10, 0], [30, 0.8], [50, 0.2], [70, 1]]]);
+        const m = obj.findModifier(SHAPE);
+        keyed.push([m ? m.getValueControl() : null, [[0, 0], [25, 1], [55, 0.3], [80, 0.8]]]);
+        out.info.missingBones = missing;
+    });
+    step("keys", function () {
+        const interp = {};
+        let n = 0;
+        keyed.forEach(function (k) {
+            const p = k[0];
+            if (!p) { throw new Error("a property to key is missing"); }
+            k[1].forEach(function (fv) { p.setValue(T(fv[0]), fv[1]); });
+            const types = [p.InterpTCB, p.InterpLinear, p.InterpConstant];
+            for (let i = 0; i < p.getNumKeys(); i++) {
+                p.setKeyInterpolationType(i, types[n++ % 3]);
+                const got = p.getKeyInterpolationType(i);
+                interp[got] = (interp[got] || 0) + 1;
+            }
+        });
+        out.info.keyedProperties = keyed.length;
+        out.info.interpolation = interp;
+        out.info.interpolationTypes = { tcb: keyed[0][0].InterpTCB, linear: keyed[0][0].InterpLinear,
+            constant: keyed[0][0].InterpConstant };
+        out.info.labels = keyed.slice(-3).map(function (k) { return String(k[0].getLabel()); });
+        // the play range stays within the animation range (a new scene's is frames 0-30)
+        Scene.setPlayRange(new DzTimeRange(T(0), T(LAST)));
+        const alone = Scene.getPlayRange();
+        Scene.setAnimRange(new DzTimeRange(T(0), T(LAST)));
+        Scene.setPlayRange(new DzTimeRange(T(0), T(LAST)));
+        const play = Scene.getPlayRange(), anim = Scene.getAnimRange();
+        out.info.ranges = { playAlone: [alone.start, alone.end], play: [play.start, play.end],
+            anim: [anim.start, anim.end] };
+        Scene.setTime(T(CURRENT));
+    });
+
+    // every property of the family with more than one key: "owner:property" -> [[time, value, interpolation], ...]
+    function keySnapshot() {
+        const snap = {};
+        function add(owner, p) {
+            if (!p || !p.getNumKeys || p.getNumKeys() < 2) { return; }
+            const list = [];
+            for (let i = 0; i < p.getNumKeys(); i++) {
+                list.push([p.getKeyTime(i), p.getKeyValue(i), p.getKeyInterpolationType(i)]);
+            }
+            snap[owner + ":" + p.getName()] = list;
+        }
+        function element(label, el) {
+            const n = el && el.getNumProperties ? el.getNumProperties() : 0;
+            for (let i = 0; i < n; i++) { add(label, el.getProperty(i)); }
+        }
+        family.forEach(function (node) {
+            const name = String(node.getName());
+            element(name, node);
+            node.getAllBones().forEach(function (b) { element(name + "/" + b.getName(), b); });
+            const o = node.getObject();
+            for (let i = 0; o && i < o.getNumModifiers(); i++) {
+                const m = o.getModifier(i);
+                element(name + "#" + m.getName(), m);
+                if (m.getValueControl) { add(name + "#" + m.getName(), m.getValueControl()); }
+            }
+        });
+        return snap;
+    }
+    const before = step("snapshotBefore", keySnapshot) || {};
+    out.info.keyedBefore = Object.keys(before).length;
+
+    // ---- exports
+    const groups = step("groups", function () { return dbb.sliderGroups([fig]); }) || [];
+    const SLIDERS = groups.map(function (g) { return g.key; });
+    function summary(r) {
+        return r ? { ok: r.ok, timings: r.timings, warnings: r.warnings.slice(0, 60), warningCount: r.warnings.length,
+            objects: r.objects, animation: r.animation } : null;
+    }
+    out.exports = {};
+    [["anim", [SHAPE], SLIDERS, true], ["static", [SHAPE], SLIDERS, false], ["partial", [], [], true]]
+        .forEach(function (x) {
+            out.exports[x[0]] = summary(step("export_" + x[0], function () {
+                return dbb.exportPackage({ folder: dir + "/pkg-" + x[0], nodes: [fig], morphs: x[1],
+                    activeMorphs: false, sliders: x[2], animation: x[3] });
+            }));
+        });
+    step("actionScript", function () {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        const s = new DzScript();
+        if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+            throw new Error("could not load Send to Blender.dsa");
+        }
+        out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-action", morphs: [SHAPE], sliders: SLIDERS,
+            animation: true }]));
+    });
+
+    // the exports must leave the scene's animation as it was
+    step("unchanged", function () {
+        const after = keySnapshot();
+        const changed = [];
+        Object.keys(before).concat(Object.keys(after)).forEach(function (k) {
+            if (JSON.stringify(before[k]) !== JSON.stringify(after[k]) && changed.indexOf(k) < 0) { changed.push(k); }
+        });
+        const play = Scene.getPlayRange();
+        out.info.unchanged = { keys: changed.length === 0, changed: changed.slice(0, 20), changedCount: changed.length,
+            time: Scene.getTime() === T(CURRENT), timeNow: Scene.getTime(),
+            playRange: play.start === T(0) && play.end === T(LAST) };
+    });
+
+    // ---- what Daz shows
+    const valueIds = step("valueIds", function () {
+        const manifest = readJson(dir + "/pkg-anim/manifest.json");
+        const entry = manifest.objects.filter(function (o) { return o.id === figName; })[0];
+        const rec = readJson(dir + "/pkg-anim/" + entry.file);
+        return rec.morphs.filter(function (m) {
+            return (m.kind === "corrective" || m.kind === "expression") && m.control;
+        }).map(function (m) { return m.control; });
+    }) || [];
+    out.info.valueIds = valueIds.length;
+    const valueProps = valueIds.map(propOf);
+    out.info.valueIdsMissing = valueIds.filter(function (id, i) { return !valueProps[i]; }).slice(0, 10);
+
+    function baseCached(node) {
+        const o = node.getObject();
+        const shape = o.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
+        const g = o.getCachedGeom();
+        const n = g.getNumVertices();
+        const base = shape.getGeometry().getNumVertices();
+        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
+        const parts = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+    function record(frame) {
+        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
+        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
+        const bonesTxt = Object.keys(bones).map(function (key) {
+            const b = bones[key];
+            const m = b.getWSTransform();
+            const o = b.getOrigin();
+            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
+            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
+        });
+        const values = {};
+        valueIds.forEach(function (id, i) { if (valueProps[i]) { values[id] = valueProps[i].getValue(); } });
+        return "{\"frame\":" + frame + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{" + bonesTxt.join(",")
+            + "},\"values\":" + dbb.asciiJson(values, false) + "}";
+    }
+    step("truth", function () {
+        if (!new DzDir(dir).mkpath(dir + "/truth")) { throw new Error("cannot make truth"); }
+        // baseCached() turns subdivision off; put it back for the old exporter's timing
+        const lods = family.map(function (n) {
+            const s = n.getObject().getCurrentShape();
+            const c = s.getLODControl ? s.getLODControl() : null;
+            return [c, c ? c.getValue() : 0];
+        });
+        try {
+            TRUTH_FRAMES.forEach(function (f) {
+                Scene.setTime(T(f));
+                dbb.writeText(dir + "/truth/frame-" + f + ".json", record(f));
+            });
+        } finally {
+            Scene.setTime(T(0)); // frame 0 first: set at another time, Daz would key the level there
+            lods.forEach(function (l) { if (l[0] && l[0].getValue() !== l[1]) { l[0].setValue(l[1]); } });
+            Scene.setTime(T(CURRENT));
+        }
+    });
+    out.info.truthFrames = TRUTH_FRAMES;
+    out.info.timeline = { first: 0, last: LAST, current: CURRENT };
+
+    // ---- last: the exporter from before plan item 10 (it leaves keys behind)
+    step("export_old", function () {
+        if (!job.oldExporter) { throw new Error("job.oldExporter is not set"); }
+        const old = require(job.oldExporter);
+        out.exports.old = summary(old.exportPackage({ folder: dir + "/pkg-old", nodes: [fig], morphs: [SHAPE],
+            activeMorphs: false, sliders: SLIDERS }));
+    });
+
+    out.ok = Object.keys(out.errors).length === 0 && ["anim", "static", "partial", "old"].every(function (k) {
+        return !!out.exports[k] && out.exports[k].ok;
+    }) && !!out.info.unchanged && out.info.unchanged.keys && out.info.unchanged.time && out.info.unchanged.playRange;
+    finish();
+})();

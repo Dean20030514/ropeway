@@ -1,0 +1,232 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 8.3): what DAZ Script sees of SubD and HD morphs in DS 6.26. Loads Genesis 9 and records the shape's
+// SubD/LOD methods and properties and the morphs that carry HD (DzMorphDeltas.getHDUrl), then for SubD levels 1-3 at
+// High Resolution reads the cached geometry: counts, timings, how its first vertices relate to the base vertices, and how
+// an HD morph changes it. Dumps the base mesh and the cached meshes (float32 xyz, int32 x4 facets, float32 uv, int32 x4
+// uv indices; see "dumps" in result.json) into the run folder for an offline comparison with Catmull-Clark. The dumps are
+// derived from Daz content: they stay in work/ and are never committed. Read only otherwise.
+// Run: cargo xtask daz-run --script tests\daz\probe_hd.dsa --instance Hd --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {}, dumps: {} };
+    const lib = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+
+    function writeText(name, text) {
+        const f = new DzFile(dir + "/" + name);
+        f.open(DzFile.WriteOnly | DzFile.Truncate);
+        f.write(text);
+        f.close();
+    }
+    function writeBinary(name, buffer) {
+        const f = new DzFile(dir + "/" + name);
+        if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) { throw new Error("cannot write " + name); }
+        const n = f.writeBytes(buffer);
+        f.close();
+        if (n !== buffer.byteLength) { throw new Error("short write " + name); }
+    }
+    function tryCall(label, fn) {
+        try { return fn(); } catch (e) { out.errors[label] = String(e); return undefined; }
+    }
+    function methodsOf(o, pattern) {
+        const r = [];
+        for (const k in o) { try { if (typeof o[k] === "function" && pattern.test(k)) { r.push(k); } } catch (e) { /* getter */ } }
+        return r.sort();
+    }
+    function propList(element) {
+        const r = [];
+        for (let i = 0; i < element.getNumProperties(); i++) {
+            const p = element.getProperty(i);
+            const e = { name: String(p.getName()), label: String(p.getLabel()), cls: String(p.className()) };
+            try { e.value = p.getValue(); } catch (x) { e.value = null; }
+            if (p.inherits("DzEnumProperty")) {
+                e.items = [];
+                for (let k = 0; k < p.getNumItems(); k++) { e.items.push(String(p.getItem(k))); }
+            }
+            if (p.getMin && p.getMax) { try { e.min = p.getMin(); e.max = p.getMax(); } catch (x) { /* none */ } }
+            r.push(e);
+        }
+        return r;
+    }
+
+    // mesh dumps: { v: Float32Array xyz, f: Int32Array 4 per facet (vertIdx4 -1 for triangles), uv, uvf }
+    function readMesh(mesh, withUV) {
+        let t = Date.now();
+        const nv = mesh.getNumVertices();
+        const v = new Float32Array(nv * 3);
+        for (let i = 0; i < nv; i++) {
+            const p = mesh.getVertex(i);
+            v[i * 3] = p.x; v[i * 3 + 1] = p.y; v[i * 3 + 2] = p.z;
+        }
+        const vertMs = Date.now() - t;
+        t = Date.now();
+        const nf = mesh.getNumFacets();
+        const f = new Int32Array(nf * 4);
+        const uvf = withUV ? new Int32Array(nf * 4) : null;
+        for (let i = 0; i < nf; i++) {
+            const fc = mesh.getFacet(i);
+            f[i * 4] = fc.vertIdx1; f[i * 4 + 1] = fc.vertIdx2; f[i * 4 + 2] = fc.vertIdx3; f[i * 4 + 3] = fc.vertIdx4;
+            if (uvf) {
+                uvf[i * 4] = fc.uvwIdx1; uvf[i * 4 + 1] = fc.uvwIdx2; uvf[i * 4 + 2] = fc.uvwIdx3; uvf[i * 4 + 3] = fc.uvwIdx4;
+            }
+        }
+        const facetMs = Date.now() - t;
+        let uv = null;
+        if (withUV) {
+            const set = mesh.getUVs();
+            const n = set ? set.getNumValues() : 0;
+            uv = new Float32Array(n * 2);
+            for (let i = 0; i < n; i++) { const p = set.getPnt2Vec(i); uv[i * 2] = p.x; uv[i * 2 + 1] = p.y; }
+        }
+        return { nv: nv, nf: nf, v: v, f: f, uv: uv, uvf: uvf, vertMs: vertMs, facetMs: facetMs };
+    }
+    function dump(tag, m) {
+        writeBinary(tag + "-v.bin", m.v.buffer);
+        writeBinary(tag + "-f.bin", m.f.buffer);
+        const d = { vertices: m.nv, facets: m.nf, v: tag + "-v.bin", f: tag + "-f.bin" };
+        if (m.uv) {
+            writeBinary(tag + "-uv.bin", m.uv.buffer);
+            writeBinary(tag + "-uvf.bin", m.uvf.buffer);
+            d.uv = tag + "-uv.bin"; d.uvf = tag + "-uvf.bin"; d.uvs = m.uv.length / 2;
+        }
+        out.dumps[tag] = d;
+    }
+    function moved(a, b, n) {
+        // count of the first n vertices that moved more than 1e-5 cm, and the largest move
+        let c = 0, mx = 0;
+        for (let i = 0; i < n; i++) {
+            const dx = a[i * 3] - b[i * 3], dy = a[i * 3 + 1] - b[i * 3 + 1], dz = a[i * 3 + 2] - b[i * 3 + 2];
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > 1e-5) { c++; }
+            if (d > mx) { mx = d; }
+        }
+        return { count: c, max: mx };
+    }
+
+    try {
+        let t = Date.now();
+        App.getContentMgr().openFile(lib + "Genesis 9/Genesis 9.duf", false);
+        processEvents();
+        out.info.loadMs = Date.now() - t;
+        const fig = Scene.findNode("Genesis9");
+        const obj = fig.getObject();
+        const shape = obj.getCurrentShape();
+        const base = shape.getGeometry();
+        out.info.shapeClass = String(shape.className());
+        out.info.shapeMethods = methodsOf(shape, /SubD|LOD|Resol|HD|Edge|Interp|Bound|Limit|Level|Smooth|Algorithm/);
+        out.info.objectMethods = methodsOf(obj, /Cache|SubD|HD|Resol|Level|Geom/);
+        out.info.shapeProps = propList(shape);
+        out.info.drawLevel = tryCall("getSubDDrawLevel", function () { return shape.getSubDDrawLevel(); });
+        out.info.renderLevel = tryCall("getSubDRenderLevel", function () { return shape.getSubDRenderLevel(); });
+        out.info.subdActive = tryCall("isSubDivisionActive", function () { return shape.isSubDivisionActive(); });
+        const lod = shape.getLODControl();
+        out.info.lod = { name: String(lod.getName()), label: String(lod.getLabel()), value: lod.getValue(), items: [] };
+        for (let k = 0; k < lod.getNumItems(); k++) { out.info.lod.items.push(String(lod.getItem(k))); }
+
+        // morphs that carry HD
+        out.info.hdMorphs = [];
+        let deltaMethods = null;
+        for (let i = 0; i < obj.getNumModifiers(); i++) {
+            const m = obj.getModifier(i);
+            if (!m.inherits("DzMorph")) { continue; }
+            const d = m.getDeltas();
+            if (!d) { continue; }
+            if (!deltaMethods) { deltaMethods = methodsOf(d, /HD|Level|Url|Facet|Deferred|Load|Num/); }
+            const hd = d.getHDUrl ? String(d.getHDUrl() || "") : "";
+            if (!hd) { continue; }
+            const ctl = m.getValueControl();
+            out.info.hdMorphs.push({
+                name: String(m.getName()), label: String(ctl.getLabel()), value: ctl.getValue(),
+                raw: ctl.getRawValue ? ctl.getRawValue() : null, hdUrl: hd,
+                maxLevel: tryCall("getMaxFacetVertexLevel " + m.getName(), function () { return d.getMaxFacetVertexLevel(); }),
+                baseDeltas: tryCall("getNumDeltas " + m.getName(), function () {
+                    if (d.usesDeferredLoading && d.usesDeferredLoading()) { d.loadDeltas(); }
+                    return d.getNumDeltas();
+                }),
+            });
+        }
+        out.info.deltaMethods = deltaMethods;
+
+        // base mesh (unmorphed geometry) and the cached base resolution (morphs at their values)
+        const b = readMesh(base, true);
+        dump("base", b);
+        out.info.baseReadMs = { vertices: b.vertMs, facets: b.facetMs };
+
+        const drawProp = (function () {
+            for (let i = 0; i < shape.getNumProperties(); i++) {
+                const p = shape.getProperty(i);
+                const n = String(p.getName()), l = String(p.getLabel());
+                if (/^SubDIALevel$/i.test(n) || /^SubDivision Level$/i.test(l)) { return p; }
+            }
+            return null;
+        })();
+        out.info.drawProp = drawProp ? String(drawProp.getName()) : null;
+        const highIndex = Math.max(0, out.info.lod.items.findIndex(function (s) { return /high/i.test(s); }));
+        const savedLod = lod.getValue();
+        const savedDraw = drawProp ? drawProp.getValue() : null;
+
+        lod.setValue(0);
+        obj.forceCacheUpdate(fig, false);
+        const cb = readMesh(obj.getCachedGeom(), true);
+        dump("cached-L0", cb);
+        out.info.cachedBaseVsBase = moved(cb.v, b.v, Math.min(cb.nv, b.nv));
+
+        out.info.levels = [];
+        const cached = {};
+        const levels = [1, 2, 3];
+        levels.forEach(function (L) {
+            if (!drawProp) { return; }
+            t = Date.now();
+            lod.setValue(highIndex);
+            drawProp.setValue(L);
+            obj.forceCacheUpdate(fig, false);
+            const c = obj.getCachedGeom();
+            const cacheMs = Date.now() - t;
+            const m = readMesh(c, L <= 2);
+            cached[L] = m;
+            const r = {
+                level: L, drawLevel: shape.getSubDDrawLevel(), cacheMs: cacheMs, vertMs: m.vertMs, facetMs: m.facetMs,
+                vertices: m.nv, facets: m.nf, cacheClass: String(c.className()),
+                firstVsBase: moved(m.v, cb.v, Math.min(b.nv, m.nv)),
+                firstFacets: Array.prototype.slice.call(m.f, 0, 32),
+            };
+            if (L === 1) { r.cacheMethods = methodsOf(c, /Vertex|Vertices|Facet|UV|Edge|Level|SubD|Array|Normal/); }
+            out.info.levels.push(r);
+            dump("cached-L" + L, m);
+        });
+
+        // HD effect at level 3: flip one HD morph and see what moves (base resolution and level 3)
+        if (drawProp && out.info.hdMorphs.length) {
+            const pick = out.info.hdMorphs.filter(function (h) { return /Navel/.test(h.name); })[0] || out.info.hdMorphs[0];
+            const prop = obj.findModifier(pick.name).getValueControl();
+            const was = prop.getRawValue ? prop.getRawValue() : prop.getValue();
+            const to = was === 0 ? 1 : 0;
+            prop.setValue(to);
+            processEvents();
+            lod.setValue(highIndex); drawProp.setValue(3); obj.forceCacheUpdate(fig, false);
+            const m3 = readMesh(obj.getCachedGeom(), false);
+            lod.setValue(0); obj.forceCacheUpdate(fig, false);
+            const m0 = readMesh(obj.getCachedGeom(), false);
+            out.info.hdFlip = {
+                morph: pick.name, from: was, to: to,
+                level3: moved(m3.v, cached[3].v, Math.min(m3.nv, cached[3].nv)),
+                base: moved(m0.v, cb.v, Math.min(m0.nv, cb.nv)),
+            };
+            dump("cached-L3-flip", m3);
+            prop.setValue(was);
+            processEvents();
+        }
+
+        lod.setValue(savedLod);
+        if (drawProp) { drawProp.setValue(savedDraw); }
+        obj.forceCacheUpdate(fig, false);
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    out.ok = Object.keys(out.errors).filter(function (k) { return k === "main"; }).length === 0;
+    writeText("result.json", JSON.stringify(out, null, 1));
+    writeText("done.json", "{}");
+})();

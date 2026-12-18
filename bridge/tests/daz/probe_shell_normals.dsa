@@ -1,0 +1,170 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe (plan item 8.2): which normal Daz pushes a geometry shell along. Loads Genesis 9 with BJ Shaved Hair V3 and
+// Genesis 9 Toon Base Anime Hair (its outline is a shell on the hair), read only. For each shell, at rest, takes the
+// push direction of every vertex ((cached shell - cached target) / offset) and compares it, and the cached target's
+// own normals, with normals rebuilt from the cached target's positions under several weightings:
+//   unw    sum of unit face normals          area   sum of face area vectors (Newell)
+//   angle  unit face normals times the corner angle
+//   triA / triB   area vectors of the triangles of a quad split along 0-2 / 1-3
+//   triAu / triBu the same triangles' unit normals
+// "group" rebuilds use only the facets whose corner at the vertex uses that normal (Daz splits normals at hard
+// edges); "all" rebuilds use every facet at the vertex. Writes result.json into the run folder.
+// Run: cargo xtask daz-run --script tests\daz\probe_shell_normals.dsa --instance ShellN --timeout 900
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const ITEMS = [
+        "Genesis 9/Hair/bluejaunte/BJ Shaved Hair V3/BJ Shaved Hair V3.duf",
+        "Genesis 9 Toon/Hair/Daz Originals/Base Anime Hair/Genesis 9 Toon Base Anime Hair.duf",
+    ];
+    const KINDS = ["unw", "area", "angle", "triA", "triB", "triAu", "triBu"];
+    const out = { ok: false, errors: {}, shells: {} };
+
+    function v3(p) { return [p.x, p.y, p.z]; }
+    function add(a, b) { a[0] += b[0]; a[1] += b[1]; a[2] += b[2]; }
+    function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+    function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+    function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    function len(a) { return Math.sqrt(dot(a, a)); }
+    function unit(a) { const l = len(a); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; }
+    function dist(a, b) { return len(sub(a, b)); }
+    function angleAt(p, a, b) {
+        const e1 = sub(a, p), e2 = sub(b, p), l = len(e1) * len(e2);
+        return l > 0 ? Math.acos(Math.max(-1, Math.min(1, dot(e1, e2) / l))) : 0;
+    }
+    function newell(pts) {
+        const n = [0, 0, 0];
+        for (let i = 0; i < pts.length; i++) {
+            const a = pts[i], b = pts[(i + 1) % pts.length];
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        return mul(n, 0.5);
+    }
+    function stats(errs, limit) {
+        if (!errs.length) { return { n: 0 }; }
+        const s = errs.slice().sort(function (a, b) { return a - b; });
+        return { n: s.length, max: s[s.length - 1], p99: s[Math.floor(s.length * 0.99)], p50: s[Math.floor(s.length / 2)],
+            over: s.filter(function (e) { return e > limit; }).length };
+    }
+    function zero() { const z = {}; KINDS.forEach(function (k) { z[k] = [0, 0, 0]; }); return z; }
+
+    try {
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        ITEMS.forEach(function (item) {
+            Scene.selectAllNodes(false); fig.select(true); Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + item, true);
+        });
+        processEvents();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const s = Scene.getNode(i);
+            if (!s.inherits("DzGeometryShellNode")) { continue; }
+            const t = s.getTarget();
+            const tobj = t.getObject(), sobj = s.getObject();
+            const tshape = tobj.getCurrentShape();
+            const lod = tshape.getLODControl ? tshape.getLODControl() : null;
+            if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+            tobj.forceCacheUpdate(t, false); sobj.forceCacheUpdate(s, false);
+            const tc = tobj.getCachedGeom(), sc = sobj.getCachedGeom(), base = tshape.getGeometry();
+            let offset = 0;
+            for (let k = 0; k < sobj.getNumModifiers(); k++) {
+                const m = sobj.getModifier(k);
+                if (m.inherits("DzPushModifier")) { offset += m.getValueControl().getValue(); }
+            }
+            const n = tc.getNumVertices();
+            const P = new Array(n), D = new Array(n);
+            for (let v = 0; v < n; v++) {
+                P[v] = v3(tc.getVertex(v));
+                D[v] = mul(sub(v3(sc.getVertex(v)), P[v]), 1 / offset);
+            }
+            const r = { target: String(t.getName()), offset: offset, vertices: n, cachedNormals: tc.getNumNormals(),
+                baseNormals: base.getNumNormals(), facets: tc.getNumFacets(), smoothing: {} };
+            ["getSmoothingAngleControl", "getSmoothingControl"].forEach(function (k) {
+                if (tshape[k]) { const c = tshape[k](); r.smoothing[k] = c ? c.getValue() : null; }
+            });
+            const all = new Array(n);          // vertex -> candidates over every facet
+            const group = {};                  // "v/normal" -> candidates over the facets using that normal
+            const uses = new Array(n);         // vertex -> {normal index: corner count}
+            for (let f = 0; f < tc.getNumFacets(); f++) {
+                const fc = tc.getFacet(f);
+                const vs = [fc.vertIdx1, fc.vertIdx2, fc.vertIdx3, fc.vertIdx4];
+                const ns = [fc.normIdx1, fc.normIdx2, fc.normIdx3, fc.normIdx4];
+                const k = (vs[3] < 0 || vs[3] === vs[2]) ? 3 : 4;
+                const pts = vs.slice(0, k).map(function (v) { return P[v]; });
+                const area = newell(pts), nu = unit(area);
+                const tri = { triA: k === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]], triB: k === 4 ? [[0, 1, 3], [1, 2, 3]] : [[0, 1, 2]] };
+                for (let c = 0; c < k; c++) {
+                    const contrib = {
+                        unw: nu, area: area,
+                        angle: mul(nu, angleAt(pts[c], pts[(c + 1) % k], pts[(c + k - 1) % k])),
+                    };
+                    ["triA", "triB"].forEach(function (key) {
+                        const sum = [0, 0, 0], sumu = [0, 0, 0];
+                        tri[key].forEach(function (tr) {
+                            if (tr.indexOf(c) < 0) { return; }
+                            const tn = mul(cross(sub(pts[tr[1]], pts[tr[0]]), sub(pts[tr[2]], pts[tr[0]])), 0.5);
+                            add(sum, tn); add(sumu, unit(tn));
+                        });
+                        contrib[key] = sum; contrib[key + "u"] = sumu;
+                    });
+                    const v = vs[c], key = v + "/" + ns[c];
+                    if (!all[v]) { all[v] = zero(); uses[v] = {}; }
+                    if (!group[key]) { group[key] = zero(); }
+                    uses[v][ns[c]] = (uses[v][ns[c]] || 0) + 1;
+                    KINDS.forEach(function (kk) { add(all[v][kk], contrib[kk]); add(group[key][kk], contrib[kk]); });
+                }
+            }
+            // 1. Daz's cached normals against group rebuilds (unit-vector distance)
+            const eCached = {}; KINDS.forEach(function (k) { eCached[k] = []; });
+            const eBaseSame = [];
+            Object.keys(group).forEach(function (key) {
+                const ni = parseInt(key.split("/")[1], 10);
+                const want = unit(v3(tc.getNormal(ni)));
+                KINDS.forEach(function (k) { eCached[k].push(dist(want, unit(group[key][k]))); });
+                if (ni < base.getNumNormals()) { eBaseSame.push(dist(want, unit(v3(base.getNormal(ni))))); }
+            });
+            r.cachedVsGroup = {}; KINDS.forEach(function (k) { r.cachedVsGroup[k] = stats(eCached[k], 1e-4); });
+            r.cachedVsBaseSameIndex = stats(eBaseSame, 1e-4);
+            // 2. the push direction against rebuilds over every facet, and against corner-weighted cached normals (cm)
+            const ePush = {}, ePushSplit = {};
+            KINDS.concat(["cornersByCount", "cornersOnce"]).forEach(function (k) { ePush[k] = []; ePushSplit[k] = []; });
+            let split = 0;
+            for (let v = 0; v < n; v++) {
+                if (!all[v]) { continue; }
+                const ids = Object.keys(uses[v]);
+                const isSplit = ids.length > 1;
+                if (isSplit) { split++; }
+                const byCount = [0, 0, 0], once = [0, 0, 0];
+                ids.forEach(function (ni) {
+                    const u = unit(v3(tc.getNormal(parseInt(ni, 10))));
+                    add(byCount, mul(u, uses[v][ni])); add(once, u);
+                });
+                const cand = { cornersByCount: byCount, cornersOnce: once };
+                KINDS.forEach(function (k) { cand[k] = all[v][k]; });
+                Object.keys(cand).forEach(function (k) {
+                    const e = dist(D[v], unit(cand[k])) * Math.abs(offset);
+                    ePush[k].push(e);
+                    if (isSplit) { ePushSplit[k].push(e); }
+                });
+            }
+            r.splitVertices = split;
+            r.pushVsAll = {}; r.pushVsAllSplitOnly = {};
+            Object.keys(ePush).forEach(function (k) {
+                r.pushVsAll[k] = stats(ePush[k], 1e-3); r.pushVsAllSplitOnly[k] = stats(ePushSplit[k], 1e-3);
+            });
+            out.shells[s.getName()] = r;
+        }
+        out.ok = true;
+    } catch (e) {
+        out.errors.main = String(e) + (e.stack ? " @ " + e.stack : "");
+    }
+    dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
+    dbb.writeText(dir + "/done.json", "{}");
+})();

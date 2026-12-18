@@ -1,0 +1,144 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// "Blender to Daz": loads the morphs, the pose, the clothing and the cameras that the DazBlenderBridge Blender add-on
+// wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
+// When Blender's Send to Daz left a package in the mailbox (format/SPEC.md "Mailbox"), it offers that one first;
+// otherwise, or on request, pick the package's manifest.json.
+// Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
+// Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
+//   { manifest, morphs, pose }   load that package;
+//   { pending: true, mailbox }   load the newest package Blender sent, and reply to Blender;
+//   { claimed, mailbox }         load a request the DazBlenderBridge plugin claimed (the request's path; the plugin
+//                                holds its marker), reply to Blender, and remove the request and its marker.
+// DzScript.result() gives null in Daz Studio 6.26: callers that need the report use dbb_import.js / dbb_link.js.
+(function () {
+    const here = new DzFileInfo(getScriptFileName()).path();
+    const dbbIn = require(here + "/dbb_import.js");
+    const link = require(here + "/dbb_link.js");
+    const settings = new DzAppSettings("DazBlenderBridge/LoadFromBlender");
+    const caption = "Load from Blender";
+
+    function pickFile() {
+        let start = settings.getStringValue("lastManifest", "");
+        if (!start) {
+            const parent = new DzAppSettings("DazBlenderBridge/SendToBlender").getStringValue("folderParent", "");
+            start = parent || App.getDocumentsPath() + "/DazBlenderBridge";
+        }
+        const path = FileDialog.doFileDialog(true, caption + ": pick manifest.json", start, "Exchange package (manifest.json)");
+        if (!path) {
+            return null;
+        }
+        settings.setStringValue("lastManifest", path);
+        return { manifest: String(path).replace(/\\/g, "/") };
+    }
+
+    function assetNames(manifestPath) {
+        try {
+            const m = dbbIn.readManifest(manifestPath);
+            return m.assets.map(function (a) { return a.type + " " + a.name; })
+                .concat((m.cameras || []).map(function (c) { return "camera " + c.label; })).join(", ");
+        } catch (e) {
+            return "(" + e.message + ")";
+        }
+    }
+
+    // what Blender sent, if anything: load it, pick a file instead, or stop
+    function ask(rootPath) {
+        const p = link.newestPending(rootPath);
+        if (!p) {
+            return pickFile();
+        }
+        const when = new Date(p.request.created).toLocaleString();
+        const choice = MessageBox.question("Blender sent a package at " + when + ":\n" + assetNames(p.request.manifest)
+            + "\n\n" + p.request.manifest + "\n\nLoad it?", caption, "&Load", "&Choose File...", "&Cancel");
+        if (choice === 0) {
+            return { pending: true };
+        }
+        return choice === 1 ? pickFile() : null;
+    }
+
+    function report(r) {
+        const lines = [];
+        r.morphs.forEach(function (m) {
+            lines.push("Morph " + m.label + " on " + m.figure + (m.updated ? " (updated)" : "") + ": " + m.group + ", value " + m.value);
+        });
+        (r.shapes || []).forEach(function (s) {
+            lines.push("Shape " + s.name + " on " + s.figure + ": " + s.sliders + " sliders"
+                + (s.unlocked ? ", " + s.unlocked + " locked channels set" : ""));
+        });
+        r.poses.forEach(function (p) {
+            lines.push("Pose " + p.name + " on " + p.figure + ": " + p.channels + " channels"
+                + (p.frames ? ", " + p.frames + " frames, " + p.changed + " channels keyed" : "")
+                + (p.unlocked ? ", " + p.unlocked + " locked channels set" : ""));
+        });
+        if (r.timeline) {
+            lines.push("Timeline: frames " + r.timeline.start_frame + " to "
+                + (r.timeline.start_frame + r.timeline.frame_count - 1) + " at " + r.timeline.fps + " fps");
+        }
+        (r.maps || []).forEach(function (m) {
+            lines.push("Displacement map on " + m.figure + " / " + m.material + ": " + m.min + " to " + m.max
+                + " cm, SubD Displacement Level " + m.subd_level);
+        });
+        (r.clothing || []).forEach(function (c) {
+            lines.push("Clothing " + c.label + " fitted to " + c.figure + ": " + c.vertices + " vertices, " + c.bones
+                + " bones" + (c.saved ? ", saved as " + c.saved : ""));
+        });
+        (r.cameras || []).forEach(function (c) {
+            lines.push("Camera " + c.label + (c.created ? " (new)" : " (updated)")
+                + (c.animated ? ": " + c.frames + " frames keyed" : ""));
+        });
+        if (r.scene && r.scene.camera) {
+            lines.push("Viewport camera " + r.scene.camera + ", render size " + r.scene.render_size.join(" x "));
+        }
+        let text = (lines.length ? lines.join("\n") : "Nothing was loaded.") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
+        if (r.warnings.length) {
+            const shown = r.warnings.slice(0, 12);
+            if (r.warnings.length > shown.length) { shown.push("... and " + (r.warnings.length - shown.length) + " more"); }
+            text += "\n\nWarnings:\n" + shown.join("\n");
+        }
+        if (r.ok) {
+            MessageBox.information(text, caption, "&OK");
+        } else {
+            MessageBox.warning(text, caption, "&OK", "");
+        }
+    }
+
+    const args = getArguments();
+    const preset = args && args.length && args[0] && (args[0].manifest || args[0].pending || args[0].claimed) ? args[0] : null;
+    const rootPath = link.root(preset && preset.mailbox ? preset.mailbox : "");
+    const opts = preset || ask(rootPath);
+    if (!opts) {
+        return;
+    }
+    let result;
+    let handled = null;
+    setBusyCursor();
+    beginUndo(); // the whole load is one undo step (clothing is not recorded: dbb_import.js loadClothing)
+    try {
+        if (opts.claimed) {
+            handled = link.handleClaimed(rootPath, opts.claimed);
+        } else if (opts.pending) {
+            handled = link.loadNewestPending(rootPath);
+            if (!handled) {
+                throw new Error("Blender has not sent anything (or another Daz Studio loaded it)");
+            }
+        } else {
+            result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        }
+        if (handled) {
+            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [handled.reply.message], timings: { total: 0 } };
+        }
+    } catch (e) {
+        result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
+    } finally {
+        acceptUndo(caption);
+        clearBusyCursor();
+    }
+    if (preset) {
+        return handled ? { result: result, reply: handled.reply } : result;
+    }
+    report(result);
+})();

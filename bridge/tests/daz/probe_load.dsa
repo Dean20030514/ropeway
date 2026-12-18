@@ -1,0 +1,228 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Probe for plan item 4: how a morph asset (.dsf) written by dbb_format.dson gets into a scene where Genesis 9 is
+// already loaded, and what applying a pose preset (.duf) does to locked, limited and ERC-driven channels.
+// Inputs come from tests/daz/make_load_probe.py (a temporary content folder under work/; no content directory is
+// added to Daz). Reads the user's Genesis 9 (read only); writes only into the run folder.
+// Run: python -I tests/daz/make_load_probe.py <pkg-rest> work/load-probe
+//      cargo xtask daz-run --script tests\daz\probe_load.dsa --instance Load --job work\load-probe\job.json
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
+    const out = { ok: false, info: {}, errors: {}, timings: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+
+    const step = h.stepper(out);
+    function members(o, re) {
+        const names = [];
+        for (const k in o) { if (re.test(k)) { names.push(k + "/" + (typeof o[k] === "function" ? o[k].length : typeof o[k])); } }
+        return names.sort();
+    }
+    function finish() {
+        h.finish(dbb, dir, out);
+    }
+
+    step("load", function () { App.getContentMgr().openFile(G9, false); });
+    const fig = Scene.findNode("Genesis9");
+    if (!fig) { finish(); return; }
+    const obj = fig.getObject();
+    function select() {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+    }
+    function baseVerts() {
+        processEvents();
+        const shape = obj.getCurrentShape();
+        const lod = shape.getLODControl ? shape.getLODControl() : null;
+        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
+        obj.forceCacheUpdate(fig, false);
+        const g = obj.getCachedGeom();
+        const r = [];
+        for (let i = 0; i < g.getNumVertices(); i++) { const v = g.getVertex(i); r.push([v.x, v.y, v.z]); }
+        return r;
+    }
+
+    // --- what the content manager offers ---
+    step("api", function () {
+        const cm = App.getContentMgr();
+        out.info.contentMgr = members(cm, /ontent|irector|mport|pen|oad|erge|ssets?/);
+        out.info.assetMgr = members(App.getAssetMgr(), /oad|mport|odifier|ssets?|ave/);
+        const dirs = [];
+        if (cm.getNumContentDirectories) {
+            for (let i = 0; i < cm.getNumContentDirectories(); i++) { dirs.push(String(cm.getContentDirectoryPath(i))); }
+        }
+        out.info.contentDirs = dirs;
+        out.info.probeContentMapped = dirs.indexOf(job.content) >= 0;
+    });
+
+    // --- morphs: each variant opened (merged) with the figure selected ---
+    const before = step("restBefore", baseVerts);
+    out.info.morphs = [];
+    job.variants.forEach(function (v, k) {
+        const r = { variant: v.variant, morph: v.morph };
+        out.info.morphs.push(r);
+        step("variant" + k, function () {
+            r.before = !!obj.findModifier(v.morph);
+            select();
+            r.openResult = String(App.getContentMgr().openFile(v.open, true));
+            processEvents();
+            const m = obj.findModifier(v.morph);
+            r.found = !!m;
+            if (!m) { return; }
+            const c = m.getValueControl();
+            r.info = {
+                label: String(c.getLabel()), path: String(c.getPath()), min: c.getMin(), max: c.getMax(),
+                value: c.getValue(), assetUri: String(m.assetUri), hidden: c.isHidden(),
+            };
+            c.setValue(1);
+            const after = baseVerts();
+            let worst = 0, moved = 0;
+            for (let i = 0; i < after.length; i++) {
+                const want = i % 50 === 0 ? job.delta : [0, 0, 0];
+                for (let j = 0; j < 3; j++) {
+                    const d = after[i][j] - before[i][j];
+                    worst = Math.max(worst, Math.abs(d - want[j]));
+                    if (Math.abs(d) > 1e-6) { moved++; }
+                }
+            }
+            r.deltaError = worst;
+            r.movedCoords = moved;
+            c.setValue(0);
+        });
+    });
+
+    // --- pose: channels before, open the .duf with the figure selected, channels after ---
+    function channel(boneName, getter) {
+        const b = boneName ? fig.findBone(boneName) : fig;
+        const c = b[getter]();
+        return { value: c.getValue(), raw: c.getRawValue(), locked: c.isLocked(), clamped: c.isClamped(), min: c.getMin(), max: c.getMax() };
+    }
+    const watch = [["spine2", "getXRotControl"], ["spine2", "getYRotControl"], ["head", "getYRotControl"],
+        ["hip", "getXPosControl"], ["hip", "getYPosControl"], ["l_eye", "getYRotControl"], ["r_eye", "getYRotControl"],
+        ["l_shoulder", "getXPosControl"]];
+    function snapshot() {
+        const r = {};
+        watch.forEach(function (w) { r[w[0] + "." + w[1]] = channel(w[0], w[1]); });
+        return r;
+    }
+    out.info.poseBefore = step("poseBefore", snapshot);
+    step("openDuf", function () {
+        select();
+        out.info.openDufResult = String(App.getContentMgr().openFile(job.duf, true));
+        processEvents();
+    });
+    out.info.poseAfter = step("poseAfter", snapshot);
+
+    // --- locks and limits over the whole skeleton ---
+    step("locksAndLimits", function () {
+        const counts = { bones: 0, lockedTranslation: 0, lockedRotation: 0, clampedRotation: 0, ercRotation: [] };
+        fig.getAllBones().forEach(function (b) {
+            counts.bones++;
+            ["getXPosControl", "getYPosControl", "getZPosControl"].forEach(function (g) { if (b[g]().isLocked()) { counts.lockedTranslation++; } });
+            ["getXRotControl", "getYRotControl", "getZRotControl"].forEach(function (g) {
+                const c = b[g]();
+                if (c.isLocked()) { counts.lockedRotation++; }
+                if (c.isClamped()) { counts.clampedRotation++; }
+                if (Math.abs(c.getValue() - c.getRawValue()) > 1e-6) { counts.ercRotation.push(b.getName() + "." + g + "=" + (c.getValue() - c.getRawValue())); }
+            });
+        });
+        out.info.skeleton = counts;
+    });
+
+    // --- a locked channel: does setValue change it, and after lock(false)? ---
+    step("lockedSet", function () {
+        const c = fig.findBone("l_shoulder").getXPosControl();
+        const was = c.getValue();
+        c.setValue(was + 0.7);
+        const r = { locked: c.isLocked(), before: was, afterLockedSet: c.getValue() };
+        c.lock(false);
+        c.setValue(was + 0.7);
+        r.afterUnlockedSet = c.getValue();
+        c.setValue(was);
+        c.lock(true);
+        r.relocked = c.isLocked();
+        out.info.lockedSetValue = r;
+    });
+
+    // --- ERC: set the raw value so that the evaluated value is the preset's (eye convergence adds -3) ---
+    step("ercCompensate", function () {
+        const c = fig.findBone("l_eye").getYRotControl();
+        const target = 1.0;
+        const r = { valueAfterPreset: c.getValue(), rawAfterPreset: c.getRawValue() };
+        for (let i = 0; i < 3 && Math.abs(c.getValue() - target) > 1e-6; i++) {
+            c.setValue(c.getRawValue() + (target - c.getValue()));
+        }
+        r.value = c.getValue();
+        r.raw = c.getRawValue();
+        out.info.erc = r;
+    });
+
+    // --- mapping checks, the geometry's asset URI, the deltas API ---
+    step("mapping", function () {
+        const cm = App.getContentMgr();
+        const lib = "C:/Users/Public/Documents/My DAZ 3D Library";
+        const r = {};
+        ["isDirectoryMapped", "contentDirectoryIsMapped", "isInMappedDirectory"].forEach(function (f) {
+            try { r[f] = [String(cm[f](job.content)), String(cm[f](lib)), String(cm[f](lib + "/data/Daz 3D/Genesis 9/Base/Genesis9.dsf"))]; }
+            catch (e) { r[f] = "error " + e; }
+        });
+        out.info.mapping = r;
+        out.info.geometryAssetUri = String(obj.getCurrentShape().getGeometry().assetUri);
+        const m = obj.findModifier(job.variants[1].morph);
+        out.info.deltasMembers = m ? members(m.getDeltas(), /elta|dd|emove|lear|et|oad/) : null;
+    });
+
+    // --- the same morph file rewritten (a second export from Blender): does Daz pick up the change? ---
+    step("reload", function () {
+        const v = job.variants[1];
+        const r = {};
+        const m = obj.findModifier(v.morph);
+        const c = m.getValueControl();
+        const dsf = job.reload.dsf;
+        const text = dbb.readText(job.reload.newFile);
+        dbb.writeText(dsf, text); // same id, every delta doubled
+        // 1) open the loader again
+        select();
+        r.reopen = String(App.getContentMgr().openFile(v.open, true));
+        processEvents();
+        r.modifiersNamed = 0;
+        for (let i = 0; i < obj.getNumModifiers(); i++) { if (String(obj.getModifier(i).getName()).indexOf(v.morph) === 0) { r.modifiersNamed++; } }
+        function measure(mod) {
+            const cc = mod.getValueControl();
+            cc.setValue(0);
+            const a = baseVerts();
+            cc.setValue(1);
+            const b = baseVerts();
+            cc.setValue(0);
+            return [b[0][0] - a[0][0], b[0][1] - a[0][1], b[0][2] - a[0][2]]; // vertex 0: (0.5, 1, -0.25), doubled after the rewrite
+        }
+        r.afterReopen = measure(m);
+        // 2) replace the deltas in place through DzMorphDeltas
+        const d = m.getDeltas();
+        r.numDeltasBefore = d.getNumDeltas();
+        const tries = {};
+        try { d.removeAllDeltas(); tries.removeAll = "ok " + d.getNumDeltas(); } catch (e) { tries.removeAll = String(e); }
+        try { d.addDelta(0, new DzVec3(1.0, 2.0, -0.5)); tries.addDeltaVec = "ok " + d.getNumDeltas(); } catch (e) { tries.addDeltaVec = String(e); }
+        if (d.getNumDeltas() === 0) {
+            try { d.addDelta(0, 1.0, 2.0, -0.5); tries.addDeltaXYZ = "ok " + d.getNumDeltas(); } catch (e) { tries.addDeltaXYZ = String(e); }
+        }
+        try { d.addDelta(50, new DzVec3(1.0, 2.0, -0.5), false); tries.addDeltaVecBool = "ok " + d.getNumDeltas(); } catch (e) { tries.addDeltaVecBool = String(e); }
+        r.tries = tries;
+        r.numDeltasAfter = d.getNumDeltas();
+        r.deltaVec0 = (function () { try { const v0 = d.getDeltaVec(0); return [v0.x, v0.y, v0.z, d.getDeltaIndex(0)]; } catch (e) { return String(e); } })();
+        try { if (m.update) { m.update(); } } catch (e) { r.updateError = String(e); }
+        try { obj.forceCacheUpdate(fig, false); } catch (e) { /* measured below */ }
+        r.afterReplace = measure(m);
+        out.info.reload = r;
+    });
+
+    out.ok = h.noErrors(out);
+    finish();
+})();

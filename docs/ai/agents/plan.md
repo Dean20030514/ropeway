@@ -106,7 +106,7 @@
     - DAZ 插件的 DLL 没重编：要 DS6 SDK 和一次 C++ 构建，它链的 Rust 部分就是上面的 `dbb_mailbox.lib`，CMake 调 cargo 的命令照旧（在 `bridge\daz\plugin\mailbox` 里 `cargo build --package dbb-mailbox --release --locked`，比较时照这条编的）。
   - 和验收不同的一处：验收写“和改前相同，或只差嵌进去的路径”，实际还差 crate 哈希，它由路径算出来，跟着路径变；编译设置、源码和依赖版本都相同。
   - 没改的：`bridge\.github\workflows\ci.yml` 第 102 行在 `bridge\` 里跑 `cargo check --locked --workspace --exclude dbb-format-py`：子目录里的 CI 本来不跑，Ferry 的 CI 随它第 16、38 项暂停，恢复时挪到根目录再改（第 55 项已记）。
-  - 旧的输出目录（`mcp\build\rust.old56` 3.0 GB、`bridge\work\target.old56` 1.4 GB）留着，删不删问用户。
+  - 旧的输出目录（`mcp\build\rust.old56` 3.0 GB、`bridge\work\target.old56` 1.4 GB）留着，删不删问用户。`mcp\build\rust.old56`：12-18 用户在 mcp 的会话里答“移到回收站”，已移（8,597 个文件，3.01 GB）；`bridge\work\target.old56` 还没问。
 
 ### 57. 两边各一份的代码合成一份（含原第 43 项）
 

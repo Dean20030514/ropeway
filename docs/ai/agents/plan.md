@@ -121,6 +121,12 @@
   - 信箱（照旧等 Ferry 第 32 项）：能共用的是只用标准库的收件核心，做成普通的 lib，另加一个很薄的 staticlib 包（cargo#4280、#3169；Firefox 的 `gkrust` 这样做）。
   - 开工时要定的（两边的会话对过，拿不准的问用户）：`leftAfterCleanup` 用哪种（Ferry 有任何 `Bx*` 残留就判失败，本项目只看本次的实例）；Ferry 的 daz-run 用不用 Job Object、`--then-check`；未知参数忽略还是拒绝；根目录 `crates\` 的版权头检查归谁（两边的 `license_headers` 现在只查自己的子目录）；两边几乎相同的 `util.rs`（279、292 行）要不要一起合。Ferry 在起草它的 R5（Python 的驱动改成 Rust），和 daz-run 那一样可能重叠，开工前对一下。
   - Ferry 补（12-18）：合 daz-run 可以；Ferry 更严的 `leftAfterCleanup` 留作一个选项（它的实测规则：一轮里建的每个 `Bx*` 文件夹和注册表键事后都要删掉）；Job Object 和 `daz.pid` 它那边也要。用户已把 R5 排在本项之后（Ferry 第 38 项）：本项目 `xtask/src/live/mod.rs` 的 `py_eq`、`py_cmp`、`wait_until`、`read_json` 和 `accept/daz.rs` 的 `daz_run`、`DazCheck`/`run_steps`、`finish_record` 是在本项挪进共用的 crate，还是以后再挪，R5 开工前两边定下。
+- 2026-12-18 开工前两边定下（mcp 的会话提的，Ferry 的会话同日逐条答应）：
+  - 分工：sha256 → zip → Windows 辅助 → daz-run 四样由 mcp 的会话做，每样一次提交，两边一起改（答复 AK）。动 Ferry 的哪些文件先告诉它，提交前它不碰这些文件；和它进行中的改动撞上的（`bridge\crates\dbb-format\Cargo.toml`、`bridge\xtask\src\check.rs`）先说，它提交或交过来。要跑 Ferry 的隔离 DAZ 时用 `Bx*` 实例，照它的 `live-testing.md`，只删自己建的，先告诉它。信箱部分照旧等 Ferry 第 32 项。
+  - 位置和名字：根目录的 `crates\<名字>`，包名 `dazblender-sha256`、`dazblender-zip`、`dazblender-win`、`dazblender-daz-run`，库名照旧用短的（`sha256`、`zip`、`win`）；共用的文件带两边的版权行。
+  - 依赖：共用的 crate 只用 `serde_json`、`flate2`、`windows-sys`（Ferry 的规则）；Ferry 的 xtask 和安装程序仍要能在 Linux 的 CI 上编（`cfg(windows)` 加替身）。
+  - 测试和版权头：两边的 `check` 都用 `-p` 测每个共用的 crate。Ferry 没有版权头检查，mcp 的 `license_headers` 扩到 `..\crates`。
+  - daz-run：`leftAfterCleanup` 默认用 mcp 的（只看本次的实例），Ferry 更严的规则作选项；Ferry 的也用 Job Object 和 `daz.pid`；选项取两边的并集（mcp 的 `--then-check`、`--then-timeout`，Ferry 的 `--then` 加 `--python`）；不认得的参数照旧拒绝（两边现在都拒绝）；两份 `util.rs` 只挪 daz-run 用到的，其余各留一份，不在本项；R5 用的那几个函数留给 R5（Ferry 第 38 项，排在本项之后）。
 
 ### 58. 安装程序和发布包（含原第 44 项）
 

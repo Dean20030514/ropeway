@@ -19,7 +19,6 @@
 //! GPL-3.0-or-later).
 
 use crate::records;
-use crate::sha256;
 use crate::util::{self, TempDir, take_value, walk};
 use serde_json::Value;
 use std::path::{Path, PathBuf};

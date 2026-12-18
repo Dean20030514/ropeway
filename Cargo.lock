@@ -12,8 +12,8 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "bridge-xtask"
 version = "0.0.0"
 dependencies = [
+ "dazblender-sha256",
  "dbb-format",
- "ferry-sha256",
  "flate2",
  "serde_json",
  "windows-sys",
@@ -35,10 +35,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dazblender-sha256"
+version = "0.0.0"
+
+[[package]]
 name = "dbb-format"
 version = "0.0.0"
 dependencies = [
- "ferry-sha256",
+ "dazblender-sha256",
  "flate2",
  "serde_json",
 ]
@@ -95,14 +99,10 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 name = "ferry-install"
 version = "0.4.0"
 dependencies = [
- "ferry-sha256",
+ "dazblender-sha256",
  "serde_json",
  "windows-sys",
 ]
-
-[[package]]
-name = "ferry-sha256"
-version = "0.0.0"
 
 [[package]]
 name = "flate2"
@@ -159,6 +159,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 name = "mcp-xtask"
 version = "0.0.0"
 dependencies = [
+ "dazblender-sha256",
  "dbmcp-mailbox",
  "flate2",
  "serde_json",

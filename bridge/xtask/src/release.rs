@@ -774,7 +774,7 @@ mod tests {
         }
     }
 
-    /// cargo metadata's shape for: the installer -> serde_json (normal) -> itoa; -> ferry-sha256 (a member); a
+    /// cargo metadata's shape for: the installer -> serde_json (normal) -> itoa; -> dazblender-sha256 (a member); a
     /// dev-dependency; a build script's dependency.
     fn metadata() -> Value {
         let pkg = |id: &str, name: &str| {
@@ -784,7 +784,7 @@ mod tests {
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         serde_json::json!({
             "workspace_members": ["inst", "sha"],
-            "packages": [pkg("inst", INSTALLER_CRATE), pkg("sha", "ferry-sha256"), pkg("json", "serde_json"),
+            "packages": [pkg("inst", INSTALLER_CRATE), pkg("sha", "dazblender-sha256"), pkg("json", "serde_json"),
                          pkg("itoa", "itoa"), pkg("dev", "devonly"), pkg("cc", "cc")],
             "resolve": {"nodes": [
                 {"id": "inst", "deps": [dep("json", Value::Null), dep("sha", Value::Null),

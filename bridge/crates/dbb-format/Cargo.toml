@@ -19,4 +19,4 @@ flate2 = "1.1.11"
 
 # the subd tests compare digests of the index arrays
 [dev-dependencies]
-ferry-sha256 = { path = "../sha256" }
+sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }

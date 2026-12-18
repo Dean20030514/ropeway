@@ -15,7 +15,7 @@ publish = false
 # own. preserve_order keeps install.json's keys in the order install.py wrote them.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
-sha256 = { package = "ferry-sha256", path = "../../crates/sha256" }
+sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }
 
 # Daz Studio's settings, the running processes, the UAC prompt, the local time, Code Integrity's events (diagnose)
 [target.'cfg(windows)'.dependencies]

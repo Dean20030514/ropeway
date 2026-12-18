@@ -7,7 +7,7 @@
 //! `build-blender-ext` puts one into the extension's dbmcp/, with `mailbox.build` naming the build, which the
 //! extension compares with the module's BUILD (an update without a restart leaves the old module loaded).
 
-use crate::sha256::Sha256;
+use sha256::Sha256;
 use crate::util;
 use std::fs;
 use std::io;

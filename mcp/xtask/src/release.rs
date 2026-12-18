@@ -22,7 +22,6 @@
 
 use crate::blender_ext::{self, EXT_ID};
 use crate::daz_plugin::{self, DLL_NAME};
-use crate::sha256;
 use crate::util::{self, walk};
 use crate::zip;
 use serde_json::Value;

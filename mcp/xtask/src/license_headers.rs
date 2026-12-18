@@ -11,6 +11,9 @@
 //! .dsa's filetype line and a .cmd's '@echo off' stay first. A blank line follows the header. A file based on
 //! DazBlenderBridge (Ferry), as its top comment says with one of the phrases of `adapted_markers`, carries Ferry's
 //! copyright line after ours, as Ferry's own files do (Ferry commit 4dd1899).
+//!
+//! The DazBlender root's `crates\`, code both sides share (root plan item 57), is checked here too (Ferry has no
+//! header check): every file carries both copyright lines and names both sides' LICENSE-EXCEPTION.txt.
 
 use crate::util::{self, walk};
 use std::collections::BTreeSet;
@@ -22,6 +25,9 @@ const SPDX: &str = "SPDX-License-Identifier: GPL-3.0-or-later";
 const OURS: &str = "Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors";
 const FERRY: &str = "Copyright (C) 2026 Dean20030514 and Ferry contributors";
 const EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.";
+/// The section 7 line of the root's crates\, which has no LICENSE-EXCEPTION.txt of its own (as the root Cargo.toml).
+const SHARED_EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and \
+                                bridge/LICENSE-EXCEPTION.txt.";
 /// The phrases, lowercased, with which a file's top comment or docstring says that it is based on Ferry's code (in
 /// either case, and a phrase may wrap onto the next comment line); built so that this file's comments do not count.
 fn adapted_markers() -> [String; 2] {
@@ -87,11 +93,24 @@ fn first_line(path: &str, text: &str) -> Option<&'static str> {
     (text.lines().next() == Some(first)).then_some(first)
 }
 
+/// The header of a file in the root's crates\: both copyright lines, both sides' exception files.
+fn shared_header(prefix: &str) -> Vec<String> {
+    [SPDX, OURS, FERRY, SHARED_EXCEPTION].iter().map(|l| format!("{prefix}{l}")).collect()
+}
+
 /// None when `text`, the content of source file `path`, starts with its license header, else what is wrong.
 fn problem(path: &str, text: &str) -> Option<String> {
+    differs(path, text, header(prefix_of(path)?, adapted(text)))
+}
+
+/// As `problem`, for a file of the root's crates\.
+fn shared_problem(path: &str, text: &str) -> Option<String> {
+    differs(path, text, shared_header(prefix_of(path)?))
+}
+
+fn differs(path: &str, text: &str, mut want: Vec<String>) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
     let start = usize::from(first_line(path, text).is_some());
-    let mut want = header(prefix_of(path)?, adapted(text));
     want.push(String::new());
     let got: Vec<&str> = lines.iter().skip(start).take(want.len()).copied().collect();
     if got == want {
@@ -146,6 +165,22 @@ fn every_source_file_starts_with_the_header() {
 }
 
 #[test]
+fn every_shared_file_starts_with_both_headers() {
+    // the DazBlender root's crates\ (root plan item 57): git lists the files under it, relative to it
+    let crates = util::workspace_root().join("crates");
+    let files = source_files(&crates);
+    assert!(files.iter().any(|f| f == "sha256/src/lib.rs"), "{} files listed under {}", files.len(), crates.display());
+    let mut bad = Vec::new();
+    for path in &files {
+        match fs::read_to_string(crates.join(path)) {
+            Ok(text) => bad.extend(shared_problem(path, &text)),
+            Err(e) => bad.push(format!("{path}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{} of {} shared files lack the header:\n{}", bad.len(), files.len(), bad.join("\n"));
+}
+
+#[test]
 fn the_check_refuses_a_missing_or_wrong_header() {
     let py = format!("{}\n\n\"\"\"A module.\"\"\"\n", header("# ", false).join("\n"));
     assert_eq!(problem("a.py", &py), None);
@@ -178,6 +213,13 @@ fn the_check_refuses_a_missing_or_wrong_header() {
     }
     assert!(problem("a.rs", &rs(true, "//! A module.")).is_some()); // not adapted
     assert!(!adapted(&rs(true, "//! Ferry's xtask `zip.rs` (same author)."))); // naming Ferry does not say adapted
+    // the root's crates\: both copyright lines and both exception files, adapted or not
+    let shared = format!("{}\n\n//! A module.\nfn f() {{}}\n", shared_header("// ").join("\n"));
+    assert_eq!(shared_problem("a.rs", &shared), None);
+    assert!(shared_problem("a.rs", &rs(true, "//! A module.")).is_some()); // one side's exception file
+    assert!(shared_problem("a.rs", &shared.replacen(&format!("// {FERRY}\n"), "", 1)).is_some()); // Ferry's line missing
+    assert!(shared_problem("a.rs", &shared.replacen(&format!("// {OURS}\n"), "", 1)).is_some()); // ours missing
+    assert!(problem("a.rs", &shared).is_some()); // a side's own file names its own exception file
     let filetype = FIRST[0].1;
     let dsa = format!("{filetype}\n{}\n\n// A scene.\n", header("// ", false).join("\n"));
     assert_eq!(problem("a.dsa", &dsa), None);

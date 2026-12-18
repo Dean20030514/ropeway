@@ -15,7 +15,7 @@
 
 use crate::live::client::Client;
 use crate::live::{Record, clip, get, is_error, normcase, panic_text, py_str, read_json, round, text_of, truthy, wait_until};
-use crate::{catalog, sha256, util};
+use crate::{catalog, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;

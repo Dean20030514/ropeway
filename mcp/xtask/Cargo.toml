@@ -21,3 +21,5 @@ flate2 = "1.1.11"
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
 dbmcp-mailbox = { path = "../mailbox" }
+# SHA-256, shared with Ferry (the DazBlender root's crates/sha256, root plan item 57)
+sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }

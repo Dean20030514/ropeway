@@ -40,8 +40,11 @@ pub fn main(args: &[String]) -> u8 {
         return 1;
     }
     // this side's packages, never --workspace: that would also test Ferry's and unify its dependency features into
-    // ours (root plan item 56)
-    let test = ["test", "-p", "dbmcp", "-p", "dbmcp-mailbox", "-p", "dbmcp-pyd", "-p", "mcp-xtask"];
+    // ours (root plan item 56); and the code both sides share, in the root's crates\ (root plan item 57)
+    let test = [
+        "test", "-p", "dbmcp", "-p", "dbmcp-mailbox", "-p", "dbmcp-pyd", "-p", "mcp-xtask",
+        "-p", "dazblender-sha256",
+    ];
     println!("== cargo {}", test.join(" "));
     if !matches!(Command::new(&cargo).args(test).current_dir(&root).status(), Ok(s) if s.success()) {
         println!("FAILED: cargo test");

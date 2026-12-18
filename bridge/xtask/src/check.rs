@@ -52,7 +52,9 @@ pub fn main(args: &[String]) -> u8 {
     // into ours (root plan item 56). dbb-format-py is the Python module: `pymodule` builds it as one, and the Python
     // tests test it
     let test = [
-        "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "ferry-sha256", "-p", "dbb-mailbox", "-p", "dbb-format",
+        "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "dbb-mailbox", "-p", "dbb-format",
+        // the code both sides share, in the root's crates\ (root plan item 57)
+        "-p", "dazblender-sha256",
         "--quiet",
     ];
     match Command::new(&cargo).args(test).current_dir(&root).status() {

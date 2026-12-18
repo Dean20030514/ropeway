@@ -127,6 +127,8 @@
   - 依赖：共用的 crate 只用 `serde_json`、`flate2`、`windows-sys`（Ferry 的规则）；Ferry 的 xtask 和安装程序仍要能在 Linux 的 CI 上编（`cfg(windows)` 加替身）。
   - 测试和版权头：两边的 `check` 都用 `-p` 测每个共用的 crate。Ferry 没有版权头检查，mcp 的 `license_headers` 扩到 `..\crates`。
   - daz-run：`leftAfterCleanup` 默认用 mcp 的（只看本次的实例），Ferry 更严的规则作选项；Ferry 的也用 Job Object 和 `daz.pid`；选项取两边的并集（mcp 的 `--then-check`、`--then-timeout`，Ferry 的 `--then` 加 `--python`）；不认得的参数照旧拒绝（两边现在都拒绝）；两份 `util.rs` 只挪 daz-run 用到的，其余各留一份，不在本项；R5 用的那几个函数留给 R5（Ferry 第 38 项，排在本项之后）。
+- 进展：
+  - sha256（2026-12-18，mcp 的会话）：Ferry 的 `bridge\crates\sha256`（`ferry-sha256`）挪成根目录的 `crates\sha256`（`dazblender-sha256`，库名照旧 `sha256`，调用的代码不用改）；mcp 的 `xtask\src\sha256.rs` 删掉（147 行，非空 133，除注释外和 Ferry 的相同），两份测试相同，现在只在共用的 crate 里跑。mcp 的 `license_headers` 加查 `crates\`（两行版权、两边的 `LICENSE-EXCEPTION.txt`），负向对照：去掉 `crates\sha256\src\lib.rs` 的一行版权，新测试就报错。两边 `cargo xtask check` 全过：mcp Rust 340 条（xtask 126，少了挪走的 2 条、多了 1 条新的），Python 三种各 60 条；bridge Rust 435 条、1 条照旧忽略，Python 三种各 108 条。共用的 crate 不用任何依赖，Linux 上照旧能编（没实测，Ferry 的 CI 暂停中）。下一样是 zip。
 
 ### 58. 安装程序和发布包（含原第 44 项）
 

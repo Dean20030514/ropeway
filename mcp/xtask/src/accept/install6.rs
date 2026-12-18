@@ -39,7 +39,7 @@ use super::daz::{INSTALLED, daz_run, run_json};
 use super::daz5a::list;
 use crate::live::client::Client;
 use crate::live::{at, clip, data_of, get, is_error, panic_text, py_eq, py_str, tail, text_of, wait_until, write_json};
-use crate::{sha256, util, win};
+use crate::{util, win};
 use dbmcp_mailbox::mailbox;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;

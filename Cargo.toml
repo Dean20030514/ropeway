@@ -8,14 +8,17 @@
 # name its own packages (-p), never --workspace, which would unify the other side's dependency features.
 # - mcp\ (DazBlenderMCP): the MCP server and installer (dbmcp.exe in its release package), the mailbox it shares with
 #   the Blender extension's mailbox.pyd (mailbox, pyd) and its development tools (mcp-xtask, never shipped).
-# - bridge\ (Ferry): its development tools (bridge-xtask, never shipped), the installer (ferry-install.exe), the SHA-256
-#   both use, the Daz Studio plugin's mailbox core (a static library the plugin DLL links), and the exchange format
-#   library with its Python module (dbb_format._core in the Blender extension).
+# - bridge\ (Ferry): its development tools (bridge-xtask, never shipped), the installer (ferry-install.exe), the Daz
+#   Studio plugin's mailbox core (a static library the plugin DLL links), and the exchange format library with its
+#   Python module (dbb_format._core in the Blender extension).
+# - crates\: code both sides share (root plan item 57), packages dazblender-*: SHA-256 (dazblender-sha256). They use
+#   only what both sides allow (serde_json, flate2, windows-sys) and build where Ferry's code does (Windows, Linux).
 [workspace]
 members = [
     "mcp/mailbox", "mcp/pyd", "mcp/rust", "mcp/xtask",
-    "bridge/xtask", "bridge/packaging/installer", "bridge/crates/sha256", "bridge/daz/plugin/mailbox",
+    "bridge/xtask", "bridge/packaging/installer", "bridge/daz/plugin/mailbox",
     "bridge/crates/dbb-format", "bridge/crates/dbb-format-py",
+    "crates/sha256",
 ]
 resolver = "3"
 

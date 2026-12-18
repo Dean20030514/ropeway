@@ -26,7 +26,6 @@ mod license_headers;
 mod live;
 mod pyd;
 mod release;
-mod sha256;
 #[cfg(test)]
 mod spec_sync;
 mod tool_choice;

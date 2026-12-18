@@ -3,7 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask check [--only-this-python] [--require-blender]`: the Python module (`pymodule.rs`, plan item 29),
-//! the Rust tests (`cargo test`), then every `tests/test_*.py` with this Python (`python` on PATH) and with the
+//! synth's samples for the Rust tests (`tests/synth_fixtures.py`, plan item 29.2), the Rust tests (`cargo test`),
+//! then every `tests/test_*.py` with this Python (`python` on PATH) and with the
 //! Python inside each installed Blender (5.2, 5.3). Exit code 0 = all passed. Runs no Blender, only its bundled
 //! interpreter. A Blender not found is skipped with a warning, or fails with --require-blender (CI). Where Blender is:
 //! `blender.rs`.
@@ -35,6 +36,15 @@ pub fn main(args: &[String]) -> u8 {
             println!("FAILED: pymodule (the Python tests need it)");
             return 1;
         }
+    }
+    // the Rust tests of crates/dbb-format read synth's samples from target/synth-fixtures (plan item 29.2; synth stays
+    // Python, and so this step, until plan item 29.4)
+    println!("== synth fixtures");
+    let written = util::python().map(|py| {
+        Command::new(py).args(["-I", "tests/synth_fixtures.py"]).current_dir(&root).status()
+    });
+    if !matches!(written, Some(Ok(s)) if s.success()) {
+        failed.push("synth fixtures".into());
     }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     println!("== cargo test");

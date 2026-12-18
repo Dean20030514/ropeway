@@ -12,17 +12,21 @@
 
 use std::fmt;
 
+pub mod arrays;
 pub mod axes;
 pub mod formula;
+pub mod json;
 pub mod lights;
 pub mod num;
 pub mod png;
 pub mod retarget;
 pub mod rotation;
+pub mod schema;
 pub mod shells;
 pub mod strands;
 pub mod subd;
 pub mod text;
+pub mod value;
 
 /// An error as the Python code raised it: each kind is the Python exception the binding raises.
 #[derive(Clone, Debug)]

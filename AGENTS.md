@@ -93,7 +93,7 @@ tools use the standard library only; run them with `python -I`. Run both from th
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
+| Before every commit | `cargo xtask check` (`pymodule`, then the synth fixtures, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
 | Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
 | One test file | `python -I -m unittest discover -s tests -p test_schema.py` |
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
@@ -112,6 +112,9 @@ tools use the standard library only; run them with `python -I`. Run both from th
   `bpy`. Modules moved to Rust (plan item 29; `_core.MODULES`) live in `crates/dbb-format` (logic, `cargo test`) and
   `crates/dbb-format-py` (Python names and types, `tests/test_core.py`); `__init__.py` registers them under their old
   names. A changed binding needs `cargo xtask pymodule` before the Python tests see it.
+- Rust tests that need `synth`'s data (still Python until plan item 29.4) read `target/synth-fixtures/<group>.json`,
+  which `tests/fixture_<group>.py` builds: `python -I tests/synth_fixtures.py <group>` after changing either (`check`
+  writes all of them first).
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
   `src/dbb_format/schema.py` together (`tests/test_spec_sync.py` fails otherwise), and follows SPEC.md "Versions".
 - The DSON shapes in `tests/test_dson.py` come from files Daz Studio ships; change them only after looking at such

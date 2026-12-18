@@ -104,23 +104,23 @@ pub fn check_main(args: Vec<String>) -> u8 {
     }, |_, _| {})
 }
 
-fn keys(c: &mut DazCheck, s: &Loads) -> Result<Value, Stop> {
+pub(super) fn keys(c: &mut DazCheck, s: &Loads) -> Result<Value, Stop> {
     c.daz("keys", json!({"id": s.g9}))
 }
 
-fn timeline(c: &mut DazCheck) -> Result<Value, Stop> {
+pub(super) fn timeline(c: &mut DazCheck) -> Result<Value, Stop> {
     op(c, "timeline")
 }
 
 /// The keyed properties whose keys differ between two reads of the keys op.
-fn changed_keys(k0: &Value, k1: &Value) -> Vec<Value> {
+pub(super) fn changed_keys(k0: &Value, k1: &Value) -> Vec<Value> {
     let (a, b) = (at(k0, "keyed"), at(k1, "keyed"));
     let names: BTreeSet<String> = a.as_object().into_iter().chain(b.as_object()).flat_map(|m| m.keys().cloned()).collect();
     names.into_iter().filter(|k| !py_eq(&get(a, k), &get(b, k))).map(Value::String).collect()
 }
 
 /// A package's manifest, its pose asset and the pose preset's values: URL -> the value at each frame of its timeline.
-fn series_of(s: &Loads, kind: &str) -> (Value, Value, Map<String, Value>) {
+pub(super) fn series_of(s: &Loads, kind: &str) -> (Value, Value, Map<String, Value>) {
     let manifest = s.manifest_of(kind);
     let pose = list(at(&manifest, "assets")).into_iter().find(|a| at(a, "type") == "pose").expect("a pose asset");
     let t = get(&manifest, "timeline");
@@ -131,7 +131,7 @@ fn series_of(s: &Loads, kind: &str) -> (Value, Value, Map<String, Value>) {
 }
 
 /// {url: [[frame, preset value, shown value], ...]} where Daz shows another value than the preset's.
-fn shown_off(series: &Map<String, Value>, first: i64, got: &Value, frames: &[i64]) -> Map<String, Value> {
+pub(super) fn shown_off(series: &Map<String, Value>, first: i64, got: &Value, frames: &[i64]) -> Map<String, Value> {
     let mut off = Map::new();
     for (url, shown) in at(got, "values").as_object().into_iter().flatten() {
         for (frame, value) in frames.iter().zip(list(shown)) {
@@ -149,7 +149,7 @@ fn shown_off(series: &Map<String, Value>, first: i64, got: &Value, frames: &[i64
 }
 
 /// The off channels the result does not report as blocked, and whether it lists only the first of its blocked ones.
-fn unexplained(off: &Map<String, Value>, pose: &Value) -> (Map<String, Value>, bool) {
+pub(super) fn unexplained(off: &Map<String, Value>, pose: &Value) -> (Map<String, Value>, bool) {
     let blocked: BTreeSet<String> = list(&get(pose, "blocked")).iter().map(|b| py_str(at(b, "channel"))).collect();
     let left = off.iter().filter(|(u, _)| !blocked.contains(&u.replace("name://@selection", "")))
         .map(|(u, v)| (u.clone(), v.clone())).collect();
@@ -158,11 +158,11 @@ fn unexplained(off: &Map<String, Value>, pose: &Value) -> (Map<String, Value>, b
 }
 
 /// The first pose of a result, {} for none.
-fn first_pose(d: &Value) -> Value {
+pub(super) fn first_pose(d: &Value) -> Value {
     list(at(d, "poses")).first().cloned().unwrap_or_else(|| json!({}))
 }
 
-fn sorted_urls(series: &Map<String, Value>) -> Vec<String> {
+pub(super) fn sorted_urls(series: &Map<String, Value>) -> Vec<String> {
     let mut urls: Vec<String> = series.keys().cloned().collect();
     urls.sort();
     urls

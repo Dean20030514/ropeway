@@ -17,9 +17,15 @@ extension's own code:
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
   Clothing's smoothing, face_groups and content_type go to plan_clothing only when given (clothing_options).
+- apply_motion (rule B22, plan item 51) keys a .bvh or .fbx motion onto an imported figure with its motion module
+  (DazBlenderBridge's plan item 27): load_motion, match_bones and mapping_of, the call's `bones` over the matches,
+  then its apply_motion; the motion's armature and whatever else the file brought are removed afterwards, and a
+  failure at any step puts back the keys of the figure and its Rigify rigs (Keys), their poses, the data-blocks and the
+  scene settings (Snapshot).
 
-Both need DazBlenderBridge 0.2.0 or later (Ferry 0.2.0 installs its Daz scripts and Blender extension together): its
-importer, exporter and errors are called as that version has them.
+All need DazBlenderBridge 0.2.0 or later (Ferry 0.2.0 installs its Daz scripts and Blender extension together): its
+importer, exporter and errors are called as that version has them; apply_motion also its motion module, found by its
+names (motion_module).
 """
 
 import importlib
@@ -32,7 +38,7 @@ import time
 
 import bpy
 
-from . import edit, tools
+from . import anim, edit, tools
 from .dbmcp import ToolError
 
 invalid = tools.invalid
@@ -245,11 +251,15 @@ class Snapshot:
                 self.world[0].use_fake_user = self.world[1]
             except Exception as e:
                 problems.append(f"world fake user: {e}")
+        self.reselect()
+        return problems
+
+    def reselect(self):
+        """The selection and the active object put back."""
         objects = self.layer.objects
         for obj in objects:
             obj.select_set(obj.name in self.selected)
         objects.active = objects.get(self.active) if self.active else None
-        return problems
 
 
 # ---------------------------------------------------------------- the tool
@@ -669,4 +679,245 @@ def export_to_daz(call):
                        "max_cm": round(float(bake.get("max_cm", 0.0)), 4), "seconds": bake.get("seconds")}
     if shape is not None:  # B14: the shape sliders that went (DazBlenderBridge 0.4.0)
         out["shape"] = shape
+    return tools.reply(out)
+
+
+# ---------------------------------------------------------------- apply_motion (rule B22)
+
+MOTION_UNDO = "DazBlenderMCP apply_motion"
+MOTION_FILES = (".bvh", ".fbx")
+# what apply_motion calls in DazBlenderBridge's motion module (its plan item 27, a public interface since its plan item
+# 33), looked for by name rather than by version number; its apply_motion gets mapping, in_place, frame_start and
+# frame_end only
+MOTION_NAMES = ("load_motion", "match_bones", "mapping_of", "apply_motion", "figure_of", "MotionError")
+MAX_BONES = 200  # = the catalog's bones maxItems
+
+
+def motion_module(bridge):
+    """B22: the enabled DazBlenderBridge's motion module, with every name of MOTION_NAMES."""
+    name = bridge.__name__ + ".motion"
+    try:
+        module = importlib.import_module(name)
+    except ModuleNotFoundError as e:
+        if e.name != name:
+            raise ToolError("failed", "DazBlenderBridge's motion module could not be loaded: "
+                                      + tools.clip(f"{type(e).__name__}: {e}", 500)) from None
+        module = None
+    except Exception as e:
+        raise ToolError("failed", "DazBlenderBridge's motion module could not be loaded: "
+                                  + tools.clip(f"{type(e).__name__}: {e}", 500)) from None
+    lacks = list(MOTION_NAMES) if module is None else [n for n in MOTION_NAMES if not hasattr(module, n)]
+    if lacks:
+        raise ToolError("failed", "The DazBlenderBridge enabled here cannot apply motion files: apply_motion needs the "
+                                  f"motion module of its plan item 27, and it lacks {', '.join(lacks)}. The user can "
+                                  "install a DazBlenderBridge (Ferry) that has it and try again.")
+    return module
+
+
+def motion_file(path):
+    """B22: an absolute path of an existing .bvh or .fbx file."""
+    path = tools.absolute(path, "file")
+    if os.path.splitext(path)[1].lower() not in MOTION_FILES:
+        raise invalid(f"{path!r} is not a .bvh or .fbx file")
+    if not os.path.isfile(path):
+        raise invalid(f"{path!r} does not exist")
+    return path
+
+
+def motion_frames(a):
+    """B22: frame_start and frame_end as given (None: from the motion's keys), the first not after the last."""
+    first, last = a.get("frame_start"), a.get("frame_end")
+    for name, f in (("frame_start", first), ("frame_end", last)):
+        if f is not None and not anim.is_frame(f):
+            raise invalid(f"{name} must be a whole frame from 0 to {anim.MAX_FRAME}")
+    if first is not None and last is not None and first > last:
+        raise invalid(f"frame_start {first} is after frame_end {last}")
+    return first, last
+
+
+def bone_pairs(bones):
+    """B22: `bones` ([motion bone, figure bone] pairs, figure "" for none) as {motion bone: figure bone}, each motion
+    bone once."""
+    if bones is None:
+        return {}
+    if not isinstance(bones, list) or len(bones) > MAX_BONES or not all(
+            isinstance(b, list) and len(b) == 2 and all(isinstance(n, str) for n in b) and b[0] for b in bones):
+        raise invalid(f"bones must be a list of at most {MAX_BONES} [motion bone, figure bone] pairs")
+    out = {}
+    for source, target in bones:
+        if source in out:
+            raise invalid(f"bones: {source!r} is given twice")
+        out[source] = target
+    return out
+
+
+def motion_figure(motion, scene, name):
+    """B22: the Daz figure armature `name` stands for (the module's figure_of: itself, a mesh parented to it or a
+    Rigify rig that poses it), and the armatures whose keys apply_motion may change: the figure and those rigs."""
+    obj = tools.find_object(scene, name)
+    figure = motion.figure_of(obj)
+    if figure is None:
+        raise invalid(f"{obj.name!r} is not a figure DazBlenderBridge imported: give its armature, a mesh parented to "
+                      "it or its Rigify rig")
+    rigs = [figure] + [o for o in scene.objects if o.type == "ARMATURE" and o != figure and motion.figure_of(o) == figure]
+    for rig in rigs:
+        edit.editable(rig, f"armature {rig.name!r}")
+        action = rig.animation_data.action if rig.animation_data else None
+        edit.editable(action, f"action {action.name!r}" if action else "")
+    return figure, rigs
+
+
+def with_bones(mapping, bones, motion_bones, figure_bones, figure):
+    """B22: the matched {motion bone: figure bone} with `bones` over it: a motion bone given there takes the figure
+    bone given ("" for none), and no other motion bone keeps that figure bone. Every name is checked first."""
+    if not bones:
+        return dict(mapping)
+    for source, target in bones.items():
+        if source not in motion_bones:
+            near = [b for b in motion_bones if source.casefold() in b.casefold()][:10]
+            raise invalid(f"bones: the motion has no bone {source!r}" + (f"; similar: {', '.join(near)}" if near else ""))
+        if target and target not in figure_bones:
+            near = [b for b in figure_bones if target.casefold() in b.casefold()][:10]
+            raise invalid(f"bones: {figure!r} has no bone {target!r}" + (f"; similar: {', '.join(near)}" if near else ""))
+    given = [t for t in bones.values() if t]
+    twice = sorted({t for t in given if given.count(t) > 1})
+    if twice:
+        raise invalid(f"bones: {', '.join(twice)} is given to more than one motion bone")
+    out = {s: t for s, t in mapping.items() if s not in bones and t not in given}
+    out.update({s: t for s, t in bones.items() if t})
+    return out
+
+
+class Keys:
+    """B22: the F-curves of the armatures apply_motion may key (the figure, its Rigify rigs) as they were, to put back
+    when it fails and to count the keys it replaced."""
+
+    def __init__(self, rigs):
+        self.saved = []
+        for rig in rigs:
+            ad = rig.animation_data
+            bag = anim.channelbag(rig)
+            curves = {(fc.data_path, fc.array_index): (fc.mute, anim.points_of(fc))
+                      for fc in (bag.fcurves if bag is not None else ())}
+            self.saved.append((rig, ad is not None, ad.action if ad else None, curves))
+
+    def replaced(self, first, last):
+        """The keys there were from frame `first` to `last` on curves whose keys there are no longer the same."""
+        lo, hi = first - anim.FRAME_TOLERANCE, last + anim.FRAME_TOLERANCE
+        total = 0
+        for rig, _, _, curves in self.saved:
+            for (path, index), (_, points) in curves.items():
+                before = [p["co"] for p in points if lo <= p["co"][0] <= hi]
+                if before:
+                    fc = anim.find_curve(rig, path, index)
+                    now = [tuple(kp.co) for kp in fc.keyframe_points if lo <= kp.co[0] <= hi] if fc is not None else []
+                    total += len(before) if now != before else 0
+        return total
+
+    def restore(self):
+        problems = []
+        for rig, had_data, action, curves in self.saved:
+            try:
+                ad = rig.animation_data
+                if ad is not None and ad.action is not None and ad.action != action:
+                    made = ad.action
+                    ad.action = action
+                    if made.users == 0:
+                        bpy.data.actions.remove(made)
+                bag = anim.channelbag(rig)
+                for fc in list(bag.fcurves) if bag is not None else []:
+                    kept = curves.get((fc.data_path, fc.array_index))
+                    if kept is None:
+                        bag.fcurves.remove(fc)
+                    else:
+                        fc.mute = kept[0]
+                        anim.put_points(fc, kept[1])
+                if not had_data and rig.animation_data is not None:
+                    rig.animation_data_clear()
+            except Exception as e:
+                problems.append(f"the keys of {rig.name}: {type(e).__name__}: {e}")
+        return problems
+
+
+def matches(matched, mapping):
+    """B22: the matching for the result: the motion's and the figure's kinds, the bones used (at most MAX_ROWS) and
+    their total, the motion bones the module's tables do not know, the canonical bones the motion or the figure lacks,
+    and the figure bones Daz's formulas turn, which are never keyed (match_bones)."""
+    return {"source": matched.get("source"), "target": matched.get("target"),
+            "matched": bounded(mapping), "matched_total": len(mapping),
+            "unknown": bounded(list(matched.get("unknown") or [])),
+            "missing": bounded(list(matched.get("missing") or [])),
+            "driven": bounded(list(matched.get("driven") or []))}
+
+
+def apply_motion(call):
+    a = call.arguments
+    t0 = time.monotonic()
+    path = motion_file(a["file"])
+    first, last = motion_frames(a)
+    bones = bone_pairs(a.get("bones"))
+    bridge = bridge_module()
+    motion = motion_module(bridge)
+    edit.need_object_mode()
+    context = bpy.context
+    figure, rigs = motion_figure(motion, context.scene, a["figure"])
+
+    snapshot = Snapshot(context)
+    keys = Keys(rigs)
+    modes = [(pb, pb.rotation_mode) for rig in rigs for pb in rig.pose.bones]
+    poses = [pose_of(rig) for rig in rigs]
+    report = None
+    try:
+        arm, warnings = motion.load_motion(context, path)
+        loaded = snapshot.new_ids()
+        matched = motion.match_bones(arm, figure)
+        mapping = with_bones(motion.mapping_of(arm, figure), bones, [b.name for b in arm.data.bones],
+                             [b.name for b in figure.data.bones], figure.name)
+        if not a.get("preview"):
+            report = motion.apply_motion(context, arm, figure, mapping=mapping, in_place=bool(a.get("in_place")),
+                                         frame_start=first, frame_end=last)
+            if not isinstance(report, dict):
+                raise TypeError(f"its apply_motion returned {type(report).__name__}")
+    except Exception as e:  # taken back here
+        problems = keys.restore()
+        for pb, mode in modes:
+            if pb.rotation_mode != mode:
+                pb.rotation_mode = mode
+        for saved in poses:
+            put_back(saved)
+        problems += snapshot.restore()
+        if isinstance(e, ToolError):
+            if problems:
+                raise ToolError(e.code, f"{e}; could not put back: {'; '.join(problems)}") from None
+            raise
+        message = "DazBlenderBridge could not apply the motion: " + tools.clip(f"{type(e).__name__}: {e}", 1000)
+        message += ("; could not put back: " + "; ".join(problems)) if problems else "; nothing was changed"
+        raise ToolError("failed", message) from None
+
+    out = {"file": path, "figure": figure.name, "bridge_version": bridge.exporter.PLUGIN_VERSION}
+    out.update(matches(matched, mapping))
+    if report is None:  # preview: nothing keyed, and what the file brought is taken back
+        problems = snapshot.restore()
+        out.update({"preview": True, "warnings": [tools.clip(w, 300) for w in warnings][:MAX_WARNINGS],
+                    "warnings_total": len(warnings), "seconds": round(time.monotonic() - t0, 2)})
+        if problems:
+            out["not_put_back"] = problems[:MAX_WARNINGS]
+        return tools.reply(out)
+
+    if loaded:  # the motion's armature, its action and whatever else the file brought (an FBX's meshes)
+        bpy.data.batch_remove(loaded)
+    snapshot.reselect()
+    warnings = [str(w) for w in list(warnings) + list(report.get("warnings") or [])]
+    changed = {name: [before, getattr(struct, name)] for struct, name, before in snapshot.settings
+               if not isinstance(before, bpy.types.ID) and getattr(struct, name) != before}
+    tools.push_undo(MOTION_UNDO)
+    out.update({"frames": report.get("frames"), "first": report.get("first"), "last": report.get("last"),
+                "bones": report.get("bones"), "twist_bones": bounded(list(report.get("twist_bones") or [])),
+                "keys": report.get("keys"), "in_place": report.get("in_place"), "scene_changes": changed,
+                "warnings": [tools.clip(w, 300) for w in warnings][:MAX_WARNINGS], "warnings_total": len(warnings),
+                "seconds": round(time.monotonic() - t0, 2), "undo": None if bpy.app.background else MOTION_UNDO})
+    if isinstance(report.get("first"), int) and isinstance(report.get("last"), int):
+        out["replaced_keys"] = keys.replaced(report["first"], report["last"])
+    if isinstance(report.get("rigify"), dict):  # the transfer onto its Rigify rig ran
+        out["rigify"] = bounded(report["rigify"])
     return tools.reply(out)

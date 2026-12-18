@@ -3,7 +3,8 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """set_keyframes (protocol/SPEC.md rule B19) and the animation get_object_details reports (B3), run by listen.py on
-Blender's main thread inside the context override of B2.
+Blender's main thread inside the context override of B2; bridge.apply_motion (B22) keeps and puts back key points with
+points_of and put_points.
 
 Keys go in with keyframe_insert on the property's own struct, which makes the action, its slot and the F-curve when
 there are none (measured 2026-12-07 in Blender 5.3.0: an object's location, a pose bone's rotation_quaternion and
@@ -41,6 +42,22 @@ def channelbag(idb):
 def find_curve(idb, path, index):
     bag = channelbag(idb)
     return bag.fcurves.find(path, index=index) if bag is not None else None
+
+
+def points_of(fc):
+    """A curve's key points, each field of POINT_FIELDS as it is."""
+    return [{f: tuple(getattr(kp, f)) if f in VECTORS else getattr(kp, f) for f in POINT_FIELDS}
+            for kp in fc.keyframe_points]
+
+
+def put_points(fc, points):
+    """A curve's key points put back as points_of kept them."""
+    fc.keyframe_points.clear()
+    fc.keyframe_points.add(len(points))
+    for kp, saved in zip(fc.keyframe_points, points):
+        for f in POINT_FIELDS:
+            setattr(kp, f, saved[f])
+    fc.update()
 
 
 def curve_rows(curves):
@@ -159,9 +176,7 @@ class Undo:
             key = (ptr, item.fpath, i)
             if key not in self.curves:
                 fc = find_curve(item.idb, item.fpath, i)
-                self.curves[key] = None if fc is None else [
-                    {f: tuple(getattr(kp, f)) if f in VECTORS else getattr(kp, f) for f in POINT_FIELDS}
-                    for kp in fc.keyframe_points]
+                self.curves[key] = None if fc is None else points_of(fc)
 
     def restore(self):
         for change in reversed(self.changes):
@@ -174,12 +189,7 @@ class Undo:
             if points is None:
                 channelbag(idb).fcurves.remove(fc)
                 continue
-            fc.keyframe_points.clear()
-            fc.keyframe_points.add(len(points))
-            for kp, saved in zip(fc.keyframe_points, points):
-                for f in POINT_FIELDS:
-                    setattr(kp, f, saved[f])
-            fc.update()
+            put_points(fc, points)
         for idb, had_data, action in self.ids.values():
             ad = idb.animation_data
             if ad is not None and ad.action is not None and ad.action != action:

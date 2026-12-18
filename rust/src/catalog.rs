@@ -417,6 +417,6 @@ mod tests {
             json!({"name": "t", "annotations": {"title": "T", "readOnlyHint": true}, "_meta": {"k": true}})
         );
         assert_eq!(tools("daz").len(), 24);
-        assert_eq!(tools("blender").len(), 25);
+        assert_eq!(tools("blender").len(), 26);
     }
 }

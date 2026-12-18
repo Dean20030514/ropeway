@@ -517,5 +517,6 @@ def handlers():
             "check_scene": in_context(check.check_scene),
             "import_daz_package": in_context(bridge.import_daz_package),
             "export_to_daz": in_context(bridge.export_to_daz),
+            "apply_motion": in_context(bridge.apply_motion),
             "set_world": in_context(world.set_world), "export_file": in_context(files.export_file),
             "save_file": in_context(files.save_file), "delete_objects": in_context(files.delete_objects)}

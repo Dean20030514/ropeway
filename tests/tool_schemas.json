@@ -1625,6 +1625,57 @@
    },
    "additionalProperties": false
   },
+  "apply_motion": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string",
+     "minLength": 5,
+     "maxLength": 500
+    },
+    "figure": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 255
+    },
+    "in_place": {
+     "type": "boolean",
+     "default": false
+    },
+    "frame_start": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048574
+    },
+    "frame_end": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048574
+    },
+    "bones": {
+     "type": "array",
+     "maxItems": 200,
+     "items": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "string",
+       "maxLength": 63
+      }
+     }
+    },
+    "preview": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "file",
+    "figure"
+   ]
+  },
   "set_world": {
    "type": "object",
    "properties": {

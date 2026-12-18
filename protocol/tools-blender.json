@@ -1186,6 +1186,76 @@
       "_detach": true
     },
     {
+      "name": "apply_motion",
+      "title": "Apply a motion file",
+      "description": "Key a .bvh or .fbx motion (Mixamo, CMU) onto a figure import_daz_package brought in. Bones match by name; a key per frame replaces its keys there, also on its Rigify rig; the file's armature is removed. preview only lists the matches; bones fixes them. Needs DazBlenderBridge's motion module and Object Mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "figure": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Its armature, a mesh of it or its Rigify rig."
+          },
+          "in_place": {
+            "type": "boolean",
+            "default": false,
+            "description": "Hips move only up and down."
+          },
+          "frame_start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048574
+          },
+          "frame_end": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048574
+          },
+          "bones": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "maxLength": 63
+              }
+            },
+            "description": "[motion bone, figure bone] matches to set; figure \"\" for none."
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "figure"
+        ]
+      },
+      "annotations": {
+        "title": "Apply a motion file",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_runs": "app",
+      "_timeout_s": 600.0,
+      "_confirm": false,
+      "_detach": true
+    },
+    {
       "name": "set_world",
       "title": "Set the Blender world",
       "description": "Set the Blender world: a color or an HDRI, strength, turn. hdri: a path or Blender's own: city, courtyard, forest, interior, night, studio, sunrise, sunset. A custom, shared or linked world is left for a new one. visible_to_camera: Cycles only.",

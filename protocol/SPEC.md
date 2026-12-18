@@ -37,6 +37,11 @@ Plan item 5b goes the other way with the same code: Blender's `export_to_daz` (B
 as refusals; Daz Studio's `load_from_blender` (D12) loads `dbb_import.js` and calls `readManifest` and `loadPackage`.
 DazBlenderBridge lists the three Blender functions in that public interface too (2026-12-06, its commit `627d08c`).
 
+Plan item 51: Blender's `apply_motion` (B22) calls the extension's `motion` module (its plan item 27): `load_motion`,
+`match_bones`, `mapping_of`, `apply_motion` with `mapping`, `in_place`, `frame_start` and `frame_end` only, and
+`figure_of`, and treats `MotionError` as a failure; DazBlenderBridge lists them and the report keys B22 reads in its
+public interface (2026-12-17, its plan item 33, commit `d5c8de4`).
+
 ## Mailbox
 
 ```
@@ -165,8 +170,9 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   `load_content`, `set_properties`, `set_keyframes`, `create_node`, `frame_camera`, `render_image`,
   `export_to_blender`, `set_environment`, `send_to_blender`, `set_surface`, D6 to D11, D13, D17, D19 and S18;
   Blender: `create_object`, `set_properties`, `set_keyframes`, `rename_items`, `set_material`, `frame_camera`,
-  `render_image`, `import_daz_package`, `set_world`, `edit_shader`, B6 to B11, B13, B15, B19 and B21) are not
-  read-only and not destructive (keys `set_keyframes` removes and nodes `edit_shader` removes come back with one undo);
+  `render_image`, `import_daz_package`, `set_world`, `edit_shader`, `apply_motion`, B6 to B11, B13, B15, B19, B21
+  and B22) are not read-only and not destructive (keys `set_keyframes` removes or `apply_motion` replaces and nodes
+  `edit_shader` removes come back with one undo);
   of them those that add something each time (`load_content`, `create_node`, `render_image`, `export_to_blender`,
   `send_to_blender`, `create_object`, `import_daz_package`, `edit_shader`) are not idempotent. All other tools are read-only. Daz's tools find nodes as
   D3 says and Blender's find objects as B3 says; each server's `instructions` say so once instead of each tool's
@@ -671,10 +677,11 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
 
 The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` copies
 `records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
-enabled. Its tools are Python on Blender's main thread. B1 to B21 are checked live (`cargo xtask accept blender 3`
+enabled. Its tools are Python on Blender's main thread. B1 to B22 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
 `cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender 13` B19 and B3's
-animation, `cargo xtask accept blender 22` B20 with S16 and B21); B20 and B21 also by `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
+animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22); B20 to B22 also by
+`tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
 the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
@@ -1065,6 +1072,34 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   gives each op's outcome (`before` and `after` for sets, `requested` when the socket's limits changed the value,
   links replaced or removed), the node and link totals, and notes, among them a warning, not a refusal, when the
   active Material Output has nothing on Surface (the material renders black).
+- **B22 Motion files.** `apply_motion` keys a motion file onto a figure DazBlenderBridge imported (B13) with the
+  `motion` module of the enabled DazBlenderBridge extension (its plan item 27): without the extension, or with one
+  older than 0.2.0, the call is `failed` as B13 says, and so is it when the extension has no `motion` module or the
+  module lacks one of `load_motion`, `match_bones`, `mapping_of`, `apply_motion`, `figure_of` and `MotionError`
+  (looked up by name, not by version). `file` is an absolute path without `..` of an existing `.bvh` or `.fbx` file;
+  `figure` (found as B3 does) is the figure's armature, a mesh parented to it or a Rigify rig that poses it (the
+  module's `figure_of`); `frame_start` and `frame_end` are whole frames, the first not after the last, each by
+  default from the motion's own keys. These, a figure or action linked from a library, and any mode but Object Mode
+  (`failed`) are refused before anything changes. The file is read with Blender's own importer (`load_motion`) and
+  its bones matched by name (`match_bones`, `mapping_of`); then `bones` ([motion bone, figure bone] pairs, figure "" for none) is
+  laid over the matches: each name a bone of the motion or of the figure, a figure bone given to one motion bone only,
+  and a motion bone that had it before loses it; a refused `bones` is `invalid_arguments` and takes back what the file
+  brought. With `preview` nothing is keyed: the call reports the matches and the file's warnings and removes what the
+  file brought. Otherwise the module's `apply_motion` keys the figure (`in_place` keeps only the hips' up and down
+  movement; one linear key per frame, replacing the figure's keys in that range; onto its Rigify rig's controls when
+  it has one; the scene's frame range becomes the motion's); then the motion's armature, its action and whatever else
+  the file brought are removed, the selection and the active object put back, and one undo step named `DazBlenderMCP
+  apply_motion` is pushed. When a step fails, the F-curves of the figure and of the Rigify rigs that pose it (keys and
+  mutes; curves made since are removed, an action made since too), their pose channels and rotation modes, every
+  data-block made since the call began, the scene settings B13 lists, the selection and the active object are put
+  back, the call is `failed` with the module's message, and no undo step is added. The result gives the file, the
+  figure, DazBlenderBridge's version, the motion's and the figure's kinds, up to 50 of the bones used ({motion bone:
+  figure bone}) and their total, the motion bones the module's tables do not know, the canonical bones the motion or
+  the figure lacks and the figure bones Daz's formulas turn, which are never keyed; with `preview` also `preview`
+  true; otherwise the number of frames, the first and last frame, the bones keyed, the twist bones, the keys written,
+  `replaced_keys` (the keys the figure and its rigs had from the first to the last frame on curves whose keys there
+  changed), `in_place`, the scene settings it changed (before and after), the Rigify transfer's report when it ran,
+  up to 20 warnings and their total, seconds and the undo step's name (none in background mode).
 
 ## Records
 

@@ -59,19 +59,20 @@
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
 | `import_daz_package` | 用 DazBlenderBridge 导入 DAZ 导出的交换包，可带动画、时间轴和布料模拟的顶点缓存；单独送来的衣服挂到场景里已有的人物上。 |
 | `export_to_daz` | 用 DazBlenderBridge 把人物送回 DAZ：形态键、姿势（可带动画）、雕刻烘焙的置换贴图，或当衣服的网格。 |
+| `apply_motion` | 用 DazBlenderBridge 把 `.bvh`、`.fbx` 动作（Mixamo 等）套到导入的人物上：按名字认骨骼，每帧一个关键帧，有 Rigify 控制骨架时转到控制器上；可以只预览认出的骨骼，也可以手动改对应。送回 DAZ 用 `export_to_daz` 的动画。 |
 | `set_world` | 把世界设成纯色或 HDRI（文件，或 Blender 自带的 8 张之一），可设强度、旋转。 |
 | `export_file` | 把物体导出成 FBX、glTF/GLB、OBJ 或 USD，列出写下的文件。 |
 | `save_file` | 存 `.blend`（另存为，或存副本），或存回原处。 |
 | `delete_objects` | 删除物体（默认连同子物体）。 |
 | `send_to_daz` | 一次调用送回 DAZ：先在 Blender 里 `export_to_daz`，再让 DAZ `load_from_blender`。 |
 
-会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*` 需要另外装好 DazBlenderBridge；`send_to_*` 还要 DAZ 和 Blender 都开着。
+会改场景的工具每次调用都可以一步撤销；覆盖文件和删除分两步，先预览、再带一次性令牌确认。撤销的例外、确认的细节和哪些文件夹不能写，见[《安装与使用》](docs/安装与使用.md)的“使用”一节。`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz`、`apply_motion` 和两个 `send_to_*` 需要另外装好 DazBlenderBridge；`send_to_*` 还要 DAZ 和 Blender 都开着。
 
 ## 安装
 
 下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。连不上时双击 `status.cmd` 自检，它只读，逐项说哪里不对、怎么修。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
 
-在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.3.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。
+在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.3.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。套动作的 `apply_motion` 还要 Ferry 的动作模块（它的第 27 项，0.4.0 里还没有）。
 
 - 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)

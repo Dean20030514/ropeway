@@ -38,11 +38,12 @@ use std::path::PathBuf;
 // shape switch took Daz to 20,244 (16,793 read, +148) and Blender to 23,495 (19,912 read, +113). Item 34's cameras
 // back to Daz (load_from_blender's cameras and set_camera, export_to_daz's cameras) took Daz to 20,548 (17,097 read,
 // +304) and Blender to 23,819 (20,236 read, +324). Item 46's wait_for_job cancel (long Cycles renders stop) took
-// Blender to 24,011 (20,427 read, +192).
-const BUDGET: [(&str, usize); 2] = [("daz", 20550), ("blender", 24015)];
+// Blender to 24,011 (20,427 read, +192). Item 51's apply_motion (motion files onto a figure) took Blender to 25,246
+// (21,527 read, +1,235).
+const BUDGET: [(&str, usize); 2] = [("daz", 20550), ("blender", 25250)];
 // what models read of each tool: 18,298 and 20,394 before plan item 24, 15,926 and 18,673 after; 18,822 for Blender
 // with set_camera
-const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 17100), ("blender", 20430)];
+const VISIBLE_BUDGET: [(&str, usize); 2] = [("daz", 17100), ("blender", 21530)];
 const CLAUDE_CODE_DESCRIPTION_LIMIT: usize = 4096; // Claude Code cuts longer descriptions and searches only this much
 // dsh registers these servers with toolLoading: on-demand (plan item 14): its prompt lists each tool by the first line
 // of its description, cut to 157 characters and "..." past 160 (deepseek-harness mcp-client tool-loading.ts, 2026-12),
@@ -384,7 +385,7 @@ fn the_sizes_are_counted_as_before() {
     // the port counts what tests/test_tool_definitions.py counted (measured 2026-12-17 on the same files): a change of
     // the definitions changes these with the budget's comment
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20548, 17097, 24011, 20427]);
+    assert_eq!(sizes, [20548, 17097, 25246, 21527]);
 }
 
 #[test]

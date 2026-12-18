@@ -68,7 +68,7 @@ fn bridge_format(repo: &Path) -> String {
 }
 
 // item 5b's state with the timeline and every action's keys (a count and a digest of frame=value per curve)
-const STATE5D: &str = r#"
+pub(super) const STATE5D: &str = r#"
 def _keys5d():
     out = {}
     for a in D.actions:
@@ -90,7 +90,7 @@ def _state5d():
     return out
 "#;
 
-fn pose_asset(manifest: &Value) -> Value {
+pub(super) fn pose_asset(manifest: &Value) -> Value {
     get(manifest, "assets").as_array().into_iter().flatten()
         .find(|a| a.get("type") == Some(&json!("pose"))).cloned().unwrap_or_else(|| json!({}))
 }
@@ -133,12 +133,12 @@ pub(super) fn preset_series(path: &Value, fps: i64, first: i64, count: usize, sh
     out
 }
 
-fn series_of(series: &Map<String, Value>, url: &str) -> Vec<Option<f64>> {
+pub(super) fn series_of(series: &Map<String, Value>, url: &str) -> Vec<Option<f64>> {
     series.get(url).and_then(Value::as_array).map(|v| v.iter().map(Value::as_f64).collect()).unwrap_or_default()
 }
 
 /// Python's len(set(values)) for numbers and None.
-fn distinct(values: &[Option<f64>]) -> usize {
+pub(super) fn distinct(values: &[Option<f64>]) -> usize {
     let mut seen: Vec<Option<f64>> = Vec::new();
     for v in values {
         if !seen.contains(v) {

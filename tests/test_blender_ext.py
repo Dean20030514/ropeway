@@ -3,8 +3,8 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """The Blender extension without Blender: what it is built from, its manifest, that its tools match the server's
-catalog (rules B1, B5 to B12, with S9 and S11), and set_modifiers and edit_shader (rules B20 and B21) run on
-stand-ins for Blender's objects. What needs Blender itself is checked live (tests/blender/)."""
+catalog (rules B1, B5 to B12, with S9 and S11), and set_modifiers, edit_shader and apply_motion (rules B20 to B22)
+run on stand-ins for Blender's objects. What needs Blender itself is checked live (tests/blender/)."""
 
 import ast
 import contextlib
@@ -48,7 +48,7 @@ CONFIRMED = {"export_file", "save_file", "delete_objects", "set_modifiers"}
 TOKEN_WHEN_APPLYING = {"set_modifiers"}  # B20: only its calls that apply need the token; Claude Code is not asked each time
 CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", "set_material", "frame_camera",
             "render_image", "import_daz_package", "export_to_daz", "set_world", "send_to_daz", "edit_shader",
-            "wait_for_job"} | CONFIRMED  # rules S17, M17: wait_for_job's cancel stops a render
+            "apply_motion", "wait_for_job"} | CONFIRMED  # rules S17, M17: wait_for_job's cancel stops a render
 ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz",
           "edit_shader"} | CONFIRMED  # not idempotent
 DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
@@ -140,7 +140,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(app_tools, handler_names(source("tools.py")))
         # negative control: a tool missing from handlers() shows up
         self.assertNotEqual(app_tools, handler_names(source("tools.py").replace('"capture_viewport": ', '"x": ')))
-        self.assertEqual(len(tools), 25)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
+        self.assertEqual(len(tools), 26)  # with the server's own send_to_daz and wait_for_job (rules S17, S18)
         for name, t in tools.items():
             raw = name == "run_blender_python"
             a = t["annotations"]
@@ -204,6 +204,9 @@ class BlenderExtensionTest(unittest.TestCase):
         anim = constants("anim.py")
         self.assertEqual(sorted(anim["INTERPOLATIONS"]), sorted(props["set_keyframes"]["interpolation"]["enum"]))
         self.assertEqual(anim["MAX_KEYS"], tooldefs.MAX_KEYS)
+        # rule B22: the matches apply_motion takes at most, and the frames it takes
+        self.assertEqual(constants("bridge.py")["MAX_BONES"], props["apply_motion"]["bones"]["maxItems"])
+        self.assertEqual((props["apply_motion"]["frame_end"]["maximum"], anim["MAX_FRAME"]), (anim["MAX_FRAME"],) * 2)
         self.assertEqual(props["set_keyframes"]["keys"]["items"]["properties"]["frames"]["maxItems"], tooldefs.MAX_KEYS)
         # rule B15: Blender's own HDRIs set_world takes by name (the description lists them)
         world, files = constants("world.py"), constants("files.py")
@@ -681,6 +684,218 @@ class BlenderExtensionTest(unittest.TestCase):
                 self.assertIs(updates(tmp, manifest), expected, record)
             self.assertFalse(updates(tmp, {"objects": []}))
             self.assertFalse(updates(tmp, {}))
+
+    def test_apply_motion(self):
+        """Rule B22 (plan item 51) on stand-ins for DazBlenderBridge's motion module and for Blender: the file, the
+        frames, `bones`, the module and the figure are checked before anything changes; `bones` lies over the matches,
+        and a refused one takes back what the file brought; preview keys nothing and takes the file back; a failure at
+        any step puts back the keys, the poses and the data-blocks, adds no undo step and is `failed`; a success removes
+        what the file brought, puts the selection back, pushes one undo step and reports the matches and the keys."""
+        bridge_text, tools_text, anim_text = source("bridge.py"), source("tools.py"), source("anim.py")
+
+        def functions(text, names):
+            return [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
+
+        def invalid(message):  # tools.invalid
+            return ToolError("invalid_arguments", message)
+
+        class Named:
+            def __init__(self, name):
+                self.name = name
+
+        def armature(name, bones, kind="ARMATURE"):
+            return types.SimpleNamespace(name=name, type=kind, animation_data=None, pose=types.SimpleNamespace(bones=[]),
+                                         data=types.SimpleNamespace(bones=[Named(b) for b in bones]))
+
+        figure = armature("Genesis 9", ["hip", "spine1", "spine2", "l_upperarm", "neck1"])
+        mesh, cube = armature("Genesis 9 Mesh", [], "MESH"), armature("Cube", [], "MESH")
+        rig = armature("Genesis 9 Rig", ["torso"])
+        motion_arm = armature("walk", ["mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:LeftArm",
+                                       "mixamorig:Neck"])
+        scene = types.SimpleNamespace(objects=[figure, mesh, cube, rig])
+        log, state = [], {"loaded": False}
+
+        class Motion:  # DazBlenderBridge's motion module, as its AGENTS.md lists it (its plan item 33)
+            class MotionError(Exception):
+                pass
+
+            def __init__(self, fail=None):
+                self.fail = fail
+
+            def figure_of(self, obj):
+                return figure if obj in (figure, mesh, rig) else None
+
+            def load_motion(self, context, path):
+                log.append("load")
+                state["loaded"] = True
+                if self.fail == "load":
+                    raise self.MotionError(f"{os.path.basename(path)} has no skeleton")
+                return motion_arm, ["the file's warning"]
+
+            def match_bones(self, motion, fig):
+                return {"source": "mixamo", "target": "genesis9", "map": {}, "unknown": ["mixamorig:HeadTop_End"],
+                        "missing": [], "driven": ["l_metatarsals"]}
+
+            def mapping_of(self, motion, fig):
+                return {"mixamorig:Hips": "hip", "mixamorig:Spine": "spine1", "mixamorig:LeftArm": "l_upperarm"}
+
+            def apply_motion(self, context, motion, fig, mapping=None, in_place=False, frame_start=None,
+                             frame_end=None):
+                log.append(("apply", mapping, in_place, frame_start, frame_end))
+                if self.fail == "apply":
+                    raise RuntimeError("planted failure")
+                return {"warnings": ["a settling warning"], "frames": 30, "first": 1, "last": 30, "bones": 3,
+                        "twist_bones": [], "keys": 270, "in_place": in_place, "seconds": 0.1}
+
+        class Snap:  # bridge.Snapshot
+            def __init__(self, context):
+                log.append("snapshot")
+                self.settings = []
+
+            def new_ids(self):
+                return ["the motion's armature", "its action"] if state["loaded"] else []
+
+            def restore(self):
+                log.append("restore")
+                state["loaded"] = False
+                return []
+
+            def reselect(self):
+                log.append("reselect")
+
+        class Keys:  # bridge.Keys
+            def __init__(self, rigs):
+                log.append(("keys", [r.name for r in rigs]))
+
+            def restore(self):
+                log.append("keys back")
+                return []
+
+            def replaced(self, first, last):
+                return 4
+
+        anim = dict(constants("anim.py", anim_text))
+        exec(compile(ast.Module(body=functions(anim_text, ("is_frame",)), type_ignores=[]), "anim.py", "exec"),
+             anim)  # our own source
+        shared = {"os": os, "invalid": invalid, "clip": lambda v, n=200: str(v)[:n]}
+        exec(compile(ast.Module(body=functions(tools_text, ("absolute",)), type_ignores=[]), "tools.py", "exec"),
+             shared)  # our own source
+
+        def find_object(sc, name):
+            found = [o for o in sc.objects if o.name == name]
+            if not found:
+                raise invalid(f"no object named {name!r}")
+            return found[0]
+
+        def run(arguments, motion, text=bridge_text):
+            """bridge.apply_motion of `text` with `motion` as DazBlenderBridge's module (an exception class: the import
+            raises it)."""
+            log.clear()
+            state["loaded"] = False
+
+            def import_module(name):
+                if isinstance(motion, type) and issubclass(motion, Exception):
+                    raise motion("No module named 'numpy'", name="numpy")
+                if motion is None:
+                    raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+                return motion
+            namespace = dict(constants("bridge.py", text), os=os, time=time, ToolError=ToolError, invalid=invalid)
+            namespace.update(
+                tools=types.SimpleNamespace(absolute=shared["absolute"], clip=shared["clip"], find_object=find_object,
+                                            reply=lambda out: out, push_undo=lambda m: log.append(("undo", m))),
+                anim=types.SimpleNamespace(is_frame=anim["is_frame"], MAX_FRAME=anim["MAX_FRAME"]),
+                edit=types.SimpleNamespace(need_object_mode=lambda: None, editable=lambda block, what: None),
+                importlib=types.SimpleNamespace(import_module=import_module),
+                bridge_module=lambda: types.SimpleNamespace(__name__=BRIDGE_KEY,
+                                                            exporter=types.SimpleNamespace(PLUGIN_VERSION="0.4.0")),
+                Snapshot=Snap, Keys=Keys, pose_of=lambda r: [], put_back=lambda saved: log.append("pose back"),
+                bpy=types.SimpleNamespace(context=types.SimpleNamespace(scene=scene),
+                                          data=types.SimpleNamespace(batch_remove=lambda ids: log.append(("remove", ids))),
+                                          app=types.SimpleNamespace(background=False),
+                                          types=types.SimpleNamespace(ID=Named)))
+            names = ("motion_module", "motion_file", "motion_frames", "bone_pairs", "motion_figure", "with_bones",
+                     "matches", "apply_motion", "bounded")
+            exec(compile(ast.Module(body=functions(text, names), type_ignores=[]), "bridge.py", "exec"),
+                 namespace)  # our own source
+            return namespace["apply_motion"](types.SimpleNamespace(arguments=arguments))
+
+        def refused(arguments, code, words, motion="a working one", text=bridge_text):
+            with self.assertRaises(ToolError) as caught:
+                run(arguments, Motion() if motion == "a working one" else motion, text)
+            self.assertEqual(caught.exception.code, code, arguments)
+            self.assertIn(words, str(caught.exception), arguments)
+            return str(caught.exception)
+
+        def applied():
+            return [e for e in log if isinstance(e, tuple) and e[0] == "apply"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bvh = os.path.join(tmp, "walk.bvh")
+            with open(bvh, "w", encoding="utf-8") as f:
+                f.write("HIERARCHY\n")
+            good = {"file": bvh, "figure": "Genesis 9"}
+            # refused before anything changes: no snapshot taken, nothing read
+            for given, words in (({"file": "walk.bvh"}, "absolute path"), ({"file": bvh[:-4] + ".txt"}, "not a .bvh"),
+                                 ({"file": os.path.join(tmp, "run.fbx")}, "does not exist"),
+                                 ({"frame_start": 10, "frame_end": 5}, "after frame_end"),
+                                 ({"frame_start": -1}, "whole frame"), ({"frame_end": 1.5}, "whole frame"),
+                                 ({"bones": [["a", "x"], ["a", ""]]}, "given twice"),
+                                 ({"bones": [["a"]]}, "[motion bone, figure bone] pairs"),
+                                 ({"bones": [["", "hip"]]}, "[motion bone, figure bone] pairs"),
+                                 ({"figure": "Cube"}, "is not a figure"), ({"figure": "Nope"}, "no object named")):
+                refused(dict(good, **given), "invalid_arguments", words)
+                self.assertNotIn("snapshot", log, given)
+            # a DazBlenderBridge without the motion module, with one that lacks a name, or one that cannot load
+            refused(good, "failed", "lacks load_motion, match_bones, mapping_of, apply_motion", None)
+            lacking = types.SimpleNamespace(**{n: object() for n in ("load_motion", "match_bones", "mapping_of",
+                                                                     "figure_of", "MotionError")})
+            refused(good, "failed", "lacks apply_motion.", lacking)
+            refused(good, "failed", "could not be loaded: ModuleNotFoundError", ModuleNotFoundError)
+            self.assertEqual(log, [])
+            # preview, given a mesh of the figure: its Rigify rig's keys are kept too, nothing is keyed and the file
+            # goes again
+            out = run(dict(good, figure="Genesis 9 Mesh", preview=True), Motion())
+            self.assertEqual(log, ["snapshot", ("keys", ["Genesis 9", "Genesis 9 Rig"]), "load", "restore"])
+            self.assertEqual((out["preview"], out["matched_total"], out["unknown"], out["driven"], out["source"],
+                              out["warnings"]), (True, 3, ["mixamorig:HeadTop_End"], ["l_metatarsals"], "mixamo",
+                                                 ["the file's warning"]))
+            # bones over the matches: a figure bone given leaves the motion bone that had it, "" drops a match
+            run(dict(good, bones=[["mixamorig:Spine1", "spine1"], ["mixamorig:LeftArm", ""]], in_place=True,
+                     frame_start=3), Motion())
+            self.assertEqual(applied(), [("apply", {"mixamorig:Hips": "hip", "mixamorig:Spine1": "spine1"}, True, 3,
+                                          None)])
+            for bones, words in (([["mixamorig:Head", "neck1"]], "no bone 'mixamorig:Head'"),
+                                 ([["mixamorig:Neck", "head"]], "has no bone 'head'"),
+                                 ([["mixamorig:Neck", "neck1"], ["mixamorig:Spine1", "neck1"]], "more than one")):
+                refused(dict(good, bones=bones), "invalid_arguments", words)
+                self.assertEqual(log[-1], "restore", bones)  # what the file brought is taken back
+                self.assertEqual((applied(), [e for e in log if isinstance(e, tuple) and e[0] == "undo"]), ([], []))
+            # a failure while reading or keying puts everything back and adds no undo step
+            for fail, words in (("load", "MotionError: walk.bvh has no skeleton"), ("apply", "planted failure")):
+                message = refused(good, "failed", words, Motion(fail))
+                self.assertTrue(message.endswith("; nothing was changed"), message)
+                self.assertEqual([e for e in log if e in ("keys back", "pose back", "restore")],
+                                 ["keys back", "pose back", "pose back", "restore"], fail)  # the figure and its rig
+                self.assertFalse(any(isinstance(e, tuple) and e[0] == "undo" for e in log), fail)
+            # negative control: without putting the keys back, the planted failure leaves them as it made them
+            unkept = bridge_text.replace("problems = keys.restore()", "problems = []")
+            self.assertNotEqual(unkept, bridge_text)
+            refused(good, "failed", "planted failure", Motion("apply"), unkept)
+            self.assertNotIn("keys back", log)
+            # success: what the file brought goes, the selection comes back, one undo step
+            out = run(good, Motion())
+            self.assertEqual(log[-3:], [("remove", ["the motion's armature", "its action"]), "reselect",
+                                        ("undo", "DazBlenderMCP apply_motion")])
+            self.assertNotIn("restore", log)
+            self.assertEqual((out["frames"], out["first"], out["last"], out["keys"], out["replaced_keys"],
+                              out["warnings"], out["undo"], out["bridge_version"]),
+                             (30, 1, 30, 270, 4, ["the file's warning", "a settling warning"],
+                              "DazBlenderMCP apply_motion", "0.4.0"))
+            # negative control: a preview that keys shows up
+            keying = bridge_text.replace('if not a.get("preview"):', "if True:")
+            self.assertNotEqual(keying, bridge_text)
+            run(dict(good, preview=True), Motion(), keying)
+            self.assertNotEqual(applied(), [])
 
     def test_bridge_lists_match(self):
         # the map sizes and projections are DazBlenderBridge's (bake.SIZES, schema.PROJECTIONS): read from the sibling

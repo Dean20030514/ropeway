@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """What tests/daz/check_item12.py and check_item19.py build on (Check, Stop, fingerprint_diff, added_summary,
-APP_TOOLS, FIGURE), from plan item 5a's Python check; tests/daz/check_item5b.py imports it too. Plan item 37
+APP_TOOLS, FIGURE), from plan item 5a's Python check; tests/daz/check_item24.py through check_item12.py. Plan item 37
 ports those items next and removes this file; the item 5a acceptance itself is `cargo xtask accept daz 5a`
 (xtask/src/accept/daz5a.rs). Rules: protocol/SPEC.md D11 (named in each check), with S9.
 """

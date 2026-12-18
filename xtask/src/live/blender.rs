@@ -208,9 +208,14 @@ pub struct Run {
 impl Run {
     /// work/blender-runs/<item>-<local time>/, the scene script each Blender runs.
     pub fn new(item: &str, scene: &Path) -> Run {
-        let dir = util::root().join("work").join("blender-runs").join(format!("{item}-{}", win::local_compact()));
-        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-        Run { dir, record: Record::default(), env: Vec::new(), scene: scene.to_path_buf(), procs: Vec::new() }
+        Run::at(&util::root().join("work").join("blender-runs").join(format!("{item}-{}", win::local_compact())), scene)
+    }
+
+    /// A run in `dir` (made here), such as the Blender a Daz check starts inside the Daz run's folder (plan item 12).
+    pub fn at(dir: &Path, scene: &Path) -> Run {
+        fs::create_dir_all(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        Run { dir: dir.to_path_buf(), record: Record::default(), env: Vec::new(), scene: scene.to_path_buf(),
+            procs: Vec::new() }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {

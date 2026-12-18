@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""What tests/daz/accept_item12.py and accept_item24.py still use of plan item 5a's Python driver: drive(), one
-isolated Daz run of tests/daz/item5a_scene.dsa with a check script. Plan item 37 ports those items next and
+"""What tests/daz/accept_item24.py still uses of plan item 5a's Python driver: drive(), one
+isolated Daz run of tests/daz/item5a_scene.dsa with a check script. Plan item 37 ports that item next and
 removes this file; the item 5a acceptance itself is `cargo xtask accept daz 5a` (xtask/src/accept/daz5a.rs).
 """
 
@@ -27,7 +27,7 @@ WITH_BRIDGE = ("main", "cameras")  # the runs that give Daz DazBlenderBridge's s
 
 def drive(mode, bridge, repo_scripts, record, check_script=CHECK, instance=None, job_extra=None, tool_scripts=None):
     """One Daz run; its checks go into record["checks"]. Returns the driver's exit code. check_script and instance:
-    another item's check (tests/daz/accept_item12.py); job_extra: more for that check's job.json (the check runs
+    another item's check (tests/daz/accept_item24.py); job_extra: more for that check's job.json (the check runs
     outside the MSIX package and does not see this process's environment); tool_scripts: a folder for DBMCP_SCRIPTS
     (daz-run --scripts-folder: tests/daz/accept_item24.py)."""
     scripts = os.path.join(bridge, "daz", "Scripts", "DazBlenderBridge")

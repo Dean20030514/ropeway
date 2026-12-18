@@ -24,10 +24,14 @@ mod blender5d;
 mod blender9a;
 mod daz;
 mod daz11;
+mod daz12;
 mod daz13;
 mod daz22;
+mod daz25;
 mod daz29d;
 mod daz2;
+mod daz33;
+mod daz34;
 mod daz4a;
 mod daz51;
 mod daz5a;
@@ -85,12 +89,20 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 9b: set_environment, export_file, save_scene and delete_nodes, every guard of the confirmation (S16)
   daz 11
       plan item 11, Daz side: a 90 s Iray render answers a job, wait_for_job gives its result (rule S17, D2, D10)
+  daz 12 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+      plan item 12: send_to_blender and send_to_daz with both programs open, against the two steps (rule S18)
   daz 13
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
+  daz 25 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+      plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
       plan item 29d: stopping an Iray render, a job's and a cancelled call's (rules M17, S12, S17, D10)
+  daz 33 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+      plan item 33: shape groups to Blender, the shape back to Daz and a pose update after it (D11, D12, B14)
+  daz 34 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
+      plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
   daz 51 [--handoff <file>] [--bridge <repo>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
   daz-check <item> <run folder>
@@ -135,12 +147,20 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "9b") => daz9b::check_main,
         ("daz", "11") => daz11::main,
         ("daz-check", "11") => daz11::check_main,
+        ("daz", "12") => daz12::main,
+        ("daz-check", "12") => daz12::check_main,
         ("daz", "13") => daz13::main,
         ("daz-check", "13") => daz13::check_main,
         ("daz", "22") => daz22::main,
         ("daz-check", "22") => daz22::check_main,
+        ("daz", "25") => daz25::main,
+        ("daz-check", "25") => daz25::check_main,
         ("daz", "29d") => daz29d::main,
         ("daz-check", "29d") => daz29d::check_main,
+        ("daz", "33") => daz33::main,
+        ("daz-check", "33") => daz33::check_main,
+        ("daz", "34") => daz34::main,
+        ("daz-check", "34") => daz34::check_main,
         ("daz", "51") => daz51::main,
         ("daz-check", "51") => daz51::check_main,
         _ => {

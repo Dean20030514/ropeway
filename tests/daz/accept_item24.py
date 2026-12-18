@@ -32,9 +32,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from accept_item2 import INSTALLED, ROOT, digest  # noqa: E402
 from accept_item5a import drive  # noqa: E402
-from accept_item12 import BLENDERS  # noqa: E402
 
-CHECK = os.path.join(ROOT, "tests", "daz", "check_item24.py")
+CHECK =os.path.join(ROOT, "tests", "daz", "check_item24.py")
+BLENDERS = os.environ.get("DBMCP_BLENDER_ROOT", r"C:\Program Files\Blender Foundation")  # accept_item3 blender_exe
 BEFORE = "c524579"  # plan item 25's code, the last commit before plan item 24's results part
 
 

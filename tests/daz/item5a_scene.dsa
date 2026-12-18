@@ -196,7 +196,7 @@
         });
     }
 
-    // plan item 34 (tests/daz/check_item34.py): the viewport camera, the render settings a camera load may change
+    // plan item 34 (xtask/src/accept/daz34.rs): the viewport camera, the render settings a camera load may change
     // outside the undo history, and every camera with what Blender's values become in Daz Studio
     function cameras() {
         const rm = App.getRenderMgr();

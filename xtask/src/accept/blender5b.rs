@@ -39,8 +39,8 @@ use std::time::UNIX_EPOCH;
 
 pub const MESH: &str = "Genesis 9 Mesh"; // as import_daz_package names Genesis 9 (item 5a's record)
 pub const ARMATURE: &str = "Genesis 9";
-const KEY: &str = "McBelly";
-const KEY_VALUE: f64 = 0.7;
+pub(super) const KEY: &str = "McBelly";
+pub(super) const KEY_VALUE: f64 = 0.7;
 const POSE_NAME: &str = "McPose";
 const TOP: &str = "McTop";
 const MAP_SIZE: u32 = 512;
@@ -190,7 +190,7 @@ C.view_layer.update()
 "#;
 
 // A shape key that pushes the front of the belly out (up to 0.4 cm), and a pose of three bones
-const SHAPE_AND_POSE: &str = r#"
+pub(super) const SHAPE_AND_POSE: &str = r#"
 import math
 _fig = D.objects[_MESH]
 _kb = _fig.shape_key_add(name=_KEY, from_mix=False)

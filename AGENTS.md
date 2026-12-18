@@ -65,8 +65,9 @@ starting work; the index at the end lists what else to read and when.
   `(files, manifest, warnings)`) and `exporter.write_export(files, manifest, package_dir)`: the `plan_*` functions
   write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
   writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
-  `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`
-  (found in its code and tests 2026-12-07); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
+  `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `cargo xtask build-blender-ext --out <folder>`
+  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaces
+  `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, which stay until DazBlenderMCP has switched, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
   `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, the `FORMAT_VERSION = "..."` line of `schema.py`
   (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
@@ -97,7 +98,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
 | Check a package folder | `python -I tools/validate.py <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
-| Validate and zip the Blender extension | `python -I tools/build_blender_ext.py --zip` (heavy; into `dist/`) |
+| Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
+| Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3; into `dist/`) |
 | Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `daz/plugin/mailbox` first; into `build/daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `python -I tests/menu_actions.py [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
 | Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
@@ -115,8 +117,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
   files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
-- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`tools/build_blender_ext.py`, which refuses without
-  the compiled module), without `synth.py` (test data; the extension must not import it); never import from `src/` in
+- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`cargo xtask build-blender-ext`, with the compiled
+  module it builds), without `synth.py` (test data; the extension must not import it); never import from `src/` in
   the extension by path. An `ImportError` raised while the extension loads needs a `name` (Blender's
   `addon_utils.enable` fails on `None`).
 - Heavy work, one at a time and never in subagents: starting Daz or Blender (also headless `blender -b`), native builds.

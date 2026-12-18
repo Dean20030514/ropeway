@@ -3,11 +3,12 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Ferry's development tools (plan item 25): `cargo xtask <command>` from the repository. They replace the Python and
-//! PowerShell scripts that were in `tools/`; `tools/build_blender_ext.py` follows in plan item 25.2.
+//! PowerShell scripts that were in `tools/`.
 
 use std::process::ExitCode;
 
 mod blender;
+mod blender_ext;
 mod blender_run;
 mod check;
 mod daz_plugin;
@@ -24,8 +25,11 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
       Blender 5.2 and 5.3
   pymodule
       crates/dbb-format-py built into src/dbb_format/_core.pyd (Windows) or _core.abi3.so (Linux)
+  build-blender-ext [--out <folder>] [--zip]
+      the Blender extension into <folder>/dbb_bridge (default build/), its module built; --zip: Blender 5.3 checks
+      and zips it into dist/ (heavy)
   blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
-      a script in headless Blender with a throwaway profile (heavy)
+      a script in headless Blender with a throwaway profile, the extension assembled for it (heavy)
   daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>] [--keep]
       a DAZ Script in an isolated Daz Studio instance, cleaned up afterwards (heavy; Windows)
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
@@ -39,6 +43,7 @@ fn main() -> ExitCode {
     let code = match args.first().map(String::as_str) {
         Some("check") => check::main(rest),
         Some("pymodule") => pymodule::main(rest),
+        Some("build-blender-ext") => blender_ext::main(rest),
         Some("blender-run") => blender_run::main(rest),
         Some("daz-run") => daz_run::main(rest),
         Some("build-daz-plugin") => daz_plugin::main(rest),

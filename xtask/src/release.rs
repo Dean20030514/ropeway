@@ -13,7 +13,7 @@
 //! - The installer is built here (plan item 22): `cargo build --release -p ferry-install` for Windows, as
 //!   ferry-install.exe at the package's root, with THIRD-PARTY-LICENSES.txt (Rust's standard library and each of
 //!   those crates, with its license text).
-//! - The Blender extension zip is rebuilt with `python -I tools/build_blender_ext.py --zip` (heavy: Blender 5.3
+//! - The Blender extension zip is rebuilt as `cargo xtask build-blender-ext --zip` does (heavy: Blender 5.3
 //!   validates and builds it in a throwaway profile), unless --no-blender-build is given and dist/ already holds this
 //!   version's zip.
 //! - Then `audit()`: nothing from the DS6 SDK, no Daz content, no __pycache__ (inside the extension zip too), and
@@ -21,6 +21,8 @@
 //!
 //! Exit code 0 = built and audited; 1 = a check failed; 2 = a part is missing or out of date.
 
+use crate::blender::Blenders;
+use crate::blender_ext::{self, EXT_ID};
 use crate::util::{self, copy_tree, walk};
 use crate::zip;
 use serde_json::Value;
@@ -31,7 +33,6 @@ use std::process::Command;
 use std::time::SystemTime;
 
 const NAME: &str = "Ferry";
-const EXT_ID: &str = "dbb_bridge"; // tools/build_blender_ext.py EXT_ID
 pub const DLL_NAME: &str = "dsp_DazBlenderBridge.dll";
 /// The installer: its crate and the file the package has it as.
 const INSTALLER_CRATE: &str = "ferry-install";
@@ -550,15 +551,17 @@ pub fn main(args: &[String]) -> u8 {
     }
     let ext_zip = root.join("dist").join(format!("{EXT_ID}-{ver}.zip"));
     if !no_blender_build || !ext_zip.is_file() {
-        let python = match util::require_python("the extension build") {
-            Ok(p) => p,
-            Err(e) => {
-                println!("{e}");
-                return 2;
-            }
-        };
-        let status = Command::new(python).args(["-I", "tools/build_blender_ext.py", "--zip"]).current_dir(&root).status();
-        if !matches!(status, Ok(s) if s.success()) || !ext_zip.is_file() {
+        let blender = Blenders::here().executable("5.3");
+        if !blender.is_file() {
+            println!("Blender 5.3 not found at {}", blender.display());
+            return 2;
+        }
+        let built = blender_ext::build(&root, &root.join("build"))
+            .and_then(|ext| blender_ext::zip(&blender, &ext, &root.join("dist")));
+        if let Err(e) = built {
+            println!("{e}");
+        }
+        if !ext_zip.is_file() {
             println!("the extension build did not leave {}", ext_zip.display());
             return 1;
         }

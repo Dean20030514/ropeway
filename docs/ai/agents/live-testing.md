@@ -91,8 +91,9 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   approval, and DazBlenderMCP's `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has profiles for 5.2 and 5.3 (Ferry 0.4.0 installed in both since 2026-12-11).
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
-- The extension under test: `tests/blender/_ext.py` copies `blender/dbb_bridge` plus `src/dbb_format`
-  (`tools/build_blender_ext.py assemble`) into that temporary profile's `extensions/user_default` and enables
+- The extension under test: `cargo xtask blender-run` assembles `blender/dbb_bridge` plus `src/dbb_format` and the
+  compiled module (`build-blender-ext`) into a temporary folder named by `DBB_EXTENSION`; `tests/blender/_ext.py`
+  copies it into that temporary profile's `extensions/user_default` and enables
   `bl_ext.user_default.dbb_bridge`; it refuses to run when the user resource path is not the temporary one. Blender's
   extension build skips symlinks, so `dbb_format` is copied, not linked.
 - Exporting (5.2 and 5.3): `Object.use_dynamic_topology_sculpting` is true only while in Sculpt mode, and Edit and

@@ -17,11 +17,9 @@ import os
 import sys
 
 import addon_utils
-import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-import build_blender_ext  # noqa: E402
 
 MODULE = _ext.MODULE
 
@@ -35,16 +33,11 @@ def enable():
 def main():
     args = _ext.script_args()
     checks, info = {}, {}
-    user = bpy.utils.resource_path("USER")
-    if not os.environ.get("BLENDER_USER_RESOURCES") or not os.path.normcase(user).startswith(
-            os.path.normcase(os.environ["BLENDER_USER_RESOURCES"])):
-        raise RuntimeError(f"refusing to install outside a temporary user profile: {user}")
-    repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
+    repo = _ext.user_repository()
 
     # 1. a module that does not load
-    dest = build_blender_ext.assemble(repo)
-    (name,) = [n for n in build_blender_ext.modules() if n.endswith(".pyd" if sys.platform == "win32" else ".so")]
-    with open(os.path.join(dest, "dbb_format", name), "wb") as f:
+    dest = _ext.copy_extension(repo)
+    with open(os.path.join(dest, "dbb_format", _ext.CORE_FILE), "wb") as f:
         f.write(b"not a library" * 100)
     errors = enable()
     info["broken_errors"] = [f"{type(e).__name__}: {e}" for e in errors]
@@ -59,7 +52,7 @@ def main():
         del sys.modules[m]
 
     # 2. the real module, from the extension's folder
-    dest = build_blender_ext.assemble(repo)
+    dest = _ext.copy_extension(repo)
     errors = enable()
     info["errors"] = [f"{type(e).__name__}: {e}" for e in errors]
     checks["enabled"] = not errors and MODULE in sys.modules

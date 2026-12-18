@@ -102,4 +102,4 @@ jobs:
         run: cargo check --locked --workspace --exclude dbb-format-py --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
-        run: python -I tools/build_blender_ext.py --zip
+        run: cargo xtask build-blender-ext --zip

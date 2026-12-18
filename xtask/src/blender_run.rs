@@ -9,15 +9,21 @@
 //! Blender profile is never read or written, and DBB_MAILBOX points at a temporary folder too, so nothing reaches the
 //! shared one-click mailbox in the system temp folder (tests that need a mailbox set the add-on preference to one under
 //! work/). The script gets `--result <file>` after `--` and should write a JSON object with `"ok": true|false` there.
-//! Exit code 0 = every version ran and reported ok; 1 = a script failed or reported not ok; 2 = usage error or Blender
-//! not found. Timeout: DBB_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a time, never in subagents.
+//! Exit code 0 = every version ran and reported ok; 1 = a script failed or reported not ok; 2 = usage error, Blender
+//! not found or the extension not assembled. Timeout: DBB_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a
+//! time, never in subagents.
 //!
 //! DBB_BLENDER_PROFILES=<folder> (the release acceptance, tests/accept_release.py): use <folder>/<version> as the
 //! profile instead of a temporary one and start without --factory-startup, so the preferences the release installer
 //! wrote (the extension enabled) are loaded; DBB_TEST_INSTALLED=1 is set for the script (tests/blender/_ext.py then
 //! uses the installed extension instead of the repository's). The folder must be under work/.
+//!
+//! Otherwise the extension is assembled first, once for every version, with its compiled module built
+//! (`build-blender-ext`, plan item 25.2), into a temporary folder named to the script by DBB_EXTENSION:
+//! `tests/blender/_ext.py` copies it into the profile.
 
 use crate::blender::{Blenders, VERSIONS};
+use crate::blender_ext;
 use crate::util::{self, TempDir, run_captured};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -51,7 +57,7 @@ pub fn is_under(path: &Path, folder: &Path) -> bool {
 }
 
 /// One run; None when it could not start (Blender missing, a bad DBB_BLENDER_PROFILES), else whether it passed.
-fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[String]) -> Option<bool> {
+fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[String], ext: Option<&Path>) -> Option<bool> {
     let exe = blenders.executable(version);
     if !exe.is_file() {
         println!("== Blender {version}: not found at {}", exe.display());
@@ -81,6 +87,9 @@ fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[Str
     let _ = fs::create_dir_all(&user); // missing, Blender loads the real preferences
     let mut cmd = Command::new(&exe);
     cmd.env("BLENDER_USER_RESOURCES", &user).env("DBB_MAILBOX", tmp.path().join("mailbox")); // never the shared one
+    if let Some(ext) = ext {
+        cmd.env("DBB_EXTENSION", ext);
+    }
     cmd.arg("-b");
     if profiles.is_some() {
         cmd.env("DBB_TEST_INSTALLED", "1");
@@ -136,7 +145,27 @@ pub fn main(args: &[String]) -> u8 {
     }
     let script = std::path::absolute(&args[0]).unwrap_or_else(|_| PathBuf::from(&args[0]));
     let blenders = Blenders::here();
-    let results: Vec<Option<bool>> = versions.iter().map(|v| run_one(&blenders, v, &script, &script_args)).collect();
+    let mut ext_folder = None; // removed when this returns
+    let ext = if util::env_nonempty("DBB_BLENDER_PROFILES").is_some() {
+        None // the release installer put the extension into those profiles
+    } else {
+        let folder = match TempDir::new("dbb-ext-") {
+            Ok(t) => ext_folder.insert(t),
+            Err(e) => {
+                println!("no temporary folder for the extension: {e}");
+                return 2;
+            }
+        };
+        match blender_ext::build(&util::root(), folder.path()) {
+            Ok(path) => Some(path),
+            Err(e) => {
+                println!("assembling the extension failed: {e}");
+                return 2;
+            }
+        }
+    };
+    let results: Vec<Option<bool>> =
+        versions.iter().map(|v| run_one(&blenders, v, &script, &script_args, ext.as_deref())).collect();
     if results.iter().any(Option::is_none) {
         2
     } else if results.iter().all(|r| *r == Some(true)) {

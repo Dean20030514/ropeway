@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""tools/build_blender_ext.py: what the extension folder holds (moves to `cargo xtask` with the script, plan item 25.2)."""
+"""tools/build_blender_ext.py, kept only for DazBlenderMCP until it has switched to `cargo xtask build-blender-ext`
+(plan item 25.2; its tests are `cargo test -p xtask blender_ext`): deleted with the script."""
 
 import importlib.util
 import os

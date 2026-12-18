@@ -11,6 +11,7 @@ here is never the user's own.
 import importlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -48,9 +49,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.append(os.path.join(ROOT, "tests"))  # _support (after the rest: its names shadow none)
 
-import build_blender_ext  # noqa: E402
-
-MODULE = "bl_ext.user_default." + build_blender_ext.EXT_ID
+EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs EXT_ID
+MODULE = "bl_ext.user_default." + EXT_ID
+# the module file of dbb_format inside the extension, on this platform (xtask/src/pymodule.rs file_name)
+CORE_FILE = "_core.pyd" if sys.platform == "win32" else "_core.abi3.so"
 # DBB_TEST_INSTALLED=1 (cargo xtask blender-run with DBB_BLENDER_PROFILES): the release installer put the extension into
 # this profile; use that copy, never the repository's. Whether the preferences enabled it is read before any test
 # script resets them (read_factory_settings).
@@ -64,20 +66,38 @@ def script_args():
     return {args[i].lstrip("-"): args[i + 1] for i in range(0, len(args) - 1, 2)}
 
 
-def install():
-    """Copy the assembled extension into the temporary user repository, enable it, return its importer module."""
+def user_repository():
+    """The temporary profile's "user_default" extension repository; refuses outside a temporary profile."""
     user = bpy.utils.resource_path("USER")
     if not os.environ.get("BLENDER_USER_RESOURCES") or not os.path.normcase(user).startswith(
             os.path.normcase(os.environ["BLENDER_USER_RESOURCES"])):
         raise RuntimeError(f"refusing to install outside a temporary user profile: {user}")
-    repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
+    return bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
+
+
+def copy_extension(repo):
+    """Copy the extension cargo xtask blender-run assembled (DBB_EXTENSION) into `repo`, replacing an older copy;
+    the copy's folder."""
+    source = os.environ.get("DBB_EXTENSION", "")
+    if os.path.basename(source) != EXT_ID or not os.path.isfile(os.path.join(source, "blender_manifest.toml")):
+        raise RuntimeError(f"DBB_EXTENSION is not an assembled extension: {source!r} (run with cargo xtask blender-run)")
+    dest = os.path.join(repo, EXT_ID)
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    shutil.copytree(source, dest)
+    return dest
+
+
+def install():
+    """Copy the assembled extension into the temporary user repository, enable it, return its importer module."""
+    repo = user_repository()
     if INSTALLED_MODE:
-        if not os.path.isfile(os.path.join(repo, build_blender_ext.EXT_ID, "blender_manifest.toml")):
-            raise RuntimeError(f"installed mode: no {build_blender_ext.EXT_ID} in {repo}")
+        if not os.path.isfile(os.path.join(repo, EXT_ID, "blender_manifest.toml")):
+            raise RuntimeError(f"installed mode: no {EXT_ID} in {repo}")
     elif repo not in _ASSEMBLED:
-        # once per process: Windows keeps the loaded _core.pyd locked, so assembling again (scripts that start fresh
+        # once per process: Windows keeps the loaded _core.pyd locked, so copying again (scripts that start fresh
         # with read_factory_settings) could not replace it; the tree does not change during a run
-        build_blender_ext.assemble(repo)
+        copy_extension(repo)
         _ASSEMBLED.append(repo)
     errors = []
     addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))

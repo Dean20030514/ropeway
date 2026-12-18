@@ -149,6 +149,7 @@
   3. `git grep` 不再有旧脚本名（`history.md` 等归档文字除外）；CI 的命令在本机跑通（推送日才看 CI）。
 - 25.1 已完成（2026-12-16，79b920e）：`xtask` 的 `check`、`blender-run`、`daz-run`、`build-daz-plugin`、`build-release` 五个子命令，旧的六个脚本已删；验收结果在 `history.md`。验收 2 的 Blender 那一半前提不成立（`extension validate` 只查清单的 CRC），2026-12-17 按实测改了措辞（“已答复”第 40 条）。
 - 25.2 现在可以开工（2026-12-17 只读核对 DazBlenderMCP 的规划第 36 项）：它在等这边发替代用法，收到后“插在当前项之前改，工作量小”。它在用的：`tests/blender/item*_scene.py` 的 `assemble()`、`EXT_ID`，`tests/daz/accept_item12.py`、`accept_item19.py`、`accept_item24.py` 和 `xtask/src/accept/blender5a.rs`–`blender5c.rs` 里“`tools/build_blender_ext.py` 在不在”的判断。29.2 也要换掉它用的两处（`schema.py` 的版本行、`tools/validate.py`），两项的替代用法可以一次发过去，它只改一轮。
+- 25.2 进度（2026-12-17）：替代用法已和 29.2 的两处一起发给 DazBlenderMCP 会话，它回复等这边发一个提交号（25.2 和 29.2 都进 main 之后），收到后四处一次改完，再把它的提交号发回来。Rust 版 `cargo xtask build-blender-ext [--out <folder>] [--zip]`（`xtask/src/blender_ext.rs`）已接上：`blender-run` 先组装一次、经 `DBB_EXTENSION` 告诉 `tests/blender/_ext.py`，`build-release` 和 CI 改调它，测试改写成 `cargo test -p xtask blender_ext`。`tools/build_blender_ext.py` 和 `tests/test_build_blender_ext.py` 本仓库已不再用，只为 DazBlenderMCP 留着，等它发回提交号后一起删，验收 3 到那时才算完。
 
 ### 26. 精修：Rigify IK 偏差的根因、重复审计
 

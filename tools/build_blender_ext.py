@@ -2,14 +2,17 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it (without synth.py, the
+"""Replaced by `cargo xtask build-blender-ext` (plan item 25.2), which this repository uses. Kept unchanged only for
+DazBlenderMCP's tests, which load this file by path, until they have switched; then it is deleted.
+
+Assemble the Blender extension: blender/dbb_bridge plus a copy of src/dbb_format inside it (without synth.py, the
 generated test data only tests and tools use), its compiled module `_core` included (plan item 29).
 
 Usage: python -I tools/build_blender_ext.py [--out build] [--zip]
   default: writes <out>/dbb_bridge/ (the folder Blender loads; Blender's build skips symlinks, so dbb_format is
   copied, never linked)
   --zip:   also runs `blender --command extension validate` and `... build` (Blender 5.3) into dist/
-Exit code 0 = done. Tests import `assemble()` from here.
+Exit code 0 = done. DazBlenderMCP's tests import `assemble()` from here.
 """
 
 import os

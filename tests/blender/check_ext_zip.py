@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 29, every batch: the extension zip installs and works. Installs the newest dist/dbb_bridge-*.zip (made
-by `python -I tools/build_blender_ext.py --zip`) into the run's temporary profile with Blender's own operator, enables
+by `cargo xtask build-blender-ext --zip`) into the run's temporary profile with Blender's own operator, enables
 it, and checks that dbb_format's compiled module loads from there, its submodules are registered under their old
 names with no .py left for them, and they work.
 

@@ -260,14 +260,14 @@ mod tests {
     }
 
     /// With DBB_ZIP_SAMPLES set to a folder: the assembled extension (build/dbb_bridge, from
-    /// `python -I tools/build_blender_ext.py`) zipped as we zip, into good.zip, and twice with one CRC wrong
+    /// `cargo xtask build-blender-ext`) zipped as we zip, into good.zip, and twice with one CRC wrong
     /// (bad-crc-manifest.zip: blender_manifest.toml's, bad-crc-module.zip: the last .py file's), for
     /// `blender --command extension validate` (plan item 25 acceptance 2, acceptance-commands.md). Else does nothing.
     #[test]
     fn samples_for_blender() {
         let Some(out) = std::env::var_os("DBB_ZIP_SAMPLES").map(std::path::PathBuf::from) else { return };
         let source = util::root().join("build").join("dbb_bridge");
-        let (files, _) = util::walk(&source).expect("build/dbb_bridge: run python -I tools/build_blender_ext.py");
+        let (files, _) = util::walk(&source).expect("build/dbb_bridge: run cargo xtask build-blender-ext");
         let module = files.iter().rfind(|f| f.ends_with(".py")).expect("a .py file").clone();
         std::fs::create_dir_all(&out).unwrap();
         for (name, wrong) in [("good.zip", None), ("bad-crc-manifest.zip", Some("blender_manifest.toml")),

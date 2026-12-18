@@ -5,7 +5,6 @@
 //! Where Blender 5.2 and 5.3 and their Python are. Windows: the installers' folders,
 //! `C:\Program Files\Blender Foundation\Blender <version>\`. Linux (CI, plan item 16.1): the official builds unpacked
 //! into `<root>/Blender <version>/`, root `/opt/blender`. `DBB_BLENDER_ROOT` replaces the root on either.
-//! (`tools/build_blender_ext.py` repeats the rule for Blender 5.3 until plan item 25.2 replaces it.)
 
 use std::ffi::OsString;
 use std::fs;

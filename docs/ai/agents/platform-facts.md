@@ -1231,6 +1231,21 @@ the fastest of three imports into an empty scene:
   (0.014 s). Building that buffer with `array("f", list)` costs more than Blender's own conversion (the meshes phase
   went from 0.43 to 0.55 s); numpy float64 arithmetic and one `astype(np.float32)` give the same float32 bits as
   Blender's conversion of a list of the same doubles (C cast, round to nearest) and took the phase to 0.27-0.30 s.
+- Buffer formats (plan item 36, `tests/blender/probe_buffer_formats.py`, 5.2.6 and 5.3.1, 2026-12-17; a 500 x 500
+  grid: 250,000 faces, 1,000,000 corners): `foreach_get`/`foreach_set` copy a buffer whole only when the first letter
+  of its format is the property's: 'f' for FLOAT, 'I' for INT of subtype UNSIGNED, 'i' for any other INT. Any other
+  buffer is converted item by item, without an error. `MeshEdge.vertices` and `MeshPolygon.loop_start` take 0.016-0.16
+  ms with 'I' against 2.6-24 ms with 'i', numpy's int32 ('l' on Windows) or int64; INT attribute values 0.016 ms with
+  'i' against 2.8-6.4 ms; float attributes, UVs (`Float2AttributeValue.vector`) and shape key points 0.016-0.33 ms
+  with 'f' against 1.6-28 ms with 'd'. `MeshLoop.vertex_index`, `MeshPolygon.loop_total` and `material_index` and
+  `MeshLoopTriangle.vertices` go through a getter or setter even with the right letter, which still halves their
+  time ('I' 15-19 ms against 34-52 ms a million corners or triangle corners); `MeshVertex.co` with 'f' takes 4 ms to
+  read and 22-24 ms to write (a setter too), the computed `MeshPolygon.area` 17-18 ms ('d': 21 ms). Giving the
+  importer's, bake's, HD's, hair's and the bump scale's buffers these letters left the G9 import as it was (package of
+  `tests/daz/perf_g9.dsa`, run `20261217-160458-Perf`: 36 k faces, 144 k corners; before and after measured back to
+  back on an idle machine, results equal part by part): meshes phase 0.259 -> 0.256 s (5.2.6) and 0.265 -> 0.251 s
+  (5.3.1), the whole import 1.226 -> 1.256 s and 1.247 -> 1.231 s, inside the spread of the three runs (0.25-0.35 s).
+  At the rates above that package's integer buffers cost 2-3 ms; not kept (plan item 36).
 - An integer beyond a float's range is valid JSON; `math.isfinite` raises `OverflowError` on it (fixed in 15.1).
 - Array files (15.3, format/SPEC.md "Array files"): the same export's objects 51.4 -> 15.5 MB (0.30; the 28.9 MB of
   eye textures Daz composites are unchanged); reading 0.71-0.74 -> 0.45-0.47 s (the fastest of three; single imports

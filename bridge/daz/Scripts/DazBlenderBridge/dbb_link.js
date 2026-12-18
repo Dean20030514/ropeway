@@ -15,7 +15,8 @@
 // claimed request. Without it, Load from Blender loads the newest pending request when the user runs it.
 "use strict";
 
-const dbb = require("./dbb_export.js");
+// not dbb_export.js: polling for requests (Load from Blender, the plugin) need not load the whole exporter (plan item 34)
+const util = require("./dbb_util.js");
 
 const FORMAT = "dazblender-mailbox";
 const VERSION = "0.2";
@@ -30,7 +31,7 @@ const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const SETTINGS = "DazBlenderBridge/Link";
 
 function sender() {
-    return { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: dbb.PLUGIN_VERSION };
+    return { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: util.PLUGIN_VERSION };
 }
 
 function slashes(path) {
@@ -96,10 +97,10 @@ function ensureDir(path) {
 
 // written as <name>.tmp, then renamed: readers only take *.json
 function writeMessage(path, message) {
-    const folder = dbb.folderOf(path);
+    const folder = util.folderOf(path);
     const name = nameOf(path);
     ensureDir(folder);
-    dbb.writeText(path + ".tmp", dbb.asciiJson(message, true));
+    util.writeText(path + ".tmp", util.asciiJson(message, true));
     const dir = new DzDir(folder);
     if (!dir.rename(name + ".tmp", name)) {
         new DzFile(path).remove(); // a stale file of the same name
@@ -110,7 +111,7 @@ function writeMessage(path, message) {
 }
 
 function readMessage(path) {
-    const text = dbb.readText(path);
+    const text = util.readText(path);
     if (text === null) {
         return null;
     }
@@ -257,7 +258,7 @@ function wait(rootPath, to, id, claimMs, replyMs) {
 function otherVersions(found) {
     const seen = {};
     found.forEach(function (m) {
-        if (m.program.plugin_version !== dbb.PLUGIN_VERSION) { seen[m.program.plugin_version] = true; }
+        if (m.program.plugin_version !== util.PLUGIN_VERSION) { seen[m.program.plugin_version] = true; }
     });
     return Object.keys(seen).sort();
 }

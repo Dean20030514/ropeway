@@ -240,6 +240,7 @@
   2. 负向对照：去掉 `dbb_export.js` 时 `dbb_link.js` 仍能载入。
   3. 行数变化写进记录。
 - 代价：几次独立 DAZ 实例的实测。排在第 32 项前。
+- 进展（2026-12-18）：范围 1 做完，没有偏离。新模块 `dbb_util.js`（51 行，无状态）放 `asciiJson`、`writeText`、`readText`、`folderOf`、`PLUGIN_VERSION`；`dbb_export.js` 从它取这四个函数、照旧导出同名，自己的 `const PLUGIN_VERSION = "0.4.0";` 一行留着（DazBlenderMCP 的安装程序和验收 daz19 从这一行读版本），3716 → 3692 行；`dbb_link.js` 只载入 `dbb_util.js`（457 → 458 行）。`xtask release` 的版本一致检查加上 `dbb_util.js`（负向对照：把它的版本改成 0.4.9 时 `versions_agree` 变红）。发布包和安装器照整个文件夹复制，不用改；DAZ汉化 的检查读整个文件夹。验收 2：`tests/daz/link_alone.dsa`（命令见 `acceptance-commands.md`）8 项全过，去掉 `dbb_export.js` 后 `dbb_link.js` 载入、发出、列出、读回、领取请求，处理时写回失败的回复（载入器要导出器）；负向对照用改前的脚本，`dbb_link.js` 载入失败（“Could not load module at: ./dbb_export.js”）。回归：`tests/link_camera.py`（相机、灯光一键发送 4 轮）、`tests/link_g9.py`（G9 往返）全过。“旧导出器”对照的取法写进 `acceptance-commands.md`（有 `dbb_util.js` 的提交要取整个文件夹）。范围 2 未做。
 
 ### 35. 套用动作的脚步锁定（先测量）
 

@@ -13,6 +13,11 @@ commits up to `acc4bf8` have `daz/` etc. at their root. `<rev>:<path>` is relati
 `git -C .. archive <old commit> [<paths>]` (same entries); a later commit works in `bridge\` as written (from the root:
 `<commit>:bridge`).
 
+Old Daz scripts for a comparison (`oldExporter`, `oldScripts`): since plan item 34 `dbb_export.js` and `dbb_link.js`
+load `dbb_util.js` from their own folder, so from a commit that has it take the whole folder
+(`git archive <commit> daz/Scripts/DazBlenderBridge | tar -x -C work/old-<sha>`) and point `oldExporter` at the
+copy's `dbb_export.js`; an older commit's `dbb_export.js` alone still works.
+
 | What | Command | Exit code |
 |---|---|---|
 | Rotation model vs Daz | `python -I tests/daz/check_probe.py work/daz-runs/<run>` (after a `tests/daz/probe_api.dsa` run) | 0 match, 1 mismatch |
@@ -101,6 +106,7 @@ commits up to `acc4bf8` have `daz/` etc. at their root. `<rev>:<path>` is relati
 | Plan item 8.1, Blender side | `cargo xtask blender-run --version all tests/blender/check_graft.py -- --run work/daz-runs/<Graft run>` | 0 every welded-mesh check passed; writes `graft-check-<version>.json` |
 | Plan item 8.1, back to Daz (Blender) | `cargo xtask blender-run --version all tests/blender/export_graft_to_daz.py -- --src work/daz-runs/<Graft run>/pkg-rest --out work/to-daz-graft` | 0 written: `work/to-daz-graft/<52\|53>/expected.json` |
 | Plan item 8.1, back to Daz (Daz) | `daz-run --script tests\daz\load_graft.dsa --instance LoadGraft --job work\to-daz-graft\job.json --timeout 900`, then `python -I tests/daz/check_load_graft.py work/daz-runs/<run>` | 0 every check passed, negative controls included |
+| Plan item 34, the mailbox link without the exporter | `daz-run --script tests\daz\link_alone.dsa --instance LinkAlone --timeout 300`; negative control: the same with `--job <job.json>`, job `{"scripts": "<the scripts folder from before plan item 34>"}` | 0 every check in `result.json` passed: Ferry's scripts but `dbb_export.js` copied into the run folder, `dbb_link.js` loads from there, sends, lists, reads and claims a request in a test mailbox, and handling it writes a failed reply (the importer needs the exporter); the negative control's `dbb_link.js` does not load (`ok` false). Loads no content |
 | Plan item 31, a graft's morph follows its target's | after the 8.1 Daz export and "back to Daz (Blender)" rows and 8.1's `work/to-daz-graft/job.json` (below): `daz-run --script tests\daz\graft_follow.dsa --instance GraftFollow --job work\to-daz-graft\job.json --timeout 900` | 0 every check in `result.json` passed (48 for four packages): at 1, 0.5, 0.25, 0 both morphs show the value and move by that much of their own deltas (0.001 cm), the graft follows the target's slider after loading, a saved scene loads back the same; negative controls (the graft's own value set as before plan item 31, auto-follow off) fail those checks. About 80 s of script time |
 | Geograft probes (plan item 8.1) | `daz-run --script tests\daz\probe_graft<n>.dsa --instance Graft` (n = empty, 2, 3, 4) | 0 probe ran (findings in `platform-facts.md`) |
 | Sliders on generated data | `cargo xtask blender-run --version all tests/blender/test_sliders_synth.py`; the constraint stack alone: `tests/blender/probe_slider_rig.py` | 0 ok (no Daz content) |

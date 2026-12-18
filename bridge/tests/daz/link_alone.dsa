@@ -1,0 +1,74 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 34 acceptance 2: dbb_link.js works without dbb_export.js. Copies Ferry's Daz scripts, all but
+// dbb_export.js, into <run folder>/alone, loads dbb_link.js from there and goes once through the mailbox in
+// <run folder>/mailbox: no listeners, a request sent, found pending, read back (its sender's plugin_version), claimed,
+// and handled: the handler needs the importer, which needs the exporter, so the reply says it failed and the claimed
+// request is gone. Loads no content and changes no scene. Self-checking: result.json's ok is the verdict, its failed
+// lists the checks that failed. job.json "scripts": the folder to copy from instead of the repository's (a negative
+// control: the scripts from before plan item 34 must fail).
+// Run: cargo xtask daz-run --script tests\daz\link_alone.dsa --instance LinkAlone --timeout 300
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const util = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_util.js");
+    const step = h.stepper(out);
+    const from = job.scripts || job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const alone = dir + "/alone";
+    const box = dir + "/mailbox";
+
+    step("copy", function () {
+        if (!new DzDir(alone).mkpath(alone)) {
+            throw new Error("cannot make " + alone);
+        }
+        const names = new DzDir(from).entryList(["*.js", "*.dsa"], DzDir.Files).map(String)
+            .filter(function (n) { return n !== "dbb_export.js"; });
+        names.forEach(function (n) {
+            const text = util.readText(from + "/" + n);
+            if (text === null) {
+                throw new Error("cannot read " + from + "/" + n);
+            }
+            util.writeText(alone + "/" + n, text);
+        });
+        out.info.copied = names;
+        out.checks.copied_without_exporter = names.indexOf("dbb_link.js") >= 0
+            && !new DzFile(alone + "/dbb_export.js").exists();
+    });
+
+    const link = step("require_link", function () { return require(alone + "/dbb_link.js"); });
+    out.checks.link_loads = !!link && !out.errors.require_link;
+    if (link) {
+        step("mailbox", function () {
+            out.checks.no_listeners = link.listeners(box, "blender").length === 0;
+            const manifest = dir + "/nowhere/manifest.json";
+            const request = link.sendRequest(box, "daz", manifest, { morphs: true });
+            const found = link.pending(box, "daz", true);
+            out.info.pending = found;
+            out.checks.request_pending = found.length === 1 && found[0] === link.requestPath(box, "daz", request.id);
+            const read = found.length === 1 ? link.readMessage(found[0]) : null;
+            out.info.sender = read && read.sender;
+            out.checks.request_read = !!read && read.id === request.id && read.manifest === manifest
+                && read.sender.plugin_version === util.PLUGIN_VERSION;
+            const claimed = found.length === 1 ? link.claim(found[0]) : null;
+            out.checks.claimed = claimed === found[0] && link.pending(box, "daz", true).length === 0;
+            if (claimed) {
+                const handled = link.handleClaimed(box, claimed);
+                const reply = link.readReply(box, request.id, true);
+                out.info.reply = reply;
+                out.checks.reply_written = !!handled.reply && !!reply && reply.ok === false && reply.id === request.id
+                    && /could not load/.test(reply.message);
+                out.checks.request_finished = !new DzFile(claimed).exists();
+            }
+        });
+    }
+
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0
+        && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    h.finish(util, dir, out);
+})();

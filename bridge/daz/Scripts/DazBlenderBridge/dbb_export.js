@@ -31,42 +31,18 @@
 // so are the keys of animated properties (finishKeys) and the current time.
 "use strict";
 
+// the same as dbb_util.js's (xtask release versions() checks): DazBlenderMCP reads the version from this line
 const PLUGIN_VERSION = "0.4.0";
 const FORMAT = "dazblender-exchange";
 const FORMAT_VERSION = "0.12";
 
 // ---------------------------------------------------------------- files
 
-function asciiJson(value, pretty) {
-    // SPEC "Package layout": pure ASCII, because DzFile writes text as Latin-1.
-    const text = pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value);
-    return text.replace(/[\u007f-\uffff]/g, function (c) {
-        return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
-    });
-}
-
-function writeText(path, text) {
-    const f = new DzFile(path);
-    if (!f.open(DzFile.WriteOnly | DzFile.Truncate)) {
-        throw new Error("cannot write " + path);
-    }
-    f.write(text);
-    f.close();
-}
-
-function readText(path) {
-    const f = new DzFile(path);
-    if (!f.exists() || !f.open(DzFile.ReadOnly)) {
-        return null;
-    }
-    const text = f.read();
-    f.close();
-    return text;
-}
-
-function folderOf(path) {
-    return String(path).replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/[^\/]*$/, "");
-}
+const util = require("./dbb_util.js");
+const asciiJson = util.asciiJson;
+const writeText = util.writeText;
+const readText = util.readText;
+const folderOf = util.folderOf;
 
 function prepareFolder(folder, keepFiles) {
     // keepFiles (a pose update): only the object files go; textures, strands and caches a Blender scene may still use

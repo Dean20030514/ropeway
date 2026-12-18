@@ -128,10 +128,10 @@ pub fn versions(read: &dyn Fn(&str) -> String) -> BTreeMap<&'static str, String>
         "blender/dbb_bridge/exporter.py",
         one(lines_between(&read("blender/dbb_bridge/exporter.py"), "PLUGIN_VERSION = \"", "\"", false)),
     );
-    found.insert(
-        "daz/Scripts/DazBlenderBridge/dbb_export.js",
-        one(lines_between(&read("daz/Scripts/DazBlenderBridge/dbb_export.js"), "const PLUGIN_VERSION = \"", "\";", false)),
-    );
+    // dbb_export.js keeps its own line: DazBlenderMCP reads the version there (its installer and accept daz 19)
+    for rel in ["daz/Scripts/DazBlenderBridge/dbb_export.js", "daz/Scripts/DazBlenderBridge/dbb_util.js"] {
+        found.insert(rel, one(lines_between(&read(rel), "const PLUGIN_VERSION = \"", "\";", false)));
+    }
     let import = read("daz/Scripts/DazBlenderBridge/dbb_import.js");
     let indented: Vec<String> = import
         .lines()

@@ -306,7 +306,7 @@ writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are
 (`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`cargo xtask accept daz 19`), D18 and D19 with D8's and
 D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
-to D19 also by `tests/test_daz_tools.py` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
+to D19 also by `rust/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
 - **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at

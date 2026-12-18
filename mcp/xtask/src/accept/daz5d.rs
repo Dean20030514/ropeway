@@ -231,7 +231,7 @@ fn planted(c: &mut DazCheck, s: &mut Loads) -> Step {
     c.data["planted"]["direct"] = direct.clone();
     // measured 2026-12-07 with DazBlenderBridge 205002e: the cancel put the play range back before the animation
     // range, so it stayed cut to the package's frames ([2000, 4640]); its 57d57e2 sets the ranges so that undo gives
-    // them back. The tool's own repair stays for older loaders (negative control: tests/test_daz_tools.py)
+    // them back. The tool's own repair stays for older loaders (negative control: rust/tests/daz_tools.rs)
     c.check("the same load through DazBlenderBridge's loader directly, in an undo hold that is then cancelled, puts \
         the keys and the whole timeline back too (DazBlenderBridge from its commit 57d57e2)",
         at(&b, "ok") == false && py_eq(at(at(&b, "during"), "step"), &json!(STEP)) && back && py_eq(&tl2, &tl0), direct);

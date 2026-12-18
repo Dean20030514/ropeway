@@ -14,7 +14,8 @@ keeps a call from becoming a job (rule S17); `_export` names the first step of a
 Descriptions are read by the model in every session and have a budget (rust/tests/tool_definitions.rs): say what the
 tool does first (clients search the start of it), then only what the schema cannot say; a default or an enum's values
 are in the schema, not repeated in words. The constants below come from the schemas and descriptions, so a test that
-compares the Daz tool script or the Blender extension with them compares it with what the server offers.
+compares the Blender extension with them compares it with what the server offers (the Daz tool script's tests,
+rust/tests/daz_tools.rs, use the server's own catalog).
 
 `check_arguments()` is the reference of the argument check (rule S9's invalid arguments), which the exe's
 rust/src/catalog.rs follows word for word.
@@ -78,7 +79,6 @@ SHADER_OPS = tuple(_props("blender", "edit_shader")["ops"]["items"]["properties"
 MAX_SHADER_OPS = _props("blender", "edit_shader")["ops"]["maxItems"]
 BAKE_SIZES = tuple(_props("blender", "export_to_daz")["map_size"]["enum"])  # DazBlenderBridge's displacement maps
 PROJECTIONS = tuple(_props("blender", "export_to_daz")["projection"]["enum"])
-DAZ_ENV_MODES = tuple(_props("daz", "set_environment")["mode"]["enum"])  # Iray's Environment Mode, in order
 STUDIO_LIGHTS = _listed("blender", "set_world", r"Blender's own: ([a-z, ]+)\.", ", ")  # Blender's HDRIs
 EXPORT_FORMATS = _listed("blender", "export_file", r"picks the format: ([.a-z ]+)\.", " ")
 

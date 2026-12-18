@@ -106,8 +106,8 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
 - DAZ Script's `setBusyCursor()` is a slot of the script's `DzScriptContext` (as are progress and undo, per
   `dzscriptcontext.h`): a busy cursor a tool set was gone when the tool returned (measured 2026-12-05), so a live
   check of the busy cursor needs a running script that holds it (`item2_scene.dsa`, mode `cursor`).
-- `tests/test_daz_tools.py` runs the tool script under Node (`node` on PATH, skipped without it) against the stand-ins
-  in `tests/daz_stub.js`. A DAZ Script call the stub lacks goes into the stub, after checking it exists in the SDK's
+- `rust/tests/daz_tools.rs` runs the tool script under Node (`node` on PATH; without it each test says so and
+  returns) against the stand-ins in `tests/daz_stub.js`. A DAZ Script call the stub lacks goes into the stub, after checking it exists in the SDK's
   DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).
 
 A one-off headless Blender script can use the sibling's driver, run from `..\bridge`:

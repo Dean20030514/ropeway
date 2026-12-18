@@ -2,7 +2,7 @@
 
 What Daz Studio 6.26 and Blender 5.2/5.3 do, measured by this repository's probes and acceptance runs (moved out of
 `live-testing.md` on 2026-12-07, plan item 13.1). Read the section for the area you change; how to run Daz and
-Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ汉化`.
+Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\DAZ汉化`.
 
 ## Daz Script (DS 6.26, measured with `tests/daz/probe_api.dsa`)
 

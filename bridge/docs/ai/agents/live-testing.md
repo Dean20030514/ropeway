@@ -2,7 +2,7 @@
 
 How to drive Daz Studio 6 (6.26.2026.30901 on the user's machine) and Blender 5.x for live checks. The safety rules in
 `AGENTS.md` come first: nothing here permits touching the user's real profiles or content libraries without asking.
-Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md`); the rest were measured here. What
+Notes marked "sibling" come from `..\..\DAZ汉化` (`docs/ai/agents/live-testing.md`); the rest were measured here. What
 Daz Studio and Blender were measured to do (the probes' findings) is in `platform-facts.md`, by area.
 
 ## Drivers

@@ -39,10 +39,12 @@ starting work; the index at the end lists what else to read and when.
 
 ## Sibling repositories
 
-- `..\DAZ汉化` translates Daz's UI (a `.qm` in the real profile plus a runtime plugin loaded from the real
-  `StartupScript.dsa`; installed in the user's real Daz). `..\DazBlenderMCP` (MCP server) shares the "Mailbox" format
-  and copied the plugin's mailbox core when it was C++ (its plan item 43 moves its copy to Rust, as our item 28 did:
-  `daz/plugin/mailbox`, behind `daz/plugin/src/DbbMailbox.h`).
+- `..\..\DAZ汉化` (a repository of its own) translates Daz's UI (a `.qm` in the real profile plus a runtime plugin
+  loaded from the real `StartupScript.dsa`; installed in the user's real Daz). `..\mcp` (DazBlenderMCP, MCP server; in
+  this repository since 2026-12-18) shares the "Mailbox" format and copied the plugin's mailbox core when it was C++
+  (root plan item 57, its old item 43, moves its copy to Rust, as our item 28 did: `daz/plugin/mailbox`, behind
+  `daz/plugin/src/DbbMailbox.h`). When to edit `..\mcp` directly: the root AGENTS.md (user decision 2026-12-17,
+  answer AK); anything else it needs goes to its session as text.
 - Daz-side UI text (DAZ Script dialogs, captions, buttons, messages) stays English in code, never Chinese: DAZ汉化
   translates it at paint time (user decision 2026-12-05, its plan item 6; its check reads
   `daz/Scripts/DazBlenderBridge/` for strings without a translation). Menu titles, menu paths and action names stay
@@ -143,7 +145,8 @@ tools use the standard library only; run them with `python -I`. Run both from th
 ## Human decisions
 
 - 2026-12-04: both plugins start in the same round, sharing one exchange format.
-- 2026-12-04: one repository (`DazBlenderBridge`) holds both plugins, the shared format and the tests.
+- 2026-12-04: one repository (`DazBlenderBridge`) holds both plugins, the shared format and the tests. Since 2026-12-18
+  that is `bridge\` of the `DazBlender` repository, next to `mcp\` (user decision 2026-12-17, root plan items 55-58).
 - 2026-12-04: own implementation: the Daz side is DAZ Script only (no C++ plugin, no DS6 SDK), the Blender side is an
   extension for Blender 5.x. `daz3d/DazToBlender` (Apache-2.0) and Diffeomorphic (GPL-2.0-or-later) are reference only;
   any reused code keeps a header naming its source and license.
@@ -163,7 +166,9 @@ tools use the standard library only; run them with `python -I`. Run both from th
   `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user's words: 同意编好的 DLL 每次装进 ...plugins). Qt 6.10.3
   msvc2022_64 devkit downloaded with approval to `%USERPROFILE%\Qt\6.10.3\msvc2022_64`.
 - 2026-12-05: "AI to DAZ" and "AI to Blender" (MCP, AI assistants operating Daz and Blender) are a separate project
-  next to this one and `..\DAZ汉化`, started after plan item 7; item 7's channel is designed so it can reuse it.
+  next to this one and `..\..\DAZ汉化`, started after plan item 7; item 7's channel is designed so it can reuse it.
+  That project, DazBlenderMCP, shares this repository as `..\mcp` since 2026-12-18 and keeps its own plan (user
+  decision 2026-12-17, root plan items 55-58).
 - 2026-12-05: plan item 8 covers geografts, hair, HD morphs and Blender-made clothing, in that order (8.1–8.4); adjustable
   expression sliders become a new item 9 (animation and packaging move to 10 and 11). Blender->Daz HD never writes
   `.dhdm` (PA-only feature, reverse-engineered format, EULA clause): base-resolution morph plus baked normal or
@@ -174,11 +179,11 @@ tools use the standard library only; run them with `python -I`. Run both from th
   shape (`/Actor`) controls stay baked at export (history.md "已答复" 12). The user keeps posing the original bones:
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
 - 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (no "Daz" or "Blender" in it); the
-  repository folder, extension id `dbb_bridge`, `dsp_DazBlenderBridge.dll`, the `DBB_*` variables and the public
-  interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd` (scripts into Daz's first content
-  directory, the DLL into `plugins`, the extension into every Blender 5.2+); the plugin adds the menu items under
-  `&File/Send To`; no DIM package; Blender extension through GitHub Releases only; GPLv3 section 7 linking exception
-  for Daz Studio and its SDK, the release ships the prebuilt DLL.
+  repository folder (`bridge\` since the 2026-12-18 merge), extension id `dbb_bridge`, `dsp_DazBlenderBridge.dll`,
+  the `DBB_*` variables and the public interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd`
+  (scripts into Daz's first content directory, the DLL into `plugins`, the extension into every Blender 5.2+); the
+  plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
+  GPLv3 section 7 linking exception for Daz Studio and its SDK, the release ships the prebuilt DLL.
 - 2026-12-08 (plan item 16, history.md "已答复" 20): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only
   installed locally); the GitHub repository is `ferry-3d`; commits carry the GitHub noreply address (history rewritten
   before the first push); immutable releases are on, so a Release is created as a draft, its files attached, then

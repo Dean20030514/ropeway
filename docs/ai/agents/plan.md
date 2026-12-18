@@ -1,6 +1,6 @@
 # 规划（仓库根目录：合并和跨两边的项）
 
-> 状态（2026-12-18）：第 55 项进行中：两个仓库已合成 `DazBlender`（合并提交 `32a4a8b`），进展见第 55 项末尾；Ferry（`bridge\`）跟着改的由它的会话做。之后的顺序 55 → 56 → mcp 52 → 57 → mcp 41 → 58 → mcp 53，mcp 54 照旧由用户定。
+> 状态（2026-12-18）：第 55 项进行中：两个仓库已合成 `DazBlender`（合并提交 `32a4a8b`），根目录的文件、本项目跟着改的和跨两边的实测都做完了，进展见第 55 项末尾；剩 Ferry（`bridge\`）跟着改的（由它的会话做）和用户的几步。之后的顺序 55 → 56 → mcp 52 → 57 → mcp 41 → 58 → mcp 53，mcp 54 照旧由用户定。
 >
 > 本文件管两个仓库的合并和以后跨两边的项；两边自己的项照旧在 [`mcp/docs/ai/agents/plan.md`](../../../mcp/docs/ai/agents/plan.md)、[`bridge/docs/ai/agents/plan.md`](../../../bridge/docs/ai/agents/plan.md)（待答问题 AL）。第 55–58 项、它们的两节“已答复”和待答问题 AI–AL 是 2026-12-17 晚在 DazBlenderMCP 的规划里起草和确认的，2026-12-18 原样移到这里，编号照旧。移来的原文里：“本项目”指 DazBlenderMCP（`mcp\`），没标哪边的项号（52、41、43、44、53 等）是它的规划项，“Ferry 第 N 项”是 `bridge\` 的；文件路径相对 `mcp\`，标了 Ferry 的相对 `bridge\`。
 
@@ -77,11 +77,11 @@
   - `verify55.ps1` 0 项失败：本项目文档里 146 个号（在主线上的 55 个指向同一个提交，58 个是 Ferry 的、现在也能解析，30 个不是提交；`29c0a32`、`476af2a`、`a966f35` 本来不在主线上），Ferry 117 个（103、6、8）；两边各三个文件的 `log --follow` 和 `blame`；子目录里的 `ls-files`（169、376 个）和 `archive HEAD`，对合并前的提交退出 128；`check-attr`；Cargo 的工作区和输出目录。验收里的六个旧号都能解析。
   - 两边的 `cargo xtask check`：Ferry（挪后，没改）Rust 337 个过、1 个忽略，Python 每种 190 个、不跳过，同基线。本项目改路径前 Rust 289 个过，Python 每种 99 个、跳过 1/2/2，多出的是 `test_bridge_lists_match`（“DazBlenderBridge is not next to this repository”，负向对照）；改路径后 Rust 290 个（多了下面的新测试），Python 跳过 0/1/1，同基线，`test_bridge_lists_match` 照常运行、通过。
   - 提交：根目录的 `.gitattributes`、AGENTS.md、CLAUDE.md、README.md 和本项目跟着改的在 `ebbd388`（`..\bridge`、`..\..\DAZ汉化`、AGENTS.md；`daz24.rs` 的 `extract` 改在仓库顶层跑 `git archive`，合并前的提交照原路径、之后的用 `<提交>:mcp`，新测试改前红、改后绿），本规划（第 55–58 项原样移来）和这条进展在它之后的一个提交。根 AGENTS.md 5,109 字节，加本项目的 28,024，加 Ferry 的 26,913。
+  - 跨两边的实测（`e27c56a` 上，一次一组）全过：本项目 `accept daz 5a` 三次运行都过（`work\daz-runs\item5a-20261218-021922.json`，Ferry 的脚本取自 `..\bridge`；实例的文件夹和注册表键已删）；`accept blender 5d` 31 项全过（`work\blender-runs\item5d-20261218-022143`，5.2.6 和 5.3.1，用 `..\bridge` 打包的扩展；用户的 Blender 配置和 `quit.blend` 没动）。Ferry 选的四条：`bridge\` 的 `cargo xtask check` 见上；`cargo test -p ferry-install --test install_cmd -- --ignored` 1 个过；`cargo xtask build-blender-ext --zip` 退出码 0（`dbb_bridge-0.4.0.zip`）；`cargo xtask blender-run --version all tests/blender/check_ext_zip.py` 5.2、5.3 都 OK。之后没有残留的 DAZ、Blender 进程和 `Mc*`、`Bx*` 实例，工作区干净。
   - 真实环境没变：插件 `CAE1FCAD`、Ferry 的 DLL `29DED2AC`、服务器 `AF721B57`，两边的安装记录里没有仓库路径。Claude Code 记忆里写的路径已改。
   - 和做法不同的一处：两边 AGENTS.md 里和根目录重复的几条（提交说明、换行、没有远端）没从子目录删：根目录加任一边已经在 30,000 字节以内；本会话里也没法实测从 `DAZ\` 开的会话一定会载入根目录的 CLAUDE.md。
   - 还没做的：
     - Ferry 的会话：上面“跟着改的”里 Ferry 的几处（`..\DazBlenderMCP` → `..\mcp`；`..\DAZ汉化` → `..\..\DAZ汉化` 四处；`acceptance-commands.md` 第 59、110、123 行），它 AGENTS.md 里 2026-12-04、2026-12-05 两条讲仓库的裁决和“Sibling repositories”，它的第 37 项改成指向本文件；第一次 `build-daz-plugin` 要给 `--sdk`。
-    - 跨两边的实测（本项目 `accept blender 5d`、`accept daz 5a`；Ferry 选的四条）。
     - 用户：Claude Code、Codex 第一次在 `DazBlender` 里开时点信任；DAZ汉化 的 7 行路径写成了文字（`DazBlender-premerge\to-DAZ汉化-session.md`），它开会话时转给它；旧 `.git` 和两个包删不删。
 
 ### 56. 一个 Cargo 工作区

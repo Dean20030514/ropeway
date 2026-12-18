@@ -104,6 +104,7 @@
   - 注意：读注册表的两种返回形状里，xtask 把别的类型写成 `"type N: <hex>"`，daz-run 拿它比较 DazScriptServer 的设置前后，合并后要保留类型和字节；Ferry 的要在 Linux 的 CI 上编（`cfg(windows)` 加替身），本项目只在 Windows 上编；只有本项目有这些函数的测试。
   - 信箱（照旧等 Ferry 第 32 项）：能共用的是只用标准库的收件核心，做成普通的 lib，另加一个很薄的 staticlib 包（cargo#4280、#3169；Firefox 的 `gkrust` 这样做）。
   - 开工时要定的（两边的会话对过，拿不准的问用户）：`leftAfterCleanup` 用哪种（Ferry 有任何 `Bx*` 残留就判失败，本项目只看本次的实例）；Ferry 的 daz-run 用不用 Job Object、`--then-check`；未知参数忽略还是拒绝；根目录 `crates\` 的版权头检查归谁（两边的 `license_headers` 现在只查自己的子目录）；两边几乎相同的 `util.rs`（279、292 行）要不要一起合。Ferry 在起草它的 R5（Python 的驱动改成 Rust），和 daz-run 那一样可能重叠，开工前对一下。
+  - Ferry 补（12-18）：合 daz-run 可以；Ferry 更严的 `leftAfterCleanup` 留作一个选项（它的实测规则：一轮里建的每个 `Bx*` 文件夹和注册表键事后都要删掉）；Job Object 和 `daz.pid` 它那边也要。用户已把 R5 排在本项之后（Ferry 第 38 项）：本项目 `xtask/src/live/mod.rs` 的 `py_eq`、`py_cmp`、`wait_until`、`read_json` 和 `accept/daz.rs` 的 `daz_run`、`DazCheck`/`run_steps`、`finish_record` 是在本项挪进共用的 crate，还是以后再挪，R5 开工前两边定下。
 
 ### 58. 安装程序和发布包（含原第 44 项）
 
@@ -114,6 +115,7 @@
   - 要换掉的 `.cmd` 是五个：本项目的三个，加 Ferry 的 `install.cmd`、`uninstall.cmd`。
   - 双击 exe：别的 Rust、Go 工具多用 `GetConsoleProcessList == 1` 判断；从浏览器的下载列表或 SmartScreen 启动时父进程不是资源管理器，所以只看进程数；rustup-init 不判断，一律等回车。Windows Terminal 当默认终端时这个值是多少没找到第一手证据，开工时在本机实测。成功和失败都等回车。
   - 产品形态开工时照旧先问。调研的建议：一个包、一个安装程序、两部分可选（Ferry 是基础，MCP 默认装），DLL 名、扩展 id、信箱文件夹都不改。参照：mcp-for-blender 一个命令行做全部（登记客户端、装并启用插件、`update` 换旧配置并留 `.bak`）；DAZ 官方的桥每个目标软件一个产品，共用代码静态链接（`DazBridgeUtils`）；DAZ 论坛的抱怨是插件不出现、装到哪个 Blender 不清楚、卸载不干净，不是一个包还是两个。
+  - Ferry 补（12-18）：换掉 Ferry 的 `install.cmd`、`uninstall.cmd`、只发一个包，改的是 Ferry 2026-12-07 的裁决（发布包带 `install.cmd`/`uninstall.cmd`），要用户按 Ferry 的裁决另行同意；Ferry 那边的验收是它第 22 项的 `tests/accept_release.py`，要先卸掉真实环境里的 0.4.0，每次都问。
 
 ### 65. 一个 DAZ 插件、一个 Blender 扩展（候选 p，2026-12-18 起草，待确认）
 
@@ -121,8 +123,14 @@
 - 现状：每个 DAZ 实例都加载两个插件（`dsp_DazBlenderMCP.dll`、`dsp_DazBlenderBridge.dll`），所以要 `DBMCP_LISTEN`、`DBB_MAILBOX` 这些互相避让的变量；Blender 两个扩展（`dazblender_mcp`、`dbb_bridge`）；信箱规格各自一份（2026-12-05 的裁决“各自一份”，同日再确认）。
 - 调研（mcp 的调研第二十七节）：Blender 扩展换 id 等于装一个新扩展，旧的留着、偏好不带过去，没有改名迁移的机制，同名的类会冲突；DAZ 里可以单独停用某个第三方插件（Help > About Installed Plugins），合成一个 DLL 就不能单独停用；没找到加载两个 DLL 的实测代价；Diffeomorphic 4.3.0 把互相依赖的两个插件并回了主插件，理由是插件间依赖太麻烦。
 - 好处：少加载一个 DLL 和一个扩展，避让变量可以去掉，用户少装一样。坏处：真实环境要重装，旧的 DLL、扩展和 `menus.dsx` 里的菜单要清，偏好丢失；DAZ 和 Blender 两边版本不同的过渡期；不能单独停用；要改 2026-12-05 “各自一份”的裁决。
-- Ferry 补：等 Ferry 的会话回复后补上。
-- 待答问题 AN：推荐现在不做，第 57、58 项做完再定（那时共用代码、一个安装程序都有了，剩下的好处只是少加载一个 DLL 和一个扩展）。另一种：排在第 58 项之后做，开工前先量加载两个 DLL 的代价，做法和验收那时再起草。
+- Ferry 补（12-18，它也建议先不做）：
+  - 真实环境：装着 Ferry 0.4.0（脚本在第一个内容目录，`dsp_DazBlenderBridge.dll` `29DED2AC` 在 Program Files，扩展 `dbb_bridge` 0.4.0 在真实的 Blender 5.2、5.3 配置里启用，记录 `%LOCALAPPDATA%\Ferry\install.json`）。换标识就要全部卸掉重装，每一步在对话里问；`install.json` 和 `ferry-install status/diagnose` 按旧名字找，要有迁移的办法。
+  - 公共接口（`bridge\AGENTS.md` 的 “Sibling repositories”）：扩展 id `dbb_bridge`（模块路径 `bl_ext.user_default.dbb_bridge.*`，`cargo xtask build-blender-ext --out` 写 `<folder>/dbb_bridge`）、`DBB_MAILBOX`/`DBB_SCRIPTS`、DAZ 脚本名 `dbb_export.js`/`dbb_import.js` 都在里面；本项目是主要使用者，合成一个扩展也要改本项目的导入和探测。
+  - DAZ汉化：它的字符串检查读 `daz/Scripts/DazBlenderBridge/`，译文按 Ferry 的英文界面文字对应；Ferry 的菜单标题和动作名存在用户的 `menus.dsx` 里（动作类改名会丢掉用户的菜单位置和快捷键，菜单路径改了或译了会让 DAZ 加出重复的菜单）。改脚本文件夹或动作名要发消息给 DAZ汉化 的会话，并重跑它的检查。
+  - 裁决：Ferry 2026-12-07（公开名 Ferry；扩展 id、DLL 名、`DBB_*` 和公共接口不改名；发布包带 `install.cmd`/`uninstall.cmd`；只在 GitHub Releases 发布）和 2026-12-05（信箱规格在 Ferry 的 `format/SPEC.md`，格式共用；Ferry 第 32 项会改）。许可证相容（都是 GPL-3.0-or-later 加给 DAZ 的第 7 条例外），不是障碍。
+  - 智能应用控制：Ferry 第 29 项之后两个产品的 Blender 端都带编译的模块（Ferry 的 `dbb_format\_core.pyd`、本项目的 `mailbox.pyd`），合成一个扩展不会减少它能拦的东西，只减少 DAZ 端的 DLL 数。
+  - 换标识最便宜的时候是 Ferry 第一次公开发布之前（0.3.0、0.4.0 编好了没发，装过的只有用户的真实环境）：除了第 57、58 项之后，第一次公开发布前（Ferry 第 16 项、本项目第 16 项）也要再看一次。
+- 待答问题 AN：推荐现在不做，第 57、58 项做完再定，第一次公开发布前再看一次（那时共用代码、一个安装程序都有了，剩下的好处只是少加载一个 DLL 和一个扩展；代价见上面 Ferry 补的几条）。另一种：排在第 58 项之后做，开工前先量加载两个 DLL 的代价，做法和验收那时再起草。
 
 ## 已答复（2026-12-18，挪文件夹）
 
@@ -147,4 +155,4 @@
   - AK. 合并后改对方子目录里的文件：推荐“要两边在同一次提交里改的，可以直接改，动手前告诉对方的会话”。另一种：照旧一律写成文字发给对方的会话。
   - AL. 规划：用户在 Ferry 的会话里按对照表选了根目录一份、两边各留自己的（Ferry 的会话转达），本会话确认草稿时一并确认。没选的：现在就把两份合成一份。
 - AM（mcp 规划）：mcp 的第 59–64 项草稿和新顺序，连同第 57、58 项的 12-18 补充；12-18 同日确认（“照草稿确认（推荐）”）。
-- AN. 第 65 项（候选 p）：推荐现在不做，第 57、58 项做完再定。另一种：排在第 58 项之后做，开工前先量。
+- AN. 第 65 项（候选 p）：推荐现在不做，第 57、58 项做完再定，第一次公开发布前再看一次。另一种：排在第 58 项之后做，开工前先量。

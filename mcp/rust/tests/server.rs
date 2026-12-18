@@ -621,6 +621,27 @@ fn results() {
 }
 
 #[test]
+fn leftovers_are_swept_before_sending() {
+    // rule M14: replies older than two hours go before a call is sent, at most once a minute
+    let mut h = Harness::new();
+    h.app(AppOpts::default());
+    let replies = h.root.join("replies");
+    std::fs::create_dir_all(&replies).unwrap();
+    let plant = |name: &str, age_s: u64| {
+        let path = replies.join(name);
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(age_s)).unwrap();
+        path
+    };
+    let (old, new) = (plant("left-1.json", 3 * 3600), plant("left-2.json", 60));
+    assert!(ok(&h.tool("big", json!({"chars": 1}), 1)));
+    assert!(!old.exists() && new.exists());
+    let later = plant("left-3.json", 3 * 3600);
+    assert!(ok(&h.tool("big", json!({"chars": 1}), 2)));
+    assert!(later.exists(), "swept twice within a minute");
+}
+
+#[test]
 fn disabled() {
     // rule D5: a tool the user has to turn on in the program says so, in Chinese, with the program's own words
     let mut h = Harness::new();

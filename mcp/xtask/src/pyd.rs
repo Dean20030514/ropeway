@@ -44,12 +44,7 @@ pub fn build_id(root: &Path) -> io::Result<String> {
 }
 
 fn version(root: &Path) -> String {
-    let manifest = fs::read_to_string(root.join("pyd").join("Cargo.toml")).unwrap_or_default();
-    manifest
-        .lines()
-        .find_map(|l| l.strip_prefix("version = \"").and_then(|v| v.strip_suffix('"')))
-        .unwrap_or("0.0.0")
-        .to_string()
+    crate::release::crate_version(&root.join("pyd").join("Cargo.toml"))
 }
 
 /// Build the module (`release`, the workspace's mcp-release profile, root plan item 56; or debug) with its build id;

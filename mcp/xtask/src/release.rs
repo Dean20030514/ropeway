@@ -99,6 +99,11 @@ pub fn cargo_version(text: &str) -> Option<String> {
     None
 }
 
+/// The [package] version of the crate whose Cargo.toml is `manifest`, "0.0.0" when there is none.
+pub fn crate_version(manifest: &Path) -> String {
+    cargo_version(&fs::read_to_string(manifest).unwrap_or_default()).unwrap_or_else(|| "0.0.0".to_string())
+}
+
 /// The body of CHANGELOG.md's '## <version>' section, up to the next '## ' heading; None if missing or empty.
 pub fn changelog_entry(text: &str, version: &str) -> Option<String> {
     let mut body: Option<Vec<&str>> = None;

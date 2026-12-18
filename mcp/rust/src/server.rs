@@ -1163,6 +1163,36 @@ impl Server {
         Some(json_result(&out))
     }
 
+    /// The instance an app tool goes to: the other app's (S18), else this app's, which must still be instance `pid`
+    /// when a confirmed call names one (S16).
+    fn target(&self, call: &Call, app: &str, pid: Option<i64>, name: &str) -> Result<Value, Fail> {
+        if app != self.app {
+            return self.peer(app, pid, name);
+        }
+        let instance = self.instance(&call.lease)?;
+        self.notice(call, &instance);
+        if let Some(pid) = pid
+            && instance["pid"].as_i64() != Some(pid)
+        {
+            return Err(tool_fail(format!(
+                "预览来自 {}（pid {pid}），现在要用的是 pid {}，没有执行。请重新预览。",
+                self.app_name,
+                plain(&instance["pid"])
+            )));
+        }
+        Ok(instance)
+    }
+
+    /// Sweeps the mailbox, at most once every SWEEP_EVERY_S seconds.
+    fn sweep_now_and_then(&self) {
+        let mut s = lock(&self.settings);
+        if s.last_sweep.is_none_or(|t| t.elapsed().as_secs_f64() > SWEEP_EVERY_S) {
+            s.last_sweep = Some(Instant::now());
+            drop(s);
+            mailbox::sweep(&self.root, mailbox::SWEEP_AGE_S);
+        }
+    }
+
     /// An app tool through the mailbox. `pid`: the instance a confirmed call must go to (S16); `preview_key`: the
     /// arguments of a confirmable call, whose reply may be a preview; `app`: the other app, instance `pid` (S18).
     fn call_app(
@@ -1178,33 +1208,11 @@ impl Server {
         let name = definition["name"].as_str().unwrap_or_default();
         let app = app.unwrap_or(&self.app);
         let app_name = mailbox::app_name(app);
-        let instance = if app != self.app {
-            self.peer(app, pid, name)?
-        } else {
-            let instance = self.instance(lease)?;
-            self.notice(call, &instance);
-            if let Some(pid) = pid
-                && instance["pid"].as_i64() != Some(pid)
-            {
-                return Err(tool_fail(format!(
-                    "预览来自 {}（pid {pid}），现在要用的是 pid {}，没有执行。请重新预览。",
-                    self.app_name,
-                    plain(&instance["pid"])
-                )));
-            }
-            instance
-        };
+        let instance = self.target(call, app, pid, name)?;
         ready(&instance, app_name, name, "")?;
         let pid = instance["pid"].as_i64().unwrap_or(0);
         let who = format!("{app_name}（pid {pid}）");
-        {
-            let mut s = lock(&self.settings);
-            if s.last_sweep.is_none_or(|t| t.elapsed().as_secs_f64() > SWEEP_EVERY_S) {
-                s.last_sweep = Some(Instant::now());
-                drop(s);
-                mailbox::sweep(&self.root, mailbox::SWEEP_AGE_S);
-            }
-        }
+        self.sweep_now_and_then();
         let timeout_s = definition["_timeout_s"].as_f64().unwrap_or(600.0);
         let request = mailbox::send(&self.root, app, pid, name, arguments, &self.sender, timeout_s)?;
         let request_id = request["id"].as_str().unwrap_or_default().to_string();

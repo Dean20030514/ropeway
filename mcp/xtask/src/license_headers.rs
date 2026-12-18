@@ -119,6 +119,12 @@ fn differs(path: &str, text: &str, mut want: Vec<String>) -> Option<String> {
     Some(format!("{path}: from line {} expected\n    {}\n  found {got:?}", start + 1, want.join("\n    ")))
 }
 
+/// What `check` finds wrong with each of `files` (relative to `root`), or why it could not be read.
+fn problems(root: &Path, files: &[String], check: fn(&str, &str) -> Option<String>) -> Vec<String> {
+    let read = |path: &String| fs::read_to_string(root.join(path)).map_err(|e| format!("{path}: {e}"));
+    files.iter().filter_map(|path| read(path).map_or_else(Some, |text| check(path, &text))).collect()
+}
+
 /// The checked files of the repository: tracked and untracked but not ignored ones, so a new file counts before it is
 /// staged. An exported tree (git archive) or a machine without git is walked instead.
 fn source_files(root: &Path) -> Vec<String> {
@@ -154,13 +160,7 @@ fn every_source_file_starts_with_the_header() {
     ];
     let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
     assert!(missing.is_empty(), "{} files listed, without {missing:?}", files.len());
-    let mut bad = Vec::new();
-    for path in &files {
-        match fs::read_to_string(root.join(path)) {
-            Ok(text) => bad.extend(problem(path, &text)),
-            Err(e) => bad.push(format!("{path}: {e}")),
-        }
-    }
+    let bad = problems(&root, &files, problem);
     assert!(bad.is_empty(), "{} of {} source files lack the license header:\n{}", bad.len(), files.len(), bad[..bad.len().min(5)].join("\n"));
 }
 
@@ -170,14 +170,21 @@ fn every_shared_file_starts_with_both_headers() {
     let crates = util::workspace_root().join("crates");
     let files = source_files(&crates);
     assert!(files.iter().any(|f| f == "sha256/src/lib.rs"), "{} files listed under {}", files.len(), crates.display());
-    let mut bad = Vec::new();
-    for path in &files {
-        match fs::read_to_string(crates.join(path)) {
-            Ok(text) => bad.extend(shared_problem(path, &text)),
-            Err(e) => bad.push(format!("{path}: {e}")),
-        }
-    }
+    let bad = problems(&crates, &files, shared_problem);
     assert!(bad.is_empty(), "{} of {} shared files lack the header:\n{}", bad.len(), files.len(), bad.join("\n"));
+}
+
+#[test]
+fn every_bad_or_unreadable_file_is_named() {
+    let dir = std::env::temp_dir().join(format!("dbmcp-headers-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("good.rs"), format!("{}\n\nfn main() {{}}\n", header("// ", false).join("\n"))).unwrap();
+    fs::write(dir.join("bad.rs"), "fn main() {}\n").unwrap();
+    let files = ["good.rs", "bad.rs", "gone.rs"].map(String::from);
+    let found = problems(&dir, &files, problem);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("bad.rs: from line 1 expected") && found[1].starts_with("gone.rs: "), "{found:?}");
 }
 
 #[test]

@@ -22,12 +22,7 @@ use std::time::{Duration, Instant};
 /// dbmcp.exe's version (rust/Cargo.toml): the fake plugins are of the server's version, so that no call gets the
 /// note of rule S21.
 pub fn server_version(root: &Path) -> String {
-    let manifest = std::fs::read_to_string(root.join("rust").join("Cargo.toml")).unwrap_or_default();
-    manifest
-        .lines()
-        .find_map(|l| l.strip_prefix("version = \"").and_then(|v| v.strip_suffix('"')))
-        .unwrap_or("0.0.0")
-        .to_string()
+    crate::release::crate_version(&root.join("rust").join("Cargo.toml"))
 }
 
 /// The fake tools (rust/tests/common/fake.rs, shared with the black-box tests).

@@ -12,7 +12,8 @@ description = "Ferry's installer, ferry-install.exe in the release package (plan
 publish = false
 
 # What ferry-install.exe is built from: serde_json and windows-sys, as in xtask and DazBlenderMCP, and SHA-256 and
-# the Windows calls of our own, shared with DazBlenderMCP (the root's crates/, root plan item 57). preserve_order keeps install.json's keys in the order install.py wrote them.
+# the Windows calls of our own, shared with DazBlenderMCP (the root's crates/, root plan item 57). preserve_order
+# keeps install.json's keys in the order install.py wrote them.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }

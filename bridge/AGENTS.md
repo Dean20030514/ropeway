@@ -46,9 +46,11 @@ starting work; the index at the end lists what else to read and when.
   `daz/plugin/src/DbbMailbox.h`). When to edit `..\mcp` directly: the root AGENTS.md (user decision 2026-12-17,
   answer AK); anything else it needs goes to its session as text.
 - Daz-side UI text (DAZ Script dialogs, captions, buttons, messages) stays English in code, never Chinese: DAZ汉化
-  translates it at paint time (user decision 2026-12-05, its plan item 6; its check reads
-  `daz/Scripts/DazBlenderBridge/` for strings without a translation). Menu titles, menu paths and action names stay
-  English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add duplicate menus.
+  translates it at paint time (user decision 2026-12-05, its plan item 6; its runtime check reports painted strings
+  without a translation, and its isolated instances point `DBB_SCRIPTS` at our `daz/Scripts/DazBlenderBridge/`, so
+  moving that folder or renaming the `DBB_*` variables breaks its tests: tell its session first). Menu titles, menu
+  paths and action names stay English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add
+  duplicate menus.
 - Every Daz instance loads `dsp_DazBlenderBridge.dll`, the siblings' test instances included. They keep it off the
   user's mailbox with `DBB_MAILBOX` and `DBB_SCRIPTS`, as `cargo xtask daz-run` does: keep those names and their meaning
   stable, or say so in the report so the siblings follow.

@@ -1,4 +1,4 @@
-# 规划项历史（第 1–24、26–28 项，第 25.1、29.1、29.2 项的完成记录）
+# 规划项历史（第 1–28、33、36、37 项，第 29.1、29.2 项的完成记录）
 
 > 2026-12-07 从 `plan.md` 原样挪来（第 13.1 项）：第 1–12 项的范围和验收原文，以及原“现状”里的完成记录、验收数字、偏离和已知局限。只作查阅；当前规划、用户的答复（“已答复”）和待答问题在 `plan.md`。
 > 2026-12-10 又从 `plan.md` 原样挪来第 13–18 项的范围和验收原文，以及原“现状”里第 13–19.2 项的完成记录（用户在对话里选“瘦身 plan.md”，`plan.md`“已答复”第 28 条），放在文末两节。
@@ -6,6 +6,7 @@
 > 2026-12-16 又从 `plan.md` 原样挪来第 21、23、24 项的范围、做法、验收和完成记录（含第 17–21 项的总说明），以及“已答复”第 24、29–35 条（插进原有的“已答复”一节，按编号排；第 28 条仍在 `plan.md`），用户在对话里要求整理规划。
 > 2026-12-17 又从 `plan.md` 原样挪来第 22 项的范围、做法、验收和完成记录、第 25.1 项的完成记录，以及“已答复”第 28 条（插进“已答复”一节，按编号排），用户在对话里要求整理规划。第 25 项的范围和验收仍在 `plan.md`（25.2 还没做）。
 > 2026-12-17 第二次整理（用户在对话里要求整理规划）：又从 `plan.md` 原样挪来第 26–28 项的范围、做法、验收和完成摘要，第 25–29 项原来的总说明（放在“已答复”一节前），以及“已答复”第 39、41、42、44、45 条（接在第 35 条后）。第 25、29 项仍在 `plan.md`。
+> 2026-12-18 第三次整理（用户在对话里要求整理规划）：又从 `plan.md` 原样挪来第 25、33、36 项的范围、验收和完成记录，第 29 项的原范围、开工前的对照测量、DazBlenderMCP 当时用到的名字和 29.1、29.2 的完成摘要，第 37 项的原文（合并进 `DazBlender` 的经过），第 25–29、33–36 项两节原来的引言（放在“已答复”一节前），以及“已答复”第 36、37、40、43、47、48、50–52 条（插进“已答复”一节，按编号排）。
 
 
 ## 规划项原文（第 1–12 项）
@@ -915,7 +916,74 @@
   - 遗留：`THIRD-PARTY-NOTICES.md` 只写了安装程序编进 Rust 标准库，插件 DLL 现在也编进了，下次做发布时补一句（草稿定的是这次不动）。
   - 数字、改动和已知局限在 `history.md`。
 
-## 已答复（原 plan.md，第 1–35、39、41、42、44、45 条，编号不变）
+## 规划项原文（第 25、33、36、37 项，第 29 项的原范围和完成摘要；2026-12-18 挪来）
+
+### 第 25–29 项、第 33–36 项：两节原来的引言（2026-12-18 时）
+
+用户 2026-12-16 选定、同日确认草稿和顺序（“已答复”第 36、37 条）；第 22、26、27、28 项和 25.1、29.1 已完成，原文（含这一节原来的总说明）和完成记录在 `history.md`。各项改动单独提交，替换（25、28、29）不和功能改动混在一起。
+
+用户 2026-12-17 选了候选第 18、17、16 条和调研第 18 节的一处新发现，同日确认对话里的草稿（“已答复”第 48、49 条）。本轮顺序：33 → 36 → 25.2+29.2 → 30 → 31 → 34 → 29.3 → 32 → 35.0，29.4 留到以后。
+
+### 25. 开发工具改用 Rust（R2）
+
+- 范围：`tools/` 里不调宿主 API 的构建和驱动脚本，共 774 行：`check.py`（47）、`build_release.py`（182）、`build_daz_plugin.py`（103）、`blender_run.py`（96）、`blender_paths.py`（29）、`build_blender_ext.py`（53）、`daz_run.ps1`（264）。改成仓库根 Cargo 工作区里的 `xtask` crate（不进发布包），用 `cargo xtask <命令>` 跑（`.cargo/config.toml` 别名）。`validate.py` 和 `fake_ifacialmocap.py` 只是包着 `dbb_format` 的函数、给它的测试造数据，跟着 R3（第 29 项）走。
+- 分两批，各自一次改动，每批的旧脚本当场删掉：
+  - 25.1：除 `build_blender_ext.py` 外的六个。`build-release` 暂时调 `python -I tools/build_blender_ext.py` 组装扩展（它在 25.2 才换）。改 AGENTS.md 的命令表、`live-testing.md`、`acceptance-commands.md`、测试文件头的 “Run:” 行和 CI（ubuntu 上装 Rust 工具链，`cargo xtask check --require-blender`）；`tests/test_release.py`、`tests/test_blender_paths.py` 改写成 `cargo test`。
+  - 25.2：`build_blender_ext.py`。它是 DazBlenderMCP 在用的公共接口（`assemble()`、`EXT_ID`；它的第 36 项写明照旧经 Python 调）：先把替代用法 `cargo xtask build-blender-ext --out <folder>` 写成文字发给它的会话，它改好后再删；`tests/blender/_ext.py` 改为由 `blender-run` 先组装扩展、经环境变量告诉测试。
+- 依赖：开工时查最新稳定版；只用 `serde_json`、`flate2`、`windows-sys`，与 DazBlenderMCP 相同（zip 用 `flate2` 写，时间戳固定）。
+- 收益：开发工具只剩 Rust，与第 22 项共用工作区；`daz_run.ps1` 的进程、注册表和文件比对有了单元测试。代价：CI 多装 Rust 工具链（ubuntu，约 1 分钟，可缓存）；Python 单元测试仍要 Python，`cargo xtask check` 只是换了启动器；在 Blender 里跑的测试本来就是 Python。
+- 验收：
+  1. 每个子命令做的事与旧脚本相同：`build-release` 打出的发布包与旧脚本打的逐文件相同（zip 里的时间戳除外），审计照旧；`check` 跑出同样的测试数，并跑 `cargo test`；`blender-run` 在 5.2、5.3 各跑通一个合成测试；`daz-run` 在独立 DAZ 实例里跑一次冒烟脚本并清理干净；`build-daz-plugin` 编出的 DLL 与旧脚本编的一样能过 C++ 测试。
+  2. 负向对照：`daz-run` 对 DazScriptServer 设置和令牌的比对、对新增 `Studio6 [*]` 文件夹和注册表键的归属判断，用假快照的单元测试证明会报错（不碰真实设置）；zip 里写错一个 CRC 时 Python 的 `zipfile.testzip()` 报错；Blender 的 `extension validate` 只在 `blender_manifest.toml` 的 CRC 错时报错（2026-12-16 实测，记为实测结果；2026-12-17 由“Blender 的 `extension validate` 报错”改，用户批准，“已答复”第 40 条）。
+  3. `git grep` 不再有旧脚本名（`history.md` 等归档文字除外）；CI 的命令在本机跑通（推送日才看 CI）。
+- 25.1 已完成（2026-12-16，79b920e）：`xtask` 的 `check`、`blender-run`、`daz-run`、`build-daz-plugin`、`build-release` 五个子命令，旧的六个脚本已删；验收结果在 `history.md`。验收 2 的 Blender 那一半前提不成立（`extension validate` 只查清单的 CRC），2026-12-17 按实测改了措辞（“已答复”第 40 条）。
+- 25.2 现在可以开工（2026-12-17 只读核对 DazBlenderMCP 的规划第 36 项）：它在等这边发替代用法，收到后“插在当前项之前改，工作量小”。它在用的：`tests/blender/item*_scene.py` 的 `assemble()`、`EXT_ID`，`tests/daz/accept_item12.py`、`accept_item19.py`、`accept_item24.py` 和 `xtask/src/accept/blender5a.rs`–`blender5c.rs` 里“`tools/build_blender_ext.py` 在不在”的判断。29.2 也要换掉它用的两处（`schema.py` 的版本行、`tools/validate.py`），两项的替代用法可以一次发过去，它只改一轮。
+- 25.2 进度（2026-12-17）：替代用法已和 29.2 的两处一起发给 DazBlenderMCP 会话，它回复等这边发一个提交号（25.2 和 29.2 都进 main 之后），收到后四处一次改完，再把它的提交号发回来。Rust 版 `cargo xtask build-blender-ext [--out <folder>] [--zip]`（`xtask/src/blender_ext.rs`）已接上：`blender-run` 先组装一次、经 `DBB_EXTENSION` 告诉 `tests/blender/_ext.py`，`build-release` 和 CI 改调它，测试改写成 `cargo test -p xtask blender_ext`。`tools/build_blender_ext.py` 和 `tests/test_build_blender_ext.py` 本仓库已不再用，只为 DazBlenderMCP 留着，等它发回提交号后一起删，验收 3 到那时才算完。
+- 25.2 已完成（2026-12-17，提交“Remove the Python tools DazBlenderMCP no longer uses”）：DazBlenderMCP 在它的 cc3f5a7 改用了四处替代用法（`cargo xtask build-blender-ext --out`、`xtask/src/blender_ext.rs` 在不在、`schema.rs` 的版本行和三个列表、`cargo xtask validate`），它的 `cargo xtask check` 通过，`accept blender 5d` 在 5.2.6、5.3.1 上 31/31（对着本仓库 ec36b75 的快照）。随后删掉 `tools/build_blender_ext.py`、`tests/test_build_blender_ext.py`（3 个测试）和 29.2 留下的 `tools/validate.py`，AGENTS.md 公共接口里的“留到它改完”两处改成已替换。验收 3 完成，第 25 项全部完成。
+
+### 29. 交换格式库改用 Rust：原范围、开工前的对照测量、两批的完成摘要（定下的范围仍在 `plan.md` 第 29 项）
+
+- 范围：`src/dbb_format`（7759 行，不调 `bpy`），连同 `tools/validate.py`、`tools/fake_ifacialmocap.py`，做成 PyO3 的 Python 扩展模块，以 wheel 打进 Blender 扩展（`blender_manifest.toml` 的 `wheels`、`platforms`，Windows 和 Linux 各一个 abi3 wheel）。开工前先测：照搬现有的列表接口几乎没有收益、可能更慢，要改成整块的字节缓冲接口才快，先做一次对照测量再定范围和分批。已知的代价：Windows 上 Blender 开着时 `.pyd` 被锁，更新扩展会失败（我们的安装器本来就要求关掉 Blender）；Smart App Control 拦未签名的 `.pyd`（与 DLL 相同）；DazBlenderMCP 调这里的公共接口；不在 Blender 里跑的 1.03 万行 Python 测试要一起改写。
+- 2026-12-17 DazBlenderMCP 会话发来它直接用到的名字（它的 main 57ce219，经它的用户同意；第 25.2 项也用）：开工前对照，保留这些名字，或先把替代用法写成文字发给它，它改好再删。扩展运行时（按启用的 `dbb_bridge` 模块名导入）：`dbb_format.schema` 的 `FORMAT`、`FORMAT_VERSION`、`is_compatible`，`dbb_format.dson.DsonError`；`exporter.plan_export`、`plan_cameras`、`write_export`、`shape_sent`、`figure_parts`、`PLUGIN_VERSION`、`ExportError_`，`clothing.plan_clothing`、`ClothingError`，`importer.import_package`（按签名探测可选参数）。它的实测脚本：`dbb_format.dson.read_dson`、`dbb_format.axes` 的 `point_to_daz`、`DAZ_TO_BLENDER_SCALE`；从本仓库 `src` 直接导入 `dbb_format.package.write_package(folder, manifest, objects)` 和 `dbb_format.synth` 的 `cube_figure_package`、`camera`、`look_at`、`add_cube_lights`；按正则读 `src/dbb_format/schema.py` 的 `FORMAT_VERSION = "..."` 一行；把 `python -I tools/validate.py <包>` 当脚本跑；`tools/build_blender_ext.py` 的 `assemble(repo)`、`EXT_ID`，以及好几项检查里“这个文件在不在”的判断。
+- 2026-12-17 对照测量（临时原型，PyO3 0.30.1 + serde_json，不进仓库）：G9 形态包 `work/daz-runs/20261211-113019-Shape212/pkg-full-v0`（8 个对象、1106 个形态、174 万条增量，数组文件 33.2 MB），Blender 5.3 的 Python 3.13（5.2 相近），5 次取最快：读到记录 Python 0.85 s，Rust 照搬列表 0.41 s，Rust 整块字节 0.065 s；校验 0.56 s（数组部分约 0.47 s）；导入器算全部形态键坐标从列表 0.29 s、从字节 0.04 s（float32 逐位相同）；内存（系统 Python，tracemalloc）列表 394 MB、Rust 列表 401 MB、字节 48.5 MB。serde_json 要开 `float_roundtrip`，否则 9 个浮点数末位不同，开了以后逐项相同；只解析 JSON 时 Rust 反而慢（0.053 对 0.023 s）。Blender 5.3 实测扩展包目录里直接放 `.pyd`（不用 wheel）：`extension validate`、`build` 通过，zip 里带着 `.pyd` 和 `.so`，装进临时配置后以 `bl_ext.user_default.dbb_bridge.dbb_format.<模块>` 载入。库现在 9487 行（上面的 7759 行是旧数，`synth.py` 2181 行），对应测试 31 个文件约 6280 行。
+- 29.2 已完成（2026-12-17，7585a11、b0cc0af、2a36c8d，没有偏离）：`schema`、`arrays`、`package`、`hd`、`pointcache` 换成 Rust，旧 `.py` 和旧测试已删；`read_package(..., buffers=True)` 给导入器整块的数组。验收：`cargo xtask check`、两版 `tests/blender`、`check_ext_zip.py` 通过；G9 读包加校验 0.446 → 0.050 s（5.2.6）、0.441 → 0.063 s（5.3.1），导入结果逐项相同，首次导入峰值 711 → 568 MB、704 → 554 MB。`tools/validate.py` 和 `tools/build_blender_ext.py` 等 DazBlenderMCP 改完再删（见 25.2；同日它改完后已删）。数字、差异和局限在 `history.md`。
+- 29.1 已完成（2026-12-17，7262f13、f788062、6c6ef6f，没有偏离）：9 个模块换成 Rust；`cargo xtask check`、`tests/blender` 的 39 个合成测试（5.2.6、5.3.1）、扩展 zip 装进临时配置（`tests/blender/check_ext_zip.py`，以后每批照跑）都通过，5.2 上扩展目录直接带 `.pyd` 能用（做法第 2 条要的实测）。Linux 和 CI 没验证（没有 Git remote）。和旧版的差异记为已知局限（08d13f2，“已答复”第 47 条）。实现中定的做法、数字和局限在 `history.md`。
+
+### 33. 登记 `motion` 公共接口
+
+- 来源：候选第 18 条；DazBlenderMCP 会话 2026-12-17 来信（它的第 51 项要在 Blender 端加 `apply_motion` 工具）。
+- 范围：AGENTS.md “Sibling repositories”的公共接口里加上 `blender/dbb_bridge/motion.py` 的 `load_motion(context, path)` → `(armature, warnings)`、`match_bones(motion, figure)`（`retarget.bone_map` 的结果加 `driven`）、`mapping_of(motion, figure)`、`apply_motion(context, motion, figure, mapping=None, in_place=False, frame_start=None, frame_end=None)`（其余关键字参数不承诺）和报告键 `warnings`、`frames`、`first`、`last`、`bones`、`twist_bones`、`keys`、`in_place`、`seconds`（`rigify` 只在转到 Rigify 时有）、`figure_of(obj)`、`MotionError`；改完回信 DazBlenderMCP。不改代码。
+- 验收：AGENTS.md ≤ 30000 字节；回信已发。
+- 代价：以后改这些名字或返回结构要先告诉 DazBlenderMCP。
+- 已完成（2026-12-17）：AGENTS.md 登记了上面的名字（20312 字节），同日回信 DazBlenderMCP 会话，并告诉它本轮的顺序和第 32 项要改 SPEC.md “Mailbox”。
+
+### 36. 导入时无符号属性用 `'I'`
+
+- 来源：调研第 18 节：Blender 的 `foreach_set`/`foreach_get` 只有格式字母与属性类型完全一致才整块复制，否则逐项（Blender #167412）；`importer.py` 给无符号的 `vertex_index`、`loop_start`、`material_index` 传 `array("i")`，`bake.py`、`hdshape.py`、`hair.py` 用 `np.int32` 接 `foreach_get`（Windows 上是 `'l'`）。
+- 范围：改成与属性匹配的类型（`array("I")`、`np.uintc`/`np.intc`），结果不变。扩展本来就是 `bpy`，按全局约定属于小改动，照原语言改。29.2 的字节接口用同一张格式表。
+- 验收：
+  1. G9 性能测试（`tests/blender/check_perf_g9.py`）在 5.2、5.3 改前改后各测一次，导入结果逐项相同，用时写进记录；没变快就记下数字、撤回。
+  2. 加一个按表核对各字段格式字母的测试；负向对照：写错一个字母时变红。
+- 代价：小。
+- 已完成（2026-12-17），没变快，按第 1 条撤回：
+  - 先实测（`tests/blender/probe_buffer_formats.py`，5.2.6、5.3.1 结果相同）：无符号 INT 属性要 `'I'`，其他 INT 要 `'i'`，浮点要 `'f'`。`edges.vertices`、`loop_start` 用对的字母快 100–300 倍；`vertex_index`、`loop_total`、`material_index`、三角形的 `vertices` 走取值函数，也快约一倍；Windows 上 numpy 的 `int32` 是 `'l'`，任何属性都不对。
+  - 做了一版：格式表 `buffers.FORMATS`，改了 `importer`、`bake`、`hdshape`、`hair`、`shading`。按表核对 RNA 类型的 Blender 测试两版都通过，`I`、`i`、`f` 各写错一个时变红；静态检查扫出改前的 15 处。六个合成测试通过，G9 导入结果与改前逐项相同。
+  - G9 用时：改前、改后在空闲的机器上连着测（第一次测改后时 DazBlenderMCP 在渲染，CPU 满载，那组不算）。网格阶段 5.2 0.259 → 0.256 s，5.3 0.265 → 0.251 s；总时间 1.226 → 1.256 s、1.247 → 1.231 s，都在三次之间的波动以内。G9 包只有 3.6 万面、14.4 万角，按探针的速率只省 2–3 ms。
+  - 代码已撤回，扩展与 `d5c8de4` 相同；保留探针和 `platform-facts.md` 里的数字。整套改动（含两个测试）存在本机的 `work/item36-buffers.patch`（`work/` 不进 git），29.2 的字节接口要用这张格式表时可以从这里取回。
+
+### 37. 并入 DazBlenderMCP（按根目录规划的第 55–58 项做）
+
+- 2026-12-17：两个会话各起草了一份合并方案（这边是 e33b3c6 的第 37 项）。用户按逐条比较的表定下用 DazBlenderMCP 规划的第 55–58 项（“已答复”第 51 条），这边的草稿作废，这里只留指向。
+- 2026-12-18：第 55–58 项（连同它们的“已答复”和待答问题 AI–AL）从 DazBlenderMCP 的规划原样移到根目录规划 [`../../../../docs/ai/agents/plan.md`](../../../../docs/ai/agents/plan.md)，编号照旧；本项下面说的“它的第 55–58 项”指那里的。
+- 已定的做法：两边并列放进新的根目录 `C:\Users\16097\Desktop\DAZ\DazBlender`，分别是 `bridge\`（本仓库）和 `mcp\`，`work\`、`build\` 跟着挪，两边的历史都保留；两个会话各管自己的子目录并行做，提交只带自己的路径；根目录一份规划管合并和跨两边的事，两边各留自己的规划；共用代码和安装程序是它的第 57、58 项。
+- 这边补进它草稿的四点（2026-12-17 已发给它的会话）：挪之前删掉 `build\daz-plugin` 的 CMake 缓存（里面是旧的绝对路径）；两边的会话挪之前都要结束，挪完在新路径开新会话；改路径的负向对照（只合并不改路径时它的 `test_bridge_lists_match` 跳过）；这边合并后的顺序（下一条）。
+- 这边的顺序：它的第 55、56 项做完之前，这边从第 31 项起暂停；之后 31 → 34 → 29.3 → 32 → 35.0 → 29.4。它第 57 项的信箱部分排在这边第 32 项之后。第 30 项的验收 2（真实环境只读跑一次）等用户同意，时间不受影响。
+- 这边在它第 55 项验收里跑的：`bridge\` 里的 `cargo xtask check`；`cargo test -p ferry-install --test install_cmd -- --ignored`（真 Blender 5.2、5.3，临时配置）；`cargo xtask build-blender-ext --zip` 之后 `cargo xtask blender-run --version all tests/blender/check_ext_zip.py`。
+- 2026-12-17 确认（“已答复”第 52 条）：它把补充和这边核对出的事实写进第 55–58 项（它的 183f0c2），用户在它的会话里确认了整份草稿和顺序（55 → 56 → 52 → 57 → 41 → 58 → 53），也答了 AK（合并后两边要在同一次提交里一起改的，可以直接改对方子目录的文件，动手前先告诉对方的会话），记在它的 3ddf55e。
+- 进展（2026-12-18）：两个仓库已合成 `DazBlender`（这边的挪动提交 `b5167a7`，合并提交 `32a4a8b`），本仓库是它的 `bridge\`；开工前的调研、两边的基线、挪前再问和两个会话先结束都做了。这边跟着改的（`..\mcp`、`..\..\DAZ汉化` 两处路径，AGENTS.md 里讲仓库的两条裁决和“Sibling repositories”，`acceptance-commands.md` 里对旧提交的 git 用法，本项改成指向根目录规划）同日做完，`cargo xtask check` 同基线。第 55 项其余的进展和还没做的见根目录规划。合并后什么时候可以直接改 `..\mcp`：根目录 AGENTS.md（AK）。
+- 挪后要记得的：第一次 `cargo xtask build-daz-plugin` 要给 `--sdk`（或设 `DAZ_SDK_DIR`，SDK 在 `C:\Users\Public\Documents\My DAZ 3D Library\` 下）：记着它的 CMake 缓存挪的时候删了，不给就只编信箱核心和它的测试、不编插件。`work\` 里 12 个运行记录写着旧的绝对路径，拿 `--run` 重新核对它们可能找不到文件；新的运行不受影响，不改。
+
+## 已答复（原 plan.md，第 1–37、39–45、47、48、50–52 条，编号不变）
 
 1. 技术路线：自己写，DAZ 端纯 DAZ Script，Blender 端只面向 5.x 的扩展；官方桥和 Diffeomorphic 只作参考（不 fork Diffeomorphic，不移植官方 C++ 桥）。
 2. 版本范围：DAZ Studio 只支持 6.26 及以后；Blender 最低 5.2 LTS，5.2 和 5.3 都实测。不支持 DS 4.24。
@@ -1022,11 +1090,29 @@
    - 14.3 补发滑块组在 BaseAnime 这类身材下被误拒（21.1 就有：补组包按第 26 条不带身材组，读眼睛静止转角和身材滑块的 BaseAnime 眼部形态在那边是修正形态、静止网格取 0，Blender 里的人物取 base 0.0968，样本差 0.0041 cm）：“现在修”：Blender 的贴合检查按导入时存下的形态，把这类形态从 base 退回 0 再比一次（精确抵消，0.001 cm 容差不变），不改交换格式。没选“记为已知局限”。
    - Rigify 的 IK/FK 检查（随机 IK 动画下 IK 状态的关节与 DAZ 关键帧差约 3 cm，不应用身材的基线同样 3.03 cm）：“按基线口径验收”：21.2 只验应用身材不让 IK 变差（与基线之差 ≤ 0.02 cm，21.1 的容差），FK 仍按基线加 0.001 cm；那 3 cm 记为 10.4 转换在随机 IK 动画上的现象，排进候选另查（候选第 13 条）。没选“先查清 3 cm 的根因”。
 
+36. 2026-12-16 这一轮（用户在对话里选择）：
+   - 本轮任务：“第 22 项 Rust 安装器”“候选 1 Mixamo/BVH 套到 Genesis”“精修：候选 11、13”“Rust R2：开发工具换 Rust”，四项全选。范围和验收起草后经用户在对话里确认再排进规划。
+   - Rust 重构候选排期：“R2→R4→R3 依次排进”。没选“排 R2、R4，R3 暂缓”和“都暂缓”。
+   - 第 22 项的 CI：“本机编，CI 只在 ubuntu 检查”（对 Windows 目标 `cargo check`，跑与平台无关的单元测试）。没选“每月定时在 Windows runner 编并测”。
+   - 第 22 项的测试：“改写成 Rust 等价测试”。没选“留作驱动 exe 的 Python 黑盒测试”。
+
+37. 2026-12-16 对本轮草稿的答复（用户在对话里选择）：
+   - 第 22、25、26、28、29 项草稿和顺序“确认，按草稿和顺序做”：25.1 → 22 → 26 → 27，25.2 等 DazBlenderMCP 改好再做，28、29 排在后面、开工前定范围；exe 叫 `ferry-install.exe`。没选“确认，但第 22 项先做”和“先只确认 25.1”。
+   - Blender 5.2.6（12-15 发布，本机和 CI 都是 5.2.5）：“下官方安装包，我点 UAC，CI 一起改”，单独一次改动。没选“这轮不升”。本机的 5.2 是解压包装的（卸载记录里只有 5.3.1 的 MSI），所以用同一来源的官方 zip 照原样替换，旧文件夹改名留作备份（8f149db）。
+
 39. 第 27 项草稿（2026-12-16，用户在对话里选择）：“确认，按草稿做”，没选“确认，加上脚步锁定”。骨骼名表和名字规整：“先用 Python，第 29 项时一起换”，记为对全局约定（新功能落在还没替换的部分时先替换）的偏离；没选“先做第 29 项的 wheel”。Mixamo 文件：“没有，只用合成数据”，FBX 读入的比例和绑定姿势记为没实测。
+
+40. 2026-12-17 这一轮（用户在对话里选择）：
+   - 规划项：“26 IK 根因+重复审计”“27 Mixamo/BVH 套到 Genesis”“28 插件信箱换 Rust”“29 交换格式库换 Rust”，四项全选，按建议顺序 26 → 27 → 28 → 29。
+   - 候选：“15 安装器诊断”“9 Geograft 形变联动”“5 不靠 DLL 的接收”，范围和验收起草后经用户在对话里确认再排进规划。没选“本轮不加候选”。
+   - 清理（候选第 12 条）：“都删”。已删 `work/` 里的旧实测输出（27.95 GB → 0.57 GB），留下本轮要用的 `daz-runs/20261211-113019-Shape212`（26.1 的基线包 `pkg-v1`）、`daz-runs/20261216-223904-LinkG9`（`accept_release.py` 取的最新 G9 包）和 `real-install`（真实环境的安装记录）；`Blender 5.2.5-old` 经 UAC（用户点“是”）删掉。没选“这轮不清理”“只删 work 里的旧 run”。
+   - 第 25 项验收 2 的措辞：“改成实测结果”（原待答问题第 1 条）。没选“保留原文，记为偏离”。
 
 41. 21.2 的 IK 判定（2026-12-17，用户在对话里选择）：“按 26.1 的限值判”。`apply_shape_g9.py` 的 `rigify_ik_fk` 不再要求应用体型后的 IK 误差与基线之差 ≤ 0.02 cm（第 35 条），改为应用后和基线都按 26.1 的限值：DAZ 骨骼弯 0.5° 以上的肢体（及肢体以外的骨骼）关节 ≤ 0.01 cm，更直的 ≤ 0.2 cm。原因：26.1 修好之后两边不再共有约 3 cm 的同一个偏差，剩下的差在接近伸直的膝盖上（应用后 0.0538 cm、基线 0.0136 cm，弯 0.29°），是 IK 求解器在伸直附近停在近处，与体型无关。没选“只比弯曲的肢体”（弯曲的肢体与基线之差 ≤ 0.02 cm，接近伸直的只记录）。
 
 42. 26.1 的反向弯曲（2026-12-17，用户在对话里选择，原待答问题第 1 条）：“接受，记为局限”。DAZ 骨骼往骨架静止弯曲的反方向弯时，Blender 的 IK 求解器可能停在伸直处（随机幅度 45° 时 60 帧有 1 帧，肘弯 61°，差 15 cm；15° 时 120 帧没有），记为第 26 项的已知局限，不再处理；FK 不受影响，转换后四肢留在 FK。没选“所有骨架的下段 `MCH-*_ik` 固定预弯 30°”（实测 180 帧没有这种帧，但改变所有骨架的静止姿势）和“再找更广的办法”。
+
+43. 候选第 15、9、5 条的草稿（2026-12-17，用户在对话里选择，原待答问题第 1 条）：“确认，排在 29 后面”。按对话里的草稿排成第 30 项（安装器诊断）、第 31 项（Geograft 形变跟随宿主）、第 32 项（不靠 DLL 的接收端）。没选“先不加”。
 
 44. 第 27 项的两处偏离（2026-12-17，用户在对话里选择）：
     - 套用方式：“改成直接算”，没选“照规划用约束”。
@@ -1034,3 +1120,16 @@
     - 写进第 27 项。
 
 45. 第 28 项草稿（2026-12-17，用户在对话里选择）：“确认，按草稿做”，写进第 28 项。验收后真实 `plugins` 里装回 0.4.0 的 DLL；没选“确认，但留新 DLL”。
+
+47. 29.1 和旧版的差异（2026-12-17，用户在对话里选择）：“接受，记为局限”，没选“先逐条说明”。PNG 压缩出的字节不同、numpy 标量回来是 Python 数、灯光记录里的 NaN 和无穷大报 `ValueError`、格式不对的输入报的消息不同、私有辅助函数没了、`check_erc.py --negative` 停用（候选 R5 时恢复），都记为已知局限（`history.md` 29.1 一节）。
+
+48. 2026-12-17 第二轮（用户在对话里选择，规划整理 9960da9 之后）：
+   - 规划项：“25.2+29.2”“30 安装器诊断”“31 Geograft 跟随宿主”“32 不靠 DLL 的接收端”，四项全选。
+   - 候选：“18 通知 MCP 第 27 项”“17 DAZ Script 重复审计”“16 脚步锁定”，三条全选；范围和验收起草后经用户在对话里确认再排进规划。没选“本轮不加候选”。
+   - 调研：开工前先在 GitHub、X、论坛查（同第 36、40 条的做法），各项的结果补进 `docs/调研-2026-12.md` 第 18 节。
+
+50. 合并两个项目（2026-12-17，第 30 项提交之后）：用户问“要不两个项目合并吧，感觉重合程度不低啊”；对话里的建议是先合仓库、不合产品，分两步；用户选“起草合并规划”，草稿是第 37 项（e33b3c6）。
+
+51. 两份合并草稿（2026-12-17）：DazBlenderMCP 的会话也起草了一份（它规划的第 55–58 项），两个会话都倾向对方的。对话里按逐条比较的表定：布局用它的（`DazBlender\bridge`、`DazBlender\mcp` 并列：嵌在对方根目录下会继承对方的 `.cargo\config.toml` 和 AGENTS.md，当晚它那边已因此被覆盖过一次 `xtask.exe`）；两个会话并行、各管自己的子目录（它的）；根目录一份规划管合并和跨两边的事，两边各留自己的（它的）；共用代码写成具体规划项（它的第 57、58 项）；合并历史的做法两份相同；这边补四点（见第 37 项）。用户选“按这张表定”，没选“我来逐条定”。这边第 37 项的草稿作废，改成指向它的第 55–58 项。
+
+52. 合并规划的确认（2026-12-17，在 DazBlenderMCP 的会话里答，它的会话转达，原话记在它的 3ddf55e）：草稿和顺序答“确认，接着做 55、56（推荐）”，没选“先做第 52 项再合”“先不推进”；AJ、AL 随草稿一并确认。AK 答“要同一次提交的可直接改（推荐）”，没选“照旧一律发文字”：合并后一个会话可以直接改另一边子目录里要在同一次提交里一起改的文件，动手前先告诉对方的会话，其余照旧发文字；第 55 项把它写进根 AGENTS.md，改掉 2026-12-05 的“对方要的改动写成文字发给它的会话”。

@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept <side> <item> [options]`: a plan item's live acceptance in Blender, Daz Studio or the
-//! installer (plan item 37: the Rust drivers replacing tests/blender/accept_*.py, tests/daz/accept_*.py and
-//! tests/install/accept_item6.py, batch by batch). Each is heavy: one at a time, never in a subagent. The command and
+//! installer (plan item 37: the Rust drivers that replaced tests/blender/accept_*.py, tests/daz/accept_*.py and
+//! tests/install/accept_item6.py). Each is heavy: one at a time, never in a subagent. The command and
 //! isolation of each: docs/ai/agents/acceptance.md. Exit code 0 = every check passed, 2 = it could not start.
 
 mod blender11;
@@ -41,6 +41,7 @@ mod daz5b;
 mod daz5c;
 mod daz5d;
 mod daz9b;
+mod install6;
 mod scene;
 
 use crate::live::blender::blender_exe;
@@ -111,6 +112,8 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 34: Blender's cameras to Daz, with a figure and alone; a failed load puts them back (B14, D12)
   daz 51 [--handoff <file>] [--bridge <repo>] [--repo-scripts]
       plan item 51, Daz side: load_from_blender of the motion Blender applied, the timeline and undo (D12)
+  install 6 [--package <release folder>] [--no-daz] [--keep]
+      plan item 6: install, use and uninstall the release package in a throwaway home, status.cmd (plan item 26)
   daz-check <item> <run folder>
       the check daz-run starts with --then-check while Daz Studio is open (not run by hand)";
 
@@ -173,6 +176,8 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "34") => daz34::check_main,
         ("daz", "51") => daz51::main,
         ("daz-check", "51") => daz51::check_main,
+        ("install", "6") => install6::main,
+        ("daz-check", "6") => install6::check_main,
         _ => {
             println!("{USAGE}");
             return 2;

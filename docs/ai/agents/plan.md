@@ -1,6 +1,6 @@
 # 规划
 
-> 状态（2026-12-17 第二次整理）：第 1–15、17–34、36、39、40、42、45、46 项完成；第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 37 项进行中：单元级黑盒测试和十五批实测驱动已改成 Rust，剩第 6 项的安装验收。第 47–54 项和第 41 项的扩大 2026-12-17 晚起草、同晚确认（“已答复（2026-12-17 晚）”）；第 47–51 项 2026-12-17 完成；还没做的顺序 37 → 52 → 41 → 43 → 44 → 53，第 54 项由用户定时间。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
+> 状态（2026-12-17 第二次整理）：第 1–15、17–34、36、37、39、40、42、45、46 项完成；第 35 项（batch）2026-12-17 量过后不做：模型已经并行发调用，没有可省的。第 16 项（首次公开发布）和第 38 项（公开后加 CI）2026-12-16 暂停：用户说“在我要求发布之前，不考虑发布的事”。第 37 项 2026-12-17 完成：单元级黑盒测试和十六批实测驱动都改成了 Rust。第 47–54 项和第 41 项的扩大 2026-12-17 晚起草、同晚确认（“已答复（2026-12-17 晚）”）；第 47–51 项 2026-12-17 完成；还没做的顺序 52 → 41 → 43 → 44 → 53，第 54 项由用户定时间。各批规划的确认经过见文末的“已答复”，没排进规划的见“下一轮的候选”。
 >
 > 第 1–14 项的完整进展、实测记录、负向对照和当时的状态说明，原样移到了 [`plan-history.md`](plan-history.md)（第 15 项，2026-12-07）；第 15–26 项 2026-12-10 移过去；第 27、30 项、第 16 项作废的旧步骤和之前的状态行 2026-12-11 移过去；第 28、29、31、32 项和 12-10 以前的“已答复” 2026-12-16 移过去；第 33、34、39 项、第 16 项暂停前的步骤和 12-11 的“已答复” 2026-12-17 移过去；第 35、36、40、42、45、46 项，第 37 项第一至十二批的进展，第 35–46 项各批的引言，12-16 的“已答复”和 12-17 上午整理的“下一轮的候选” 2026-12-17 晚移过去。要查某项当时怎么做、为什么这样做，读那里对应的一节。
 
@@ -143,7 +143,7 @@
 
 - 进展（2026-12-17；各批的做法、对照表、负向对照和与原版的出入原样移到了 `plan-history.md`）：
   - 单元级黑盒测试五批全部改完，`tests/` 里对着 exe 的 Python 测试已经没有了：查文档和文件头（`20e6fc7`）、stdio 和对照会话（`19875c4`）、工具定义（`58277ab`）、服务器和两步发送（`ff65153`）、安装程序（`7f92cf1`）。
-  - 实测驱动十五批，命令是 `cargo xtask accept <side> <item>`（运行中的 DAZ 检查是 `accept daz-check <项>`），检查名和顺序照原样，每批都和 Python 版的记录逐条比过：Blender 第 3、4b、46、9a、11、13、29、22、5a–5d 项（`0cc5fcb`–`aa78020`），DAZ 第 2、4a、11、13、22、5a–5d、9b、29d 项（`0c884ee`–`56f2b79`），DAZ 第 12、25、33、34 项（第十三批，`4a70e13`）、第 24 项（第十四批，`980f375`）、第 19 项（第十五批），三批见下。
+  - 实测驱动十六批，命令是 `cargo xtask accept <side> <item>`（运行中的 DAZ 检查是 `accept daz-check <项>`），检查名和顺序照原样，每批都和 Python 版的记录逐条比过：Blender 第 3、4b、46、9a、11、13、29、22、5a–5d 项（`0cc5fcb`–`aa78020`），DAZ 第 2、4a、11、13、22、5a–5d、9b、29d 项（`0c884ee`–`56f2b79`），DAZ 第 12、25、33、34 项（第十三批，`4a70e13`）、第 24 项（第十四批，`980f375`）、第 19 项（第十五批，`c42a065`）、第 6 项安装验收（第十六批），四批见下。
   - 第十三批（2026-12-17，DAZ 第 12、25、33、34 项）：
     - 做了什么：`tests/daz/accept_item12.py`、`accept_item25.py`、`accept_item33.py`、`accept_item34.py` 和 `check_item25.py`、`check_item33.py`、`check_item34.py` 改写成 `xtask/src/accept/daz12.rs`、`daz25.rs`、`daz33.rs`、`daz34.rs`（`cargo xtask accept daz 12|25|33|34 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`，运行中的检查是 `accept daz-check <项>`），检查的名字和顺序照原样。四项共用的驱动、在检查里起 Blender 的 `Side`（一次性 profile 和临时文件夹，收尾查用户的 profile、`quit.blend` 和别的 Blender）、等 `wait_for_job` 的长调用 `long_on` 在 `daz12.rs`；第 25 项的 `Fig` 和姿势比较给第 33、34 项复用。`live/blender.rs` 加了在指定目录建运行的 `Run::at`，`blender5b.rs` 的形态键常量改成模块内公开。删掉上面七个 Python 文件、只剩它们在用的 `check_item5b.py` 和 `tests/blender/accept_item5b.py`，以及没有导入者的 `tests/long_call.py`（共 1,257 行，数非空行，同上面的“剩下的”）；`check_item12.py` 删到第 19、24 项还用的部分（245 → 135 行），`accept_item24.py` 自己带上 `BLENDERS`。Rust 四个文件 1,365 行。文档：acceptance.md 四行，三个 Python 文件的说明，`item5a_scene.dsa` 一处注释。
     - 对照：同一个插件（`CAE1FCAD`），Bridge 用 Ferry `1559cab` 的 `git archive`（`work/bridge-1559cab`，它的 `_core.pyd` 在副本里编，输出目录也在副本里），每次起一个隔离 Daz 和一个一次性 profile 的 Blender。第 12 项 33 条（5.3，`work/daz-runs/item12-20261217-174055.json`），第 25 项 5.3、5.2 各 35 条（`item25-20261217-174240.json`、`item25-20261217-174414.json`），第 33 项各 39 条（`item33-20261217-174542.json`、`item33-20261217-174706.json`），第 34 项各 47 条（`item34-20261217-174844.json`、`item34-20261217-174949.json`），全过。和最近一次 Python 记录（第 12、25 项是 12-08 的 `item12-20261208-022435`、`item25-20261208-230235`，第 25 项 5.2 那份已不在 `work` 里，也和它比；第 33、34 项是 12-16 的四份）逐条同名、同序、同结果，记录的键和调用的工具序列相同；第 33 项读到的 17 个形态组和各滑块拨到 1 时网格的位移、第 34 项相机的偏差（都是 0）也相同。12-08 的 Python 记录少 `blender`、`repo_scripts` 两个顶层键，删前的 Python 驱动已经记它们。第 33 项挑的两个滑块今天在 5.3、5.2 上都是 Kat、Amala，12-16 的 Python 在 5.3 上是 Kat、Amala，在 5.2 上是 Amala、Kat：两边都按 Blender 里滑块列表的顺序取前两个，顺序随导出变，不是移植造成的。每次都由驱动删掉了实例目录和注册表键；跑之前告诉了 Ferry 会话。
@@ -159,11 +159,14 @@
     - 和原版的出入：两台 Blender 的窗口错开摆（原版传了位置参数但没用上，两个窗口叠在一起）；Blender 服务器的客户端名是 `live-check-<版本>`（原来 `check_item19-<版本>`）；其余与前几批相同（细节按 JSON 写，panic 记成失败的检查）。
     - 对照：插件 `CAE1FCAD`（装的和 build 的相同），Bridge 用 `work/bridge-1559cab`，Blender 5.2.6 和 5.3.1 同时开。这一项 12-08 以后没跑过（那两次各开一台 Blender，52 条），先用 Python 版跑了一次：80 条全过（`work/daz-runs/item19-20261217-182535.json`）。Rust 版 80 条全过（`item19-20261217-183645.json`）：检查名和顺序、记录的键、8 次发送的键、两台 Blender 的标签、`not_attachable`、两帧的误差（都是 1.1e-5 cm）和缓存大小（3,757,712 字节）都相同，15 次调用去掉运行目录和 pid 后相同。两次都记了一条说明：DazBlenderBridge 会话的 Blender 测试在这期间来去（这一项只记说明，不用它暂停）。每次都由驱动删掉了实例目录和注册表键；跑之前和之后告诉了 Ferry 会话。第 22 项没有重跑：它的内容库检查是原样挪进共用函数的，第 19 项的运行跑过这个函数。
     - 负向对照：把认 `next` 的文字临时改成 “already imported!”，只有那一条变红，退出码 1（`item19-20261217-183845.json`），随后还原。
-  - 剩下的（2026-12-17 晚用 `git ls-files` 数）：
-    - 第 6 项安装验收：`tests/install/accept_item6.py`、`check_item6_daz.py`（647 行）。
-    - 公共的 `tests/mcp_client.py`（133 行）只剩第 6 项在用，随它删；`tests/long_call.py` 第十三批删了。
-    - 第 42 项记的：`mailbox.pyd` 里服务器那端的函数（`send`、`wait`、`listeners` 等）原先给 Python 黑盒测试和 DAZ 实测驱动用，本项做完后只剩 `test_pyd.py` 在用，到时看哪些还要。
-  - 待查（第四批）：Blender 5.3.1 上 90 秒的子进程渲染里 presence 一次 13.1 秒没更新（阈值 7.5 秒），重跑是 5.16 秒；见“下一轮的候选” h。
+  - 第十六批（2026-12-17，第 6 项安装验收）：
+    - 做了什么：`tests/install/accept_item6.py`、`check_item6_daz.py` 改写成 `xtask/src/accept/install6.rs`（`cargo xtask accept install 6 [--package <release folder>] [--no-daz] [--keep]`，DAZ 开着时的检查是 `accept daz-check 6`），55 条检查的名字和顺序照原样。读 Codex 的 `config.toml` 用 dbmcp.exe 自己的 TOML 读取器（`rust/src/toml.rs`，照 `tomllib` 移植），用 `#[path]` 编进 xtask，不另写一份（它的单元测试因此在 xtask 里也跑一遍）；dsh 补丁里的参数列表照原版的正则读，单元测试的用例拿 Python 原版跑过、结果相同。删掉这两个文件和只剩它们在用的 `tests/mcp_client.py`（3 个文件 781 行，数非空行）；`tests/` 下的 Python 只剩 Blender 场景脚本、`test_*.py` 和它们的辅助。Rust 970 行（含单元测试）。文档：acceptance.md 一行（加了一句：有 Blender 或 DAZ 开着时它不跑，要先请别的会话暂停测试），`item6_daz.dsa` 的说明。
+    - 和原版的出入：截下的输出照 Python 的 `text=True` 把 `\r\n` 换成 `\n`（第一次 Rust 运行 `item6-20261217-185654.json` 没换，55 条也全过，但 `install.cmd` 用 `echo` 写的那一行比 Python 版多一个 `\r`；改后重跑）；中途出错时照样写记录，记录里多一个 `error` 键（原版抛异常、不打印结论）；其余与前几批相同。
+    - 对照：发布包用当前代码重新构建（`cargo xtask build-release`；DLL 是 `CAE1FCAD`，和已装的相同，DAZ 那段不用装）。这一项 12-11 以后没跑过，先用 Python 版跑：55 条全过（`work/install-runs/item6-20261217-184807.json`）。Rust 版 55 条全过（`item6-20261217-185843.json`）：检查名和顺序（pid、运行目录统一后）、记录的键、8 步的退出码、6 个客户端的登记、每一步安装程序的输出文字（运行目录和时间统一后）都相同。这一项要求全程没有 Blender 和 DAZ 在跑：每次跑之前请 Ferry 会话暂停测试，跑完告诉它。用户真实的登记、Blender profile、DAZ 插件目录和 `~/.dazblendermcp` 前后相同（检查之一）。
+    - 负向对照：把“登记的 exe 是不是那个文件”改成按字面比路径（Cursor 拿到的是带空格路径的 8.3 短名），只有 `daz`、`blender` 两条登记检查变红，退出码 1（`item6-20261217-185945.json`），随后还原。
+  - 收尾时查的：
+    - 第 42 项记的 `mailbox.pyd` 服务器那端的函数（第十六批后按 `mailbox.<名字>` 查）：扩展只用 `Listener` 和 `default_root`（`listen.py`）；`send`、`wait`、`take_reply`、`listeners` 只剩 `test_pyd.py` 用来从 Python 一侧给 `Listener` 发请求，`inbox_path` 还有 `test_blender_ext.py`；`utc`、`parse_utc`、`presence_path`、`request_path`、`withdraw`、`is_claimed`、`read_result` 没有 Python 使用者。删不删由用户定，见“下一轮的候选” o。
+    - 第四批待查的心跳中断（Blender 5.3.1 上一次 13.1 秒没更新 presence）由第 50 项查过，见第 50 项。
 
 ### 38. 公开后加 CI（2026-12-16 暂停）
 
@@ -360,6 +363,7 @@
   - k. 真实环境更新到当前 main（每次装都要在对话里同意，不是发布）：真实环境装的是 `cd7af55`（12-16），之后第 40、42、46 项改了服务器和 Blender 扩展（扩展带上了 `mailbox.pyd`，开着的 Blender 装完要重启）；插件仍是 `CAE1FCAD`，不用动。
   - l. 第 41 项扩大范围：原范围只有 `rust/src`；`xtask/src` 现在 51 个文件、约 1.88 万行（实测驱动逐段照 Python 移植，各驱动的 `window_run` 各写各的），`mailbox/src` 2,388 行。
   - m. 第 46 项的遗留：不停的子进程渲染和本进程渲染字节不同（尺寸、相机、采样一致），原因没查；GPU 和大场景下的停止延迟没量。
+  - o. `mailbox.pyd` 里只剩测试在用的函数（第 37 项收尾时查的，见第 37 项的“收尾时查的”）：服务器那端的 `send`、`wait`、`take_reply`、`listeners` 只有 `test_pyd.py` 用，另有 7 个函数没有 Python 使用者。删掉能让扩展带的模块小一些、少几条要维护的测试；但 `test_pyd.py` 要换个法子从 Python 一侧给 `Listener` 发请求（比如直接写请求文件）。也可以留着当测试工具。
   - n. 第 35 项顺带看到的：中文提示得到了英文回答（d2）。服务器的 `instructions` 和工具说明都是英文；要不要加一句“用用户的语言回答”，加了占预算。
 - 依赖（全局约定，12-17 晚在本机查）：Rust 1.100.1、`serde_json` 1.0.157、`flate2` 1.1.11、`windows-sys` 0.101.0、PyO3 0.30.1、Node 26.15.0、Python 3.15.3、Blender 5.2.6 和 5.3.1（GitHub 镜像的标签）都是最新；Codex 0.179.0、Claude Code 2.1.352 有新版（候选 j）。
 - Rust 重构候选（全局约定“编程语言”每轮列出）：

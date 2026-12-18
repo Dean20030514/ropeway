@@ -13,7 +13,9 @@ pub use imp::*;
 mod imp {
     use std::ffi::OsStr;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_MORE_DATA, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_MORE_DATA, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
     };
@@ -22,7 +24,9 @@ mod imp {
         RegEnumValueW, RegOpenKeyExW,
     };
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
     };
@@ -64,6 +68,35 @@ mod imp {
             CloseHandle(snapshot);
         }
         ids
+    }
+
+    fn filetime_seconds(t: &FILETIME) -> f64 {
+        ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) as f64 / 1e7
+    }
+
+    /// The CPU seconds (kernel and user, all its threads) process `pid` has used; None when it cannot be read.
+    pub fn cpu_seconds(pid: u32) -> Option<f64> {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: the handle is closed below; the four FILETIMEs outlive the call.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let ok = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) != 0;
+            CloseHandle(process);
+            ok.then(|| filetime_seconds(&kernel) + filetime_seconds(&user))
+        }
+    }
+
+    /// (idle, total) CPU seconds of the whole machine, summed over its logical processors, since it started.
+    pub fn system_cpu_seconds() -> Option<(f64, f64)> {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut idle, mut kernel, mut user) = (zero, zero, zero);
+        // SAFETY: the three FILETIMEs outlive the call. The kernel time includes the idle time.
+        let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0;
+        ok.then(|| (filetime_seconds(&idle), filetime_seconds(&kernel) + filetime_seconds(&user)))
     }
 
     /// Waits up to `ms` for process `pid` to end; true when it ended (or is already gone).

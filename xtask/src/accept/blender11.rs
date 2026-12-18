@@ -23,22 +23,27 @@ use crate::live::blender::Run;
 use crate::live::client::Client;
 use crate::live::long_call::long_render;
 use crate::live::{at, b64decode, data_of, get, images, jpeg_size, normcase, png_size, py_eq, py_str, round, truthy, write_json};
-use crate::util;
+use crate::{util, win};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
     let s0 = t.state();
     let file = t.inst.folder.join("render-long.png");
     let stop = AtomicBool::new(false);
     let seen: Mutex<Vec<(f64, Value)>> = Mutex::new(Vec::new());
+    let cpu: Mutex<Vec<Value>> = Mutex::new(Vec::new());
     let base = Instant::now();
+    let unix_base = dbmcp_mailbox::mailbox::now();
     let (inst, client) = (t.inst, t.client);
     let (result, record, t0, t1) = std::thread::scope(|s| {
         s.spawn(|| watch_presence(inst, &stop, &seen, base));
+        s.spawn(|| sample_cpu(inst.pid(), &stop, &cpu, base));
         let t0 = base.elapsed().as_secs_f64();
         let arguments = json!({"file": path_text(&file), "engine": "cycles", "max_seconds": seconds});
         let (result, record) =
@@ -83,9 +88,15 @@ fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
         seen.iter().filter(|(t, _)| t0 + 5.0 <= *t && *t <= t0 + limit - 5.0).map(|(_, b)| truthy(b)).collect();
     let max_gap = gaps.iter().copied().reduce(f64::max);
     let ok = max_gap.is_some_and(|g| g < 7.5) && !busy.is_empty() && busy.iter().all(|b| *b);
+    // plan item 50: what Blender itself wrote meanwhile, and the CPU, tell a late heartbeat from a late reader
+    let written = presence_log(&inst.file("presence-log.jsonl"), unix_base + t0, unix_base + t1);
+    let cpu = cpu.into_inner().unwrap_or_default();
+    let load = cpu_summary(&cpu);
+    println!("plan item 50: read max gap {max_gap:?}; written {written}; cpu {load}");
     t.check("the presence stayed fresh and said busy during the whole render (rules B2, M13)", ok,
         json!({"beats": seen.len(), "max_gap": max_gap,
-            "busy": format!("{}/{}", busy.iter().filter(|b| **b).count(), busy.len())}));
+            "busy": format!("{}/{}", busy.iter().filter(|b| **b).count(), busy.len()), "written": written, "cpu": load}));
+    records.insert(format!("{} cpu", t.label), json!(cpu));
     let s1 = t.state();
     t.check("after the render the scene's render settings are as before, time limit included (rule B11)",
         py_eq(&s1, &s0), first(diff(&s0, &s1, ""), 8));
@@ -142,4 +153,101 @@ pub fn main(mut args: Vec<String>) -> u8 {
     });
     write_json(&run.dir.join("record.json"), &Value::Object(records));
     code
+}
+
+/// Every second until `stop`: the share of the machine's CPU in use, and the parts of it that the Blender `parent`
+/// and the blender.exe it started (a long render's child, plan item 46) used, in percent of all logical processors
+/// (plan item 50). Each sample is {"t": seconds since `base`, "machine", "blender", "child", "children"}.
+fn sample_cpu(parent: u32, stop: &AtomicBool, samples: &Mutex<Vec<Value>>, base: Instant) {
+    let cores = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
+    let mut last: Option<(f64, (f64, f64), f64, BTreeMap<u32, f64>)> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let t = base.elapsed().as_secs_f64();
+        let children: BTreeMap<u32, f64> = win::processes("blender.exe")
+            .into_iter()
+            .filter(|(_, p)| *p == parent)
+            .filter_map(|(c, _)| win::cpu_seconds(c).map(|s| (c, s)))
+            .collect();
+        let (Some(own), Some(machine)) = (win::cpu_seconds(parent), win::system_cpu_seconds()) else { break };
+        if let Some((t_was, (idle_was, total_was), own_was, children_was)) = &last {
+            let wall = (t - t_was) * cores;
+            let child: f64 = children.iter().map(|(c, s)| s - children_was.get(c).copied().unwrap_or(0.0)).sum();
+            let total = machine.1 - total_was;
+            let busy = if total > 0.0 { 100.0 * (1.0 - (machine.0 - idle_was) / total) } else { 0.0 };
+            samples.lock().unwrap().push(json!({"t": round(t, 2), "machine": round(busy, 1),
+                "blender": round(100.0 * (own - own_was) / wall, 1), "child": round(100.0 * child / wall, 1),
+                "children": children.keys().collect::<Vec<_>>()}));
+        }
+        last = Some((t, machine, own, children));
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// The largest and mean of the CPU samples' machine, Blender and child shares.
+fn cpu_summary(samples: &[Value]) -> Value {
+    let stat = |key: &str| {
+        let values: Vec<f64> = samples.iter().filter_map(|s| s[key].as_f64()).collect();
+        let mean = if values.is_empty() { 0.0 } else { values.iter().sum::<f64>() / values.len() as f64 };
+        json!({"max": values.iter().copied().reduce(f64::max), "mean": round(mean, 1)})
+    };
+    json!({"samples": samples.len(), "machine": stat("machine"), "blender": stat("blender"), "child": stat("child")})
+}
+
+/// From a Blender's presence log (DBMCP_PRESENCE_LOG, plan item 50), between unix times `from` and `to`: the longest
+/// time between two presences it wrote and when that gap began (seconds after `from`), how many it wrote by whom,
+/// the writes that failed and the heartbeats that woke late or waited for the lock (the first five of each).
+fn presence_log(path: &Path, from: f64, to: f64) -> Value {
+    let lines: Vec<Value> = fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|l: &Value| l["t"].as_f64().is_some_and(|t| from <= t && t <= to))
+        .collect();
+    let written: Vec<f64> = lines
+        .iter()
+        .filter(|l| l["event"] == "presence" && l["error"].is_null())
+        .filter_map(|l| l["t"].as_f64())
+        .collect();
+    let gap = written.windows(2).map(|w| (w[1] - w[0], w[0] - from)).reduce(|a, b| if b.0 > a.0 { b } else { a });
+    let by = |who: &str| lines.iter().filter(|l| l["event"] == "presence" && l["error"].is_null() && l["by"] == who).count();
+    let first5 = |test: &dyn Fn(&Value) -> bool| lines.iter().filter(|l| test(l)).take(5).cloned().collect::<Vec<_>>();
+    json!({
+        "max_gap": gap.map(|g| round(g.0, 2)), "gap_at": gap.map(|g| round(g.1, 2)), "writes": written.len(),
+        "by_beat": by("beat"), "by_host": by("host"),
+        "failed": first5(&|l| l["event"] == "presence" && !l["error"].is_null()),
+        "slow_beats": first5(&|l| l["event"] == "slow beat"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_presence_log_gives_the_written_gaps_and_the_failures() {
+        let dir = util::TempDir::new("item50").unwrap();
+        let log = dir.path().join("presence-log.jsonl");
+        let lines = [
+            json!({"t": 99.0, "event": "presence", "by": "host", "error": null}), // before the window
+            json!({"t": 100.0, "event": "tool start", "tool": "render_image"}),
+            json!({"t": 101.0, "event": "presence", "by": "beat", "error": null}),
+            json!({"t": 106.0, "event": "presence", "by": "beat", "error": "cannot rename"}),
+            json!({"t": 106.5, "event": "slow beat", "late": 4.2, "lock": 0.0}),
+            json!({"t": 114.0, "event": "presence", "by": "beat", "error": null}),
+            json!({"t": 116.0, "event": "presence", "by": "host", "error": null}),
+            json!({"t": 130.0, "event": "presence", "by": "host", "error": null}), // after it
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        fs::write(&log, format!("{text}not json\n")).unwrap();
+        let got = presence_log(&log, 100.0, 120.0);
+        assert_eq!(got["max_gap"], json!(13.0)); // 101 to 114: the failed write at 106 does not count
+        assert_eq!(got["gap_at"], json!(1.0));
+        assert_eq!((got["writes"].clone(), got["by_beat"].clone(), got["by_host"].clone()), (json!(3), json!(2), json!(1)));
+        assert_eq!(got["failed"].as_array().map(Vec::len), Some(1));
+        assert_eq!(got["slow_beats"][0]["late"], json!(4.2));
+        assert!(presence_log(&dir.path().join("none.jsonl"), 0.0, 1.0)["max_gap"].is_null());
+        let samples = [json!({"machine": 50.0, "child": 40.0, "blender": 1.0}), json!({"machine": 100.0, "child": 90.0, "blender": 3.0})];
+        let load = cpu_summary(&samples);
+        assert_eq!((load["machine"]["max"].clone(), load["child"]["mean"].clone()), (json!(100.0), json!(65.0)));
+    }
 }

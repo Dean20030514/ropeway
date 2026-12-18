@@ -13,12 +13,16 @@
 //! presence, marked busy with the reason `tool`, whenever `heartbeat_s` passed since the last write (B2): a tool that
 //! holds the host's main thread longer than a presence lives (a render) does not look like a program that ended. The
 //! thread only writes the presence file; it never calls into the host.
+//!
+//! For the live checks only, `DBMCP_PRESENCE_LOG=<file>` makes a listener append one JSON line to that file for every
+//! presence it writes (who wrote it, when, how long it took, the error if it failed), every tool run's start and end,
+//! and every heartbeat that woke late or waited for the lock (plan item 50). Unset, nothing is logged.
 
 use crate::mailbox::{self, MailboxError};
 use crate::{records, text};
 use serde_json::{Value, json};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -110,13 +114,37 @@ struct Inner {
     tools: Vec<String>,
     // the presence is written by the host's thread and by the heartbeat thread
     state: Mutex<State>,
+    log: Mutex<Option<fs::File>>, // DBMCP_PRESENCE_LOG
     #[cfg(test)]
     trace: Mutex<Vec<String>>,
+}
+
+/// The environment variable naming the live checks' presence log (plan item 50).
+pub const PRESENCE_LOG: &str = "DBMCP_PRESENCE_LOG";
+
+/// Who is writing: the heartbeat thread or the host's.
+fn writer() -> &'static str {
+    if std::thread::current().name() == Some(HEARTBEAT_THREAD) { "beat" } else { "host" }
+}
+
+const HEARTBEAT_THREAD: &str = "dbmcp-heartbeat";
+
+fn seconds_since(t0: Instant) -> f64 {
+    (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
 }
 
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One line of the presence log, when there is one; a failed write is dropped.
+    fn log(&self, mut line: Value) {
+        let mut file = self.log.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(file) = file.as_mut() {
+            line["t"] = json!(mailbox::now());
+            let _ = writeln!(file, "{line}");
+        }
     }
 
     fn presence(&self, state: &State, now: f64) -> Value {
@@ -130,7 +158,11 @@ impl Inner {
     fn write_presence(&self, state: &mut State, now: f64) -> Result<(), MailboxError> {
         let presence = self.presence(state, now);
         self.note(format!("write Presence busy={}", state.busy));
-        mailbox::write_message(&mailbox::presence_path(&self.root, &self.app, self.pid), "Presence", &presence)?;
+        let t0 = Instant::now();
+        let written = mailbox::write_message(&mailbox::presence_path(&self.root, &self.app, self.pid), "Presence", &presence);
+        let error = written.as_ref().err().map(ToString::to_string);
+        self.log(json!({"event": "presence", "by": writer(), "busy": state.busy, "took": seconds_since(t0), "error": error}));
+        written?;
         state.written = now;
         Ok(())
     }
@@ -160,6 +192,7 @@ impl Heartbeat {
         let beat = move || {
             let (lock, wake) = &*flag;
             let wait = Duration::from_secs_f64(every.min(1.0));
+            let mut slept = Instant::now();
             loop {
                 let stopped = lock.lock().unwrap_or_else(|e| e.into_inner());
                 let stopped = wake.wait_timeout_while(stopped, wait, |s| !*s).unwrap_or_else(|e| e.into_inner()).0;
@@ -167,8 +200,14 @@ impl Heartbeat {
                     return;
                 }
                 drop(stopped);
-                let now = mailbox::now();
+                let (woke, late) = (Instant::now(), slept.elapsed().as_secs_f64() - wait.as_secs_f64());
+                slept = woke;
                 let mut state = inner.lock();
+                let waited = seconds_since(woke);
+                if late > 1.0 || waited > 1.0 {
+                    inner.log(json!({"event": "slow beat", "late": (late * 1000.0).round() / 1000.0, "lock": waited}));
+                }
+                let now = mailbox::now();
                 if now - state.written >= every {
                     state.busy = true; // a tool runs: no other request can start (M13)
                     state.reason = mailbox::busy_reason(Some(&reason));
@@ -176,7 +215,7 @@ impl Heartbeat {
                 }
             }
         };
-        let thread = std::thread::Builder::new().name("dbmcp-heartbeat".into()).spawn(beat).ok();
+        let thread = std::thread::Builder::new().name(HEARTBEAT_THREAD.into()).spawn(beat).ok();
         Heartbeat { done, thread }
     }
 }
@@ -217,10 +256,23 @@ impl Listener {
             program,
             tools,
             state: Mutex::new(state),
+            log: Mutex::new(None),
             #[cfg(test)]
             trace: Mutex::new(Vec::new()),
         };
-        Ok(Listener { inner: Arc::new(inner), max_per_tick: AtomicUsize::new(1), heartbeat_s: Mutex::new(Some(mailbox::REFRESH_S)) })
+        let listener =
+            Listener { inner: Arc::new(inner), max_per_tick: AtomicUsize::new(1), heartbeat_s: Mutex::new(Some(mailbox::REFRESH_S)) };
+        if let Some(path) = std::env::var_os(PRESENCE_LOG).filter(|p| !p.is_empty()) {
+            let _ = listener.set_presence_log(Some(Path::new(&path))); // a diagnostic: a log that cannot open is none
+        }
+        Ok(listener)
+    }
+
+    /// Appends the presence log to `path` from now on (None: no log); `Listener::new` opens `$DBMCP_PRESENCE_LOG`.
+    pub fn set_presence_log(&self, path: Option<&Path>) -> io::Result<()> {
+        let file = path.map(|p| fs::OpenOptions::new().create(true).append(true).open(p)).transpose()?;
+        *self.inner.log.lock().unwrap_or_else(|e| e.into_inner()) = file;
+        Ok(())
     }
 
     pub fn root(&self) -> &Path {
@@ -390,10 +442,12 @@ impl Listener {
             app: &self.inner.app,
             pid: self.inner.pid,
         };
+        self.inner.log(json!({"event": "tool start", "tool": tool}));
         let outcome = {
             let _heartbeat = Heartbeat::start(&self.inner, tool, self.heartbeat_s());
             run(&call)
         };
+        self.inner.log(json!({"event": "tool end", "tool": tool, "took": seconds_since(t0)}));
         match outcome {
             Ok(outcome) => self.reply(&id, t0, outcome, busy),
             Err(Aborted) => Err(Stop::Aborted),
@@ -1033,6 +1087,54 @@ mod tests {
         let (fresh, busy_after) = beats(None);
         assert_eq!(fresh, BTreeSet::new());
         assert_eq!(busy_after, false);
+    }
+
+    #[test]
+    fn presence_log_says_who_wrote_and_what_failed() {
+        // plan item 50's diagnostic: one line per presence written (host or heartbeat), per tool start and end, and a
+        // heartbeat whose write failed says why; without a log nothing is written
+        let root = Root::new();
+        let log = root.join("presence-log.jsonl");
+        let listener = listener_with(&root, &["slow"]);
+        listener.set_heartbeat_s(Some(0.1));
+        listener.set_presence_log(Some(&log)).unwrap();
+        listener.start(mailbox::now()).unwrap();
+        let presence = mailbox::presence_path(&root, "daz", PID);
+        let id = send_with(&root, "slow", json!({}), 30.0);
+        let handled = listener
+            .tick(mailbox::now(), &mut free, &mut |_| {
+                sleep(Duration::from_millis(1300)); // a beat writes
+                {
+                    let _beats_wait = listener.inner.lock();
+                    fs::remove_file(&presence).unwrap();
+                    fs::create_dir(&presence).unwrap(); // the next beats cannot rename over a folder
+                }
+                sleep(Duration::from_millis(1300));
+                let _beats_wait = listener.inner.lock();
+                fs::remove_dir(&presence).unwrap();
+                Ok(Outcome::Content(json!([text_block("done")])))
+            })
+            .unwrap();
+        assert_eq!(handled, 1);
+        take(&root, &id);
+        let lines: Vec<Value> =
+            fs::read_to_string(&log).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let events: Vec<(&str, &str)> = lines
+            .iter()
+            .map(|l| (l["event"].as_str().unwrap(), l["by"].as_str().unwrap_or("")))
+            .collect();
+        assert_eq!(events.first(), Some(&("presence", "host")), "{events:?}"); // start
+        assert!(events.contains(&("tool start", "")) && events.contains(&("tool end", "")), "{events:?}");
+        let beats: Vec<&Value> = lines.iter().filter(|l| l["by"] == "beat").collect();
+        assert!(beats.iter().any(|b| b["error"].is_null()), "{beats:?}");
+        assert!(beats.iter().any(|b| b["error"].as_str().is_some_and(|e| !e.is_empty())), "{beats:?}");
+        assert!(lines.iter().all(|l| l["t"].as_f64().is_some_and(|t| t > 1.7e9)), "{lines:?}");
+        assert_eq!(lines.last().map(|l| (&l["event"], &l["by"])), Some((&json!("presence"), &json!("host")))); // reply
+        // negative control: a listener without a log writes none
+        let quiet = Root::new();
+        let listener = listener_with(&quiet, &["slow"]);
+        listener.start(mailbox::now()).unwrap();
+        assert!(!quiet.join("presence-log.jsonl").exists());
     }
 
     #[test]

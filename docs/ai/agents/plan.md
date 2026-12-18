@@ -187,7 +187,7 @@
     2. 29.2 另加：`work/` 里所有现有包新旧两版读出的记录完全相同，造出的测试包新旧两版写出的字节相同；G9 性能测试（`tests/blender/check_perf_g9.py`）在 5.2、5.3 读包加校验至少快 3 倍，导入结果不变，首次导入的峰值内存不高于现在。
     3. 29.4 之后仓库里不再有 `src/dbb_format/*.py`、`tools/validate.py`、`tools/fake_ifacialmocap.py`（`history.md` 除外）。
   - 已知代价：开着 Smart App Control 时，Blender 侧整个用不了（现在是纯 Python，SAC 下能用），只显示说明；Blender 开着时更新不了扩展；发布包要带 Linux 模块，等用户要发布时再定怎么编；工作量约 9500 行库代码加约 6000 行测试，分多次会话做。
-  - DazBlenderMCP：其余名字不变；从 29.1 起它从本仓库 `src` 导入时要先编好模块；29.2 它用正则读的版本号那行换位置，`tools/validate.py` 换成 `cargo xtask validate`；29.4 `synth` 的几个函数换成 `cargo xtask synth`。每处删除前先把替代用法写成文字发给它的会话，等它改好再删。
+  - DazBlenderMCP：其余名字不变；从 29.1 起它从本仓库 `src` 导入时要先编好模块；29.2 它用正则读的版本号那行换位置，`tools/validate.py` 换成 `cargo xtask validate`；29.4 `synth` 的几个函数换成 `cargo xtask synth`（2026-12-17 它的第 51 项又加了 `mixamo_skeleton`、`random_motion`、`bvh_text`，29.4 的替代用法要包括这三个）。每处删除前先把替代用法写成文字发给它的会话，等它改好再删。
 - 29.1 已完成（2026-12-17，7262f13、f788062、6c6ef6f，没有偏离）：9 个模块换成 Rust；`cargo xtask check`、`tests/blender` 的 39 个合成测试（5.2.6、5.3.1）、扩展 zip 装进临时配置（`tests/blender/check_ext_zip.py`，以后每批照跑）都通过，5.2 上扩展目录直接带 `.pyd` 能用（做法第 2 条要的实测）。Linux 和 CI 没验证（没有 Git remote）。和旧版的差异记为已知局限（08d13f2，“已答复”第 47 条）。实现中定的做法、数字和局限在 `history.md`。
 
 ### 第 30–32 项（2026-12-17 起草，同日确认）

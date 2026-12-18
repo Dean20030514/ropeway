@@ -69,7 +69,8 @@ starting work; the index at the end lists what else to read and when.
   (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaces
   `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, which stay until DazBlenderMCP has switched, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
-  `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, the `FORMAT_VERSION = "..."` line of `schema.py`
+  `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, `mixamo_skeleton(prefix)`,
+  `random_motion(skeleton, rng, frames)` and `bvh_text(skeleton, motion)` (its plan item 51, 2026-12-17), the `FORMAT_VERSION = "..."` line of `schema.py`
   (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
   `apply_motion`): `load_motion(context, path)` -> `(armature, warnings)`, `match_bones(motion, figure)` (`retarget`'s
   `bone_map` result plus `driven`), `mapping_of(motion, figure)`, `apply_motion(context, motion, figure, mapping,

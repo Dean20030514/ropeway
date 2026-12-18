@@ -299,20 +299,6 @@ fn deviation<'py>(
     Ok(d)
 }
 
-/// The rotation of a 4x4 matrix's linear part (polar decomposition M = R P, P symmetric), or None when that part
-/// is a rotation already (no scale to take out). Kept for nimation (still Python until plan item 29.3's second
-/// commit), as the Python module had it.
-#[pyfunction]
-fn _scale_free<'py>(py: Python<'py>, m: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyList>>> {
-    let a = rows::<3, 3>(m)?;
-    let zero = Num::Float(0.0);
-    let full: M4 = std::array::from_fn(|i| std::array::from_fn(|j| if i < 3 && j < 3 { a[i][j] } else { zero }));
-    match ok(py, P::scale_free(&full))? {
-        Some(r) => Ok(Some(PyList::new(py, r.iter().map(|row| PyList::new(py, row)).collect::<PyResult<Vec<_>>>()?)?)),
-        None => Ok(None),
-    }
-}
-
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pose")?;
     m.add(
@@ -332,6 +318,5 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(channels_from_local, &m)?)?;
     m.add_function(wrap_pyfunction!(channels_from_world, &m)?)?;
     m.add_function(wrap_pyfunction!(deviation, &m)?)?;
-    m.add_function(wrap_pyfunction!(_scale_free, &m)?)?;
     Ok(m)
 }

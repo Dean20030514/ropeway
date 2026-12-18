@@ -867,7 +867,7 @@ fn channel(cid: &str, entry: &Value, instance: bool) -> Result<Value> {
 
 fn material(mat_id: &str, channels: &Value, instance: bool) -> Result<Value> {
     let Value::Dict(chs) = channels else {
-        return Err(Error::Type(format!("'{}' object has no attribute 'items'", channels.type_name())));
+        return Err(Error::Attribute(format!("'{}' object has no attribute 'items'", channels.type_name())));
     };
     let mut m = vec![("id", s(mat_id))];
     if let Some(d) = chs.get("diffuse") {

@@ -17,9 +17,29 @@ pub fn field<'a>(d: &'a Value, key: &str) -> Result<&'a Value> {
     }
 }
 
+/// `d.get(key)` of a record: None when missing (`Some(Null)` for a None it holds), AttributeError when it is no dict
+pub fn get<'a>(d: &'a Value, key: &str) -> Result<Option<&'a Value>> {
+    match d {
+        Value::Dict(dict) => Ok(dict.get(key)),
+        v => Err(Error::Attribute(format!("'{}' object has no attribute 'get'", v.type_name()))),
+    }
+}
+
 /// A number as Python's arithmetic takes it (a bool is an int)
 pub fn number(v: &Value) -> Result<Num> {
     v.num_or_bool().ok_or_else(|| Error::Type(format!("unsupported operand type for arithmetic: '{}'", v.type_name())))
+}
+
+/// `float(v)`: a number (a bool too) or a str as Python parses it (ValueError), TypeError for anything else
+pub fn float(v: &Value) -> Result<f64> {
+    if let Some(n) = v.num_or_bool() {
+        return Ok(n.f());
+    }
+    match v {
+        Value::Str(s) => crate::text::parse_float(s)
+            .ok_or_else(|| Error::Value(format!("could not convert string to float: {}", crate::text::repr_str(s)))),
+        v => Err(Error::Type(format!("float() argument must be a string or a real number, not '{}'", v.type_name()))),
+    }
 }
 
 /// The numbers of a comparison `a <op> b` (Python's `TypeError` when either is not a number)
@@ -76,7 +96,7 @@ pub fn vec3(v: &Value) -> Result<[Num; 3]> {
 
 /// `a, b, ... = v` (exactly N items)
 pub fn unpack<const N: usize>(v: &Value) -> Result<[Value; N]> {
-    let xs = items(v)?;
+    let xs = items(v).map_err(|_| Error::Type(format!("cannot unpack non-iterable {} object", v.type_name())))?;
     if xs.len() != N {
         return Err(Error::Value(if xs.len() > N {
             format!("too many values to unpack (expected {N})")

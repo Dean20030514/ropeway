@@ -133,7 +133,7 @@ pub fn get<'a>(v: &'a Value, key: &str) -> Result<&'a Value> {
 fn get_opt<'a>(v: &'a Value, key: &str) -> Result<Option<&'a Value>> {
     match v {
         Value::Object(m) => Ok(m.get(key).filter(|x| !x.is_null())),
-        other => Err(Error::Type(format!("'{}' object has no attribute 'get'", type_name(other)))),
+        other => Err(Error::Attribute(format!("'{}' object has no attribute 'get'", type_name(other)))),
     }
 }
 

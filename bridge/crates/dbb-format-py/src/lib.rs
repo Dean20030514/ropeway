@@ -10,17 +10,21 @@
 use dbb_format::num::Num;
 use dbb_format::{Error, IoError};
 use pyo3::exceptions::{
-    PyException, PyIndexError, PyKeyError, PyOSError, PyOverflowError, PyTypeError, PyValueError, PyZeroDivisionError,
+    PyAttributeError, PyException, PyIndexError, PyKeyError, PyOSError, PyOverflowError, PyTypeError, PyValueError, PyZeroDivisionError,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyFloat, PyInt, PyList, PyTuple};
 
+mod animation;
+mod arkit;
 mod arrays;
 mod axes;
 mod camera;
 mod dson;
+mod facecap;
 mod formula;
 mod hd;
+mod ifacialmocap;
 mod lights;
 mod package;
 mod png;
@@ -54,6 +58,7 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
     match e {
         Error::Value(m) => PyValueError::new_err(m),
         Error::Type(m) => PyTypeError::new_err(m),
+        Error::Attribute(m) => PyAttributeError::new_err(m),
         Error::Key(k) => PyKeyError::new_err(k),
         Error::Index(m) => PyIndexError::new_err(m),
         Error::ZeroDivision(m) => PyZeroDivisionError::new_err(m),
@@ -67,16 +72,17 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Dson(m) => DsonError::new_err(m),
         Error::MorphMismatch(m) => MorphMismatch::new_err(m),
         Error::Package { message, errors } => package::package_error(py, message, errors),
-        Error::Struct(m) => module_error(py, "struct", m),
-        Error::Zlib(m) => module_error(py, "zlib", m),
+        Error::Struct(m) => module_error(py, "struct", "error", m),
+        Error::Zlib(m) => module_error(py, "zlib", "error", m),
+        Error::Csv(m) => module_error(py, "_csv", "Error", m),
         Error::Io { error, path } => os_error(py, &error, &path),
     }
 }
 
-/// `struct.error(m)`, `zlib.error(m)`
-fn module_error(py: Python<'_>, module: &str, m: String) -> PyErr {
+/// `struct.error(m)`, `zlib.error(m)`, `_csv.Error(m)` (`csv.Error`)
+fn module_error(py: Python<'_>, module: &str, class: &str, m: String) -> PyErr {
     let made = || -> PyResult<PyErr> {
-        let cls = py.import(module)?.getattr("error")?;
+        let cls = py.import(module)?.getattr(class)?;
         Ok(PyErr::from_value(cls.call1((m.clone(),))?))
     };
     made().unwrap_or_else(|e| e)
@@ -326,6 +332,10 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         dson::module(py)?,
         pose::module(py)?,
         sliders::module(py)?,
+        arkit::module(py)?,
+        facecap::module(py)?,
+        ifacialmocap::module(py)?,
+        animation::module(py)?,
     ];
     let mut names = Vec::new();
     for sub in &subs {

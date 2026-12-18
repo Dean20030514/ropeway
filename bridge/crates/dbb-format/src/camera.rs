@@ -307,7 +307,7 @@ pub fn daz_camera(settings: &Value, matrix: &Rows, size: [Num; 2]) -> Result<(Di
         _ => {
             let name = match kind {
                 Value::Str(s) => s.to_lowercase(),
-                v => return Err(Error::Type(format!("'{}' object has no attribute 'lower'", v.type_name()))),
+                v => return Err(Error::Attribute(format!("'{}' object has no attribute 'lower'", v.type_name()))),
             };
             return Err(Error::Value(format!("a {name} camera has no Daz counterpart")));
         }

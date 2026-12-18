@@ -12,13 +12,17 @@
 
 use std::fmt;
 
+pub mod animation;
+pub mod arkit;
 pub mod arrays;
 pub mod axes;
 pub mod buffers;
 pub mod camera;
 pub mod dson;
+pub mod facecap;
 pub mod formula;
 pub mod hd;
+pub mod ifacialmocap;
 pub mod json;
 pub mod lights;
 pub mod num;
@@ -43,6 +47,8 @@ pub mod value;
 pub enum Error {
     Value(String),
     Type(String),
+    /// AttributeError: a method the old code called on a record of the wrong type (`d.get` on a list, ...)
+    Attribute(String),
     /// KeyError for a missing record key (a str)
     Key(String),
     Index(String),
@@ -63,6 +69,8 @@ pub enum Error {
     /// `struct.error` and `zlib.error`, which the old code let through on a damaged file
     Struct(String),
     Zlib(String),
+    /// `csv.Error` (`_csv.Error`): a capture file the csv module could not read
+    Csv(String),
     /// a file that could not be read or written (OSError, FileNotFoundError, ...)
     Io { error: IoError, path: String },
 }
@@ -105,6 +113,7 @@ impl fmt::Display for Error {
         match self {
             Error::Value(m)
             | Error::Type(m)
+            | Error::Attribute(m)
             | Error::Index(m)
             | Error::ZeroDivision(m)
             | Error::Overflow(m)
@@ -117,7 +126,8 @@ impl fmt::Display for Error {
             | Error::Dson(m)
             | Error::MorphMismatch(m)
             | Error::Struct(m)
-            | Error::Zlib(m) => f.write_str(m),
+            | Error::Zlib(m)
+            | Error::Csv(m) => f.write_str(m),
             Error::Key(k) => write!(f, "{k:?}"),
             Error::Package { message, errors } => {
                 f.write_str(message)?;

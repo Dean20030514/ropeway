@@ -8,6 +8,7 @@ names, signatures, Python types and exceptions. What the functions compute is te
 
 import array
 import copy
+import csv
 import importlib
 import inspect
 import os
@@ -20,11 +21,12 @@ import unittest
 
 import _support
 import dbb_format
-from dbb_format import (_core, arrays, axes, camera, dson, formula, hd, lights, mailbox, package, png, pointcache, pose,
-                        retarget, rotation, schema, shells, sliders, strands, subd, synth)
+from dbb_format import (_core, animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights,
+                        mailbox, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders, strands,
+                        subd, synth)
 
 MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
-           "pointcache", "package", "camera", "dson", "pose", "sliders")
+           "pointcache", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation")
 
 # the signatures the Python modules had (plan item 29.1: Python names stay); cut's default was frozenset()
 SIGNATURES = {
@@ -121,14 +123,29 @@ SIGNATURES = {
              "deviation": f"(skeleton, pose, object_matrix={pose.IDENTITY!r}, centers=None)",
              "local_from_world": "(bone, parent, world)", "local_matrix": "(bone, bone_pose, center=None)",
              "mat_inverse": "(m)", "mat_mul": "(a, b)", "rigid_inverse": "(m)", "translation": "(t)",
-             "world_matrices": f"(skeleton, pose, object_matrix={pose.IDENTITY!r}, centers=None)",
-             # animation's until plan item 29.3's second commit moves it to Rust too
-             "_scale_free": "(m)"},
+             "world_matrices": f"(skeleton, pose, object_matrix={pose.IDENTITY!r}, centers=None)"},
     "sliders": {"channel_offsets": "(offset_channels, values)", "group_key": "(path)", "helper_name": "(bone, role)",
                 "helper_scale": "(entry, values)", "hidden_name": "(cid)", "modifier_name": "(control_id, figure_name)",
                 "own_pose": "(pose, formulas, own=None)", "own_scale": "(channels, scale)", "property_name": "(name)",
                 "scale_helpers": "(bones, scale_channels)", "scale_values": "(formulas, own=None)",
                 "slider_ids": "(controls)"},
+    # plan item 29.3's second commit; the old private helpers (facecap._rx, _ry, _rz, _BY_LOWER, _TIMECODE,
+    # animation._closure, _flat, _uniform_scale) had no user outside their modules and are gone
+    "arkit": {"from_properties": "(props)", "layer": "(controls, figure_name, table=None)",
+              "own_property": "(slider_id)", "own_value": "(user, target, values)",
+              "own_values": "(user, targets, values)", "to_properties": "(lay)"},
+    "facecap": {"angle_between": "(a, b)", "apply": "(m, v)", "arkit_name": "(column)", "axis_angle": "(m)",
+                "calibrate": "(cap, row)", "facecap_rotation": "(x, y, z)", "frames": "(times, fps, start)",
+                "llf_rotation": "(yaw, pitch, roll)", "matmul": "(a, b)", "mirrored": "(name)",
+                "read_capture": "(text)", "read_facecap": "(text)", "read_llf": "(text)", "rotation": "(axis, angle)",
+                "split_rotation": "(m, fractions)", "swap_sides": "(cap)", "timecode_parts": "(tc)",
+                "timecode_rate": "(frame_fields)", "transpose": "(a)"},
+    "ifacialmocap": {"parse_frame": "(data)", "slots": "(previous, count, now)"},
+    "animation": {"animated": "(rec, count)", "channel_record": "(key, values)", "family_skeleton": "(family)",
+                  "figure_keys": "(family, chains, count, label=None)", "frames": "(timeline)",
+                  "pose_properties": "(bone_poses)", "property_key": "(ch)", "same": "(a, b, eps=1e-09)",
+                  "series": "(values, count)", "to_channels": "(static, per_frame)", "varies": "(values, eps=1e-09)",
+                  "world_series": "(obj, count)"},
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
@@ -161,6 +178,11 @@ CONSTANTS = {
              "DUF_FILE_VERSION": str, "POSE_CHANNELS": tuple, "UBER_CHANNELS": dict, "UBER_TYPE": dict},
     "pose": {"IDENTITY": tuple},
     "sliders": {"NAME_BYTES": int, "SAME": float},
+    "arkit": {"GENESIS9": dict, "NAMES": tuple},
+    "facecap": {"FACECAP_FIXED": int, "HEAD_SPLIT": tuple, "LLF_EYES": tuple, "LLF_FIXED": tuple, "LLF_HEAD": tuple,
+                "RATES": tuple},
+    "ifacialmocap": {"MAX_DATAGRAM": int, "PORT": int, "RATE": int, "START": str, "TCP_END": str, "TOKEN": str},
+    "animation": {"KINDS": tuple, "SAME": float, "UNIFORM": float},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
           ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
@@ -544,6 +566,73 @@ class ModulesTest(unittest.TestCase):
             path.write_bytes(b'{"a": 1,}')
             with self.assertRaises(ValueError):
                 dson.read_dson(path)
+
+    def test_arkit(self):
+        controls = [{"id": "Genesis9:facs_bs_JawOpen", "min": 0.0, "max": 1.0, "clamped": True, "slider": True}]
+        self.assertEqual(arkit.layer(controls, "Genesis9")["names"], ["jawOpen"])
+        saved = arkit.GENESIS9
+        try:  # layer's default table is the module's GENESIS9 when it is called
+            arkit.GENESIS9 = {"jawOpen": ("facs_bs_Other", 1.0)}
+            self.assertEqual(arkit.layer(controls, "Genesis9")["names"], [])
+        finally:
+            arkit.GENESIS9 = saved
+        with self.assertRaisesRegex(AttributeError, "'list' object has no attribute 'get'"):
+            arkit.layer([["jawOpen"]], "Genesis9")
+        jaw = {"id": "J", "min": 0, "max": 1, "clamped": True, "terms": [["jawOpen", 1.0]]}
+        self.assertIs(type(arkit.own_value(0.5, jaw, {"jawOpen": 1.0})), int)
+        self.assertIs(arkit.own_value(0.5, dict(jaw, max=True), {"jawOpen": 1.0}), True)  # the bound that wins, as given
+        self.assertIs(arkit.own_values({"J": 0.5}, [dict(jaw, max=True)], {"jawOpen": 1.0})["J"], True)
+        with self.assertRaisesRegex(TypeError, "can't multiply sequence"):
+            arkit.own_value(0.0, dict(jaw, terms=[["jawOpen", "1"]]), {})
+
+    def test_facecap(self):
+        values, head = synth.capture_curves(3)
+        cap = facecap.read_capture(synth.llf_csv(values, head)[0])
+        swapped = facecap.swap_sides(cap)
+        self.assertIs(swapped["names"]["eyeBlinkRight"], cap["names"]["eyeBlinkLeft"])  # the same lists, moved
+        self.assertEqual((swapped["times"], swapped["format"]), (cap["times"], cap["format"]))
+        self.assertIn("eyeBlinkLeft", cap["names"])  # the capture given is left as it was
+        cal = facecap.calibrate(cap, 1)
+        self.assertEqual(set(cal["names"]), set(cap["names"]))
+        with self.assertRaisesRegex(ValueError, "neutral row 4 is not in the file"):
+            facecap.calibrate(cap, 3)
+        with self.assertRaises(csv.Error):  # read with Python's csv module's rules: its error
+            facecap.read_capture("Timecode,BlendShapeCount,EyeBlinkLeft\n" + "x" * 131073 + "\n")
+        with self.assertRaisesRegex(TypeError, "must be real number, not str"):
+            facecap.rotation([0.0, 1.0, 0.0], "1")
+        with self.assertRaisesRegex(TypeError, "bad operand type for unary -: 'str'"):
+            facecap.llf_rotation("1", 0.0, 0.0)
+        self.assertIs(type(facecap.llf_rotation(0, 0, 0)), list)
+
+    def test_ifacialmocap(self):
+        values, head = synth.capture_curves(2)
+        data, sent = synth.ifacialmocap_frame(values, 0, head)
+        self.assertIs(type(data), bytes)
+        self.assertEqual(ifacialmocap.parse_frame(data)["names"], sent)  # bytes, as a socket gives them
+        self.assertEqual(ifacialmocap.parse_frame(bytearray(b"jawOpen&40"))["names"], {"jawOpen": 0.4})
+        empty = ifacialmocap.parse_frame(b"\xff\xfe|||")  # not UTF-8: replaced, not refused
+        self.assertEqual((empty["names"], empty["head"]), ({}, None))
+
+    def test_animation(self):
+        manifest, objects = synth.cube_figure_package(sliders=True, graft=True, animated=True)
+        fig, cap = objects["CubeFigure"], objects["CubeCap"]
+        chains = {"CubeFigure": [fig], "CubeCap": [cap, fig]}
+        count = manifest["timeline"]["frame_count"]
+        keys = animation.figure_keys([fig, cap], chains, count)
+        self.assertIs(type(keys["driven"]), set)
+        self.assertIn(("tip", "rotation", "x"), keys["driven"])
+        self.assertIs(type(keys["bones"][("upper", "rotation")]), list)
+
+        class Missing(dict):
+            def __getitem__(self, k):
+                raise LookupError(f"no chain {k}")
+
+        with self.assertRaisesRegex(LookupError, "no chain CubeFigure"):  # `chains` is read with chains[id]
+            animation.figure_keys([fig, cap], Missing(), count)
+        self.assertEqual(animation.varies([]), False)
+        self.assertEqual(animation.same([[1, 2]], [(1.0, 2.0)]), True)
+        with self.assertRaises(TypeError):  # a str is no sequence of numbers here
+            animation.same("ab", "ab")
 
 if __name__ == "__main__":
     unittest.main()

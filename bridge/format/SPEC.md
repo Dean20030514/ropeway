@@ -634,9 +634,9 @@ scene can turn one channel's off (plan item 17.3).
 Plan item 9.3: Apple's 52 face-capture names (ARKit `ARFaceAnchor.BlendShapeLocation`, e.g. `eyeBlinkLeft`, `jawOpen`;
 Left and Right are the face's own sides) as an extra layer on a figure's sliders. Nothing in the package changes:
 importers find the names' sliders among the figure's (and its followers') slider Controls by Daz modifier name
-(`sliders.modifier_name`), using the table `GENESIS9` in `src/dbb_format/arkit.py`. Each name adds `weight * value`
-(weight +1 or -1; two names of a direction pair, e.g. `jawLeft` and `jawRight`, reach one signed control) to the own
-value of its slider:
+(`sliders.modifier_name`), using the table `GENESIS9` in `crates/dbb-format/src/arkit.rs` (`dbb_format.arkit`). Each
+name adds `weight * value` (weight +1 or -1; two names of a direction pair, e.g. `jawLeft` and `jawRight`, reach one
+signed control) to the own value of its slider:
 
     own value = clamp(user's value + sum of weight * name, min, max)    (clamp if the slider is clamped)
 
@@ -646,8 +646,8 @@ a figure some of whose names reach no slider (their groups were not exported) ge
 "Blender to Daz" writes that sum as the slider's own value (see "Sliders"), so Daz shows the same face with no ARKit
 names of its own.
 
-Face capture recordings (plan item 9.3b; read by `src/dbb_format/facecap.py`, keyed by the Blender extension's
-`capture.import_capture`) are not part of a package. Two kinds, told apart by the first line:
+Face capture recordings (plan item 9.3b; read by `crates/dbb-format/src/facecap.rs` (`dbb_format.facecap`), keyed by
+the Blender extension's `capture.import_capture`) are not part of a package. Two kinds, told apart by the first line:
 
 - Live Link Face (Epic Games) CSV: header `Timecode,BlendShapeCount,<the 52 names, UpperCamel>,HeadYaw,HeadPitch,
   HeadRoll,LeftEyeYaw,...,RightEyeRoll`; timecode `HH:MM:SS:FF.fff`, FF read at the smallest of 24, 25, 30, 48, 50, 60,
@@ -664,8 +664,9 @@ Cap `Rx(x) Ry(y) Rz(z)` (x chin down, y to the figure's left, z top to the right
 read them, not yet checked against a real recording. On request the rotation, relative to the chest, is shared out
 over Genesis 9's neck1, neck2 and head (0.4, 0.4, 0.2) as turns about its own axis, each seen in the bone's rest frame.
 
-iFacialMocap live (plan item 9.3c; `src/dbb_format/ifacialmocap.py`, the Blender extension's `live.py`), from the app's
-developer page: the computer sends `iFacialMocap_sahuasouryya9218sauhuiayeta91555dy3719|sendDataVersion=v2` by UDP to
+iFacialMocap live (plan item 9.3c; `crates/dbb-format/src/ifacialmocap.rs` (`dbb_format.ifacialmocap`), the Blender
+extension's `live.py`), from the app's developer page: the computer sends
+`iFacialMocap_sahuasouryya9218sauhuiayeta91555dy3719|sendDataVersion=v2` by UDP to
 the phone's port 49983, and the phone sends one text frame per datagram to the computer's port 49983, 60 a second:
 `name&value` entries (`name-value` without the version suffix; values 0 to 100, sides `_L`/`_R`) separated by `|`, then
 `=head#rx,ry,rz,px,py,pz`, `rightEye#x,y,z`, `leftEye#x,y,z` (degrees). Names are matched as in recordings, values

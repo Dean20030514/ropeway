@@ -11,7 +11,7 @@
 //! (daz-run --repo-scripts, DBMCP_SCRIPTS); the installed dsp_DazBlenderMCP.dll must be there (plan item 13's build or
 //! later: its presence must list the catalog's tools, which the check asserts), and one that differs from build/ is
 //! said, not refused. DazBlenderBridge's Daz scripts and Blender extension come from its repository (--bridge, default
-//! ..\DazBlenderBridge; --bridge-scripts, and the check's Blenders assemble its extension into their throwaway
+//! ..\bridge; --bridge-scripts, and the check's Blenders assemble its extension into their throwaway
 //! profiles), never from the Ferry installed in the user's real setup. The run goes through daz-run (instance McItem19,
 //! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
 //! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation and its own DBB_MAILBOX).

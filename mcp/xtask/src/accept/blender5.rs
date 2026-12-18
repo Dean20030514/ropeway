@@ -6,7 +6,7 @@
 //!
 //! Each version in turn, never two at once, with a window opened behind other windows, running
 //! tests/blender/item5a_scene.py, which installs this repository's extension and DazBlenderBridge's (assembled from
-//! --bridge by its `cargo xtask build-blender-ext`, default ..\DazBlenderBridge) into the throwaway profile. Besides
+//! --bridge by its `cargo xtask build-blender-ext`, default ..\bridge) into the throwaway profile. Besides
 //! crate::live::blender's isolation every Blender gets DBB_MAILBOX inside its run folder. The Tester reads the scene
 //! back with run_blender_python (switched on by the scene script's test timer, as the user would), each driver with
 //! its own scene state. What a driver keeps besides its checks goes into <run>/record.json.
@@ -98,7 +98,7 @@ fn said(e: String) -> u8 {
 }
 
 /// --package <folder> (default `newest`, and without one `no_package` is said), --bridge <repository> (default
-/// ..\DazBlenderBridge; it must hold `needs`) and --versions; else exit code 2.
+/// ..\bridge; it must hold `needs`) and --versions; else exit code 2.
 pub fn options(mut args: Vec<String>, newest: Option<PathBuf>, no_package: &str, needs: &str) -> Result<Options, u8> {
     let package = util::take_value(&mut args, "--package").map_err(said)?;
     let bridge = util::take_value(&mut args, "--bridge").map_err(said)?;
@@ -108,7 +108,7 @@ pub fn options(mut args: Vec<String>, newest: Option<PathBuf>, no_package: &str,
         return Err(2);
     };
     let root = util::root();
-    let bridge = bridge.map_or_else(|| root.parent().unwrap_or(&root).join("DazBlenderBridge"), PathBuf::from);
+    let bridge = bridge.map_or_else(|| root.parent().unwrap_or(&root).join("bridge"), PathBuf::from);
     if !bridge.join(needs).is_file() {
         println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.display());
         return Err(2);

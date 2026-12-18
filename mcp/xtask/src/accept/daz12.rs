@@ -9,7 +9,7 @@
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Item 12 changes only the server, so the
 //! installed plugin is what it checks. The run goes through daz-run (instance Mc<Item>, removed afterwards) with
-//! tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\DazBlenderBridge)
+//! tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge)
 //! and the check `accept daz-check <item>`, which starts that Blender in a throwaway profile on the run's mailbox
 //! (tests/blender/item5a_scene.py, with crate::live::blender's isolation and DBB_MAILBOX inside the run folder). Content
 //! is read from the user's content library, never written there; packages and the content directory the morph goes to

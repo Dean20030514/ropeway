@@ -10,7 +10,7 @@
 //! work/blender-runs/item5d-*), naming the animated packages Blender sent and their temporary content directory (inside
 //! that run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. The
 //! run (instance McItem5d) goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5d`;
-//! DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\DazBlenderBridge, from its commit 57d57e2 on:
+//! DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge, from its commit 57d57e2 on:
 //! earlier loaders leave the play range cut to the package's frames after undo). Genesis 9 is read from the user's
 //! content library, never written there. Afterwards, with Daz closed: the scene script cleared the scene, the real
 //! profile and DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone.

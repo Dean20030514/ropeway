@@ -52,7 +52,7 @@ CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", 
 ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz",
           "edit_shader"} | CONFIRMED  # not idempotent
 DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
-BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "DazBlenderBridge")
+BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "bridge")  # DazBlenderBridge, next to mcp\
 
 
 def constants(name, text=None):
@@ -915,7 +915,7 @@ class BlenderExtensionTest(unittest.TestCase):
         bake = os.path.join(BRIDGE_REPO, "blender", "dbb_bridge", "bake.py")
         schema = os.path.join(BRIDGE_REPO, "crates", "dbb-format", "src", "schema.rs")
         if not (os.path.isfile(bake) and os.path.isfile(schema)):
-            self.skipTest("DazBlenderBridge is not next to this repository")
+            self.skipTest("DazBlenderBridge is not at ..\\bridge")
         with open(bake, encoding="utf-8") as f:
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:

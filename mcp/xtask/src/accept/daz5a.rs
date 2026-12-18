@@ -8,7 +8,7 @@
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Each run goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 5a`:
-//!   main (instance McItem5a): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\DazBlenderBridge,
+//!   main (instance McItem5a): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge,
 //!       daz/Scripts/DazBlenderBridge); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
 //!       imports next. Content is read from the user's content library, never written there.
 //!   missing (instance McItem5aNone): DBB_SCRIPTS is a folder without them; export_to_blender says so. Then the same
@@ -61,7 +61,7 @@ const MODES: [&str; 3] = ["main", "missing", "cameras"];
 
 // ---------------------------------------------------------------- what the drivers of items 5a to 5d share
 
-/// DazBlenderBridge's repository (--bridge, default ..\DazBlenderBridge) and its Daz scripts.
+/// DazBlenderBridge's repository (--bridge, default ..\bridge) and its Daz scripts.
 pub struct Bridge {
     pub repo: PathBuf,
     pub scripts: PathBuf,
@@ -72,7 +72,7 @@ impl Bridge {
     pub fn take(args: &mut Vec<String>) -> Result<Bridge, u8> {
         let repo = match util::take_value(args, "--bridge") {
             Ok(Some(r)) => std::path::absolute(&r).unwrap_or_else(|_| PathBuf::from(r)),
-            Ok(None) => util::root().parent().expect("the repository's parent folder").join("DazBlenderBridge"),
+            Ok(None) => util::root().parent().expect("the repository's parent folder").join("bridge"),
             Err(e) => {
                 println!("{e}");
                 return Err(2);

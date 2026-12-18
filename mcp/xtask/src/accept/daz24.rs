@@ -10,7 +10,7 @@
 //! --before names the commit whose server, Daz tool script and Blender extension answer "before" (default BEFORE: the
 //! last one before the results part); it is extracted with git archive into work/item24-before. The run goes through
 //! daz-run --scripts-folder work/item24-scripts (instance McItem24, removed afterwards) with tests/daz/item5a_scene.dsa,
-//! DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\DazBlenderBridge), and the check
+//! DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge), and the check
 //! `accept daz-check 24`, which swaps the tool script in that folder between the calls. No install check: the
 //! installed plugin only has to list the tools (find_properties: plan item 22 or later); the tool scripts come from the
 //! folder. Content is read from the user's content library, never written there.
@@ -153,9 +153,10 @@ pub fn main(mut args: Vec<String>) -> u8 {
 fn extract(commit: &str, folder: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(folder);
     fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let (top, tree) = archive_source(commit)?;
     let tar = folder.with_extension("tar");
-    let out = Command::new("git").arg("-C").arg(util::root()).args(["archive", "--format=tar", "-o"]).arg(&tar)
-        .args([commit, "src", "blender", "daz/plugin/scripts"]).output().map_err(|e| format!("git: {e}"))?;
+    let out = Command::new("git").arg("-C").arg(top).args(["archive", "--format=tar", "-o"]).arg(&tar)
+        .args([tree.as_str(), "src", "blender", "daz/plugin/scripts"]).output().map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
         return Err(format!("git archive {commit}: {}", String::from_utf8_lossy(&out.stderr)));
     }
@@ -169,6 +170,24 @@ fn extract(commit: &str, folder: &Path) -> Result<(), String> {
         return Err(format!("tar {}: {}", tar.display(), String::from_utf8_lossy(&out.stderr)));
     }
     Ok(())
+}
+
+/// Where to run `git archive` for `commit`, and the tree to give it, so that this side's paths (src, blender, ...)
+/// are relative to that tree: the repository's top folder, and the commit itself when it is from before plan item 55
+/// merged this repository into DazBlender (its files are at its root), else its tree under this side's folder
+/// (`<commit>:mcp`). Inside mcp\ paths are relative to mcp/, which a commit from before the merge does not have
+/// (git archive exits 128).
+fn archive_source(commit: &str) -> Result<(PathBuf, String), String> {
+    let git = |args: &[&str]| -> Result<Option<String>, String> {
+        let out = Command::new("git").arg("-C").arg(util::root()).args(args).output().map_err(|e| format!("git: {e}"))?;
+        Ok(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()))
+    };
+    let top = git(&["rev-parse", "--show-toplevel"])?.ok_or("git rev-parse --show-toplevel failed")?;
+    let side = git(&["rev-parse", "--show-prefix"])?.unwrap_or_default();
+    let tree = format!("{commit}:{}", side.trim_end_matches('/'));
+    // no ^{tree} after it: everything after the colon is the path
+    let under_side = !side.is_empty() && git(&["rev-parse", "--verify", "--quiet", &tree])?.is_some();
+    Ok((PathBuf::from(top), if under_side { tree } else { commit.to_string() }))
 }
 
 // ---------------------------------------------------------------- comparing the answers
@@ -511,5 +530,18 @@ mod tests {
         assert_eq!(py_repr(&json!({"object": "it's"})), r#"{'object': "it's"}"#);
         assert_eq!(py_repr(&json!("C:/a\\b\n")), r"'C:/a\\b\n'");
         assert_eq!(py_repr(&json!([true, null, 2])), "[True, None, 2]");
+    }
+
+    #[test]
+    fn a_commit_from_before_the_merge_and_one_after_it_are_both_extracted() {
+        // plan item 55: BEFORE has this side's files at its root, HEAD under mcp/
+        for commit in [BEFORE, "HEAD"] {
+            let dir = util::TempDir::new("xtask-daz24-").unwrap();
+            let folder = dir.path().join("before");
+            extract(commit, &folder).unwrap_or_else(|e| panic!("{commit}: {e}"));
+            assert!(folder.join("src").join("dbmcp").join("__init__.py").is_file(), "{commit}");
+            assert!(folder.join("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa").is_file(), "{commit}");
+            assert!(folder.join("blender").join("dazblender_mcp").is_dir(), "{commit}");
+        }
     }
 }

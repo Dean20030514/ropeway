@@ -1,8 +1,9 @@
 # AGENTS.md
 
-Rules for coding agents in this repository: "AI to DAZ" and "AI to Blender", one MCP server that lets AI assistants
-operate Daz Studio 6 and Blender 5.x through a local channel of our own. Read the plan (`docs/ai/agents/plan.md`)
-before starting work; the index at the end lists what else to read and when.
+Rules for coding agents in `mcp\` of the DazBlender repository ("this repository" below; the root `AGENTS.md` has
+the rules for both sides): "AI to DAZ" and "AI to Blender", one MCP server that lets AI assistants operate Daz
+Studio 6 and Blender 5.x through a local channel of our own. Read the plan (`docs/ai/agents/plan.md`) before
+starting work; the index at the end lists what else to read and when.
 
 ## Safety: the user's real Daz, Blender and MCP clients
 
@@ -112,7 +113,7 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   DAZ Script reference (index below): DS6 has broken calls (`new DzVec3(x,y,z)`, `include()`, `DzScript.result()`).
 
 Blender and Daz live checks are heavy: one at a time, never in subagents. A one-off headless Blender script can use the
-sibling's driver, run from `..\DazBlenderBridge`: `cargo xtask blender-run [--version 5.2|5.3|all] <script.py> [-- args]`
+sibling's driver, run from `..\bridge`: `cargo xtask blender-run [--version 5.2|5.3|all] <script.py> [-- args]`
 (its `tools/blender_run.py` until its commit `79b920e`, 2026-12-16).
 
 - A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
@@ -128,9 +129,10 @@ sibling's driver, run from `..\DazBlenderBridge`: `cargo xtask blender-run [--ve
 
 ## Sibling repositories
 
-`..\DAZ汉化` (the Chinese translation of Daz Studio) and `..\DazBlenderBridge` (one-click Daz-to-Blender send) share
-this machine's Daz Studio and often have sessions of their own running. A change one of them needs goes to its
-session as text when it has one (user decision, 2026-12-05).
+`..\..\DAZ汉化` (the Chinese translation of Daz Studio, a repository of its own) and `..\bridge` (DazBlenderBridge,
+one-click Daz-to-Blender send; in this repository since 2026-12-18) share this machine's Daz Studio and often have
+sessions of their own running. A change DAZ汉化 needs goes to its session as text when it has one (user decision,
+2026-12-05); when to edit `bridge\` directly: the root AGENTS.md (user decision 2026-12-17).
 
 - The user's real Daz has DAZ汉化 installed: a `.qm` in the real profile plus a runtime plugin loaded from the real
   `StartupScript.dsa`. Isolated instances use that `.qm` for `tr()` but not the plugin, so property labels, enum
@@ -157,8 +159,9 @@ session as text when it has one (user decision, 2026-12-05).
 
 ## Human decisions
 
-- 2026-12-05: "AI to DAZ" and "AI to Blender" are one repository, `DazBlenderMCP`, next to `..\DazBlenderBridge` and
-  `..\DAZ汉化`; license GPL-3.0-or-later.
+- 2026-12-05: "AI to DAZ" and "AI to Blender" are one project, `DazBlenderMCP`; license GPL-3.0-or-later. It was a
+  repository of its own next to DazBlenderBridge until 2026-12-18, and is `mcp\` of the DazBlender repository since
+  (user decision 2026-12-17, the root plan's items 55-58).
 - 2026-12-05: own implementation, without DazScriptServer (third-party, AGPL, every Daz instance shares its API token)
   or any other third-party bridge. The DazBlenderBridge plan (item 7) designs its local mailbox channel so this project
   can reuse it.
@@ -218,6 +221,6 @@ session as text when it has one (user decision, 2026-12-05).
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |
-| `..\DazBlenderBridge\format\SPEC.md`, section "Mailbox" | Before designing or changing the channel between the server and Daz Studio or Blender. |
-| `..\DazBlenderBridge\docs\ai\agents\live-testing.md` | Before starting Daz or Blender, reading the real profiles, or writing Daz Script (DS 6.26 findings). |
+| `..\bridge\format\SPEC.md`, section "Mailbox" | Before designing or changing the channel between the server and Daz Studio or Blender. |
+| `..\bridge\docs\ai\agents\live-testing.md` | Before starting Daz or Blender, reading the real profiles, or writing Daz Script (DS 6.26 findings). |
 | `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest\docs\DAZScript\class_*.html` | Before using a DAZ Script class or method in the tool script: confirm it exists in DS6 (read only; never copy the SDK into the repository). |

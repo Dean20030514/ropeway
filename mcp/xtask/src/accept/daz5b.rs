@@ -10,7 +10,7 @@
 //! work/blender-runs/item5b-*), naming the packages Blender sent and their temporary content directory (inside that
 //! run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. Each run
 //! goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5b`:
-//!   main (instance McItem5b): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\DazBlenderBridge,
+//!   main (instance McItem5b): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge,
 //!       daz/Scripts/DazBlenderBridge); Genesis 9 is read from the user's content library, never written there; the
 //!       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
 //!   missing (instance McItem5bNone): DBB_SCRIPTS is a folder without them; load_from_blender says so.

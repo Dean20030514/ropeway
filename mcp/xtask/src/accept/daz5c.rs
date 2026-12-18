@@ -8,7 +8,7 @@
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run (instance McItem5c) goes through
 //! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; DBB_SCRIPTS is DazBlenderBridge's Daz
-//! scripts (--bridge, default ..\DazBlenderBridge, which must write exchange format 0.10 or later). export_to_blender
+//! scripts (--bridge, default ..\bridge, which must write exchange format 0.10 or later). export_to_blender
 //! writes <run>/pkg-anim (with animation) and <run>/pkg-still, which `cargo xtask accept blender 5c` imports next.
 //! Content is read from the user's content library, never written there. Afterwards, with Daz closed: the scene script
 //! cleared the scene, the real profile and DazScriptServer's settings and token file are unchanged, and the instance

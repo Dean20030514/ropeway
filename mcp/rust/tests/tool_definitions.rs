@@ -17,6 +17,7 @@
 
 mod common;
 
+use common::truthy;
 use dbmcp_mailbox::mailbox::APPS;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -161,18 +162,6 @@ fn visible(app: &str) -> String {
     serde_json::to_string(&tools).unwrap()
 }
 
-/// Python's truth of a value.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
-}
-
 /// What `common::tool_with` (until plan item 37 tests/tooldefs.py's `tool()`) builds from a definition's own fields.
 fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
     let field = |k: &str| t.get(k).cloned().ok_or_else(|| format!("KeyError({k:?})"));
@@ -182,7 +171,7 @@ fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
     let schema = t.get("inputSchema").and_then(Value::as_object).unwrap_or(&empty);
     let confirm = t.get("_confirm").cloned().unwrap_or(Value::Null);
     let mut props = schema.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
-    if truthy(Some(&confirm)) {
+    if truthy(&confirm) {
         props.shift_remove("confirm"); // tool() adds it
     }
     let timeout_s = match t.get("_timeout_s") {
@@ -195,13 +184,13 @@ fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
     let (mut read_only, mut destructive, mut idempotent) = (hint("readOnlyHint"), hint("destructiveHint"), hint("idempotentHint"));
     let mut rebuilt_schema = Map::new();
     rebuilt_schema.insert("type".into(), json!("object"));
-    if truthy(Some(&confirm)) {
+    if truthy(&confirm) {
         props.insert("confirm".into(), json!({"type": "string", "maxLength": 64}));
         (read_only, destructive, idempotent) = (json!(false), json!(true), json!(false));
     }
     rebuilt_schema.insert("properties".into(), Value::Object(props));
     rebuilt_schema.insert("additionalProperties".into(), json!(false));
-    if let Some(required) = schema.get("required").filter(|r| truthy(Some(r))) {
+    if let Some(required) = schema.get("required").filter(|r| truthy(r)) {
         rebuilt_schema.insert("required".into(), required.clone());
     }
     let mut out = json!({
@@ -211,10 +200,10 @@ fn rebuild(t: &Map<String, Value>) -> Result<Value, String> {
         "_runs": t.get("_runs").cloned().unwrap_or(Value::Null), "_timeout_s": timeout_s, "_confirm": confirm,
         "_detach": t.get("_detach").cloned().unwrap_or(Value::Null),
     });
-    if truthy(t.get("_stop")) {
+    if t.get("_stop").is_some_and(truthy) {
         out["_stop"] = json!(true);
     }
-    if truthy(Some(&confirm)) {
+    if truthy(&confirm) {
         out["_meta"] = json!({"anthropic/requiresUserInteraction": true});
     }
     Ok(out)

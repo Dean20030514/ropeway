@@ -19,6 +19,7 @@
 
 use crate::catalog;
 use crate::util::{self, TempDir, take_value};
+use dbmcp_mailbox::text::truthy;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,18 +38,6 @@ fn empty() -> &'static Args {
 /// A call's arguments (an empty object when they are missing or not an object).
 fn args(call: &Value) -> &Args {
     call.get("arguments").and_then(Value::as_object).unwrap_or(empty())
-}
-
-/// Python's truth of a JSON value.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// `str(value or "").replace("\\", "/").lower()`.

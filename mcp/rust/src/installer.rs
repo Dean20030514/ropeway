@@ -22,7 +22,7 @@
 //! Messages for users are Simplified Chinese.
 
 use crate::toml::{self, Table, Toml};
-use crate::text::{plain, pretty};
+use crate::text::{plain, pretty, truthy};
 use crate::{mailbox, text};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -647,35 +647,14 @@ pub fn utc_time(text: &str) -> Option<SystemTime> {
         return None;
     }
     let nanos: u32 = format!("{fraction:0<9}")[..9].parse().ok()?;
-    let secs = u64::try_from(days_from_civil(y, m, d) * 86400 + h * 3600 + mi * 60 + s).ok()?;
+    let secs = u64::try_from(mailbox::days_from_civil(y, m, d) * 86400 + h * 3600 + mi * 60 + s).ok()?;
     Some(SystemTime::UNIX_EPOCH + Duration::new(secs, nanos))
-}
-
-/// Days since 1970-01-01 of a date of the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
-}
-
-/// The date of a day counted from 1970-01-01 (civil_from_days).
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 /// `t` as the local "YYYY-MM-DD HH:MM", for messages.
 fn shown_time(t: SystemTime) -> String {
     let secs = win::to_local(t).duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    let (y, m, d) = mailbox::civil(secs.div_euclid(86_400));
     let s = secs.rem_euclid(86_400);
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", s / 3600, s / 60 % 60)
 }
@@ -1271,6 +1250,12 @@ impl Client {
         servers.as_object().cloned().unwrap_or_default()
     }
 
+    /// The entries registered in `path`: none when it is missing or empty.
+    fn servers_in(self, path: &Path) -> Step<Map<String, Value>> {
+        let (text, _) = read_text(path)?;
+        Ok(text.filter(|t| !t.is_empty()).map(|t| self.read_servers(&t)).unwrap_or_default())
+    }
+
     /// Register the entries; returns notes for the user.
     fn install(self, env: &Env, entries: &Entries) -> Step<Vec<String>> {
         if self == Client::Claude {
@@ -1346,13 +1331,11 @@ impl Client {
     fn registered(self, env: &Env) -> Step<(Registered, Vec<String>)> {
         if self == Client::Claude {
             let data = claude_read(env)?;
-            let servers = data.get("mcpServers").and_then(Value::as_object).cloned().unwrap_or_default();
-            return Ok((vec![(claude_config(env), servers)], claude_shadows(&data)));
+            return Ok((vec![(claude_config(env), claude_servers(&data))], claude_shadows(&data)));
         }
         if self == Client::Desktop {
             let Some((chosen, others)) = desktop_configs(env) else { return Ok((Vec::new(), Vec::new())) };
-            let (text, _) = read_text(&chosen)?;
-            let servers = text.filter(|t| !t.is_empty()).map(|t| self.read_servers(&t)).unwrap_or_default();
+            let servers = self.servers_in(&chosen)?;
             let mut notes: Vec<String> = others
                 .iter()
                 .map(|p| format!("另有一份 Claude 桌面版的配置 {}，比它读的那份旧，没有检查（桌面版不读它）", show(p)))
@@ -1369,8 +1352,7 @@ impl Client {
         }
         let mut found = Vec::new();
         for path in self.paths(env, false)? {
-            let (text, _) = read_text(&path)?;
-            let servers = text.filter(|t| !t.is_empty()).map(|t| self.read_servers(&t)).unwrap_or_default();
+            let servers = self.servers_in(&path)?;
             found.push((path, servers));
         }
         Ok((found, Vec::new()))
@@ -1560,8 +1542,11 @@ fn blender_guard(env: &Env) -> Step<()> {
     Ok(())
 }
 
-fn truthy(value: &Value) -> bool {
-    !matches!(value, Value::Null | Value::Bool(false)) && value != &json!("") && value != &json!(0)
+/// `blender --background --command extension <args>` in that Blender's environment.
+fn blender_extension(env: &Env, version: (u32, u32), exe: &Path, args: &[&str]) -> Step<Ran> {
+    let args: Vec<String> =
+        ["--background", "--command", "extension"].iter().chain(args).map(|a| a.to_string()).collect();
+    Ok(run(exe, &args, &env.blender_environ(version), Duration::from_secs(300))?)
 }
 
 fn install_blender(env: &Env, package: &Path, blenders: &[((u32, u32), PathBuf)]) -> Step<Vec<String>> {
@@ -1585,12 +1570,7 @@ fn install_blender(env: &Env, package: &Path, blenders: &[((u32, u32), PathBuf)]
     }
     let mut notes = Vec::new();
     for (v, exe) in blenders {
-        let args: Vec<String> = ["--background", "--command", "extension", "install-file", "-r", "user_default", "-e"]
-            .iter()
-            .map(|a| a.to_string())
-            .chain([show(&zip)])
-            .collect();
-        let r = run(exe, &args, &env.blender_environ(*v), Duration::from_secs(300))?;
+        let r = blender_extension(env, *v, exe, &["install-file", "-r", "user_default", "-e", &show(&zip)])?;
         let state = blender_state(env, *v, exe)?; // install-file can end with 0 after a failure: look for ourselves
         if !(truthy(&state["installed"]) && truthy(&state["enabled"])) {
             return refused(format!("{} 没装上扩展（{}）：{}", label_of(*v), state, tail(&r, 600)));
@@ -1607,11 +1587,7 @@ fn uninstall_blender(env: &Env, blenders: &[((u32, u32), PathBuf)]) -> Step<Vec<
         if !truthy(&blender_state(env, *v, exe)?["installed"]) {
             continue;
         }
-        let args: Vec<String> = ["--background", "--command", "extension", "remove", &format!("user_default.{EXT_ID}")]
-            .iter()
-            .map(|a| a.to_string())
-            .collect();
-        let r = run(exe, &args, &env.blender_environ(*v), Duration::from_secs(300))?;
+        let r = blender_extension(env, *v, exe, &["remove", &format!("user_default.{EXT_ID}")])?;
         if truthy(&blender_state(env, *v, exe)?["installed"]) {
             return refused(format!("{} 的扩展没删掉：{}", label_of(*v), tail(&r, 600)));
         }
@@ -1658,14 +1634,23 @@ fn daz_guard(env: &Env) -> Step<()> {
 
 type Elevate<'a> = &'a dyn Fn(&str) -> Result<Option<u32>, u32>;
 
-/// `elevate`, with Windows' refusal to ask (not the user's no) told as such; None when the user said no.
-fn elevated(elevate: Elevate, parameters: &str) -> Step<Option<u32>> {
-    elevate(parameters).map_err(|code| {
+/// What `done` says, unless Windows refused it: then the same through `cmd.exe <parameters>` with administrator
+/// rights, refused with `declined` when the user says no at the UAC prompt (Windows' refusal to ask told as such).
+fn as_admin(done: io::Result<()>, elevate: Elevate, parameters: &str, declined: &str) -> Step<()> {
+    let Err(e) = done else { return Ok(()) };
+    if e.kind() != io::ErrorKind::PermissionDenied {
+        return Err(e.into());
+    }
+    let asked = elevate(parameters).map_err(|code| {
         Refused(format!(
             "没能弹出 UAC 请求管理员权限（Windows 错误 {code}：{}）；在资源管理器里双击发布包的 install.cmd 再试",
             win::error_text(code)
         ))
-    })
+    })?;
+    if asked.is_none() {
+        return refused(declined);
+    }
+    Ok(())
 }
 
 fn install_daz(env: &Env, package: &Path, plugins: &Path) -> Step<Vec<String>> {
@@ -1688,15 +1673,8 @@ pub fn install_daz_with(
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
     }
     daz_guard(env)?;
-    if let Err(e) = copy(&src, &dst) {
-        if e.kind() != io::ErrorKind::PermissionDenied {
-            return Err(e.into());
-        }
-        let parameters = format!("/c copy /y \"{}\" \"{}\"", show(&src), show(&dst));
-        if elevated(elevate, &parameters)?.is_none() {
-            return refused("没有得到管理员权限（UAC 被拒绝），插件没有装上");
-        }
-    }
+    let parameters = format!("/c copy /y \"{}\" \"{}\"", show(&src), show(&dst));
+    as_admin(copy(&src, &dst), elevate, &parameters, "没有得到管理员权限（UAC 被拒绝），插件没有装上")?;
     if !dst.is_file() || !same_bytes(&dst, &src) {
         return refused(format!("插件没有复制到 {}", show(&dst)));
     }
@@ -1718,14 +1696,8 @@ pub fn uninstall_daz_with(
         return Ok(Vec::new());
     }
     daz_guard(env)?;
-    if let Err(e) = remove(&dst) {
-        if e.kind() != io::ErrorKind::PermissionDenied {
-            return Err(e.into());
-        }
-        if elevated(elevate, &format!("/c del /f /q \"{}\"", show(&dst)))?.is_none() {
-            return refused("没有得到管理员权限（UAC 被拒绝），插件没有删掉");
-        }
-    }
+    let parameters = format!("/c del /f /q \"{}\"", show(&dst));
+    as_admin(remove(&dst), elevate, &parameters, "没有得到管理员权限（UAC 被拒绝），插件没有删掉")?;
     if dst.is_file() {
         return refused(format!("{} 没有删掉", show(&dst)));
     }
@@ -1792,6 +1764,11 @@ fn read_record(env: &Env) -> Map<String, Value> {
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default()
+}
+
+/// The texts in the record's list key (clients, lenders).
+fn listed<'a>(record: &'a Map<String, Value>, key: &str) -> impl Iterator<Item = String> + 'a {
+    record.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from)
 }
 
 /// The version an installed dbmcp.exe says it is (`dbmcp --version`), or what went wrong running it.
@@ -1947,20 +1924,9 @@ fn install(env: &Env, args: &Args, package: &Path) -> u8 {
         report.step("DAZ Studio 插件", result);
     }
     let mut record = read_record(env);
-    let listed = |record: &Map<String, Value>, key: &str| -> BTreeSet<String> {
-        record
-            .get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(String::from)
-            .collect()
-    };
-    let mut clients_done = listed(&record, "clients");
-    clients_done.extend(done);
-    let mut blenders_done = listed(&record, "blenders");
-    blenders_done.extend(blenders.iter().map(|(_, exe)| show(exe)));
+    let clients_done: BTreeSet<String> = listed(&record, "clients").chain(done).collect();
+    let blenders_done: BTreeSet<String> =
+        listed(&record, "blenders").chain(blenders.iter().map(|(_, e)| show(e))).collect();
     let (y, m, d, h, mi, s) = win::local_time();
     record.remove("python"); // the Python server's (0.2.0)
     record.insert("version".to_string(), json!(VERSION));
@@ -1985,14 +1951,7 @@ fn uninstall(env: &Env, args: &Args) -> u8 {
         }
     }
     if !args.skip.contains("blender") {
-        let from_record: Vec<PathBuf> = record
-            .get("blenders")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(PathBuf::from)
-            .collect();
+        let from_record: Vec<PathBuf> = listed(&record, "blenders").map(PathBuf::from).collect();
         let explicit = if args.blender.is_empty() { from_record } else { args.blender.clone() };
         report.step("Blender 扩展", uninstall_blender(env, &find_blenders(env, &explicit)));
     }
@@ -2356,14 +2315,7 @@ fn status(env: &Env, args: &Args, package: Option<&Path>) -> u8 {
     let mut blenders: BTreeMap<(u32, u32), PathBuf> = find_blenders(env, &args.blender).into_iter().collect();
     if args.blender.is_empty() {
         // also the ones installed into earlier, wherever they are
-        let from_record: Vec<PathBuf> = record
-            .get("blenders")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(PathBuf::from)
-            .collect();
+        let from_record: Vec<PathBuf> = listed(&record, "blenders").map(PathBuf::from).collect();
         blenders.extend(find_blenders(env, &from_record));
     }
     let blenders: Vec<_> = blenders.into_iter().collect();
@@ -3103,10 +3055,15 @@ model = \"gpt-6-mini\"
         ] {
             assert_eq!(utc_time(bad), None, "{bad}");
         }
-        for (y, m, d) in [(1970, 1, 1), (2000, 3, 1), (2024, 2, 29), (2026, 12, 11), (2100, 12, 31), (1600, 1, 1)] {
-            assert_eq!(civil_from_days(days_from_civil(y, m, d)), (y, m, d));
-        }
-        assert_eq!(days_from_civil(2026, 12, 11), 20_798); // 56 years with 14 leap days, then 344 days
+    }
+
+    #[test]
+    fn the_record_lists_its_texts() {
+        let record = json!({"clients": ["claude", 3, null, "codex"], "blenders": "C:\\b.exe", "version": "0.2.0"});
+        let record = record.as_object().unwrap();
+        assert_eq!(listed(record, "clients").collect::<Vec<_>>(), ["claude", "codex"]);
+        assert_eq!(listed(record, "blenders").count(), 0); // not a list
+        assert_eq!(listed(record, "missing").count(), 0);
     }
 
     #[test]

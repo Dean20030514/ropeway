@@ -12,7 +12,7 @@
 use crate::catalog;
 use crate::content;
 use crate::mailbox::{self, Fate, MailboxError};
-use crate::text::{cut, len, plain, quote, sorted_compact};
+use crate::text::{cut, lean, len, plain, quote, sorted_compact, truthy};
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -260,18 +260,6 @@ fn text_of(result: &Value) -> String {
     parts.join("\n")
 }
 
-/// Python's truth value of a JSON value.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
 fn base64(data: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -284,6 +272,49 @@ fn base64(data: &[u8]) -> String {
         out.push(if chunk.len() > 2 { ABC[n as usize & 63] as char } else { '=' });
     }
     out
+}
+
+/// A step's result, or (Ok(Err)) what the model is told of its failure: a tool's error and an isError result alike
+/// reach it as their text (run_tool), so a step of S18 says both the same way.
+fn failed(result: Result<Value, Fail>) -> Result<Result<Value, String>, Fail> {
+    match result {
+        Ok(r) if r["isError"] == json!(true) => Ok(Err(text_of(&r))),
+        Ok(r) => Ok(Ok(r)),
+        Err(Fail::Tool(e)) => Ok(Err(e)),
+        Err(e) => Err(e),
+    }
+}
+
+/// Why none of the listening instances was taken (`pick`).
+enum Pick {
+    Gone(i64),           // the one asked for is not listening
+    None,                // none is listening
+    Many(usize, String), // several are, and which (their pids, joined)
+}
+
+/// The listening instance with `pid`; without one, the only one listening.
+fn pick(live: Vec<Value>, pid: Option<i64>) -> Result<Value, Pick> {
+    if let Some(pid) = pid {
+        return live.into_iter().find(|p| p["pid"].as_i64() == Some(pid)).ok_or(Pick::Gone(pid));
+    }
+    match live.len() {
+        0 => Err(Pick::None),
+        1 => Ok(live.into_iter().next().unwrap()),
+        n => Err(Pick::Many(n, live.iter().map(|p| plain(&p["pid"])).collect::<Vec<_>>().join("、"))),
+    }
+}
+
+/// Rules M13, S11: `instance` of `app_name` can take `tool` now (not busy, and its plugin has it); else why not, and
+/// then `end`.
+fn ready(instance: &Value, app_name: &str, tool: &str, end: &str) -> Result<(), Fail> {
+    let who = format!("{app_name}（pid {}）", plain(&instance["pid"]));
+    if instance["busy"] == json!(true) {
+        return Err(tool_fail(format!("{who} {}{end}", busy_text(instance, app_name))));
+    }
+    if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == tool)) {
+        return Err(tool_fail(format!("{who} 的插件没有工具 {tool}，请更新插件。{end}")));
+    }
+    Ok(())
 }
 
 /// M13: busy_reason kinds without details, as told to the user.
@@ -777,28 +808,20 @@ impl Server {
     // ------------------------------------------------------------ app tools
 
     fn instance(&self, lease: &Option<String>) -> Result<Value, Fail> {
-        let live = mailbox::listeners(&self.root, &self.app, true);
         let name = self.app_name;
-        if let Some(selected) = self.selected(lease) {
-            return live.into_iter().find(|p| p["pid"].as_i64() == Some(selected)).ok_or_else(|| {
-                tool_fail(format!("选定的 {name}（pid {selected}）已不在监听，请用 list_instances 重新选择。"))
-            });
-        }
-        match live.len() {
-            0 => Err(tool_fail(format!(
-                "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。{}（信箱：{}）",
-                self_check(),
-                self.root.display()
-            ))),
-            1 => Ok(live.into_iter().next().unwrap()),
-            n => {
-                let pids: Vec<String> = live.iter().map(|p| plain(&p["pid"])).collect();
-                Err(tool_fail(format!(
-                    "有 {n} 个 {name} 实例在监听（pid {}），请先用 use_instance 选定一个。",
-                    pids.join("、")
-                )))
-            }
-        }
+        pick(mailbox::listeners(&self.root, &self.app, true), self.selected(lease)).map_err(|why| {
+            tool_fail(match why {
+                Pick::Gone(pid) => format!("选定的 {name}（pid {pid}）已不在监听，请用 list_instances 重新选择。"),
+                Pick::None => format!(
+                    "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。{}（信箱：{}）",
+                    self_check(),
+                    self.root.display()
+                ),
+                Pick::Many(n, pids) => {
+                    format!("有 {n} 个 {name} 实例在监听（pid {pids}），请先用 use_instance 选定一个。")
+                }
+            })
+        })
     }
 
     /// Rule S21, for a call going to `instance` of this server's app: the program the caller's last call went to has
@@ -1171,14 +1194,9 @@ impl Server {
             }
             instance
         };
+        ready(&instance, app_name, name, "")?;
         let pid = instance["pid"].as_i64().unwrap_or(0);
         let who = format!("{app_name}（pid {pid}）");
-        if instance["busy"] == json!(true) {
-            return Err(tool_fail(format!("{who} {}", busy_text(&instance, app_name))));
-        }
-        if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == name)) {
-            return Err(tool_fail(format!("{who} 的插件没有工具 {name}，请更新插件。")));
-        }
         {
             let mut s = lock(&self.settings);
             if s.last_sweep.is_none_or(|t| t.elapsed().as_secs_f64() > SWEEP_EVERY_S) {
@@ -1269,35 +1287,21 @@ impl Server {
     /// `tool`, else nothing is exported.
     fn peer(&self, app: &str, pid: Option<i64>, tool: &str) -> Result<Value, Fail> {
         let name = mailbox::app_name(app);
-        let live = mailbox::listeners(&self.root, app, true);
-        let instance = if let Some(pid) = pid {
-            live.into_iter().find(|p| p["pid"].as_i64() == Some(pid)).ok_or_else(|| {
-                tool_fail(format!(
-                    "pid {pid} 的 {name} 没有在监听，没有导出。请用 {name} 服务器的 list_instances 查看。"
-                ))
-            })?
-        } else if live.is_empty() {
-            return Err(tool_fail(format!(
-                "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。没有导出。{}",
-                self_check()
-            )));
-        } else if live.len() > 1 {
-            let pids: Vec<String> = live.iter().map(|p| plain(&p["pid"])).collect();
-            return Err(tool_fail(format!(
-                "有 {} 个 {name} 实例在监听（pid {}），请用 {app}_pid 指定一个。没有导出。",
-                live.len(),
-                pids.join("、")
-            )));
-        } else {
-            live.into_iter().next().unwrap()
-        };
-        let who = format!("{name}（pid {}）", plain(&instance["pid"]));
-        if instance["busy"] == json!(true) {
-            return Err(tool_fail(format!("{who} {}没有导出。", busy_text(&instance, name))));
-        }
-        if !instance["tools"].as_array().is_some_and(|t| t.iter().any(|x| x == tool)) {
-            return Err(tool_fail(format!("{who} 的插件没有工具 {tool}，请更新插件。没有导出。")));
-        }
+        let instance = pick(mailbox::listeners(&self.root, app, true), pid).map_err(|why| {
+            tool_fail(match why {
+                Pick::Gone(pid) => {
+                    format!("pid {pid} 的 {name} 没有在监听，没有导出。请用 {name} 服务器的 list_instances 查看。")
+                }
+                Pick::None => format!(
+                    "没有找到正在监听的 {name}：请打开 {name}，并确认 DazBlenderMCP 插件已启用。没有导出。{}",
+                    self_check()
+                ),
+                Pick::Many(n, pids) => {
+                    format!("有 {n} 个 {name} 实例在监听（pid {pids}），请用 {app}_pid 指定一个。没有导出。")
+                }
+            })
+        })?;
+        ready(&instance, name, tool, "没有导出。")?;
         Ok(instance)
     }
 
@@ -1311,14 +1315,10 @@ impl Server {
         let peer = self.peer(other, arguments.get(pid_key).and_then(Value::as_i64), second)?; // before anything is exported
         let first_def = self.tool(first).cloned().unwrap_or_default();
         let export_args = arguments.get("export").cloned().unwrap_or_else(|| json!({}));
-        let exported = match self.call_app(call, &first_def, &export_args, None, None, None) {
+        let exported = match failed(self.call_app(call, &first_def, &export_args, None, None, None))? {
             Ok(r) => r,
-            Err(Fail::Tool(e)) => return Err(tool_fail(format!("第一步 {first} 失败，没有发给 {other_name}：{e}"))),
-            Err(e) => return Err(e),
+            Err(e) => return Ok(failure(format!("第一步 {first} 失败，没有发给 {other_name}：{e}"))),
         };
-        if exported["isError"] == json!(true) {
-            return Ok(failure(format!("第一步 {first} 失败，没有发给 {other_name}：{}", text_of(&exported))));
-        }
         let text = text_of(&exported);
         let parsed: Option<Value> = serde_json::from_str(&text).ok();
         let manifest = parsed.as_ref().and_then(|d| d.get("manifest")).and_then(Value::as_str).map(str::to_string);
@@ -1341,14 +1341,11 @@ impl Server {
         import_args.insert("manifest".into(), json!(manifest));
         import_args.extend(arguments.get("import").and_then(Value::as_object).cloned().unwrap_or_default());
         let peer_pid = peer["pid"].as_i64();
-        let loaded = match self.call_app(call, &second_def, &Value::Object(import_args), peer_pid, None, Some(other)) {
-            Ok(r) => r,
-            Err(Fail::Tool(e)) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}"))),
-            Err(e) => return Err(e),
-        };
-        if loaded["isError"] == json!(true) {
-            return Ok(failure(format!("第二步 {second} 失败：{} {retry}", text_of(&loaded))));
-        }
+        let loaded =
+            match failed(self.call_app(call, &second_def, &Value::Object(import_args), peer_pid, None, Some(other)))? {
+                Ok(r) => r,
+                Err(e) => return Ok(failure(format!("第二步 {second} 失败：{e} {retry}"))),
+            };
         let loaded_text = text_of(&loaded);
         let import_data: Value = serde_json::from_str(&loaded_text).unwrap_or(Value::String(loaded_text));
         let mut out = Map::new();
@@ -1400,7 +1397,7 @@ impl Server {
         if found["results"].as_array().is_some_and(Vec::is_empty) {
             found.insert("note".into(), json!("没有找到：只按文件夹和文件名找，可以换个词或少用几个词再试。"));
         }
-        Ok(json_result(&content::lean(&Value::Object(found))))
+        Ok(json_result(&lean(&Value::Object(found))))
     }
 
     fn content(&self, request_id: &str, blocks: &[Value]) -> Result<Vec<Value>, Fail> {

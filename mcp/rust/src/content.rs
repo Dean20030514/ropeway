@@ -296,72 +296,6 @@ impl Index {
     }
 }
 
-const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
-const USUALLY_FALSE: [&str; 13] = [
-    "selected",
-    "active",
-    "hidden",
-    "hide",
-    "hide_viewport",
-    "hide_render",
-    "locked",
-    "alias",
-    "needs_save",
-    "more",
-    "truncated",
-    "negative",
-    "use_dof",
-];
-const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
-
-/// A read tool's result without what it would say by default (rule S20, src/dbmcp/pyrun.py `lean`): keys whose value
-/// is null or an empty list or object, the flags at their usual value, and `<name>_total` when it equals the length of
-/// the list `<name>` beside it. Lists keep every item; the keys in AS_IS keep their value untouched.
-pub fn lean(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(lean).collect()),
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, v) in map {
-                if AS_IS.contains(&k.as_str()) {
-                    out.insert(k.clone(), v.clone());
-                    continue;
-                }
-                let v = lean(v);
-                let empty = match &v {
-                    Value::Null => true,
-                    Value::Array(a) => a.is_empty(),
-                    Value::Object(o) => o.is_empty(),
-                    _ => false,
-                };
-                if empty
-                    || (v == Value::Bool(true) && USUALLY_TRUE.contains(&k.as_str()))
-                    || (v == Value::Bool(false) && USUALLY_FALSE.contains(&k.as_str()))
-                {
-                    continue;
-                }
-                out.insert(k.clone(), v);
-            }
-            let totals: Vec<String> = out.keys().filter(|k| k.ends_with("_total")).cloned().collect();
-            for k in totals {
-                if let Some(Value::Array(listed)) = map.get(&k[..k.len() - "_total".len()]) {
-                    let n = listed.len() as f64; // Python's ==: 2 == 2.0 == 2, True == 1
-                    let equal = match &out[&k] {
-                        Value::Number(x) => x.as_f64() == Some(n),
-                        Value::Bool(b) => f64::from(u8::from(*b)) == n,
-                        _ => false,
-                    };
-                    if equal {
-                        out.shift_remove(&k);
-                    }
-                }
-            }
-            Value::Object(out)
-        }
-        other => other.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,12 +532,5 @@ mod tests {
         assert_eq!(kind_of(Some("figure")), Some("character"));
         assert_eq!(kind_of(Some("something_new")), Some("other"));
         assert_eq!(kind_of(Some("")), None);
-    }
-
-    #[test]
-    fn lean_results() {
-        let v = json!({"a": null, "b": [], "visible": true, "more": false, "items": [1, 2], "items_total": 2,
-            "value": null, "x": {"y": {}}, "k": 0});
-        assert_eq!(lean(&v), json!({"items": [1, 2], "value": null, "k": 0}));
     }
 }

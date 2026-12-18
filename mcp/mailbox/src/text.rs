@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! Small text helpers. JSON is written by serde_json itself: compact (`value.to_string()`) for tool results, JSON-RPC
-//! messages and mailbox records, pretty for the installer's files (plan item 40).
+//! Small text and JSON helpers. JSON is written by serde_json itself: compact (`value.to_string()`) for tool results,
+//! JSON-RPC messages and mailbox records, pretty for the installer's files (plan item 40). `truthy` and `lean` are here
+//! because the server and the live checks (`cargo xtask accept`) both need them (plan item 41).
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// A JSON string literal of `text`: how messages quote a name, a path or a value they did not expect.
 pub fn quote(text: &str) -> String {
@@ -51,6 +52,85 @@ pub fn len(text: &str) -> usize {
     text.chars().count()
 }
 
+/// Python's truth value of a JSON value: null, false, 0, "", [] and {} are false.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// The flags whose usual value rule S20 leaves out (src/dbmcp/pyrun.py's lists).
+pub const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
+pub const USUALLY_FALSE: [&str; 13] = [
+    "selected",
+    "active",
+    "hidden",
+    "hide",
+    "hide_viewport",
+    "hide_render",
+    "locked",
+    "alias",
+    "needs_save",
+    "more",
+    "truncated",
+    "negative",
+    "use_dof",
+];
+const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
+
+/// A read tool's result without what it would say by default (rule S20, src/dbmcp/pyrun.py `lean`): keys whose value
+/// is null or an empty list or object, the flags at their usual value, and `<name>_total` when it equals the length of
+/// the list `<name>` beside it. Lists keep every item; the keys in AS_IS keep their value untouched.
+pub fn lean(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(lean).collect()),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, v) in map {
+                if AS_IS.contains(&k.as_str()) {
+                    out.insert(k.clone(), v.clone());
+                    continue;
+                }
+                let v = lean(v);
+                let empty = match &v {
+                    Value::Null => true,
+                    Value::Array(a) => a.is_empty(),
+                    Value::Object(o) => o.is_empty(),
+                    _ => false,
+                };
+                if empty
+                    || (v == Value::Bool(true) && USUALLY_TRUE.contains(&k.as_str()))
+                    || (v == Value::Bool(false) && USUALLY_FALSE.contains(&k.as_str()))
+                {
+                    continue;
+                }
+                out.insert(k.clone(), v);
+            }
+            let totals: Vec<String> = out.keys().filter(|k| k.ends_with("_total")).cloned().collect();
+            for k in totals {
+                if let Some(Value::Array(listed)) = map.get(&k[..k.len() - "_total".len()]) {
+                    let n = listed.len() as f64; // Python's ==: 2 == 2.0 == 2, True == 1
+                    let equal = match &out[&k] {
+                        Value::Number(x) => x.as_f64() == Some(n),
+                        Value::Bool(b) => f64::from(u8::from(*b)) == n,
+                        _ => false,
+                    };
+                    if equal {
+                        out.shift_remove(&k);
+                    }
+                }
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +149,32 @@ mod tests {
     fn lengths_count_characters() {
         assert_eq!(len("张三a"), 3);
         assert_eq!(cut("张三a", 2), "张三");
+    }
+
+    #[test]
+    fn truth_as_python_has_it() {
+        for v in [json!(null), json!(false), json!(0), json!(0.0), json!(""), json!([]), json!({})] {
+            assert!(!truthy(&v), "{v}");
+        }
+        for v in [json!(true), json!(-1), json!(0.5), json!("0"), json!([0]), json!({"a": null})] {
+            assert!(truthy(&v), "{v}");
+        }
+    }
+
+    #[test]
+    fn lean_results() {
+        let v = json!({"a": null, "b": [], "visible": true, "more": false, "items": [1, 2], "items_total": 2,
+            "value": null, "x": {"y": {}}, "k": 0});
+        assert_eq!(lean(&v), json!({"items": [1, 2], "value": null, "k": 0}));
+        let totals = json!({"a": [1], "a_total": 1.0, "b": [1], "b_total": true, "c": [1, 2], "c_total": 3});
+        assert_eq!(lean(&totals), json!({"a": [1], "b": [1], "c": [1, 2], "c_total": 3}));
+        // the live checks' case (xtask/src/live, plan item 37), which follows src/dbmcp/pyrun.py
+        let got = lean(&json!({"name": "a", "data": null, "children": [], "visible": true, "hide": false,
+            "selected": true, "modifiers": [{"name": "m", "show_viewport": true, "options": {}}],
+            "value": null, "custom_properties": {}, "items": [1, 2], "items_total": 2, "other_total": 2,
+            "nodes": [1], "nodes_total": 3}));
+        let want = json!({"name": "a", "selected": true, "modifiers": [{"name": "m"}], "value": null,
+            "custom_properties": {}, "items": [1, 2], "other_total": 2, "nodes": [1], "nodes_total": 3});
+        assert_eq!(got, want);
     }
 }

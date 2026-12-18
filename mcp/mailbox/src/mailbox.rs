@@ -97,7 +97,9 @@ pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
-fn civil(days: i64) -> (i64, u32, u32) {
+/// The date (year, month, day) of a day counted from 1970-01-01, proleptic Gregorian (Howard Hinnant's
+/// civil_from_days); also the installer's event times.
+pub fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -110,7 +112,8 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+/// Days since 1970-01-01 of a date of the proleptic Gregorian calendar (days_from_civil): civil backwards.
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -656,6 +659,15 @@ mod tests {
         assert_eq!(parse_utc("2025-12-10T22:41:59.123Z"), Some(1_765_406_519.123));
         assert_eq!(parse_utc("2025-12-10T22:41:59Z"), Some(1_765_406_519.0));
         assert_eq!(parse_utc("2025-12-10 22:41:59Z"), None);
+    }
+
+    #[test]
+    fn days_and_dates() {
+        for (y, m, d) in [(1970, 1, 1), (2000, 3, 1), (2024, 2, 29), (2026, 12, 11), (2100, 12, 31), (1600, 1, 1)] {
+            assert_eq!(civil(days_from_civil(y, m.into(), d.into())), (y, m, d));
+        }
+        assert_eq!(days_from_civil(2026, 12, 11), 20_798); // 56 years with 14 leap days, then 344 days
+        assert_eq!(civil(-1), (1969, 12, 31));
     }
 
     #[test]

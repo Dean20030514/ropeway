@@ -11,24 +11,17 @@ pub mod blender;
 pub mod client;
 pub mod long_call;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::cmp::Ordering;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// Python's truth value of a JSON value: null, false, 0, "", [] and {} are false.
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
+/// Python's truth value (dbmcp_mailbox::text, shared with the server).
+pub use dbmcp_mailbox::text::truthy;
+/// A read tool's result as rule S20 leaves it, and the flags it leaves out at their usual value: the server's own.
+pub use dbmcp_mailbox::text::{USUALLY_FALSE, USUALLY_TRUE, lean};
 
 /// A number as Python reads it (True is 1).
 fn number(v: &Value) -> Option<f64> {
@@ -178,67 +171,6 @@ pub fn is_error(result: &Value) -> bool {
 /// The image blocks of a tool result.
 pub fn images(result: &Value) -> Vec<&Value> {
     result["content"].as_array().map(|b| b.iter().filter(|b| b["type"] == "image").collect()).unwrap_or_default()
-}
-
-/// pyrun.py's flags whose usual value rule S20 leaves out.
-pub const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
-pub const USUALLY_FALSE: [&str; 13] = [
-    "selected",
-    "active",
-    "hidden",
-    "hide",
-    "hide_viewport",
-    "hide_render",
-    "locked",
-    "alias",
-    "needs_save",
-    "more",
-    "truncated",
-    "negative",
-    "use_dof",
-];
-const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
-
-/// A read tool's result as rule S20 leaves it (src/dbmcp/pyrun.py `lean`, the reference the Python drivers used; the
-/// server's own is rust/src/content.rs, which needs the server's modules): without keys whose value is null or an
-/// empty list or object, the flags at their usual value, and `<name>_total` equal to the length of the list `<name>`.
-pub fn lean(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(lean).collect()),
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, v) in map {
-                if AS_IS.contains(&k.as_str()) {
-                    out.insert(k.clone(), v.clone());
-                    continue;
-                }
-                let v = lean(v);
-                let empty = match &v {
-                    Value::Null => true,
-                    Value::Array(a) => a.is_empty(),
-                    Value::Object(o) => o.is_empty(),
-                    _ => false,
-                };
-                if empty
-                    || (v == Value::Bool(true) && USUALLY_TRUE.contains(&k.as_str()))
-                    || (v == Value::Bool(false) && USUALLY_FALSE.contains(&k.as_str()))
-                {
-                    continue;
-                }
-                out.insert(k.clone(), v);
-            }
-            let totals: Vec<String> = out.keys().filter(|k| k.ends_with("_total")).cloned().collect();
-            for k in totals {
-                if let Some(Value::Array(listed)) = map.get(&k[..k.len() - "_total".len()])
-                    && py_eq(&out[&k], &json!(listed.len()))
-                {
-                    out.shift_remove(&k);
-                }
-            }
-            Value::Object(out)
-        }
-        other => other.clone(),
-    }
 }
 
 // ---------------------------------------------------------------- images
@@ -538,17 +470,6 @@ mod tests {
         assert_eq!((get(&json!({"a": 1}), "b"), get(&json!([1]), "a")), (json!(null), json!(null)));
         assert_eq!([py_str(&json!("x")), py_str(&json!(null)), py_str(&json!(false)), py_str(&json!([1]))],
             ["x", "None", "False", "[1]"]);
-    }
-
-    #[test]
-    fn lean_leaves_out_what_rule_s20_does() {
-        // the cases of rust/src/content.rs `lean_results`, which follow src/dbmcp/pyrun.py
-        let got = lean(&json!({"name": "a", "data": null, "children": [], "visible": true, "hide": false,
-            "selected": true, "modifiers": [{"name": "m", "show_viewport": true, "options": {}}],
-            "value": null, "custom_properties": {}, "items": [1, 2], "items_total": 2, "other_total": 2,
-            "nodes": [1], "nodes_total": 3}));
-        assert_eq!(got, json!({"name": "a", "selected": true, "modifiers": [{"name": "m"}], "value": null,
-            "custom_properties": {}, "items": [1, 2], "other_total": 2, "nodes": [1], "nodes_total": 3}));
     }
 
     #[test]

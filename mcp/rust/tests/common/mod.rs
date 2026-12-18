@@ -34,16 +34,7 @@ pub fn modern() -> Value {
 }
 
 /// Python's truth of a JSON value (what the Python tests' `x or {}` meant).
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
+pub use dbmcp_mailbox::text::truthy;
 
 /// The tool definitions of the server for `app` in protocol/tools-<app>.json, in their order, with our "_" keys.
 pub fn tools(app: &str) -> Vec<Value> {

@@ -20,7 +20,6 @@ mod daz_run;
 mod fakeapp;
 #[path = "../../rust/tests/common/fake.rs"]
 mod fake;
-mod job;
 #[cfg(test)]
 mod license_headers;
 mod live;

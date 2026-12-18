@@ -12,8 +12,8 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "bridge-xtask"
 version = "0.0.0"
 dependencies = [
+ "dazblender-daz-run",
  "dazblender-sha256",
- "dazblender-win",
  "dazblender-zip",
  "dbb-format",
  "flate2",
@@ -33,6 +33,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "dazblender-daz-run"
+version = "0.0.0"
+dependencies = [
+ "dazblender-win",
+ "serde_json",
 ]
 
 [[package]]
@@ -177,6 +185,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 name = "mcp-xtask"
 version = "0.0.0"
 dependencies = [
+ "dazblender-daz-run",
  "dazblender-sha256",
  "dazblender-win",
  "dazblender-zip",

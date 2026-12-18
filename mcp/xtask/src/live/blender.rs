@@ -12,7 +12,7 @@
 
 use super::client::append;
 use super::{Record, panic_text, read_json, tail, wait_until};
-use crate::{job, util};
+use crate::util;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -114,14 +114,14 @@ pub fn others_note(before: &BTreeSet<u32>, now: &[(u32, u32)], ours: &BTreeSet<u
 /// A Blender this run started, with everything it starts in turn.
 pub struct Proc {
     child: Mutex<Child>,
-    tree: Option<job::Tree>,
+    tree: Option<win::ProcessTree>,
     pid: u32,
 }
 
 impl Proc {
     pub fn start(cmd: &mut Command) -> Arc<Proc> {
         let child = cmd.spawn().unwrap_or_else(|e| panic!("starting {cmd:?}: {e}"));
-        let tree = job::Tree::of(&child).ok();
+        let tree = win::ProcessTree::of(&child).ok();
         let pid = child.id();
         Arc::new(Proc { child: Mutex::new(child), tree, pid })
     }

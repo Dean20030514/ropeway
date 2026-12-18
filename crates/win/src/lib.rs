@@ -6,12 +6,13 @@
 //! The Windows calls of both sides of the DazBlender repository (root plan item 57), one copy of what were four:
 //! DazBlenderMCP's `dbmcp.exe` (its installer and content search) and xtask, Ferry's `ferry-install.exe` and xtask.
 //! The registry (values read, HKCU keys also listed and deleted), running processes (names; ids with their parents;
-//! paths and start times; CPU time), waiting for a process, closing a program's main window, running a program as
-//! administrator (the user answers the UAC prompt), the events of a log, the console, 8.3 paths, reparse tags, the
-//! local time.
+//! paths and start times; CPU time), waiting for a process, a process and everything it starts killed together (a
+//! job object), closing a program's main window, running a program as administrator (the user answers the UAC
+//! prompt), the events of a log, the console, 8.3 paths, reparse tags, the local time.
 //!
-//! Elsewhere the functions are stand-ins that find nothing (no values, keys, processes or events; UAC and logs answer
-//! an error) and the local time is UTC, so Ferry's platform-independent code still builds and tests on Linux (its CI).
+//! Elsewhere the functions are stand-ins that find nothing (no values, keys, processes or events; UAC, logs and job
+//! objects answer an error) and the local time is UTC, so Ferry's platform-independent code still builds and tests on
+//! Linux (its CI).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -69,9 +70,9 @@ pub fn local_compact() -> String {
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
-/// (year, month, day) of a day counted from 1970-01-01 (Howard Hinnant's civil_from_days), for the stand-in's UTC.
-#[cfg(any(not(windows), test))]
-fn civil(days: i64) -> (i64, u32, u32) {
+/// (year, month, day) of a day counted from 1970-01-01 (Howard Hinnant's civil_from_days): the stand-in's UTC,
+/// daz-run's file times.
+pub fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -89,7 +90,9 @@ mod imp {
     use std::collections::BTreeSet;
     use std::ffi::OsStr;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::os::windows::io::AsRawHandle;
     use std::path::Path;
+    use std::process::Child;
     use std::time::{SystemTime, UNIX_EPOCH};
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_CANCELLED, ERROR_MORE_DATA, FILETIME, GetLastError, HANDLE, HWND, INVALID_HANDLE_VALUE,
@@ -107,6 +110,7 @@ mod imp {
         EVT_HANDLE, EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender,
         EvtRenderEventXml,
     };
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
         RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
@@ -377,6 +381,50 @@ mod imp {
         }
     }
 
+    /// A process and every process it starts from now on, killed together: a Windows job object. daz-run puts its
+    /// check in one, DazBlenderMCP's live checks their Blenders, so one killed at its time limit leaves nothing it
+    /// started behind. Closing the job (dropping this) kills nothing: a process that ends by itself ends as it would
+    /// without one.
+    pub struct ProcessTree(HANDLE);
+
+    // SAFETY: a job object's handle may be used from any thread; ProcessTree only passes it to TerminateJobObject and
+    // CloseHandle, which Windows makes safe to call from any thread.
+    unsafe impl Send for ProcessTree {}
+    unsafe impl Sync for ProcessTree {}
+
+    impl ProcessTree {
+        /// A new job object holding `child`, and from now on every process `child` starts; Err(Windows error code).
+        /// A process `child` started before this call stays outside (a check has not started one by then).
+        pub fn of(child: &Child) -> Result<ProcessTree, u32> {
+            // SAFETY: plain calls on handles this function owns (the job, closed when the ProcessTree drops) or
+            // borrows (the child's process handle, open while `child` lives).
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return Err(GetLastError());
+                }
+                let tree = ProcessTree(job);
+                if AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+                    return Err(GetLastError());
+                }
+                Ok(tree)
+            }
+        }
+
+        /// Ends every process still in the job.
+        pub fn kill(&self) {
+            // SAFETY: the job handle is open while `self` lives.
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for ProcessTree {
+        fn drop(&mut self) {
+            // SAFETY: opened in `of`, closed only here.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
     struct Search {
         pid: u32,
         found: HWND,
@@ -608,6 +656,17 @@ mod stand_in {
         None
     }
 
+    /// No job objects: `of` answers ERROR_NOT_SUPPORTED.
+    pub struct ProcessTree;
+
+    impl ProcessTree {
+        pub fn of(_child: &std::process::Child) -> Result<ProcessTree, u32> {
+            Err(50)
+        }
+
+        pub fn kill(&self) {}
+    }
+
     pub fn wait_pid(_pid: u32, _ms: u32) -> bool {
         true
     }
@@ -763,5 +822,30 @@ mod tests {
         let times: Vec<String> = found.iter().map(time).collect();
         assert!(times.windows(2).all(|w| w[0] >= w[1]), "{times:?}");
         assert!(events("No-Such-Log/Operational", 1, 1).is_err());
+    }
+
+    /// Negative control first: killing only the process leaves what it started running; killing the tree ends it.
+    #[cfg(windows)]
+    #[test]
+    fn the_tree_takes_the_grandchildren_with_it() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let script = "$p = Start-Process -PassThru -WindowStyle Hidden -FilePath powershell.exe -ArgumentList \
+                      '-NoProfile','-Command','Start-Sleep 60'; [Console]::Out.WriteLine($p.Id); Start-Sleep 60";
+        let mut child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let tree = ProcessTree::of(&child).unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let grandchild: u32 = line.trim().parse().unwrap_or_else(|_| panic!("no pid: {line:?}"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!wait_pid(grandchild, 500), "the grandchild ends with the process alone");
+        tree.kill();
+        assert!(wait_pid(grandchild, 10_000), "the grandchild outlived the tree");
     }
 }

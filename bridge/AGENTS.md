@@ -105,7 +105,7 @@ tools use the standard library only; run them with `python -I`. Run both from th
 | One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
-| A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>]` (heavy; 3 = a Daz is open: ask, never close it) |
+| A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then <check.py>] [--then-timeout 120]` (heavy; 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
 | Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3; into `dist/`) |
 | Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `daz/plugin/mailbox` first; into `build/daz-plugin`) |

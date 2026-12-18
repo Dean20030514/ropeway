@@ -22,6 +22,6 @@ sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
 zip = { package = "dazblender-zip", path = "../../crates/zip" }
 # validate: the exchange format library's package reader (plan item 29.2)
 dbb-format = { path = "../crates/dbb-format" }
-# daz-run: processes, the registry, closing Daz's window, local time; shared with DazBlenderMCP (the root's crates/win,
-# root plan item 57), stand-ins off Windows
-win = { package = "dazblender-win", path = "../../crates/win" }
+# daz-run itself and the helpers it shares with the other commands (util re-exports them); shared with DazBlenderMCP
+# (the root's crates/daz-run, root plan item 57)
+daz_run = { package = "dazblender-daz-run", path = "../../crates/daz-run" }

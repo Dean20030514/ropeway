@@ -54,7 +54,7 @@ pub fn main(args: &[String]) -> u8 {
     let test = [
         "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "dbb-mailbox", "-p", "dbb-format",
         // the code both sides share, in the root's crates\ (root plan item 57)
-        "-p", "dazblender-sha256", "-p", "dazblender-zip", "-p", "dazblender-win",
+        "-p", "dazblender-sha256", "-p", "dazblender-zip", "-p", "dazblender-win", "-p", "dazblender-daz-run",
         "--quiet",
     ];
     match Command::new(&cargo).args(test).current_dir(&root).status() {

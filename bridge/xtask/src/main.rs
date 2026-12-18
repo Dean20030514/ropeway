@@ -29,7 +29,8 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
       and zips it into dist/ (heavy)
   blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
       a script in headless Blender with a throwaway profile, the extension assembled for it (heavy)
-  daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>] [--keep]
+  daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
+          [--then-timeout 120] [--then-at-start] [--keep]
       a DAZ Script in an isolated Daz Studio instance, cleaned up afterwards (heavy; Windows)
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
       the Daz plugin and its mailbox test (heavy; Windows, Visual Studio 2026)

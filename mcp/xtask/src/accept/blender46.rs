@@ -11,8 +11,9 @@
 //! (`--command dbmcp`), each on item 4b's scene (tests/blender/item4b_scene.py), through a server started with its
 //! test hooks:
 //! - an in-process Cycles render (max_seconds 20, 16 samples) and the same with max_seconds 55, which runs in a child
-//!   Blender: same size, camera and samples; the scene's settings, file name, unsaved state and recent files as
-//!   before; no copy and no child left; the time both took goes into the record;
+//!   Blender: same size, camera and samples, the same pixels (plan item 63; the PNG text fields that differ go into
+//!   the record); the scene's settings, file name, unsaved state and recent files as before; no copy and no child
+//!   left; the time both took goes into the record;
 //! - a Cycles render of up to 120 s that becomes a job after 3 s (the test hook), stopped about 5 s in with
 //!   wait_for_job's cancel: `stopped` with the partial file within the grace period, and the next call works;
 //! - the same render cancelled about 5 s in with notifications/cancelled: no answer, the partial file, Blender free
@@ -27,7 +28,9 @@ use super::blender3::exit;
 use super::scene::{Tester, allow_python, diff, first, path_text, scene};
 use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
-use crate::live::{at, clip, data_of, get, is_error, png_size, py_eq, py_str, round, text_of, truthy, wait_until};
+use crate::live::{
+    at, clip, data_of, get, is_error, png_size, png_text, py_eq, py_str, round, same_pixels, text_of, truthy, wait_until,
+};
 use crate::win;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -38,7 +41,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const STOP_GRACE_S: f64 = 45.0; // render.py's: the child is ended this long after it was asked to stop
+const STOP_GRACE_S: f64 = 55.0; // render.py's: the child is ended this long after it was asked to stop
 const FILE_STATE: &str = "[bpy.data.filepath, bpy.data.is_dirty]";
 const RECENT: &str = "import os\n_p = os.path.join(bpy.utils.user_resource('CONFIG'), 'recent-files.txt')\n\
     open(_p, encoding='utf-8').read() if os.path.isfile(_p) else None";
@@ -118,6 +121,18 @@ fn data_or_empty(r: &Value) -> Value {
     if is_error(r) { json!({}) } else { data_of(r) }
 }
 
+/// Whether two renders hold the same pixels, and what the check records: that, whether the files are the same bytes,
+/// and the PNG text fields whose values differ (plan item 63: the child writes its own Date, File, RenderTime and
+/// Cycles timings).
+fn compare_renders(here: &[u8], there: &[u8]) -> (bool, Value) {
+    let (a, b) = (png_text(here), png_text(there));
+    let value = |text: &[(String, String)], key: &str| text.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let keys: BTreeSet<&String> = a.iter().chain(&b).map(|(k, _)| k).collect();
+    let differ: Vec<&String> = keys.into_iter().filter(|k| value(&a, k) != value(&b, k)).collect();
+    let same = same_pixels(here, there);
+    (same == Some(true), json!({"same_pixels": same, "same_bytes": here == there, "text_fields_differ": differ}))
+}
+
 fn child_render(t: &mut Tester) {
     let folder = t.inst.folder.clone();
     let (s0, f0, r0) = (t.state(), t.py(FILE_STATE), t.py(RECENT));
@@ -129,7 +144,7 @@ fn child_render(t: &mut Tester) {
     let (da, db) = (data_or_empty(&ra), data_or_empty(&rb));
     let same = ["width", "height", "camera", "samples", "engine"].iter().all(|k| py_eq(&get(&da, k), &get(&db, k)));
     let read = |p: &Path| fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    let identical = read(&here) == read(&there);
+    let (same_pixels, pictures) = compare_renders(&read(&here), &read(&there));
     let ok = !kids.is_empty()
         && truthy(&da)
         && truthy(&db)
@@ -143,7 +158,9 @@ fn child_render(t: &mut Tester) {
         in Blender's own process: size, camera, samples (rule B11)", ok,
         json!({"children": kids, "in_process": {"wall_s": ta, "seconds": get(&da, "seconds")},
             "child": {"wall_s": tb, "seconds": get(&db, "seconds"), "notes": get(&db, "notes")},
-            "overhead_s": round(tb - ta, 2), "same_bytes": identical, "errors": errors}));
+            "overhead_s": round(tb - ta, 2), "errors": errors}));
+    t.check("the child's picture has the pixels of the in-process one; only PNG text fields differ (rule B11)",
+        same_pixels, pictures);
     let (s1, f1, r1) = (t.state(), t.py(FILE_STATE), t.py(RECENT));
     t.check("after the child render the scene's settings, its file name and unsaved state, and the recent files are \
         as before (rule B11)", py_eq(&s1, &s0) && py_eq(&f1, &f0) && py_eq(&r1, &r0),
@@ -285,4 +302,26 @@ pub fn main(args: Vec<String>) -> u8 {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::{rgba_png, test_pixels};
+
+    #[test]
+    fn compare_renders_sees_pixels_not_text() {
+        // plan item 63: the child's PNG has its own Date, File and timings; one changed byte of a pixel fails it
+        let here = rgba_png(&test_pixels(), 0, 6, &[("Date", "10:00"), ("Software", "Blender"), ("File", "a.blend")]);
+        let there = rgba_png(&test_pixels(), 1, 9, &[("Date", "10:01"), ("Software", "Blender"), ("File", "b.blend")]);
+        let (same, detail) = compare_renders(&here, &there);
+        assert!(same, "{detail}");
+        assert_eq!(detail, json!({"same_pixels": true, "same_bytes": false, "text_fields_differ": ["Date", "File"]}));
+        let mut rows = test_pixels();
+        rows[0][4] ^= 1;
+        let (same, detail) = compare_renders(&here, &rgba_png(&rows, 0, 6, &[]));
+        assert!(!same, "{detail}");
+        assert_eq!(detail["same_pixels"], json!(false));
+        assert!(!compare_renders(&here, b"not a png").0);
+    }
 }

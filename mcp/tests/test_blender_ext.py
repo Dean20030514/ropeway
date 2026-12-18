@@ -200,12 +200,13 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertLess(tooldefs.MAX_RENDER_SECONDS + 10, timeout)  # room to save the file and the preview
         # rules B11, M17 and S17: a Cycles render that becomes a job renders in a child Blender, which stops when
         # wait_for_job's cancel asks; the child gets up to CHILD_EXTRA_S beyond its limit within the call's timeout,
-        # and the grace period covers Cycles' batches (it stops up to about 30 s after the SIGINT, measured)
+        # and the grace period covers Cycles' batches with room to spare (it stops up to about 37 s after the SIGINT,
+        # measured in plan item 63)
         with open(os.path.join(_support.ROOT, "rust", "src", "server.rs"), encoding="utf-8") as f:
             detach = float(re.search(r"pub const DETACH_S: f64 = ([\d.]+);", f.read()).group(1))
         self.assertEqual(render["CHILD_AFTER_S"], detach)
         self.assertLess(tooldefs.MAX_RENDER_SECONDS + render["CHILD_EXTRA_S"] + render["STOP_GRACE_S"], timeout)
-        self.assertGreater(render["STOP_GRACE_S"], 30)
+        self.assertGreaterEqual(render["STOP_GRACE_S"], 37 + 15)
         render_tool = next(t for t in tooldefs.tools("blender") if t["name"] == "render_image")
         self.assertTrue(render_tool["_stop"])
         self.assertEqual(props["wait_for_job"]["cancel"], {"type": "boolean", "default": False})
@@ -1782,6 +1783,8 @@ RENDER_KILL = "                child.kill()\n                killed = True\n"
 CHILD_RAISE = "            signal.raise_signal(signal.SIGINT)"
 CHILD_RAISE_AT_START = "            if self.wanted:\n                self._raise()\n"
 CHILD_SAVE = 'if record["result"] and rendered is not None:'
+RENDER_DEVICES = '        command.append(json.dumps(devices, separators=(",", ":")))'
+CHILD_DEVICES = "    if devices is not None:\n"
 
 
 class RenderChildTest(unittest.TestCase):
@@ -1792,11 +1795,15 @@ class RenderChildTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="dbmcp-render-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def module(self, render_text=None, child_text=None, **constants):
-        """render.py's functions, run with python in Blender's place; `child_text` replaces renderchild.py."""
+    def module(self, render_text=None, child_text=None, cycles=None, **constants):
+        """render.py's functions, run with python in Blender's place; `child_text` replaces renderchild.py; `cycles`,
+        this session's Cycles preferences (none: no Cycles add-on)."""
+        addons = {} if cycles is None else {"cycles": types.SimpleNamespace(preferences=cycles)}
         ns = {"os": os, "time": time, "json": json, "shutil": shutil, "subprocess": subprocess,
               "__file__": os.path.join(EXT, "render.py"),
-              "bpy": types.SimpleNamespace(app=types.SimpleNamespace(binary_path=sys.executable)),
+              "bpy": types.SimpleNamespace(app=types.SimpleNamespace(binary_path=sys.executable),
+                                           context=types.SimpleNamespace(
+                                               preferences=types.SimpleNamespace(addons=addons))),
               "tools": types.SimpleNamespace(invalid=lambda m: ToolError("invalid_arguments", m)),
               "ToolError": ToolError, "image": image}
         run_module("render.py", ns, {"render.py": render_text} if render_text else {})
@@ -1860,13 +1867,16 @@ class RenderChildTest(unittest.TestCase):
             waiter.join()
         elif stop_after is not None and stop_after > 0:
             timer.join()
-        content = None
+        content, record = None, {}
         if os.path.isfile(file):
             with open(file, encoding="utf-8") as f:
                 content = f.read().split()[0]
+        if os.path.isfile(os.path.join(folder, "child.json")):
+            with open(os.path.join(folder, "child.json"), encoding="utf-8") as f:
+                record = json.load(f)
         return types.SimpleNamespace(stopped=stopped, seconds=seconds, notes=notes, file=content, elapsed=end - t0,
                                      since_stop=end - stopped_at[0] if stopped_at else None,
-                                     left=sorted(os.listdir(folder)), marker=os.path.exists(marker))
+                                     left=sorted(os.listdir(folder)), marker=os.path.exists(marker), record=record)
 
     def assert_clean(self, got):
         # B11: the copy and the child's temporary folder go; M17: so does the marker
@@ -1952,6 +1962,36 @@ class RenderChildTest(unittest.TestCase):
         self.assertEqual((got.stopped, got.file), (True, "partial"))
         self.assertIn("ran 0 s past max_seconds", got.notes[0])
         self.assert_clean(got)
+
+    def test_the_sessions_cycles_devices(self):
+        # rule B11: the child reads the saved preferences only (measured on 5.2.6 and 5.3.1, 2026-12-18), so it is
+        # given this session's Cycles device type and devices; fakerender.py's saved ones are CUDA on its first device
+        session = types.SimpleNamespace(compute_device_type="OPTIX", devices=[
+            types.SimpleNamespace(id="OPTIX_GPU1", use=True), types.SimpleNamespace(id="OPTIX_GPU0", use=False),
+            types.SimpleNamespace(id="CPU", use=True)])
+        saved = {"type": "CUDA", "use": ["CUDA_GPU0"]}
+        got = self.render(self.module(cycles=session), render_s=0.3)
+        self.assertEqual((got.stopped, got.file, got.notes), (False, "full", []))
+        self.assertEqual(got.record["devices"], {"type": "OPTIX", "use": ["CPU", "OPTIX_GPU1"]})
+        self.assert_clean(got)
+        # without the Cycles add-on in this session nothing is given: the saved ones
+        got = self.render(self.module(), render_s=0.3)
+        self.assertEqual((got.file, got.notes, got.record["devices"]), ("full", [], saved))
+        # a type the child's Blender does not have: it renders on the saved ones, and says so
+        got = self.render(self.module(cycles=types.SimpleNamespace(compute_device_type="HIP", devices=[])),
+                          render_s=0.3)
+        self.assertEqual((got.file, got.record["devices"]), ("full", saved))
+        self.assertIn("rendered on the saved Cycles devices", got.notes[0])
+        self.assertIn('enum "HIP" not found', got.notes[0])
+        # negative controls: a parent that does not give them, a child that does not use them: the saved ones
+        render, child = source("render.py"), source("renderchild.py")
+        self.assertIn(RENDER_DEVICES, render)
+        got = self.render(self.module(render.replace(RENDER_DEVICES, "        pass"), cycles=session), render_s=0.3)
+        self.assertEqual(got.record["devices"], saved)
+        self.assertIn(CHILD_DEVICES, child)
+        got = self.render(self.module(child_text=child.replace(CHILD_DEVICES, "    if False:\n"), cycles=session),
+                          render_s=0.3)
+        self.assertEqual(got.record["devices"], saved)
 
     def test_a_child_that_fails(self):
         # rule B11: a child that ends without the file is a failure, with the end of its output

@@ -32,7 +32,7 @@ FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
 CHILD_AFTER_S = 50  # = the server's DETACH_S: a longer Cycles render becomes a job, so it goes to a child Blender
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renderchild.py")
 STOP_POLL_S = 0.1
-STOP_GRACE_S = 45.0  # Cycles stops at the end of its current batch, up to about 30 s after the SIGINT (measured)
+STOP_GRACE_S = 55.0  # Cycles stops at the end of its current batch: up to about 37 s after the SIGINT (plan item 63)
 CHILD_EXTRA_S = 240  # loading and syncing on top of max_seconds, within the call's timeout (max_seconds + 300 s)
 COPY_ROOM = 512 * 2**20  # free space wanted beyond the copy's estimated size
 
@@ -201,6 +201,16 @@ def log_tail(path, lines=3):
     return " | ".join([l.strip() for l in text.splitlines() if l.strip()][-lines:])
 
 
+def cycles_devices():
+    """B11: Cycles' compute device type and the devices in use as this session has them, saved or not (the child
+    Blender reads the saved preferences only); None without the Cycles add-on."""
+    addon = bpy.context.preferences.addons.get("cycles")
+    if addon is None:
+        return None
+    prefs = addon.preferences
+    return {"type": prefs.compute_device_type, "use": sorted(d.id for d in prefs.devices if d.use)}
+
+
 def render_in_child(call, copy, path, max_seconds, notes):
     """B11: render the saved copy in a child Blender (renderchild.py), which stops when asked (M17). Returns
     (stopped, seconds)."""
@@ -210,6 +220,9 @@ def render_in_child(call, copy, path, max_seconds, notes):
     os.makedirs(tmp, exist_ok=True)
     env = dict(os.environ, TEMP=tmp, TMP=tmp)  # its temporary files stay in the results folder (M14 removes them)
     command = [bpy.app.binary_path, "-b", copy, "--python-exit-code", "9", "--python", CHILD, "--", path, record_path]
+    devices = cycles_devices()
+    if devices is not None:
+        command.append(json.dumps(devices, separators=(",", ":")))
     try:
         asked, killed, code = supervise(command, env, stop_marker(call), max_seconds + CHILD_EXTRA_S, log, STOP_POLL_S,
                                         STOP_GRACE_S)
@@ -223,6 +236,8 @@ def render_in_child(call, copy, path, max_seconds, notes):
     except (OSError, ValueError):
         record = {}
     seconds = record.get("seconds", 0)
+    if record.get("devices_error"):
+        notes.append(f"the child Blender rendered on the saved Cycles devices: {record['devices_error']}")
     if "FINISHED" not in record.get("result", []) and asked is not None:
         if killed:
             notes.append(f"the child Blender had not stopped {STOP_GRACE_S:g} s after it was asked to and was ended")

@@ -821,15 +821,21 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   (`save_as_mainfile` with `copy`) into `results/<id>/` and the settings are put back at once; the folder needs room
   for the saved file's or the packed images' size plus 512 MB (else `failed`), and images with unsaved changes render
   as they are on disk, said in a note. `<Blender> -b <copy> --python renderchild.py` (the extension's) renders it with
-  the user's preferences and add-ons (background Blender never listens by itself, B1), `TEMP` and `TMP` in the results
-  folder, and saves the file. The main thread looks for the request's marker `inbox/blender-<pid>/<id>.stop` every
-  0.1 s. Once it is there, or 240 s past `max_seconds`, it writes `stop` to the child's stdin and the child raises
-  SIGINT once: background Blender's own handler makes it a break (a second one ends the process), the render returns
-  `CANCELLED` at Cycles' next check, at the end of its current batch, up to about 30 s later (measured on 5.2.6 and
-  5.3.1, 2026-12-17), and what it had rendered is saved. The render clears a break raised before it starts, so a stop
-  that comes first is raised from `render_pre`, and one before the render skips it. The child is ended 45 s after it
-  was asked, and ends by itself when its stdin closes (the parent went away). The copy, the child's temporary folder and
-  the marker are removed when it ends. A render stopped this way is not a failure: the result starts with `stopped`
+  the user's saved preferences and add-ons (background Blender never listens by itself, B1), `TEMP` and `TMP` in the
+  results folder, and saves the file. It reads only the saved preferences, so this session's Cycles compute device
+  type and the devices in use, saved or not, go on its command line as JSON and it sets them before rendering; it never
+  saves them (background Blender does not write the preferences when it ends; measured on 5.2.6 and 5.3.1,
+  2026-12-18), and a type it cannot set leaves the saved ones, said in a note. Its picture has the pixels of the same
+  render in Blender's own process; only PNG text fields differ, written by the child (its date, the copy's file name,
+  the render time and Cycles' timings). The main thread looks for the request's marker
+  `inbox/blender-<pid>/<id>.stop` every 0.1 s. Once it is there, or 240 s past `max_seconds`, it writes `stop` to the
+  child's stdin and the child raises SIGINT once: background Blender's own handler makes it a break (a second one ends
+  the process), the render returns `CANCELLED` at Cycles' next check, at the end of its current batch, and what it had
+  rendered is saved. With adaptive sampling (Blender's default) a batch takes about 1 s on a CPU; without it the
+  batches double up to about 37 s (measured on 5.2.6 and 5.3.1, 2026-12-17 and 18; 5.3.1 on a 16-core CPU, OptiX about
+  10 s). The render clears a break raised before it starts, so a stop that comes first is raised from `render_pre`,
+  and one before the render skips it. The child is ended 55 s after it was asked, and ends by itself when its stdin
+  closes (the parent went away). The copy, the child's temporary folder and the marker are removed when it ends. A render stopped this way is not a failure: the result starts with `stopped`
   true, then `file` (null when nothing was saved) and, with a file, its size and the preview as usual, then the
   seconds and the rest, with a note when the child had to be ended or ran past its limit. A marker already there
   before the render means nothing is rendered (`stopped` true, `file` null, `seconds` 0). A child that ends without the

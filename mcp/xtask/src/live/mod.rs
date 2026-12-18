@@ -286,8 +286,9 @@ pub fn png_size(data: &[u8]) -> Option<(u32, u32)> {
 /// Rows of (r, g, b).
 pub type Rows = Vec<Vec<[u8; 3]>>;
 
-/// (width, height, rows of (r, g, b)) of an 8-bit RGB or RGBA PNG without interlacing, else None.
-pub fn png_pixels(data: &[u8]) -> Option<(usize, usize, Rows)> {
+/// (width, height, bytes per pixel, rows unfiltered, alpha kept) of an 8-bit RGB or RGBA PNG without interlacing,
+/// else None.
+fn png_lines(data: &[u8]) -> Option<(usize, usize, usize, Vec<Vec<u8>>)> {
     if !data.starts_with(PNG) {
         return None;
     }
@@ -311,11 +312,13 @@ pub fn png_pixels(data: &[u8]) -> Option<(usize, usize, Rows)> {
     let mut raw = Vec::new();
     flate2::read::ZlibDecoder::new(idat.as_slice()).read_to_end(&mut raw).ok()?;
     let stride = width * n;
-    let (mut rows, mut prev) = (Vec::with_capacity(height), vec![0u8; stride]);
+    let zero = vec![0u8; stride];
+    let mut rows: Vec<Vec<u8>> = Vec::with_capacity(height);
     for y in 0..height {
         let start = y * (stride + 1);
         let kind = *raw.get(start)?;
         let mut line = raw.get(start + 1..start + 1 + stride)?.to_vec();
+        let prev = rows.last().unwrap_or(&zero);
         for x in 0..stride {
             let a = if x >= n { line[x - n] } else { 0 };
             let (b, c) = (prev[x], if x >= n { prev[x - n] } else { 0 });
@@ -338,10 +341,38 @@ pub fn png_pixels(data: &[u8]) -> Option<(usize, usize, Rows)> {
             };
             line[x] = line[x].wrapping_add(add);
         }
-        rows.push(line.chunks(n).map(|p| [p[0], p[1], p[2]]).collect());
-        prev = line;
+        rows.push(line);
     }
-    Some((width, height, rows))
+    Some((width, height, n, rows))
+}
+
+/// (width, height, rows of (r, g, b)) of an 8-bit RGB or RGBA PNG without interlacing, else None.
+pub fn png_pixels(data: &[u8]) -> Option<(usize, usize, Rows)> {
+    let (width, height, n, rows) = png_lines(data)?;
+    Some((width, height, rows.iter().map(|line| line.chunks(n).map(|p| [p[0], p[1], p[2]]).collect()).collect()))
+}
+
+/// Whether two PNGs hold the same pixels, alpha included, whatever their text chunks, filters and compression; None
+/// when either is not a PNG that png_pixels reads.
+pub fn same_pixels(a: &[u8], b: &[u8]) -> Option<bool> {
+    Some(png_lines(a)? == png_lines(b)?)
+}
+
+/// The tEXt chunks of a PNG as (keyword, text), in file order (Latin-1, as the PNG specification has them).
+pub fn png_text(data: &[u8]) -> Vec<(String, String)> {
+    let latin1 = |b: &[u8]| b.iter().map(|&c| char::from(c)).collect::<String>();
+    let mut found = Vec::new();
+    let mut i = 8;
+    while data.starts_with(PNG) && i + 8 <= data.len() {
+        let Some(length) = be32(data, i).map(|l| l as usize) else { break };
+        let Some(body) = data.get(i + 8..i + 8 + length) else { break };
+        if &data[i + 4..i + 8] == b"tEXt" {
+            let split = body.iter().position(|&c| c == 0).unwrap_or(body.len());
+            found.push((latin1(&body[..split]), latin1(body.get(split + 1..).unwrap_or(&[]))));
+        }
+        i += 12 + length;
+    }
+    found
 }
 
 /// (width, height) of a baseline or progressive JPEG, None for anything else.
@@ -441,6 +472,46 @@ pub fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "a panic".into())
 }
 
+/// For tests: an RGBA PNG of `rows` (4 bytes a pixel), every row filtered by `filter` (0 none, 1 Sub), compressed at
+/// `level`, with tEXt chunks before the image data, as Blender writes them.
+#[cfg(test)]
+pub fn rgba_png(rows: &[Vec<u8>], filter: u8, level: u32, text: &[(&str, &str)]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for row in rows {
+        raw.push(filter);
+        raw.extend(row.iter().enumerate().map(|(x, &v)| match filter {
+            1 if x >= 4 => v.wrapping_sub(row[x - 4]),
+            _ => v,
+        }));
+    }
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(level));
+    std::io::Write::write_all(&mut z, &raw).unwrap();
+    let mut png = PNG.to_vec();
+    let chunk = |png: &mut Vec<u8>, kind: &[u8], body: &[u8]| {
+        png.extend((body.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(body);
+        png.extend([0; 4]); // the CRC is not read
+    };
+    let width = (rows[0].len() / 4) as u32;
+    let mut header = width.to_be_bytes().to_vec();
+    header.extend((rows.len() as u32).to_be_bytes());
+    header.extend([8, 6, 0, 0, 0]);
+    chunk(&mut png, b"IHDR", &header);
+    for (key, value) in text {
+        chunk(&mut png, b"tEXt", &[key.as_bytes(), &[0], value.as_bytes()].concat());
+    }
+    chunk(&mut png, b"IDAT", &z.finish().unwrap());
+    chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+/// For tests: 3x2 RGBA pixels, alpha not all 255.
+#[cfg(test)]
+pub fn test_pixels() -> Vec<Vec<u8>> {
+    vec![vec![10, 20, 30, 255, 12, 22, 32, 255, 200, 100, 0, 128], vec![0, 0, 0, 255, 1, 2, 3, 4, 250, 251, 252, 253]]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,5 +587,44 @@ mod tests {
         assert_eq!(jpeg_size(&jpeg), Some((64, 48)));
         assert_eq!(jpeg_size(b"GIF89a.........."), None);
         assert_eq!(b64decode("aGk/Pz4+"), b"hi??>>");
+    }
+
+    fn pixels() -> Vec<Vec<u8>> {
+        test_pixels()
+    }
+
+    #[test]
+    fn same_pixels_ignores_text_filters_and_compression() {
+        // plan item 63: Blender's child render differs from the session's only in its text chunks
+        let here = rgba_png(&pixels(), 0, 1, &[]);
+        let there = rgba_png(&pixels(), 1, 9, &[("Date", "2026/12/18 10:00:00"), ("File", "C:\\r\\scene.blend")]);
+        assert_ne!(here, there);
+        assert_eq!(same_pixels(&here, &there), Some(true));
+        assert_eq!(png_text(&there), [("Date".to_string(), "2026/12/18 10:00:00".to_string()),
+            ("File".to_string(), "C:\\r\\scene.blend".to_string())]);
+        assert!(png_text(&here).is_empty());
+        assert_eq!(png_pixels(&there).map(|(w, h, rows)| (w, h, rows[1][2])), Some((3, 2, [250, 251, 252])));
+    }
+
+    #[test]
+    fn same_pixels_sees_one_pixel() {
+        // the negative control of the check: one byte of one pixel, alpha only or red only
+        let here = rgba_png(&pixels(), 0, 6, &[]);
+        for at in [7, 8] {
+            let mut rows = pixels();
+            rows[1][at] ^= 1;
+            assert_eq!(same_pixels(&here, &rgba_png(&rows, 1, 6, &[])), Some(false), "byte {at}");
+        }
+        let mut taller = pixels();
+        taller.push(pixels()[0].clone());
+        assert_eq!(same_pixels(&here, &rgba_png(&taller, 0, 6, &[])), Some(false));
+    }
+
+    #[test]
+    fn same_pixels_needs_two_pngs() {
+        let here = rgba_png(&pixels(), 0, 6, &[]);
+        assert_eq!(same_pixels(&here, &[0xFF, 0xD8, 0xFF, 0xE0]), None);
+        assert_eq!(same_pixels(b"garbage", &here), None);
+        assert!(png_text(b"garbage").is_empty());
     }
 }

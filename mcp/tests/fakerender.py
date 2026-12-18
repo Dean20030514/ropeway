@@ -3,8 +3,9 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """A child Blender for render_image's tests (protocol/SPEC.md rule B11) without Blender. Run in its place as
-`python <this file> --python-exit-code 9 --python <renderchild.py> -- <file> <record>` (render.py's command, with
-python as the program and this file as the copy); it runs renderchild.py on a stand-in for bpy.
+`python <this file> --python-exit-code 9 --python <renderchild.py> -- <file> <record> [<devices>]` (render.py's
+command, with python as the program and this file as the copy); it runs renderchild.py on a stand-in for bpy, whose
+saved Cycles preferences are CUDA on its first device.
 
 What it imitates of background Blender (measured on 5.2.6 and 5.3.1, 2026-12-17): its own SIGINT handler, which turns
 the first SIGINT into a break and ends the process on the second (exit code 2); a render that clears the break when it
@@ -41,8 +42,36 @@ class RenderResult:
             f.write(f"{'full' if state['finished'] else 'partial'} {state['samples']}")
 
 
+class CyclesPreferences:
+    """Cycles' saved preferences: CUDA on its first device. Like Blender's, a compute device type it does not have is
+    a TypeError, and refresh_devices() lists the type's devices and the CPU, each keeping whether it is in use."""
+
+    TYPES = ("NONE", "CUDA", "OPTIX")
+
+    def __init__(self):
+        self._type, self.devices = "CUDA", []
+        self.refresh_devices()
+        self.devices[0].use = True
+
+    @property
+    def compute_device_type(self):
+        return self._type
+
+    @compute_device_type.setter
+    def compute_device_type(self, value):
+        if value not in self.TYPES:
+            raise TypeError(f'bpy_struct: item.attr = val: enum "{value}" not found in {self.TYPES}')
+        self._type = value
+
+    def refresh_devices(self):
+        use = {d.id: d.use for d in self.devices}
+        ids = ([] if self._type == "NONE" else [f"{self._type}_GPU0", f"{self._type}_GPU1"]) + ["CPU"]
+        self.devices = [types.SimpleNamespace(id=i, use=use.get(i, False)) for i in ids]
+
+
 handlers = types.SimpleNamespace(render_pre=[])
 scene = types.SimpleNamespace(name="Scene")
+preferences = types.SimpleNamespace(addons={"cycles": types.SimpleNamespace(preferences=CyclesPreferences())})
 
 
 def phase(name):
@@ -76,7 +105,7 @@ def main():
     signal.signal(signal.SIGINT, on_sigint)
     images = {"Render Result": RenderResult()}
     sys.modules["bpy"] = types.SimpleNamespace(
-        app=types.SimpleNamespace(handlers=handlers), context=types.SimpleNamespace(scene=scene),
+        app=types.SimpleNamespace(handlers=handlers), context=types.SimpleNamespace(scene=scene, preferences=preferences),
         ops=types.SimpleNamespace(render=types.SimpleNamespace(render=render)),
         data=types.SimpleNamespace(images=images))
     time.sleep(float(os.environ.get("FAKE_LOAD_S", "0")))

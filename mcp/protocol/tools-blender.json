@@ -1528,7 +1528,7 @@
     {
       "name": "wait_for_job",
       "title": "Wait for a job",
-      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then Blender is busy. cancel stops a render_image job of Cycles with max_seconds over 50 (in up to 30 s; its file keeps what was rendered); other jobs run to their end.",
+      "description": "Get the result of a call that answered 'running' with a job: waits up to wait_s, then returns it or 'running' again. A result can be taken once, within 30 minutes; until then Blender is busy. cancel stops a render_image job of Cycles with max_seconds over 50 (in up to 60 s; its file keeps what was rendered); other jobs run to their end.",
       "inputSchema": {
         "type": "object",
         "properties": {

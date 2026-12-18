@@ -82,6 +82,12 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   captured at 150 %). A new `DzBasicCamera` starts with the active view's orientation: set its channels.
 - Export timings (Genesis 9 with the shirt, 7 objects): about 4 s per package, of which 3.6 to 4 s is writing JSON
   (about 30 MB of text); measuring 5 morphs 0.1 s.
+- Two Daz sessions, same scene and the same `dbb_export.js` (plan item 34, runs `20261218-035947-SlidersOld` and
+  `20261218-040026-SlidersNew`): the fitted figures' morphs and the figure's controls come in another order, so the
+  `.bin` files differ (same sizes) and the morphs' `deltas.offset` too; with order and offsets left out the objects'
+  JSON is the same. Cached vertices of fitted figures differ by up to 4e-5 cm (brows, clothing; probably the order
+  morphs are added in), Genesis 9's and the bones' not. Within one session two exports are the same bytes
+  (`tests/daz/same_scripts.dsa`). Compare runs from two sessions without the order and within 1e-4 cm.
 - `new DzWidget(w).findChildOfWidget(name)` reaches inner widgets; walking `getChildrenOfWidget` recursively hangs Daz
   (sibling).
 - Exit: `Process.CloseMainWindow()` closes a fresh Daz in about 15 s. Save a modified scene first, or Daz asks.

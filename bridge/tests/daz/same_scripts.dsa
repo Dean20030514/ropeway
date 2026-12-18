@@ -1,0 +1,303 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 34: Ferry's Daz scripts before and after a change that must not change what they do give the same
+// packages and leave the same scene. job.oldScripts: a folder with the scripts before (git archive of
+// daz/Scripts/DazBlenderBridge); the repository's are the scripts after.
+// - Export: Genesis 9 with Toon Base Shorts (read only), an arm keyed over frames 0-10, a camera on the head bone with
+//   its focal length keyed, a spot light on the left hand, a point light, a distant light on the camera (a parent that
+//   is not exported). Exported with the old exporter, the new one and the new one again (what differs between the two
+//   new exports is noise and must be nothing): every file of the packages must be the same, JSON compared without
+//   "created" and "timings".
+// - Load: each of job.packages (Blender to Daz packages for Genesis 9) into a new scene with Genesis 9, with the old
+//   and the new loader: each must load something without failing (two failed loads would be the same too), and the
+//   result (without timings) and every numeric property of every node and modifier (value, own value, lock, limits,
+//   keys) must be the same.
+// - Smoothing: smoothClothing on the shorts with each loader: the same modifier settings.
+// Self-checking: result.json's ok is the verdict, its failed lists the checks that failed; info.* lists the first
+// differences. Run (the old scripts first):
+//   git archive <commit> daz/Scripts/DazBlenderBridge | tar -x -C work/old-<sha>
+//   cargo xtask daz-run --script tests\daz\same_scripts.dsa --instance SameScripts --job <job.json> --timeout 1200
+//   job {"oldScripts": "<that folder>/daz/Scripts/DazBlenderBridge", "packages": ["<package>/manifest.json", ...]}
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
+    const SHORTS = "Genesis 9 Toon/Clothing/Daz Originals/Base Clothing/Toon Base Shorts.duf";
+    const VOLATILE = { created: true, timings: true };
+    const SHOWN_DIFFS = 20;
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const repo = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const util = require(repo + "/dbb_util.js");
+    const step = h.stepper(out);
+    function finish() {
+        out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0
+            && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+        out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+        h.finish(util, dir, out);
+    }
+    function settle() {
+        for (let i = 0; i < 3; i++) { processEvents(); }
+    }
+
+    const scripts = {
+        old: step("require_old", function () {
+            if (!job.oldScripts) { throw new Error("job.oldScripts is not set"); }
+            return { ex: require(job.oldScripts + "/dbb_export.js"), im: require(job.oldScripts + "/dbb_import.js") };
+        }),
+        new: step("require_new", function () {
+            return { ex: require(repo + "/dbb_export.js"), im: require(repo + "/dbb_import.js") };
+        }),
+    };
+    if (!scripts.old || !scripts.new) {
+        finish();
+        return;
+    }
+
+    function newScene(shorts) {
+        Scene.clear();
+        App.getContentMgr().openFile(PEOPLE + "Genesis 9/Genesis 9.duf", false);
+        const fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis 9 did not load"); }
+        let item = null;
+        if (shorts) {
+            Scene.selectAllNodes(false);
+            fig.select(true);
+            Scene.setPrimarySelection(fig);
+            App.getContentMgr().openFile(PEOPLE + SHORTS, true);
+            item = Scene.findNode("EssentialShortsG9");
+            if (!item) { throw new Error("Toon Base Shorts did not load onto Genesis 9"); }
+        }
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        Scene.setTime(0);
+        settle();
+        return { fig: fig, item: item };
+    }
+
+    // ------------------------------------------------------------ comparing
+
+    function strip(value) {
+        if (Array.isArray(value)) {
+            return value.map(strip);
+        }
+        if (value && typeof value === "object") {
+            const o = {};
+            Object.keys(value).sort().forEach(function (k) {
+                if (!VOLATILE[k]) { o[k] = strip(value[k]); }
+            });
+            return o;
+        }
+        return value;
+    }
+    function files(root, rel, list) {
+        const d = new DzDir(root + (rel ? "/" + rel : ""));
+        d.entryList(["*"], DzDir.Files).forEach(function (n) { list.push((rel ? rel + "/" : "") + n); });
+        d.entryList(["*"], DzDir.Dirs | DzDir.NoDotAndDotDot).forEach(function (n) {
+            files(root, (rel ? rel + "/" : "") + n, list);
+        });
+        return list;
+    }
+    function sameFolders(a, b) {
+        // the differences between two package folders: files only in one, files with other content
+        const fa = files(a, "", []).sort();
+        const fb = files(b, "", []).sort();
+        const diffs = [];
+        fa.filter(function (f) { return fb.indexOf(f) < 0; }).forEach(function (f) { diffs.push("only before: " + f); });
+        fb.filter(function (f) { return fa.indexOf(f) < 0; }).forEach(function (f) { diffs.push("only after: " + f); });
+        fa.filter(function (f) { return fb.indexOf(f) >= 0; }).forEach(function (f) {
+            const ta = util.readText(a + "/" + f);
+            const tb = util.readText(b + "/" + f);
+            if (/\.json$/i.test(f)) {
+                if (JSON.stringify(strip(JSON.parse(ta))) !== JSON.stringify(strip(JSON.parse(tb)))) {
+                    diffs.push("differs: " + f);
+                }
+            } else if (new DzFileInfo(a + "/" + f).size() !== new DzFileInfo(b + "/" + f).size() || ta !== tb) {
+                diffs.push("differs: " + f);
+            }
+        });
+        return { files: fa.length, diffs: diffs };
+    }
+    function sameMaps(a, b) {
+        const diffs = [];
+        Object.keys(a).forEach(function (k) {
+            if (!(k in b)) {
+                diffs.push("only before: " + k);
+            } else if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) {
+                diffs.push(k + ": " + JSON.stringify(a[k]) + " -> " + JSON.stringify(b[k]));
+            }
+        });
+        Object.keys(b).forEach(function (k) {
+            if (!(k in a)) { diffs.push("only after: " + k); }
+        });
+        return diffs;
+    }
+
+    // every numeric property of every node and modifier: value, own value, lock, limits, keys
+    function pathOf(n) {
+        const names = [];
+        for (let x = n; x; x = x.getNodeParent()) { names.unshift(String(x.getName())); }
+        return names.join("/");
+    }
+    function propState(p) {
+        const s = { v: p.getValue() };
+        if (p.getRawValue) { s.raw = p.getRawValue(); }
+        s.locked = p.isLocked();
+        if (p.isClamped) { s.clamped = p.isClamped(); }
+        const n = p.getNumKeys ? p.getNumKeys() : 0;
+        if (n > 1) {
+            s.keys = [];
+            for (let i = 0; i < n; i++) {
+                const t = p.getKeyTime(i);
+                s.keys.push([t, p.getValue(t)]);
+            }
+        }
+        return s;
+    }
+    function sceneState() {
+        const values = {};
+        function props(el, key) {
+            for (let i = 0; i < el.getNumProperties(); i++) {
+                const p = el.getProperty(i);
+                if (p.inherits("DzNumericProperty")) {
+                    values[key + ":" + p.getName()] = propState(p);
+                }
+            }
+        }
+        Scene.getNodeList().forEach(function (n) {
+            const key = pathOf(n);
+            props(n, key);
+            const obj = n.getObject ? n.getObject() : null;
+            if (obj) {
+                for (let i = 0; i < obj.getNumModifiers(); i++) {
+                    const m = obj.getModifier(i);
+                    props(m, key + "#" + m.getName());
+                    if (m.getValueControl) {
+                        values[key + "#" + m.getName() + ":value"] = propState(m.getValueControl());
+                    }
+                }
+            }
+        });
+        const size = App.getRenderMgr().getRenderOptions().imageSize;
+        values.scene = { time: Scene.getTime(), step: Scene.getTimeStep(), play: [Scene.getPlayRange().start,
+            Scene.getPlayRange().end], anim: [Scene.getAnimRange().start, Scene.getAnimRange().end],
+            size: [size.width, size.height], nodes: Scene.getNumNodes() };
+        return values;
+    }
+
+    // ------------------------------------------------------------ export
+
+    function exportScene() {
+        const s = newScene(true);
+        const fig = s.fig;
+        const tick = Scene.getTimeStep();
+        Scene.setAnimRange(new DzTimeRange(0, 10 * tick));
+        Scene.setPlayRange(new DzTimeRange(0, 10 * tick));
+        const arm = fig.findBone("r_upperarm");
+        arm.getZRotControl().setValue(0, 0);
+        arm.getZRotControl().setValue(10 * tick, 40);
+        fig.findBone("l_forearm").getYRotControl().setValue(-30);
+        const cam = new DzBasicCamera();
+        cam.setName("SameCamera");
+        cam.setLabel("Same Camera");
+        Scene.addNode(cam);
+        fig.findBone("head").addNodeChild(cam, true);
+        cam.getZPosControl().setValue(60);
+        const focal = cam.findProperty("Focal Length");
+        focal.setValue(0, 50);
+        focal.setValue(10 * tick, 85);
+        const spot = new DzSpotLight();
+        spot.setName("SameSpot");
+        spot.setLabel("Same Spot");
+        Scene.addNode(spot);
+        fig.findBone("l_hand").addNodeChild(spot, true);
+        const point = new DzPointLight();
+        point.setName("SamePoint");
+        point.setLabel("Same Point");
+        Scene.addNode(point);
+        point.getYPosControl().setValue(150);
+        const distant = new DzDistantLight();
+        distant.setName("SameDistant");
+        distant.setLabel("Same Distant");
+        Scene.addNode(distant);
+        cam.addNodeChild(distant, true);
+        Scene.setTime(5 * tick);
+        settle();
+        return [fig, cam, spot, point, distant];
+    }
+    step("export", function () {
+        const nodes = exportScene();
+        const results = {};
+        [["old", scripts.old], ["new", scripts.new], ["new2", scripts.new]].forEach(function (k) {
+            const r = k[1].ex.exportPackage({ folder: dir + "/export-" + k[0], nodes: nodes, morphs: [],
+                animation: true });
+            results[k[0]] = strip(r);
+            delete results[k[0]].folder;
+        });
+        out.info.exportWarnings = results.new.warnings;
+        out.info.exportObjects = results.new.objects;
+        const noise = sameFolders(dir + "/export-new", dir + "/export-new2");
+        const same = sameFolders(dir + "/export-old", dir + "/export-new");
+        out.info.export = { files: same.files, diffs: same.diffs.slice(0, SHOWN_DIFFS), noise: noise.diffs };
+        out.checks.export_ok = results.new.ok === true && same.files > 0;
+        out.checks.export_no_noise = noise.diffs.length === 0;
+        out.checks.export_same_files = same.diffs.length === 0;
+        out.checks.export_same_result = JSON.stringify(results.old) === JSON.stringify(results.new);
+        const manifest = JSON.parse(util.readText(dir + "/export-new/manifest.json"));
+        out.info.exportedCameras = manifest.cameras;
+        out.info.exportedLights = manifest.lights;
+        out.checks.export_has_bone_parents = (manifest.cameras || []).some(function (c) { return !!c.parent_bone; })
+            && (manifest.lights || []).some(function (l) { return !!l.parent_bone; });
+    });
+
+    // ------------------------------------------------------------ load
+
+    (job.packages || []).forEach(function (manifest, k) {
+        const got = {};
+        ["old", "new"].forEach(function (side) {
+            step("load_" + k + "_" + side, function () {
+                newScene(false);
+                const r = scripts[side].im.loadPackage({ manifest: manifest });
+                settle();
+                got[side] = { result: strip(r), state: sceneState() };
+            });
+        });
+        if (got.old && got.new) {
+            const diffs = sameMaps(got.old.state, got.new.state);
+            out.info["load_" + k] = { manifest: manifest, ok: got.new.result.ok, poses: got.new.result.poses,
+                cameras: got.new.result.cameras.length, morphs: got.new.result.morphs.length,
+                shapes: got.new.result.shapes.length, warnings: got.new.result.warnings,
+                properties: Object.keys(got.new.state).length, diffs: diffs.slice(0, SHOWN_DIFFS) };
+            // both loaded something: two failed loads would be "the same" too
+            out.checks["load_" + k + "_ok"] = ["old", "new"].every(function (side) {
+                const r = got[side].result;
+                return r.ok === true && r.poses.length + r.morphs.length + r.shapes.length + r.cameras.length > 0;
+            });
+            out.checks["load_" + k + "_same_result"] = JSON.stringify(got.old.result) === JSON.stringify(got.new.result);
+            out.checks["load_" + k + "_same_scene"] = diffs.length === 0;
+        }
+    });
+
+    // ------------------------------------------------------------ smoothing
+
+    step("smoothing", function () {
+        const got = {};
+        ["old", "new"].forEach(function (side) {
+            const s = newScene(true);
+            const warnings = [];
+            scripts[side].im.smoothClothing(s.item, s.fig, { type: "generic", iterations: 2, collision_iterations: 3,
+                collide: true }, warnings);
+            settle();
+            got[side] = { smoothing: scripts.new.im.smoothingOf(s.item), warnings: warnings };
+        });
+        out.info.smoothing = got;
+        out.checks.smoothing_same = JSON.stringify(got.old) === JSON.stringify(got.new);
+    });
+
+    finish();
+})();

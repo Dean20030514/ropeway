@@ -228,23 +228,67 @@ function loadMorph(fig, asset, packageDir, warnings) {
     };
 }
 
-function showValue(ctl, value) {
-    // sets the own value of `ctl` at which it shows `value`. Daz clamps the own value plus what the property follows
-    // to the limits, so at a limit the difference is not what the follow link adds: the limits are off for the moment
-    // (a geograft's morph at 1 following its target's at 1 shows 1 with the own value 1 or 0)
-    const clamped = ctl.isClamped();
+function withLimitsOff(p, fn) {
+    // fn()'s result, run with p's limits off for the moment. Daz clamps a property's own value plus what drives it (ERC,
+    // a property it follows) to the limits, so at a limit what Daz shows minus the own value is not what the drivers
+    // add (tests/daz/probe_pose_load.dsa: a lower eyelid left at its limit by an earlier pose kept twice the value; a
+    // geograft's morph at 1 following its target's at 1 shows 1 with the own value 1 or 0)
+    const clamped = p.isClamped();
     if (clamped) {
-        ctl.setIsClamped(false);
+        p.setIsClamped(false);
     }
     try {
+        return fn();
+    } finally {
+        if (clamped) {
+            p.setIsClamped(true);
+        }
+    }
+}
+
+function showValue(ctl, value) {
+    // sets the own value of `ctl` at which it shows `value`
+    withLimitsOff(ctl, function () {
         const off = value - ctl.getValue();
         if (Math.abs(off) > TOLERANCE) {
             ctl.setValue(ctl.getRawValue() + off);
         }
-    } finally {
-        if (clamped) {
-            ctl.setIsClamped(true);
+    });
+}
+
+function presetTargets(fig, duf, make) {
+    // { targets, missing }: make(animation, presetTarget(...)) for each channel of the preset `duf` found on fig; the
+    // urls of those not found
+    const targets = [];
+    const missing = [];
+    (duf.scene && duf.scene.animations || []).forEach(function (a) {
+        const c = presetTarget(fig, a.url);
+        if (c) {
+            targets.push(make(a, c));
+        } else {
+            missing.push(a.url);
         }
+    });
+    return { targets: targets, missing: missing };
+}
+
+// a preset channel's value `v` (own or shown) is not `want`, and no limit holds it near
+function misses(t, v, want) {
+    return Math.abs(v - want) > TOLERANCE && (t.own || !heldNear(t.prop, want));
+}
+
+function outsideLimits(prop, want) {
+    return prop.isClamped() && (want < prop.getMin() || want > prop.getMax());
+}
+
+function limitsNote(prop) {
+    return " (outside its limits " + prop.getMin() + " to " + prop.getMax() + "; turn limits off to reach it)";
+}
+
+function warnMissing(asset, fig, missing, warnings) {
+    if (missing.length) {
+        warnings.push(asset.name + ": " + missing.length + " channels not found on " + fig.getLabel() + ", e.g. "
+            + missing[0]);
     }
 }
 
@@ -298,65 +342,37 @@ function applyPose(fig, asset, warnings) {
     // else (a formula Blender evaluates otherwise, a figure changed since it was sent, a limit) gets another own value.
     const duf = readJson(asset.path);
     const shown = asset.shown || {};
-    const targets = [];
-    const missing = [];
-    (duf.scene && duf.scene.animations || []).forEach(function (a) {
-        const c = presetTarget(fig, a.url);
-        if (c) {
-            const value = a.keys[0][1];
-            targets.push({ url: a.url, prop: c.prop, own: c.own, value: value,
-                shown: shown[a.url] ? shown[a.url][0] : value });
-        } else {
-            missing.push(a.url);
-        }
+    const found = presetTargets(fig, duf, function (a, c) {
+        const value = a.keys[0][1];
+        return { url: a.url, prop: c.prop, own: c.own, value: value, shown: shown[a.url] ? shown[a.url][0] : value };
     });
+    const targets = found.targets;
     selectOnly(fig);
     App.getContentMgr().openFile(asset.path, true);
     dbb.settle();
     const changed = {}, unlocked = {};
     function setRaw(t, raw) {
-        const locked = t.prop.isLocked();
-        if (locked) {
-            t.prop.lock(false);
+        if (withUnlocked(t.prop, function () { t.prop.setValue(raw); })) {
             unlocked[t.url] = true;
         }
-        t.prop.setValue(raw);
-        if (locked) {
-            t.prop.lock(true);
-        }
         changed[t.url] = true;
-    }
-    function setShown(t) {
-        // the raw value at which Daz shows `t.shown`. Daz clamps raw value plus ERC to the channel's limits, so at a
-        // limit what Daz shows minus the raw value is not what ERC adds: the limits are off for the moment
-        // (tests/daz/probe_pose_load.dsa: a lower eyelid left at its limit by an earlier pose kept twice the value)
-        const clamped = t.prop.isClamped();
-        if (clamped) {
-            t.prop.setIsClamped(false);
-        }
-        try {
-            setRaw(t, t.prop.getRawValue() + t.shown - t.prop.getValue());
-        } finally {
-            if (clamped) {
-                t.prop.setIsClamped(true);
-            }
-        }
     }
     // Every own value as the preset has it: Daz's own loading leaves locked channels as they were. Not where the
     // limits keep the channel within LIMIT_SLACK (Genesis 9's face rigs are locked too: set unlocked, the noise moved
     // the face 0.001 cm from what a double click gives)
     targets.forEach(function (t) {
-        if (Math.abs(t.prop.getRawValue() - t.value) > TOLERANCE && (t.own || !heldNear(t.prop, t.value))) {
+        if (misses(t, t.prop.getRawValue(), t.value)) {
             setRaw(t, t.value);
         }
     });
-    // Then the channels that do not show what Blender showed. Several passes, because a channel can drive others.
+    // Then the channels that do not show what Blender showed get the raw value at which they do. Several passes,
+    // because a channel can drive others.
     for (let pass = 0; pass < 4; pass++) {
         let off = 0;
         targets.forEach(function (t) {
-            if (!t.own && Math.abs(t.shown - t.prop.getValue()) > TOLERANCE && !heldNear(t.prop, t.shown)) {
+            if (!t.own && misses(t, t.prop.getValue(), t.shown)) {
                 off++;
-                setShown(t);
+                withLimitsOff(t.prop, function () { setRaw(t, t.prop.getRawValue() + t.shown - t.prop.getValue()); });
             }
         });
         if (off === 0) {
@@ -367,16 +383,12 @@ function applyPose(fig, asset, warnings) {
     targets.forEach(function (t) {
         const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
         const want = t.own ? t.value : t.shown;
-        if (Math.abs(v - want) > TOLERANCE && (t.own || !heldNear(t.prop, want))) {
-            const limited = t.prop.isClamped() && (want < t.prop.getMin() || want > t.prop.getMax());
+        if (misses(t, v, want)) {
             warnings.push(asset.name + ": " + t.url.replace("name://@selection", "") + " is " + v.toFixed(4)
-                + " instead of " + want.toFixed(4) + (limited ? " (outside its limits " + t.prop.getMin() + " to "
-                + t.prop.getMax() + "; turn limits off to reach it)" : ""));
+                + " instead of " + want.toFixed(4) + (outsideLimits(t.prop, want) ? limitsNote(t.prop) : ""));
         }
     });
-    if (missing.length) {
-        warnings.push(asset.name + ": " + missing.length + " channels not found on " + fig.getLabel() + ", e.g. " + missing[0]);
-    }
+    warnMissing(asset, fig, found.missing, warnings);
     return {
         name: asset.name, figure: String(fig.getLabel()), channels: targets.length,
         sliders: targets.filter(function (t) { return t.own; }).length,
@@ -475,34 +487,19 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
     // key changes a frame already set. Keys are linear.
     const duf = readJson(asset.path);
     const shown = asset.shown || {};
-    const targets = [];
-    const missing = [];
-    (duf.scene && duf.scene.animations || []).forEach(function (a) {
-        const c = presetTarget(fig, a.url);
-        if (c) {
-            const values = frameValues(a.keys, timeline, a.url);
-            const s = shown[a.url];
-            targets.push({ url: a.url, prop: c.prop, own: c.own, values: values,
-                shown: !s ? values : values.map(function (_v, i) { return s.length === 1 ? s[0] : s[i]; }),
-                keyed: false, setAt: -1, raws: [], off: null });
-        } else {
-            missing.push(a.url);
-        }
+    const found = presetTargets(fig, duf, function (a, c) {
+        const values = frameValues(a.keys, timeline, a.url);
+        const s = shown[a.url];
+        return { url: a.url, prop: c.prop, own: c.own, values: values,
+            shown: !s ? values : values.map(function (_v, i) { return s.length === 1 ? s[0] : s[i]; }),
+            keyed: false, setAt: -1, raws: [], off: null };
     });
+    const targets = found.targets;
     const n = range.frames;
     const unlocked = {};
     function unlocking(t, fn) {
-        const locked = t.prop.isLocked();
-        if (locked) {
-            t.prop.lock(false);
+        if (withUnlocked(t.prop, fn)) {
             unlocked[t.url] = true;
-        }
-        try {
-            fn();
-        } finally {
-            if (locked) {
-                t.prop.lock(true);
-            }
         }
     }
     function timeOf(i) {
@@ -521,13 +518,9 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
         t.setAt = i;
     }
     function keyShown(t, i) {
-        // keys the raw value at which Daz shows `t.shown[i]`, worked out with the limits off for the moment (see
-        // applyPose); false when that is the raw value it has (a limit keeps the channel from the value)
-        const clamped = t.prop.isClamped();
-        if (clamped) {
-            t.prop.setIsClamped(false);
-        }
-        try {
+        // keys the raw value at which Daz shows `t.shown[i]`; false when that is the raw value it has (a limit keeps
+        // the channel from the value)
+        return withLimitsOff(t.prop, function () {
             const raw = t.prop.getRawValue();
             const want = raw + t.shown[i] - t.prop.getValue();
             if (Math.abs(want - raw) <= TOLERANCE * 1e-3) {
@@ -535,11 +528,7 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             }
             key(t, i, want);
             return true;
-        } finally {
-            if (clamped) {
-                t.prop.setIsClamped(true);
-            }
-        }
+        });
     }
     // the keys the preset's properties have inside the range go
     targets.forEach(function (t) {
@@ -550,16 +539,14 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
     for (let i = 0; i < n; i++) {
         Scene.setTime(timeOf(i));
         targets.forEach(function (t) {
-            if (t.keyed || Math.abs(t.prop.getRawValue() - t.values[i]) > TOLERANCE
-                && (t.own || !heldNear(t.prop, t.values[i]))) {
+            if (t.keyed || misses(t, t.prop.getRawValue(), t.values[i])) {
                 key(t, i, t.values[i]);
             }
         });
         for (let pass = 0; pass < 4; pass++) {
             let off = 0;
             targets.forEach(function (t) {
-                if (!t.own && Math.abs(t.shown[i] - t.prop.getValue()) > TOLERANCE && !heldNear(t.prop, t.shown[i])
-                    && keyShown(t, i)) {
+                if (!t.own && misses(t, t.prop.getValue(), t.shown[i]) && keyShown(t, i)) {
                     off++;
                 }
             });
@@ -574,7 +561,7 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
             t.raws.push(t.prop.getRawValue());
             const v = t.own ? t.prop.getRawValue() : t.prop.getValue();
             const want = t.own ? t.values[i] : t.shown[i];
-            if (Math.abs(v - want) > TOLERANCE && (t.own || !heldNear(t.prop, want))) {
+            if (misses(t, v, want)) {
                 if (!t.off) {
                     t.off = { frame: range.first + i, value: v, target: want, count: 0 };
                 }
@@ -602,18 +589,15 @@ function applyAnimatedPose(fig, asset, timeline, range, warnings) {
         if (!t.off) {
             return;
         }
-        const limited = t.prop.isClamped() && (t.off.target < t.prop.getMin() || t.off.target > t.prop.getMax());
+        const limited = outsideLimits(t.prop, t.off.target);
         const channel = t.url.replace("name://@selection", "");
         blocked.push({ channel: channel, frame: t.off.frame, frames: t.off.count, value: t.off.value,
             target: t.off.target, limited: limited });
         warnings.push(asset.name + ": " + channel + " is " + t.off.value.toFixed(4) + " instead of "
             + t.off.target.toFixed(4) + " at frame " + t.off.frame + (t.off.count > 1 ? " (and " + (t.off.count - 1)
-            + " more frames)" : "") + (limited ? " (outside its limits " + t.prop.getMin() + " to "
-            + t.prop.getMax() + "; turn limits off to reach it)" : ""));
+            + " more frames)" : "") + (limited ? limitsNote(t.prop) : ""));
     });
-    if (missing.length) {
-        warnings.push(asset.name + ": " + missing.length + " channels not found on " + fig.getLabel() + ", e.g. " + missing[0]);
-    }
+    warnMissing(asset, fig, found.missing, warnings);
     return {
         name: asset.name, figure: String(fig.getLabel()), channels: targets.length,
         sliders: targets.filter(function (t) { return t.own; }).length,
@@ -831,11 +815,7 @@ function smoothClothing(item, fig, s, warnings) {
         if (!p) {
             throw new Error("the mesh smoothing modifier has no " + name);
         }
-        if (p.inherits("DzBoolProperty")) {
-            p.setBoolValue(value);
-        } else {
-            p.setValue(value);
-        }
+        setPropValue(p, value);
     };
     set("Enable Smoothing", true);
     set("Smoothing Type", SMOOTHING_TYPES[s.type]);
@@ -1057,6 +1037,7 @@ function cameraProp(cam, name) {
 }
 
 function withUnlocked(p, set) {
+    // runs set() with p unlocked for the moment; true when p was locked
     const locked = p.isLocked();
     if (locked) {
         p.lock(false);
@@ -1067,6 +1048,23 @@ function withUnlocked(p, set) {
         if (locked) {
             p.lock(true);
         }
+    }
+    return locked;
+}
+
+function setPropValue(p, value, time) {
+    // a bool property gets a bool; at `time` when given (a key there), else at the current time
+    const bool = p.inherits("DzBoolProperty");
+    if (time === undefined) {
+        if (bool) {
+            p.setBoolValue(!!value);
+        } else {
+            p.setValue(value);
+        }
+    } else if (bool) {
+        p.setBoolValue(time, !!value);
+    } else {
+        p.setValue(time, value);
     }
 }
 
@@ -1084,16 +1082,10 @@ function animatedProp(p) {
 function flatten(p, value) {
     // every key to one value: Daz keys every change itself (one key at the current time, at times one more at another
     // frame with the old value; probe_camera_load.dsa step unkeyed_at_frame), and keys of one value hold it still
-    const bool = p.inherits("DzBoolProperty");
     for (let i = 0; i < p.getNumKeys(); i++) {
         const t = p.getKeyTime(i);
-        if (Number(p.getValue(t)) === Number(value)) {
-            continue;
-        }
-        if (bool) {
-            p.setBoolValue(t, !!value);
-        } else {
-            p.setValue(t, value);
+        if (Number(p.getValue(t)) !== Number(value)) {
+            setPropValue(p, value, t);
         }
     }
 }
@@ -1103,11 +1095,7 @@ function setStill(p, value, replaceKeys) {
     // the user changes it in Daz; any other holds the value at every frame
     withUnlocked(p, function () {
         const keep = !replaceKeys && animatedProp(p);
-        if (p.inherits("DzBoolProperty")) {
-            p.setBoolValue(!!value);
-        } else {
-            p.setValue(value);
-        }
+        setPropValue(p, value);
         if (!keep) {
             flatten(p, p.inherits("DzBoolProperty") ? !!value : value);
         }

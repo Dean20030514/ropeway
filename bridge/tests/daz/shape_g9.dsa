@@ -44,6 +44,7 @@
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
     const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
     const SHORTS = LIB + "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shorts.duf";
@@ -60,23 +61,7 @@
     const out = { ok: false, mode: job.mode, errors: {}, timings: {}, info: {}, exports: {} };
     const step = h.stepper(out);
     const finish = function (extra) { h.finish(dbb, dir, out, extra || {}); };
-    function readJson(path) {
-        const f = new DzFile(path);
-        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    function followersOf(fig) {
-        const list = [];
-        for (let i = 0; i < Scene.getNumNodes(); i++) {
-            const n = Scene.getNode(i);
-            if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
-                list.push(n);
-            }
-        }
-        return list;
-    }
+    const readJson = g9.readJson, followersOf = g9.followersOf;
     function loadOnto(fig, path) {
         const before = {};
         followersOf(fig).forEach(function (n) { before[String(n.getName())] = true; });
@@ -96,65 +81,9 @@
     const figName = String(fig.getName());
     const shorts = step("loadShorts", function () { return loadOnto(fig, SHORTS); });
     if (!shorts) { finish(); return; }
-    const bones = {}, byName = {};
-    fig.getAllBones().forEach(function (b) {
-        bones[figName + "/" + b.getName()] = b;
-        byName[String(b.getName())] = b;
-    });
-    const obj = fig.getObject();
-    function propOf(id) {
-        const k = id.lastIndexOf(":");
-        const owner = id.slice(0, k), name = id.slice(k + 1);
-        let o = byName[owner] || null;
-        if (!o && owner === figName) { o = fig; }
-        if (!o) {
-            const m = obj.findModifier(owner);
-            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
-            o = m;
-        }
-        return o && o.findProperty ? o.findProperty(name) : null;
-    }
-    function baseCached(node) {
-        const o = node.getObject();
-        const shape = o.getCurrentShape();
-        const lod = shape.getLODControl ? shape.getLODControl() : null;
-        if (lod && lod.getValue() !== 0) { lod.setValue(0); }
-        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
-        const g = o.getCachedGeom();
-        const n = g.getNumVertices();
-        const base = shape.getGeometry().getNumVertices();
-        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
-        const parts = new Array(n);
-        for (let i = 0; i < n; i++) {
-            const v = g.getVertex(i);
-            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
-        }
-        return "[" + parts.join(",") + "]";
-    }
-    function record(label, ids, ownIds) {
-        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
-        const family = [fig].concat(followersOf(fig));
-        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
-        const bonesTxt = Object.keys(bones).map(function (key) {
-            const b = bones[key];
-            const m = b.getWSTransform();
-            const o = b.getOrigin();
-            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
-            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
-        });
-        const values = {}, own = {};
-        (ids || []).forEach(function (id) {
-            const p = propOf(id);
-            values[id] = p ? p.getValue() : null;
-        });
-        (ownIds || []).forEach(function (id) {
-            const p = propOf(id);
-            own[id] = p ? p.getRawValue() : null;
-        });
-        return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
-            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + ",\"own\":"
-            + dbb.asciiJson(own, false) + "}";
-    }
+    // the root's bones only; the vertices of fig and whatever follows it at each record
+    const figRec = g9.recorder(fig, { family: "current", followerBones: false, atBase: "set", asciiJson: dbb.asciiJson });
+    const propOf = figRec.propOf, record = figRec.record;
     const ROT = ["getXRotControl", "getYRotControl", "getZRotControl"];
     function setRotations(rot, unlimit) {
         // own rotations: rot's bones as given, every other bone at 0

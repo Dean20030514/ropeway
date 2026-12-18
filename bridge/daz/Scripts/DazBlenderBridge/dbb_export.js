@@ -2614,16 +2614,24 @@ function viewportCamera() {
     }
 }
 
-function cameraRecord(cam, id, parentIdOf, warnings) {
-    // A Camera record at the current time, or null (warned) when Blender could not render as it does. parentIdOf(node)
-    // gives the id of an exported object, else null: the camera then keeps its place in the world on its own.
-    let parent = cam.getNodeParent();
+function parentOf(node, parentIdOf) {
+    // { id, bone } of a camera's or light's parent: parentIdOf(node) gives the id of an exported object, else null (the
+    // node then keeps its place in the world on its own); bone is the figure bone it hangs from, else null
+    let parent = node.getNodeParent();
     let bone = null;
     if (parent && parent.inherits("DzBone")) {
         bone = String(parent.getName());
         parent = parent.getSkeleton ? parent.getSkeleton() : null;
     }
-    const pid = parent ? parentIdOf(parent) : null;
+    return { id: parent ? parentIdOf(parent) : null, bone: bone };
+}
+
+function cameraRecord(cam, id, parentIdOf, warnings) {
+    // A Camera record at the current time, or null (warned) when Blender could not render as it does. parentIdOf: as
+    // parentOf's.
+    const parent = parentOf(cam, parentIdOf);
+    const pid = parent.id;
+    const bone = parent.bone;
     // a camera with Local Dimensions renders at its own Pixel Size, any other at the render settings'
     let size;
     const own = cam.findProperty("Pixel Size");
@@ -2738,13 +2746,9 @@ function lightRecord(node, kind, id, parentIdOf, missing) {
         }
         return propValue(p, fallback);
     }
-    let parent = node.getNodeParent();
-    let bone = null;
-    if (parent && parent.inherits("DzBone")) {
-        bone = String(parent.getName());
-        parent = parent.getSkeleton ? parent.getSkeleton() : null;
-    }
-    const pid = parent ? parentIdOf(parent) : null;
+    const parent = parentOf(node, parentIdOf);
+    const pid = parent.id;
+    const bone = parent.bone;
     const shape = kind === "distant" ? 0 : Math.round(value("Light Geometry", 0));
     const rec = {
         id: id,
@@ -2877,28 +2881,34 @@ function environmentRecords(warnings) {
     return out;
 }
 
+// a sampled value (a number, or a 3x4 world matrix's rows) differs from another by more than eps
+function differs(a, b, eps) {
+    if (typeof a === "number") {
+        return Math.abs(a - b) > eps;
+    }
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+            if (Math.abs(a[r][c] - b[r][c]) > eps) { return true; }
+        }
+    }
+    return false;
+}
+
+// per-frame values as a package writes them: null when every frame has the package's value `fixed`; one entry when
+// every frame has the same other value
+function series(list, fixed, eps) {
+    if (!list.some(function (v) { return differs(v, fixed, eps); })) {
+        return null;
+    }
+    return list.some(function (v) { return differs(v, list[0], eps); }) ? list : [list[0]];
+}
+
 function cameraAnimation(frames, still) {
     // CameraAnimation from per-frame cameraFrame()s, or null when every frame has the record's values
-    function differs(a, b, eps) {
-        if (typeof a === "number") {
-            return Math.abs(a - b) > eps;
-        }
-        for (let r = 0; r < 3; r++) {
-            for (let c = 0; c < 4; c++) {
-                if (Math.abs(a[r][c] - b[r][c]) > eps) { return true; }
-            }
-        }
-        return false;
-    }
-    function series(list, fixed, eps) {
-        if (!list.some(function (v) { return differs(v, fixed, eps); })) {
-            return [fixed];
-        }
-        return list.some(function (v) { return differs(v, list[0], eps); }) ? list : [list[0]];
-    }
-    const worlds = series(frames.map(function (f) { return f.world; }), still.world, SAME_MATRIX);
+    const worlds = series(frames.map(function (f) { return f.world; }), still.world, SAME_MATRIX) || [still.world];
     const values = CAMERA_ANIMATED.map(function (n, j) {
-        return series(frames.map(function (f) { return f.values[j]; }), still.values[j], SAME_VALUE);
+        return series(frames.map(function (f) { return f.values[j]; }), still.values[j], SAME_VALUE)
+            || [still.values[j]];
     });
     const moves = worlds.length > 1 || differs(worlds[0], still.world, SAME_MATRIX)
         || values.some(function (v, j) { return v.length > 1 || differs(v[0], still.values[j], SAME_VALUE); });
@@ -3013,24 +3023,6 @@ function sampleAnimation(families, slidersOf, rootKeyOf, warnings, cacheKeys, ca
         }
     });
 
-    function differs(a, b, eps) {
-        if (typeof a === "number") {
-            return Math.abs(a - b) > eps;
-        }
-        for (let r = 0; r < 3; r++) {
-            for (let c = 0; c < 4; c++) {
-                if (Math.abs(a[r][c] - b[r][c]) > eps) { return true; }
-            }
-        }
-        return false;
-    }
-    function series(list, fixed, eps) {
-        // null when every frame has the package's value; one entry when every frame has the same other value
-        if (!list.some(function (v) { return differs(v, fixed, eps); })) {
-            return null;
-        }
-        return list.some(function (v) { return differs(v, list[0], eps); }) ? list : [list[0]];
-    }
     const byKey = {};
     plans.forEach(function (plan, k) {
         const worlds = series(frames[k].map(function (fr) { return fr.world; }), statics[k].world, SAME_MATRIX);
@@ -3267,13 +3259,15 @@ function exportPackageNow(opts) {
     }
     // objects first: their ids do not change with cameras and lights
     assignIds(entries.concat(cameraEntries).concat(lightEntries));
+    // a camera's or light's parent: the id of an exported object (not a reference to one), else null
+    function exportedId(node) {
+        const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
+        return e && !e.reference ? e.id : null;
+    }
     // read before anything below changes the scene: as the user sees it, at the current time
     const cameraRecords = [];
     cameraEntries.forEach(function (c) {
-        const rec = cameraRecord(c.node, c.id, function (node) {
-            const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
-            return e && !e.reference ? e.id : null;
-        }, warnings);
+        const rec = cameraRecord(c.node, c.id, exportedId, warnings);
         if (rec) {
             cameraRecords.push(rec);
             c.record = rec;
@@ -3281,10 +3275,7 @@ function exportPackageNow(opts) {
     });
     const missingLightProps = {};
     const lightRecords = lightEntries.map(function (l) {
-        return lightRecord(l.node, lightKind(l.node), l.id, function (node) {
-            const e = entries.filter(function (x) { return nodeKey(x.node) === nodeKey(node); })[0];
-            return e && !e.reference ? e.id : null;
-        }, missingLightProps);
+        return lightRecord(l.node, lightKind(l.node), l.id, exportedId, missingLightProps);
     });
     if (Object.keys(missingLightProps).length) {
         warnings.push("lights without " + Object.keys(missingLightProps).join(", ") + "; their defaults exported");

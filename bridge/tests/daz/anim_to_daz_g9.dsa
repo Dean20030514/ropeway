@@ -35,7 +35,9 @@
 //      or {"plugin": true, "mailbox": "...", "request": "...", "scenario": "native", "combos": [...]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
-    const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
     const dbb = require(scripts + "/dbb_export.js");
     const dbbIn = require(scripts + "/dbb_import.js");
@@ -44,35 +46,13 @@
     const TICKS = 4800;
     const out = { ok: false, plugin: !!job.plugin, errors: {}, timings: {}, info: {}, loads: {} };
 
-    function step(name, fn) {
-        const t = Date.now();
-        try { return fn(); } catch (e) {
-            out.errors[name] = String(e) + (e.stack ? " @ " + e.stack : "");
-            return null;
-        } finally { out.timings[name] = (out.timings[name] || 0) + Date.now() - t; }
-    }
+    const step = h.stepper(out);
     function finish() {
-        out.ok = Object.keys(out.errors).length === 0;
-        dbb.writeText(dir + "/result.json", dbb.asciiJson(out, true));
-        dbb.writeText(dir + "/done.json", "{}");
+        out.ok = h.noErrors(out);
+        h.finish(dbb, dir, out);
     }
-    function readJson(path) {
-        const f = new DzFile(path);
-        if (!f.open(DzFile.ReadOnly)) { throw new Error("cannot read " + path); }
-        const j = JSON.parse(f.read());
-        f.close();
-        return j;
-    }
-    function waitFor(fn, ms, what) {
-        const t = Date.now();
-        for (;;) {
-            const v = fn();
-            if (v) { return v; }
-            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
-            processEvents();
-            sleep(100);
-        }
-    }
+    const readJson = g9.readJson;
+    const waitFor = h.waitFor;
     function mkdir(path) {
         if (!new DzDir(dir).mkpath(path)) { throw new Error("cannot make " + path); }
         return path;
@@ -94,86 +74,13 @@
     processEvents();
     const fig = Scene.findNode(job.figure ? job.figure.node : "Genesis9");
     if (!fig) { finish(); return; }
-    const figName = String(fig.getName());
-    const family = [fig];
-    for (let i = 0; i < Scene.getNumNodes(); i++) {
-        const n = Scene.getNode(i);
-        if (n.inherits("DzFigure") && n.getFollowTarget() && n.getFollowTarget().getName() === fig.getName()) {
-            family.push(n);
-        }
-    }
+    // "figure/bone": the root's bones and the followers' own ones (Genesis 9 Mouth's tongue). The level is set once,
+    // below: set at another time, Daz would key it there
+    const figRec = g9.recorder(fig, { family: "fixed", followerBones: true, atBase: "require", asciiJson: dbb.asciiJson });
+    const family = figRec.family;
     out.info.family = family.map(function (n) { return String(n.getName()); });
-    // "figure/bone": the root's bones and the followers' own ones (Genesis 9 Mouth's tongue); byName: bare names
-    const bones = {}, byName = {};
-    fig.getAllBones().forEach(function (b) {
-        bones[figName + "/" + b.getName()] = b;
-        byName[String(b.getName())] = b;
-    });
-    family.slice(1).forEach(function (f) {
-        f.getAllBones().forEach(function (b) {
-            const name = String(b.getName());
-            if (!byName[name]) {
-                bones[String(f.getName()) + "/" + name] = b;
-                byName[name] = b;
-            }
-        });
-    });
-    const obj = fig.getObject();
-
-    function propOf(id) {
-        const k = id.lastIndexOf(":");
-        const owner = id.slice(0, k), name = id.slice(k + 1);
-        let o = byName[owner] || null;
-        if (!o && owner === figName) { o = fig; }
-        if (!o) {
-            const m = obj.findModifier(owner);
-            if (m && m.getValueControl && String(m.getValueControl().getName()) === name) { return m.getValueControl(); }
-            o = m;
-        }
-        return o && o.findProperty ? o.findProperty(name) : null;
-    }
-
-    function baseCached(node) {
-        const o = node.getObject();
-        const shape = o.getCurrentShape();
-        const lod = shape.getLODControl ? shape.getLODControl() : null;
-        if (lod && lod.getValue() !== 0) { throw new Error(node.getName() + ": not at base resolution"); }
-        try { o.forceCacheUpdate(node, false); } catch (e) { try { o.forceCacheUpdate(node); } catch (e2) { /* older API */ } }
-        const g = o.getCachedGeom();
-        const n = g.getNumVertices();
-        const base = shape.getGeometry().getNumVertices();
-        if (n !== base) { throw new Error(node.getName() + ": cached geometry has " + n + " vertices, base " + base); }
-        const parts = new Array(n);
-        for (let i = 0; i < n; i++) {
-            const v = g.getVertex(i);
-            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
-        }
-        return "[" + parts.join(",") + "]";
-    }
-
-    function record(label, ids, ownIds) {
-        processEvents(); // what Daz shows: auto-follow morphs are added from the event loop
-        const verts = family.map(function (n) { return JSON.stringify(String(n.getName())) + ":" + baseCached(n); });
-        const bonesTxt = Object.keys(bones).map(function (key) {
-            const b = bones[key];
-            const m = b.getWSTransform();
-            const o = b.getOrigin();
-            const v = [m.m11, m.m12, m.m13, m.m14, m.m21, m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, o.x, o.y, o.z];
-            return JSON.stringify(key) + ":[" + v.map(function (x) { return x.toFixed(7); }).join(",") + "]";
-        });
-        const values = {}, own = {};
-        (ids || []).forEach(function (id) {
-            const p = propOf(id);
-            values[id] = p ? p.getValue() : null;
-        });
-        (ownIds || []).forEach(function (id) {
-            const p = propOf(id);
-            own[id] = p ? p.getRawValue() : null;
-        });
-        return "{\"label\":" + JSON.stringify(label) + ",\"vertices\":{" + verts.join(",") + "},\"bones\":{"
-            + bonesTxt.join(",") + "},\"values\":" + dbb.asciiJson(values, false) + ",\"own\":"
-            + dbb.asciiJson(own, false) + "}";
-    }
+    const bones = figRec.bones, byName = figRec.byName;
+    const record = figRec.record;
 
     // base resolution once, at frame 0 (set at another time, Daz would key the level there)
     step("baseResolution", function () {
@@ -446,8 +353,8 @@
         const folder = dir + "/ds-" + c.base;
         c.data.scenarios.filter(function (s) { return s.expect === "limits"; }).forEach(function (sc) {
             step(c.base + "/" + sc.label, function () {
-                const h = byName.head.getYRotControl();
-                const limits = { min: h.getMin(), max: h.getMax(), clamped: h.isClamped() };
+                const head = byName.head.getYRotControl();
+                const limits = { min: head.getMin(), max: head.getMax(), clamped: head.isClamped() };
                 const rec = loadOne(sc.manifest);
                 rec.headLimits = limits;
                 out.loads[c.base + "/" + sc.label] = rec;

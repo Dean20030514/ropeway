@@ -53,21 +53,24 @@
         return String(text).split(/[,;\n]/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); })
             .filter(function (s) { return s.length > 0; });
     }
+    // {key: true} for the group keys saved one per line under `name`
+    function savedKeys(name) {
+        const keys = {};
+        String(settings.getStringValue(name, "")).split("\n").forEach(function (k) {
+            if (k) { keys[k] = true; }
+        });
+        return keys;
+    }
+    function saveKeys(name, keys) {
+        settings.setStringValue(name, Object.keys(keys).filter(function (k) { return keys[k]; }).join("\n"));
+    }
     // the pose control groups unticked last time; a group seen for the first time starts ticked
     function slidersOff() {
-        const off = {};
-        String(settings.getStringValue("slidersOff", "")).split("\n").forEach(function (k) {
-            if (k) { off[k] = true; }
-        });
-        return off;
+        return savedKeys("slidersOff");
     }
     // the shape groups ticked last time (plan item 21.1); a shape group starts unticked
     function shapesOn() {
-        const on = {};
-        String(settings.getStringValue("shapesOn", "")).split("\n").forEach(function (k) {
-            if (k) { on[k] = true; }
-        });
-        return on;
+        return savedKeys("shapesOn");
     }
     // the dialog was accepted at least once (it saves every setting then)
     function hasSaved() {
@@ -256,13 +259,13 @@
         settings.setBoolValue("poseOnly", poseBox.checked);
         // a top-up's groups join those the figure has: later pose sends measure the figure with them all at 0
         groupBoxes.forEach(function (g) { off[g.key] = slidersOnly ? off[g.key] && !g.box.checked : !g.box.checked; });
-        settings.setStringValue("slidersOff", Object.keys(off).filter(function (k) { return off[k]; }).join("\n"));
+        saveKeys("slidersOff", off);
         const ticked = function (g) { return g.box.checked; };
         const keyOf = function (g) { return g.key; };
         if (!slidersOnly) {
             // groups the figures do not have now stay remembered for those that have them
             shapeBoxes.forEach(function (g) { on[g.key] = g.box.checked; });
-            settings.setStringValue("shapesOn", Object.keys(on).filter(function (k) { return on[k]; }).join("\n"));
+            saveKeys("shapesOn", on);
         }
         const poseOnly = poseBox.checked;
         const update = poseOnly || slidersOnly;

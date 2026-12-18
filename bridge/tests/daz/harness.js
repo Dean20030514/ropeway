@@ -51,4 +51,16 @@ function finish(dbb, dir, out, extra) {
     dbb.writeText(dir + "/done.json", "{}");
 }
 
-module.exports = { readJob: readJob, stepper: stepper, noErrors: noErrors, finish: finish };
+// fn() until it returns something, which it returns; throws "<what> within <s> s" after ms. Keeps Daz responsive.
+function waitFor(fn, ms, what) {
+    const t = Date.now();
+    for (;;) {
+        const v = fn();
+        if (v) { return v; }
+        if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
+        processEvents();
+        sleep(100);
+    }
+}
+
+module.exports = { readJob: readJob, stepper: stepper, noErrors: noErrors, finish: finish, waitFor: waitFor };

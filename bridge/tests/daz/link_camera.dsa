@@ -20,17 +20,7 @@
     const link = require(scripts + "/dbb_link.js");
     const waitMs = (job.waitSec || 600) * 1000;
     const step = h.stepper(out);
-
-    function waitFor(fn, ms, what) {
-        const t = Date.now();
-        for (;;) {
-            const v = fn();
-            if (v) { return v; }
-            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
-            processEvents();
-            sleep(100);
-        }
-    }
+    const waitFor = h.waitFor;
 
     let cam = null;
     let light = null;

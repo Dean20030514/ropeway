@@ -53,17 +53,7 @@
         }
         return null;
     }
-    // fn() until it returns something; keeps Daz responsive
-    function waitFor(fn, ms, what) {
-        const t = Date.now();
-        for (;;) {
-            const v = fn();
-            if (v) { return v; }
-            if (Date.now() - t > ms) { throw new Error(what + " within " + ms / 1000 + " s"); }
-            processEvents();
-            sleep(100);
-        }
-    }
+    const waitFor = h.waitFor;
     function presence(root, pid, ageMs) {
         new DzDir(root).mkpath(root + "/presence");
         const t = new Date(Date.now() - ageMs).toISOString();

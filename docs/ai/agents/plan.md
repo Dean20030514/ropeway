@@ -81,8 +81,9 @@
   - 真实环境没变：插件 `CAE1FCAD`、Ferry 的 DLL `29DED2AC`、服务器 `AF721B57`，两边的安装记录里没有仓库路径。Claude Code 记忆里写的路径已改。
   - 和做法不同的一处：两边 AGENTS.md 里和根目录重复的几条（提交说明、换行、没有远端）没从子目录删：根目录加任一边已经在 30,000 字节以内；本会话里也没法实测从 `DAZ\` 开的会话一定会载入根目录的 CLAUDE.md。
   - Ferry 跟着改的（Ferry 的会话，和这条进展在 `0989e51` 之后的同一个提交）：`..\DazBlenderMCP` → `..\mcp`（AGENTS.md 1 行）；`..\DAZ汉化` → `..\..\DAZ汉化` 四处；AGENTS.md 里 2026-12-04 “一个仓库”、2026-12-05 “并列的另一个项目”两条裁决注明合并（2026-12-07 那条的“仓库文件夹”也注明现在是 `bridge\`），“Sibling repositories”写明 `..\mcp` 在同一个仓库、什么时候直接改它看根 AGENTS.md（AK），它原第 43 项改指第 57 项；`acceptance-commands.md` 加一段“Git on old commits”，原第 123 行（17.1 的 Daz 端）改成 `git -C .. archive`，原第 85 行（第 15 项的 Blender 端，`git archive` 做“改前”的树）也注明，原第 59、110 行（21.1、10.1 的 Daz 端）的命令照旧；Ferry 第 37 项和它的现状改成指向本文件，第 37 项里记了 `--sdk` 和 12 个旧运行记录。在 `bridge\` 里实测：对 `acc4bf8` 带路径 `archive` 退出 128，不带路径退出 0 但包是空的（0 个条目），`git -C .. archive` 的条目和合并前相同；新提交的 `<提交>:<路径>` 要写 `<提交>:./daz/...`，`archive <提交>:bridge` 只在根目录能用。`bridge\` 的 `cargo xtask check` 退出码 0：Rust 337 个过、1 个忽略，Python 每种 190 个、不跳过，同基线。根 AGENTS.md 加 Ferry 的 27,485 字节。
+  - 合并前的备份删了：用户 12-18 先答“先留着”，随后说不能一直留着、答“现在就删”。删前核对没有只存在那里的东西：两边主线都在本仓库；12-08 改写前的旧历史（本项目 42 个、Ferry 76 个提交）每个提交的树都在本仓库的主线上，只差旧提交号和邮箱；`29c0a32` 的树就是 `7af401c`，`476af2a`、`a966f35` 在 `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211\release-0.2.bundle`（`git bundle verify` 通过）。12-18 把整个 `DazBlender-premerge\`（约 50 MB：两个旧 `.git`、两个包、`merge55.ps1`、`verify55.ps1`、给 DAZ汉化 的文字）移进了回收站，没有永久删除；本项上面写到的这个文件夹里的路径从此都不在了。根 `AGENTS.md` 改写了这三个提交号在哪。
   - 还没做的：
-    - 用户：Claude Code、Codex 第一次在 `DazBlender` 里开时点信任；DAZ汉化 的 7 行路径写成了文字（`DazBlender-premerge\to-DAZ汉化-session.md`），它开会话时转给它。旧 `.git` 和两个包：用户 12-18 在合并的会话里答“先留着”（不删；本项目的 `29c0a32`、`476af2a`、`a966f35` 只在 `DazBlender-premerge\mcp.git` 里）。
+    - 用户：Claude Code、Codex 第一次在 `DazBlender` 里开时点信任；DAZ汉化 有 7 行文档还写着旧路径，它开会话时转给它：`AGENTS.md` 第 146、148、149、189 行，`docs\ai\agents\live-testing.md` 第 19、37 行，`docs\ai\agents\plan.md` 第 112 行，`..\DazBlenderBridge` → `..\DazBlender\bridge`、`..\DazBlenderMCP` → `..\DazBlender\mcp`（12-18 核对过行号；它的代码两个文件夹都没写）。
 
 ### 56. 一个 Cargo 工作区
 

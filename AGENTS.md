@@ -37,8 +37,10 @@ run commands inside one subdirectory: until plan item 56 each is its own Cargo w
   <old paths>`), and give a later commit as `<commit>:mcp` or `<commit>:bridge`.
 - Checking out an old commit gives the old layout without the other side: look at an old version with
   `git worktree add <temp folder outside the repository> <commit>`, then `git worktree remove` it.
-- The old repositories' `.git` folders and bundles are backups in `..\DazBlender-premerge\`: read only. mcp's
-  `29c0a32`, `476af2a` and `a966f35` were never on its main and exist only there.
+- The pre-merge backups (`..\DazBlender-premerge\`: the old `.git` folders, bundles and merge scripts) went to the
+  Recycle Bin on 2026-12-18; nothing in them was unique. mcp's `29c0a32`, `476af2a` and `a966f35` were never on its
+  main: `29c0a32` (an id from before the 2026-12-08 rewrite) has the tree of `7af401c`; `476af2a` and `a966f35` (the
+  dropped `release-0.2` branch) are in `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211\release-0.2.bundle`.
 
 ## Shared conventions
 

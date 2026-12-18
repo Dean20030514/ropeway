@@ -12,7 +12,7 @@
 
 use super::client::append;
 use super::{Record, panic_text, read_json, tail, wait_until};
-use crate::{job, util, win};
+use crate::{job, util};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;

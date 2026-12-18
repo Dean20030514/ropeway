@@ -13,11 +13,11 @@ name = "bridge-xtask"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
+ "dazblender-win",
  "dazblender-zip",
  "dbb-format",
  "flate2",
  "serde_json",
- "windows-sys",
 ]
 
 [[package]]
@@ -38,6 +38,14 @@ dependencies = [
 [[package]]
 name = "dazblender-sha256"
 version = "0.0.0"
+
+[[package]]
+name = "dazblender-win"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "windows-sys",
+]
 
 [[package]]
 name = "dazblender-zip"
@@ -76,6 +84,7 @@ dependencies = [
 name = "dbmcp"
 version = "0.2.0"
 dependencies = [
+ "dazblender-win",
  "dbmcp-mailbox",
  "flate2",
  "serde_json",
@@ -109,8 +118,8 @@ name = "ferry-install"
 version = "0.4.0"
 dependencies = [
  "dazblender-sha256",
+ "dazblender-win",
  "serde_json",
- "windows-sys",
 ]
 
 [[package]]
@@ -169,6 +178,7 @@ name = "mcp-xtask"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
+ "dazblender-win",
  "dazblender-zip",
  "dbmcp-mailbox",
  "flate2",

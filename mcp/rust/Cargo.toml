@@ -17,7 +17,13 @@ publish = false
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
-# the installer: registry, UAC, processes, the console, Code Integrity's event log; content search: junctions
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_EventLog", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }
+# the installer: registry, UAC, processes, the console, Code Integrity's event log; content search: junctions. The
+# Windows calls both sides share (the DazBlender root's crates/win, root plan item 57), through which windows-sys
+# comes in.
+win = { package = "dazblender-win", path = "../../crates/win" }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
 dbmcp-mailbox = { path = "../mailbox" }
+
+# The black-box tests read the local clock from Windows themselves (tests/installer.rs), apart from the code they test.
+[dev-dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }

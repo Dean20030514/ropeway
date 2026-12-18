@@ -137,7 +137,7 @@ fn sorted_names(dir: &Path) -> (Vec<String>, Vec<String>) {
             let Ok(name) = e.file_name().into_string() else { continue };
             // os.walk: a directory is what follows links to one; symbolic links themselves are not walked into, but
             // junctions are (os.path.islink is false for them; Rust's is_symlink() is true for both)
-            let is_link = crate::win::reparse_tag(&e.path()) == Some(crate::win::IO_REPARSE_TAG_SYMLINK);
+            let is_link = win::reparse_tag(&e.path()) == Some(win::IO_REPARSE_TAG_SYMLINK);
             if e.path().is_dir() {
                 if !is_link {
                     dirs.push(name);

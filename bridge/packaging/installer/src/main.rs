@@ -13,7 +13,6 @@
 //! (Rust's standard library), so no code page has to be set first; to a pipe it goes as UTF-8.
 
 mod installer;
-mod win;
 
 use installer::{Action, Env, ParseStop};
 use std::io::Write;

@@ -19,7 +19,6 @@
 
 use crate::catalog;
 use crate::util::{self, TempDir, take_value};
-use crate::win;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};

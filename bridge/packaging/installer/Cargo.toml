@@ -11,12 +11,11 @@ license = "GPL-3.0-or-later"
 description = "Ferry's installer, ferry-install.exe in the release package (plan item 22)"
 publish = false
 
-# What ferry-install.exe is built from: serde_json and windows-sys, as in xtask and DazBlenderMCP, and SHA-256 of our
-# own. preserve_order keeps install.json's keys in the order install.py wrote them.
+# What ferry-install.exe is built from: serde_json and windows-sys, as in xtask and DazBlenderMCP, and SHA-256 and
+# the Windows calls of our own, shared with DazBlenderMCP (the root's crates/, root plan item 57). preserve_order keeps install.json's keys in the order install.py wrote them.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }
-
-# Daz Studio's settings, the running processes, the UAC prompt, the local time, Code Integrity's events (diagnose)
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_EventLog", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }
+# Daz Studio's settings, the running processes, the UAC prompt, the local time, Code Integrity's events (diagnose);
+# windows-sys comes in through it, stand-ins off Windows
+win = { package = "dazblender-win", path = "../../../crates/win" }

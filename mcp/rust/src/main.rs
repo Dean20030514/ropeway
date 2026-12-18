@@ -13,7 +13,6 @@ mod content;
 mod installer;
 mod server;
 mod toml;
-mod win;
 
 use dbmcp_mailbox::{mailbox, text};
 

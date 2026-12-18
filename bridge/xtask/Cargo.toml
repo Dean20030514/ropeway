@@ -22,7 +22,6 @@ sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
 zip = { package = "dazblender-zip", path = "../../crates/zip" }
 # validate: the exchange format library's package reader (plan item 29.2)
 dbb-format = { path = "../crates/dbb-format" }
-
-# daz-run: processes, the registry, closing Daz's window, local time
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+# daz-run: processes, the registry, closing Daz's window, local time; shared with DazBlenderMCP (the root's crates/win,
+# root plan item 57), stand-ins off Windows
+win = { package = "dazblender-win", path = "../../crates/win" }

@@ -47,7 +47,7 @@
 //! 2 = usage or infrastructure error; 3 = Daz Studio is already running.
 
 use crate::util::{self, take_flag, take_value};
-use crate::{job, win};
+use crate::job;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -246,7 +246,7 @@ fn daz_state() -> Vec<String> {
 
 fn shared_state(token_file: &Path) -> Map<String, Value> {
     let mut s = Map::new();
-    let settings = match win::registry_values(SHARED_KEY) {
+    let settings = match win::registry_json(SHARED_KEY) {
         Some(values) => Value::Object(values.into_iter().collect()).to_string(),
         None => "absent".into(),
     };

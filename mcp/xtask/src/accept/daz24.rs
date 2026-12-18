@@ -129,7 +129,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     let dsa = Path::new("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa");
     fs::copy(root.join(&dsa), scripts.join("dbmcp_tools.dsa")).unwrap_or_else(|e| panic!("{}: {e}", dsa.display()));
     let mut record = Map::new();
-    record.insert("started".into(), json!(crate::win::local_compact()));
+    record.insert("started".into(), json!(win::local_compact()));
     record.insert("before".into(), json!(commit));
     record.insert("installed_sha256".into(), json!(sha256::file(Path::new(INSTALLED)).ok()));
     record.insert("bridge".into(), json!(bridge.repo.display().to_string()));

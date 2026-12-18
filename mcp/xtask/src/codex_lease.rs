@@ -12,7 +12,7 @@
 
 use crate::claude_check::server_exe;
 use crate::util::{self, TempDir};
-use crate::{mailbox, win};
+use crate::mailbox;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

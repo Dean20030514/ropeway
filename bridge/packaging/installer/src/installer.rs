@@ -24,7 +24,6 @@
 //! file system (the registry, the processes, the programs run, elevation, the console) goes through [`World`], which
 //! the unit tests replace. Messages for users are Simplified Chinese.
 
-use crate::win;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -1198,7 +1197,9 @@ pub fn install(env: &Env, args: &Args, package: &Path, out: &mut dyn Write) -> R
         report.step("Blender 扩展", install_blender(env, package, &blenders, &mut record));
     }
     record.insert("version".into(), Value::from(version));
-    record.insert("installed".into(), Value::from(win::local_stamp()));
+    // the local time as install.py wrote it, %Y-%m-%d %H:%M:%S (status prints it as it is)
+    let (y, mo, d, h, mi, s) = win::local_time();
+    record.insert("installed".into(), Value::from(format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")));
     if let Err(e) = write_record(env, &record) {
         let _ = writeln!(report.out, "✗ 安装记录没有写好：{}", os_error_text(&e, &record_path(env)));
         return Ok(1);

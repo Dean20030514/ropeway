@@ -508,7 +508,7 @@ pub fn finish_record(record: Map<String, Value>, name: &str, label: &str, extra:
 /// The record a driver starts with: when it started, `--repo-scripts` (when the item has it) and the plugin.
 pub fn record_start(repo_scripts: Option<bool>, digest: &str) -> Map<String, Value> {
     let mut record = Map::new();
-    record.insert("started".into(), json!(crate::win::local_compact()));
+    record.insert("started".into(), json!(win::local_compact()));
     if let Some(r) = repo_scripts {
         record.insert("repo_scripts".into(), json!(r));
     }
@@ -532,7 +532,7 @@ pub fn libraries() -> Vec<String> {
 
 /// The running Daz Studios' process ids.
 pub fn daz_pids() -> BTreeSet<u32> {
-    crate::win::process_ids("DAZStudio.exe").into_iter().collect()
+    win::process_ids("DAZStudio.exe").into_iter().collect()
 }
 
 /// What changed_since found.

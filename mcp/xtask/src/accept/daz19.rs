@@ -185,7 +185,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     }
     let since = SystemTime::now() - Duration::from_secs(2);
     let mut record = Map::new();
-    record.insert("started".into(), json!(crate::win::local_compact()));
+    record.insert("started".into(), json!(win::local_compact()));
     record.insert("plugin_installed_sha256".into(), json!(installed));
     record.insert("plugin_built_sha256".into(), json!(built));
     record.insert("repo_scripts".into(), json!(tool_scripts.display().to_string()));

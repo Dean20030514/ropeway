@@ -17,7 +17,6 @@ mod pymodule;
 mod release;
 mod util;
 mod validate;
-mod win;
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
   check [--only-this-python] [--require-blender]

@@ -23,7 +23,7 @@
 
 use crate::toml::{self, Table, Toml};
 use crate::text::{plain, pretty};
-use crate::{mailbox, text, win};
+use crate::{mailbox, text};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

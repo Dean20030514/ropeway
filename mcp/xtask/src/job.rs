@@ -54,7 +54,6 @@ impl Drop for Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::win;
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
 

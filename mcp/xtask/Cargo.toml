@@ -17,11 +17,14 @@ publish = false
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 flate2 = "1.1.11"
-# daz-run: processes and their trees, the registry, closing Daz's window, local time; a mapped DLL (pyd tests)
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+# daz-run's process trees (job.rs: a Job Object), a mapped DLL (pyd tests); the other Windows calls come from win
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_LibraryLoader"] }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
 dbmcp-mailbox = { path = "../mailbox" }
 # SHA-256, shared with Ferry (the DazBlender root's crates/sha256, root plan item 57)
 sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
 # zip archives, shared with Ferry (the DazBlender root's crates/zip, root plan item 57)
 zip = { package = "dazblender-zip", path = "../../crates/zip" }
+# daz-run and the live checks: processes, the registry, closing Daz's window, local time; shared with Ferry (the
+# DazBlender root's crates/win, root plan item 57)
+win = { package = "dazblender-win", path = "../../crates/win" }

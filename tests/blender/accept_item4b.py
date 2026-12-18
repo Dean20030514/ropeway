@@ -4,7 +4,7 @@
 
 """What the Python checks built on plan item 4b's Blender driver still import (plan item 37: the driver is
 `cargo xtask accept blender 4b`, xtask/src/accept/blender4b.rs): diff() of two scene states and stat_or_none(). Used by
-tests/daz/check_item12.py (what items 19 and 24 still take from it) until those are Rust too; this file goes with it.
+tests/daz/check_item12.py (what item 19 still takes from it) until those are Rust too; this file goes with it.
 """
 
 import os

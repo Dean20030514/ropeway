@@ -27,6 +27,7 @@ mod daz11;
 mod daz12;
 mod daz13;
 mod daz22;
+mod daz24;
 mod daz25;
 mod daz29d;
 mod daz2;
@@ -95,6 +96,8 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 13, Daz side: set_keyframes against the keys Daz reads, each call undone in one step (rule D17)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
+  daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]
+      plan item 24: the read tools' answers before and after it on one scene, 25% shorter, nothing lost (S20)
   daz 25 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
@@ -153,6 +156,8 @@ pub fn main(args: &[String]) -> u8 {
         ("daz-check", "13") => daz13::check_main,
         ("daz", "22") => daz22::main,
         ("daz-check", "22") => daz22::check_main,
+        ("daz", "24") => daz24::main,
+        ("daz-check", "24") => daz24::check_main,
         ("daz", "25") => daz25::main,
         ("daz-check", "25") => daz25::check_main,
         ("daz", "29d") => daz29d::main,

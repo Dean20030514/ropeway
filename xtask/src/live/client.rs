@@ -62,6 +62,11 @@ impl Client {
         Client::start(Command::new(server_exe()).args(args), log, name)
     }
 
+    /// Another server started by `cmd` (an older one, plan item 24's check), its stderr appended to `log`.
+    pub fn command(cmd: &mut Command, log: &Path, name: &str) -> Client {
+        Client::start(cmd, log, name)
+    }
+
     fn start(cmd: &mut Command, log: &Path, name: &str) -> Client {
         let mut child = cmd
             .stdin(Stdio::piped())

@@ -2,12 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""What tests/daz/check_item19.py and check_item24.py still use of plan item 12's Python check: Blender started with a
+"""What tests/daz/check_item19.py still uses of plan item 12's Python check: Blender started with a
 window behind other windows on the run's mailbox (<run>/dbmcp-mailbox), running tests/blender/item5a_scene.py with the
 isolation of tests/blender/accept_item5a.py, both servers, long calls waited for with wait_for_job, Blender's quit and
 the checks afterwards (the user's Blender profile folder and the system temp folder's quit.blend as they were, Blenders
 this run did not start untouched). Item 12's own check is Rust since plan item 37 (cargo xtask accept daz 12); this
-file goes when item 24's and item 19's checks are Rust too.
+file goes when item 19's check is Rust too.
 """
 
 import json

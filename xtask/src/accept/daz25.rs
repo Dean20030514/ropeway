@@ -29,7 +29,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// What a pose update moves in Daz Studio (set_properties): two bones and the figure itself.
-fn pose() -> Value {
+pub fn pose() -> Value {
     json!([{"node": "Genesis9/l_forearm", "property": "YRotate", "value": 20},
         {"node": "Genesis9/head", "property": "YRotate", "value": 25},
         {"node": FIGURE_NODE, "property": "XTranslate", "value": 30}])

@@ -25,7 +25,7 @@
 //! (DBMCP_MAILBOX), never the user's mailbox; --no-listen sets DBMCP_LISTEN=0 instead (protocol/SPEC.md D1).
 //! --repo-scripts sets DBMCP_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the DLL's
 //! built-in copy; --scripts-folder sets it to that folder instead (a check that swaps the script between calls:
-//! tests/daz/accept_item24.py). The DazBlenderBridge plugin gets a scratch DBB_MAILBOX and a missing DBB_SCRIPTS, so
+//! `cargo xtask accept daz 24`). The DazBlenderBridge plugin gets a scratch DBB_MAILBOX and a missing DBB_SCRIPTS, so
 //! it stays silent; --bridge-scripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for
 //! export_to_blender). The --then check gets the same variables.
 //!

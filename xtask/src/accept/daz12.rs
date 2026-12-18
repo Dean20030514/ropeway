@@ -171,7 +171,8 @@ pub fn run_check(args: &[String], item: &str, steps: impl FnOnce(&mut DazCheck, 
     }, finish_side)
 }
 
-fn tool_names(client: &Client) -> Vec<Value> {
+/// The names of the tools a server lists.
+pub fn tool_names(client: &Client) -> Vec<Value> {
     list(&client.call("tools/list", json!({}), 90.0)["result"]["tools"]).iter().map(|t| t["name"].clone()).collect()
 }
 

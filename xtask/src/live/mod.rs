@@ -180,8 +180,9 @@ pub fn images(result: &Value) -> Vec<&Value> {
     result["content"].as_array().map(|b| b.iter().filter(|b| b["type"] == "image").collect()).unwrap_or_default()
 }
 
-const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
-const USUALLY_FALSE: [&str; 13] = [
+/// pyrun.py's flags whose usual value rule S20 leaves out.
+pub const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
+pub const USUALLY_FALSE: [&str; 13] = [
     "selected",
     "active",
     "hidden",

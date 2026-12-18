@@ -106,6 +106,14 @@ pub fn record5(repo_scripts: bool, digest: &str, bridge: &Bridge) -> Map<String,
 #[allow(clippy::too_many_arguments)]
 pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, bridge: &Bridge,
     repo_scripts: bool, with_bridge: bool, extra: Map<String, Value>) -> Result<(), u8> {
+    let flags: &[&str] = if repo_scripts { &["--repo-scripts"] } else { &[] };
+    drive_mode_with(record, item, mode, instance, bridge, flags, with_bridge, extra)
+}
+
+/// drive_mode with `flags` for daz-run (`--repo-scripts`, `--scripts-folder <folder>`).
+#[allow(clippy::too_many_arguments)]
+pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, bridge: &Bridge,
+    flags: &[&str], with_bridge: bool, extra: Map<String, Value>) -> Result<(), u8> {
     let mut job = Map::new();
     job.insert("serveSeconds".into(), json!(1200));
     job.insert("mode".into(), json!(mode));
@@ -113,14 +121,12 @@ pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, insta
     job.insert("bridgeScripts".into(), json!(util::slashes(&bridge.scripts)));
     job.extend(extra);
     let scripts = bridge.scripts.display().to_string();
-    let mut flags = Vec::new();
+    let mut all = Vec::new();
     if with_bridge {
-        flags.extend(["--bridge-scripts", scripts.as_str()]);
+        all.extend(["--bridge-scripts", scripts.as_str()]);
     }
-    if repo_scripts {
-        flags.push("--repo-scripts");
-    }
-    let mut d = match drive(Map::new(), item, "item5a_scene.dsa", instance, &Value::Object(job), 1200, &flags) {
+    all.extend(flags);
+    let mut d = match drive(Map::new(), item, "item5a_scene.dsa", instance, &Value::Object(job), 1200, &all) {
         Ok(d) => d,
         Err(3) => return Err(3),
         Err(_) => {
@@ -329,10 +335,11 @@ pub fn load_genesis(c: &mut DazCheck) -> Result<Value, Stop> {
     Ok(at(&added[0], "id").clone())
 }
 
-/// load_content of the shirt, fitted to Genesis 9 (read only).
-pub fn load_shirt(c: &mut DazCheck) -> Step {
+/// load_content of the shirt, fitted to Genesis 9 (read only): its path.
+pub fn load_shirt(c: &mut DazCheck) -> Result<Value, Stop> {
     let call = c.called("load_content", json!({"path": SHIRT, "target": "Genesis9"}), 90.0);
-    c.must("load_content: a shirt fitted to it", call.ok() && truthy(&get(&call.d(), "added")), call.shown())
+    c.must("load_content: a shirt fitted to it", call.ok() && truthy(&get(&call.d(), "added")), call.shown())?;
+    Ok(at(&list(&get(&call.d(), "added"))[0], "path").clone())
 }
 
 /// Genesis 9 and the shirt fitted to it: Genesis 9's id.

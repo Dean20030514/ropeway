@@ -3,8 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """What tests/daz/check_item12.py and check_item19.py build on (Check, Stop, fingerprint_diff, added_summary,
-APP_TOOLS, FIGURE), from plan item 5a's Python check; tests/daz/check_item24.py through check_item12.py. Plan item 37
-ports those items next and removes this file; the item 5a acceptance itself is `cargo xtask accept daz 5a`
+APP_TOOLS, FIGURE), from plan item 5a's Python check. Plan item 37 ports item 19 next and removes this file; the item 5a acceptance itself is `cargo xtask accept daz 5a`
 (xtask/src/accept/daz5a.rs). Rules: protocol/SPEC.md D11 (named in each check), with S9.
 """
 
@@ -228,7 +227,7 @@ class Check:
                    not diff["changed"] and not diff["removed"] and s0["selection"] == s1["selection"]
                    and s0["node_count"] == s1["node_count"],
                    {"values": fp0["count"], "changed": diff["changed"][:10], "removed": diff["removed"][:10]})
-        # recorded, compared in tests/daz/accept_item5a.py with what DazBlenderBridge's own export adds (mode missing)
+        # recorded, compared by the item 5a driver (xtask/src/accept/daz5a.rs) with what DazBlenderBridge's own export adds (mode missing)
         self.check("what the export added to the scene, if anything, is new modifiers at value 0 (Daz Studio's "
                    "auto-follow morphs on fitted items; recorded)",
                    all("~" in k and v == 0 for k, v in diff["added"].items()), added_summary(diff))
@@ -396,7 +395,7 @@ class Check:
 
     def bridge_alone(self):
         """Control for the main run: what DazBlenderBridge's own exportPackage, called directly, adds to the same
-        scene (Genesis 9 with the shirt, the same morphs). tests/daz/accept_item5a.py compares the two."""
+        scene (Genesis 9 with the shirt, the same morphs). The item 5a driver (xtask/src/accept/daz5a.rs) compares the two."""
         _, d, text, _ = self.tool("load_content", {"path": SHIRT, "target": "Genesis9"})
         self.must("load_content: a shirt fitted to it", d and d["added"], d or text)
         picked = self.daz("pick_morphs", id=self.g9, count=3)

@@ -6,6 +6,7 @@
 //! and give back. A Python object of another type than JSON's becomes [`Value::Other`] (a tuple keeps its items, as
 //! json.dumps writes it as a list), which the validator reports where the format expects a JSON value.
 
+use crate::arrays::Buffer;
 use crate::type_name;
 use dbb_format::num;
 use dbb_format::value::{Arr, Dict, Other, Value};
@@ -41,6 +42,9 @@ fn other(o: &Bound<'_, PyAny>, items: Option<Vec<Value>>) -> PyResult<Value> {
 pub(crate) fn to_value(o: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(f) = o.cast_exact::<PyFloat>() {
         return Ok(Value::Float(f.value()));
+    }
+    if let Ok(b) = o.cast::<Buffer>() {
+        return Ok(Value::Arr(Box::new(b.get().arr().clone())));
     }
     if let Ok(s) = o.cast::<PyString>() {
         return Ok(Value::Str(s.to_str()?.to_string()));
@@ -94,7 +98,7 @@ fn floats<'py>(py: Python<'py>, xs: impl ExactSizeIterator<Item = f64>) -> PyRes
 }
 
 /// The lists the Python reader made of an array of an array file
-fn arr_to_py<'py>(py: Python<'py>, a: &Arr) -> PyResult<Bound<'py, PyList>> {
+pub(crate) fn arr_to_py<'py>(py: Python<'py>, a: &Arr) -> PyResult<Bound<'py, PyList>> {
     let rows: Vec<Bound<'py, PyList>> = match a {
         Arr::Vec3(v) => v.chunks_exact(3).map(|c| floats(py, c.iter().copied())).collect::<PyResult<_>>()?,
         Arr::Vec2(v) => v.chunks_exact(2).map(|c| floats(py, c.iter().map(|&x| f64::from(x)))).collect::<PyResult<_>>()?,
@@ -134,7 +138,7 @@ fn arr_to_py<'py>(py: Python<'py>, a: &Arr) -> PyResult<Bound<'py, PyList>> {
 }
 
 /// A Value as Python data. `arr` turns an array of an array file into what the caller wants (None: the lists the
-/// Python reader made).
+/// Python reader made; [`buffer`]: an arrays.Buffer).
 pub(crate) fn to_py<'py>(
     py: Python<'py>,
     v: &Value,
@@ -172,4 +176,9 @@ pub(crate) fn to_py<'py>(
             None => return Err(PyTypeError::new_err(format!("a {} cannot be given back", o.type_name))),
         },
     })
+}
+
+/// An array of an array file as an arrays.Buffer (`package.read_package(..., buffers=True)`, plan item 29.2)
+pub(crate) fn buffer<'py>(py: Python<'py>, a: &Arr) -> PyResult<Bound<'py, PyAny>> {
+    Ok(Bound::new(py, Buffer::new(a.clone()))?.into_any())
 }

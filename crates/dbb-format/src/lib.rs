@@ -14,6 +14,7 @@ use std::fmt;
 
 pub mod arrays;
 pub mod axes;
+pub mod buffers;
 pub mod formula;
 pub mod hd;
 pub mod json;

@@ -7,6 +7,7 @@ names, signatures, Python types and exceptions. What the functions compute is te
 (crates/dbb-format/tests); this file tests what only Python sees."""
 
 import array
+import copy
 import importlib
 import inspect
 import os
@@ -72,7 +73,10 @@ SIGNATURES = {
                "validate_mailbox_message": "(message, record, strict=True)",
                "validate_manifest": "(manifest, strict=True)", "validate_object": "(obj, strict=True, path='object')",
                "validate_package_data": "(manifest, objects, strict=True)"},
-    "arrays": {"decode": "(rec, data, path, errors, strict=False)", "encode": "(obj)", "file_name": "(object_id)"},
+    "arrays": {"decode": "(rec, data, path, errors, strict=False)", "encode": "(obj)", "file_name": "(object_id)",
+               # plan item 29.2's buffers for foreach_set
+               "blender_points": "(vertices, double=False)", "face_values": "(values, typecode)",
+               "key_coordinates": "(basis, deltas)", "loops": "(faces)", "uv_loops": "(coords, face_indices)"},
     "hd": {"file_name": "(object_id)", "file_size": "(vertex_count)", "pack": "(points)", "read": "(folder, obj)",
            "to_blender": "(points, perm)", "unpack": "(data, count)", "vertex_count": "(mesh, level)",
            "write": "(folder, record, points)"},
@@ -84,7 +88,8 @@ SIGNATURES = {
                    "write": "(folder, record, points, start_frame)"},
     "package": {"dump_json": "(data, path, pretty=False)", "load_json": "(path)",
                 "new_manifest": "(direction, app, app_version, plugin_version, objects=(), assets=(), created=None)",
-                "read_object": "(folder, object_id, errors=None, strict=False)", "read_package": "(folder, strict=False)",
+                "read_object": "(folder, object_id, errors=None, strict=False, buffers=False)",
+                "read_package": "(folder, strict=False, buffers=False)",
                 "resolve_image": "(folder, image)", "utc_now": "()", "write_bytes": "(data, path)",
                 "write_package": "(folder, manifest, objects, strict=True)"},
 }
@@ -110,7 +115,7 @@ CONSTANTS = {
                         "TEXTURE_DIR")}
     | {"CREATED_PATTERN": re.Pattern, "ID_PATTERN": re.Pattern, "MAX_DETAIL_LEVEL": int, "RECORDS": dict, "F": type,
        "Field": type},
-    "arrays": {"ALIGN": int, "FIELDS": tuple, "SUFFIX": str},
+    "arrays": {"ALIGN": int, "Buffer": type, "FIELDS": tuple, "SUFFIX": str},
     "hd": {"HD_DIR": str},
     "pointcache": {"CACHE_DIR": str, "MAGIC": bytes, "VERSION": int},
     "package": {"Package": type},
@@ -318,6 +323,78 @@ class ModulesTest(unittest.TestCase):
         target, errors = dict(rec), []
         self.assertIs(arrays.decode(target, data, "o", errors), target)  # in place, as the old code
         self.assertEqual((type(target["mesh"]["vertices"]), errors), (list, []))
+
+    def test_buffers(self):
+        """read_package(buffers=True) (plan item 29.2): the array file's arrays as arrays.Buffer, which read as the lists
+        the reader gives by default; the arrays functions give from either what the importer made from the lists."""
+        manifest, objects = synth.cube_figure_package()
+        with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
+            folder, again = os.path.join(d, "pkg"), os.path.join(d, "again")
+            package.write_package(folder, manifest, objects)
+            lists, bufs = package.read_package(folder), package.read_package(folder, buffers=True)
+            # written back from Buffers, the package is the same bytes
+            package.write_package(again, bufs.manifest, bufs.objects)
+            for name in sorted(os.listdir(os.path.join(folder, "objects"))):
+                with open(os.path.join(folder, "objects", name), "rb") as a, \
+                        open(os.path.join(again, "objects", name), "rb") as b:
+                    self.assertEqual(a.read(), b.read(), name)
+            one = package.read_object(folder, "CubeFigure", buffers=True)
+        rec, plain = bufs.objects["CubeFigure"], lists.objects["CubeFigure"]
+        self.assertEqual(one, rec)
+        m, pm = rec["mesh"], plain["mesh"]
+        uv, puv = m["uv_sets"][0], pm["uv_sets"][0]
+        skin = next(iter(rec["skin"]["weights"]))
+        pairs = [(m["vertices"], pm["vertices"]), (m["faces"], pm["faces"]),
+                 (m["face_group_indices"], pm["face_group_indices"]), (m["face_materials"], pm["face_materials"]),
+                 (uv["coords"], puv["coords"]), (uv["face_indices"], puv["face_indices"]),
+                 (rec["skin"]["weights"][skin], plain["skin"]["weights"][skin]),
+                 (rec["morphs"][0]["deltas"], plain["morphs"][0]["deltas"])]
+        for buf, want in pairs:
+            self.assertIs(type(buf), arrays.Buffer)
+            self.assertEqual((len(buf), buf, list(buf), buf[0], buf[-1], buf[1:3]),
+                             (len(want), want, want, want[0], want[-1], want[1:3]))
+            self.assertFalse(buf != want)
+            made = buf.tolist()
+            self.assertEqual(made, want)
+            self.assertIsNot(made, buf.tolist())
+        self.assertEqual((m["vertex_count"], m["face_groups"]), (pm["vertex_count"], pm["face_groups"]))
+        self.assertIs(copy.deepcopy(rec)["mesh"]["vertices"], m["vertices"])  # read-only, so shared
+        self.assertEqual(schema.validate_object(rec, True), [])
+        with self.assertRaises(TypeError):
+            m["vertices"][0] = [0.0, 0.0, 0.0]
+
+        s = axes.DAZ_TO_BLENDER_SCALE
+        flat = axes.points_to_blender_flat(pm["vertices"])
+        corners = [k for f in pm["faces"] for k in f]
+        starts = [sum(len(f) for f in pm["faces"][:j]) for j in range(len(pm["faces"]))]
+        uvs = [x for k in (k for f in puv["face_indices"] for k in f) for x in puv["coords"][k]]
+        basis = array.array("d", flat)
+        co = list(flat)  # importer.key_coordinates before plan item 29.2, without numpy
+        for i, dx, dy, dz in plain["morphs"][0]["deltas"]:
+            co[3 * i], co[3 * i + 1], co[3 * i + 2] = (basis[3 * i] + dx * s, basis[3 * i + 1] + -(dz * s),
+                                                      basis[3 * i + 2] + dy * s)
+        for src, p in ((m, rec), (pm, plain)):  # a Buffer or the lists: the same buffers
+            out = arrays.blender_points(src["vertices"])
+            self.assertEqual((out.typecode, out.tobytes()), ("f", array.array("f", flat).tobytes()))
+            self.assertEqual(arrays.blender_points(src["vertices"], double=True).tobytes(), basis.tobytes())
+            vertex_index, loop_start = arrays.loops(src["faces"])
+            self.assertEqual((vertex_index.typecode, list(vertex_index), loop_start.typecode, list(loop_start)),
+                             ("I", corners, "I", starts))
+            uv_out = arrays.uv_loops(src["uv_sets"][0]["coords"], src["uv_sets"][0]["face_indices"])
+            self.assertEqual(uv_out.tobytes(), array.array("f", uvs).tobytes())
+            self.assertEqual(arrays.face_values(src["face_group_indices"], "i"), array.array("i", pm["face_group_indices"]))
+            self.assertEqual(arrays.face_values(src["face_materials"], "I"), array.array("I", pm["face_materials"]))
+            for b in (basis, list(basis)):
+                key = arrays.key_coordinates(b, p["morphs"][0]["deltas"])
+                self.assertEqual((key.typecode, key.tobytes()), ("f", array.array("f", co).tobytes()))
+        with self.assertRaises(ValueError):
+            arrays.face_values([1], "q")
+        with self.assertRaises(OverflowError):
+            arrays.face_values([2 ** 31], "i")
+        with self.assertRaisesRegex(IndexError, "index 9 is out of bounds for axis 0 with size 2"):
+            arrays.key_coordinates([0.0] * 6, [[9, 1.0, 0.0, 0.0]])
+        with self.assertRaises(IndexError):
+            arrays.uv_loops([[0.0, 0.0]], [[0, 1]])
 
     def test_hd(self):
         data = hd.pack([1.0] * 6)

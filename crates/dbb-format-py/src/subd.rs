@@ -11,6 +11,11 @@ use pyo3::types::PyTuple;
 
 /// The faces as the Python code read them: every face up to the first that is not a quad, which is reported
 pub(crate) fn quads(faces: &Bound<'_, PyAny>) -> PyResult<D::Quads> {
+    if let Some(b) = crate::arrays::buffer_arr(faces)
+        && let dbb_format::value::Arr::Polys { sizes, corners } = b.get().arr()
+    {
+        return Ok(buffer_quads(sizes, corners));
+    }
     let mut out = Vec::new();
     for (j, f) in items(faces)?.iter().enumerate() {
         let n = f.len()?;
@@ -24,6 +29,21 @@ pub(crate) fn quads(faces: &Bound<'_, PyAny>) -> PyResult<D::Quads> {
         out.push(q);
     }
     Ok(D::Quads::new(out))
+}
+
+/// The faces of a Mesh.faces Buffer (arrays.Buffer), as [`quads`] reads the lists
+fn buffer_quads(sizes: &[u32], corners: &[u32]) -> D::Quads {
+    let mut out = Vec::with_capacity(sizes.len());
+    let mut at = 0usize;
+    for (j, &n) in sizes.iter().enumerate() {
+        if n != 4 {
+            return D::Quads { faces: out, bad: Some((j, n as usize)) };
+        }
+        let c = &corners[at..at + 4];
+        out.push([c[0], c[1], c[2], c[3]].map(i64::from));
+        at += 4;
+    }
+    D::Quads::new(out)
 }
 
 /// (vertices, faces, edges) of a quad mesh after `level` uniform Catmull-Clark steps.

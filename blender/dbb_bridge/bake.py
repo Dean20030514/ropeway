@@ -55,7 +55,7 @@ def _hd_record(obj):
         raise BakeError(f"{obj.name}: the package its Daz HD shape came from ({folder or 'unknown'}) is gone; the "
                         "detail is measured from that shape, so import the figure again")
     try:
-        rec = package.read_object(folder, oid)  # its faces are in the array file (format/SPEC.md "Array files")
+        rec = package.read_object(folder, oid, buffers=True)  # its faces are in the array file (SPEC.md "Array files")
     except package.PackageError as e:
         raise BakeError(f"{obj.name}: the package its Daz HD shape came from cannot be read any more ({e}); import "
                         "the figure again") from None

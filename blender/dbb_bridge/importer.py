@@ -11,16 +11,14 @@ floats (double precision); only finished matrices go to mathutils (single precis
 import json
 import math
 import time
-from array import array
 from collections import Counter, defaultdict
-from itertools import accumulate, chain
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
 from . import cameras, hair, hdshape, lighting, shading
-from .dbb_format import arkit, axes, dson, formula, package, pose, shells, sliders
+from .dbb_format import arkit, arrays, axes, dson, formula, package, pose, shells, sliders
 
 MIN_BONE_CM = 0.1  # Blender removes zero-length bones
 FOLLOWER_OFFSET_CM = 1e-5
@@ -206,14 +204,13 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     the UV maps its materials read (a shell's are its target's)."""
     m = rec["mesh"]
     verts = rest if rest is not None else m["vertices"]
-    # plan item 15.2: foreach_set copies float32 and int32 buffers as they are (a list it converts item by item)
+    # plan items 15.2, 36 and 29.2: foreach_set copies a buffer of the property's own type whole (a list it converts
+    # item by item); dbb_format.arrays makes them from the package's arrays (read with buffers=True) without lists
     me = bpy.data.meshes.new(name)
     me.vertices.add(m["vertex_count"])
-    me.vertices.foreach_set("co", array("f", axes.points_to_blender_flat(verts)))
+    me.vertices.foreach_set("co", arrays.blender_points(verts))
     faces = m["faces"]
-    starts = array("i", accumulate(map(len, faces), initial=0))
-    starts.pop()
-    loop_verts = array("i", chain.from_iterable(faces))
+    loop_verts, starts = arrays.loops(faces)
     me.loops.add(len(loop_verts))
     me.loops.foreach_set("vertex_index", loop_verts)
     me.polygons.add(len(faces))
@@ -227,27 +224,26 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
             report.warn(f"{name}: UV set {uvset['name']!r} left out (Blender could not add a UV map)")
             continue
         made.append(layer.name)
-        coords = uvset["coords"]
-        corners = chain.from_iterable(uvset["face_indices"])
-        layer.uv.foreach_set("vector", array("f", chain.from_iterable(coords[k] for k in corners)))
+        layer.uv.foreach_set("vector", arrays.uv_loops(uvset["coords"], uvset["face_indices"]))
         if uvset["name"] == m["active_uv_set"]:
             me.uv_layers.active_index = len(made) - 1
             layer.active_render = True
 
     attr = me.attributes.new("daz_face_group", "INT", "FACE")
-    attr.data.foreach_set("value", array("i", m["face_group_indices"]))
+    attr.data.foreach_set("value", arrays.face_values(m["face_group_indices"], "i"))
 
     if uv_names is None:
         uv_names = made
     # each material's area (m^2): emission in lm or W is per area (plan item 19.2)
+    face_mats = arrays.face_values(m["face_materials"], "I")
     face_area = np.empty(len(me.polygons), dtype=np.float64)
     me.polygons.foreach_get("area", face_area)
-    areas = np.bincount(np.asarray(m["face_materials"], dtype=np.int64), weights=face_area,
+    areas = np.bincount(np.frombuffer(face_mats, dtype=np.uint32).astype(np.int64), weights=face_area,
                         minlength=len(rec["materials"])) if len(face_area) else np.zeros(len(rec["materials"]))
     for i, mat in enumerate(rec["materials"]):
         me.materials.append(shading.build_material(mat, rec["label"], report, images, uv_names,
                                                    area=float(areas[i])))
-    me.polygons.foreach_set("material_index", array("i", m["face_materials"]))
+    me.polygons.foreach_set("material_index", face_mats)
     shading.set_bump_distances(me)
     me.shade_smooth()
     me.update()
@@ -277,31 +273,16 @@ def _key_points(kb):
     return getattr(kb, "points", None) or kb.data
 
 
-def key_coordinates(basis, deltas):
-    """Flat float32 coordinates of a shape key: `basis` (flat Blender coordinates, a float64 array) plus the Morph
-    deltas [vertex, dx, dy, dz] (Daz cm), each axes.vector_to_blender of the delta in metres. Plan item 15.2: the sums
-    are the doubles of adding point by point (a vertex appears once, rule 9), rounded to float32 once, as foreach_set
-    rounded a list of them; foreach_set copies a float32 array as it is."""
-    co = np.array(basis, dtype=np.float64).reshape(-1, 3)
-    d = np.array(deltas, dtype=np.float64).reshape(-1, 4)
-    if len(d):
-        i = d[:, 0].astype(np.intp)
-        s = axes.DAZ_TO_BLENDER_SCALE
-        co[i, 0] += d[:, 1] * s
-        co[i, 1] += -(d[:, 3] * s)
-        co[i, 2] += d[:, 2] * s
-    return co.astype(np.float32).ravel()
-
-
 def put_shape_key(obj, mo, basis):
     """The Morph record `mo` as the shape key of its name on `obj` (made when missing): `basis` (flat Blender
-    coordinates, float64 array) plus its deltas. Returns (key, made) and the entry for obj["dbb_morphs"]."""
+    coordinates, doubles: array('d') or a float64 array) plus its deltas (arrays.key_coordinates: summed in doubles,
+    rounded to float32 once, plan items 15.2 and 29.2). Returns (key, made) and the entry for obj["dbb_morphs"]."""
     keys = obj.data.shape_keys
     kb = keys.key_blocks.get(mo["name"]) if keys else None
     made = kb is None
     if made:
         kb = obj.shape_key_add(name=mo["name"], from_mix=False)
-    _key_points(kb).foreach_set("co", key_coordinates(basis, mo["deltas"]))
+    _key_points(kb).foreach_set("co", arrays.key_coordinates(basis, mo["deltas"]))
     lo = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["min"])))
     hi = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["max"])))
     if hi <= lo:
@@ -320,7 +301,7 @@ def add_shape_keys(obj, rec, rest=None):
     morphs = rec["morphs"]
     if not morphs:
         return
-    basis = np.array(axes.points_to_blender_flat(rest if rest is not None else rec["mesh"]["vertices"]))
+    basis = arrays.blender_points(rest if rest is not None else rec["mesh"]["vertices"], double=True)
     obj.shape_key_add(name="Basis", from_mix=False)
     obj["dbb_morphs"] = [put_shape_key(obj, mo, basis)[2] for mo in morphs]
 
@@ -1797,7 +1778,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     updates") poses the figures already in the scene instead (update.apply_updates; its result has "update")."""
     t0 = time.monotonic()
     report = Report(folder)
-    pkg = package.read_package(folder)
+    pkg = package.read_package(folder, buffers=True)  # the arrays as read, for foreach_set (plan item 29.2)
     if pkg.manifest["direction"] != "daz_to_blender":
         raise ImportError_(f"{folder}: not a daz_to_blender package")
     if pkg.manifest.get("content_dirs") is not None:

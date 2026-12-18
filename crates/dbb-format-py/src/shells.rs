@@ -10,6 +10,11 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 fn ints(o: &Bound<'_, PyAny>) -> PyResult<Vec<i64>> {
+    if let Some(b) = crate::arrays::buffer_arr(o)
+        && let dbb_format::value::Arr::Ints(v) = b.get().arr()
+    {
+        return Ok(v.iter().map(|&x| i64::from(x)).collect());
+    }
     items(o)?.iter().map(|x| x.extract::<i64>()).collect()
 }
 

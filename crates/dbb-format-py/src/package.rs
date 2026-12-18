@@ -5,7 +5,7 @@
 //! `dbb_format.package`: read and write exchange packages (format/SPEC.md "Package layout").
 
 use crate::ok;
-use crate::value::{to_dict, to_py, to_value};
+use crate::value::{buffer, to_dict, to_py, to_value};
 use dbb_format::package as P;
 use dbb_format::value::{Dict, Value};
 use pyo3::exceptions::{PyException, PyTypeError};
@@ -177,15 +177,17 @@ fn write_package(py: Python<'_>, folder: &Bound<'_, PyAny>, manifest: &Bound<'_,
 }
 
 /// The Object `object_id` of the package in `folder` with its arrays in place (format/SPEC.md "Array files"), not
-/// validated. Problems with its array file go into `errors` (a list), or raise PackageError when it is None.
+/// validated. Problems with its array file go into `errors` (a list), or raise PackageError when it is None. With
+/// `buffers` its arrays are arrays.Buffer (as read_package's).
 #[pyfunction]
-#[pyo3(signature = (folder, object_id, errors = None, strict = false))]
+#[pyo3(signature = (folder, object_id, errors = None, strict = false, buffers = false))]
 fn read_object<'py>(
     py: Python<'py>,
     folder: &Bound<'py, PyAny>,
     object_id: &str,
     errors: Option<&Bound<'py, PyList>>,
     strict: bool,
+    buffers: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let folder = fspath(folder)?;
     let v = match errors {
@@ -199,23 +201,26 @@ fn read_object<'py>(
         }
         None => pk(py, P::read_object(&folder, object_id, None, strict))?,
     };
-    to_py(py, &v, None)
+    to_py(py, &v, if buffers { Some(&buffer) } else { None })
 }
 
-fn objects_to_py<'py>(py: Python<'py>, objects: &Dict) -> PyResult<Bound<'py, PyDict>> {
+fn objects_to_py<'py>(py: Python<'py>, objects: &Dict, buffers: bool) -> PyResult<Bound<'py, PyDict>> {
     let out = PyDict::new(py);
     for (id, obj) in objects.iter() {
-        out.set_item(id, to_py(py, obj, None)?)?;
+        // an array of an array file: arrays.Buffer with `buffers`, else lists
+        out.set_item(id, to_py(py, obj, if buffers { Some(&buffer) } else { None })?)?;
     }
     Ok(out)
 }
 
-/// Read and validate a package. Unknown fields are allowed unless `strict`.
+/// Read and validate a package. Unknown fields are allowed unless `strict`. With `buffers` the arrays of the array
+/// files are arrays.Buffer: they read as the lists given without it, and the arrays functions make Blender's buffers
+/// of them whole (plan item 29.2).
 #[pyfunction]
-#[pyo3(signature = (folder, strict = false))]
-fn read_package(py: Python<'_>, folder: &Bound<'_, PyAny>, strict: bool) -> PyResult<Package> {
+#[pyo3(signature = (folder, strict = false, buffers = false))]
+fn read_package(py: Python<'_>, folder: &Bound<'_, PyAny>, strict: bool, buffers: bool) -> PyResult<Package> {
     let p = pk(py, P::read_package(&fspath(folder)?, strict))?;
-    Ok(Package { manifest: to_py(py, &p.manifest, None)?.unbind(), objects: objects_to_py(py, &p.objects)?.into_any().unbind() })
+    Ok(Package { manifest: to_py(py, &p.manifest, None)?.unbind(), objects: objects_to_py(py, &p.objects, buffers)?.into_any().unbind() })
 }
 
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {

@@ -69,7 +69,12 @@ starting work; the index at the end lists what else to read and when.
   (found in its code and tests 2026-12-07); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
   `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, the `FORMAT_VERSION = "..."` line of `schema.py`
-  (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Renaming one, changing its parameters or its result's structure, or bumping the
+  (read by a regex) and `python -I tools/validate.py <folder>` (its list of 2026-12-17, plan.md items 25.2 and 29). Also `motion` (plan item 33, for DazBlenderMCP's tool
+  `apply_motion`): `load_motion(context, path)` -> `(armature, warnings)`, `match_bones(motion, figure)` (`retarget`'s
+  `bone_map` result plus `driven`), `mapping_of(motion, figure)`, `apply_motion(context, motion, figure, mapping,
+  in_place, frame_start, frame_end)` (its other keyword arguments are not part of it) and its report keys `warnings`,
+  `frames`, `first`, `last`, `bones`, `twist_bones`, `keys`, `in_place`, `seconds` (`rigify` only when the Rigify
+  transfer ran), `figure_of(obj)`, `MotionError`. Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - Instance prefixes: `Zh` (DAZ汉化), `Bx` (here), `Mc` (DazBlenderMCP). Remove only `Bx*`. A `Zh*`/`Mc*` folder or key in
   `daz-run`'s `newItems`, or a running Daz (exit 3), may belong to a sibling session: never remove or close it.

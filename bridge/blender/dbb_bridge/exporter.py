@@ -122,9 +122,8 @@ def check_mesh(obj, bake_detail=False):
 # ------------------------------------------------------------------ morphs
 
 def _key_points(kb):
-    points = getattr(kb, "points", None) or kb.data
-    co = [0.0] * (len(points) * 3)
-    points.foreach_get("co", co)
+    co = [0.0] * (len(kb.points) * 3)
+    kb.points.foreach_get("co", co)
     return co
 
 

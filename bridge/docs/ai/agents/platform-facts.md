@@ -1279,6 +1279,9 @@ the fastest of three imports into an empty scene:
   back on an idle machine, results equal part by part): meshes phase 0.259 -> 0.256 s (5.2.6) and 0.265 -> 0.251 s
   (5.3.1), the whole import 1.226 -> 1.256 s and 1.247 -> 1.231 s, inside the spread of the three runs (0.25-0.35 s).
   At the rates above that package's integer buffers cost 2-3 ms; not kept (plan item 36).
+- Shape keys (5.2.6 and 5.3.1, 2026-12-23, 100,000 vertices): `ShapeKey.points` copies a float32 buffer whole (0.02-0.03
+  ms to read or write), `ShapeKey.data` goes item by item with the same buffer (4.2-4.5 ms); same bits both ways. Both
+  raise `RuntimeError` for an array of shape (N, 3).
 - An integer beyond a float's range is valid JSON; `math.isfinite` raises `OverflowError` on it (fixed in 15.1).
 - Array files (15.3, format/SPEC.md "Array files"): the same export's objects 51.4 -> 15.5 MB (0.30; the 28.9 MB of
   eye textures Daz composites are unchanged); reading 0.71-0.74 -> 0.45-0.47 s (the fastest of three; single imports

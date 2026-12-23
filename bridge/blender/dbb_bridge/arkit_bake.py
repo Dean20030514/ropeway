@@ -17,6 +17,7 @@ bridge's custom properties; the original objects end exactly as they were.
 import time
 
 import bpy
+import numpy as np
 from mathutils import Matrix
 
 from . import importer, rigify_rig
@@ -87,7 +88,8 @@ class _AtRest:
 
 
 def _positions(context, objs):
-    """{object name: flat local vertex coordinates} as the figure is evaluated now."""
+    """{object name: flat local vertex coordinates, float32: Blender copies such a buffer whole} as the figure is
+    evaluated now."""
     context.view_layer.update()
     depsgraph = context.evaluated_depsgraph_get()
     out = {}
@@ -98,7 +100,7 @@ def _positions(context, objs):
             if len(mesh.vertices) != len(o.data.vertices):
                 raise ValueError(f"{o.name}: its modifiers change the vertex count ({len(o.data.vertices)} -> "
                                  f"{len(mesh.vertices)})")
-            co = [0.0] * (3 * len(mesh.vertices))
+            co = np.empty(3 * len(mesh.vertices), dtype=np.float32)
             mesh.vertices.foreach_get("co", co)
         finally:
             ev.to_mesh_clear()
@@ -163,7 +165,7 @@ def _copy(o, arm, base, keys, names, collection):
     c.shape_key_add(name="Basis", from_mix=False)
     for n in names:
         kb = c.shape_key_add(name=n, from_mix=False)
-        kb.data.foreach_set("co", keys[n][o.name])
+        kb.points.foreach_set("co", keys[n][o.name])
         kb.slider_min, kb.slider_max, kb.value = 0.0, 1.0, 0.0
     for m in list(c.modifiers):
         if m.type == "ARMATURE":

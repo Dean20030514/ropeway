@@ -356,7 +356,7 @@ def _put_morphs(obj, rec):
         return 0, 0
     if obj.data.shape_keys is None:
         obj.shape_key_add(name="Basis", from_mix=False)
-    ref = importer._key_points(obj.data.shape_keys.reference_key)
+    ref = obj.data.shape_keys.reference_key.points
     basis = np.empty(3 * len(ref), dtype=np.float32)
     ref.foreach_get("co", basis)
     basis = basis.astype(np.float64)

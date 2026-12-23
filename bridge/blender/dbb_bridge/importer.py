@@ -269,10 +269,6 @@ def build_mesh_object(rec, name, collection, report, images, rest=None, uv_names
     return obj
 
 
-def _key_points(kb):
-    return getattr(kb, "points", None) or kb.data
-
-
 def put_shape_key(obj, mo, basis):
     """The Morph record `mo` as the shape key of its name on `obj` (made when missing): `basis` (flat Blender
     coordinates, doubles: array('d') or a float64 array) plus its deltas (arrays.key_coordinates: summed in doubles,
@@ -282,7 +278,7 @@ def put_shape_key(obj, mo, basis):
     made = kb is None
     if made:
         kb = obj.shape_key_add(name=mo["name"], from_mix=False)
-    _key_points(kb).foreach_set("co", arrays.key_coordinates(basis, mo["deltas"]))
+    kb.points.foreach_set("co", arrays.key_coordinates(basis, mo["deltas"]))
     lo = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["min"])))
     hi = max(-SHAPE_KEY_LIMIT, min(SHAPE_KEY_LIMIT, float(mo["max"])))
     if hi <= lo:
@@ -593,10 +589,10 @@ def _corrective_shift(mesh_obj):
         if abs(b) < 1e-12 or not m.get("control") or kb is None or kb == keys.reference_key or \
                 not reads_bone(m["control"]):
             continue
-        n = 3 * len(kb.data)
+        n = 3 * len(kb.points)
         a, r = np.empty(n, dtype=np.float32), np.empty(n, dtype=np.float32)
-        kb.data.foreach_get("co", a)
-        kb.relative_key.data.foreach_get("co", r)
+        kb.points.foreach_get("co", a)
+        kb.relative_key.points.foreach_get("co", r)
         d = -b * (a.astype(np.float64) - r)
         shift = d if shift is None else shift + d
     return shift

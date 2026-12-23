@@ -188,9 +188,8 @@ def plan(rig):
 
 
 def _coords(kb):
-    pts = importer._key_points(kb)
-    a = np.empty(3 * len(pts), dtype=np.float32)
-    pts.foreach_get("co", a)
+    a = np.empty(3 * len(kb.points), dtype=np.float32)
+    kb.points.foreach_get("co", a)
     return a.astype(np.float64)
 
 
@@ -210,7 +209,7 @@ def shift_rest(obj, bases):
     if shift is None or not shift.any():
         return 0.0
     for kb in keys.key_blocks:
-        importer._key_points(kb).foreach_set("co", (_coords(kb) + shift).astype(np.float32))
+        kb.points.foreach_set("co", (_coords(kb) + shift).astype(np.float32))
     obj.data.vertices.foreach_set("co", _coords(keys.reference_key).astype(np.float32))
     obj.data.update()
     return float(np.abs(shift).max()) / axes.DAZ_TO_BLENDER_SCALE

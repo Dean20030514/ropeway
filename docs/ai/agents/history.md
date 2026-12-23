@@ -1,6 +1,6 @@
 # 根目录规划的历史
 
-2026-12-23 从 `plan.md` 原样挪来：当时的状态行、第 55–58 项的引言、第 55、56、57 项的原文和进展，以及“已答复”“待答问题”各节。只作查阅；还没做的项在 [`plan.md`](plan.md)。文中的“本文件”“本节”指当时的 `plan.md`。
+2026-12-23 从 `plan.md` 原样挪来：当时的状态行、第 55–58 项的引言、第 55、56、57 项的原文和进展，第 66 项定下之前的原文，以及“已答复”“待答问题”各节。只作查阅；还没做的项在 [`plan.md`](plan.md)。文中的“本文件”“本节”指当时的 `plan.md`。
 
 > 状态（2026-12-18）：第 55 项进行中：两个仓库已合成 `DazBlender`（合并提交 `32a4a8b`），根目录的文件、两边跟着改的和跨两边的实测都做完了，进展见第 55 项末尾；只剩用户点信任这一步（DAZ汉化 的旧路径 12-18 晚已由根目录会话改好）。第 56 项（一个 Cargo 工作区）12-18 由 Ferry 的会话做完，记录见该项末尾；第 57 项 12-18 做完了 sha256、zip、Windows 辅助、daz-run 四样（mcp 的会话），只剩信箱部分，照旧等 Ferry 第 32 项；根目录接下来是第 58 项，排在 mcp 41、64 之后。之后的顺序 55 → 56 → mcp 52 → 57 → mcp 41 → 58 → mcp 53，mcp 54 照旧由用户定。2026-12-18 两边各自选了本轮的任务：第 56 项由 Ferry 的会话做，排在它的第 31、34 项之后；mcp 的草稿把顺序改成 mcp 59 → 60 → 52 → 61 → 62 → 63 → 56 → 57 → mcp 41 → mcp 64 → 58 → 65 → mcp 53（mcp 规划的待答问题 AM；65 是同日 AN 插入的），第 57、58 项加了调研的补充，同日确认（mcp 规划的“已答复（2026-12-18，本轮选题）”）；候选 p 起草成第 65 项，同日用户答 AN：排在第 58 项之后（mcp 53 之前），开工前先实测，再起草做法和验收。12-18 晚：用户只选了「逆向 DAZ 和 Blender 里对两个项目有价值的内容」，调研报告在 `docs/调研-逆向-2026-12-18.md`；新候选已整理进三份规划（mcp 逆7、逆8，bridge 逆1、逆6，DAZ汉化 逆2–逆5），都还没排进规划，等用户选下一轮的任务。
 >
@@ -136,6 +136,50 @@
   - zip（2026-12-18，mcp 的会话）：两边 xtask 的 `zip.rs` 合成根目录的 `crates\zip`（`dazblender-zip`，库名 `zip`），以 Ferry 的为准（多 `names()`）；为了给别的 crate 用，`add_with_crc`、`read` 改成公开的，样本名改成中性的 `Package-0.1.0`，用 Python 核对的测试改成经标准输入传 zip、自己在 PATH 上找 python；新加 `names_lists_a_zip_file`。删掉 mcp 的 260 行（非空 238）、Ferry 的 284 行（非空 260），共用的 287 行（非空 262）。Ferry 的 `samples_for_blender` 照原样挪进它的 `xtask/src/blender_ext.rs`，`acceptance-commands.md` 改成 `cargo test -p bridge-xtask samples_for_blender`（Ferry 要求）。写出的字节不变：改前改后各用 `samples_for_blender` 把组装好的扩展（22 个文件）打成三个 zip，SHA-256 都相同。两边 `cargo xtask check` 全过：mcp Rust 341 条、Python 三种各 60 条；bridge Rust 498 条、1 条照旧忽略，Python 三种各 61 条。
   - Windows 辅助（2026-12-18，mcp 的会话，Ferry 的会话当天认可方案）：四份合成根目录的 `crates\win`（`dazblender-win`，库名 `win`）：mcp 的 `rust\src\win.rs`（非空 349 行）、`xtask\src\win.rs`（232），Ferry 安装程序的（251）、xtask 的（232），共 1,064 行变成 687 行。函数名、参数和行为照旧，只有三处不同：注册表只留一个读取函数，安装程序的 `registry_values`（`RegValue` 不变）和 xtask 的 `"type N: hex"` 形状（改名 `registry_json`）都从它转出；进程快照合成一段；`local_stamp` 用 xtask 的 `T` 格式，Ferry 安装程序写进 `install.json` 的空格格式改在那一处自己拼（`status` 照原样显示它）。非 Windows 上每个函数都有替身，`local_time` 返回真实的 UTC 时间。两个 exe 和 Ferry 的 xtask 不再直接依赖 windows-sys；mcp 的 xtask 只为 `job.rs`、`pyd.rs` 留四个特性；dbmcp 的黑盒测试自己读系统时钟，windows-sys 留作它的开发依赖。新旧对照（只读）：同一时刻用四份旧代码和新 crate 各读一次，DazScriptServer 的键（两边 daz-run 前后比较的那个）17 个值相同、转成的 JSON 文本相同；其他注册表键、`Software\DAZ` 的子键、进程、时间戳、事件日志等也相同。crate 里 8 条测试（mcp 原有 4 条，新加 4 条），负向对照改坏 4 处都变红。两边 `cargo xtask check` 全过：mcp Rust 345 条、Python 三种各 60 条；bridge Rust 506 条、1 条照旧忽略，Python 三种各 61 条。`cargo check --tests --target x86_64-unknown-linux-musl`（ferry-install、bridge-xtask、dazblender-win，只检查不链接）通过、没有警告。Ferry 安装程序的实测 `cargo test -p ferry-install --test install_cmd -- --ignored`（真 Blender 5.2、5.3，测试配置）通过。mcp 的第 6 项验收 `accept install 6` 没跑：它测的是 `build-release` 打出的发布包（用户没让做发布工作），DAZ 那步还要把 DLL 装进 Program Files；`dbmcp.exe` 用到的每个 Windows 调用都在上面的新旧对照里。Job Object 留到 daz-run 一起挪。下一样是 daz-run。
   - daz-run（2026-12-18，mcp 的会话；Ferry 的会话当天认可方案并提了条件，自己跑了 Bx 那次实测）：两边 xtask 的 `daz_run.rs`（mcp 非空 778 行、Ferry 651）合成根目录的 `crates\daz-run`（`dazblender-daz-run`，库名 `daz_run`），每边只留一个 `Side`（实例前缀、`--then-timeout` 的默认值、`--then-check` 的命令、能否 `--prompts`、收尾时查什么、自己的选项、要复制进运行目录的文件）和给 Daz 与检查的环境变量函数（mcp 非空 123 行、Ferry 124，Ferry 的 `job_environment` 和它的测试没动）。照上面的决定：`leftAfterCleanup` 分 `Cleanup::Instance`（mcp，只看本次实例）和 `Cleanup::Prefix`（Ferry，任何 `Bx*` 留下都算失败，照旧）；Ferry 也有了 Job Object 和 `daz.pid`；选项取并集，未知参数两边都带用法说明拒绝。Ferry 的条件：它那边不收 `--then-check`（等它第 38.1 项，crate 里不写死 mcp 的命令）和 `--prompts`（`tests/quick_send_dialog.py` 的负向对照靠 `-noPrompt`，也不能弹出改进计划的同意框，那是用户自己的选择）；`--then-timeout` 默认 120 秒（原来写死的值）；它的 Python 驱动解析的输出（`run folder: ` 那行、运行目录名、Daz 在运行的那行和退出码 3、`then.txt (exit N):`）一字不变。另外两处小改：外层等待上限是 timeout + then-timeout + 180 秒（Ferry 原来是 timeout + 180）；内层进程的环境变量名统一成 `DAZ_RUN_INNER_COMMAND`、`DAZ_RUN_INNER_CWD`。daz-run 用到的辅助函数（`which`、`python`、`require_python`、`take_flag`、`take_value`、`wait_for`、`iso_utc`、`ascii_json`、`quote_arg`、`slashes`、`env_nonempty`）挪进 `daz_run::util`，两边 `util.rs` 转引各自命令用到的那些，调用处不改，测试跟着挪；`win::civil` 改成公开的。mcp 的 `xtask\src\job.rs`（Job Object，非空 72 行）挪进 `crates\win`，叫 `win::ProcessTree`（非 Windows 上返回错误 50），测试跟着挪；mcp 的 xtask 只为 `pyd.rs` 留 windows-sys 的两个特性，Ferry 的 xtask 不再直接依赖 `win`。Ferry 的 `live-testing.md` 第 13 行和 AGENTS.md 的 daz-run 一行补了新选项（Ferry 要求放进同一个提交）。共删非空约 1,800 行、加约 1,340 行。crate 9 条测试，`crates\win` 多 1 条（挪来的 Job Object 测试）；负向对照改坏 4 处（不收 `--prompts`、不收 `--then-check`、`Cleanup::Prefix`、拒绝多余参数）都有测试变红。两边 `cargo xtask check` 全过：mcp Rust 347 条、Python 三种各 60 条；bridge Rust 510 条、1 条照旧忽略，Python 三种各 61 条。musl 的 `cargo check`（加了 `-p dazblender-daz-run`）通过、没有警告，Linux 上没跑测试。实测各一次隔离 Daz，都加了会话临时目录里的一个只读 `--then` 检查（`daz.pid` 是正在跑的 DAZStudio.exe、两个信箱都在运行目录里、检查在 Job Object 里）：mcp 的 `McTone57`（`probe_tonemapper.dsa --no-listen`）和 Ferry 的 `BxQuickAction57`（`quick_action.dsa`，`{"plugin": true}`，它 `acceptance-commands.md` 第 91 行的验收）都是退出码 0、检查退出码 0，`RecentFiles.txt` 改了已还原，DazScriptServer 的设置和令牌文件没变，实例的目录和键已删、没有残留；Ferry 那次的两个一键动作都在 File > Send To 里，日志里有“prompts are off (-noPrompt)”那行，装着的 DLL 照旧是 `29DED2AC`。这两次 Daz 也在作业对象里（内层进程本身就在一个里面），所以“检查在 Job Object 里”这次实测分辨不出来，靠的是 `crates\win` 里杀进程树的那条测试。第 57 项剩下信箱那部分，等 Ferry 第 32 项。
+
+### 66. 定名字、标识和目录：定下之前的原文（2026-12-23 挪来）
+
+- 范围：做一张“旧 → 新”对照表，包括：
+  - 产品名、DLL 名、Blender 扩展 id、DAZ 脚本文件夹；
+  - 信箱文件夹和环境变量（`DBMCP_*`、`DBB_*`）；
+  - 安装位置和安装记录（`%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry`）；
+  - 发布包名；版本号从几开始（不发布，只定规则）；
+  - 目录布局。
+- 目录草案（开工时细化）：
+  - `crates\`：全部 Rust 库（交换格式、信箱、sha256、zip、win、daz-run）；
+  - `server\`：MCP 服务器，原 `mcp\rust`；
+  - `installer\`、`daz\plugin`、`daz\scripts`、`blender\<扩展 id>`、`xtask\`、`tests\`、`spec\`、`docs\`。
+- 名字：用户 2026-12-18 问过“现在合为一个仓库了，就不用叫Ferry了吧”，当时答“第 58 项时一起定”，现在提到本项来定。开工时先查候选名在 GitHub、Blender 扩展站、DAZ 商店和论坛上有没有撞名，再请用户在两种里选：
+  - 起新名字；
+  - 整个产品沿用 Ferry：12-18 数过，仓库里约 428 个文件带这个名字，多是版权行；GitHub 仓库名已定为 `ferry-3d`。
+- bridge 补（对照表还要有的）：
+  - 存在用户数据里的名字，每个写明保留还是迁移：
+    - DAZ `menus.dsx` 里的动作类：`DbbSendToBlenderAction`、`DbbLoadFromBlenderAction`、`DbbQuickSendToBlenderAction`、`DbbQuickSendPoseToBlenderAction`（在 `&File/Send To` 下）；
+    - Blender 快捷键认的操作符 id：`*.dbb_*`，约 20 个，如 `export_scene.dbb_send_to_daz`、`import_scene.dbb_package`、`object.dbb_apply_motion`；
+    - 扩展偏好按模块名存（`DBB_Preferences`：`content_dir`、`listen_for_daz` 等），换 id 就丢，除非迁移时先从旧扩展读出来。
+  - 被工具解析的名字：`ferry-install diagnose` 认 DAZ 日志里的 “DazBlenderBridge: plugin <v> started”（`bridge/packaging/installer/src/installer/diagnose.rs` 第 198 行）和 “dsp_DazBlenderBridge.dll successfully loaded”，给的建议里写着 `dsp_DazBlenderBridge`。DLL 名和日志前缀一改，第 70、72 项跟着改。
+  - Ferry 第 32 项的 DzCallBack（`Ferry.listen`，组 `Ferry`）。
+  - 版本规则要说清迁移中两端版本不一样时各自怎么做：
+    - 在场记录（presence）带版本，监听方遇到别的版本会警告；清单带插件版本；`build-release` 检查版本一致。迁移中 0.4.0 的 Blender 端可能遇到合并后的 DLL。
+    - 交换格式的兼容（`is_compatible`）和产品版本是两回事。
+    - 合并后的安装程序若把 Ferry 当成自己的旧版，版本号从 0.4.0 以上开始。
+  - 目录要给交换格式（`crates/dbb-format*`、`src/dbb_format`、`format/SPEC.md`）留位置。
+- 验收：用户在对话里确认对照表，表写进本项；上面“要改的裁决”里和名字、标识有关的几条一并问。
+- 代价：本项只做决定；第 70–74 项照这张表改。
+
+## 已答复（2026-12-23，本轮选题和定名）
+
+本轮开头用户说“继续推进/精修/简便化本项目。先整理并清理规划/所有候选项，再让我选本轮的任务，然后一定要先去github，X等平台上搜索调查。能并行就并行，尽可能地节省时间。”整理后（`36123b9`）问的：
+
+- 本轮任务：全选了。根目录 66、67、68.1（只合重复最多的两类，重跑 15 项）；Ferry 35.0、29.4、32；mcp 54、64；候选 逆6、逆7、逆8 和“维护”（清单先给用户看）。
+- 提交：“都提交，每项一次（推荐）”：每项做完、检查通过后在本地 `main` 上提交一次，不推送。
+
+调研之后问的：
+
+- AS（产品名）：“Ropeway（推荐）”。没选的：继续叫 Ferry；Wayspan。改掉 Ferry 2026-12-07 “公开名 Ferry”。
+- AT（标识和目录）：“照表（推荐）”，表在规划第 66 项。没选的：服务器和安装程序放顶层文件夹；只改对外的名字。改掉的旧裁决：Ferry 2026-12-07 的“扩展 id、DLL 名、`DBB_*` 不改名”，2026-12-08 的仓库名 `ferry-3d` 和“第一个公开版本 0.3.0”（版本从 0.5.0 起），mcp 2026-12-05 的信箱位置 `%USERPROFILE%\.dazblendermcp\mailbox` 和变量名、2026-12-07 的安装位置。改名落地之前（第 69–73 项）代码照旧。
+- AU（Ferry 第 32 项，不靠插件 DLL 的接收端）：“不做，记下原因（推荐）”。原因：智能应用控制拦得住未签名的 DLL，多半也拦得住 Blender 扩展里同样未签名的 `_core.pyd`，那时 Blender 发不出东西，接收端帮不上忙。没选的：只测脚本能不能常驻；改个用途照做。有人只被拦了 DLL 时再捡起来，做法和调研在 Ferry 的 `docs/调研-2026-12.md`。
+- AV（mcp 第 64 项）：“改做 Tasks（推荐）”，不做 Events。没选的：照原计划做 Events；两个都先不做。
 
 ## 已答复（2026-12-18，合成一个产品）
 

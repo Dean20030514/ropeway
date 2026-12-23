@@ -1,6 +1,6 @@
 # 规划（仓库根目录：合并和跨两边的项）
 
-> 状态（2026-12-23 整理）：第 55–57 项做完（第 57 项只剩信箱部分，并进第 69 项；第 55 项只剩用户第一次在 `DazBlender` 里开 Claude Code、Codex 时点信任）。第 66–74 项（合成一个产品）2026-12-18 确认，还没开工，用户同日定了下次先做第 66 项。第 58、65 项并进第 70–72 项，原文留着当输入。做完的项、用户的答复和以前的状态行在 [`history.md`](history.md)。
+> 状态（2026-12-23 整理）：第 55–57 项做完（第 57 项只剩信箱部分，并进第 69 项；第 55 项只剩用户第一次在 `DazBlender` 里开 Claude Code、Codex 时点信任）。第 66–74 项（合成一个产品）2026-12-18 确认；第 66 项 2026-12-23 做完（产品叫 Ropeway，标识照那一项的表）。第 58、65 项并进第 70–72 项，原文留着当输入。做完的项、用户的答复和以前的状态行在 [`history.md`](history.md)。
 >
 > 三份规划还没做的事和全部候选，2026-12-23 起只在下面两张表里列，每轮从这里选；各项的做法和验收仍在各自的规划里，第 67 项再把它们挪到一起。
 >
@@ -12,18 +12,16 @@
 
 | 顺序 | 项 | 做什么 | 代价和要用户做的 |
 |---|---|---|---|
-| 1 | 66 | 定名字、标识和目录：一张“旧 → 新”对照表，只做决定 | 只改文档；要用户定名字和旧裁决 |
 | 2 | 67 | 三份规划合成一份，两份规则去重 | 只改文档；要逐条对照表，保证不丢规则 |
 | 3 | 68.1 | mcp 实测驱动合并共用骨架（原 mcp 第 41 项第三批） | 重跑 15 项实测约 1 小时，或约 30 项 1.5–2 小时；开工时先选范围 |
-| 4 | Ferry 32 | 插件 DLL 被拦时，用一个 DAZ 脚本接收 Blender 发来的内容 | 隔离 DAZ 实测；改信箱规格 |
 | 4 | Ferry 35.0 | 只量 `apply_motion` 的滑步和脚入地，都小于 1 cm 就结束 | Blender 无头实测 |
 | 4 | Ferry 29.4 | `synth`、`fake_ifacialmocap` 改成 Rust，删掉 `src/dbb_format` 的 Python | 约 2,000 行 Python 加测试；Blender 实测 |
-| 4 | mcp 64 | MCP Events：长任务做完时推事件 | 只有 Claude Code 测试版支持；要用户在自己的终端里实测一次 |
+| 4 | mcp 64 | MCP Tasks：长任务按协议的任务回，客户端自己等结果 | 只有 Claude Code 支持；要用户在自己的终端里实测一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
 | 5 | 68.2 | 两个 xtask 合成一个 | 等 Ferry 29.4；动 CI 文件，先问 |
 | 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收是草稿，开工前确认 |
-| 7 | 69 | 一套信箱 | 等 Ferry 32；插件重编 |
-| 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 等 66 定的名字；全量实测 |
+| 7 | 69 | 一套信箱 | 插件重编 |
+| 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
 | 12 | 74 | 真实环境换成合并后的产品 | 每一步在对话里问，UAC 由用户点 |
 
@@ -158,35 +156,48 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
     - 菜单标题、菜单路径和动作名存在用户的 `menus.dsx` 里。改脚本文件夹、动作类或菜单之前，先写成文字发给它的会话。动作名尽量不改：一改，用户的菜单位置和快捷键就丢了。
     - 它的文档还写着合并前的路径（如 `live-testing.md` 第 37 行让 `DBB_SCRIPTS` 指向 `..\DazBlenderBridge\daz\Scripts\DazBlenderBridge`），已记在第 55 项留给用户的几步里，它开会话时转给它。
 
-### 66. 定名字、标识和目录（只做决定）
+### 66. 定名字、标识和目录（已完成，2026-12-23）
 
-- 范围：做一张“旧 → 新”对照表，包括：
-  - 产品名、DLL 名、Blender 扩展 id、DAZ 脚本文件夹；
-  - 信箱文件夹和环境变量（`DBMCP_*`、`DBB_*`）；
-  - 安装位置和安装记录（`%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry`）；
-  - 发布包名；版本号从几开始（不发布，只定规则）；
-  - 目录布局。
-- 目录草案（开工时细化）：
-  - `crates\`：全部 Rust 库（交换格式、信箱、sha256、zip、win、daz-run）；
-  - `server\`：MCP 服务器，原 `mcp\rust`；
-  - `installer\`、`daz\plugin`、`daz\scripts`、`blender\<扩展 id>`、`xtask\`、`tests\`、`spec\`、`docs\`。
-- 名字：用户 2026-12-18 问过“现在合为一个仓库了，就不用叫Ferry了吧”，当时答“第 58 项时一起定”，现在提到本项来定。开工时先查候选名在 GitHub、Blender 扩展站、DAZ 商店和论坛上有没有撞名，再请用户在两种里选：
-  - 起新名字；
-  - 整个产品沿用 Ferry：12-18 数过，仓库里约 428 个文件带这个名字，多是版权行；GitHub 仓库名已定为 `ferry-3d`。
-- bridge 补（对照表还要有的）：
-  - 存在用户数据里的名字，每个写明保留还是迁移：
-    - DAZ `menus.dsx` 里的动作类：`DbbSendToBlenderAction`、`DbbLoadFromBlenderAction`、`DbbQuickSendToBlenderAction`、`DbbQuickSendPoseToBlenderAction`（在 `&File/Send To` 下）；
-    - Blender 快捷键认的操作符 id：`*.dbb_*`，约 20 个，如 `export_scene.dbb_send_to_daz`、`import_scene.dbb_package`、`object.dbb_apply_motion`；
-    - 扩展偏好按模块名存（`DBB_Preferences`：`content_dir`、`listen_for_daz` 等），换 id 就丢，除非迁移时先从旧扩展读出来。
-  - 被工具解析的名字：`ferry-install diagnose` 认 DAZ 日志里的 “DazBlenderBridge: plugin <v> started”（`bridge/packaging/installer/src/installer/diagnose.rs` 第 198 行）和 “dsp_DazBlenderBridge.dll successfully loaded”，给的建议里写着 `dsp_DazBlenderBridge`。DLL 名和日志前缀一改，第 70、72 项跟着改。
-  - Ferry 第 32 项的 DzCallBack（`Ferry.listen`，组 `Ferry`）。
-  - 版本规则要说清迁移中两端版本不一样时各自怎么做：
-    - 在场记录（presence）带版本，监听方遇到别的版本会警告；清单带插件版本；`build-release` 检查版本一致。迁移中 0.4.0 的 Blender 端可能遇到合并后的 DLL。
-    - 交换格式的兼容（`is_compatible`）和产品版本是两回事。
-    - 合并后的安装程序若把 Ferry 当成自己的旧版，版本号从 0.4.0 以上开始。
-  - 目录要给交换格式（`crates/dbb-format*`、`src/dbb_format`、`format/SPEC.md`）留位置。
-- 验收：用户在对话里确认对照表，表写进本项；上面“要改的裁决”里和名字、标识有关的几条一并问。
-- 代价：本项只做决定；第 70–74 项照这张表改。
+用户 2026-12-23 在对话里确认（`history.md` 的 AS、AT）：产品叫 **Ropeway**，对外写全“Ropeway for Daz Studio and Blender”；标识和目录照下表。本项只做决定，改名在第 69–73 项做。原来的范围、目录草案和 bridge 补的清单在 `history.md`，候选名的查重在 [`docs/调研-2026-12-23.md`](../../调研-2026-12-23.md)。
+
+| 是什么 | 旧 | 新 | 在哪项改 |
+|---|---|---|---|
+| 产品名 | Ferry、DazBlenderMCP | Ropeway | 73 |
+| DAZ 插件 | `dsp_DazBlenderBridge.dll`、`dsp_DazBlenderMCP.dll`；`DzPlugin` 名和日志前缀 `DazBlenderBridge`、`DazBlenderMCP` | `dsp_Ropeway.dll`；`Ropeway` | 70 |
+| DAZ 脚本文件夹 | `Scripts\DazBlenderBridge` | `Scripts\Ropeway` | 70 |
+| Blender 扩展 id 和名字 | `dbb_bridge`（Ferry）、`dazblender_mcp` | `ropeway`（Ropeway） | 71 |
+| 信箱 | `<GetTempPath>\DazBlenderBridge\mailbox`、`%USERPROFILE%\.dazblendermcp\mailbox` | `%USERPROFILE%\.ropeway\mailbox` | 69 |
+| 安装位置和记录 | `%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry\install.json` | `%USERPROFILE%\.ropeway\` | 72 |
+| 程序 | `dbmcp.exe`、`ferry-install.exe`、五个 `.cmd` | `ropeway.exe` | 72 |
+| 发布包 | `Ferry-<版本>.zip`、mcp 的发布包 | `Ropeway-<版本>.zip` | 72 |
+| GitHub 仓库（还没建） | `ferry-3d` | `ropeway` | 发布时 |
+| 版权行 | “… and Ferry contributors”、“… and DazBlenderMCP contributors” | “… and Ropeway contributors” | 73 |
+
+环境变量（旧名至少再认一个版本，新旧都设时用新的）：
+
+| 旧 | 新 | 在哪项改 |
+|---|---|---|
+| `DBB_MAILBOX`、`DBMCP_MAILBOX` | `ROPEWAY_MAILBOX` | 69 |
+| `DBMCP_LISTEN` | `ROPEWAY_LISTEN` | 69 |
+| `DBMCP_PRESENCE_LOG` | `ROPEWAY_PRESENCE_LOG` | 69 |
+| `DBB_SCRIPTS`（传送的脚本在哪） | `ROPEWAY_SCRIPTS` | 70 |
+| `DBMCP_SCRIPTS`（调试用：工具脚本的替身） | `ROPEWAY_TOOL_SCRIPTS` | 70 |
+| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2 |
+
+- 旧名为什么要再认：DAZ汉化 的 `Zh*` 实例靠这四个变量让我们的 DLL 避开用户的真实信箱；新 DLL 不认旧名的话，它一跑测试就会监听真实信箱。第 69、70 项动手前先告诉它的会话。
+- 不改名：
+  - MCP 服务器名 `daz`、`blender`；
+  - 存在用户文件里的：DAZ 动作类 `Dbb…Action`、`DbmcpAllowScriptsAction` 和 `File > Send To` 菜单路径（`menus.dsx`），Blender 操作符 `*.dbb_*`（用户自己的快捷键），`.blend` 里 40 多个 `dbb_*` 属性，存进内容库的 DSON 的作者名、形变文件夹 `…/Morphs/DazBlenderBridge/` 和同名的分组（载入器靠它认出自己写的形变）；
+  - 交换格式的名字和它自己的版本号；
+  - 只在代码里出现的模块名（`dbb_format` 等）和 crate 名：挪目录时顺手定，不算对外标识。
+- 版本：所有部分用一个号，从 0.5.0 起（高于装着的 Ferry 0.4.0）。扩展 id 从第一次公开发布起不再改（Blender 没有“新 id 替代旧 id”的机制）。
+- 迁移（第 72 项）：Blender 不会带过偏好，安装程序先读出旧扩展的偏好，再卸掉两个旧扩展、两个旧 DLL 和旧脚本；改登记 AI 客户端时把原来的 `env` 和参数带过去（mcp-for-blender 的 PR 422 就丢过）。
+- 目录：
+  - `crates\`：全部 Rust 代码，库（交换格式、信箱、sha256、zip、win、daz-run）、MCP 服务器和安装程序都在里面；`xtask\`；
+  - `daz\plugin`、`daz\scripts`；`blender\ropeway`；
+  - `spec\`（交换格式和信箱的规格）、`tests\`、`docs\`。
+  - 挪文件的提交只 `git mv`，改内容放在下一个提交，历史才跟得住。
+- 没核实：没查商标注册库（美国、欧盟、中国）；blender.org 的商标政策页拒绝自动访问，读到的是别处的引文。第一次公开发布前再看一次。
 
 ### 67. 一份规划、一套规则
 
@@ -347,4 +358,4 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ## 待答问题
 
-没有等用户答的问题。AI–AR 的原文和答复在 `history.md`；第 66 项的名字和旧裁决、68.1 的范围、68.3 的验收、第 72 项的包，各在开工时问。
+没有等用户答的问题。AI–AV 的原文和答复在 `history.md`；68.3 的验收、第 72 项的包，各在开工时问。

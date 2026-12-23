@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! What the Blender drivers built on item 4b's scene share (ported from tests/blender/accept_item4b.py, plan item 37):
 //! the Tester that calls a tool through the server and reads the scene back through run_blender_python, diff() of
@@ -197,7 +198,7 @@ impl<'a> Tester<'a> {
 
 /// tests/blender/item4b_scene.py, the scene script these drivers start Blender with.
 pub fn scene() -> PathBuf {
-    util::root().join("tests").join("blender").join("item4b_scene.py")
+    util::mcp().join("tests").join("blender").join("item4b_scene.py")
 }
 
 /// Turns Python on with the scene script's sidebar switch, as the user would; false, with a failed check, when it

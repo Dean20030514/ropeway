@@ -97,9 +97,9 @@ def run_cmd(pkg, script, args, env, log):
 
 def blender_dump(version, package, prefix, profiles=None):
     env = dict(os.environ)
-    env.pop("DBB_BLENDER_PROFILES", None)
+    env.pop("ROPEWAY_BLENDER_PROFILES", None)
     if profiles:
-        env["DBB_BLENDER_PROFILES"] = profiles
+        env["ROPEWAY_BLENDER_PROFILES"] = profiles
     r = subprocess.run(["cargo", "xtask", "blender-run", "--version", version,
                         os.path.join(ROOT, "tests", "blender", "import_dump.py"), "--", "--package", package,
                         "--out", prefix], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8",
@@ -114,7 +114,7 @@ def blender_dump(version, package, prefix, profiles=None):
 
 def ext_prefs(version, profiles, out, set_dir=None):
     """(exit code, what tests/blender/ext_prefs.py reports) for the extension installed in profiles/<version>."""
-    env = dict(os.environ, DBB_BLENDER_PROFILES=profiles)
+    env = dict(os.environ, ROPEWAY_BLENDER_PROFILES=profiles)
     r = subprocess.run(["cargo", "xtask", "blender-run", "--version", version,
                         os.path.join(ROOT, "tests", "blender", "ext_prefs.py"), "--", "--out", out,
                         *(["--set", set_dir] if set_dir else [])], cwd=ROOT, env=env, capture_output=True, text=True,

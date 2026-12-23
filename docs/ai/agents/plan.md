@@ -33,7 +33,6 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 5 | 68.2 | 两个 xtask 合成一个 | 动 CI 文件，先问 |
 | 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收是草稿，开工前确认 |
 | 7 | 69 | 一套信箱 | 插件重编 |
 | 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
@@ -95,17 +94,17 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   | 信箱 | `mailbox/` 2,611 行加 `pyd/` 345 行；文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`，变量 `DBMCP_MAILBOX` | `daz/plugin/mailbox` 1,096 行；文件夹 `<GetTempPath>\DazBlenderBridge\mailbox`（先看 TMP），变量 `DBB_MAILBOX`；插件另按 `DBB_SCRIPTS` 找 `Load from Blender.dsa` |
   | 规格 | `protocol/SPEC.md` | `format/SPEC.md`（其中 “Mailbox” 一节） |
   | 安装程序 | `dbmcp.exe install`（在 `rust/src` 的 5,986 行里），加三个 `.cmd` | `ferry-install.exe`（`packaging/` 3,134 行），加两个 `.cmd` |
-  | 开发工具 | `mcp-xtask` 22,286 行，命令：accept、build-blender-ext、build-daz-plugin、build-release、check、claude-code-check、codex-lease-check、daz-run、fakeapp、lease-proxy、tool-choice-check | `bridge-xtask` 2,110 行，命令：blender-run、build-blender-ext、build-daz-plugin、build-release、check、daz-run、pymodule、synth、validate（38.1 加 `accept`、`daz-check`）；另有 4,881 行 Python 实测驱动（Ferry 第 38 项要换掉：顶层 9 个文件 1,069 行，`tests/daz` 里 26 个 `.py` 3,812 行） |
+  | 实测驱动 | `cargo xtask accept`（Rust，`xtask/src/accept`） | 4,881 行 Python（Ferry 第 38 项要换掉：顶层 9 个文件 1,069 行，`tests/daz` 里 26 个 `.py` 3,812 行） |
   | 测试 | `rust/tests` 6,994 行，`tests` 9,180 行 | `tests/blender` 17,552 行 Python，在 Blender 里用 bpy 跑（宿主语言，留 Python）；`tests/daz` 18,886 行，其中 `.dsa`/`.js` 留着，`.py` 见上一行 |
   | 规则和规划 | AGENTS.md 22,759 字节，规划 80,153 字节 | AGENTS.md 22,657 字节，规划 75,148 字节 |
-  | CI | 没有 | `bridge/.github/workflows/ci.yml` 和 `ISSUE_TEMPLATE/bug.yml`：放在子目录里，合并后不会跑（第 55 项记过） |
+  | CI | 没有（只在 Windows 上编和测） | 根目录 `.github/workflows/ci.yml`（68.2 挪过来）：Linux 上测 Ferry 这一侧 |
   | 真实环境 | 开发版 `cd7af55`：服务器、Blender 5.2 和 5.3 里各一份扩展、插件 `CAE1FCAD`；五个 AI 客户端已登记 | Ferry 0.4.0：5 个脚本、DLL `29DED2AC`、扩展 `dbb_bridge` 0.4.0（在 Blender 5.2、5.3 两个配置里启用）；安装记录 `%LOCALAPPDATA%\Ferry\install.json`（版本、安装时间、DLL 路径、脚本文件夹和 5 个文件的 SHA-256、两个 `blender.exe` 的路径；扩展没记哈希和配置路径） |
 
   只有一份、但第 66 项的目录要给它位置的：交换格式，`crates/dbb-format` 25,556 行、`crates/dbb-format-py` 5,968 行、`format/SPEC.md` 1,467 行（其中 “Mailbox” 一节）。
 
   表里 bridge 一列，以及“测试”“CI”两行和交换格式这一段，12-18 由 bridge 的会话照代码核对、补充（bridge 补）。
 
-  已经是一份的：仓库和历史（第 55 项）、Cargo 工作区（第 56 项）、根目录 `crates\` 里的 sha256、zip、win、daz-run（第 57 项）。
+  已经是一份的：仓库和历史（第 55 项）、Cargo 工作区（第 56 项）、根目录 `crates\` 里的 sha256、zip、win、daz-run（第 57 项）、规划和规则（第 67 项）、开发工具 `xtask\`（68.2）。
 - 要改的裁决（各项开工时逐条问，原文在各自 AGENTS.md 的 “Human decisions” 里；和名字、标识、信箱位置有关的几条第 66 项已经问过并改掉，见 `history.md` 的 AT，下面照旧列着）：
   - Ferry 2026-12-07：公开名 Ferry；扩展 id `dbb_bridge`、`dsp_DazBlenderBridge.dll`、`DBB_*` 变量和公共接口都不改名；发布包带 `install.cmd`/`uninstall.cmd`。
   - Ferry 2026-12-08：GitHub 仓库名 `ferry-3d`。
@@ -155,7 +154,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 | `DBMCP_PRESENCE_LOG` | `ROPEWAY_PRESENCE_LOG` | 69 |
 | `DBB_SCRIPTS`（传送的脚本在哪） | `ROPEWAY_SCRIPTS` | 70 |
 | `DBMCP_SCRIPTS`（调试用：工具脚本的替身） | `ROPEWAY_TOOL_SCRIPTS` | 70 |
-| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2 |
+| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2（已改；只有 `ci.yml` 里的 `DBB_BLENDER_ROOT` 还没换） |
 
 - 旧名为什么要再认：DAZ汉化 的 `Zh*` 实例靠这四个变量让我们的 DLL 避开用户的真实信箱；新 DLL 不认旧名的话，它一跑测试就会监听真实信箱。第 69、70 项动手前先告诉它的会话。
 - 不改名：
@@ -180,23 +179,20 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ### 68. 一套开发工具
 
 - 范围：
-  - 两个 xtask 合成根目录的 `xtask\`（一个包）：五个同名命令合成一个，各自独有的命令照旧；`cargo xtask check` 跑两边的全部测试。
+  - 两个 xtask 合成根目录的 `xtask\`（一个包）：已完成（68.2）。
   - 实测驱动合成一套，共用同一套 `accept`、`daz-check`；mcp 第 41 项的第三批和 Ferry 第 38 项（R5）并进来。
 - 分批（bridge 审过后调了 68.1、68.2 的先后）：
   - 68.1：已完成（2026-12-23），mcp 驱动里重复最多的两类合并了，记录在 `history.md`。
-  - 68.2：一个 xtask，命令照旧，驱动原样挪。Ferry 29.4（给 bridge-xtask 加了 `synth`）2026-12-23 做完，不用再等。
+  - 68.2：已完成（2026-12-23），一个 xtask，CI 挪到了根目录，记录在 `history.md`。
   - 68.3：Ferry 的 Python 驱动换成 Rust（原 Ferry 38.1–38.4）。范围、分批和验收照文末的 Ferry 38；验收还是草稿，要用户在对话里确认后才开工（bridge 补）。
   - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。
-- CI（bridge 补；第 55 项记过 `.github` 在子目录里不会跑）：
-  - `bridge/.github` 挪到根目录。`ci.yml` 第 102 行的 `cargo check --locked --workspace --exclude dbb-format-py` 现在也会检查 mcp 的 crate，同一次改动里改成 `-p` 列表。第 5 行的注释还写着模块的旧路径 `src/dbb_format/_core.abi3.so`（2026-12-23 起是 `src/dbb_format.abi3.so`），一起改。这是 CI 核心的改动，动手前先问用户；第一次推送若在 68.2 之前，就单独先做这一步。
-  - Linux 上要照常能跑的：
-    - `cargo xtask check --require-blender`：Blender 5.2、5.3 放在 `$HOME/blender`，由 `DBB_BLENDER_ROOT` 指定；
-    - `pymodule` 编出 `dbb_format.abi3.so`，`build-blender-ext --zip` 打出同时带 `dbb_format.pyd` 和 `dbb_format.abi3.so` 的 zip；
-    - 安装程序和 xtask 在 Windows 以外能编（win、daz-run 的替身）。
-  - 合并后的 `check` 是两边之和：照全局约定留在一个 job 里，注意 CI 分钟数。
+- CI 在 Linux 上从根目录跑 `cargo xtask check --require-blender` 和 `cargo xtask build-blender-ext --zip`，后面各项改完都要照常能跑。
+- `ci.yml` 里还没改的（用户 2026-12-23 只准了挪位置和改两处，已做），第一次推送之前要再问用户：
+  - `paths:` 里的 `format/SPEC.md`、`CHANGELOG.md` 是挪之前的路径，现在是 `bridge/format/SPEC.md`、`bridge/CHANGELOG.md`；不改的话只改这两个文件时 CI 不跑。
+  - 只改 `mcp\` 的提交也会触发，而 Linux 上测不到 mcp：可以用 `paths:` 排除 `mcp/**`，或者另加 mcp 的 Windows 任务（mcp 第 16 项）。
+  - 5 行里的 `DBB_BLENDER_ROOT` 换成 `ROPEWAY_BLENDER_ROOT`，换完删掉 `xtask/src/blender.rs` 里认旧名的那一处。
 - 验收：
-  - 两边原有的每个命令都还在，或者列出改成了哪个。
-  - `check` 的测试数等于两边之和。
+  - 68.2 的两条（命令都在、测试数对得上）已验收，见 `history.md`。
   - 68.1、68.3 改过的每个驱动在隔离环境里重跑一次，检查名、顺序和结果和改前的记录逐条相同（原第 41 项、Ferry 第 38 项的验收）。
 - 代价：68.1、68.3 要把两边大部分实测各重跑一次。mcp 的约 30 项，按 12-17、12-18 的记录约 1 小时；Ferry 的照它第 38 项。
 
@@ -318,7 +314,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。Ferry 35.0、29.4 已完成；mcp 64、54 只剩用户那一步，不挡 68.2。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66、67、68.1、68.2 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。

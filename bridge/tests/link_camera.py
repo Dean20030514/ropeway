@@ -70,7 +70,7 @@ def main():
     with open(job_path, "w", encoding="ascii") as f:
         json.dump(job, f, indent=1)
     print(f"link run: {run}")
-    env = dict(os.environ, DBB_BLENDER_TIMEOUT="1500")
+    env = dict(os.environ, ROPEWAY_BLENDER_TIMEOUT="1500")
     codes = []
 
     def blenders(log):  # two runner calls one after the other: 5.2, 5.3, 5.2, 5.3

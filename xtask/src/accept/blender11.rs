@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 11 acceptance, Blender side (protocol/SPEC.md rule S17, with B2, B11 and M13), ported from
 //! tests/blender/accept_item11.py (plan item 37).

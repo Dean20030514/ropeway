@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! What the commands share: the repository root, finding programs, temporary folders, arguments, running a program
-//! with a time limit, copying folders. Adapted from Ferry's xtask (same author, GPL-3.0-or-later). What daz-run needs
-//! too (finding programs, arguments, waiting, JSON for Daz) is the DazBlender root's crates/daz-run, shared with Ferry
-//! (root plan item 57): the commands use it from here.
+//! What the commands share: the repository root and its two sides, finding programs, temporary folders, arguments,
+//! running a program with a time limit, copying folders. What daz-run needs too (finding programs, arguments, waiting,
+//! JSON for Daz) is the root's crates/daz-run (root plan item 57): the commands use it from here.
 
-pub use daz_run::util::{ascii_json, env_nonempty, python, slashes, take_flag, take_value, wait_for, which};
+pub use daz_run::util::{env_nonempty, python, require_python, take_flag, take_value, wait_for, which};
+#[cfg(windows)]
+pub use daz_run::util::{ascii_json, slashes};
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,21 +18,31 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, thread};
 
-/// The repository root (the folder above this crate).
+/// The repository root (the folder above this crate), which is the Cargo workspace.
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask is a folder of the repository").to_path_buf()
 }
 
-/// The Cargo workspace: the DazBlender folder above this side's, with the Cargo.toml, Cargo.lock and
-/// .cargo\config.toml both sides share (root plan item 56).
-pub fn workspace_root() -> PathBuf {
-    root().parent().expect("this side is a folder of the DazBlender repository").to_path_buf()
+/// DazBlenderMCP's folder.
+#[cfg(windows)]
+pub fn mcp() -> PathBuf {
+    crate::side::Side::Mcp.root()
+}
+
+/// DazBlenderBridge's (Ferry's) folder.
+pub fn bridge() -> PathBuf {
+    crate::side::Side::Bridge.root()
+}
+
+/// The cargo that runs this program, else the one on PATH.
+pub fn cargo() -> OsString {
+    env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
 }
 
 /// Where cargo puts what it builds: CARGO_TARGET_DIR when set, else the workspace's `target` folder (the
 /// `target-dir` of its .cargo\config.toml).
 pub fn target_dir() -> PathBuf {
-    env_nonempty("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| workspace_root().join("target"))
+    env_nonempty("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
 }
 
 /// A folder under the system temporary folder, removed (with everything in it) when dropped.
@@ -153,7 +165,7 @@ pub mod tests {
 
     /// A scratch folder for one test.
     pub fn scratch(name: &str) -> TempDir {
-        TempDir::new(&format!("dbmcp-xtask-{name}-")).unwrap()
+        TempDir::new(&format!("xtask-{name}-")).unwrap()
     }
 
     #[test]

@@ -48,14 +48,14 @@ def _guard_writes(exporter):
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.append(os.path.join(ROOT, "tests"))  # _support and _synth (after the rest: their names shadow none)
 
-EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs EXT_ID
+EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs id()
 MODULE = "bl_ext.user_default." + EXT_ID
 # the compiled module dbb_format inside the extension, on this platform (xtask/src/pymodule.rs file_name)
 MODULE_FILE = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
-# DBB_TEST_INSTALLED=1 (cargo xtask blender-run with DBB_BLENDER_PROFILES): the release installer put the extension into
+# ROPEWAY_TEST_INSTALLED=1 (cargo xtask blender-run with ROPEWAY_BLENDER_PROFILES): the release installer put the extension into
 # this profile; use that copy, never the repository's. Whether the preferences enabled it is read before any test
 # script resets them (read_factory_settings).
-INSTALLED_MODE = os.environ.get("DBB_TEST_INSTALLED") == "1"
+INSTALLED_MODE = os.environ.get("ROPEWAY_TEST_INSTALLED") == "1"
 ENABLED_AT_START = MODULE in bpy.context.preferences.addons
 _ASSEMBLED = []  # the repositories install() assembled the extension into in this process
 
@@ -75,11 +75,11 @@ def user_repository():
 
 
 def copy_extension(repo):
-    """Copy the extension cargo xtask blender-run assembled (DBB_EXTENSION) into `repo`, replacing an older copy;
+    """Copy the extension cargo xtask blender-run assembled (ROPEWAY_EXTENSION) into `repo`, replacing an older copy;
     the copy's folder."""
-    source = os.environ.get("DBB_EXTENSION", "")
+    source = os.environ.get("ROPEWAY_EXTENSION", "")
     if os.path.basename(source) != EXT_ID or not os.path.isfile(os.path.join(source, "blender_manifest.toml")):
-        raise RuntimeError(f"DBB_EXTENSION is not an assembled extension: {source!r} (run with cargo xtask blender-run)")
+        raise RuntimeError(f"ROPEWAY_EXTENSION is not an assembled extension: {source!r} (run with cargo xtask blender-run)")
     dest = os.path.join(repo, EXT_ID)
     if os.path.exists(dest):
         shutil.rmtree(dest)

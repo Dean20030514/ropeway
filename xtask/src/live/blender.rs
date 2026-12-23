@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Blenders for the live checks (ported from the Run and Instance of tests/blender/accept_item3.py, plan item 37).
 //! Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the run folder (made before it
@@ -23,7 +24,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// blender.exe of `version` (DBMCP_BLENDER_ROOT, else Program Files).
+/// blender.exe of `version` (ROPEWAY_BLENDER_ROOT, else Program Files).
 pub fn blender_exe(version: &str) -> PathBuf {
     crate::blender::Blenders::here().executable(version)
 }
@@ -157,7 +158,7 @@ impl Proc {
     }
 }
 
-/// One Blender of a run: its folder (DBMCP_TEST_DIR, where its scene script writes truth.json and reads triggers).
+/// One Blender of a run: its folder (ROPEWAY_TEST_DIR, where its scene script writes truth.json and reads triggers).
 pub struct Instance {
     pub version: String,
     pub folder: PathBuf,
@@ -195,6 +196,11 @@ impl Instance {
     }
 }
 
+/// mcp's work/blender-runs, where the Blender runs leave their records and the Daz checks look for the handoffs.
+pub fn runs() -> PathBuf {
+    util::mcp().join("work").join("blender-runs")
+}
+
 /// One run: its folder under work/blender-runs/, its checks and the Blenders it started.
 pub struct Run {
     pub dir: PathBuf,
@@ -208,7 +214,7 @@ pub struct Run {
 impl Run {
     /// work/blender-runs/<item>-<local time>/, the scene script each Blender runs.
     pub fn new(item: &str, scene: &Path) -> Run {
-        Run::at(&util::root().join("work").join("blender-runs").join(format!("{item}-{}", win::local_compact())), scene)
+        Run::at(&runs().join(format!("{item}-{}", win::local_compact())), scene)
     }
 
     /// A run in `dir` (made here), such as the Blender a Daz check starts inside the Daz run's folder (plan item 12).
@@ -247,7 +253,7 @@ impl Run {
             .env("BLENDER_USER_RESOURCES", folder.join("user"))
             .env("DBMCP_MAILBOX", root)
             .env(dbmcp_mailbox::listener::PRESENCE_LOG, folder.join("presence-log.jsonl")) // plan item 50
-            .env("DBMCP_TEST_DIR", &folder)
+            .env("ROPEWAY_TEST_DIR", &folder)
             .env("TEMP", &temp)
             .env("TMP", &temp)
             .envs(self.env.iter().map(|(k, v)| (k, v)))
@@ -366,6 +372,11 @@ mod tests {
 
     fn set(pids: &[u32]) -> BTreeSet<u32> {
         pids.iter().copied().collect()
+    }
+
+    #[test]
+    fn the_runs_are_mcps() {
+        assert!(runs().ends_with("mcp/work/blender-runs"), "{}", runs().display());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 46 acceptance (protocol/SPEC.md rules B11, M17, S12 and S17): a Cycles render with max_seconds over 50
 //! runs in a child Blender, and stops when asked. Ported from tests/blender/accept_item46.py (plan item 37).

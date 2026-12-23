@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 3 acceptance (protocol/SPEC.md rules B1 to B5, with M13, S9 and S11), ported from
 //! tests/blender/accept_item3.py (plan item 37).
@@ -33,7 +34,7 @@ const RENDER: &str = "s = C.scene\ns.render.engine = 'CYCLES'\ns.cycles.device =
     s.cycles.time_limit = 3.0\ns.render.resolution_percentage = 50\nbpy.ops.render.render('INVOKE_DEFAULT')\n'started'";
 
 pub fn scene() -> PathBuf {
-    util::root().join("tests").join("blender").join("item3_scene.py")
+    util::mcp().join("tests").join("blender").join("item3_scene.py")
 }
 
 /// The Blender tools in the catalog's order (item 4b added tools: its acceptance checks them).

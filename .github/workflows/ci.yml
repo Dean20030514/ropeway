@@ -2,7 +2,7 @@
 # check of the extension. The Daz plugin DLL is not built here (the DS6 SDK must not be uploaded); release packages
 # are made on the maintainer's machine (cargo xtask build-release). The Windows installer (plan item 22) is only
 # type-checked here for its Windows target; its tests that need no Windows run with the others. `cargo xtask check`
-# builds dbb_format's compiled module (plan item 29) for Linux, src/dbb_format/_core.abi3.so, before the Python tests,
+# builds dbb_format's compiled module (plan item 29) for Linux, src/dbb_format.abi3.so, before the Python tests,
 # and the extension check below packs it.
 name: CI
 
@@ -99,7 +99,7 @@ jobs:
 
       # dbb-format-py is left out: a Python module for Windows is built on Windows (cargo xtask pymodule)
       - name: The installer's Windows code compiles
-        run: cargo check --locked --workspace --exclude dbb-format-py --all-targets --target x86_64-pc-windows-msvc
+        run: cargo check --locked -p xtask -p ferry-install -p dbb-mailbox -p dbb-format -p dbb-synth -p dazblender-sha256 -p dazblender-zip -p dazblender-win -p dazblender-daz-run --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
         run: cargo xtask build-blender-ext --zip

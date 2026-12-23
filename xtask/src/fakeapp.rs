@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]`:
 //! a stand-in for Daz Studio or Blender, for tests and manual tries only (plan item 42; it replaces
@@ -59,7 +60,7 @@ pub fn main(args: &[String]) -> u8 {
             return 2;
         }
     };
-    let program = program(&app, &server_version(&util::root()));
+    let program = program(&app, &server_version(&util::mcp()));
     let tools: Vec<String> = TOOLS.iter().map(|t| t.to_string()).collect();
     let listener = match Listener::new(&mailbox::absolute(&root), &app, program.clone(), &tools, i64::from(std::process::id())) {
         Ok(l) => l,
@@ -144,6 +145,6 @@ mod tests {
         assert_eq!(mailbox::read_result(root, &ids[2], shot["content"][1]["file"].as_str().unwrap()).unwrap(),
             tiny_png(2, 2, [255, 0, 0]));
         assert_eq!(reply(&ids[3])["error"], json!({"code": "failed", "message": "RuntimeError: boom"}));
-        assert_ne!(server_version(&util::root()), "0.0.0", "rust/Cargo.toml's version was not found");
+        assert_ne!(server_version(&util::mcp()), "0.0.0", "rust/Cargo.toml's version was not found");
     }
 }

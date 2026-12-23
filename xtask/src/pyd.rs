@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! The Blender extension's mailbox module, `mailbox.pyd` (pyd/, plan item 42): its build and where it goes.
 //! `cargo xtask check` puts a debug build into src/dbmcp/ (git ignores it) for the tests' Python;
@@ -53,7 +54,7 @@ pub fn build(root: &Path, release: bool) -> Result<(PathBuf, String), String> {
     let id = build_id(root).map_err(|e| format!("the mailbox module's sources: {e}"))?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
-    cmd.args(["build", "--package", PACKAGE]).env("DBMCP_MAILBOX_BUILD", &id).current_dir(root);
+    cmd.args(["build", "--package", PACKAGE]).env("ROPEWAY_MAILBOX_BUILD", &id).current_dir(root);
     if release {
         cmd.args(["--profile", "mcp-release"]);
     }
@@ -88,7 +89,7 @@ mod tests {
 
     #[test]
     fn the_build_id_follows_the_sources() {
-        let root = util::root();
+        let root = util::mcp();
         let id = build_id(&root).unwrap();
         assert!(id.starts_with(&format!("{}-", version(&root))) && id.len() == version(&root).len() + 17, "{id}");
         assert_eq!(build_id(&root).unwrap(), id);
@@ -103,7 +104,7 @@ mod tests {
                 fs::copy(e.path(), copy.join(krate).join("src").join(e.file_name())).unwrap();
             }
         }
-        let lock = util::workspace_root().join("Cargo.lock");
+        let lock = util::root().join("Cargo.lock");
         fs::copy(&lock, tmp.path().join("Cargo.lock")).unwrap();
         assert_eq!(build_id(&copy).unwrap(), id, "the same sources elsewhere");
         fs::write(tmp.path().join("Cargo.lock"), "# changed\n").unwrap();

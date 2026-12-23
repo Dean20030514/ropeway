@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 24 [--before <commit>] [--bridge <repo>] [--blender 5.2|5.3]`: plan item 24's acceptance,
 //! the read tools' results (rule S20): what Daz Studio's and Blender's read tools answer before and after it, on one
@@ -118,7 +119,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("Blender {version} not found: {}", blender.display());
         return 2;
     }
-    let root = util::root();
+    let root = util::mcp();
     let before = root.join("work").join("item24-before");
     if let Err(e) = extract(&commit, &before) {
         println!("{e}");
@@ -179,7 +180,7 @@ fn extract(commit: &str, folder: &Path) -> Result<(), String> {
 /// (git archive exits 128).
 fn archive_source(commit: &str) -> Result<(PathBuf, String), String> {
     let git = |args: &[&str]| -> Result<Option<String>, String> {
-        let out = Command::new("git").arg("-C").arg(util::root()).args(args).output().map_err(|e| format!("git: {e}"))?;
+        let out = Command::new("git").arg("-C").arg(util::mcp()).args(args).output().map_err(|e| format!("git: {e}"))?;
         Ok(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()))
     };
     let top = git(&["rev-parse", "--show-toplevel"])?.ok_or("git rev-parse --show-toplevel failed")?;
@@ -351,7 +352,7 @@ pub fn check_main(args: Vec<String>) -> u8 {
         cmd.arg("-I").arg(&server).args(["--app", "daz", "--mailbox"]).arg(&c.root);
         let old = Client::command(&mut cmd, &c.run.join("server-before-stderr.txt"), "before");
         let mut s = State { old, script: scripts.join("dbmcp_tools.dsa"), old_dsa: read(&Path::new(&before_tree).join(&dsa)),
-            new_dsa: read(&util::root().join(&dsa)), before_tree, sizes: Vec::new() };
+            new_dsa: read(&util::mcp().join(&dsa)), before_tree, sizes: Vec::new() };
         let names = tool_names(&s.old);
         c.check("the server before plan item 24 runs on the same mailbox", names.contains(&json!("find_properties")),
             json!(""));

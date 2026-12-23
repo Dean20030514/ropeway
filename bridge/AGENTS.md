@@ -29,7 +29,7 @@ and when.
   write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
   writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
   `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `cargo xtask build-blender-ext --out <folder>`
-  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaced
+  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; run in `bridge\`; replaced
   `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
   `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, `cargo xtask synth bvh <file>` (prints `joints`, `frames`, `fps`)
   and `synth package cameras|lights <folder>` (plan item 29.4), the `pub const FORMAT_VERSION: &str = "...";`
@@ -49,13 +49,13 @@ and when.
 
 ## Commands
 
-The dev tools are the `bridge-xtask` crate in `xtask/` (`cargo xtask <command>`; Rust stable; only `serde_json`,
+The dev tools are `cargo xtask <command>` (package `xtask` in `..\xtask`, both sides'; Rust stable; only `serde_json`,
 `flate2` and `windows-sys`, as in DazBlenderMCP, plus `pyo3` in `crates/dbb-format-py` only). Run them and the Python
-tools from the repository root. Exit code 0 = pass.
+tools from this folder: it is what makes a command both sides have work on Ferry. Exit code 0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
+| Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `..\.github\workflows\ci.yml`; Blender's folders: `xtask/src/blender.rs`, `ROPEWAY_BLENDER_ROOT`) |
 | Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format.pyd`, Linux `dbb_format.abi3.so`; not committed; a Python that imported it from `src/` keeps it locked on Windows) |
 | One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
@@ -74,8 +74,8 @@ tools from the repository root. Exit code 0 = pass.
   changed binding needs `cargo xtask pymodule` before the Python tests see it. Python code runs on 3.13 (Blender
   5.2/5.3 ship 3.13.13; the system Python is newer).
 - Generated test data comes from `crates/dbb-synth` (plan item 29.4): Rust tests call it, Python and Blender tests
-  `import _synth as synth` (`tests/_synth.py`), which runs `bridge-xtask synth call`: after changing the crate,
-  `cargo build -p bridge-xtask` before a Python test run by hand (`check` and `blender-run` use the program they are).
+  `import _synth as synth` (`tests/_synth.py`), which runs `xtask synth call`: after changing the crate,
+  `cargo build -p xtask` before a Python test run by hand (`check` and `blender-run` use the program they are).
   Results are copies: `add_*` changes nothing in place, take what it returns.
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
   `crates/dbb-format/src/schema.rs` together (`cargo test -p dbb-format --test spec_sync` fails otherwise), and follows

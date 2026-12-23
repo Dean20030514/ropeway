@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Where Blender 5.2 and 5.3 and their Python are. Windows: the installers' folders,
 //! `C:\Program Files\Blender Foundation\Blender <version>\`. Linux (CI, plan item 16.1): the official builds unpacked
-//! into `<root>/Blender <version>/`, root `/opt/blender`. `DBB_BLENDER_ROOT` replaces the root on either.
+//! into `<root>/Blender <version>/`, root `/opt/blender`. `ROPEWAY_BLENDER_ROOT` replaces the root on either.
 
 use std::ffi::OsString;
 use std::fs;
@@ -21,12 +22,14 @@ pub struct Blenders {
 }
 
 impl Blenders {
-    /// This machine's, with `DBB_BLENDER_ROOT` from the environment.
+    /// This machine's, with `ROPEWAY_BLENDER_ROOT` from the environment, else `DBB_BLENDER_ROOT`: its name before root
+    /// plan item 68.2, which .github/workflows/ci.yml still sets.
     pub fn here() -> Blenders {
-        Blenders::new(cfg!(windows), std::env::var_os("DBB_BLENDER_ROOT"))
+        let names = ["ROPEWAY_BLENDER_ROOT", "DBB_BLENDER_ROOT"];
+        Blenders::new(cfg!(windows), names.into_iter().find_map(crate::util::env_nonempty))
     }
 
-    /// A platform's (`windows` or Linux) with `env_root` as `DBB_BLENDER_ROOT` (unset or empty: the default root).
+    /// A platform's (`windows` or Linux) with `env_root` as `ROPEWAY_BLENDER_ROOT` (unset or empty: the default root).
     pub fn new(windows: bool, env_root: Option<OsString>) -> Blenders {
         let default = if windows { WINDOWS_ROOT } else { LINUX_ROOT };
         let root = env_root.filter(|r| !r.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default));

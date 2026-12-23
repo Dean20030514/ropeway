@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask codex-lease-check`: rule S19 with the real Codex (plan item 21's live check, run again for plan items
 //! 30 and 36; it replaced tools/codex_lease_check.py). Codex shares dbmcp.exe through connection leases. A temporary
 //! `-c` registration (no config.toml change; the real daz and blender registrations are turned off for this run)
-//! starts dbmcp.exe (DBMCP_EXE, else the debug build) behind `xtask lease-proxy`, which logs every line; two fake Daz
+//! starts dbmcp.exe (ROPEWAY_EXE, else the debug build) behind `xtask lease-proxy`, which logs every line; two fake Daz
 //! Studios listen on a temporary mailbox. Codex lists the instances, picks the one with the smaller pid and asks it
 //! for its info. One `codex exec` (uses Codex quota, about 45k tokens). Record in work/codex-lease-<time>/; exit 0 =
 //! every check passed. Codex runs as `node <its codex.js>`, not through codex.cmd (a batch file).
@@ -145,7 +146,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let prepared = (|| -> Result<_, String> {
-        let exe = server_exe().ok_or("no dbmcp.exe (DBMCP_EXE, else ../target/debug/dbmcp.exe)")?;
+        let exe = server_exe().ok_or("no dbmcp.exe (ROPEWAY_EXE, else ../target/debug/dbmcp.exe)")?;
 
         let (node, script) = codex()?;
         let xtask = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
@@ -217,7 +218,7 @@ pub fn main(args: &[String]) -> u8 {
         result.insert(k.clone(), v.clone());
     }
     result.insert("checks".into(), Value::Object(found.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()));
-    let out = util::root().join("work").join(format!("codex-lease-{}", win::local_compact()));
+    let out = util::mcp().join("work").join(format!("codex-lease-{}", win::local_compact()));
     let saved = fs::create_dir_all(&out)
         .and_then(|()| if log.is_file() { fs::copy(&log, out.join("proxy.jsonl")).map(|_| ()) } else { Ok(()) })
         .and_then(|()| fs::write(out.join("result.json"), crate::text::pretty(&Value::Object(result.clone()))));

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! Every source file starts with the license header (user decision 2026-12-08, plan item 16): GPL-3.0-or-later with
+//! Every source file of mcp\ starts with the license header (user decision 2026-12-08, plan item 16): GPL-3.0-or-later with
 //! the GPLv3 section 7 permission of LICENSE-EXCEPTION.txt, which only the copyright holders can grant, so each file
 //! says so. Ported from tests/test_license_headers.py (plan item 37), checking the same files; Rust files too since
 //! plan item 48.
@@ -12,8 +13,9 @@
 //! DazBlenderBridge (Ferry), as its top comment says with one of the phrases of `adapted_markers`, carries Ferry's
 //! copyright line after ours, as Ferry's own files do (Ferry commit 4dd1899).
 //!
-//! The DazBlender root's `crates\`, code both sides share (root plan item 57), is checked here too (Ferry has no
-//! header check): every file carries both copyright lines and names both sides' LICENSE-EXCEPTION.txt.
+//! What both sides share, the repository root's `crates\` (root plan item 57) and `xtask\` (item 68.2), is checked
+//! here too (Ferry has no header check): every file carries both copyright lines and names both sides'
+//! LICENSE-EXCEPTION.txt.
 
 use crate::util::{self, walk};
 use std::collections::BTreeSet;
@@ -25,7 +27,7 @@ const SPDX: &str = "SPDX-License-Identifier: GPL-3.0-or-later";
 const OURS: &str = "Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors";
 const FERRY: &str = "Copyright (C) 2026 Dean20030514 and Ferry contributors";
 const EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.";
-/// The section 7 line of the root's crates\, which has no LICENSE-EXCEPTION.txt of its own (as the root Cargo.toml).
+/// The section 7 line of the root's folders, which have no LICENSE-EXCEPTION.txt of their own (as the root Cargo.toml).
 const SHARED_EXCEPTION: &str = "Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and \
                                 bridge/LICENSE-EXCEPTION.txt.";
 /// The phrases, lowercased, with which a file's top comment or docstring says that it is based on Ferry's code (in
@@ -93,7 +95,7 @@ fn first_line(path: &str, text: &str) -> Option<&'static str> {
     (text.lines().next() == Some(first)).then_some(first)
 }
 
-/// The header of a file in the root's crates\: both copyright lines, both sides' exception files.
+/// The header of a file in the root's crates\ and xtask\: both copyright lines, both sides' exception files.
 fn shared_header(prefix: &str) -> Vec<String> {
     [SPDX, OURS, FERRY, SHARED_EXCEPTION].iter().map(|l| format!("{prefix}{l}")).collect()
 }
@@ -103,7 +105,7 @@ fn problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, header(prefix_of(path)?, adapted(text)))
 }
 
-/// As `problem`, for a file of the root's crates\.
+/// As `problem`, for a file of the root's crates\ or xtask\.
 fn shared_problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, shared_header(prefix_of(path)?))
 }
@@ -146,7 +148,7 @@ fn source_files(root: &Path) -> Vec<String> {
 
 #[test]
 fn every_source_file_starts_with_the_header() {
-    let root = util::root();
+    let root = util::mcp();
     let files = source_files(&root);
     // the listing found the repository's files: a few that stay in their host's language (a count shrinks as plan
     // item 37 replaces Python with Rust, which this check does not read)
@@ -156,7 +158,6 @@ fn every_source_file_starts_with_the_header() {
         "daz/plugin/scripts/dbmcp_tools.dsa",
         "daz/plugin/src/DbmcpPlugin.cpp",
         "rust/src/main.rs",
-        "xtask/src/license_headers.rs",
     ];
     let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
     assert!(missing.is_empty(), "{} files listed, without {missing:?}", files.len());
@@ -166,12 +167,14 @@ fn every_source_file_starts_with_the_header() {
 
 #[test]
 fn every_shared_file_starts_with_both_headers() {
-    // the DazBlender root's crates\ (root plan item 57): git lists the files under it, relative to it
-    let crates = util::workspace_root().join("crates");
-    let files = source_files(&crates);
-    assert!(files.iter().any(|f| f == "sha256/src/lib.rs"), "{} files listed under {}", files.len(), crates.display());
-    let bad = problems(&crates, &files, shared_problem);
-    assert!(bad.is_empty(), "{} of {} shared files lack the header:\n{}", bad.len(), files.len(), bad.join("\n"));
+    // git lists the files under each folder, relative to it
+    for (name, kept) in [("crates", "sha256/src/lib.rs"), ("xtask", "src/license_headers.rs")] {
+        let folder = util::root().join(name);
+        let files = source_files(&folder);
+        assert!(files.iter().any(|f| f == kept), "{} files listed under {}", files.len(), folder.display());
+        let bad = problems(&folder, &files, shared_problem);
+        assert!(bad.is_empty(), "{} of {} files of {name} lack the header:\n{}", bad.len(), files.len(), bad.join("\n"));
+    }
 }
 
 #[test]

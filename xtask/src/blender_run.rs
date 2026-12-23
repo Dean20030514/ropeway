@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask blender-run [--version 5.2|5.3|all] <script.py> [-- script args...]`: a Python script inside headless
 //! Blender (5.2 and 5.3 by default) with a throwaway user profile.
@@ -10,21 +11,22 @@
 //! shared one-click mailbox in the system temp folder (tests that need a mailbox set the add-on preference to one under
 //! work/). The script gets `--result <file>` after `--` and should write a JSON object with `"ok": true|false` there.
 //! Exit code 0 = every version ran and reported ok; 1 = a script failed or reported not ok; 2 = usage error, Blender
-//! not found or the extension not assembled. Timeout: DBB_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a
+//! not found or the extension not assembled. Timeout: ROPEWAY_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a
 //! time, never in subagents.
 //!
-//! DBB_BLENDER_PROFILES=<folder> (the release acceptance, tests/accept_release.py): use <folder>/<version> as the
+//! ROPEWAY_BLENDER_PROFILES=<folder> (the release acceptance, tests/accept_release.py): use <folder>/<version> as the
 //! profile instead of a temporary one and start without --factory-startup, so the preferences the release installer
-//! wrote (the extension enabled) are loaded; DBB_TEST_INSTALLED=1 is set for the script (tests/blender/_ext.py then
+//! wrote (the extension enabled) are loaded; ROPEWAY_TEST_INSTALLED=1 is set for the script (tests/blender/_ext.py then
 //! uses the installed extension instead of the repository's). The folder must be under work/.
 //!
 //! Otherwise the extension is assembled first, once for every version, with its compiled module built
-//! (`build-blender-ext`, plan item 25.2), into a temporary folder named to the script by DBB_EXTENSION:
-//! `tests/blender/_ext.py` copies it into the profile. DBB_XTASK names this program, for the generated test data
+//! (`build-blender-ext`, plan item 25.2), into a temporary folder named to the script by ROPEWAY_EXTENSION:
+//! `tests/blender/_ext.py` copies it into the profile. ROPEWAY_XTASK names this program, for the generated test data
 //! (`tests/_synth.py`, `synth phone`).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::blender_ext;
+use crate::side::Side;
 use crate::util::{self, TempDir, run_captured};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -57,22 +59,22 @@ pub fn is_under(path: &Path, folder: &Path) -> bool {
     normal(path).starts_with(&normal(folder))
 }
 
-/// One run; None when it could not start (Blender missing, a bad DBB_BLENDER_PROFILES), else whether it passed.
+/// One run; None when it could not start (Blender missing, a bad ROPEWAY_BLENDER_PROFILES), else whether it passed.
 fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[String], ext: Option<&Path>) -> Option<bool> {
     let exe = blenders.executable(version);
     if !exe.is_file() {
         println!("== Blender {version}: not found at {}", exe.display());
         return None;
     }
-    let profiles = util::env_nonempty("DBB_BLENDER_PROFILES").map(PathBuf::from);
-    let work = util::root().join("work");
+    let profiles = util::env_nonempty("ROPEWAY_BLENDER_PROFILES").map(PathBuf::from);
+    let work = util::bridge().join("work");
     if let Some(p) = &profiles
         && !is_under(p, &work)
     {
-        println!("== Blender {version}: DBB_BLENDER_PROFILES must be under {}", work.display());
+        println!("== Blender {version}: ROPEWAY_BLENDER_PROFILES must be under {}", work.display());
         return None;
     }
-    let timeout: u64 = std::env::var("DBB_BLENDER_TIMEOUT").ok().and_then(|t| t.parse().ok()).unwrap_or(600);
+    let timeout: u64 = std::env::var("ROPEWAY_BLENDER_TIMEOUT").ok().and_then(|t| t.parse().ok()).unwrap_or(600);
     let tmp = match TempDir::new(&format!("dbb-blender-{version}-")) {
         Ok(t) => t,
         Err(e) => {
@@ -89,14 +91,14 @@ fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[Str
     let mut cmd = Command::new(&exe);
     cmd.env("BLENDER_USER_RESOURCES", &user).env("DBB_MAILBOX", tmp.path().join("mailbox")); // never the shared one
     if let Some(ext) = ext {
-        cmd.env("DBB_EXTENSION", ext);
+        cmd.env("ROPEWAY_EXTENSION", ext);
     }
     if let Ok(xtask) = std::env::current_exe() {
-        cmd.env("DBB_XTASK", xtask);
+        cmd.env("ROPEWAY_XTASK", xtask);
     }
     cmd.arg("-b");
     if profiles.is_some() {
-        cmd.env("DBB_TEST_INSTALLED", "1");
+        cmd.env("ROPEWAY_TEST_INSTALLED", "1");
     } else {
         cmd.arg("--factory-startup");
     }
@@ -150,7 +152,7 @@ pub fn main(args: &[String]) -> u8 {
     let script = std::path::absolute(&args[0]).unwrap_or_else(|_| PathBuf::from(&args[0]));
     let blenders = Blenders::here();
     let mut ext_folder = None; // removed when this returns
-    let ext = if util::env_nonempty("DBB_BLENDER_PROFILES").is_some() {
+    let ext = if util::env_nonempty("ROPEWAY_BLENDER_PROFILES").is_some() {
         None // the release installer put the extension into those profiles
     } else {
         let folder = match TempDir::new("dbb-ext-") {
@@ -160,7 +162,7 @@ pub fn main(args: &[String]) -> u8 {
                 return 2;
             }
         };
-        match blender_ext::build(&util::root(), folder.path()) {
+        match blender_ext::build(Side::Bridge, folder.path(), false) {
             Ok(path) => Some(path),
             Err(e) => {
                 println!("assembling the extension failed: {e}");
@@ -185,11 +187,11 @@ mod tests {
 
     #[test]
     fn profiles_must_be_under_work() {
-        let work = util::root().join("work");
+        let work = util::bridge().join("work");
         assert!(is_under(&work.join("release-runs").join("x"), &work));
         assert!(is_under(&work, &work));
         assert!(!is_under(&work.join("..").join("elsewhere"), &work));
-        assert!(!is_under(&util::root().join("workshop"), &work));
+        assert!(!is_under(&util::bridge().join("workshop"), &work));
         if cfg!(windows) {
             assert!(is_under(Path::new(&work.to_string_lossy().to_uppercase()), &work));
         }

@@ -265,6 +265,29 @@
 - 验收：检查名、顺序、结果和 12-17、12-18 的记录逐条比。重跑了 16 项：Blender 3、4b、5c、9a、11、13、22，DAZ 4a、5a、5c、9b、11、13、19、22、29d，全部退出码 0，没有失败的检查。15 项逐条相同；DAZ 19 多一条“没启动的 Blender 都还在”：这条只在运行期间没有别的 Blender 开关时才查，12-17 那次有（当时记成了提示），与这次改动无关。改动前的 Blender 5c 需要 DAZ 5c 先导出的包，所以多跑了一项 DAZ 5c。
 - 负向对照：比对脚本把一条检查改名后报“不同”。
 
+### 68.2. 两个 xtask 合成一个，CI 挪到根目录（2026-12-23 完成）
+
+- 用户原话：“执行第 5 步，然后停止：68.2：两个 xtask 合成一个，CI 文件挪到根目录并改两处”。
+- 布局：`mcp\xtask`、`bridge\xtask` 合成根目录的 `xtask\`，一个包、一个 `xtask.exe`；`cargo xtask` 的别名只剩根目录 `.cargo\config.toml` 里的一份（cargo 会往上层找，在 `mcp\`、`bridge\` 里照样能用）。先一次提交只 `git mv`，再一次提交改内容，这样 `git log --follow` 跟得住。
+- 命令：原来的每一条都还在，写法不变。两边都有的 5 条（`check`、`build-blender-ext`、`build-daz-plugin`、`build-release`、`daz-run`）看在哪个文件夹里运行：`mcp\` 里做 mcp 的，`bridge\` 里做 Ferry 的，在根目录两边依次都做（`xtask/src/side.rs`）。例外：`daz-run` 在根目录会拒绝，因为实例前缀、信箱变量两边不同；`build-daz-plugin --out` 在根目录也拒绝，否则两个插件会编进同一个文件夹。新增的只有这些：Ferry 的 `build-blender-ext` 也认 `--debug`（没有作用，它的模块总是 release 版）。
+- 合掉的重复代码：`util`、`blender`、`blender_ext`、`daz_plugin`、`check`，和 `release` 里两边相同的部分（许可证清单、`SHA256SUMS`、打 zip、读版本号）。两边真正不同的放在 `release/mcp.rs`、`release/bridge.rs`、`daz_run/mcp.rs`、`daz_run/bridge.rs`。xtask 两边合计少了约 430 行。驱动原样挪，只改了找 Ferry 的 xtask 的地方（现在在 `bridge\` 旁边；旧提交的 `--bridge` 快照自带的也认）。
+- 平台：mcp 的部分只在 Windows 上编译（`#[cfg(windows)]`），Linux 上编的、测的和以前一样只有 Ferry 那一侧；在 Linux 的根目录运行会说明跳过了 mcp，在 `mcp\` 里运行则退出码 2，不会假装通过。
+- 变量：构建和测试用的 17 个 `DBB_*`、`DBMCP_*` 改名 `ROPEWAY_*`，不留旧名（第 66 项的表）。例外是 `DBB_BLENDER_ROOT`：`ci.yml` 还在设它，而用户只准了改两处，所以 `xtask/src/blender.rs` 先认新名、再认这个旧名。
+- CI：`bridge/.github` 挪到根目录；`ci.yml` 改了用户准的两处（`cargo check` 从 `--workspace` 改成 `-p` 列表，注释里模块的旧路径）。还没改的列在规划第 68 项。
+- 检查：
+  - 测试：改前两个 xtask 有 116 + 43 = 159 个测试，现在也是 159 个：两边重复的 5 个合掉了（超时的程序会被结束、编到哪个文件夹、构建戳只对自己的 DLL 有效、选 MIT 许可、mcp 的“Blender 在哪”），新加 5 个（看文件夹分两侧、根目录两侧都做、两种布局都找得到 Ferry 的 xtask、`check` 测到工作区的每个包、Blender 运行记录写在 mcp 那侧）。其余包的测试数没变：mcp 214、Ferry 469、`crates\` 24。Python：mcp 63、Ferry 48，各在 3 个 Python 上跑。
+  - 整套：根目录 `cargo xtask check --require-blender` 跑了四次：前三次各只有 1 个测试失败（三次都不是同一个，见下面“顺带发现”），第四次全过，退出码 0（146 秒；Rust 865 个，Python 63 和 48 个，各 3 个 Python）。`mcp\` 和 `bridge\` 里也各跑过一次 `cargo xtask check --only-this-python`，都通过。
+  - 实测抓到一个检查没抓到的错：合并时把 mcp 的 Blender 运行记录写到了 `bridge\work\blender-runs`，而 DAZ 那侧的验收从 `mcp\work\blender-runs` 找交接文件。改成读写共用一个函数（`live/blender.rs` 的 `runs`），加了测试，改回错的那侧会变红。
+  - 命令：25 种写法（每条旧命令至少一次，三个文件夹里）的退出码都和预期一致。两个插件从零编译并跑过自带的测试，两个发布包从零打成，`SHA256SUMS` 全对，Ferry 包的审计通过；和上一次的包比，多出和少掉的文件都来自两次打包之间的功能提交。旧的 `build`、`dist`、`release` 打包前先挪开，之后原样放回。
+  - 真 Blender（5.2.6、5.3.1，隔离实例）：`blender-run --version all` 跑 `test_ifacialmocap_synth.py` 通过；`accept blender` 5a（55 条）和 5d（31 条）全过，检查名和顺序与改之前的记录逐条相同，它们会反过来调用 Ferry 的 xtask。
+  - 隔离 DAZ：两侧各跑一次 `daz-run`（mcp 用 `item29d_scene.dsa`，Ferry 用 `probe_timer.dsa`），退出码 0，实例都清掉了；`accept daz` 5d 读到 Blender 那侧留下的交接文件，通过。
+  - 负向对照 10 个，每个都先确认改动落下、变红，再还原变绿：xtask 或 `crates\` 的文件缺许可证文件头、驱动里写了 `SPEC.md` 没有的规则、两边的许可证清单各少一个包、两边 `CMakeLists.txt` 的版本号各改错、工作区多一个或少一个包、mcp 扩展的 id 改错。
+  - Linux 只做了类型检查（`x86_64-unknown-linux-musl`，没有警告），没有跑测试：WSL 里没有装 cargo。`ci.yml` 改过的那条命令在本机跑过，退出码 0；CI 本身没有跑过。
+- 顺带发现（没改）：三个测试在整套检查里各失败过 1 次，都是时间卡得紧。它们和被测的文件这次都没有动过（和改之前逐字节相同）；后两次失败时，同一套 Python 测试从 25 秒左右变成 45–57 秒，多半是机器忙：随后查到另一个会话正在同一台电脑上跑大量短进程。
+  - `mcp/tests/test_blender_ext.py` 的 `test_a_render_past_its_limit_is_stopped`：只给子进程 1 秒来启动并渲出东西。让子进程启动时多花 1.2 秒，2 次都是同样的失败；单独跑 12 次全过。
+  - 同一文件的 `test_a_stop_saves_what_was_rendered`：要求停下后 1 秒内结束，那次用了 1.18 秒。
+  - `mcp/rust/tests/stdio.rs` 的 `stdin_close_withdraws_calls_in_flight`：之后单独跑 30 次、8 个并行跑 240 次都没有再现，原因没有查实。客户端断开后服务器最多等 0.2 秒撤回请求（`CLOSE_WAIT_S`；Claude Code 0.3 秒后结束整个进程树），机器忙的时候可能来不及。
+
 ### 逆6. 形态键整块读写（2026-12-23 完成）
 
 - 改了什么（`bridge/blender/dbb_bridge` 的 `importer`、`shapes`、`update`、`exporter`、`arkit_bake`）：形态键一律用 `.points`，不再用 `.data`；`arkit_bake` 读求值后的顶点改用 float32 缓冲区。两份 `_key_points`（“没有 `.points` 就用 `.data`”）删了一份半：5.2 起一直有 `.points`，兜底永远走不到；`exporter` 那份只剩读取。比候选里写的“只剩两处”多，因为兜底也一起删了。

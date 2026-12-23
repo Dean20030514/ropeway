@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept <side> <item> [options]`: a plan item's live acceptance in Blender, Daz Studio or the
 //! installer (plan item 37: the Rust drivers that replaced tests/blender/accept_*.py, tests/daz/accept_*.py and

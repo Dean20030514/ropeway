@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]`: plan item 2's acceptance in
 //! isolated Daz Studio instances (heavy: starts Daz five times, one after another). Ported from
@@ -110,7 +111,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         all_ok &= !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);
         runs.push(out);
     }
-    let path = util::root().join("work").join("daz-runs").join(format!("item2-{started}.json"));
+    let path = util::mcp().join("work").join("daz-runs").join(format!("item2-{started}.json"));
     let _ = fs::create_dir_all(path.parent().unwrap());
     write_json(&path, &json!({"started": started, "repo_scripts": repo_scripts, "plugin_sha256": digest, "runs": runs}));
     println!("record: {}", path.display());
@@ -123,7 +124,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     let tmp = util::TempDir::new("dbmcp-item2-").expect("a temporary folder");
     let job = tmp.path().join("job.json");
     fs::write(&job, util::ascii_json(&json!({"mode": mode, "modalSeconds": 30, "pumpSeconds": 15}))).expect("job.json");
-    let scene = util::root().join("tests").join("daz").join("item2_scene.dsa");
+    let scene = util::mcp().join("tests").join("daz").join("item2_scene.dsa");
     let capital = format!("{}{}", mode[..1].to_uppercase(), &mode[1..]);
     let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
         format!("Item2{capital}"), "--job".into(), job.display().to_string(), "--timeout".into(), timeout.to_string(),
@@ -166,7 +167,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     }
     let log = String::from_utf8_lossy(&fs::read(run.join("daz-log.txt")).unwrap_or_default()).into_owned();
     let killed = py_str(&get(&summary, "closed")).contains("killed");
-    let wanted: Vec<String> = log_lines(mode, &server_version(&util::root()))
+    let wanted: Vec<String> = log_lines(mode, &server_version(&util::mcp()))
         .into_iter()
         .filter(|line| !(killed && line.contains("stopped listening")))
         .collect();

@@ -5,7 +5,7 @@
 // The plugin's mailbox through its Qt wrapper (daz/plugin/src/DbbMailbox.h): each function of the Rust library's C
 // interface once, with a non-ASCII folder, and where Qt computed a value before the library did (cleaned folders, the
 // default folder, times) the library's value against Qt's. The rules themselves are tested in daz/plugin/mailbox. Run
-// by cargo xtask build-daz-plugin. With DBB_MAILBOX_SAMPLES set it also leaves one presence and one reply there,
+// by cargo xtask build-daz-plugin. With ROPEWAY_MAILBOX_SAMPLES set it also leaves one presence and one reply there,
 // which the build checks with the validator (crates/dbb-format/src/schema.rs, SPEC.md rule 15).
 #include "DbbMailbox.h"
 
@@ -130,9 +130,9 @@ private slots:
 
     void samplesForTheValidator()
     {
-        const QString out = qEnvironmentVariable("DBB_MAILBOX_SAMPLES");
+        const QString out = qEnvironmentVariable("ROPEWAY_MAILBOX_SAMPLES");
         if (out.isEmpty()) {
-            QSKIP("DBB_MAILBOX_SAMPLES not set");
+            QSKIP("ROPEWAY_MAILBOX_SAMPLES not set");
         }
         const QDateTime now = QDateTime::currentDateTimeUtc();
         Mailbox mb(out, kProgram, QCoreApplication::applicationPid(), now);

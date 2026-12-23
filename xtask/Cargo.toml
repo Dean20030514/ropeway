@@ -1,33 +1,42 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 [package]
-name = "mcp-xtask"
+name = "xtask"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "DazBlenderMCP's development tools: cargo xtask <command> (plan item 36), never shipped"
+description = "The development tools of both sides: cargo xtask <command> (root plan item 68.2), never shipped"
 publish = false
 
-# The same three crates as dbmcp.exe, and no others (plan item 36). preserve_order keeps JSON objects in the order
-# they were written (summary.json, a script's result); float_roundtrip reads every number as written.
+# From outside this repository the same crates as what is shipped, and no others (mcp plan item 36, Ferry plan item 25).
+# preserve_order keeps JSON objects in the order they were written (summary.json, a script's result); float_roundtrip
+# reads and prints every number as written.
 [dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+# the repository's own, shared by both sides (root plan item 57): SHA-256, zip archives, and daz-run itself with the
+# helpers it shares with the other commands (util re-exports them)
+sha256 = { package = "dazblender-sha256", path = "../crates/sha256" }
+zip = { package = "dazblender-zip", path = "../crates/zip" }
+daz_run = { package = "dazblender-daz-run", path = "../crates/daz-run" }
+# validate: the exchange format library's package reader (Ferry plan item 29.2)
+dbb-format = { path = "../bridge/crates/dbb-format" }
+# synth: the generated test data (Ferry plan item 29.4)
+dbb-synth = { path = "../bridge/crates/dbb-synth" }
+
+# mcp's part (the live acceptances above all) is Windows only
+[target.'cfg(windows)'.dependencies]
+# PNG pixels: the pictures the tools return
 flate2 = "1.1.11"
-# a mapped DLL (pyd tests); the other Windows calls come from win
+# the mailbox and its records (mcp plan item 42)
+dbmcp-mailbox = { path = "../mcp/mailbox" }
+# the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
+# item 57)
+win = { package = "dazblender-win", path = "../crates/win" }
+
+[target.'cfg(windows)'.dev-dependencies]
+# a mapped DLL (pyd.rs); the other Windows calls come from win
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
-# the mailbox and its records, this repository's own (mailbox/, plan item 42)
-dbmcp-mailbox = { path = "../mailbox" }
-# SHA-256, shared with Ferry (the DazBlender root's crates/sha256, root plan item 57)
-sha256 = { package = "dazblender-sha256", path = "../../crates/sha256" }
-# zip archives, shared with Ferry (the DazBlender root's crates/zip, root plan item 57)
-zip = { package = "dazblender-zip", path = "../../crates/zip" }
-# the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time;
-# shared with Ferry (the DazBlender root's crates/win, root plan item 57)
-win = { package = "dazblender-win", path = "../../crates/win" }
-# daz-run itself and the helpers it shares with the other commands (util re-exports them); shared with Ferry (the
-# DazBlender root's crates/daz-run, root plan item 57)
-daz_run = { package = "dazblender-daz-run", path = "../../crates/daz-run" }

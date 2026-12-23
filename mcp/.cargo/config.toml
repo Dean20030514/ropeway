@@ -1,9 +1,0 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
-
-# `cargo xtask <command>` here. The workspace, its build folder (..\target) and -j 4 are the repository root's
-# (root plan item 56).
-[alias]
-xtask = "run --quiet --package mcp-xtask --"

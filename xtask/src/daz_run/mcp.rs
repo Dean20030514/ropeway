@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
 //! [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts]
@@ -22,12 +22,11 @@
 //! it stays silent; --bridge-scripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for
 //! export_to_blender). The check gets the same variables.
 
-use crate::util;
 use daz_run::{Cleanup, Extra, Kind, Run, Side};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 
-const SIDE: Side = Side {
+pub const SIDE: Side = Side {
     prefix: "Mc",
     then_timeout: 300,
     check: Some(&["accept", "daz-check"]),
@@ -45,10 +44,6 @@ const SIDE: Side = Side {
             [--then <check.py> | --then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
             [--repo-scripts] [--scripts-folder <folder>] [--bridge-scripts <folder>] [--keep]",
 };
-
-pub fn main(args: &[String]) -> u8 {
-    daz_run::main(&SIDE, &util::root(), args)
-}
 
 /// The environment Daz and the check get: (variables to set, variables to remove); notes go into `summary`.
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {

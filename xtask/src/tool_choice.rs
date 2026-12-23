@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask tool-choice-check --label before|after [--model <alias>] [--tools-file <saved tools/list>]`: plan
 //! item 8's acceptance, does a model still pick the right tools and arguments from our tool definitions? (It replaced
@@ -680,7 +681,7 @@ pub fn main(args: &[String]) -> u8 {
         "model": model.as_deref().unwrap_or("default"), "tools_list_chars": sizes,
         "seconds": (started.elapsed().as_secs_f64() * 10.0).round() / 10.0, "cost_usd": outer["total_cost_usd"],
         "passed": passed, "total": total, "rows": rows});
-    let dir = util::root().join(r"work\tool-choice");
+    let dir = util::mcp().join(r"work\tool-choice");
     let path = dir.join(format!("{}-{label}.json", win::local_compact()));
     if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, crate::text::pretty(&record))) {
         println!("{}: {e}", path.display());

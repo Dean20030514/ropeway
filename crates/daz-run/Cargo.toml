@@ -9,13 +9,13 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "Both sides' cargo xtask daz-run, the isolated Daz Studio driver, and what it shares with their xtask (root plan item 57)"
+description = "Both sides' cargo xtask daz-run, the isolated Daz Studio driver, and what it shares with the rest of xtask (root plan item 57)"
 publish = false
 
 [lib]
 name = "daz_run"
 
-# serde_json without features: both xtasks set theirs (preserve_order keeps summary.json in the order written)
+# serde_json without features: xtask sets them (preserve_order keeps summary.json in the order written)
 [dependencies]
 serde_json = "1.0.157"
 win = { package = "dazblender-win", path = "../win" }

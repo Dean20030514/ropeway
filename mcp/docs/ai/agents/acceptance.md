@@ -3,9 +3,10 @@
 Moved from `AGENTS.md`'s command table (plan item 15, 2026-12-07); the safety rules and the isolation rules in the root `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents. Exit code 0 = pass; each driver writes its record under `work/`.
 
 While `cargo xtask accept` runs, leave xtask's sources alone: the Blender scene scripts install the extension with
-`cargo xtask build-blender-ext`, which then tries to rebuild the `mcp-xtask.exe` that is running the acceptance and fails
+`cargo xtask build-blender-ext`, which then tries to rebuild the `xtask.exe` that is running the acceptance and fails
 with "access denied" (measured 2026-12-17: a source edited during item 4b's window phase broke its background Blender's
-setup).
+setup). The same holds for Ferry's commands the drivers call (`synth`, `validate`): one program since root plan item
+68.2.
 
 The drivers use `..\bridge` (root plan item 55). A `--bridge` snapshot of DazBlenderBridge (so the runs do not see
 its session's uncommitted work) needs its compiled module from its plan item 29.1 on: in the snapshot run

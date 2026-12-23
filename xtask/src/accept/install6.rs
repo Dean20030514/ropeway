@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept install 6 [--package <release folder>] [--no-daz] [--keep]`: plan item 6's acceptance,
 //! install, use and uninstall the release package in a throwaway home (heavy: Blender 5.2 and 5.3 several times in the
@@ -32,7 +33,7 @@
 
 // dbmcp.exe's TOML reader (a port of tomllib), compiled here too to read the Codex configuration the installer wrote
 #[allow(dead_code)]
-#[path = "../../../rust/src/toml.rs"]
+#[path = "../../../mcp/rust/src/toml.rs"]
 mod toml;
 
 use super::daz::{INSTALLED, daz_run, run_json};
@@ -133,7 +134,7 @@ fn dumps(value: &Value, ascii: bool) -> String {
 
 /// The server's version: `__version__` in src/dbmcp/__init__.py.
 fn version() -> String {
-    let init = fs::read_to_string(util::root().join("src").join("dbmcp").join("__init__.py")).unwrap_or_default();
+    let init = fs::read_to_string(util::mcp().join("src").join("dbmcp").join("__init__.py")).unwrap_or_default();
     crate::release::server_version(&init).expect("src/dbmcp/__init__.py names __version__")
 }
 
@@ -785,7 +786,7 @@ impl Run {
         fs::write(&job, util::ascii_json(&json!({"registered": reg["daz"], "negative": {
             "exe": shown(&p.package.join("dbmcp.exe")), "home": shown(&p.base.join("daz 开着 家目录")),
             "plugins": shown(&p.base.join("daz 开着 plugins"))}}))).expect("job.json");
-        let script = util::root().join("tests").join("install").join("item6_daz.dsa");
+        let script = util::mcp().join("tests").join("install").join("item6_daz.dsa");
         let args: Vec<String> = ["--script", &shown(&script), "--instance", "Item6", "--job", &shown(&job), "--timeout",
             "300", "--then-check", "6", "--then-timeout", "300"].iter().map(|s| s.to_string()).collect();
         let r = daz_run(&args);
@@ -884,7 +885,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     }
     let version = version();
     let name = format!("DazBlenderMCP-{version}");
-    let package = package.map_or_else(|| util::root().join("release").join(&name), PathBuf::from);
+    let package = package.map_or_else(|| util::mcp().join("release").join(&name), PathBuf::from);
     if !package.join("install.cmd").is_file() {
         println!("no release at {}: cargo xtask build-release first", shown(&package));
         return 2;
@@ -901,7 +902,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         return 2;
     }
     let started = win::local_compact();
-    let base = util::root().join("work").join("install-runs").join(format!("item6 验收 {started}"));
+    let base = util::mcp().join("work").join("install-runs").join(format!("item6 验收 {started}"));
     let p = Paths::new(&base, &name);
     util::copy_tree(&package, &p.package, &|_| false).expect("a copy of the package");
     let mut record = Map::new();
@@ -950,7 +951,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("the acceptance stopped: {what}");
         run.record.insert("error".into(), json!(what));
     }
-    let path = util::root().join("work").join("install-runs").join(format!("item6-{started}.json"));
+    let path = util::mcp().join("work").join("install-runs").join(format!("item6-{started}.json"));
     let _ = fs::create_dir_all(path.parent().unwrap());
     let ok = stopped.is_none() && list(&run.record["checks"]).iter().all(|c| c["ok"] == true);
     write_json(&path, &Value::Object(run.record));

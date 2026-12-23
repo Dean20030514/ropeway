@@ -6,7 +6,7 @@
 `make_camera_job.py --export`) and render every shot in Cycles through the imported camera, against Iray's renders.
 
 Run: cargo xtask blender-run --version all tests/blender/camera_compare.py -- --run work/daz-runs/<run>
-(set DBB_BLENDER_TIMEOUT=1500). Writes camera-compare-<version>.json and the Cycles renders (EXR) into the run.
+(set ROPEWAY_BLENDER_TIMEOUT=1500). Writes camera-compare-<version>.json and the Cycles renders (EXR) into the run.
 
 Checks:
   - every shot's camera comes in (camera-only cameras among props); the camera with its own dimensions has the size

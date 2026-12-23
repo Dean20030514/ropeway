@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Unit test of the plugin's mailbox core (daz/plugin/src/DbmcpMailbox.*), the cases of tests/test_mailbox.py that
-// apply to a listener. Run by cargo xtask build-daz-plugin. With DBMCP_MAILBOX_SAMPLES set it also leaves a presence and
+// apply to a listener. Run by cargo xtask build-daz-plugin. With ROPEWAY_MAILBOX_SAMPLES set it also leaves a presence and
 // replies there, which the build script checks with the Python validator (src/dbmcp/records.py).
 // Adapted from DazBlenderBridge daz/plugin/tests/DbbMailboxTest.cpp (same author, GPL-3.0-or-later).
 #include "DbmcpMailbox.h"
@@ -340,9 +340,9 @@ private slots:
 
     void samplesForTheValidator()
     {
-        const QString out = qEnvironmentVariable("DBMCP_MAILBOX_SAMPLES");
+        const QString out = qEnvironmentVariable("ROPEWAY_MAILBOX_SAMPLES");
         if (out.isEmpty()) {
-            QSKIP("DBMCP_MAILBOX_SAMPLES not set");
+            QSKIP("ROPEWAY_MAILBOX_SAMPLES not set");
         }
         const QDateTime now = QDateTime::currentDateTimeUtc();
         Mailbox mb(out, kProgram, QCoreApplication::applicationPid(), now);

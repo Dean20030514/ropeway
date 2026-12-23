@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask claude-code-check [--app daz|blender]`: plan item 1's acceptance, Claude Code calls this server
 //! through a temporary MCP config (it replaced tools/claude_code_check.ps1, plan item 36). Touches no user or project
 //! MCP configuration (--mcp-config plus --strict-mcp-config), starts the fake app (cargo xtask fakeapp) on a temporary
-//! mailbox, runs one `claude -p` (a small amount of Claude usage), and cleans up. The server is DBMCP_EXE, else the
+//! mailbox, runs one `claude -p` (a small amount of Claude usage), and cleans up. The server is ROPEWAY_EXE, else the
 //! debug build. Exit code 0 = Claude Code called get_app_info and the fake app answered.
 
 use crate::mailbox;
@@ -16,9 +17,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe: DBMCP_EXE, else the debug build `cargo xtask check` makes; None when it is not there.
+/// dbmcp.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes; None when it is not there.
 pub fn server_exe() -> Option<PathBuf> {
-    let exe = util::env_nonempty("DBMCP_EXE")
+    let exe = util::env_nonempty("ROPEWAY_EXE")
         .map_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"), PathBuf::from);
     exe.is_file().then_some(exe)
 }
@@ -43,7 +44,7 @@ pub fn main(args: &[String]) -> u8 {
         return 2;
     }
     let Some(exe) = server_exe() else {
-        println!("no dbmcp.exe (DBMCP_EXE, else ../target/debug/dbmcp.exe): run cargo build --package dbmcp");
+        println!("no dbmcp.exe (ROPEWAY_EXE, else ../target/debug/dbmcp.exe): run cargo build --package dbmcp");
         return 2;
     };
     let (xtask, claude) = match (std::env::current_exe(), util::which("claude")) {

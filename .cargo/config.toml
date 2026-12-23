@@ -3,10 +3,14 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-# For the workspace of both sides (root plan item 56). The `cargo xtask` aliases are in mcp\.cargo and bridge\.cargo.
+# For the workspace of both sides (root plan item 56), in mcp\ and bridge\ too.
+# `cargo xtask <command>` does the side whose folder it is run in, at the root both (root plan item 68.2).
+[alias]
+xtask = "run --quiet --package xtask --"
+
 [build]
 jobs = 4 # global rule: build tools use at most 4 workers
-# Build output for both sides: target\debug\dbmcp.exe, target\release\dbb_format_py.dll and so on. The xtasks find it with
+# Build output for both sides: target\debug\dbmcp.exe, target\release\dbb_format_py.dll and so on. The xtask finds it with
 # util::target_dir().
 target-dir = "target"
 

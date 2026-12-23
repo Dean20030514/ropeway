@@ -26,7 +26,7 @@ pyo3::create_exception!(mailbox, MailboxError, PyException, "A message that cann
 /// Which build this module is: set by `cargo xtask` when it builds the module for the extension, which writes the
 /// same text into `dbmcp/mailbox.build` (the extension refuses to listen when they differ: an update without a
 /// restart of Blender, whose process keeps the old module loaded).
-const BUILD: &str = match option_env!("DBMCP_MAILBOX_BUILD") {
+const BUILD: &str = match option_env!("ROPEWAY_MAILBOX_BUILD") {
     Some(build) => build,
     None => "dev",
 };

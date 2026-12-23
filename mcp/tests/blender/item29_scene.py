@@ -6,7 +6,7 @@
 `first.blend` (open, with a "First Marker") and `other.blend` (with an "Other Marker"), then listen.
 
 Started by `cargo xtask accept blender 29` only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
-install anywhere else): blender --factory-startup --no-window-focus --python item29_scene.py. DBMCP_TEST_DIR is this
+install anywhere else): blender --factory-startup --no-window-focus --python item29_scene.py. ROPEWAY_TEST_DIR is this
 Blender's folder in the run. A test timer plays the user through trigger files there: `allow-python` clicks the
 sidebar switch, `enable` enables the extension again (after factory settings turned it off), `state` writes what
 Blender holds, `stop` quits.
@@ -23,7 +23,7 @@ import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DIR = os.environ["DBMCP_TEST_DIR"]
+DIR = os.environ["ROPEWAY_TEST_DIR"]
 MODULE = "bl_ext.user_default.dazblender_mcp"
 
 

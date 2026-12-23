@@ -22,7 +22,7 @@ logged ("MessageBox::<kind> :: Send to Blender : ..."), so a finished run whose 
 --installed <content dir> --profiles <folder> (plan item 11 acceptance 4, tests/accept_release.py): only what the
 release installer put in place. Daz uses the scripts in that content directory (mapped for the session, no
 DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
-<folder>/<version> (cargo xtask blender-run DBB_BLENDER_PROFILES).
+<folder>/<version> (cargo xtask blender-run ROPEWAY_BLENDER_PROFILES).
 Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
 (daz-run exit 3, never closed by this test), a tool is missing, (--plugin) the plugin is not installed, or
 (--installed) Ferry's scripts are installed in the real content directories (tests/_real_daz.py: Daz would find those
@@ -152,9 +152,9 @@ def main(argv):
         json.dump(job, f, indent=1)
     print(f"link run: {run}")
 
-    env = dict(os.environ, DBB_BLENDER_TIMEOUT="1500")
+    env = dict(os.environ, ROPEWAY_BLENDER_TIMEOUT="1500")
     if profiles:
-        env["DBB_BLENDER_PROFILES"] = profiles
+        env["ROPEWAY_BLENDER_PROFILES"] = profiles
     with open(os.path.join(run, "blender.txt"), "w", encoding="utf-8") as log:
         blender = subprocess.Popen(
             ["cargo", "xtask", "blender-run", "--version", "all",

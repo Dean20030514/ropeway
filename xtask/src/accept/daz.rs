@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! What the Daz drivers and their checks share (plan item 37: from tests/daz/accept_item2.py and the Check of
 //! tests/daz/check_item2.py). A driver runs this program's `daz-run` with `--then-check <item>`, so the check runs as
@@ -33,7 +34,7 @@ pub fn sender() -> Value {
 }
 
 pub fn built() -> PathBuf {
-    util::root().join("build").join("daz-plugin").join("Release").join("dsp_DazBlenderMCP.dll")
+    util::mcp().join("build").join("daz-plugin").join("Release").join("dsp_DazBlenderMCP.dll")
 }
 
 /// The SHA-256 of the built plugin when the installed one is that build; else the exit code 2, said (installing it
@@ -87,7 +88,7 @@ pub fn daz_run(args: &[String]) -> DazRun {
     println!("> cargo xtask daz-run {}", args.join(" "));
     let started = Instant::now();
     let exe = std::env::current_exe().expect("this program's path");
-    let out = Command::new(exe).arg("daz-run").args(args).current_dir(util::root()).output();
+    let out = Command::new(exe).arg("daz-run").args(args).current_dir(util::mcp()).output();
     let seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     match out {
         Ok(o) => {
@@ -375,7 +376,7 @@ pub fn drive(mut record: Map<String, Value>, item: &str, scene: &str, instance: 
     let tmp = util::TempDir::new(&format!("dbmcp-item{item}-")).expect("a temporary folder");
     let job_file = tmp.path().join("job.json");
     fs::write(&job_file, util::ascii_json(job)).expect("job.json");
-    let scene = util::root().join("tests").join("daz").join(scene);
+    let scene = util::mcp().join("tests").join("daz").join(scene);
     let mut cmd: Vec<String> = vec!["--script".into(), scene.display().to_string(), "--instance".into(),
         instance.into(), "--job".into(), job_file.display().to_string(), "--timeout".into(), "300".into(),
         "--then-check".into(), item.into(), "--then-timeout".into(), then_s.to_string()];
@@ -564,7 +565,7 @@ pub fn finish_record(record: Map<String, Value>, name: &str, label: &str, extra:
         println!("note {}", py_str(n));
     }
     let started = py_str(&record.get("started").cloned().unwrap_or(Value::Null));
-    let path = util::root().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
+    let path = util::mcp().join("work").join("daz-runs").join(format!("{name}-{started}.json"));
     let _ = fs::create_dir_all(path.parent().unwrap());
     crate::live::write_json(&path, &Value::Object(record));
     let ok = !checks.is_empty() && checks.iter().all(|c| c["ok"] == true);

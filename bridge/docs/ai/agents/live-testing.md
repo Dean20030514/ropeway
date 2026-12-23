@@ -15,7 +15,7 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 The commands for each plan item's acceptance, the probes and the tests on generated data are in `acceptance-commands.md`.
 
 - `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
-  Timeout: `DBB_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
+  Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
   requests in the user's shared mailbox (`%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the same
   day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
@@ -92,7 +92,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
 - The extension under test: `cargo xtask blender-run` assembles `blender/dbb_bridge` plus the compiled module
-  `dbb_format` (`build-blender-ext`) into a temporary folder named by `DBB_EXTENSION`; `tests/blender/_ext.py`
+  `dbb_format` (`build-blender-ext`) into a temporary folder named by `ROPEWAY_EXTENSION`; `tests/blender/_ext.py`
   copies it into that temporary profile's `extensions/user_default` and enables
   `bl_ext.user_default.dbb_bridge`; it refuses to run when the user resource path is not the temporary one. Blender's
   extension build skips symlinks, so everything is copied, not linked.

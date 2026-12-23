@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask pymodule`: builds `crates/dbb-format-py` (plan item 29, release profile) and puts the module into
 //! `src/` as `dbb_format.pyd` (Windows) or `dbb_format.abi3.so` (Linux), where the Python tests import it. `src/` holds
@@ -68,7 +69,7 @@ pub fn main(args: &[String]) -> u8 {
         println!("usage: cargo xtask pymodule");
         return 2;
     }
-    match build(&util::root()) {
+    match build(&util::bridge()) {
         Ok(path) => {
             println!("built {}", path.display());
             0

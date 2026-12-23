@@ -30,9 +30,9 @@ for _p in (SRC, TESTS):
 from dbmcp import ToolError, image, mailbox, text  # noqa: E402
 
 def assemble_extension(out):
-    """`cargo xtask build-blender-ext --out <out>` (plan item 36): the assembled extension's folder. DBMCP_XTASK, the
+    """`cargo xtask build-blender-ext --out <out>` (plan item 36): the assembled extension's folder. ROPEWAY_XTASK, the
     program `cargo xtask check` runs the tests from, else cargo on PATH."""
-    xtask = os.environ.get("DBMCP_XTASK")
+    xtask = os.environ.get("ROPEWAY_XTASK")
     command = [xtask] if xtask else ["cargo", "xtask"]
     subprocess.run(command + ["build-blender-ext", "--out", out, "--debug"], cwd=ROOT, check=True, capture_output=True)
     return os.path.join(out, "dazblender_mcp")

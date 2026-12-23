@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 29 acceptance, Blender side: rule B5's notes after code that loads a file (29c) and rule S21's notes on
 //! a Blender that restarted or listens anew (29a), ported from tests/blender/accept_item29.py (plan item 37).
@@ -31,7 +32,7 @@ const ANEW: &str = "重新开始了监听"; // S21: the same process listens ane
 const NAME: &str = "live-check"; // the client name tests/mcp_client.py gave
 
 fn scene() -> PathBuf {
-    util::root().join("tests").join("blender").join("item29_scene.py")
+    util::mcp().join("tests").join("blender").join("item29_scene.py")
 }
 
 /// Asks the scene script for `name` and waits for its answer `answer` or `<name>.error`: the answer's JSON (an

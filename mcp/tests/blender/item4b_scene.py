@@ -9,7 +9,7 @@ Started by `cargo xtask accept blender 4b` (xtask/src/accept/blender4b.rs) and t
 set a temporary BLENDER_USER_RESOURCES; this script refuses to install anywhere else):
   window:     blender --factory-startup --no-window-focus --python item4b_scene.py
   background: blender -b --factory-startup --python item4b_scene.py --command dbmcp --max-seconds N --allow-python
-DBMCP_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
+ROPEWAY_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
 that folder: `allow-python` clicks the sidebar switch, `stop` quits Blender.
 Rules: protocol/SPEC.md B6 to B12 (named by xtask/src/accept/blender4b.rs, which checks what this script sets up).
 """
@@ -26,7 +26,7 @@ import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DIR = os.environ["DBMCP_TEST_DIR"]
+DIR = os.environ["ROPEWAY_TEST_DIR"]
 MODULE = "bl_ext.user_default.dazblender_mcp"
 
 

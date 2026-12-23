@@ -5,11 +5,11 @@
 """Plan item 24 acceptance 3: the installed extension's preferences, set before an upgrade and read after it
 (tests/accept_release.py --upgrade-from).
 
-    DBB_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
+    ROPEWAY_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
         [--set <dir>] --out <file.json>
 
 
-Runs in the profile the release installer wrote (DBB_BLENDER_PROFILES, preferences loaded). --set <dir>: the
+Runs in the profile the release installer wrote (ROPEWAY_BLENDER_PROFILES, preferences loaded). --set <dir>: the
 extension's "Daz Content Directory" becomes <dir> and "Listen for Daz Studio" off, saved into the profile's
 preferences. Without it they are only read. Either way <file.json> gets them, whether the extension is enabled, the version its installed manifest
 states and how many copies of it the profile's extension folders hold.
@@ -36,8 +36,8 @@ def args():
 
 def main():
     a = args()
-    if not os.environ.get("DBB_TEST_INSTALLED"):
-        raise RuntimeError("run with DBB_BLENDER_PROFILES: the installed extension's profile")
+    if not os.environ.get("ROPEWAY_TEST_INSTALLED"):
+        raise RuntimeError("run with ROPEWAY_BLENDER_PROFILES: the installed extension's profile")
     info = {"enabled": KEY in bpy.context.preferences.addons}
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default")
     manifest = os.path.join(repo, "dbb_bridge", "blender_manifest.toml")

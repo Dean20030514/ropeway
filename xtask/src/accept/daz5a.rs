@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 5a [--only main,missing,cameras] [--bridge <repo>] [--repo-scripts]`: plan item 5a's
 //! acceptance, Daz side, in isolated Daz Studio instances (heavy: up to three Daz runs, one with Genesis 9). Ported from
@@ -72,7 +73,7 @@ impl Bridge {
     pub fn take(args: &mut Vec<String>) -> Result<Bridge, u8> {
         let repo = match util::take_value(args, "--bridge") {
             Ok(Some(r)) => std::path::absolute(&r).unwrap_or_else(|_| PathBuf::from(r)),
-            Ok(None) => util::root().parent().expect("the repository's parent folder").join("bridge"),
+            Ok(None) => util::bridge(),
             Err(e) => {
                 println!("{e}");
                 return Err(2);
@@ -85,7 +86,7 @@ impl Bridge {
     /// Its `cargo xtask build-blender-ext` is there (its plan item 25.2), which tests/blender/item5a_scene.py
     /// assembles its extension with.
     pub fn builds_blender_ext(&self) -> bool {
-        self.repo.join("xtask").join("src").join("blender_ext.rs").is_file()
+        super::blender5::bridge_xtask_has(&self.repo, "blender_ext.rs")
     }
 
     /// Its Daz script `name` is there; else Err(2), said.

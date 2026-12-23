@@ -876,9 +876,9 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   into the missing folder; installing and enabling there then fails on 5.3 ("Repo module ... not a sub-module!").
   With an existing empty folder the preferences are the factory ones. The installer's test mode and
   `cargo xtask blender-run` create the folder first; `--factory-startup` also keeps the real preferences out.
-- Blender with the installed extension: `cargo xtask blender-run` with `DBB_BLENDER_PROFILES=<run>\blender` uses that
+- Blender with the installed extension: `cargo xtask blender-run` with `ROPEWAY_BLENDER_PROFILES=<run>\blender` uses that
   profile and starts without `--factory-startup` (the installer's preferences enable the extension), and sets
-  `DBB_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
+  `ROPEWAY_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
   repository's, and every test refuses an extension loaded from anywhere but the profile.
 - Daz with the installed scripts: `tests/link_g9.py --installed <content dir> --profiles <run>\blender` maps the
   content directory for the session (no `DBB_SCRIPTS`), so the plugin listens with the installed

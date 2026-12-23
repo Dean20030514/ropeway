@@ -5,7 +5,7 @@
 
 //! `cargo xtask daz-run`, one driver for both sides of the DazBlender repository (root plan item 57; it was a copy
 //! on each): run one DAZ Script in an isolated Daz Studio 6 instance, optionally check it from outside while it runs,
-//! and clean up after it. Each side's xtask describes itself with a [`Side`]: its instance prefix (`Mc`, `Bx`), its
+//! and clean up after it. xtask describes each side with a [`Side`]: its instance prefix (`Mc`, `Bx`), its
 //! own options, and the environment Daz and the check get.
 //!
 //! `daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]

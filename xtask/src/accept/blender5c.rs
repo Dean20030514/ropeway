@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 5c acceptance, Blender side (protocol/SPEC.md rule B13, exchange format 0.10's animation), ported from
 //! tests/blender/accept_item5c.py (plan item 37).
@@ -247,7 +248,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no packages: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder> (with \
                       pkg-still next to it)";
-    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "xtask/src/blender_ext.rs") {
+    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "blender_ext.rs") {
         Ok(o) => o,
         Err(code) => return code,
     };

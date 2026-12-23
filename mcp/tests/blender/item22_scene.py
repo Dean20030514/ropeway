@@ -10,7 +10,7 @@ Started by `cargo xtask accept blender 22` only (it sets a temporary BLENDER_USE
 install anywhere else):
   window:     blender --factory-startup --no-window-focus --python item22_scene.py
   background: blender -b --factory-startup --python item22_scene.py --command dbmcp --max-seconds N --allow-python
-DBMCP_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
+ROPEWAY_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
 that folder: `allow-python` clicks the sidebar switch, `stop` quits Blender.
 
 truth.json "probes": Blender's own behaviour, found on a scratch object before the file is saved (it is removed again):
@@ -37,7 +37,7 @@ import bpy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DIR = os.environ["DBMCP_TEST_DIR"]
+DIR = os.environ["ROPEWAY_TEST_DIR"]
 MODULE = "bl_ext.user_default.dazblender_mcp"
 # types that may need the original mesh: Blender keeps them above modifiers that make new geometry
 MOVE_CANDIDATES = ("SOFT_BODY", "HOOK", "EXPLODE", "MESH_CACHE", "SURFACE_DEFORM", "MESH_DEFORM", "LAPLACIANDEFORM",

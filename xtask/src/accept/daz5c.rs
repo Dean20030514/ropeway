@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 5c [--bridge <repo>] [--repo-scripts]`: plan item 5c's acceptance, Daz side, in an isolated
 //! Daz Studio instance (heavy: one Daz run with Genesis 9). Ported from tests/daz/accept_item5c.py and check_item5c.py

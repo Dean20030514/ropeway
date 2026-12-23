@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 19 [--bridge <repo>] [--versions 5.2,5.3]`: plan item 19's acceptance, DazBlenderBridge
 //! 0.2.0 through the tools: clothing sent without its figure attaches in Blender, dForce results go out as vertex caches
@@ -165,7 +166,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("Blender {what} not found");
         return 2;
     }
-    let tool_scripts = util::root().join("daz").join("plugin").join("scripts"); // what daz-run --repo-scripts gives
+    let tool_scripts = util::mcp().join("daz").join("plugin").join("scripts"); // what daz-run --repo-scripts gives
     if !tool_scripts.join("dbmcp_tools.dsa").is_file() {
         println!("no dbmcp_tools.dsa in {}", tool_scripts.display());
         return 2;
@@ -516,7 +517,7 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     for (k, version) in s.versions.clone().iter().enumerate() {
         let tag = format!("window-{version}");
         s.run.env = vec![("DBB_MAILBOX".into(), s.run.dir.join(&tag).join("dbb-mailbox").into()),
-            ("DBMCP_BRIDGE_REPO".into(), OsString::from(&s.bridge_repo))];
+            ("ROPEWAY_BRIDGE_REPO".into(), OsString::from(&s.bridge_repo))];
         let inst = s.run.launch(version, &tag, &root, false, &[], k as u32);
         s.procs.lock().unwrap().push(Arc::clone(&inst.proc));
         insts.push(inst);

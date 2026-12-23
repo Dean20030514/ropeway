@@ -7,7 +7,7 @@ installer put into a profile can be compared point by point with the repository'
 
     cargo xtask blender-run --version 5.3 tests/blender/import_dump.py -- --package <folder> --out <prefix>
 
-With DBB_TEST_INSTALLED=1 (DBB_BLENDER_PROFILES) the installed extension is used, else the repository's. Writes
+With ROPEWAY_TEST_INSTALLED=1 (ROPEWAY_BLENDER_PROFILES) the installed extension is used, else the repository's. Writes
 <prefix>.json (per mesh object: vertex count, materials, shape keys, offset into the .bin; the frames; whether the
 preferences had the extension enabled at start; where the extension was loaded from) and <prefix>.bin (the evaluated
 vertex positions, float32, at the scene's start and end frame).

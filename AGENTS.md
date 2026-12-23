@@ -10,7 +10,7 @@ the way to one product (plan items 66-74):
 This file has the rules for both. Before you touch a file under `mcp\` or `bridge\`, and again after a compaction, read
 that folder's `AGENTS.md`: Codex loads it only when started there, Claude Code and Cursor drop it on compaction. It has
 the commands, conventions and decisions of that side and applies, with this file, to everything under it; where it says
-"this repository" or "the repository root" it means that folder. Run commands inside one folder. Read the plan
+"this repository" or "the repository root" it means that folder. Run a side's commands inside its folder. Read the plan
 (`docs/ai/agents/plan.md`, one for both sides) before starting work.
 
 ## Safety: the user's real Daz, Blender and MCP clients
@@ -68,13 +68,19 @@ the commands, conventions and decisions of that side and applies, with this file
 ## Working in this repository
 
 - One Cargo workspace at the root (plan item 56): `Cargo.toml` (every crate), one `Cargo.lock`, `.cargo\config.toml`
-  (build folder `target\`, `-j 4`, 4 test threads); each side's `.cargo\config.toml` has only its `cargo xtask` alias
-  (packages `mcp-xtask`, `bridge-xtask`). Name your side's packages with `-p`, never `--workspace`: it also builds the
-  other side's and unifies their dependency features into yours. mcp's release builds use `--profile mcp-release` (into
-  `target\mcp-release`), Ferry's `release`.
-- Before every commit: `cargo xtask check` (starts no Blender) in each side you changed, and in both after a change to
-  `crates\`, `Cargo.*` or `.cargo\`. Python tools use the standard
-  library only; run them with `python -I`. Exit code 0 = pass.
+  (build folder `target\`, `-j 4`, 4 test threads, the `cargo xtask` alias). Name packages with `-p`, never
+  `--workspace`: it unifies the dependency features of one side's packages into the other's. mcp's release builds use
+  `--profile mcp-release` (into `target\mcp-release`), Ferry's `release`.
+- The development tools are one program, the package `xtask` in `xtask\` (plan item 68.2; paths `xtask/src/...` in
+  either side's files mean this one). `cargo xtask` lists its commands. One both sides have works on the side whose
+  folder it is run in, at the root on both (`daz-run` only inside a side). mcp's part is compiled on Windows only.
+- Before every commit: `cargo xtask check` (starts no Blender), in the side you changed, or at the root (both sides)
+  after a change to `xtask\`, `crates\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs it at the
+  root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`. Exit code
+  0 = pass.
+- Variables for building and testing are named `ROPEWAY_*` (item 66's table); the ones that reach the plugins and
+  servers (`DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS`, `DBMCP_LISTEN`, `DBMCP_SCRIPTS`) keep their names until items
+  69 and 70. `ci.yml` still sets `DBB_BLENDER_ROOT`, which `xtask` reads after `ROPEWAY_BLENDER_ROOT`.
 - Commit with `git commit -F <message file> -- <paths>`: only those paths go in, not what another session staged. It
   takes each path's whole working-tree file, unstaged changes included; to commit part of a file, stage those hunks with
   `git apply --cached` and commit without paths.

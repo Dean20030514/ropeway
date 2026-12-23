@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
 //! [--then-timeout 120] [--then-at-start] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
@@ -16,13 +17,12 @@
 //! "scripts": "content": the plugin then looks in the content directories); and with DBMCP_MAILBOX
 //! (<run folder>\dbmcp-mailbox) and DBMCP_LISTEN=0, so the sibling DazBlenderMCP plugin stays off.
 
-use crate::util;
 use daz_run::{Cleanup, Run, Side};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
 use std::path::Path;
 
-const SIDE: Side = Side {
+pub const SIDE: Side = Side {
     prefix: "Bx",
     then_timeout: 120,
     check: None,
@@ -36,10 +36,6 @@ const SIDE: Side = Side {
     usage: "usage: cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
             [--then <check.py>] [--then-timeout 120] [--then-at-start] [--keep]",
 };
-
-pub fn main(args: &[String]) -> u8 {
-    daz_run::main(&SIDE, &util::root(), args)
-}
 
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {
     job_environment(run.job, run.run_dir, run.root, summary)

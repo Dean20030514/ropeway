@@ -8,7 +8,7 @@
 //!
 //! A session records every line the server writes to stdout, in order, then replaces what differs between runs: the
 //! mailbox and content folders, times, confirmation tokens and the self-check's command (which names the program that
-//! runs). `DBMCP_RECORD_GOLDEN=1` writes the golden files again from dbmcp.exe instead of comparing: only for a
+//! runs). `ROPEWAY_RECORD_GOLDEN=1` writes the golden files again from dbmcp.exe instead of comparing: only for a
 //! deliberate change of what the server writes, said in the commit.
 //!
 //! Each step is one line to the server; a legacy ping follows it, and the step ends at the ping's answer (the server
@@ -441,7 +441,7 @@ fn first_difference(want: &str, got: &str) -> String {
 fn check(app: &str) {
     let golden = common::repo().join("tests").join("golden").join(format!("session-{app}.txt"));
     let got = run(app);
-    if std::env::var_os("DBMCP_RECORD_GOLDEN").is_some_and(|v| v == "1") {
+    if std::env::var_os("ROPEWAY_RECORD_GOLDEN").is_some_and(|v| v == "1") {
         std::fs::write(&golden, &got).expect("writing the golden session");
         println!("{}: {} lines", golden.display(), got.lines().count());
         return;

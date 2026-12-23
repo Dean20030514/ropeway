@@ -100,7 +100,7 @@ fn diagnose_through_install_cmd() {
 
 /// Plan item 30 with real Blender 5.2 and 5.3 (heavy, so `cargo test` skips it: after `cargo xtask build-blender-ext
 /// --zip`, run it alone with `cargo test -p ferry-install --test install_cmd -- --ignored`; Blender's folders as
-/// `cargo xtask blender-run` finds them, `DBB_BLENDER_ROOT`): the extension installed into the test profiles is
+/// `cargo xtask blender-run` finds them, `ROPEWAY_BLENDER_ROOT`): the extension installed into the test profiles is
 /// reported loaded; with its compiled module overwritten by garbage, as when Windows blocks it, enabled but not loaded.
 #[cfg(windows)]
 #[test]
@@ -109,7 +109,7 @@ fn diagnose_sees_the_compiled_module_fail_in_real_blender() {
     let version = env!("CARGO_PKG_VERSION");
     let zip = packaging().parent().unwrap().join("dist").join(format!("dbb_bridge-{version}.zip"));
     assert!(zip.is_file(), "{} is missing: run cargo xtask build-blender-ext --zip", zip.display());
-    let blenders = std::env::var_os("DBB_BLENDER_ROOT")
+    let blenders = std::env::var_os("ROPEWAY_BLENDER_ROOT")
         .filter(|root| !root.is_empty())
         .map_or_else(|| PathBuf::from(r"C:\Program Files\Blender Foundation"), PathBuf::from);
     let p = Package::new("real-blender");

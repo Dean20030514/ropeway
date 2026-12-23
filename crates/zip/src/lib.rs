@@ -251,7 +251,7 @@ mod tests {
         assert!(names(&path).unwrap_err().contains(&path.display().to_string()));
     }
 
-    /// `python` on PATH, else `python3` (Linux without a `python`), as both xtasks' `util::python` find it.
+    /// `python` on PATH, else `python3` (Linux without a `python`), as xtask's `util::python` finds it.
     fn python() -> Option<PathBuf> {
         let path = std::env::var_os("PATH")?;
         ["python", "python3"].into_iter().find_map(|name| {

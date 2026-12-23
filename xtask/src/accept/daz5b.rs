@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 5b [--only main,missing] [--handoff <file>] [--bridge <repo>] [--repo-scripts]`: plan item
 //! 5b's acceptance, Daz side, in isolated Daz Studio instances (heavy: two Daz runs, one with Genesis 9). Ported from
@@ -71,7 +72,7 @@ pub fn handoff_file(args: &mut Vec<String>, prefix: &str) -> Result<Option<PathB
     match util::take_value(args, "--handoff") {
         Ok(Some(f)) => Ok(Some(std::path::absolute(&f).unwrap_or_else(|_| PathBuf::from(f)))),
         Ok(None) => {
-            let runs = util::root().join("work").join("blender-runs");
+            let runs = crate::live::blender::runs();
             let start = format!("{prefix}-");
             let mut found: Vec<PathBuf> = fs::read_dir(runs).map(|d| {
                 d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&start))
@@ -117,7 +118,7 @@ pub fn same_path(a: &Value, b: &Value) -> bool {
 /// for a content directory elsewhere.
 fn fresh_content(handoff: &Value) -> Result<Vec<Value>, String> {
     let content = normpath(&py_str(at(handoff, "content_dir")));
-    let runs = format!("{}\\", util::root().join("work").join("blender-runs").display());
+    let runs = format!("{}\\", crate::live::blender::runs().display());
     if !normcase(&content).starts_with(&normcase(&runs)) {
         return Err(format!("the handoff's content directory is not under {runs}: {content}"));
     }

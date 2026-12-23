@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Plan item 22 acceptance, Blender side (protocol/SPEC.md rules B20 and B21, with S16), ported from
 //! tests/blender/accept_item22.py (plan item 37).
@@ -64,7 +65,7 @@ const EXT: &str = "bl_ext.user_default.dazblender_mcp"; // the extension as item
 const WARNING: &str = "nothing is linked to Surface of 'Material Output': the material renders black";
 
 fn scene() -> PathBuf {
-    util::root().join("tests").join("blender").join("item22_scene.py")
+    util::mcp().join("tests").join("blender").join("item22_scene.py")
 }
 
 fn apply() -> Value {

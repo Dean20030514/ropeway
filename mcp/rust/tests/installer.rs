@@ -31,7 +31,7 @@ const DLL: &str = "dsp_DazBlenderMCP.dll";
 const NAMES: [&str; 2] = ["daz", "blender"];
 const HOME_PREFIX: &str = "dbmcp 安装 ";
 /// What claude.cmd sets for `stub_claude`: the folder of claude.cmd, where it logs the calls.
-const STUB: &str = "DBMCP_STUB_CLAUDE";
+const STUB: &str = "ROPEWAY_STUB_CLAUDE";
 
 fn ferry_script() -> PathBuf {
     Path::new("Scripts").join("DazBlenderBridge").join("dbb_export.js")

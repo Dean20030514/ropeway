@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! A minimal MCP client of this repository's server over stdio, for the live checks (ported from tests/mcp_client.py,
 //! plan item 37). Protocol revision 2025-11-25; safe for calls from several threads.
@@ -18,9 +19,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// dbmcp.exe: DBMCP_EXE, else the debug build `cargo xtask check` makes.
+/// dbmcp.exe: ROPEWAY_EXE, else the debug build `cargo xtask check` makes.
 pub fn server_exe() -> PathBuf {
-    util::env_nonempty("DBMCP_EXE")
+    util::env_nonempty("ROPEWAY_EXE")
         .map(PathBuf::from)
         .unwrap_or_else(|| util::target_dir().join("debug").join("dbmcp.exe"))
 }

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! protocol/SPEC.md and the tests must say the same thing: every numbered rule is covered by a test that names it
+//! mcp's protocol/SPEC.md and its tests must say the same thing: every numbered rule is covered by a test that names it
 //! (the word rule, then the number). Ported from tests/test_spec_sync.py (plan item 37). The record tables are
 //! checked against the mailbox crate's RECORDS by its own test (mailbox/src/records.rs `records_match_the_spec`).
 //!
 //! The tests looked at: the Python unit tests (tests/test_*.py), the live checks in an isolated Daz Studio or Blender
-//! (tests/daz/, tests/blender/ and, ported to Rust, xtask/src/accept/: D1, D2, B1, B2, B4 need the program), and the
+//! (tests/daz/, tests/blender/ and, ported to Rust, this crate's src/accept/: D1, D2, B1, B2, B4 need the program), and the
 //! Rust unit tests, the part of each file under rust/src and mailbox/src from `#[cfg(test)]` on, with the Rust
 //! integration tests (rust/tests/) whole.
 
@@ -94,7 +95,7 @@ fn rules_tested(root: &Path) -> BTreeSet<String> {
             texts.push(text.find("#[cfg(test)]").map(|i| text[i..].to_string()).unwrap_or_default());
         }
     }
-    let accept = root.join("xtask").join("src").join("accept");
+    let accept = util::root().join("xtask").join("src").join("accept");
     for path in files_in(&root.join("rust").join("tests"), |n| n.ends_with(".rs")).into_iter().chain(files_in(&accept, |n| n.ends_with(".rs"))) {
         texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
     }
@@ -107,7 +108,7 @@ fn spec(root: &Path) -> String {
 
 #[test]
 fn every_rule_is_tested() {
-    let root = util::root();
+    let root = util::mcp();
     let defined = rules_defined(&spec(&root));
     let unique: BTreeSet<String> = defined.iter().cloned().collect();
     assert_eq!(defined.len(), unique.len(), "a rule number is used twice");
@@ -120,7 +121,7 @@ fn every_rule_is_tested() {
 #[test]
 fn the_checks_see_a_change() {
     // guard for the guard: a rule without a test must show up
-    let root = util::root();
+    let root = util::mcp();
     let extra = spec(&root) + "\n- **M99 Untested.** A rule nobody tests.\n- **D99 Untested.** Nor this one.\n";
     let defined: BTreeSet<String> = rules_defined(&extra).into_iter().collect();
     let tested = rules_tested(&root);

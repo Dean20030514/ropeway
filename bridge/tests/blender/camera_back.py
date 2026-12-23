@@ -4,7 +4,7 @@
 
 """Plan item 19.3 acceptance 2 and 3, Blender side: cameras made in Blender, sent to Daz, render there as in Cycles.
 
-Run (heavy, one after the other; set DBB_BLENDER_TIMEOUT=1500):
+Run (heavy, one after the other; set ROPEWAY_BLENDER_TIMEOUT=1500):
   cargo xtask blender-run --version all tests/blender/camera_back.py -- --out work/camera-back
   cargo xtask daz-run --script tests\\daz\\camera_back.dsa --instance CamBack
        --job work\\camera-back\\job.json --timeout 1800

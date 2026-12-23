@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! What the Blender drivers of plan items 5a to 5d share, ported from tests/blender/accept_item5a.py (plan item 37).
 //!
@@ -60,7 +61,7 @@ def _state():
 "#;
 
 pub fn scene() -> PathBuf {
-    util::root().join("tests").join("blender").join("item5a_scene.py")
+    util::mcp().join("tests").join("blender").join("item5a_scene.py")
 }
 
 fn undos(n: usize) -> String {
@@ -81,7 +82,7 @@ pub struct Options {
 
 /// The newest `<run>/<folder>` that holds a manifest.json among the Daz runs of `item` (work/daz-runs/*-<item>).
 pub fn newest(item: &str, folder: &str) -> Option<PathBuf> {
-    let runs = util::root().join("work").join("daz-runs");
+    let runs = util::mcp().join("work").join("daz-runs");
     let suffix = format!("-{item}");
     let mut found: Vec<PathBuf> = fs::read_dir(runs).ok()?.flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(&suffix))
@@ -98,7 +99,7 @@ fn said(e: String) -> u8 {
 }
 
 /// --package <folder> (default `newest`, and without one `no_package` is said), --bridge <repository> (default
-/// ..\bridge; it must hold `needs`) and --versions; else exit code 2.
+/// ..\bridge; its xtask must have the file `needs`) and --versions; else exit code 2.
 pub fn options(mut args: Vec<String>, newest: Option<PathBuf>, no_package: &str, needs: &str) -> Result<Options, u8> {
     let package = util::take_value(&mut args, "--package").map_err(said)?;
     let bridge = util::take_value(&mut args, "--bridge").map_err(said)?;
@@ -107,14 +108,20 @@ pub fn options(mut args: Vec<String>, newest: Option<PathBuf>, no_package: &str,
         println!("{no_package}");
         return Err(2);
     };
-    let root = util::root();
-    let bridge = bridge.map_or_else(|| root.parent().unwrap_or(&root).join("bridge"), PathBuf::from);
-    if !bridge.join(needs).is_file() {
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let bridge = bridge.map_or_else(util::bridge, |b| absolute(Path::new(&b)));
+    if !bridge_xtask_has(&bridge, needs) {
         println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.display());
         return Err(2);
     }
-    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    Ok(Options { versions, package: absolute(&package), bridge: absolute(&bridge) })
+    Ok(Options { versions, package: absolute(&package), bridge })
+}
+
+/// Whether the xtask that DazBlenderBridge's folder `bridge` uses has the source file `name`: the one beside it (one
+/// for both sides since root plan item 68.2), or its own in a `--bridge` snapshot from before.
+pub fn bridge_xtask_has(bridge: &Path, name: &str) -> bool {
+    let source = Path::new("xtask").join("src").join(name);
+    [Some(bridge), bridge.parent()].into_iter().flatten().any(|folder| folder.join(&source).is_file())
 }
 
 /// Every file of `from` copied into `to` (a driver works on its own copy of the package).
@@ -131,15 +138,14 @@ pub fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// `cargo`, run in DazBlenderBridge's folder `bridge`. `..\bridge` is in this repository's Cargo workspace and builds
-/// into its target folder (root plan item 56; Ferry's xtask is bridge-xtask.exe there, next to our mcp-xtask.exe).
+/// into its target folder (root plan item 56), where its `cargo xtask` is this program too (item 68.2).
 /// Any other folder (a `--bridge` snapshot) builds into its own `target`: cargo also reads the .cargo\config.toml of
 /// every folder above, so under this repository it would build into ours, where the compiled module of a commit from
 /// before item 56 is not looked for (its `pymodule` reads CARGO_TARGET_DIR, else its own `target`).
 pub fn bridge_cargo(bridge: &Path) -> Command {
     let mut cmd = Command::new("cargo");
     cmd.current_dir(bridge);
-    let ours = util::workspace_root().join("bridge");
-    if fs::canonicalize(bridge).ok() != fs::canonicalize(&ours).ok() {
+    if fs::canonicalize(bridge).ok() != fs::canonicalize(util::bridge()).ok() {
         cmd.env("CARGO_TARGET_DIR", bridge.join("target"));
     }
     cmd
@@ -328,7 +334,7 @@ pub fn window_run(run: &mut Run, opts: &Options, record: &mut Map<String, Value>
                   body: impl FnOnce(&mut Run, &Client, &Instance, &str, &mut Map<String, Value>) -> bool) {
     run.env = vec![
         ("DBB_MAILBOX".into(), run.dir.join(format!("window-{version}")).join("dbb-mailbox").into()),
-        ("DBMCP_BRIDGE_REPO".into(), opts.bridge.clone().into()),
+        ("ROPEWAY_BRIDGE_REPO".into(), opts.bridge.clone().into()),
     ];
     window_session(run, version, client_name, |run, s| {
         record.insert(format!("{} truth", s.label), s.truth.clone());
@@ -351,8 +357,22 @@ mod tests {
         let target = |cmd: &Command| {
             cmd.get_envs().find(|(k, _)| *k == "CARGO_TARGET_DIR").and_then(|(_, v)| v.map(PathBuf::from))
         };
-        assert_eq!(target(&bridge_cargo(&util::workspace_root().join("bridge"))), None);
+        assert_eq!(target(&bridge_cargo(&util::bridge())), None);
         let dir = util::TempDir::new("xtask-bridge-cargo").unwrap();
         assert_eq!(target(&bridge_cargo(dir.path())), Some(dir.path().join("target")));
+    }
+
+    #[test]
+    fn the_bridges_xtask_is_the_roots_or_its_own() {
+        for name in ["blender_ext.rs", "validate.rs"] {
+            assert!(bridge_xtask_has(&util::bridge(), name), "{name}");
+        }
+        // a snapshot from before root plan item 68.2 has its own; one without the command is refused
+        let dir = util::TempDir::new("xtask-bridge-xtask").unwrap();
+        let bridge = dir.path().join("bridge");
+        fs::create_dir_all(bridge.join("xtask").join("src")).unwrap();
+        assert!(!bridge_xtask_has(&bridge, "validate.rs"));
+        fs::write(bridge.join("xtask").join("src").join("validate.rs"), "").unwrap();
+        assert!(bridge_xtask_has(&bridge, "validate.rs"));
     }
 }

@@ -9,19 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "bridge-xtask"
-version = "0.0.0"
-dependencies = [
- "dazblender-daz-run",
- "dazblender-sha256",
- "dazblender-zip",
- "dbb-format",
- "dbb-synth",
- "flate2",
- "serde_json",
-]
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -189,20 +176,6 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
-
-[[package]]
-name = "mcp-xtask"
-version = "0.0.0"
-dependencies = [
- "dazblender-daz-run",
- "dazblender-sha256",
- "dazblender-win",
- "dazblender-zip",
- "dbmcp-mailbox",
- "flate2",
- "serde_json",
- "windows-sys",
-]
 
 [[package]]
 name = "memchr"
@@ -393,6 +366,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "xtask"
+version = "0.0.0"
+dependencies = [
+ "dazblender-daz-run",
+ "dazblender-sha256",
+ "dazblender-win",
+ "dazblender-zip",
+ "dbb-format",
+ "dbb-synth",
+ "dbmcp-mailbox",
+ "flate2",
+ "serde_json",
+ "windows-sys",
 ]
 
 [[package]]

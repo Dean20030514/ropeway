@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask accept daz 12 [--bridge <repo>] [--blender 5.2|5.3] [--repo-scripts]`: plan item 12's acceptance,
 //! send_to_blender and send_to_daz with both programs open (heavy: one Daz run with Genesis 9, and Blender 5.3, or 5.2
@@ -125,7 +126,7 @@ impl Side {
         let mut run = Run::at(&c.run.join("blender"), &blender5::scene());
         run.env = vec![
             ("DBB_MAILBOX".into(), run.dir.join("window").join("dbb-mailbox").into()),
-            ("DBMCP_BRIDGE_REPO".into(), OsString::from(py_str(&get(&c.job, "bridgeRepo")))),
+            ("ROPEWAY_BRIDGE_REPO".into(), OsString::from(py_str(&get(&c.job, "bridgeRepo")))),
         ];
         let version = get(&c.job, "blender").as_str().unwrap_or("5.3").to_string();
         Side { run, inst: None, client: None, version, profile: profile_snapshot(), quit: stat_or_none(&system_quit()),

@@ -216,7 +216,7 @@ sessions of their own running. A change DAZ汉化 needs goes to its session as t
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting work: goals, ordered items, acceptance criteria. Check its status line: a draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-37, 39, 40, 42, 45-51, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-17: the plan keeps one table row per item, this file the full text (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-37, 39-42, 45-52, 59-63, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-18: the plan keeps one table row per item, this file the full text (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

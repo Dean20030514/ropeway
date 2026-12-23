@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Rules for coding agents in the DazBlender repository: two projects that share this machine's Daz Studio 6 and
-Blender 5.x, one repository since 2026-12-18 with both histories kept (plan item 55, `docs/ai/agents/plan.md`):
+Blender 5.x, one repository since 2026-12-18 with both histories kept (plan item 55, `docs/ai/agents/history.md`):
 
 - `mcp\`: DazBlenderMCP, an MCP server that lets AI assistants operate Daz Studio and Blender.
 - `bridge\`: DazBlenderBridge (public name Ferry), two plugins that move content between Daz Studio and Blender.
@@ -77,6 +77,7 @@ features into yours. mcp's release builds use `--profile mcp-release` (into `tar
 
 | File | Read when |
 |---|---|
-| `docs/ai/agents/plan.md` (here, at the root) | Before work that spans both sides or changes the root: the merge (items 55-58) and later cross-side items; its status line first. |
+| `docs/ai/agents/plan.md` (here, at the root) | Before starting any work: its two tables list what is left to do and every candidate, for both sides; then the cross-side items (66-74). |
+| `docs/ai/agents/history.md` (here, at the root) | How the merge (items 55-57) was done or measured, and the user's answers to AI-AR (Chinese). |
 | `mcp/AGENTS.md`, then `mcp/docs/ai/agents/plan.md` | Before working in `mcp\`. |
 | `bridge/AGENTS.md`, then `bridge/docs/ai/agents/plan.md` | Before working in `bridge\`. |

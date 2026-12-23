@@ -548,7 +548,7 @@ def _drive_from(target_obj, obj, rec, only=None):
 
 def _rest_coords(me):
     """Flat rest coordinates (Blender metres) of a mesh: its reference shape key's when it has shape keys."""
-    pts = me.shape_keys.reference_key.data if me.shape_keys else me.vertices
+    pts = me.shape_keys.reference_key.points if me.shape_keys else me.vertices
     flat = [0.0] * (3 * len(pts))
     pts.foreach_get("co", flat)
     return flat

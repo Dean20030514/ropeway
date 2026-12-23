@@ -2,12 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 9.3c, Blender side: iFacialMocap live on the ARKit names (live.py), from tools/fake_ifacialmocap.py.
+"""Plan item 9.3c, Blender side: iFacialMocap live on the ARKit names (live.py), from `cargo xtask synth phone`.
 
 Run: cargo xtask blender-run --version all tests/blender/test_ifacialmocap_synth.py   (about 70 s a version)
-No Daz content involved, no phone: the cube figure (dbb_format.synth, `sliders=True`) gets all 52 ARKit names (on
+No Daz content involved, no phone: the cube figure (crates/dbb-synth, `sliders=True`) gets all 52 ARKit names (on
 its Smile and Happy sliders, by replacing the extension's arkit.GENESIS9), and the fake phone, bound to 127.0.0.1 in
-a thread of this process, answers the receiver's start message with one minute of frames at 60 fps, silent for 3 s
+a process of its own, answers the receiver's start message with one minute of frames at 60 fps, silent for 3 s
 after 40 s. Everything binds 127.0.0.1. The test calls the receiver's timer callback itself (timers do not run in
 background mode) every 4 ms, as Blender's timer would, and stalls for 50 ms every 2 s (a burst of 3 frames to read):
   - each tick that read frames: the 52 properties equal the newest frame received, which is one the phone sent, in
@@ -24,8 +24,10 @@ frames given their tick's slot (bursts not spread back) fail the recordings.
 """
 
 import importlib
+import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -34,9 +36,9 @@ import time
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _ext  # noqa: E402  (also puts src/ and tools/ on sys.path)
-import fake_ifacialmocap  # noqa: E402
-from dbb_format import arkit, package, synth  # noqa: E402
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
+from dbb_format import arkit, package  # noqa: E402
 
 TABLE = {n: ("Smile" if i % 2 else "Happy", 1.0) for i, n in enumerate(arkit.NAMES)}
 FPS = 24
@@ -47,6 +49,30 @@ STALL_EVERY_S, STALL_S = 2.0, 0.05  # Blender busy drawing now and then: frames 
 TICK_S = 0.004
 TOL_VALUE = 1e-6  # keys hold single precision values
 TOL_FRAME = 1e-3  # and single precision frames (2.4e-4 apart near frame 3000)
+
+
+class Phone:
+    """`synth phone` with these options, listening on `port` once made. `frames`: (text, {ARKit name: value}) of each;
+    `done`: the thread that waits for its end and leaves in `report` what it did ("sent", "start_messages",
+    "error")."""
+
+    def __init__(self, **options):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = os.path.join(tmp, "frames.json")
+            command = [synth.XTASK, "synth", "phone", "--record", record]
+            for name, value in options.items():
+                command += ["--" + name.replace("_", "-"), str(value)]
+            self.process = subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8")
+            self.port = json.loads(self.process.stdout.readline())["port"]
+            with open(record, encoding="utf-8") as f:
+                self.frames = json.load(f)
+        self.report = None
+        self.done = threading.Thread(target=self._wait)
+        self.done.start()
+
+    def _wait(self):
+        with self.process:
+            self.report = json.loads(self.process.stdout.readline())
 
 
 def free_port():
@@ -126,11 +152,9 @@ def main():
 
     # ---- one minute from the fake phone
     pc_port = free_port()
-    phone = fake_ifacialmocap.Phone(port=0, pc_port=pc_port, seconds=seconds, fps=60, pause_at=PAUSE_AT * seconds,
-                                    pause_for=PAUSE_FOR, wait=10.0)
+    phone = Phone(port=0, pc_port=pc_port, seconds=seconds, fps=60, pause_at=PAUSE_AT * seconds, pause_for=PAUSE_FOR,
+                  wait=10.0)
     lookup = {tuple(sent[n] for n in arkit.NAMES): k for k, (_, sent) in enumerate(phone.frames)}
-    thread = threading.Thread(target=phone.run)
-    thread.start()
     scene.dbb_ifm_phone, scene.dbb_ifm_port = "127.0.0.1", pc_port
     result, _ = start_op(phone_port=phone.port)
     checks["started"] = result == {"FINISHED"} and live.is_running() and bpy.app.timers.is_registered(live.tick)
@@ -174,24 +198,27 @@ def main():
                 active["count"] = s["received"] - active["received"]
                 recordings.append(active)
                 active = None
-        if not thread.is_alive() and done_at is None:
+        if not phone.done.is_alive() and done_at is None:
             done_at = now
         if done_at is not None and now - done_at > 2.5:  # the end of the stream: quiet, asked again
             break
         if now >= (stalls + 1) * STALL_EVERY_S:
             stalls += 1
-            time.sleep(STALL_S)
+            # with the tick's own wait 50 ms, three frame times: 5 ms more and the newest frame waiting is sometimes over
+            # half a slot old, which skips a slot (a pause of the main thread does that: platform-facts.md)
+            time.sleep(STALL_S - TICK_S)
         time.sleep(TICK_S)
-    thread.join()
-    info["phone"] = {"sent": len(phone.sent), "start_messages": phone.start_messages, "error": phone.error,
-                     "last_send_s": round(phone.sent[-1][0], 3) if phone.sent else None}
+    phone.done.join()
+    sent, start_messages, error = (phone.report[k] for k in ("sent", "start_messages", "error"))
+    info["phone"] = {"sent": len(sent), "start_messages": start_messages, "error": error,
+                     "last_send_s": round(sent[-1][0], 3) if sent else None}
     info["received"] = seen
     info["value_error"], info["out_of_order"], info["unknown_frames"] = worst, out_of_order, unknown_frames
     info["stalls"] = stalls
-    checks["phone_ok"] = phone.error is None and len(phone.sent) == round(seconds * 60)
+    checks["phone_ok"] = error is None and len(sent) == round(seconds * 60)
     checks["values_equal_sent"] = seen > 0 and worst == 0.0 and unknown_frames == 0 and out_of_order == 0
-    checks["every_frame_received"] = seen == len(phone.sent)
-    checks["asked_again_when_quiet"] = phone.start_messages >= 2
+    checks["every_frame_received"] = seen == len(sent)
+    checks["asked_again_when_quiet"] = start_messages >= 2
 
     # recordings: one key per frame received, the frames' values, the phone's timing
     rec_info = []

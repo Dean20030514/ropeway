@@ -5,7 +5,7 @@
 """Plan item 10.3, Blender side: play a vertex cache (format/SPEC.md "Vertex caches") and check every frame.
 
 Run: cargo xtask blender-run tests/blender/test_vertex_cache_synth.py
-No Daz content involved (dbb_format.synth): the animated cube figure (it moves and turns over 13 frames) gets a PC2
+No Daz content involved (crates/dbb-synth): the animated cube figure (it moves and turns over 13 frames) gets a PC2
 cache in which every vertex wobbles around its rest place by up to 0.6 cm, a shape no bone or morph gives, as a
 simulation would. At every frame Blender's evaluated vertices are compared with what Daz shows (the cache's points
 carried by the figure's world matrix); half way between frames the cache is interpolated linearly; then re-timed to a
@@ -20,8 +20,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error  # noqa: E402
-from dbb_format import animation, package, synth  # noqa: E402
+from dbb_format import animation, package  # noqa: E402
 
 TOL_CM = 1e-4
 

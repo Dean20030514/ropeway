@@ -42,10 +42,10 @@ import mathutils
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import posed_bone_points  # noqa: E402
 from check_sliders_g9 import Figure  # noqa: E402
 from dbb_format import retarget as RT  # noqa: E402
-from dbb_format import synth  # noqa: E402
 
 SEED = 20261217
 FPS = 30

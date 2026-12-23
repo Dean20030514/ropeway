@@ -6,7 +6,7 @@
 data (found in plan item 27).
 
 Run: cargo xtask blender-run --version all tests/blender/test_driver_reads_synth.py
-The cube figure (dbb_format.synth) gets one more control: lower's Z rotation = 0.5 * upper's Z rotation, upper hanging
+The cube figure (crates/dbb-synth) gets one more control: lower's Z rotation = 0.5 * upper's Z rotation, upper hanging
 from lower (tip's own formula reads upper, above tip). Blender evaluates a driver variable that reads a bone's
 transform after that bone's whole pose, so a parent it turns lags one evaluation; the importer makes that variable read
 upper's own channel (importer.read_channels_below). Checks: the variable reads the channel, tip's driver still reads
@@ -24,7 +24,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import package, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 LOWER_PER_UPPER = 0.5
 TOL_DEG = 1e-4

@@ -5,7 +5,7 @@
 """Import the generated cube package with the installed extension and check what Blender builds.
 
 Run: cargo xtask blender-run tests/blender/test_import_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import math
@@ -17,8 +17,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import formula, package, pose, synth  # noqa: E402
+from dbb_format import formula, package, pose  # noqa: E402
 
 TOL_CM = 1e-4
 TOL_VALUE = 1e-6

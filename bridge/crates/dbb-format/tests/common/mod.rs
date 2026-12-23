@@ -2,17 +2,18 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! What the integration tests share: a seeded random generator, closeness checks, numbers; synth's samples, paths
-//! into records and validating them (plan item 29.2).
+//! What the integration tests share: a seeded random generator, closeness checks, numbers; dbb-synth's samples
+//! (`samples.rs`), paths into records and validating them (plan item 29.2).
 
 #![allow(dead_code)]
+
+mod samples;
 
 use dbb_format::json;
 use dbb_format::num::Num;
 use dbb_format::schema;
 use dbb_format::value::{Dict, Value};
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 /// splitmix64: the same numbers on every platform
@@ -89,29 +90,13 @@ pub fn unit_quat(rng: &mut Rng) -> [Num; 4] {
     f(q.map(|x| x / n))
 }
 
-// ---- records (plan item 29.2): synth's samples, paths into records, validating ----
+// ---- records (plan item 29.2): the samples, paths into records, validating ----
 
-/// The JSON synth wrote for a group: `target/synth-fixtures/<group>.json` in the Cargo workspace (the repository root
-/// above `bridge`, root plan item 56), written by `tests/synth_fixtures.py` from `tests/fixture_<group>.py` (synth
-/// stays Python until plan item 29.4). Parsed once per test binary, cloned per call.
+/// The generated samples of a group (`samples.rs`). Made once per test binary, cloned per call.
 pub fn fixture(group: &str) -> Value {
     static CACHE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = cache.get(group) {
-        return v.clone();
-    }
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/synth-fixtures");
-    let path = fixtures.join(format!("{group}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "{}: {e}; write it with `python -I tests/synth_fixtures.py {group}` (cargo xtask check does this before \
-             cargo test)",
-            path.display()
-        )
-    });
-    let v = json::loads(&text, &|c| format!("{c} in a fixture")).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    cache.insert(group.to_string(), v.clone());
-    v
+    cache.entry(group.to_string()).or_insert_with(|| samples::samples(group)).clone()
 }
 
 /// One sample of a group's fixture: `fixture(group)[name]`

@@ -8,7 +8,7 @@ formula, and the cube's corrective it follows), and a shape key goes back to Daz
 objects.
 
 Run: cargo xtask blender-run --version all tests/blender/test_graft_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
@@ -23,8 +23,9 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, files_under, max_error  # noqa: E402
-from dbb_format import axes, dson, package, synth  # noqa: E402
+from dbb_format import axes, dson, package  # noqa: E402
 
 TOL_CM = 1e-4
 TOL_NORMAL_DEG = 1.0

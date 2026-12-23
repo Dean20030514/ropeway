@@ -7,8 +7,8 @@
 //! schema.rs)
 //!
 //! Test names drop Python's `test_`; RuleTest's `test_<n>_<what>` is `rule_<n>_<what>` (a Rust name cannot start
-//! with a digit), as in schema.rs. Its test_30_look_at checks synth.look_at alone: it is in tests/test_synth.py until
-//! synth moves to Rust (plan item 29.4). Synth's samples come from tests/fixture_schema_rules.py.
+//! with a digit), as in schema.rs. Its test_30_look_at checks look_at alone: it is in
+//! crates/dbb-synth/tests/cube.rs. dbb-synth's samples come from common/samples.rs.
 
 mod common;
 
@@ -26,7 +26,7 @@ fn fx(name: &str) -> Value {
     sample(GROUP, name)
 }
 
-/// `_support.sample_d2b()`, RuleTest.setUp's root
+/// `sample_d2b()` (common/samples.rs), RuleTest.setUp's root
 fn d2b() -> Value {
     fx("d2b")
 }

@@ -7,7 +7,7 @@
 Run: cargo xtask blender-run --version all tests/blender/test_shape_preset_synth.py [-- --daz-preset <.duf>]
 No Daz content involved, unless --daz-preset names a shape preset Daz Studio saved (read only; never copied): the
 structure of the one written here is then compared with it. The shape figure of test_shape_sliders_synth.py
-(dbb_format.synth.shape_figure_package), sent at synth.SHAPE_OWN:
+(synth.shape_figure_package), sent at synth.SHAPE_OWN:
 - at the shape sent an export writes no shape preset;
 - a random shape v1 (one slider at 0) and a random pose dialled, not applied: the export writes a shape preset with
   the pose, shaped as Daz's own (preset_shape, modifier values only, keys [[0, value]]), every shape slider's own
@@ -34,7 +34,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import dson, package, schema, sliders, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import dson, package, schema, sliders  # noqa: E402
 
 VALUE_TOL = 1e-9
 SHAPES = (synth.TALL, synth.HEAD_SIZE, synth.SIZE)

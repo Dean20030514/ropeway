@@ -28,8 +28,9 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import curves_of  # noqa: E402
-from dbb_format import animation, axes, package, synth  # noqa: E402
+from dbb_format import animation, axes, package  # noqa: E402
 from dbb_format import camera as C  # noqa: E402
 
 TOL_PX = 2e-3  # Blender's matrices and mathutils are single precision: up to 7e-4 px measured on 800 px images

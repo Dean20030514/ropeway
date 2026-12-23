@@ -6,7 +6,7 @@
 Genesis 9's hand bones.
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_hands_synth.py
-No Daz content involved (dbb_format.synth.person_*: the stick person, whose hands have Genesis 9's bones: four
+No Daz content involved (synth.person_*: the stick person, whose hands have Genesis 9's bones: four
 metacarpals, three segments each, the thumb from the hand).
 - The rig: version 2, the thumbs under ORG-hand, a "DBB finger twist" on the ten first segments.
 - Each hand bone (both hands: the hand, the metacarpals, every segment of the fingers and thumbs) turned by +30 and
@@ -36,8 +36,9 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error  # noqa: E402
-from dbb_format import animation, package, synth  # noqa: E402
+from dbb_format import animation, package  # noqa: E402
 
 TOL_CM = 1e-4  # see test_rigify_attach_synth.py: float32 at 1.4 m
 # random poses of every bone: the fingertips are 1.6 m out at the end of the deepest chain of Rigify's constraints and

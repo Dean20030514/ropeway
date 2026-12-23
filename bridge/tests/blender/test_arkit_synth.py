@@ -5,7 +5,7 @@
 """Plan item 9.3a, Blender side: ARKit names on top of the sliders, in Blender and back to Daz.
 
 Run: cargo xtask blender-run --version all tests/blender/test_arkit_synth.py
-No Daz content involved (dbb_format.synth, `sliders=True`). The cube figure's sliders stand in for Genesis 9's: the
+No Daz content involved (crates/dbb-synth, `sliders=True`). The cube figure's sliders stand in for Genesis 9's: the
 test points jawLeft (+1) and jawRight (-1) at Smile, a signed slider from -1 to 1, and jawOpen at Happy (0 to 1), by
 replacing the extension's arkit.GENESIS9 before the import (format/SPEC.md "ARKit names"). Daz's result is modelled
 with dbb_format (the sliders' own values = arkit.own_values, then formula.evaluate and pose.world_matrices, as in
@@ -25,8 +25,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error, posed_bone_points  # noqa: E402
-from dbb_format import arkit, axes, package, sliders, synth  # noqa: E402
+from dbb_format import arkit, axes, package, sliders  # noqa: E402
 from test_slider_export_synth import daz_load, preset_values  # noqa: E402
 from test_sliders_synth import daz_model  # noqa: E402
 

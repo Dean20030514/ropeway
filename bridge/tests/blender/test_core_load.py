@@ -65,7 +65,7 @@ def main():
             sys.modules.get(f"{MODULE}.dbb_format.{n}") is getattr(core, n) for n in core.MODULES) and \
             axes.__name__ == MODULE + ".dbb_format.axes" and not hasattr(axes, "__file__")
         checks["works"] = axes.point_to_blender((100, 0, 0)) == (1.0, 0.0, 0.0)
-        # the copy in src/ (tests import dbb_format.synth from there) is another file, loaded beside it
+        # the copy in src/ (tests import dbb_format from there) is another file, loaded beside it
         import dbb_format  # noqa: PLC0415
         checks["src_copy_separate"] = dbb_format._core is not core and dbb_format.axes is not axes
 

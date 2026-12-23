@@ -35,11 +35,12 @@ import math
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"))
-from dbb_format import lights as L  # noqa: E402
-from dbb_format import synth  # noqa: E402
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
+import _synth as synth  # noqa: E402
+from dbb_format import lights as L  # noqa: E402
+
 sys.path.insert(0, HERE)
 from make_render_job import GREY, UBER, UBER_PLAIN, write_constant_hdr, write_obj  # noqa: E402
 
@@ -326,6 +327,7 @@ def predicted_irradiance(spec):
     return b["energy"] / (math.pi * d * d)
 
 
+SKY = synth.sun_sky()  # Daz's defaults, read once: sun_time asks for hundreds of times of day
 SKY_LAT = 40.764259338378906  # Daz's default SS Latitude
 MARCH, JUNE = 2457092, 2457195  # SS Day: Daz's default, a June day
 # Iray's plane under the sun and sky, pixel per cm2 Factor at the acceptance's tone mapper, and the sky's share of it
@@ -339,7 +341,7 @@ SKY_PLANE = ((2.0, 0.345, 0.993), (4.0, 0.374, 0.963), (7.1, 0.449, 0.859), (10.
 
 def sun_elevation(day, seconds, lat):
     """Degrees, where lights.sun_direction puts the sun."""
-    sky = dict(synth.sun_sky(seconds), day=day, latitude=lat)
+    sky = dict(SKY, time=float(seconds), day=day, latitude=lat)
     return math.degrees(math.asin(L.sun_direction(sky)[1]))
 
 

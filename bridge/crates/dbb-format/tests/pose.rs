@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `pose`: posed bone transforms from Daz channels (was tests/test_pose.py; plan item 29.3). synth's figures come from
-//! `tests/fixture_pose.py`.
+//! `pose`: posed bone transforms from Daz channels (was tests/test_pose.py; plan item 29.3). dbb-synth's figures
+//! come from `common/samples.rs`.
 
 mod common;
 

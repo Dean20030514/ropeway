@@ -9,7 +9,7 @@ Ferry 按 GPL-3.0-or-later（`LICENSE`）发布，另加一条 GPLv3 第 7 节�
 
 ## 不能提交的
 
-- DAZ 素材：`.duf`/`.dsf`、贴图、导出的交换包、含 DAZ 人物或衣服的 `.blend`，测试里也不行。测试数据用 `src/dbb_format/synth.py` 生成。
+- DAZ 素材：`.duf`/`.dsf`、贴图、导出的交换包、含 DAZ 人物或衣服的 `.blend`，测试里也不行。测试数据用 `crates/dbb-synth` 生成。
 - DAZ Studio SDK 的任何文件（头文件、库、示例）。编 DAZ 插件要用放在仓库外的 SDK：`cargo xtask build-daz-plugin --sdk <SDK 文件夹>`。
 
 ## 开发

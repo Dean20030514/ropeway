@@ -10,7 +10,7 @@ Rigify rig Ferry did not make is not attached, and the warning says why. Negativ
 own does not follow the controls.
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_attach_synth.py
-No Daz content involved (dbb_format.synth.person_*).
+No Daz content involved (synth.person_*).
 """
 
 import os
@@ -22,8 +22,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error, pose_matrices, random_rigify_pose, set_pose_matrices  # noqa: E402
-from dbb_format import package, synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 # Blender keeps positions in single precision metres: at the shirt's height (1.4 m) one step of a float32 is 1.2e-5 cm,
 # and the reference pose is copied through float32 matrices (2-3e-5 cm measured); the cube tests' 1e-5 cm holds for

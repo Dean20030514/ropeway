@@ -5,7 +5,7 @@
 """Plan item 26.1 acceptance: the joints of Ferry's Rigify rig at IK on random animation (no Daz content).
 
 Run: cargo xtask blender-run --version all tests/blender/test_rigify_ik_synth.py [-- --seed N [--amplitude A]]
-For each of SEEDS, the stick person (dbb_format.synth.person_shape_package) with Ferry's Rigify rig, keyed at random
+For each of SEEDS, the stick person (synth.person_shape_package) with Ferry's Rigify rig, keyed at random
 over FRAMES frames as tests/blender/apply_shape_g9.py makes its baseline (_checks.random_rigify_pose: every control
 turned by up to the seed's amplitude in degrees, the "_ik" controls moved by up to 5 cm, each limb at IK or FK at
 random), baked to the Daz bones, the rig made again and the animation converted back (rigify_rig.bake_to_daz,
@@ -38,9 +38,10 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import (IK_BENT_TOL_CM, IK_STRAIGHT_TOL_CM, STRAIGHT_DEG, OwnPose, ik_joints_by_bend,  # noqa: E402
                      judged_by_bend, key_random_rigify, rigify_limb_of)
-from dbb_format import package, synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 SEEDS = ((20261212, 15.0), (3000, 15.0), (1, 15.0))  # (seed, amplitude in degrees); 15 is apply_shape_g9.py's
 FRAMES = 6

@@ -5,7 +5,7 @@
 """Plan item 26.1 probe: where the Rigify IK error on random animation comes from (no Daz content).
 
 Run: cargo xtask blender-run --version 5.3 tests/blender/probe_rigify_ik.py [-- --seed N] [--amplitude A] [--rounds R]
-The stick person (dbb_format.synth.person_shape_package) with Ferry's Rigify rig, keyed at random over FRAMES frames as
+The stick person (synth.person_shape_package) with Ferry's Rigify rig, keyed at random over FRAMES frames as
 tests/blender/apply_shape_g9.py makes its baseline (_checks.random_rigify_pose: every control turned by up to A
 degrees, the "_ik" controls moved by up to 5 cm, each limb at IK or FK at random), baked to the Daz bones, the rig made
 again and the animation converted back (rigify_rig.bake_to_daz, rebuild, transfer_animation; `_align_ik` given R
@@ -28,8 +28,9 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import RIGIFY_LIMBS, OwnPose, random_rigify_pose, switch_all  # noqa: E402
-from dbb_format import package, synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 FRAMES = 6
 AMPLITUDE = 15.0  # apply_shape_g9.py's RIGIFY_AMPLITUDE

@@ -7,7 +7,7 @@
 use dbb_format::retarget::{self as T, BoneMap, Bone};
 use std::collections::{HashMap, HashSet};
 
-/// `[b["name"] for b in synth.genesis_person("genesis9")["skeleton"]]` (src/dbb_format/synth.py)
+/// `[b["name"] for b in synth.genesis_person("genesis9")["skeleton"]]` (crates/dbb-synth)
 const G9: &[&str] = &[
     "hip", "pelvis", "spine1", "spine2", "spine3", "spine4", "neck1", "neck2", "head", "l_shoulder", "l_upperarm",
     "l_forearm", "l_hand", "l_indexmetacarpal", "l_index1", "l_index2", "l_index3", "l_midmetacarpal", "l_mid1",
@@ -18,7 +18,7 @@ const G9: &[&str] = &[
     "r_pinky2", "r_pinky3", "r_thumb1", "r_thumb2", "r_thumb3", "r_thigh", "r_shin", "r_foot", "r_toes",
 ];
 
-/// `[b["name"] for b in synth.genesis_person("genesis38")["skeleton"]]` (src/dbb_format/synth.py)
+/// `[b["name"] for b in synth.genesis_person("genesis38")["skeleton"]]` (crates/dbb-synth)
 const G38: &[&str] = &[
     "hip", "pelvis", "abdomenLower", "abdomenUpper", "chestLower", "chestUpper", "neckLower", "neckUpper", "head",
     "lCollar", "lShldrBend", "lShldrTwist", "lForearmBend", "lForearmTwist", "lHand", "lCarpal1", "lIndex1", "lIndex2",
@@ -29,7 +29,7 @@ const G38: &[&str] = &[
     "rPinky2", "rPinky3", "rThumb1", "rThumb2", "rThumb3", "rThighBend", "rThighTwist", "rShin", "rFoot", "rToe",
 ];
 
-/// `[j["name"] for j in synth.mixamo_skeleton("")]` (src/dbb_format/synth.py); `mixamo_skeleton(prefix)` names its
+/// `[j["name"] for j in synth.mixamo_skeleton("")]` (crates/dbb-synth); `mixamo_skeleton(prefix)` names its
 /// joints prefix + these, its default prefix is "mixamorig:"
 const MIXAMO: &[&str] = &[
     "Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",

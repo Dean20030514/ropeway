@@ -4,8 +4,8 @@
 
 //! Reading and writing package folders. (was tests/test_package.py)
 //!
-//! synth's samples come from `tests/fixture_package.py` (`python -I tests/synth_fixtures.py package`). Files the Python
-//! test wrote with `json.dump` in text mode are written here as it wrote them ([`py_json_dumps`], [`write_text`]).
+//! dbb-synth's samples come from `common/samples.rs`. Files the Python test wrote with `json.dump` in
+//! text mode are written here as it wrote them ([`py_json_dumps`], [`write_text`]).
 
 mod common;
 use common::*;
@@ -344,8 +344,7 @@ fn slider_update_packages() {
     let channels: Vec<Value> =
         get(objects, "CubeFigure/offset_channels").items().iter().map(|d| get(d, "control").clone()).collect();
     assert!(Value::List(channels).py_eq(&j(r#"["upper:ZRotate"]"#)));
-    // a split needs the sliders left out at 0: synth.slider_split's ValueError stays with synth (Python until plan
-    // item 29.4)
+    // a split needs the sliders left out at 0: crates/dbb-synth/tests/cube.rs checks slider_split's error
 }
 
 #[test]

@@ -19,6 +19,8 @@ serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtr
 flate2 = "1.1.11"
 dbb-mailbox = { path = "../../daz/plugin/mailbox" }
 
-# the subd tests compare digests of the index arrays
+# dbb-synth: the generated samples of the integration tests (plan item 29.4); sha256: the subd tests compare digests of
+# the index arrays
 [dev-dependencies]
+dbb-synth = { path = "../dbb-synth" }
 sha256 = { package = "dazblender-sha256", path = "../../../crates/sha256" }

@@ -5,7 +5,6 @@
 """Shared test setup: puts src/ on sys.path (tests run with `python -I`, which leaves it off). The check scripts of
 tests/daz (system Python) and tests/blender (Blender's, through _ext.py) import it too."""
 
-import copy
 import json
 import os
 import sys
@@ -15,7 +14,8 @@ SRC = os.path.join(ROOT, "src")
 if SRC not in sys.path:
     sys.path.insert(0, SRC)
 
-from dbb_format import schema, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import schema  # noqa: E402
 
 
 def load_json(path):
@@ -36,16 +36,16 @@ def sample_d2b():
     a root dict (the strand, HD and cache files are not written)."""
     manifest, objects = synth.cube_figure_package(graft=True, shell=True, hair=True, hd_level=1, sliders=True,
                                                   animated=True)
-    synth.add_cube_cache(manifest, objects)
+    manifest, objects = synth.add_cube_cache(manifest, objects)
     manifest["content_dirs"] = ["C:/Daz Library", "/mnt/More Daz"]  # plan item 12.2 (rule 24); never opened
     _, alone = synth.cube_shirt_alone_package()  # plan item 12.4 (rule 25)
     alone["CubeShirt"]["fitted_to"]["samples"] = alone["CubeShirt"]["fitted_to"]["samples"][::5]
     objects.update(alone)
     manifest["objects"].append({"id": "CubeShirt", "type": "figure", "file": "objects/CubeShirt.json",
                                 "label": alone["CubeShirt"]["label"]})
-    synth.add_cube_cameras(manifest, objects)  # plan item 19.1 (rule 30)
-    synth.add_cube_lights(manifest, objects)  # plan item 19.2 (rule 31)
-    return {"manifest": copy.deepcopy(manifest), "objects": copy.deepcopy(objects)}
+    manifest, objects = synth.add_cube_cameras(manifest, objects)  # plan item 19.1 (rule 30)
+    manifest, objects = synth.add_cube_lights(manifest, objects)  # plan item 19.2 (rule 31)
+    return {"manifest": manifest, "objects": objects}
 
 
 def validate_root(root, strict=True):

@@ -33,7 +33,8 @@ from mathutils import Euler, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import package, retarget, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import package, retarget  # noqa: E402
 
 TOL_DEG = 0.01
 TOL_CM = 1e-4

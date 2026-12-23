@@ -5,7 +5,7 @@
 """Plan item 9.2, Blender side: the pose preset "Blender to Daz" writes carries the sliders back.
 
 Run: cargo xtask blender-run --version all tests/blender/test_slider_export_synth.py
-No Daz content involved (dbb_format.synth, `sliders=True`). Imports the cube figure with its sliders Smile and Happy,
+No Daz content involved (crates/dbb-synth, `sliders=True`). Imports the cube figure with its sliders Smile and Happy,
 sets other slider values and a new pose, exports the pose and models what Daz shows once the preset is loaded as Daz
 loads it (format/SPEC.md "Sliders", "DSON assets written by Blender to Daz"; plan item 17.2): the sliders' own values
 from the modifier URLs, every bone channel's own value from the preset plus what its formula adds (the twist bone tip,
@@ -26,8 +26,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import dson, package, pose, sliders, synth  # noqa: E402
+from dbb_format import dson, package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-4
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"

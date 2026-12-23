@@ -15,6 +15,8 @@ mod daz_plugin;
 mod daz_run;
 mod pymodule;
 mod release;
+mod synth;
+mod synth_phone;
 mod util;
 mod validate;
 
@@ -36,6 +38,8 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
       the Daz plugin and its mailbox test (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
       release/Ferry-<version>/ and its zip (heavy)
+  synth call <function> | constants | bvh <file> | package cameras|lights <folder> | phone [options]
+      generated test data (crates/dbb-synth): for the Python tests, for DazBlenderMCP's checks, a fake iPhone
   validate <package folder> [--strict]
       reads and checks an exchange package (exit code 1 = invalid, the problems printed)";
 
@@ -50,6 +54,7 @@ fn main() -> ExitCode {
         Some("daz-run") => daz_run::main(rest),
         Some("build-daz-plugin") => daz_plugin::main(rest),
         Some("build-release") => release::main(rest),
+        Some("synth") => synth::main(rest),
         Some("validate") => validate::main(rest),
         _ => {
             println!("{USAGE}");

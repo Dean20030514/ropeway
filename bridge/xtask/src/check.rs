@@ -2,12 +2,11 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask check [--only-this-python] [--require-blender]`: the Python module (`pymodule.rs`, plan item 29),
-//! synth's samples for the Rust tests (`tests/synth_fixtures.py`, plan item 29.2), the Rust tests (`cargo test`),
-//! then every `tests/test_*.py` with this Python (`python` on PATH) and with the
-//! Python inside each installed Blender (5.2, 5.3). Exit code 0 = all passed. Runs no Blender, only its bundled
-//! interpreter. A Blender not found is skipped with a warning, or fails with --require-blender (CI). Where Blender is:
-//! `blender.rs`.
+//! `cargo xtask check [--only-this-python] [--require-blender]`: the Python module (`pymodule.rs`, plan item 29), the
+//! Rust tests (`cargo test`), then every `tests/test_*.py` with this Python (`python` on PATH) and with the Python
+//! inside each installed Blender (5.2, 5.3), DBB_XTASK naming this program for `tests/_synth.py`. Exit code 0 = all
+//! passed. Runs no Blender, only its bundled interpreter. A Blender not found is skipped with a warning, or fails with
+//! --require-blender (CI). Where Blender is: `blender.rs`.
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::pymodule;
@@ -37,22 +36,13 @@ pub fn main(args: &[String]) -> u8 {
             return 1;
         }
     }
-    // the Rust tests of crates/dbb-format read synth's samples from the workspace's target/synth-fixtures (plan item
-    // 29.2, root plan item 56; synth stays Python, and so this step, until plan item 29.4)
-    println!("== synth fixtures");
-    let written = util::python().map(|py| {
-        Command::new(py).args(["-I", "tests/synth_fixtures.py"]).current_dir(&root).status()
-    });
-    if !matches!(written, Some(Ok(s)) if s.success()) {
-        failed.push("synth fixtures".into());
-    }
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     println!("== cargo test");
     // this side's packages, never --workspace: that would also test DazBlenderMCP's and unify its dependency features
     // into ours (root plan item 56). dbb-format-py is the Python module: `pymodule` builds it as one, and the Python
     // tests test it
     let test = [
-        "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "dbb-mailbox", "-p", "dbb-format",
+        "test", "-p", "bridge-xtask", "-p", "ferry-install", "-p", "dbb-mailbox", "-p", "dbb-format", "-p", "dbb-synth",
         // the code both sides share, in the root's crates\ (root plan item 57)
         "-p", "dazblender-sha256", "-p", "dazblender-zip", "-p", "dazblender-win", "-p", "dazblender-daz-run",
         "--quiet",
@@ -91,11 +81,12 @@ pub fn main(args: &[String]) -> u8 {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
         println!("== {label} ({version}): {}", exe.display());
-        let status = Command::new(&exe)
-            .args(["-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"])
-            .current_dir(&root)
-            .status();
-        if !matches!(status, Ok(s) if s.success()) {
+        let mut tests = Command::new(&exe);
+        tests.args(["-I", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]).current_dir(&root);
+        if let Ok(xtask) = std::env::current_exe() {
+            tests.env("DBB_XTASK", xtask);
+        }
+        if !matches!(tests.status(), Ok(s) if s.success()) {
             failed.push(label);
         }
     }

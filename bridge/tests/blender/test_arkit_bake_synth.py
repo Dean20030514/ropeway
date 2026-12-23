@@ -5,7 +5,7 @@
 """Plan item 9.3d, Blender side: 52 ARKit shape keys baked from the ARKit names (arkit_bake.py) on the cube figure.
 
 Run: cargo xtask blender-run --version all tests/blender/test_arkit_bake_synth.py
-No Daz content involved (dbb_format.synth, `sliders=True`); the cube figure gets three ARKit names as in
+No Daz content involved (crates/dbb-synth, `sliders=True`); the cube figure gets three ARKit names as in
 test_arkit_synth.py (jawLeft +1 and jawRight -1 on Smile, jawOpen on Happy; Smile turns bones). Before the bake the
 user has set sliders, posed a bone by hand, keyed a name and a bone in an action, and set the names. Checked:
   - each key at 1 (the others 0) on the copy equals the figure at Daz's rest pose with that name at 1 and the user's
@@ -30,8 +30,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error  # noqa: E402
-from dbb_format import arkit, package, sliders, synth  # noqa: E402
+from dbb_format import arkit, package, sliders  # noqa: E402
 from test_sliders_synth import daz_model  # noqa: E402
 
 TOL_CM = 1e-4

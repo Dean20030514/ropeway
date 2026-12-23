@@ -35,7 +35,8 @@ from mathutils import Euler, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import axes, package, schema, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import axes, package, schema  # noqa: E402
 from dbb_format import camera as C  # noqa: E402
 
 TOL_PX = 2e-3  # Blender's matrices are single precision (19.1: up to 7e-4 px on 800 px images)

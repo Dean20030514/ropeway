@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! The PC2 vertex cache (format/SPEC.md "Vertex caches", crates/dbb-format/src/pointcache.rs), rule 23 and the package
-//! checks (plan item 10.3). (was tests/test_pointcache.py; synth's samples from tests/fixture_pointcache.py)
+//! checks (plan item 10.3). (was tests/test_pointcache.py; dbb-synth's samples from common/samples.rs)
 
 mod common;
 

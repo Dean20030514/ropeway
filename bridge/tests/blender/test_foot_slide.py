@@ -32,7 +32,8 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import package, retarget, rotation, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import package, retarget, rotation  # noqa: E402
 
 FPS = int(synth.MOTION_FPS)
 CYCLE, FLAT, HEEL_OFF, TOE_OFF, CYCLES = 32, 3, 13, 19, 3  # frames from heel strike; 112.5 steps a minute

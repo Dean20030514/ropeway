@@ -10,7 +10,7 @@ controls: the order with every edge reversed gives other faces; reshaping in the
 off.
 
 Run: cargo xtask blender-run --version all tests/blender/test_hd_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
@@ -23,7 +23,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import hd, package, subd, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import hd, package, subd  # noqa: E402
 
 TOL_CM = 1e-4
 LEVEL = 2

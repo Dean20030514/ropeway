@@ -24,7 +24,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import package, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 DAZ = {"app": "DAZ Studio", "app_version": "6.26.2026.30901", "plugin_version": "0.0.0-test"}
 

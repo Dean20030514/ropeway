@@ -6,7 +6,7 @@
 meshes that lost Daz's vertices are refused with the reason.
 
 Run: cargo xtask blender-run --version all tests/blender/test_export_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
@@ -21,8 +21,9 @@ from mathutils import Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import files_under, max_error, posed_bone_points  # noqa: E402
-from dbb_format import axes, dson, package, pose, synth  # noqa: E402
+from dbb_format import axes, dson, package, pose  # noqa: E402
 
 TOL_CM = 1e-4
 TOL_DEG = 1e-4

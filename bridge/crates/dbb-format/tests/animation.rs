@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `animation` (plan item 10.1): what importers key for an animated package, checked against the cube figure's
-//! animation as synth models it (format/SPEC.md "Animation"; was tests/test_animation.py, plan item 29.3). The
-//! package and what Daz shows at each frame come from `tests/fixture_animation.py`.
+//! animation as dbb-synth models it (format/SPEC.md "Animation"; was tests/test_animation.py, plan item 29.3). The
+//! package and what Daz shows at each frame come from `common/samples.rs`.
 
 mod common;
 

@@ -5,7 +5,7 @@
 """Plan item 17.3 on generated data: the rotation limits Daz exports (Bone.rotation_limits) in Blender.
 
 Run: cargo xtask blender-run --version all tests/blender/test_limits_synth.py
-No Daz content involved (dbb_format.synth, `sliders=True, limits=True`: upper limited on X and Z, lower on Y, upper's
+No Daz content involved (crates/dbb-synth, `sliders=True, limits=True`: upper limited on X and Z, lower on Y, upper's
 centre moved by the sliders). Daz's model: synth.daz_preset_pose (each rotation clamped after what formulas add).
 - The import: a Limit Rotation constraint on each limited bone (local space, the bone's Euler order, the legacy
   behaviour, the axes and signs of the bone's channel map), after the slider rotation and before the centre moves.
@@ -33,8 +33,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import package, pose, sliders, synth  # noqa: E402
+from dbb_format import package, pose, sliders  # noqa: E402
 from test_slider_export_synth import TIP_X, daz_load, preset_values  # noqa: E402
 
 TOL_CM = 1e-4
@@ -232,7 +233,7 @@ def main():
 
         # ---- clothing sent alone onto the figure in Blender: its own bone gets its limits, as the figure has them
         m, o = synth.cube_shirt_alone_package()
-        synth.add_rotation_limits(o["CubeShirt"], {"flap": {"x": [-10.0, 30.0]}})
+        o["CubeShirt"] = synth.add_rotation_limits(o["CubeShirt"], {"flap": {"x": [-10.0, 30.0]}})
         shirt_pkg = write(tmp, "shirt-alone", m, o)
         attach = {}
         for figure_on in (True, False):

@@ -5,7 +5,7 @@
 """Plan item 21.2 acceptance 1 (21.2a), Blender side: the shape dialled in Blender applied to the rest pose.
 
 Run: cargo xtask blender-run --version all tests/blender/test_shape_apply_synth.py
-No Daz content involved: the shape figure of test_shape_sliders_synth.py (dbb_format.synth.shape_figure_package) with
+No Daz content involved: the shape figure of test_shape_sliders_synth.py (synth.shape_figure_package) with
 its sleeve and mouth, sent at synth.SHAPE_OWN. A random shape v1 is dialled and applied ("Apply Shape to Rest Pose"):
 - at v1, posed at random and at rest, the figure shows what it showed before (vertices) and what Daz shows (pose.py,
   bone heads and ends at the centres and ends of v1) within TOL_CM;
@@ -33,8 +33,9 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, evaluated_vertices, max_error, put_shape_pose  # noqa: E402
-from dbb_format import axes, package, sliders, synth  # noqa: E402
+from dbb_format import axes, package, sliders  # noqa: E402
 
 TOL_CM = 2e-4  # as plan item 21.1 acceptance 1 (single precision, plan.md "已答复" 31)
 REST_TOL_CM = 1e-4  # rest bones and rest meshes against pose.py and against the figure sent at the shape

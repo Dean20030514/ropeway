@@ -5,7 +5,7 @@
 """Plan item 10.1, Blender side: import the animated cube figure and check every frame against Daz's model.
 
 Run: cargo xtask blender-run tests/blender/test_animation_synth.py
-No Daz content involved (dbb_format.synth, `animated=True`, format/SPEC.md "Animation"). Over 13 frames the figure
+No Daz content involved (crates/dbb-synth, `animated=True`, format/SPEC.md "Animation"). Over 13 frames the figure
 moves and turns, lower turns, moves and grows (upper does not inherit its scale), upper bends on all three axes, tip
 stretches, the sliders Smile (to its clamp) and Happy change (offsets on upper Z and tip Y, upper's centre, expression
 morphs), Stretch changes and the hat bobs. At every frame Blender's bones (head, tail, end), the figure's vertices and
@@ -21,8 +21,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, curves_of, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import animation, axes, package, pose, sliders, synth  # noqa: E402
+from dbb_format import animation, axes, package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-4
 SMILE = "CubeFigure:Smile"

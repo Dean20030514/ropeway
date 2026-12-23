@@ -8,7 +8,7 @@ a side face that bends stay on it, with the cube subdivided (the binding reads v
 materials, radius, one surface for Cycles and EEVEE, and EEVEE's ray tracing switched on.
 
 Run: cargo xtask blender-run --version all tests/blender/test_strands_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import math
@@ -21,7 +21,8 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import axes, package, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import axes, package  # noqa: E402
 
 TOL_CM = 1e-4
 TOP = 9  # the first 9 strands stand on the top face (all `upper`, weight 1)

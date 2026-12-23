@@ -7,7 +7,7 @@ becomes a static prop .duf in the figure's rest space, with its UVs, materials a
 meshes from Daz and objects that are not figures are refused.
 
 Run: cargo xtask blender-run --version all tests/blender/test_clothing_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
@@ -21,8 +21,9 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import max_error, to_daz  # noqa: E402
-from dbb_format import axes, dson, package, png, synth  # noqa: E402
+from dbb_format import axes, dson, package, png  # noqa: E402
 
 TOL_CM = 1e-4
 SEGMENTS = 8

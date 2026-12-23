@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Validator: every field of every record (generated), and the cross-field rules of SPEC.md up to rule 17
-//! (schema_rules.rs has the others). (was tests/test_schema.py; synth's samples come from tests/fixture_schema.py)
+//! (schema_rules.rs has the others). (was tests/test_schema.py; dbb-synth's samples come from common/samples.rs)
 
 mod common;
 use common::*;

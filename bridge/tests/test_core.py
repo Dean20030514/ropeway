@@ -22,10 +22,11 @@ import tempfile
 import unittest
 
 import _support
+import _synth as synth
 import dbb_format
 from dbb_format import (_core, animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights,
                         mailbox, material, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders,
-                        strands, subd, synth)
+                        strands, subd)
 
 MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
            "pointcache", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
@@ -255,10 +256,13 @@ class ModulesTest(unittest.TestCase):
     def test_submodule_imports(self):
         from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
         self.assertIs(grid, subd.grid)
-        # a Python module that imports a Rust one gets the registered module (schema and mailbox, which this checked
-        # before plan items 29.2 and 29.3, are Rust themselves now)
-        self.assertIs(synth.package, package)
-        self.assertIs(synth.subd, subd)
+        # a Python module that imports a Rust one gets the registered module; so did one inside the package, as synth
+        # was until plan item 29.4
+        self.assertIs(_support.schema, schema)
+        inside = {"__name__": "dbb_format.other", "__package__": "dbb_format"}
+        exec("from . import package, subd", inside)
+        self.assertIs(inside["package"], package)
+        self.assertIs(inside["subd"], subd)
 
     def test_names_and_signatures(self):
         for name, functions in SIGNATURES.items():
@@ -556,7 +560,7 @@ class ModulesTest(unittest.TestCase):
 
     def test_camera(self):
         manifest, objects = synth.cube_figure_package()
-        synth.add_cube_cameras(manifest, objects)
+        manifest, objects = synth.add_cube_cameras(manifest, objects)
         cam = manifest["cameras"][0]
         self.assertIs(type(camera.frame_values(cam)), tuple)
         settings = camera.blender_settings(cam)

@@ -10,7 +10,7 @@ with a warning (Ferry's own Rigify rig: test_rigify_attach_synth.py); without th
 of its own (negative control).
 
 Run: cargo xtask blender-run --version all tests/blender/test_attach_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import copy
@@ -23,8 +23,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices, max_error  # noqa: E402
-from dbb_format import package, synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 TOL_CM = 1e-5
 NEW_POSE = {"upper": ("x", 70.0), "lower": ("z", 15.0)}  # bone -> (Daz axis, degrees)

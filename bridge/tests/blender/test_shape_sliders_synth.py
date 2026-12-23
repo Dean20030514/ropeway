@@ -5,7 +5,7 @@
 """Plan item 21.1 acceptance 1, Blender side: shape sliders on the original skeleton (format/SPEC.md "Sliders").
 
 Run: cargo xtask blender-run --version all tests/blender/test_shape_sliders_synth.py
-No Daz content involved (dbb_format.synth.shape_figure_package). The shape figure is imported as Daz sends it with its
+No Daz content involved (synth.shape_figure_package). The shape figure is imported as Daz sends it with its
 shape sliders Tall, HeadSize and Size at SHAPE_OWN: Tall moves the rings (an expression morph in the rest shape at its
 `base`), centres, ends and the hip (an offset); HeadSize scales head and jaw (neither inherits scale; the eye under the
 head does not either); Size scales the figure; BendFixTall is spine's X rotation times Tall. Random shapes and poses
@@ -31,11 +31,12 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, evaluated_vertices, max_error, put_shape_pose  # noqa: E402
-from dbb_format import package, sliders, synth  # noqa: E402
+from dbb_format import package, sliders  # noqa: E402
 
 # single precision: this 40 cm figure, turned and scaled, shows up to 1.1e-4 cm (5.7e-5 at the shape sent); plan item
-# 21.1 acceptance 1 as the user set it 2026-12-11 (plan.md "已答复" 31); pose.py itself: tests/test_shape_synth.py
+# 21.1 acceptance 1 as the user set it 2026-12-11 (plan.md "已答复" 31); pose.py itself: crates/dbb-synth/tests/shape.rs
 TOL_CM = 2e-4
 COMBOS = 20
 RED = 100 * TOL_CM  # a negative control is off by more than this

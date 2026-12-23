@@ -3,8 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `sliders`: property names, channel offsets and the own values a pose preset holds (format/SPEC.md "Sliders"; was
-//! tests/test_sliders.py, plan item 29.3). synth's figures come from `tests/fixture_sliders.py`; `daz_preset_pose`
-//! here is synth.daz_preset_pose (what Daz shows for a preset's own values), written again on `formula`.
+//! tests/test_sliders.py, plan item 29.3). dbb-synth's figures come from `common/samples.rs`;
+//! `daz_preset_pose` here is what dbb-synth's shows for a preset's own values, written again on `formula`.
 
 mod common;
 

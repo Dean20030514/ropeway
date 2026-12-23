@@ -56,7 +56,7 @@ tools from the repository root. Exit code 0 = pass.
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (`pymodule`, then the synth fixtures, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
+| Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
 | Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
 | One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
@@ -75,9 +75,10 @@ tools from the repository root. Exit code 0 = pass.
   `bpy`. Modules moved to Rust (plan item 29; `_core.MODULES`) live in `crates/dbb-format` (logic, `cargo test`) and
   `crates/dbb-format-py` (Python names and types, `tests/test_core.py`); `__init__.py` registers them under their old
   names. A changed binding needs `cargo xtask pymodule` before the Python tests see it.
-- Rust tests that need `synth`'s data (still Python until plan item 29.4) read `..\target\synth-fixtures\<group>.json`,
-  which `tests/fixture_<group>.py` builds: `python -I tests/synth_fixtures.py <group>` after changing either (`check`
-  writes all of them first).
+- Generated test data comes from `crates/dbb-synth` (plan item 29.4): Rust tests call it, Python and Blender tests
+  `import _synth as synth` (`tests/_synth.py`), which runs `bridge-xtask synth call`: after changing the crate,
+  `cargo build -p bridge-xtask` before a Python test run by hand (`check` and `blender-run` use the program they are).
+  Results are copies: `add_*` changes nothing in place, take what it returns.
 - A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
   `crates/dbb-format/src/schema.rs` together (`cargo test -p dbb-format --test spec_sync` fails otherwise), and follows
   SPEC.md "Versions".

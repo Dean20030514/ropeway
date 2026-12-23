@@ -5,7 +5,7 @@
 """Plan item 9.1, Blender side: import the cube figure with sliders and check that Blender follows them as Daz does.
 
 Run: cargo xtask blender-run tests/blender/test_sliders_synth.py
-No Daz content involved (dbb_format.synth, `sliders=True`). The cube's sliders Smile and Happy (Smile reads Happy)
+No Daz content involved (crates/dbb-synth, `sliders=True`). The cube's sliders Smile and Happy (Smile reads Happy)
 drive two expression morphs (Grin; Squint through a spline, so Smile becomes an intermediate property), an offset on
 upper's Z rotation and on tip's Y translation, and upper's centre (format/SPEC.md "Sliders"). Daz's result is
 modelled with dbb_format (formula.evaluate, pose.world_matrices with the moved centre) and compared with what Blender
@@ -22,8 +22,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import package, pose, sliders, synth  # noqa: E402
+from dbb_format import package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-4
 SMILE, HAPPY = "CubeFigure:Smile", "CubeFigure:Happy"

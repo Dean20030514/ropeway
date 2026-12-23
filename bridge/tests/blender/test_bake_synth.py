@@ -21,7 +21,7 @@ Negative controls: with Blender's subdivision as the reference on the HD import,
 without the rest pose, or without putting the shape keys back, the bake is off by centimetres.
 
 Run: cargo xtask blender-run --version all tests/blender/test_bake_synth.py
-No Daz content involved (dbb_format.synth).
+No Daz content involved (crates/dbb-synth).
 """
 
 import importlib
@@ -37,7 +37,8 @@ from mathutils import Quaternion
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import hd, package, png, schema, subd, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import hd, package, png, schema, subd  # noqa: E402
 
 LEVEL = 2
 BUMP_CM = 0.2

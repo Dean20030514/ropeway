@@ -5,9 +5,9 @@
 """Plan item 9.3b, Blender side: face capture recordings keyed on the ARKit names (capture.py).
 
 Run: cargo xtask blender-run --version all tests/blender/test_facecap_synth.py
-No Daz content involved. The cube figure (dbb_format.synth, `sliders=True`) gets three ARKit names as in
+No Daz content involved. The cube figure (crates/dbb-synth, `sliders=True`) gets three ARKit names as in
 test_arkit_synth.py (jawLeft +1 and jawRight -1 on Smile, jawOpen on Happy). Recordings come from
-dbb_format.synth: a Live Link Face CSV at 60 fps (crossing midnight, quarter frames on odd rows, an unknown column,
+crates/dbb-synth: a Live Link Face CSV at 60 fps (crossing midnight, quarter frames on odd rows, an unknown column,
 eye columns) and a Face Cap TXT, both with all 52 names. In a 24 fps scene the keys land at the rows' own times;
 values equal the file's; the sliders' own values follow; keys outside a new import's span stay, keys inside are
 replaced; left/right swap and the neutral row; head rotation on a figure without Genesis 9's neck is refused with a
@@ -23,7 +23,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import arkit, package, sliders, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import arkit, package, sliders  # noqa: E402
 
 TABLE = {"jawLeft": ("Smile", 1.0), "jawRight": ("Smile", -1.0), "jawOpen": ("Happy", 1.0)}
 ROWS = 150

@@ -35,9 +35,10 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from dbb_format import camera as C  # noqa: E402
 from dbb_format import lights as L  # noqa: E402
-from dbb_format import package, synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 TOL = 1e-4
 TEMPERATURE_TOL = 0.015  # Blender's own black body colour against the model's (both luminance 1): within 1% measured

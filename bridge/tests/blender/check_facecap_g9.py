@@ -5,7 +5,7 @@
 """Plan item 9.3b acceptance on Genesis 9: face capture recordings with head rotation (blender/dbb_bridge/capture.py).
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (all 52 ARKit names reach a slider) and keys it from
-recordings dbb_format.synth makes (one minute at 60 fps, all 52 names, known head angles):
+recordings crates/dbb-synth makes (one minute at 60 fps, all 52 names, known head angles):
   - head off: the names keyed with the file's values at the rows' times, no bone keys, neck1, neck2 and head as
     before;
   - a fake Rigify constraint on neck1: head rotation left out with a message;
@@ -35,9 +35,10 @@ from mathutils import Euler, Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import evaluated_vertices  # noqa: E402
 from check_sliders_g9 import Figure  # noqa: E402
-from dbb_format import arkit, facecap, synth  # noqa: E402
+from dbb_format import arkit, facecap  # noqa: E402
 
 ROWS, SHORT, SAMPLES = 3600, 300, 40
 TOL_DEG = 0.5

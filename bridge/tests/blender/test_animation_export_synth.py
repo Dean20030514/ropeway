@@ -5,7 +5,7 @@
 """Plan item 10.2, Blender side: "Blender to Daz" writes the animation as a pose preset with a key per frame.
 
 Run: cargo xtask blender-run --version all tests/blender/test_animation_export_synth.py
-No Daz content involved (dbb_format.synth, format/SPEC.md "Animation"). Imports the animated cube figure of plan item
+No Daz content involved (crates/dbb-synth, format/SPEC.md "Animation"). Imports the animated cube figure of plan item
 10.1 (it moves and turns, its bones turn, move and grow, its sliders change) and exports it back with animation. At
 every frame the preset's values, set the way Daz's loader sets them (test_slider_export_synth.daz_load plus the
 figure node's channels), must put every bone and vertex where Blender shows them and where Daz had them
@@ -25,8 +25,9 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import bone_error, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import axes, dson, package, pose, synth  # noqa: E402
+from dbb_format import axes, dson, package, pose  # noqa: E402
 from test_slider_export_synth import daz_load  # noqa: E402
 
 TOL_CM = 1e-4

@@ -18,7 +18,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
-from dbb_format import package, synth  # noqa: E402
+import _synth as synth  # noqa: E402
+from dbb_format import package  # noqa: E402
 
 
 def write_png(path, rgba, size=8):

@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `facecap`: Live Link Face CSV and Face Cap TXT recordings as ARKit name curves (plan item 9.3b; was
-//! tests/test_facecap.py, plan item 29.3). The recordings synth makes come from `tests/fixture_facecap.py`.
+//! tests/test_facecap.py, plan item 29.3). The recordings dbb-synth makes come from `common/samples.rs`.
 
 mod common;
 

@@ -45,9 +45,8 @@ def _guard_writes(exporter):
 
     guarded.dbb_guarded = True
     exporter.write_export = guarded
-sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-sys.path.append(os.path.join(ROOT, "tests"))  # _support (after the rest: its names shadow none)
+sys.path.append(os.path.join(ROOT, "tests"))  # _support and _synth (after the rest: their names shadow none)
 
 EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs EXT_ID
 MODULE = "bl_ext.user_default." + EXT_ID

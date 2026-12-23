@@ -4,8 +4,8 @@
 
 //! DSON morph assets, pose and shape presets and clothing props (`dson`), checked against the shapes of files Daz
 //! Studio ships (format/SPEC.md; was tests/test_dson.py, plan item 29.3). The shapes here come from such files: change
-//! them only after looking at those files again (read only, never copied into the repository). synth's figure and
-//! manifest come from `tests/fixture_dson.py`.
+//! them only after looking at those files again (read only, never copied into the repository). dbb-synth's
+//! figure and manifest come from `common/samples.rs`.
 
 mod common;
 

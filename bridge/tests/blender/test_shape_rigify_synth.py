@@ -5,7 +5,7 @@
 """Plan item 21.2 acceptance 1 (21.2b): the shape applied to a figure posed by Ferry's Rigify rig.
 
 Run: cargo xtask blender-run --version all tests/blender/test_shape_rigify_synth.py
-No Daz content involved: the stick person with shape sliders (dbb_format.synth.person_shape_package), sent at
+No Daz content involved: the stick person with shape sliders (synth.person_shape_package), sent at
 synth.PERSON_SHAPE_OWN, given Ferry's Rigify rig (rigify_rig.add_rigify), whose controls are keyed at random over
 FRAMES frames (each limb at IK or FK at random). Unlock Shape, a random shape v1, Apply Shape to Rest Pose:
 - the animation converted back (the acceptance): at every frame the Daz bones as the rebuilt rig moves them are where
@@ -36,9 +36,10 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
 from _checks import (armature_op, converted_error, deform_error, deform_matrices, frames_state,  # noqa: E402
                      key_random_rigify, kept_error, random_rigify_pose)
-from dbb_format import package, sliders, synth  # noqa: E402
+from dbb_format import package, sliders  # noqa: E402
 
 ANIM_TOL_CM = 1e-3  # plan.md 21.2 acceptance 1 (10.4's FK measure)
 # before applying, the figure scale a Size other than the one sent gives comes from a helper bone at the root, and

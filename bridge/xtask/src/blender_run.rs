@@ -20,7 +20,8 @@
 //!
 //! Otherwise the extension is assembled first, once for every version, with its compiled module built
 //! (`build-blender-ext`, plan item 25.2), into a temporary folder named to the script by DBB_EXTENSION:
-//! `tests/blender/_ext.py` copies it into the profile.
+//! `tests/blender/_ext.py` copies it into the profile. DBB_XTASK names this program, for the generated test data
+//! (`tests/_synth.py`, `synth phone`).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::blender_ext;
@@ -89,6 +90,9 @@ fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[Str
     cmd.env("BLENDER_USER_RESOURCES", &user).env("DBB_MAILBOX", tmp.path().join("mailbox")); // never the shared one
     if let Some(ext) = ext {
         cmd.env("DBB_EXTENSION", ext);
+    }
+    if let Ok(xtask) = std::env::current_exe() {
+        cmd.env("DBB_XTASK", xtask);
     }
     cmd.arg("-b");
     if profiles.is_some() {

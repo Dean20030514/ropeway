@@ -16,6 +16,7 @@ dependencies = [
  "dazblender-sha256",
  "dazblender-zip",
  "dbb-format",
+ "dbb-synth",
  "flate2",
  "serde_json",
 ]
@@ -68,6 +69,7 @@ version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
  "dbb-mailbox",
+ "dbb-synth",
  "flate2",
  "serde_json",
 ]
@@ -86,6 +88,13 @@ name = "dbb-mailbox"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "dbb-synth"
+version = "0.0.0"
+dependencies = [
+ "dbb-format",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@
 # For the workspace of both sides (root plan item 56). The `cargo xtask` aliases are in mcp\.cargo and bridge\.cargo.
 [build]
 jobs = 4 # global rule: build tools use at most 4 workers
-# Build output for both sides: target\debug\dbmcp.exe, target\release\_core.dll and so on. The xtasks find it with
+# Build output for both sides: target\debug\dbmcp.exe, target\release\dbb_format_py.dll and so on. The xtasks find it with
 # util::target_dir().
 target-dir = "target"
 

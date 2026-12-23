@@ -8,13 +8,14 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "dbb_format._core: crates/dbb-format as the Python module the Blender extension and the tests import"
+description = "dbb_format: crates/dbb-format as the Python module the Blender extension and the tests import"
 publish = false
 
-# the Python extension module (xtask/src/pymodule.rs builds it and copies it into src/dbb_format as _core.pyd or
-# _core.abi3.so); its tests are the Python tests (tests/), run with it by cargo xtask check
+# the Python extension module dbb_format (xtask/src/pymodule.rs builds it and names the copy dbb_format.pyd or
+# dbb_format.abi3.so; crates/dbb-format has the library name dbb_format in the same build folder); its tests are the
+# Python tests (tests/), run with it by cargo xtask check
 [lib]
-name = "_core"
+name = "dbb_format_py"
 crate-type = ["cdylib"]
 test = false
 doctest = false

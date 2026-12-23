@@ -4,7 +4,7 @@
 
 """Plan item 29, every batch: the extension zip installs and works. Installs the newest dist/dbb_bridge-*.zip (made
 by `cargo xtask build-blender-ext --zip`) into the run's temporary profile with Blender's own operator, enables
-it, and checks that dbb_format's compiled module loads from there, its submodules are registered under their old
+it, and checks that the compiled module dbb_format loads from there, its submodules are registered under their old
 names with no .py left for them, and they work.
 
 Run: cargo xtask blender-run --version all tests/blender/check_ext_zip.py   (exit 0 = installed and working)
@@ -34,13 +34,11 @@ def main():
         bpy.ops.extensions.package_install_files(repo="user_default", filepath=info["zip"], enable_on_install=True)
         checks["enabled"] = addon_utils.check(EXT)[1]
         pkg = importlib.import_module(EXT + ".dbb_format")
-        core = pkg._core
-        folder = os.path.dirname(pkg.__file__)
-        info["core"] = core.__file__
-        info["modules"] = list(core.MODULES)
-        checks["core_from_profile"] = os.path.normcase(core.__file__).startswith(os.path.normcase(user))
-        checks["registered"] = all(sys.modules.get(f"{EXT}.dbb_format.{m}") is getattr(core, m) for m in core.MODULES)
-        checks["no_py_left"] = not any(os.path.exists(os.path.join(folder, m + ".py")) for m in core.MODULES)
+        info["module"] = pkg.__file__
+        info["modules"] = list(pkg.MODULES)
+        checks["module_from_profile"] = os.path.normcase(pkg.__file__).startswith(os.path.normcase(user))
+        checks["registered"] = all(sys.modules.get(f"{EXT}.dbb_format.{m}") is getattr(pkg, m) for m in pkg.MODULES)
+        checks["one_file"] = not os.path.exists(os.path.join(os.path.dirname(pkg.__file__), "dbb_format"))
         axes = importlib.import_module(EXT + ".dbb_format.axes")
         formula = importlib.import_module(EXT + ".dbb_format.formula")
         schema = importlib.import_module(EXT + ".dbb_format.schema")

@@ -34,7 +34,7 @@ fn daz_log_rel() -> PathBuf {
 }
 /// The extension's compiled module, under its folder (plan item 29).
 fn core_module_rel() -> PathBuf {
-    Path::new(EXT_ID).join("dbb_format").join(if cfg!(windows) { "_core.pyd" } else { "_core.abi3.so" })
+    Path::new(EXT_ID).join(if cfg!(windows) { "dbb_format.pyd" } else { "dbb_format.abi3.so" })
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

@@ -19,8 +19,10 @@ File > Import > Motion for Daz Figure: a Mixamo (FBX, BVH) or other BVH motion k
 Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 """
 
+import importlib
 import json
 import os
+import sys
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
@@ -53,11 +55,17 @@ def _show_load_error(message):
     bpy.app.timers.register(popup, first_interval=1.0)
 
 
+# dbb_format, the compiled module, loads first: a failure is reported, not hidden. (`from . import dbb_format` calls a
+# missing file a circular import.)
 try:
-    from . import dbb_format  # noqa: F401  (its compiled module loads first: a failure is reported, not hidden)
+    importlib.import_module(".dbb_format", __package__)
 except ImportError as _e:
-    _show_load_error(str(_e))
-    raise
+    _message = (f"Ferry's compiled module (dbb_format) did not load: {str(_e).rstrip('.。')}. It is built for 64-bit "
+                f"Windows and Linux (this is {sys.platform}); on Windows, Smart App Control or an antivirus may block it "
+                f"(README).")
+    _show_load_error(_message)
+    # name: Blender's addon_utils.enable reads it (it fails on None)
+    raise ImportError(_message, name=__name__ + ".dbb_format", path=_e.path) from _e
 
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, motion, rigify_rig, shapes
 from .dbb_format import ifacialmocap, retarget

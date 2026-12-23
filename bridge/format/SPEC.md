@@ -5,10 +5,9 @@ writes DSON assets (`.dsf` morphs, `.duf` shape and pose presets) and displaceme
 directory, and
 clothing made in Blender (`.duf` props) into the package, with a package that lists them, which Daz Studio reads.
 
-The reference implementation is `crates/dbb-format` (Rust; the Python package `src/dbb_format/` gives it to Blender and
-the tools) and what of `src/dbb_format/` is still Python. The record tables below are parsed by
-`crates/dbb-format/tests/spec_sync.rs` and must match `RECORDS` in `crates/dbb-format/src/schema.rs`: change both
-together.
+The reference implementation is `crates/dbb-format` (Rust); `crates/dbb-format-py` makes it the Python module
+`dbb_format` for Blender and the tools. The record tables below are parsed by `crates/dbb-format/tests/spec_sync.rs`
+and must match `RECORDS` in `crates/dbb-format/src/schema.rs`: change both together.
 
 ## Package layout
 

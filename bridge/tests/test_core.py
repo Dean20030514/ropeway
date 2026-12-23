@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""dbb_format._core, the compiled module (plan item 29): its modules stand where the Python modules stood, with their
+"""dbb_format, the compiled module (plan item 29): its modules stand where the Python modules stood, with their
 names, signatures, Python types and exceptions. What the functions compute is tested in Rust
 (crates/dbb-format/tests); this file tests what only Python sees."""
 
@@ -24,8 +24,7 @@ import unittest
 import _support
 import _synth as synth
 import dbb_format
-from dbb_format import (_core, animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights,
-                        mailbox, material, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders,
+from dbb_format import (animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights, mailbox, material, package, png, pointcache, pose, retarget, rotation, schema, shells, sliders,
                         strands, subd)
 
 MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
@@ -237,27 +236,36 @@ CUBE = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3
 
 class ModulesTest(unittest.TestCase):
     def test_registered_where_the_python_modules_were(self):
-        self.assertEqual(_core.MODULES, MODULES)
+        self.assertEqual(dbb_format.MODULES, MODULES)
         for name in MODULES:
-            module = getattr(_core, name)
+            module = getattr(dbb_format, name)
             full = f"dbb_format.{name}"
             self.assertEqual(module.__name__, full)
             self.assertIs(sys.modules[full], module, full)
-            self.assertIs(getattr(dbb_format, name), module)
             self.assertIs(importlib.import_module(full), module)
             self.assertFalse(hasattr(module, "__file__"), f"{full} is a Python file, not the Rust module")
 
-    def test_old_python_files_gone(self):
-        """A dbb_format/<name>.py next to the Rust module would be shadowed, never run: none is left."""
-        folder = os.path.dirname(dbb_format.__file__)
-        for name in MODULES:
-            self.assertFalse(os.path.exists(os.path.join(folder, name + ".py")), name)
+    def test_one_file(self):
+        """dbb_format is the module `cargo xtask pymodule` built, not a folder left from before plan item 29.4 (one with
+        an __init__.py would be imported instead)."""
+        src = os.path.join(_support.ROOT, "src")
+        name = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
+        self.assertTrue(os.path.samefile(dbb_format.__file__, os.path.join(src, name)), dbb_format.__file__)
+        self.assertFalse(os.path.exists(os.path.join(src, "dbb_format")))
+
+    def test_top_level_names(self):
+        names = {"schema": ["FORMAT", "FORMAT_VERSION", "is_compatible", "validate_manifest", "validate_object",
+                            "validate_package_data"],
+                 "package": ["Package", "PackageError", "new_manifest", "read_package", "write_package"]}
+        self.assertEqual(sorted(dbb_format.__all__), sorted(n for public in names.values() for n in public))
+        for module, public in names.items():
+            for name in public:
+                self.assertIs(getattr(dbb_format, name), getattr(getattr(dbb_format, module), name), name)
 
     def test_submodule_imports(self):
         from dbb_format.subd import grid  # noqa: PLC0415  (the form the other modules use)
         self.assertIs(grid, subd.grid)
-        # a Python module that imports a Rust one gets the registered module; so did one inside the package, as synth
-        # was until plan item 29.4
+        # every way to import one gives the registered module, relative imports as the extension's files write them too
         self.assertIs(_support.schema, schema)
         inside = {"__name__": "dbb_format.other", "__package__": "dbb_format"}
         exec("from . import package, subd", inside)

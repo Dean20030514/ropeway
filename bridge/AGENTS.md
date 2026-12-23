@@ -31,9 +31,8 @@ and when.
   `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `cargo xtask build-blender-ext --out <folder>`
   (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; `xtask/src/blender_ext.rs` is there; replaced
   `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
-  `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, and from `src/` `package.write_package(folder, manifest, objects)`,
-  `synth.cube_figure_package`, `camera`, `look_at`, `add_cube_lights`, `mixamo_skeleton(prefix)`,
-  `random_motion(skeleton, rng, frames)` and `bvh_text(skeleton, motion)` (its plan item 51, 2026-12-17), the `pub const FORMAT_VERSION: &str = "...";`
+  `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, `cargo xtask synth bvh <file>` (prints `joints`, `frames`, `fps`)
+  and `synth package cameras|lights <folder>` (plan item 29.4), the `pub const FORMAT_VERSION: &str = "...";`
   line of `crates/dbb-format/src/schema.rs` (read by a regex; `schema.py`'s `FORMAT_VERSION = "..."` line until plan
   item 29.2), `schema.PROJECTIONS`, `SMOOTHING_TYPES`, `FACE_GROUPS` (it parsed them out of `schema.py`), and
   `cargo xtask validate <folder> [--strict]` (replaced `python -I tools/validate.py <folder>`, plan item 29.2; its
@@ -57,7 +56,7 @@ tools from the repository root. Exit code 0 = pass.
 | When | Command |
 |---|---|
 | Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `.github/workflows/ci.yml`; Blender's folders: `xtask/src/blender.rs`, `DBB_BLENDER_ROOT`) |
-| Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format/_core.pyd`, Linux `_core.abi3.so`; not committed; a Python that imported `dbb_format` from `src/` keeps it locked on Windows) |
+| Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format.pyd`, Linux `dbb_format.abi3.so`; not committed; a Python that imported it from `src/` keeps it locked on Windows) |
 | One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
@@ -70,11 +69,10 @@ tools from the repository root. Exit code 0 = pass.
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `python -I tests/accept_release.py [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
 | The installer, from the repository | `cargo run -p ferry-install -- install\|uninstall\|status\|diagnose --package <release folder> [--skip scripts,plugin,blender]` (Rust, `packaging/installer`, plan item 22; `diagnose` is read only, plan item 30; the real setup: ask first, `status` and `diagnose` too, they start the real Blenders. Tests add `--data`, `--content-dir`, `--daz-plugins`, `--appdata` (temp folders) and set `BLENDER_USER_RESOURCES`; a step not redirected is refused; test mode reads no real Daz settings, Daz log, Smart App Control state or Code Integrity log. `cargo test -p ferry-install --test install_cmd -- --ignored` runs `diagnose` against real Blender 5.2 and 5.3, test profiles only: heavy) |
 
-- `src/dbb_format/` will be bundled into the Blender extension: standard library and its compiled module `_core` only,
-  code that runs on Python 3.13 (Blender 5.2/5.3 ship 3.13.13; the system Python is newer), relative imports only, no
-  `bpy`. Modules moved to Rust (plan item 29; `_core.MODULES`) live in `crates/dbb-format` (logic, `cargo test`) and
-  `crates/dbb-format-py` (Python names and types, `tests/test_core.py`); `__init__.py` registers them under their old
-  names. A changed binding needs `cargo xtask pymodule` before the Python tests see it.
+- The Python module `dbb_format` (plan item 29) is Rust: `crates/dbb-format` (logic, `cargo test`) and
+  `crates/dbb-format-py` (Python names and types, `tests/test_core.py`; it puts its submodules into `sys.modules`). A
+  changed binding needs `cargo xtask pymodule` before the Python tests see it. Python code runs on 3.13 (Blender
+  5.2/5.3 ship 3.13.13; the system Python is newer).
 - Generated test data comes from `crates/dbb-synth` (plan item 29.4): Rust tests call it, Python and Blender tests
   `import _synth as synth` (`tests/_synth.py`), which runs `bridge-xtask synth call`: after changing the crate,
   `cargo build -p bridge-xtask` before a Python test run by hand (`check` and `blender-run` use the program they are).
@@ -86,10 +84,9 @@ tools from the repository root. Exit code 0 = pass.
   looking at such files again (read only, never copied into the repository).
 - DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
-- `blender/dbb_bridge` gets `src/dbb_format` copied in when built (`cargo xtask build-blender-ext`, with the compiled
-  module it builds), without `synth.py` (test data; the extension must not import it); never import from `src/` in
-  the extension by path. An `ImportError` raised while the extension loads needs a `name` (Blender's
-  `addon_utils.enable` fails on `None`).
+- `blender/dbb_bridge` gets the compiled module when built (`cargo xtask build-blender-ext`): import it relatively
+  (`from .dbb_format import ...`), never from `src/` by path. An `ImportError` raised while the extension loads needs a
+  `name` (Blender's `addon_utils.enable` fails on `None`).
 
 ## Repository conventions
 
@@ -150,7 +147,7 @@ tools from the repository root. Exit code 0 = pass.
 | File | Read when |
 |---|---|
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | How a finished item (1–15, 17–28, 29.1–29.3, 30, 31, 33, 34, 35.0, 36, 39), item 16 before its pause or the dropped item 32 was scoped, accepted or measured, its known limitations, or a user answer ("已答复" 1–57). Comments that cite `plan.md "已答复"` or an old item mean this file. |
+| `docs/ai/agents/history.md` | How a finished item (1–15, 17–31, 33, 34, 35.0, 36, 39), item 16 before its pause or the dropped item 32 was scoped, accepted or measured, its known limitations, or a user answer ("已答复" 1–57). Comments that cite `plan.md "已答复"` or an old item mean this file. |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, motion files and retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |

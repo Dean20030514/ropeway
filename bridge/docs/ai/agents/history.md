@@ -1286,6 +1286,21 @@
 - 2026-12-18 改（用户批准，“已答复”第 54 条；调研第 19 节）：`tools/fake_ifacialmocap.py` 从 29.3 挪到 29.4，和 `synth` 一起换：它的帧来自 `synth.capture_curves`，Rust 版要 `synth` 的样本和发出内容的记录，`tests/blender/test_ifacialmocap_synth.py` 对时间敏感。29.3 分四次提交：C1 SHA-1 加 `pose`、`camera`、`sliders`、`dson`；C2 `arkit`、`facecap`、`ifacialmocap`、`animation`；C3 `material`；C4 `mailbox`（接到 `daz/plugin/mailbox`，在第 32 项前）。`sliders.property_name` 的 SHA-1、`dson.file_url` 的转义（同 `urllib.parse.quote`，DazBlenderMCP 依赖）要逐位一致。
 - 29.3 的完成记录（C1–C4，和旧版的差异）2026-12-23 挪到了 `history.md`。
 
+#### 29.4 `synth` 和假手机改成 Rust，`dbb_format` 变成编好的模块（2026-12-23 完成）
+
+- 范围和做法（用户 2026-12-17 确认的范围，“已答复”第 46、54 条；做法 2026-12-23 按 `docs/调研-2026-12.md` 第 20 节细化，没有偏离）：
+  1. 新 crate `crates/dbb-synth`（4,859 行，含测试），`cargo xtask synth call|constants|bvh|package|phone`。Python 的随机数用自己写的同一种算法（MT19937），数值逐位相同。
+  2. Blender 和 Python 的测试经 `tests/_synth.py` 调它；`dbb-format` 的 Rust 测试直接用这个 crate，不再先写样本文件（`tests/fixture_*.py`、`synth_fixtures.py` 删了）。
+  3. 扩展里只剩一个文件 `dbb_bridge/dbb_format.pyd`（Linux 是 `dbb_format.abi3.so`），开发时在 `src/dbb_format.pyd`；子模块由模块自己登记进 `sys.modules`；载入失败的说明在扩展的 `__init__.py`；清单加了 `platforms`。
+  4. DazBlenderMCP 的实测驱动里用 `synth` 的三处（51、5a 的相机和灯光）同一次改动里换成命令。
+- 验收：
+  1. 删 Python 之前比了 5,220 次调用（每个函数和常量），没有一处不同；任一边改坏一处，比较就变红。`cargo xtask check` 两边都过；`tests/blender` 的 40 个在 5.2.6、5.3.1 全过，第一步和第二步之后各跑一遍；mcp 的 `accept blender 51`、`5a`、`5b` 是 55、55、59 条全过。
+  2. 扩展 zip 能构建，装进临时配置可用（`check_ext_zip.py`）；模块文件是垃圾或缺失时，启用扩展报 “Ferry's compiled module (dbb_format) did not load” 加原因（`test_core_load.py`，两种都测）；`ferry-install diagnose` 的真实 Blender 测试也过。负向对照：去掉 `sys.modules` 登记，`test_core.py` 有 3 个错误；留着带 `__init__.py` 的旧文件夹，它也变红，`cargo xtask pymodule` 会把旧文件夹删掉。
+  3. 仓库里没有 `src/dbb_format/*.py` 和 `tools/fake_ifacialmocap.py` 了。
+- 没验的：Linux 上的模块和 `platforms` 的效果，等下一次 CI；`.github/workflows/ci.yml` 第 5 行的注释还是旧路径，和 68.2 的 CI 改动一起改（动 CI 先问用户）。
+- 代价：测试每次调用起一个进程，约 17 毫秒；用得最多的 `test_rigify_hands_synth.py` 从约 83 秒变成约 92 秒。
+- 顺带修了一个测试：`test_ifacialmocap_synth.py` 的 `first_recording_steady` 在改之前就会偶发变红（旧版 6 次里 1 次，换 Rust 后 14 次里 4 次）。原因是它模拟的卡顿写着 50 毫秒，实际是 55 毫秒，等着的最新一帧有时超过半格，录制就跳一格。改回 50 毫秒后 12 次全过，两个负向对照照样变红。
+
 #### 第 30–32 项（2026-12-17 起草，同日确认）
 
 用户 2026-12-17 在对话里选了候选第 15、9、5 条（“已答复”第 40 条），同日确认对话里的草稿，排在第 29 项之后，按第 30、31、32 项的顺序做（“已答复”第 43 条）。调研见 `docs/调研-2026-12.md` 第 17 节。交换格式预计不变；第 32 项要改 SPEC.md “Mailbox”，开工前先问 DazBlenderMCP。

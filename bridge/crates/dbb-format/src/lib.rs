@@ -3,7 +3,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! Ferry's exchange format library (plan item 29): what `src/dbb_format` did in Python, moved to Rust one batch at a
-//! time; `crates/dbb-format-py` makes it the Python module `dbb_format._core`, with the old module names and functions.
+//! time; `crates/dbb-format-py` makes it the Python module `dbb_format`, with the old module names and functions.
 //!
 //! The modules keep the Python modules' names and do their arithmetic as Python did ([`num`]: Python's int and float,
 //! `sum()`, `**`, `%`, `min`/`max`, the `math` functions through the same C library, the same float formatting), in

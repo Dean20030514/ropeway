@@ -12,7 +12,7 @@
 //! add no undo step; Edit Mode and a disabled DazBlenderBridge are refused; the import makes what the package holds,
 //! as DazBlenderBridge's importer does with its defaults, and one undo takes all of it back; an importer that fails
 //! part-way (a planted failure) leaves nothing behind. Cameras (DazBlenderBridge 0.4.0, its plan item 19.1; skipped
-//! with an older --bridge): a package of two cameras, written with --bridge's own dbb_format, makes camera rows with
+//! with an older --bridge): a package of two cameras, written by --bridge's `cargo xtask synth`, makes camera rows with
 //! their package ids, the active one the scene camera at its render size (set_camera false leaves the scene camera
 //! alone), one undo takes it back, and an importer that fails after setting the scene camera leaves the scene camera,
 //! render size and pixel aspect as they were (negative control: with the scene settings list as it was before, they
@@ -27,8 +27,8 @@
 //! Undo bookkeeping as in crate::accept::scene: run_blender_python pushes an undo step of its own after its code.
 
 use super::blender5::{
-    BRIDGE, Options, STATE, T5, busy_seen, catalog_order, listed, literal, newest, options, presence, scene, window_run,
-    write_record,
+    BRIDGE, Options, STATE, T5, bridge_synth, busy_seen, catalog_order, listed, literal, newest, options, presence, scene,
+    window_run, write_record,
 };
 use super::scene::{Tester, allow_python, diff, first, path_text, refusals};
 use crate::live::blender::Run;
@@ -284,17 +284,9 @@ fn imports(t: &mut T5) {
 
 // ---------------------------------------------------------------- cameras (DazBlenderBridge 0.4.0)
 
-/// Two cameras, the second active, written with --bridge's dbb_format; false when it predates cameras.
+/// Two cameras, the second active, written by --bridge's `synth`; false when it has none.
 fn camera_package(t: &T5, folder: &Path) -> bool {
-    let code = "from dbb_format import package, synth\n\
-                if not hasattr(synth, 'camera'):\n    print('none')\n    sys.exit(0)\n\
-                manifest, _ = synth.cube_figure_package()\nmanifest['objects'] = []\n\
-                manifest['cameras'] = [\n\
-                    synth.camera('Cam_A', synth.look_at([0.0, 160.0, 400.0], [0.0, 100.0, 0.0]), size=(640, 360)),\n\
-                    synth.camera('Cam_B', synth.look_at([300.0, 150.0, 300.0], [0.0, 100.0, 0.0]), size=(500, 500),\n\
-                                 active=True)]\n\
-                package.write_package(sys.argv[2], manifest, {})\nprint('written')";
-    super::blender5::bridge_python(&t.bridge, code, &[folder]) == "written"
+    bridge_synth(&t.bridge, &["package", "cameras", &path_text(folder)]).is_some()
 }
 
 /// (result, [state, camera] after the import, the same after one undo), read in one call.
@@ -312,7 +304,7 @@ fn cameras(t: &mut T5) {
     let folder = t.t.inst.folder.join("cameras");
     if !camera_package(t, &folder) {
         let bridge = path_text(&t.bridge);
-        t.keep(" cameras", json!(format!("skipped: {bridge} predates cameras (its plan item 19.1)")));
+        t.keep(" cameras", json!(format!("skipped: {bridge} has no `cargo xtask synth` (its plan item 29.4)")));
         println!("{}: cameras skipped, DazBlenderBridge at {bridge} has none", t.t.label);
         return;
     }
@@ -388,14 +380,10 @@ fn cameras(t: &mut T5) {
 
 // ---------------------------------------------------------------- lights and world (DazBlenderBridge 0.4.0)
 
-/// The cube figure with DazBlenderBridge's four test lights, Iray's environment and tone mapper, written with
-/// --bridge's dbb_format; false when it predates lights.
+/// The cube figure with DazBlenderBridge's four test lights, Iray's environment and tone mapper, written by --bridge's
+/// `synth`; false when it has none.
 fn light_package(t: &T5, folder: &Path) -> bool {
-    let code = "from dbb_format import package, synth\n\
-                if not hasattr(synth, 'add_cube_lights'):\n    print('none')\n    sys.exit(0)\n\
-                manifest, objects = synth.add_cube_lights(*synth.cube_figure_package())\n\
-                package.write_package(sys.argv[2], manifest, objects)\nprint('written')";
-    super::blender5::bridge_python(&t.bridge, code, &[folder]) == "written"
+    bridge_synth(&t.bridge, &["package", "lights", &path_text(folder)]).is_some()
 }
 
 /// (result, [state, world] after the import, the same after one undo), read in one call.
@@ -418,7 +406,7 @@ fn lights(t: &mut T5) {
     let folder = t.t.inst.folder.join("lights");
     if !light_package(t, &folder) {
         let bridge = path_text(&t.bridge);
-        t.keep(" lights", json!(format!("skipped: {bridge} predates lights (its plan item 19.2)")));
+        t.keep(" lights", json!(format!("skipped: {bridge} has no `cargo xtask synth` (its plan item 29.4)")));
         println!("{}: lights skipped, DazBlenderBridge at {bridge} has none", t.t.label);
         return;
     }

@@ -7,6 +7,5 @@ release/
 /target/
 *.blend1
 *.tmp
-# built by `cargo xtask pymodule` (plan item 29)
-/src/dbb_format/_core.pyd
-/src/dbb_format/_core.abi3.so
+# the compiled module dbb_format, built by `cargo xtask pymodule` (plan item 29); nothing else goes there
+/src/

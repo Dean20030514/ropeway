@@ -10,7 +10,7 @@
 #   the Blender extension's mailbox.pyd (mailbox, pyd) and its development tools (mcp-xtask, never shipped).
 # - bridge\ (Ferry): its development tools (bridge-xtask, never shipped), the installer (ferry-install.exe), the Daz
 #   Studio plugin's mailbox core (a static library the plugin DLL links), and the exchange format library with its
-#   Python module (dbb_format._core in the Blender extension) and the test data made with it (dbb-synth, never shipped).
+#   Python module (dbb_format in the Blender extension) and the test data made with it (dbb-synth, never shipped).
 # - crates\: code both sides share (root plan item 57), packages dazblender-*: SHA-256 (dazblender-sha256), zip archives
 #   (dazblender-zip), the Windows calls (dazblender-win) and the isolated Daz Studio driver behind both sides' `cargo
 #   xtask daz-run` (dazblender-daz-run). They use only what both sides allow (serde_json, flate2, windows-sys) and

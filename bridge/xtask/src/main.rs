@@ -25,7 +25,7 @@ const USAGE: &str = "usage: cargo xtask <command> [options]
       cargo test, the Python module (pymodule), then every tests/test_*.py with this Python and the Python inside
       Blender 5.2 and 5.3
   pymodule
-      crates/dbb-format-py built into src/dbb_format/_core.pyd (Windows) or _core.abi3.so (Linux)
+      crates/dbb-format-py built into src/dbb_format.pyd (Windows) or src/dbb_format.abi3.so (Linux)
   build-blender-ext [--out <folder>] [--zip]
       the Blender extension into <folder>/dbb_bridge (default build/), its module built; --zip: Blender 5.3 checks
       and zips it into dist/ (heavy)

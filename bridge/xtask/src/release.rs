@@ -655,7 +655,7 @@ mod tests {
         fn ext(&self, extra: Option<&str>) {
             let mut z = zip::ZipWriter::new(Vec::new());
             z.add("blender_manifest.toml", b"id = 'dbb_bridge'\n").unwrap();
-            z.add("dbb_format/__init__.py", b"").unwrap();
+            z.add("dbb_format.pyd", b"").unwrap();
             if let Some(name) = extra {
                 z.add(name, b"").unwrap();
             }
@@ -717,9 +717,9 @@ mod tests {
     #[test]
     fn inside_the_extension_zip() {
         let p = package();
-        p.ext(Some("dbb_format/__pycache__/schema.cpython-313.pyc"));
+        p.ext(Some("__pycache__/importer.cpython-313.pyc"));
         p.sums();
-        assert!(audit(&p.dir).iter().any(|q| q.contains(":dbb_format/__pycache__")));
+        assert!(audit(&p.dir).iter().any(|q| q.contains(":__pycache__")));
     }
 
     #[test]

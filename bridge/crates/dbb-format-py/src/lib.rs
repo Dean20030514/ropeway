@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `dbb_format._core`: the Python face of `crates/dbb-format` (plan item 29). Each submodule keeps the name, the
-//! functions, the constants and the exceptions of the Python module it replaced; `src/dbb_format/__init__.py`
-//! registers them as `dbb_format.<name>`. Arguments are read as the Python code read them (unpacking, indexing,
+//! The Python module `dbb_format`: the Python face of `crates/dbb-format` (plan item 29). Each submodule keeps the
+//! name, the functions, the constants and the exceptions of the Python module it replaced, and stands in
+//! `sys.modules` as `dbb_format.<name>`. Arguments are read as the Python code read them (unpacking, indexing,
 //! `float()`), numbers keep Python's int/float distinction ([`Num`]); what comes back is plain Python data.
 
 use dbb_format::num::Num;
@@ -319,8 +319,11 @@ pub(crate) fn bytes_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     Ok(b.cast::<PyBytes>()?.as_bytes().to_vec())
 }
 
+/// Exchange package format shared by the "Daz to Blender" and "Blender to Daz" plugins (format/SPEC.md).
+// not named dbb_format: #[pymodule] makes a `mod` of the function's name, which would hide the crate dbb_format
 #[pymodule]
-fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pyo3(name = "dbb_format")]
+fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     // by batch of plan item 29: 29.1, 29.2, 29.3
     let subs = [
@@ -349,11 +352,31 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
         material::module(py)?,
         mailbox::module(py)?,
     ];
+    // A compiled module is no package: `import dbb_format.axes` finds a submodule only through sys.modules, under the
+    // name this module was imported by (dbb_format in the tests, bl_ext.user_default.dbb_bridge.dbb_format in Blender).
+    let full = m.name()?.to_string();
+    let loaded = py.import("sys")?.getattr("modules")?;
     let mut names = Vec::new();
     for sub in &subs {
-        names.push(sub.name()?.to_string());
+        let name = sub.name()?.to_string();
         m.add_submodule(sub)?;
+        let path = format!("{full}.{name}");
+        sub.setattr("__name__", &path)?; // after add_submodule, which takes the attribute's name from it
+        loaded.set_item(&path, sub)?;
+        names.push(name);
+    }
+    for (from, public) in PUBLIC {
+        for name in public {
+            m.add(*name, m.getattr(from)?.getattr(*name)?)?;
+        }
     }
     m.add("MODULES", PyTuple::new(py, names)?)?;
-    Ok(())
+    // `add` lists every name in __all__
+    m.setattr("__all__", PyList::new(py, PUBLIC.map(|(_, public)| public).concat())?)
 }
+
+/// What `dbb_format` itself has, from its submodules
+const PUBLIC: [(&str, &[&str]); 2] = [
+    ("schema", &["FORMAT", "FORMAT_VERSION", "is_compatible", "validate_manifest", "validate_object", "validate_package_data"]),
+    ("package", &["Package", "PackageError", "new_manifest", "read_package", "write_package"]),
+];

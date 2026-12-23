@@ -33,7 +33,7 @@
 //! Undo bookkeeping as in crate::accept::scene: run_blender_python pushes an undo step of its own after its code.
 
 use super::blender5::{
-    Options, Step, T5, bridge_python, busy_seen, catalog_order, listed, literal, newest, options, scene, window_run,
+    Options, Step, T5, bridge_synth, busy_seen, catalog_order, listed, literal, newest, options, scene, window_run,
     write_record,
 };
 use super::blender5b::{ARMATURE, MESH, compare, export, normpath, read_manifest, state5b, tester};
@@ -78,21 +78,6 @@ def _state51():
                             for p in o.pose.bones])
     out["hip"] = _hip()
     return out
-"#;
-
-// DazBlenderBridge's own test data: the motion files (argv: DazBlenderBridge's src, then the three files)
-const MAKE_FILES: &str = r#"
-import json, random
-from dbb_format import synth
-skeleton = synth.mixamo_skeleton()
-motion = synth.random_motion(skeleton, random.Random(51))
-with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as f:
-    f.write(synth.bvh_text(skeleton, motion))
-with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as f:
-    f.write("HIERARCHY\nROOT mixamorig:Hips\n{\n  OFFSET 0 0\n")
-with open(sys.argv[4], "w", encoding="utf-8", newline="\n") as f:
-    f.write("not a motion\n")
-print(json.dumps({"joints": len(skeleton), "frames": len(motion), "fps": synth.MOTION_FPS}))
 "#;
 
 // DazBlenderBridge's motion module called directly, as apply_motion calls it, then the file's armature removed
@@ -201,9 +186,12 @@ fn prepare(t: &mut T5) {
     let folder = t.t.inst.folder.join("motion");
     fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let (walk, broken, txt) = (folder.join("walk.bvh"), folder.join("broken.bvh"), folder.join("walk.txt"));
-    let made = bridge_python(&t.bridge, MAKE_FILES, &[&walk, &broken, &txt]);
+    let made = bridge_synth(&t.bridge, &["bvh", &path_text(&walk)])
+        .unwrap_or_else(|| panic!("Problem: {} has no `cargo xtask synth` (its plan item 29.4)", t.bridge.display()));
     let made: Value = serde_json::from_str(&made).unwrap_or(json!(made));
-    for (k, p) in [("walk", &walk), ("broken", &broken), ("txt", &txt), ("missing", &folder.join("run.fbx"))] {
+    for (path, text) in [(&broken, "HIERARCHY\nROOT mixamorig:Hips\n{\n  OFFSET 0 0\n"), (&txt, "not a motion\n")] {
+        fs::write(path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    }    for (k, p) in [("walk", &walk), ("broken", &broken), ("txt", &txt), ("missing", &folder.join("run.fbx"))] {
         t.carry.insert(k.into(), json!(path_text(p)));
     }
     let hip = t.py(&format!("{}{}", state51(), prepare_code()));

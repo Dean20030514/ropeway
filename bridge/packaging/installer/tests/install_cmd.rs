@@ -135,9 +135,9 @@ fn diagnose_sees_the_compiled_module_fail_in_real_blender() {
     }
     for v in ["5.2", "5.3"] {
         let extension = p.root.join("profiles").join(v).join("extensions").join("user_default").join("dbb_bridge");
-        let core = extension.join("dbb_format").join("_core.pyd");
-        assert!(core.is_file(), "{}", core.display());
-        fs::write(&core, [1u8; 64]).unwrap();
+        let module = extension.join("dbb_format.pyd");
+        assert!(module.is_file(), "{}", module.display());
+        fs::write(&module, [1u8; 64]).unwrap();
     }
     let (code, out) = run(&["diagnose"]);
     assert_eq!(code, 1, "{out}");

@@ -1084,8 +1084,8 @@ fn diagnose_code_integrity() {
     set(vec![ci_event(&dll, later, "VerifiedAndReputableDesktop")]);
     assert_eq!(diagnose_run(&c, &env).0, 0);
     // another policy, and the extension's compiled module
-    let module = c.profile(&env, "5.3").join("extensions").join("user_default").join(EXT_ID).join("dbb_format").join(
-        if cfg!(windows) { "_core.pyd" } else { "_core.abi3.so" },
+    let module = c.profile(&env, "5.3").join("extensions").join("user_default").join(EXT_ID).join(
+        if cfg!(windows) { "dbb_format.pyd" } else { "dbb_format.abi3.so" },
     );
     set(vec![ci_event(&module, later, "Contoso Lockdown")]);
     let (code, out) = diagnose_run(&c, &env);

@@ -145,24 +145,19 @@ pub fn bridge_cargo(bridge: &Path) -> Command {
     cmd
 }
 
-/// Python run with DazBlenderBridge's src folder on its path, its argv after `-c` the `args`: its standard output.
-/// DazBlenderBridge's package writer and synthetic records are called from Python (its dbb_format; since its plan
-/// item 29.1 that needs its compiled module, `cargo xtask pymodule` there), so the drivers call them.
-pub fn bridge_python(bridge: &Path, code: &str, args: &[&Path]) -> String {
-    let out = Command::new("python")
-        .arg("-I")
-        .arg("-c")
-        .arg(format!("import sys\nsys.path.insert(0, sys.argv[1])\n{code}"))
-        .arg(bridge.join("src"))
-        .args(args)
-        .output()
-        .unwrap_or_else(|e| panic!("python: {e}"));
-    if !out.status.success() {
-        panic!("Problem: python with DazBlenderBridge: {}", clip(&String::from_utf8_lossy(&out.stderr), 800));
+/// `cargo xtask synth <args>` in DazBlenderBridge's folder: its generated test data (its plan item 29.4). What it
+/// printed; None when that DazBlenderBridge (an older `--bridge`) has no such command.
+pub fn bridge_synth(bridge: &Path, args: &[&str]) -> Option<String> {
+    let out = bridge_cargo(bridge).args(["xtask", "synth"]).args(args).output().unwrap_or_else(|e| panic!("cargo: {e}"));
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.code() == Some(2) && !text.contains("synth") {
+        return None; // its usage text does not know the command
     }
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    if !out.status.success() {
+        panic!("Problem: DazBlenderBridge's synth {args:?}: {text} {}", clip(&String::from_utf8_lossy(&out.stderr), 800));
+    }
+    Some(text)
 }
-
 /// Sets `stop` when dropped: the presence watcher ends even when the call it watches panics.
 struct Stop<'s>(&'s AtomicBool);
 

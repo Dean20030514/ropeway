@@ -1296,7 +1296,8 @@ the fastest of three imports into an empty scene:
   frame slot in its first recording (`first_recording_steady`, gap 0.8 instead of 0.4) in 3 of 5 runs on 5.3, against
   0 of 6 runs of the code before 15.3 and 0 of 3 of 15.3 with the collector on. The live receiver places frames by
   arrival time (`ifacialmocap.slots`), so a main-thread pause of a full collection on top of the test's simulated
-  stalls skips a slot.
+  stalls skips a slot. Any pause does when the newest frame waiting is over half a slot (8.3 ms) old by the time it is
+  read: 55 ms did in 5 of 20 runs, 50 ms (three frame times) in 0 of 12 (2026-12-23).
 - Reading in Rust (plan item 29.2, 2026-12-17, run `20261217-160458-Perf`, 5.2.6 and 5.3.1, the fastest of three on
   an idle machine): `read_package(folder, buffers=True)` (the arrays as `arrays.Buffer`, made into Blender's buffers
   by `dbb_format.arrays` without Python lists) 0.050 and 0.063 s against 0.446 and 0.441 s for the Python reader;

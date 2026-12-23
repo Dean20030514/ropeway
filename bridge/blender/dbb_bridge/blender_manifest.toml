@@ -9,6 +9,8 @@ type = "add-on"
 tags = ["Import-Export", "Pipeline"]
 
 blender_version_min = "5.2.0"
+# what the compiled module dbb_format is built for (xtask/src/pymodule.rs)
+platforms = ["windows-x64", "linux-x64"]
 
 license = ["SPDX:GPL-3.0-or-later"]
 copyright = ["2026 Dean20030514"]

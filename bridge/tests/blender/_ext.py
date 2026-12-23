@@ -50,8 +50,8 @@ sys.path.append(os.path.join(ROOT, "tests"))  # _support and _synth (after the r
 
 EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs EXT_ID
 MODULE = "bl_ext.user_default." + EXT_ID
-# the module file of dbb_format inside the extension, on this platform (xtask/src/pymodule.rs file_name)
-CORE_FILE = "_core.pyd" if sys.platform == "win32" else "_core.abi3.so"
+# the compiled module dbb_format inside the extension, on this platform (xtask/src/pymodule.rs file_name)
+MODULE_FILE = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
 # DBB_TEST_INSTALLED=1 (cargo xtask blender-run with DBB_BLENDER_PROFILES): the release installer put the extension into
 # this profile; use that copy, never the repository's. Whether the preferences enabled it is read before any test
 # script resets them (read_factory_settings).
@@ -94,7 +94,7 @@ def install():
         if not os.path.isfile(os.path.join(repo, EXT_ID, "blender_manifest.toml")):
             raise RuntimeError(f"installed mode: no {EXT_ID} in {repo}")
     elif repo not in _ASSEMBLED:
-        # once per process: Windows keeps the loaded _core.pyd locked, so copying again (scripts that start fresh
+        # once per process: Windows keeps the loaded dbb_format.pyd locked, so copying again (scripts that start fresh
         # with read_factory_settings) could not replace it; the tree does not change during a run
         copy_extension(repo)
         _ASSEMBLED.append(repo)

@@ -3,11 +3,10 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask build-blender-ext [--out <folder>] [--zip]` (plan item 25.2): the Blender extension, written to
-//! <folder>/dbb_bridge (default build/; an older one there is removed first): blender/dbb_bridge with a copy of
-//! src/dbb_format inside it, without synth.py (the generated test data only tests use) and Python's caches, and
-//! dbb_format's compiled module (plan item 29), built here and copied from target/: not the copy in src/dbb_format,
-//! which a Python process that imported dbb_format from src/ keeps open on Windows. The other platform's module
-//! (`_core.abi3.so` here, `_core.pyd` on Linux) comes from src/dbb_format when it is there. Blender's build skips
+//! <folder>/dbb_bridge (default build/; an older one there is removed first): blender/dbb_bridge without Python's
+//! caches, and in it the compiled module dbb_format (plan item 29), built here and copied from target/: not the copy in
+//! src/, which a Python process that imported dbb_format from there keeps open on Windows. The other platform's module
+//! (`dbb_format.abi3.so` here, `dbb_format.pyd` on Linux) comes from src/ when it is there. Blender's build skips
 //! symbolic links, so everything is copied, never linked.
 //!
 //! --zip: then Blender 5.3's `extension validate` of the folder and `extension build` into dist/, in a throwaway
@@ -33,10 +32,9 @@ fn cache(name: &str) -> bool {
     name == "__pycache__" || name.ends_with(".pyc")
 }
 
-/// What of src/dbb_format stays out: the test data, Python's caches and this platform's module (the one just built
-/// goes in instead).
-fn left_out(name: &str) -> bool {
-    name == "synth.py" || cache(name) || name == pymodule::file_name()
+/// The compiled module's file name on the other platform we build for
+fn other_file_name() -> &'static str {
+    if cfg!(windows) { "dbb_format.abi3.so" } else { "dbb_format.pyd" }
 }
 
 /// Writes <out>/dbb_bridge from the repository at `root`, with `module` as this platform's compiled module; its path.
@@ -48,14 +46,17 @@ pub fn assemble(root: &Path, out: &Path, module: &Path) -> Result<PathBuf, Strin
     if dest.exists() {
         fs::remove_dir_all(&dest).map_err(|e| format!("removing {}: {e}", dest.display()))?;
     }
-    let copy = |src: &Path, dst: &Path, skip: &dyn Fn(&str) -> bool| {
-        copy_tree(src, dst, skip).map_err(|e| format!("copying {} to {}: {e}", src.display(), dst.display()))
-    };
-    copy(&root.join("blender").join(EXT_ID), &dest, &cache)?;
-    let lib = dest.join("dbb_format");
-    copy(&root.join("src").join("dbb_format"), &lib, &left_out)?;
-    let to = lib.join(pymodule::file_name());
-    fs::copy(module, &to).map_err(|e| format!("copying {} to {}: {e}", module.display(), to.display()))?;
+    let source = root.join("blender").join(EXT_ID);
+    copy_tree(&source, &dest, &cache).map_err(|e| format!("copying {} to {}: {e}", source.display(), dest.display()))?;
+    let other = root.join("src").join(other_file_name());
+    let mut modules = vec![(module, pymodule::file_name())];
+    if other.is_file() {
+        modules.push((&other, other_file_name()));
+    }
+    for (from, name) in modules {
+        let to = dest.join(name);
+        fs::copy(from, &to).map_err(|e| format!("copying {} to {}: {e}", from.display(), to.display()))?;
+    }
     Ok(dest)
 }
 
@@ -140,17 +141,13 @@ mod tests {
     /// A repository with what assemble() reads, and a compiled module beside it.
     fn repo(tmp: &Path) -> (PathBuf, PathBuf) {
         let root = tmp.join("repo");
-        let other = if cfg!(windows) { "_core.abi3.so" } else { "_core.pyd" };
         for (rel, text) in [
             ("blender/dbb_bridge/blender_manifest.toml", "id = \"dbb_bridge\"\n"),
             ("blender/dbb_bridge/__init__.py", ""),
             ("blender/dbb_bridge/__pycache__/importer.cpython-313.pyc", "cache"),
             ("blender/dbb_bridge/importer.pyc", "cache"),
-            ("src/dbb_format/__init__.py", ""),
-            ("src/dbb_format/synth.py", "test data"),
-            ("src/dbb_format/__pycache__/x.pyc", "cache"),
-            (&format!("src/dbb_format/{}", pymodule::file_name()), "the copy in src/, maybe old"),
-            (&format!("src/dbb_format/{other}"), "the other platform's module"),
+            (&format!("src/{}", pymodule::file_name()), "the copy in src/, maybe old"),
+            (&format!("src/{}", other_file_name()), "the other platform's module"),
         ] {
             write(&root.join(rel), text);
         }
@@ -167,15 +164,11 @@ mod tests {
         write(&out.join(EXT_ID).join("left-from-before.py"), "");
         let dest = assemble(&root, &out, &module).unwrap();
         assert_eq!(dest, out.join(EXT_ID));
-        let other = if cfg!(windows) { "_core.abi3.so" } else { "_core.pyd" };
-        let mut want = vec!["__init__.py".to_string(), "blender_manifest.toml".to_string(),
-            "dbb_format/__init__.py".to_string(), format!("dbb_format/{}", pymodule::file_name()),
-            format!("dbb_format/{other}")];
-        want.sort();
-        assert_eq!(walk(&dest).unwrap(), (want, vec!["dbb_format/".to_string()]));
+        let want = ["__init__.py", "blender_manifest.toml", "dbb_format.abi3.so", "dbb_format.pyd"].map(String::from);
+        assert_eq!(walk(&dest).unwrap(), (want.to_vec(), Vec::new()));
         // this platform's module is the one just built, not the copy in src/
-        assert_eq!(fs::read_to_string(dest.join("dbb_format").join(pymodule::file_name())).unwrap(),
-                   "the module just built");
+        assert_eq!(fs::read_to_string(dest.join(pymodule::file_name())).unwrap(), "the module just built");
+        assert_eq!(fs::read_to_string(dest.join(other_file_name())).unwrap(), "the other platform's module");
     }
 
     #[test]
@@ -202,8 +195,8 @@ mod tests {
         let dest = assemble(&util::root(), tmp.path(), &module).unwrap();
         let (files, _) = walk(&dest).unwrap();
         assert!(files.contains(&"blender_manifest.toml".to_string()) && files.contains(&"importer.py".to_string()));
-        assert!(files.contains(&"dbb_format/__init__.py".to_string()));
-        assert!(!files.iter().any(|f| f.ends_with("synth.py") || f.ends_with(".pyc") || f.contains("__pycache__")));
+        assert!(files.contains(&pymodule::file_name().to_string()));
+        assert!(!files.iter().any(|f| f.starts_with("dbb_format/") || f.ends_with(".pyc") || f.contains("__pycache__")));
     }
 
     /// With DBB_ZIP_SAMPLES set to a folder: the assembled extension (build/dbb_bridge, from

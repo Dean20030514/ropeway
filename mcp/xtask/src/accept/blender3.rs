@@ -15,6 +15,7 @@
 //! work/blender-runs/item3-<time>/check.json.
 
 use super::blender_options;
+use super::scene::{Session, background_session, listed_names};
 use crate::catalog;
 use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
@@ -84,7 +85,7 @@ pub fn main(args: Vec<String>) -> u8 {
             window_phase(run, &versions);
         }
         if only.iter().any(|o| o == "background") {
-            background_phase(run, versions.last().expect("a version"));
+            background_session(run, versions.last().expect("a version"), "accept_item3", 45, background);
         }
     })
 }
@@ -364,9 +365,7 @@ fn window_phase(run: &mut Run, versions: &[String]) {
     }
     let log = run.dir.join("server-window.txt");
     let client = Client::new(&root, &log, "blender", "accept_item3");
-    let listed = client.call("tools/list", json!({}), 90.0);
-    let names: Vec<Value> = listed["result"]["tools"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
-        .map(|t| at(t, "name").clone()).collect();
+    let names = listed_names(&client);
     run.check("tools/list gives the Blender tools in the catalog's order (rule S9)", names == tool_names(), json!(names));
     let (r, _) = client.tool("list_instances", json!({}));
     let rows = data_of(&r);
@@ -407,38 +406,27 @@ fn window_phase(run: &mut Run, versions: &[String]) {
     client.close();
 }
 
-fn background_phase(run: &mut Run, version: &str) {
-    let root = run.dir.join("mailbox-background");
-    let inst = run.launch(version, &format!("background-{version}"), &root, true,
-        &["--command", "dbmcp", "--max-seconds", "45", "--allow-python"], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", "accept_item3");
+fn background(run: &mut Run, s: &Session) {
+    let (client, truth, version) = (s.client, s.truth, &s.inst.version);
     let (r, _) = client.tool("get_app_info", json!({}));
     let info = if is_error(&r) { json!({}) } else { data_of(&r) };
     run.check(&format!("background Blender {version} listens through --command dbmcp, Python allowed on its command \
         line (rules B1 and B5)"), info["background"] == true && info["raw_script"] == true, info.clone());
     let (r, _) = client.tool("get_scene_summary", json!({}));
     run.check(&format!("background Blender {version}: scene summary as Blender reads it (rules B3 and S20)"),
-        !is_error(&r) && py_eq(at(&data_of(&r), "objects"), &summary_rows(&truth)), json!(clip(&text_of(&r), 600)));
+        !is_error(&r) && py_eq(at(&data_of(&r), "objects"), &summary_rows(truth)), json!(clip(&text_of(&r), 600)));
     let (r, _) = client.tool("capture_viewport", json!({}));
     run.check(&format!("background Blender {version}: capture_viewport fails clearly (rule B4)"),
         is_error(&r) && text_of(&r).contains("background"), json!(clip(&text_of(&r), 300)));
     let (r, _) = client.tool("run_blender_python",
         json!({"code": "bpy.ops.mesh.primitive_monkey_add()\n[o.name for o in C.scene.objects]"}));
     let ran = !is_error(&r) && {
-        let mut want = at(&truth, "scene_order").as_array().cloned().unwrap_or_default();
+        let mut want = at(truth, "scene_order").as_array().cloned().unwrap_or_default();
         want.push(json!("Suzanne"));
         py_eq(&sorted(at(&data_of(&r), "value")), &sorted(&Value::Array(want)))
     };
     run.check(&format!("background Blender {version}: Python runs without a window (rule B5)"), ran,
         json!(clip(&text_of(&r), 300)));
-    client.close();
-    let code = inst.proc.wait(90.0);
-    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
-        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
 }
 
 #[cfg(test)]

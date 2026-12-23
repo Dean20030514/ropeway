@@ -143,18 +143,8 @@ pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, 
     let dbb = get(&d.summary, "dbbScripts");
     let wanted = if with_bridge { "DazBlenderBridge" } else { "no-dbb-scripts" };
     d.check("DBB_SCRIPTS was what this run is about", py_str(&dbb).ends_with(wanted), dbb);
-    let result = d.scene_result();
-    d.record.insert("scene_result".into(), result.clone());
-    d.check("the scene script served the check and stopped when told (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")), result.clone());
-    let closed = get(&d.summary, "closed");
-    d.check("nothing left to save when Daz closes (the scene script cleared the scene)",
-        truthy(&result) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)),
-        json!({"scene": result, "closed": closed}));
+    d.served_checks();
     d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items);
     let checks = d.record.shift_remove("checks").and_then(|c| c.as_array().cloned()).unwrap_or_default();
     if let Value::Array(all) = record.entry("checks").or_insert_with(|| json!([])) {
         for mut c in checks {

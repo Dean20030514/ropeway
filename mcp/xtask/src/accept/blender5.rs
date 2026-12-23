@@ -13,7 +13,7 @@
 
 use super::blender_versions;
 use super::blender3::tool_names;
-use super::scene::{Tester, quits, watch_presence};
+use super::scene::{Tester, watch_presence, window_session};
 use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
 use crate::live::{at, clip, data_of, is_error, panic_text, py_str, round, text_of, write_json};
@@ -328,32 +328,17 @@ pub fn catalog_order(tools: &[(String, Value)]) -> bool {
     names == tool_names()
 }
 
-/// One version: Blender with a window in <run>/window-<version>/, started, its truth kept, one client; `body` runs the
-/// driver's checks (from tools/list on) and, when it got that far, the quit is checked.
+/// window_session with DazBlenderBridge's mailbox and repository for the scene script, its truth kept in the record.
 pub fn window_run(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, version: &str, client_name: &str,
                   body: impl FnOnce(&mut Run, &Client, &Instance, &str, &mut Map<String, Value>) -> bool) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let tag = format!("window-{version}");
     run.env = vec![
-        ("DBB_MAILBOX".into(), run.dir.join(&tag).join("dbb-mailbox").into()),
+        ("DBB_MAILBOX".into(), run.dir.join(format!("window-{version}")).join("dbb-mailbox").into()),
         ("DBMCP_BRIDGE_REPO".into(), opts.bridge.clone().into()),
     ];
-    let inst = run.launch(version, &tag, &root, false, &[], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let label = format!("Blender {}", py_str(at(&truth, "version")));
-    record.insert(format!("{label} truth"), truth);
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", client_name);
-    let went_on = catch_unwind(AssertUnwindSafe(|| body(run, &client, &inst, &label, record)));
-    if let Ok(true) = went_on {
-        quits(run, &inst, &label);
-    }
-    client.close();
-    if let Err(payload) = went_on {
-        std::panic::resume_unwind(payload);
-    }
+    window_session(run, version, client_name, |run, s| {
+        record.insert(format!("{} truth", s.label), s.truth.clone());
+        body(run, s.client, s.inst, s.label, record)
+    });
 }
 
 /// The run's record.json: what the checks saw besides their results.

@@ -20,11 +20,12 @@
 
 // 0.7071, 1.5708 and 0.7854 are the values the Python driver sent and expected, rounded as a person types them
 #![allow(clippy::approx_constant)]
-use super::blender_options;
-use super::blender3::{exit, tool_names};
-use super::scene::{Tester, allow_python, close, diff, num, path_text, quits, scene, srgb_to_linear};
+use super::blender3::tool_names;
+use super::scene::{
+    Session, Tester, allow_python, background_session, close, diff, num, path_text, srgb_to_linear, two_phases,
+    window_session,
+};
 use crate::live::blender::{Run, stat_or_none};
-use crate::live::client::Client;
 use crate::live::{
     at, clip, contains, data_of, get, is_error, normcase, nth, py_eq, py_sorted, py_str, round, text_of, truthy,
 };
@@ -498,66 +499,28 @@ fn exports_folder(t: &Tester) {
     fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
 }
 
-fn window_run(run: &mut Run, version: &str) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let label = format!("Blender {}", py_str(at(&truth, "version")));
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", "accept_item9a");
-    let mut t = Tester::new(run, &client, &inst, &label);
+fn window(run: &mut Run, s: &Session) -> bool {
+    let mut t = s.tester(run);
     exports_folder(&t);
     t.group("tools/list", listing);
-    if !allow_python(run, &inst, &label) {
-        client.close();
-        return;
+    if !allow_python(run, s.inst, s.label) {
+        return false;
     }
-    let mut t = Tester::new(run, &client, &inst, &label);
+    let mut t = s.tester(run);
     t.group("set_world", worlds);
     t.group("export_file", exports);
     t.group("delete_objects", deletes);
-    t.group("save_file", |t| saves(t, &truth));
-    quits(run, &inst, &label);
-    client.close();
-}
-
-fn background_phase(run: &mut Run, version: &str) {
-    let root = run.dir.join("mailbox-background");
-    let extra = ["--command", "dbmcp", "--max-seconds", "45", "--allow-python"];
-    let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", "accept_item9a");
-    let label = format!("background Blender {}", py_str(at(&truth, "version")));
-    let mut t = Tester::new(run, &client, &inst, &label);
-    exports_folder(&t);
-    t.group("background", background);
-    client.close();
-    let code = inst.proc.wait(90.0);
-    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
-        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
+    t.group("save_file", |t| saves(t, s.truth));
+    true
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let (only, versions) = match blender_options(args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut run = Run::new("item9a", &scene());
-    run.guarded(true, |run| {
-        if only.iter().any(|o| o == "window") {
-            for v in &versions {
-                window_run(run, v);
-            }
-        }
-        if only.iter().any(|o| o == "background") {
-            background_phase(run, versions.last().expect("a version"));
-        }
-    })
+    two_phases("item9a", args, |run, v| window_session(run, v, "accept_item9a", window),
+        |run, v| background_session(run, v, "accept_item9a", 45, |run, s| {
+            let mut t = s.tester(run);
+            exports_folder(&t);
+            t.group("background", background);
+        }))
 }
 
 #[cfg(test)]

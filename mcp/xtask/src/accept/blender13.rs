@@ -25,11 +25,11 @@
 
 // 0.7071, 1.5708 and 0.7854 are the values the Python driver sent and expected, rounded as a person types them
 #![allow(clippy::approx_constant)]
-use super::blender_options;
-use super::blender3::{exit, tool_names};
-use super::scene::{Tester, allow_python, diff, first, quits, scene};
+use super::blender3::tool_names;
+use super::scene::{
+    Session, Tester, allow_python, background_session, diff, first, listed_names, two_phases, window_session,
+};
 use crate::live::blender::Run;
-use crate::live::client::Client;
 use crate::live::{at, contains, get, is_error, nth, py_eq, py_str, round, truthy, write_json};
 use serde_json::{Map, Value, json};
 
@@ -388,69 +388,30 @@ fn background_keys(t: &mut Tester) {
         json!([a, d]));
 }
 
-fn window_run(run: &mut Run, version: &str, records: &mut Map<String, Value>) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let label = format!("Blender {}", py_str(at(&truth, "version")));
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", "accept_item13");
-    let listed = client.call("tools/list", json!({}), 90.0);
-    let names: Vec<Value> =
-        at(at(&listed, "result"), "tools").as_array().into_iter().flatten().map(|t| at(t, "name").clone()).collect();
+fn window(run: &mut Run, s: &Session, records: &mut Map<String, Value>) -> bool {
+    let names = listed_names(s.client);
     let keyed = contains(&json!(names), &json!("set_keyframes"));
-    run.check(&format!("{label}: tools/list gives the Blender tools, set_keyframes among them (rule S9)"),
+    run.check(&format!("{}: tools/list gives the Blender tools, set_keyframes among them (rule S9)", s.label),
         names == tool_names() && keyed, json!(names));
-    if !allow_python(run, &inst, &label) {
-        client.close();
-        return;
+    if !allow_python(run, s.inst, s.label) {
+        return false;
     }
-    let mut t = Tester::new(run, &client, &inst, &label);
+    let mut t = s.tester(run);
     t.group("keyframes", |t| keyframes(t, records));
     t.group("failed calls", failures);
     t.group("modes", modes);
-    quits(run, &inst, &label);
-    client.close();
-}
-
-fn background_phase(run: &mut Run, version: &str) {
-    let root = run.dir.join("mailbox-background");
-    let extra = ["--command", "dbmcp", "--max-seconds", "45", "--allow-python"];
-    let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", "accept_item13");
-    let label = format!("background Blender {}", py_str(at(&truth, "version")));
-    Tester::new(run, &client, &inst, &label).group("background", background_keys);
-    client.close();
-    let code = inst.proc.wait(90.0);
-    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
-        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
+    true
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let (only, versions) = match blender_options(args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
     let mut records = Map::new();
-    let mut run = Run::new("item13", &scene());
-    let code = run.guarded(true, |run| {
-        if only.iter().any(|o| o == "window") {
-            for v in &versions {
-                window_run(run, v, &mut records); // one at a time
-            }
-        }
-        if only.iter().any(|o| o == "background") {
-            background_phase(run, versions.last().expect("a version"));
-        }
-    });
-    write_json(&run.dir.join("record.json"), &Value::Object(records));
-    code
+    let window = |run: &mut Run, v: &str| {
+        window_session(run, v, "accept_item13", |run, s| window(run, s, &mut records));
+        write_json(&run.dir.join("record.json"), &json!(records));
+    };
+    two_phases("item13", args, window, |run, v| background_session(run, v, "accept_item13", 45, |run, s| {
+        s.tester(run).group("background", background_keys);
+    }))
 }
 
 #[cfg(test)]

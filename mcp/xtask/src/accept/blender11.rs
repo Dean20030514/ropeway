@@ -18,11 +18,12 @@
 
 use super::blender_versions;
 use super::blender3::tool_names;
-use super::scene::{Tester, allow_python, diff, first, path_text, quits, scene, watch_presence};
+use super::scene::{
+    Session, Tester, allow_python, diff, first, listed_names, path_text, scene, watch_presence, window_session,
+};
 use crate::live::blender::{Instance, Run};
-use crate::live::client::Client;
 use crate::live::long_call::long_render;
-use crate::live::{at, b64decode, data_of, get, images, jpeg_size, normcase, png_size, py_eq, py_str, round, truthy, write_json};
+use crate::live::{at, b64decode, data_of, get, images, jpeg_size, normcase, png_size, py_eq, round, truthy, write_json};
 use crate::util;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -109,29 +110,16 @@ fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
         py_eq(&s1, &s0), first(diff(&s0, &s1, ""), 8));
 }
 
-fn window_run(run: &mut Run, version: &str, seconds: u64, records: &mut Map<String, Value>) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let label = format!("Blender {}", py_str(at(&truth, "version")));
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", "accept_item11");
-    let listed = client.call("tools/list", json!({}), 90.0);
-    let names: Vec<Value> =
-        at(at(&listed, "result"), "tools").as_array().into_iter().flatten().map(|t| at(t, "name").clone()).collect();
+fn window(run: &mut Run, s: &Session, seconds: u64, records: &mut Map<String, Value>) -> bool {
+    let names = listed_names(s.client);
     let last = names.last().and_then(Value::as_str) == Some("wait_for_job");
-    run.check(&format!("{label}: tools/list ends with the server's wait_for_job (rules S9, S17)"),
+    run.check(&format!("{}: tools/list ends with the server's wait_for_job (rules S9, S17)", s.label),
         names == tool_names() && last, json!(names));
-    if !allow_python(run, &inst, &label) {
-        client.close();
-        return;
+    if !allow_python(run, s.inst, s.label) {
+        return false;
     }
-    let mut t = Tester::new(run, &client, &inst, &label);
-    t.group("long render", |t| long(t, seconds, records));
-    quits(run, &inst, &label);
-    client.close();
+    s.tester(run).group("long render", |t| long(t, seconds, records));
+    true
 }
 
 pub fn main(mut args: Vec<String>) -> u8 {
@@ -155,7 +143,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
     let mut run = Run::new("item11", &scene());
     let code = run.guarded(true, |run| {
         for v in &versions {
-            window_run(run, v, seconds, &mut records); // one at a time: each renders on the CPU
+            // one at a time: each renders on the CPU
+            window_session(run, v, "accept_item11", |run, s| window(run, s, seconds, &mut records));
         }
     });
     write_json(&run.dir.join("record.json"), &Value::Object(records));

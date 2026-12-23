@@ -17,7 +17,7 @@
 //! built-in copy (not for the final acceptance). Writes work/daz-runs/item29d-<time>.json; exit 0 = everything passed,
 //! 3 = a Daz is open.
 
-use super::daz::{DazCheck, Step, Stop, drive, plugin_is_this_build, record_start};
+use super::daz::{DazCheck, Step, Stop, drive, record_start, repo_scripts_start};
 use super::daz4a::FIGURE;
 use crate::live::{clip, data_of, get, panic_text, round, text_of, truthy, wait_until};
 use crate::util;
@@ -27,18 +27,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: cargo xtask accept daz 29d [--repo-scripts]";
 /// The id of the request the client cancels: past any the client numbers itself.
 const CANCELLED_ID: i64 = 1_000_001;
 
-pub fn main(mut args: Vec<String>) -> u8 {
-    let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    if !args.is_empty() {
-        println!("{USAGE}");
-        return 2;
-    }
-    let digest = match plugin_is_this_build() {
-        Ok(d) => d,
+pub fn main(args: Vec<String>) -> u8 {
+    let (repo_scripts, digest) = match repo_scripts_start(args, "29d") {
+        Ok(v) => v,
         Err(code) => return code,
     };
     let mut record = record_start(Some(repo_scripts), &digest);
@@ -53,8 +47,6 @@ pub fn main(mut args: Vec<String>) -> u8 {
     d.check("the scene script made Iray the active renderer, without an early stop (result.json)",
         truthy(&result) && truthy(&get(&result, "ok")), result);
     d.cleanup_checks("real profile and DazScriptServer settings and token unchanged or put back");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items);
     d.finish("item29d", "item 29d acceptance")
 }
 

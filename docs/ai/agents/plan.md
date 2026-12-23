@@ -30,7 +30,6 @@ AI 操作（原 DazBlenderMCP）：
 
 | 顺序 | 项 | 做什么 | 代价和要用户做的 |
 |---|---|---|---|
-| 3 | 68.1 | mcp 实测驱动合并共用骨架（原 mcp 第 41 项第三批） | 重跑 15 项实测约 1 小时，或约 30 项 1.5–2 小时；开工时先选范围 |
 | 4 | Ferry 35.0 | 只量 `apply_motion` 的滑步和脚入地，都小于 1 cm 就结束 | Blender 无头实测 |
 | 4 | Ferry 29.4 | `synth`、`fake_ifacialmocap` 改成 Rust，删掉 `src/dbb_format` 的 Python | 约 2,000 行 Python 加测试；Blender 实测 |
 | 4 | mcp 64 | MCP Tasks：长任务按协议的任务回，客户端自己等结果 | 只有 Claude Code 支持；要用户在自己的终端里实测一次 |
@@ -188,7 +187,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 两个 xtask 合成根目录的 `xtask\`（一个包）：五个同名命令合成一个，各自独有的命令照旧；`cargo xtask check` 跑两边的全部测试。
   - 实测驱动合成一套，共用同一套 `accept`、`daz-check`；mcp 第 41 项的第三批和 Ferry 第 38 项（R5）并进来。
 - 分批（bridge 审过后调了 68.1、68.2 的先后）：
-  - 68.1：mcp 驱动共用的骨架（原第 41 项第三批）。用户 2026-12-23 选了“只合点名的两类，重跑 15 项”。只动 `mcp\xtask`；68.2 再连同它一起挪。
+  - 68.1：已完成（2026-12-23），mcp 驱动里重复最多的两类合并了，记录在 `history.md`。
   - 68.2：一个 xtask，命令照旧，驱动原样挪。放在 Ferry 29.4 之后：29.4 要给 bridge-xtask 加 `cargo xtask synth`、改 `crates/dbb-format*`（bridge 补）。68.2 若先做完，29.4 直接写进合并后的 xtask。
   - 68.3：Ferry 的 Python 驱动换成 Rust（原 Ferry 38.1–38.4）。38.4 照旧等 Ferry 29.4。范围、分批和验收照文末的 Ferry 38；验收还是草稿，要用户在对话里确认后才开工（bridge 补）。
   - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。

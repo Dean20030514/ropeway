@@ -286,6 +286,11 @@ impl Run {
         self.check(&name, got == Some("ready"), json!(detail))
     }
 
+    /// The Blenders this run started, by process id.
+    pub fn pids(&self) -> BTreeSet<u32> {
+        self.procs.iter().map(|p| p.pid()).collect()
+    }
+
     /// Ends every Blender this run started that still runs, writes check.json (and `more`); exit code 1 if a check
     /// failed.
     pub fn finish(&mut self, more: Vec<(&str, Value)>) -> u8 {
@@ -305,7 +310,7 @@ impl Run {
         for p in &self.procs {
             p.kill(); // only processes this run started
         }
-        let ours: BTreeSet<u32> = self.procs.iter().map(|p| p.pid()).collect();
+        let ours = self.pids();
         // what the killed job objects held can take a moment to go
         let settled = wait_until(
             || {

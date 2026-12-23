@@ -20,14 +20,13 @@
 //! what Daz Studio reads, one undo step per change included (rule D6). The "new figure or preset?" case comes last.
 //! Rules: protocol/SPEC.md (named in each check).
 
-use super::daz::{Called, DazCheck, Step, Stop, app_tools, drive, plugin_is_this_build, record_start, run_steps};
+use super::daz::{Called, DazCheck, Step, Stop, app_tools, drive_prompted, run_steps};
 use crate::live::{at, b64decode, get, is_error, jpeg_size, nth, png_pixels, png_size, py_eq, py_str, truthy, wait_until};
 use crate::{catalog, util};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fs;
 
-const USAGE: &str = "usage: cargo xtask accept daz 4a [--repo-scripts]";
 pub const FIGURE: &str = "/People/Genesis 9/Genesis 9.duf";
 pub const SHIRT: &str = "/People/Genesis 9/Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf";
 
@@ -38,42 +37,8 @@ pub fn ours(tool: &str) -> String {
 
 // ---------------------------------------------------------------- the driver
 
-pub fn main(mut args: Vec<String>) -> u8 {
-    let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    if !args.is_empty() {
-        println!("{USAGE}");
-        return 2;
-    }
-    let digest = match plugin_is_this_build() {
-        Ok(d) => d,
-        Err(code) => return code,
-    };
-    let mut flags = vec!["--prompts"];
-    if repo_scripts {
-        flags.push("--repo-scripts");
-    }
-    let record = record_start(Some(repo_scripts), &digest);
-    let mut d = match drive(record, "4a", "item4a_scene.dsa", "Item4a", &json!({"serveSeconds": 1200}), 1200, &flags) {
-        Ok(d) => d,
-        Err(code) => return code,
-    };
-    let result = d.scene_result();
-    d.record.insert("scene_result".into(), result.clone());
-    d.check("the scene script served the check and stopped when told (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")), result.clone());
-    // Closing may still be killed: with prompts on, a new instance shows Daz Studio's welcome (sign-in) wizard once
-    // the startup script ends, and nothing here answers it (seen 2026-12-06 through UI Automation). What the tools
-    // left must not be what keeps Daz open: the cleared scene has nothing to save.
-    let closed = get(&d.summary, "closed");
-    d.record.insert("closed".into(), closed.clone());
-    d.check("nothing left to save when Daz closes (the scene script cleared the scene)",
-        truthy(&result) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)),
-        json!({"scene": result, "closed": closed}));
-    d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items);
-    d.finish("item4a", "item 4a acceptance")
+pub fn main(args: Vec<String>) -> u8 {
+    drive_prompted(args, "4a", "real profile and DazScriptServer settings and token unchanged")
 }
 
 // ---------------------------------------------------------------- what the checks of items 4a, 11 and 13 share

@@ -21,7 +21,7 @@
 //! work/daz-runs/item9b-<time>.json; exit 0 = everything passed, 3 = a Daz is open. Rules: protocol/SPEC.md (named in
 //! each check).
 
-use super::daz::{DazCheck, Step, Stop, app_tools, drive, plugin_is_this_build, record_start, run_steps_with};
+use super::daz::{DazCheck, Step, Stop, app_tools, drive_prompted, run_steps_with};
 use super::daz4a::{FIGURE, SHIRT, ours};
 use crate::live::{at, get, is_error, py_eq, py_str, truthy, wait_until};
 use crate::util;
@@ -31,44 +31,11 @@ use std::io::Write;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-const USAGE: &str = "usage: cargo xtask accept daz 9b [--repo-scripts]";
 const CONFIRMED: [&str; 3] = ["export_file", "save_scene", "delete_nodes"];
 const MADE_UP: &str = "0123456789abcdef0123456789abcdef";
 
-pub fn main(mut args: Vec<String>) -> u8 {
-    let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    if !args.is_empty() {
-        println!("{USAGE}");
-        return 2;
-    }
-    let digest = match plugin_is_this_build() {
-        Ok(d) => d,
-        Err(code) => return code,
-    };
-    let mut record = record_start(Some(repo_scripts), &digest);
-    record.insert("checks".into(), json!([]));
-    let mut flags = vec!["--prompts"];
-    if repo_scripts {
-        flags.push("--repo-scripts");
-    }
-    let mut d = match drive(record, "9b", "item9b_scene.dsa", "Item9b", &json!({"serveSeconds": 1200}), 1200, &flags) {
-        Ok(d) => d,
-        Err(code) => return code,
-    };
-    let result = d.scene_result();
-    d.record.insert("scene_result".into(), result.clone());
-    d.check("the scene script served the check and stopped when told (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")), result.clone());
-    let closed = get(&d.summary, "closed");
-    d.record.insert("closed".into(), closed.clone());
-    d.check("nothing left to save when Daz closes (the scene script cleared the scene)",
-        truthy(&result) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)),
-        json!({"scene": result, "closed": closed}));
-    d.cleanup_checks("real profile and DazScriptServer settings and token unchanged or put back");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items);
-    d.finish("item9b", "item 9b acceptance")
+pub fn main(args: Vec<String>) -> u8 {
+    drive_prompted(args, "9b", "real profile and DazScriptServer settings and token unchanged or put back")
 }
 
 // ---------------------------------------------------------------- the check (inside daz-run)

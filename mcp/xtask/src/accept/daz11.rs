@@ -52,15 +52,8 @@ pub fn drive_plain(args: &[String], item: &str, label: &str) -> u8 {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let result = d.scene_result();
-    d.check("the scene script served the check, stopped when told and cleared the scene (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)),
-        result);
+    d.served_and_cleared_check();
     d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
-    let (closed, new_items) = (get(&d.summary, "closed"), get(&d.summary, "newItems"));
-    d.record.insert("closed".into(), closed);
-    d.record.insert("new_items".into(), new_items);
     d.finish(&format!("item{item}"), label)
 }
 

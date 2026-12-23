@@ -211,18 +211,9 @@ pub fn main(mut args: Vec<String>) -> u8 {
         same_path(&used, &json!(tool_scripts.display().to_string())), used);
     let dbb = get(&d.summary, "dbbScripts");
     d.check("DBB_SCRIPTS was DazBlenderBridge's repository scripts", same_path(&dbb, &json!(scripts)), dbb);
-    let result = d.scene_result();
-    d.record.insert("scene_result".into(), result.clone());
-    d.check("the scene script served the check, stopped when told and cleared the scene (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)), result);
+    d.served_and_cleared_check();
     d.cleanup_checks("real Daz profile and DazScriptServer settings and token unchanged");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items.clone());
-    if truthy(&new_items) {
-        d.note(&format!("Daz profile folders or keys that appeared meanwhile, not this run's (other sessions; left \
-            alone): {new_items}"));
-    }
+    d.note_new_items();
     d.content_check(since);
     let pid = get(&d.summary, "dazPid");
     let others: Vec<u32> = daz_pids().into_iter().filter(|p| Some(i64::from(*p)) != pid.as_i64()).collect();
@@ -233,7 +224,6 @@ pub fn main(mut args: Vec<String>) -> u8 {
     if pid.as_i64().is_some_and(|p| daz_pids().iter().any(|q| i64::from(*q) == p)) {
         d.check("this run's Daz Studio is closed", false, json!({"pid": pid, "closed": get(&d.summary, "closed")}));
     }
-    d.record.insert("closed".into(), get(&d.summary, "closed"));
     let run = format!("run folder: {}", d.run.display());
     finish_record(d.record, "item19", "item 19 acceptance", &[run])
 }

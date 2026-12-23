@@ -4,21 +4,22 @@
 
 //! What the Blender drivers built on item 4b's scene share (ported from tests/blender/accept_item4b.py, plan item 37):
 //! the Tester that calls a tool through the server and reads the scene back through run_blender_python, diff() of
-//! two states, and the watcher of the presence's heartbeat. Each driver's own checks are free functions taking
-//! `t: &mut Tester`.
+//! two states, the watcher of the presence's heartbeat, and one Blender's session, with a window or in background mode
+//! (root plan item 68.1): start, client, quit. Each driver's own checks are free functions taking `t: &mut Tester`.
 //!
 //! Undo bookkeeping: run_blender_python pushes an undo step of its own after its code, so a read is one step, a tool
 //! call one step, and a failed call none. after_undo() reads the state and then undoes inside one call, before its
 //! own step.
 
 use super::blender3::exit;
+use super::blender_options;
 use crate::live::blender::{Instance, Run};
 use crate::live::client::Client;
-use crate::live::{at, clip, data_of, get, is_error, nth, panic_text, py_eq, text_of, truthy, wait_until};
+use crate::live::{at, clip, data_of, get, is_error, nth, panic_text, py_eq, py_str, text_of, truthy, wait_until};
 use crate::util;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -217,6 +218,91 @@ pub fn quits(run: &mut Run, inst: &Instance, label: &str) {
     let quit = inst.folder.join("temp").join("quit.blend");
     run.check(&format!("{label} quits; its quit.blend is in the run's temp folder"),
         code.is_some() && quit.is_file() && inst.presence().is_none(), json!(exit(code)));
+}
+
+/// The names tools/list gives, in its order.
+pub fn listed_names(client: &Client) -> Vec<Value> {
+    let listed = client.call("tools/list", json!({}), 90.0);
+    at(at(&listed, "result"), "tools").as_array().into_iter().flatten().map(|t| at(t, "name").clone()).collect()
+}
+
+/// One Blender of a driver: the client on its mailbox, what its scene script read (truth.json) and the label its
+/// checks start with ("Blender 5.3.1", "background Blender 5.3.1").
+pub struct Session<'a> {
+    pub client: &'a Client,
+    pub inst: &'a Instance,
+    pub truth: &'a Value,
+    pub label: &'a str,
+}
+
+impl<'a> Session<'a> {
+    pub fn tester(&self, run: &'a mut Run) -> Tester<'a> {
+        Tester::new(run, self.client, self.inst, self.label)
+    }
+}
+
+/// Blender `version` with a window in <run>/window-<version>/, with a mailbox and a server of its own. Once it
+/// listens, `body` runs the driver's checks; when it says they got through (Python came on), the quit is checked.
+pub fn window_session(run: &mut Run, version: &str, client_name: &str,
+    body: impl FnOnce(&mut Run, &Session) -> bool) {
+    let root = run.dir.join(format!("mailbox-{version}"));
+    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
+    if !run.ready(&inst, 120.0) {
+        return;
+    }
+    let truth = inst.truth();
+    let label = format!("Blender {}", py_str(at(&truth, "version")));
+    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", client_name);
+    let session = Session { client: &client, inst: &inst, truth: &truth, label: &label };
+    let through = catch_unwind(AssertUnwindSafe(|| body(run, &session)));
+    if let Ok(true) = through {
+        quits(run, &inst, &label);
+    }
+    client.close();
+    if let Err(payload) = through {
+        resume_unwind(payload);
+    }
+}
+
+/// Blender `version` in background mode in <run>/background-<version>/, listening for `seconds` through
+/// `--command dbmcp`, Python allowed; after `body`'s checks it must stop on its own (rule B1).
+pub fn background_session(run: &mut Run, version: &str, client_name: &str, seconds: u32,
+    body: impl FnOnce(&mut Run, &Session)) {
+    let root = run.dir.join("mailbox-background");
+    let max = seconds.to_string();
+    let extra = ["--command", "dbmcp", "--max-seconds", max.as_str(), "--allow-python"];
+    let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
+    if !run.ready(&inst, 120.0) {
+        return;
+    }
+    let truth = inst.truth();
+    let label = format!("background Blender {}", py_str(at(&truth, "version")));
+    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", client_name);
+    body(run, &Session { client: &client, inst: &inst, truth: &truth, label: &label });
+    client.close();
+    let code = inst.proc.wait(f64::from(seconds) + 45.0);
+    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
+        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
+}
+
+/// `cargo xtask accept blender <item>` of a driver on item 4b's scene with the two phases of --only: `window` for each
+/// of --versions, one at a time, then `background` with the last of them.
+pub fn two_phases(name: &str, args: Vec<String>, mut window: impl FnMut(&mut Run, &str),
+    background: impl FnOnce(&mut Run, &str)) -> u8 {
+    let (only, versions) = match blender_options(args) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    Run::new(name, &scene()).guarded(true, |run| {
+        if only.iter().any(|o| o == "window") {
+            for v in &versions {
+                window(run, v);
+            }
+        }
+        if only.iter().any(|o| o == "background") {
+            background(run, versions.last().expect("a version"));
+        }
+    })
 }
 
 /// (when, busy) each time the presence's `updated` changes, until `stop`.

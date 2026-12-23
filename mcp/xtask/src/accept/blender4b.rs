@@ -16,15 +16,13 @@
 //! are compared before and after. Writes work/blender-runs/item4b-<time>/check.json. The Tester and how undo steps
 //! are counted: super::scene.
 
-use super::blender_options;
-use super::blender3::{exit, tool_names};
+use super::blender3::tool_names;
 use super::scene::{
-    Tester, allow_python, close, diff, first, is, num, path_text, quits, refusals, scene, srgb_to_linear,
-    watch_presence,
+    Session, Tester, allow_python, background_session, close, diff, first, is, listed_names, num, path_text, refusals,
+    srgb_to_linear, two_phases, watch_presence, window_session,
 };
 use crate::catalog;
 use crate::live::blender::Run;
-use crate::live::client::Client;
 use crate::live::{
     at, b64decode, clip, contains, data_of, get, images, is_error, jpeg_size, normcase, nth, png_size, py_eq,
     py_sorted, py_str, round, text_of, truthy,
@@ -662,26 +660,14 @@ fn background(t: &mut Tester, truth: &Value) {
         json!([size, clip(&text_of(&r), 300)]));
 }
 
-fn window_run(run: &mut Run, version: &str) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
-    if !run.ready(&inst, 120.0) {
-        return;
+fn window(run: &mut Run, s: &Session) -> bool {
+    let names = listed_names(s.client);
+    run.check(&format!("{}: tools/list gives the 14 Blender tools (rule S9)", s.label), names == tool_names(), json!(names));
+    s.tester(run).group("check_scene", |t| check_scene(t, s.truth));
+    if !allow_python(run, s.inst, s.label) {
+        return false;
     }
-    let truth = inst.truth();
-    let label = format!("Blender {}", py_str(at(&truth, "version")));
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", "accept_item4b");
-    let listed = client.call("tools/list", json!({}), 90.0);
-    let names: Vec<Value> =
-        at(at(&listed, "result"), "tools").as_array().into_iter().flatten().map(|t| at(t, "name").clone()).collect();
-    run.check(&format!("{label}: tools/list gives the 14 Blender tools (rule S9)"), names == tool_names(), json!(names));
-    let mut t = Tester::new(run, &client, &inst, &label);
-    t.group("check_scene", |t| check_scene(t, &truth));
-    if !allow_python(run, &inst, &label) {
-        client.close();
-        return;
-    }
-    let mut t = Tester::new(run, &client, &inst, &label);
+    let mut t = s.tester(run);
     t.group("check_scene read-only", check_scene_reads_only);
     t.group("create_object", create);
     t.group("set_properties", properties);
@@ -689,45 +675,15 @@ fn window_run(run: &mut Run, version: &str) {
     t.group("set_material", materials);
     t.group("frame_camera", framing);
     t.group("failed calls", failures);
-    t.group("render_image", |t| render(t, &truth));
-    quits(run, &inst, &label);
-    client.close();
-}
-
-fn background_phase(run: &mut Run, version: &str) {
-    let root = run.dir.join("mailbox-background");
-    let extra = ["--command", "dbmcp", "--max-seconds", "45", "--allow-python"];
-    let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let truth = inst.truth();
-    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", "accept_item4b");
-    let label = format!("background Blender {}", py_str(at(&truth, "version")));
-    let mut t = Tester::new(run, &client, &inst, &label);
-    t.group("background", |t| background(t, &truth));
-    client.close();
-    let code = inst.proc.wait(90.0);
-    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
-        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
+    t.group("render_image", |t| render(t, s.truth));
+    true
 }
 
 pub fn main(args: Vec<String>) -> u8 {
-    let (only, versions) = match blender_options(args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut run = Run::new("item4b", &scene());
-    run.guarded(true, |run| {
-        if only.iter().any(|o| o == "window") {
-            for v in &versions {
-                window_run(run, v); // one at a time: each renders
-            }
-        }
-        if only.iter().any(|o| o == "background") {
-            background_phase(run, versions.last().expect("a version"));
-        }
-    })
+    two_phases("item4b", args, |run, v| window_session(run, v, "accept_item4b", window),
+        |run, v| background_session(run, v, "accept_item4b", 45, |run, s| {
+            s.tester(run).group("background", |t| background(t, s.truth));
+        }))
 }
 
 #[cfg(test)]

@@ -40,7 +40,7 @@
 //! Daz is open.
 
 use super::daz::{Called, DazCheck, SetOnDrop, Step, Stop, app_tools, daz_pids, drive,
-    plugin_is_this_build, record_start, run_steps_with};
+    record_start, repo_scripts_start, run_steps_with};
 use super::daz4a::{FIGURE, SHIRT, ours};
 use crate::live::{at, clip, get, is_error, normcase, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
     wait_until};
@@ -57,7 +57,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-const USAGE: &str = "usage: cargo xtask accept daz 22 [--repo-scripts]";
 const THEN_SECONDS: u32 = 1200;
 const FIGURE_NODE: &str = "Genesis9";
 const BONE: &str = "Genesis9/l_forearm";
@@ -79,14 +78,9 @@ static NULL: Value = Value::Null;
 
 // ---------------------------------------------------------------- the driver
 
-pub fn main(mut args: Vec<String>) -> u8 {
-    let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
-    if !args.is_empty() {
-        println!("{USAGE}");
-        return 2;
-    }
-    let digest = match plugin_is_this_build() {
-        Ok(d) => d,
+pub fn main(args: Vec<String>) -> u8 {
+    let (repo_scripts, digest) = match repo_scripts_start(args, "22") {
+        Ok(v) => v,
         Err(code) => return code,
     };
     let since = SystemTime::now() - Duration::from_secs(2);
@@ -107,27 +101,9 @@ pub fn main(mut args: Vec<String>) -> u8 {
     for n in get(&d.inner, "notes").as_array().cloned().unwrap_or_default() {
         d.note(&py_str(&n));
     }
-    let result = d.scene_result();
-    d.record.insert("scene_result".into(), result.clone());
-    d.check("the scene script served the check and stopped when told (result.json)",
-        truthy(&result) && truthy(&get(&result, "ok")), result.clone());
-    // Closing may still be killed: with prompts on, a new instance shows Daz Studio's welcome (sign-in) wizard once
-    // the startup script ends, and nothing here answers it (item 4a). What the tools left must not be what keeps Daz
-    // open: the cleared scene has nothing to save.
-    let closed = get(&d.summary, "closed");
-    d.record.insert("closed".into(), closed.clone());
-    d.check("nothing left to save when Daz closes (the scene script cleared the scene)",
-        truthy(&result) && get(&result, "needs_save_after_clear") == false
-            && py_eq(&get(&result, "nodes_after_clear"), &json!(0)),
-        json!({"scene": result, "closed": closed}));
+    d.served_checks();
     d.cleanup_checks("real Daz profile and DazScriptServer settings and token unchanged or put back");
-    let new_items = get(&d.summary, "newItems");
-    d.record.insert("new_items".into(), new_items.clone());
-    if truthy(&new_items) {
-        d.note(&format!("Daz profile folders or keys that appeared meanwhile, not this run's (other sessions; left \
-            alone): {new_items}"));
-    }
-
+    d.note_new_items();
     d.content_check(since);
 
     let pid = get(&d.summary, "dazPid");
@@ -138,7 +114,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
             touched): {} then {}", py_list(&before), py_list(&others)));
     }
     let still = pid.as_i64().is_some_and(|p| daz_pids().iter().any(|q| i64::from(*q) == p));
-    d.check("this run's Daz Studio is closed", truthy(&pid) && !still, json!({"pid": pid, "closed": closed}));
+    d.check("this run's Daz Studio is closed", truthy(&pid) && !still, json!({"pid": pid, "closed": get(&d.summary, "closed")}));
     d.finish("item22", "item 22 acceptance, Daz side")
 }
 

@@ -42,10 +42,11 @@
 //! (T22::big); after_undo() reads and then undoes inside one call, state(n) undoes n steps and then reads.
 
 use super::blender_options;
-use super::blender3::{exit, tool_names};
-use super::scene::{Tester, allow_python, diff, first, path_text, quits, srgb_to_linear};
-use crate::live::blender::{Instance, Run, blender_pids, changed, profile_snapshot, stat_or_none, system_quit};
-use crate::live::client::Client;
+use super::blender3::tool_names;
+use super::scene::{
+    Session, Tester, allow_python, background_session, diff, first, path_text, srgb_to_linear, window_session,
+};
+use crate::live::blender::{Run, blender_pids, changed, profile_snapshot, stat_or_none, system_quit};
 use crate::live::{
     at, clip, contains, data_of, get, is_error, normcase, nth, panic_text, py_bool, py_eq, py_sorted, py_str, read_json,
     round, text_of, truthy,
@@ -468,8 +469,7 @@ fn back_to(t: &mut T22, name: &str, s0: &Value, back: &Value) {
 struct Extra {
     notes: Vec<String>,
     record: Map<String, Value>,
-    ours: Vec<u32>, // the Blenders this run started
-    big: usize,     // value files written so far
+    big: usize, // value files written so far
 }
 
 /// What this run saw but did not cause (other sessions' Blenders): listed, never a failure.
@@ -1131,43 +1131,27 @@ fn background_shader(t: &mut T22) {
 
 // ---------------------------------------------------------------- the run
 
-/// What Blender itself does where the checks depend on it, kept in the record.
-fn started(extra: &mut Extra, inst: &Instance, label: &str) -> Value {
-    let truth = inst.truth();
-    let kept = json!({"probes": get(&truth, "probes"), "stacks": get(&truth, "stacks"),
-                      "in_view_layer": get(&truth, "in_view_layer")});
-    extra.record.insert(label.to_string(), kept);
-    truth
-}
-
-fn tester<'a, 'b>(run: &'a mut Run, client: &'a Client, inst: &'a Instance, label: &str, truth: &Value, window: bool,
-                  extra: &'b mut Extra) -> T22<'a, 'b> {
-    let (png, png2) = (inst.file("tiny.png"), inst.file("tiny2.png"));
+/// This item's tester for a session; what Blender itself does where the checks depend on it goes into the record.
+fn tester<'a, 'b>(run: &'a mut Run, s: &Session<'a>, window: bool, extra: &'b mut Extra) -> T22<'a, 'b> {
+    let kept = json!({"probes": get(s.truth, "probes"), "stacks": get(s.truth, "stacks"),
+                      "in_view_layer": get(s.truth, "in_view_layer")});
+    extra.record.insert(s.label.to_string(), kept);
+    let (png, png2) = (s.inst.file("tiny.png"), s.inst.file("tiny2.png"));
     tiny_png(&png, [255, 0, 0]);
     tiny_png(&png2, [0, 0, 255]);
-    let probes = get(truth, "probes");
+    let probes = get(s.truth, "probes");
     let probes = if truthy(&probes) { probes } else { json!({}) };
-    T22 { t: Tester::new(run, client, inst, label), window, probes, png, png2, extra }
+    T22 { t: s.tester(run), window, probes, png, png2, extra }
 }
 
 /// A group of checks.
 type Check = for<'x, 'a, 'b> fn(&'x mut T22<'a, 'b>);
 
-fn window_run(run: &mut Run, extra: &mut Extra, version: &str) {
-    let root = run.dir.join(format!("mailbox-{version}"));
-    let inst = run.launch(version, &format!("window-{version}"), &root, false, &[], 0);
-    extra.ours.push(inst.pid());
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let label = format!("Blender {}", py_str(at(&inst.truth(), "version")));
-    let truth = started(extra, &inst, &label);
-    let client = Client::new(&root, &run.dir.join(format!("server-{version}.txt")), "blender", "accept_item22");
-    let mut t = tester(run, &client, &inst, &label, &truth, true, extra);
+fn window(run: &mut Run, s: &Session, extra: &mut Extra) -> bool {
+    let mut t = tester(run, s, true, extra);
     t.group("tools/list", listing);
-    if !allow_python(&mut *t.t.run, &inst, &label) {
-        client.close();
-        return;
+    if !allow_python(&mut *t.t.run, s.inst, s.label) {
+        return false;
     }
     // hidden objects last: what Blender does with them is not known before this run
     let groups: [(&str, Check); 15] = [
@@ -1180,22 +1164,11 @@ fn window_run(run: &mut Run, extra: &mut Extra, version: &str) {
     for (name, f) in groups {
         t.group(name, f);
     }
-    quits(&mut *t.t.run, &inst, &label);
-    client.close();
+    true
 }
 
-fn background_phase(run: &mut Run, extra: &mut Extra, version: &str) {
-    let root = run.dir.join("mailbox-background");
-    let args = ["--command", "dbmcp", "--max-seconds", "90", "--allow-python"];
-    let inst = run.launch(version, &format!("background-{version}"), &root, true, &args, 0);
-    extra.ours.push(inst.pid());
-    if !run.ready(&inst, 120.0) {
-        return;
-    }
-    let label = format!("background Blender {}", py_str(at(&inst.truth(), "version")));
-    let truth = started(extra, &inst, &label);
-    let client = Client::new(&root, &run.dir.join("server-background.txt"), "blender", "accept_item22");
-    let mut t = tester(run, &client, &inst, &label, &truth, false, extra);
+fn background(run: &mut Run, s: &Session, extra: &mut Extra) {
+    let mut t = tester(run, s, false, extra);
     let groups: [(&str, Check); 7] = [
         ("paths", paths), ("apply refused", apply_refused), ("changed scene", changed_scene),
         ("failed changes", failures), ("apply", background_apply), ("edit_shader failure", shader_failure),
@@ -1204,11 +1177,6 @@ fn background_phase(run: &mut Run, extra: &mut Extra, version: &str) {
     for (name, f) in groups {
         t.group(name, f);
     }
-    drop(t);
-    client.close();
-    let code = inst.proc.wait(120.0);
-    run.check(&format!("background Blender {version} stops after --max-seconds and removes its presence (rule B1)"),
-        code == Some(0) && inst.presence().is_none(), json!(exit(code)));
 }
 
 /// What the run compares at its end.
@@ -1220,7 +1188,7 @@ struct Before {
 
 /// The user's profile and quit.blend; other sessions' Blenders coming or going are notes.
 fn user_owned(run: &mut Run, extra: &mut Extra, before: &Before) {
-    let ours: BTreeSet<u32> = extra.ours.iter().copied().collect();
+    let ours = run.pids();
     let now = blender_pids();
     let went: Vec<u32> = before.blenders.difference(&now).copied().collect();
     let came: Vec<u32> = now.iter().filter(|p| !before.blenders.contains(p) && !ours.contains(p)).copied().collect();
@@ -1265,11 +1233,12 @@ pub fn main(args: Vec<String>) -> u8 {
     let phases = catch_unwind(AssertUnwindSafe(|| {
         if only.iter().any(|o| o == "window") {
             for v in &versions {
-                window_run(&mut run, &mut extra, v); // one at a time
+                window_session(&mut run, v, "accept_item22", |run, s| window(run, s, &mut extra)); // one at a time
             }
         }
         if only.iter().any(|o| o == "background") {
-            background_phase(&mut run, &mut extra, versions.last().expect("a version"));
+            background_session(&mut run, versions.last().expect("a version"), "accept_item22", 90,
+                |run, s| background(run, s, &mut extra));
         }
     }));
     if let Err(payload) = phases {

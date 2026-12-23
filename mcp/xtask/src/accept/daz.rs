@@ -14,7 +14,8 @@
 //! clear the scene and write result.json, which the driver reads after Daz closed.
 
 use crate::live::client::Client;
-use crate::live::{Record, clip, get, is_error, normcase, panic_text, py_str, read_json, round, text_of, truthy, wait_until};
+use crate::live::{Record, clip, get, is_error, normcase, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
+    wait_until};
 use crate::{catalog, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -416,9 +417,33 @@ impl Driven {
         run_json(&self.run.join("result.json")).unwrap_or(Value::Null)
     }
 
+    /// The scene script served the check, stopped when told and left Daz Studio nothing to save. Closing may still be
+    /// killed: with prompts on, a new instance shows Daz Studio's welcome (sign-in) wizard once the startup script
+    /// ends, and nothing here answers it (seen 2026-12-06 through UI Automation).
+    pub fn served_checks(&mut self) {
+        let result = self.scene_result();
+        self.record.insert("scene_result".into(), result.clone());
+        self.check("the scene script served the check and stopped when told (result.json)",
+            truthy(&result) && truthy(&get(&result, "ok")), result.clone());
+        let closed = get(&self.summary, "closed");
+        self.record.insert("closed".into(), closed.clone());
+        self.check("nothing left to save when Daz closes (the scene script cleared the scene)", cleared(&result),
+            json!({"scene": result, "closed": closed}));
+    }
+
+    /// The same as one check, for a scene script whose `ok` says both.
+    pub fn served_and_cleared_check(&mut self) {
+        let result = self.scene_result();
+        self.record.insert("scene_result".into(), result.clone());
+        self.check("the scene script served the check, stopped when told and cleared the scene (result.json)",
+            truthy(&get(&result, "ok")) && cleared(&result), result);
+        self.record.insert("closed".into(), get(&self.summary, "closed"));
+    }
+
     /// The real profile and DazScriptServer's settings and token unchanged (or put back), under `name`; the
-    /// instance folder and key removed.
+    /// instance folder and key removed. The record gets "new_items", what appeared in the Daz profile meanwhile.
     pub fn cleanup_checks(&mut self, name: &str) {
+        self.record.insert("new_items".into(), get(&self.summary, "newItems"));
         let profile = get(&self.summary, "realProfile");
         let unchanged = profile.as_object().is_some_and(|p| {
             !p.is_empty() && p.values().all(|v| v == "unchanged" || v == "changed, restored")
@@ -428,6 +453,15 @@ impl Driven {
         let removed = truthy(&get(s, "instanceRemoved")) && !truthy(&get(s, "leftAfterCleanup"));
         let detail = json!({"created": get(s, "instanceCreated"), "left": get(s, "leftAfterCleanup")});
         self.check("instance folder and key removed", removed, detail);
+    }
+
+    /// A note on the profile folders or keys other sessions made meanwhile (after cleanup_checks).
+    pub fn note_new_items(&mut self) {
+        let new_items = get(&self.summary, "newItems");
+        if truthy(&new_items) {
+            self.note(&format!("Daz profile folders or keys that appeared meanwhile, not this run's (other sessions; \
+                left alone): {new_items}"));
+        }
     }
 
     /// A note in the record's notes (a driver that keeps them starts the record with "notes": []).
@@ -476,6 +510,44 @@ impl Driven {
     pub fn finish(self, name: &str, label: &str) -> u8 {
         finish_record(self.record, name, label, &[])
     }
+}
+
+/// What the scene script read after clearing the scene (its result.json): nothing left, nothing to save.
+fn cleared(result: &Value) -> bool {
+    get(result, "needs_save_after_clear") == false && py_eq(&get(result, "nodes_after_clear"), &json!(0))
+}
+
+/// `cargo xtask accept daz <item>`'s start when `--repo-scripts` is its only option: whether it was given, and the
+/// installed plugin's SHA-256; else the exit code, said.
+pub fn repo_scripts_start(mut args: Vec<String>, item: &str) -> Result<(bool, String), u8> {
+    let repo_scripts = util::take_flag(&mut args, "--repo-scripts");
+    if !args.is_empty() {
+        println!("usage: cargo xtask accept daz {item} [--repo-scripts]");
+        return Err(2);
+    }
+    Ok((repo_scripts, plugin_is_this_build()?))
+}
+
+/// The driver of items 4a and 9b: one run of tests/daz/item<item>_scene.dsa with Daz's prompts on; `unchanged` names
+/// the check of the real profile.
+pub fn drive_prompted(args: Vec<String>, item: &str, unchanged: &str) -> u8 {
+    let (repo_scripts, digest) = match repo_scripts_start(args, item) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let mut flags = vec!["--prompts"];
+    if repo_scripts {
+        flags.push("--repo-scripts");
+    }
+    let record = record_start(Some(repo_scripts), &digest);
+    let job = json!({"serveSeconds": 1200});
+    let mut d = match drive(record, item, &format!("item{item}_scene.dsa"), &format!("Item{item}"), &job, 1200, &flags) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    d.served_checks();
+    d.cleanup_checks(unchanged);
+    d.finish(&format!("item{item}"), &format!("item {item} acceptance"))
 }
 
 /// A driver's end: prints the record's checks and notes, writes it to work/daz-runs/<name>-<started>.json, prints

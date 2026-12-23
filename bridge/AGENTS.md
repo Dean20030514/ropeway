@@ -149,7 +149,7 @@ tools from the repository root. Exit code 0 = pass.
 | File | Read when |
 |---|---|
 | `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | How a finished item (1–15, 17–28, 29.1–29.3, 30, 31, 33, 34, 36, 39), item 16 before its pause or the dropped item 32 was scoped, accepted or measured, its known limitations, or a user answer ("已答复" 1–57). Comments that cite `plan.md "已答复"` or an old item mean this file. |
+| `docs/ai/agents/history.md` | How a finished item (1–15, 17–28, 29.1–29.3, 30, 31, 33, 34, 35.0, 36, 39), item 16 before its pause or the dropped item 32 was scoped, accepted or measured, its known limitations, or a user answer ("已答复" 1–57). Comments that cite `plan.md "已答复"` or an old item mean this file. |
 | `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
 | `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
 | `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, motion files and retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |

@@ -1,32 +1,106 @@
 # AGENTS.md
 
 Rules for coding agents in the DazBlender repository: two projects that share this machine's Daz Studio 6 and
-Blender 5.x, one repository since 2026-12-18 with both histories kept (plan item 55, `docs/ai/agents/history.md`):
+Blender 5.x, one repository since 2026-12-18 with both histories kept (plan item 55, `docs/ai/agents/history.md`), on
+the way to one product (plan items 66-74):
 
 - `mcp\`: DazBlenderMCP, an MCP server that lets AI assistants operate Daz Studio and Blender.
 - `bridge\`: DazBlenderBridge (public name Ferry), two plugins that move content between Daz Studio and Blender.
 
-Each subdirectory's `AGENTS.md` (its safety rules, commands, conventions and decisions) applies, with this file, to
-everything under it; where it says "this repository" or "the repository root" it means that subdirectory. Work and
-run commands inside one subdirectory. Since plan item 56 both are one Cargo workspace at the root: `Cargo.toml` (all
-10 crates), one `Cargo.lock`, `.cargo\config.toml` (build folder `target\`, `-j 4`, 4 test threads); each
-subdirectory's `.cargo\config.toml` has only its `cargo xtask` alias (packages `mcp-xtask`, `bridge-xtask`). Name
-your side's packages with `-p`, never `--workspace`: it also builds the other side's and unifies their dependency
-features into yours. mcp's release builds use `--profile mcp-release` (into `target\mcp-release`), Ferry's `release`.
+This file has the rules for both. Before you touch a file under `mcp\` or `bridge\`, and again after a compaction, read
+that folder's `AGENTS.md`: Codex loads it only when started there, Claude Code and Cursor drop it on compaction. It has
+the commands, conventions and decisions of that side and applies, with this file, to everything under it; where it says
+"this repository" or "the repository root" it means that folder. Run commands inside one folder. Read the plan
+(`docs/ai/agents/plan.md`, one for both sides) before starting work.
 
-## Two sessions, one repository
+## Safety: the user's real Daz, Blender and MCP clients
 
-- Usually one session works in `mcp\` and one in `bridge\`, on `main`. Commit with
-  `git commit -F <message file> -- <paths>`: only those paths go in, not what the other session staged. It takes each
-  path's whole working-tree file, unstaged changes included; to commit part of a file, stage those hunks with
+- Never install, enable or update either side's plugin, scripts or extension in the user's real Daz or Blender profile
+  without asking in chat first, every time. Real Daz profile: `%APPDATA%\DAZ 3D\Studio6\`, `HKCU\Software\DAZ\Studio6`.
+  Real Blender profile: `%APPDATA%\Blender Foundation\Blender\<version>\`.
+- Daz plugins go into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (admin rights; other plugin folders not checked yet),
+  which the user's real Daz loads too. Copying `dsp_DazBlenderMCP.dll` there needs approval in chat every time. Copying
+  a freshly built `dsp_DazBlenderBridge.dll` there (new or replacing the installed one) is approved standing (user
+  decision 2026-12-05); removing it or touching any other file there still needs approval in chat every time. The user
+  clicks the UAC prompt, never you.
+- The DS6 SDK is Daz's licensed code: keep it outside the repository (never committed, never uploaded). Downloading it
+  is the user's own step (their Daz account); downloading a Qt devkit needs approval, and Qt 6.10.3 msvc2022_64 is here
+  twice already: `%USERPROFILE%\Qt\6.10.3\msvc2022_64` (bridge's build) and `%USERPROFILE%\Dev\Qt\6.10.3\msvc2022_64`
+  (DAZ汉化's). Build against one of them; never download a third copy of it.
+- Never register an MCP server in the user's real client configurations without asking in chat first: Claude Code user
+  or local scope (`~/.claude.json`), Claude desktop (`claude_desktop_config.json`), Codex (`~/.codex/config.toml`),
+  Cursor (`~/.cursor/mcp.json`), dsh (`~/.dsh/profiles/*/cordis.patch.yml`). Tests use a temporary configuration or a
+  project-scope `.mcp.json` that is removed afterwards.
+- Never drive the user's running Daz Studio or Blender, through our server or any other (the user's Blender Lab MCP
+  connector included), without asking in chat first. Tests start their own processes. Never close or kill a Daz or
+  Blender process you did not start, and never answer a Daz prompt that is the user's own choice.
+- Never write into the user's content libraries (`C:\Users\Public\Documents\My DAZ 3D Library`,
+  `%USERPROFILE%\Documents\DAZ 3D\Studio\My Library`, any folder listed in Daz's content directory manager). Morphs,
+  presets and props that Ferry's "Blender to Daz" saves go to a temporary content directory in tests; only Ferry may
+  save into a real library, with the user's approval in chat.
+- Daz content is licensed to the user: never commit any of it (geometry, textures, morphs, `.duf`/`.dsf` files or
+  anything else from the user's libraries), and never upload it anywhere. Test fixtures are generated by this
+  repository's own tools.
+- Neither side uses DazScriptServer (user decisions 2026-12-05). Never read or regenerate its API token
+  (`%USERPROFILE%\.daz3d\dazscriptserver_token.txt`) and never change its settings
+  (`HKCU\Software\DAZ 3D\DazScriptServer`; no `setPort`): isolated instances share both with the user's real Daz (the
+  plugin itself was removed from it on 2026-12-07). `cargo xtask daz-run` fails a run that changed either.
+- Live checks in Daz run in isolated instances only, `-instanceName <prefix><Name>` through `cargo xtask daz-run`; read
+  `bridge\docs\ai\agents\live-testing.md` first. Prefixes: `Mc` mcp's, `Bx` bridge's, `Zh` DAZ汉化's. After the round
+  remove every `Studio6 [<prefix>*]` folder and `Studio6[<prefix>*]` registry key you created (the driver removes its
+  own and reports what is left) and say what was removed. A folder, key or running Daz (exit 3) that is not yours,
+  `daz-run`'s `newItems` included, may be the user's or another session's: leave it and ask.
+- Every Daz instance loads every plugin in that `plugins` folder, both of ours included, and an installed Ferry plugin
+  that finds its script listens on the user's one-click-send mailbox `%TEMP%\DazBlenderBridge\mailbox`. Every test
+  instance, DAZ汉化's too, therefore sets `DBB_MAILBOX` and `DBMCP_MAILBOX` to scratch folders (never the defaults) and
+  `DBB_SCRIPTS` to an empty folder unless it tests Ferry's scripts; bridge's and DAZ汉化's also set `DBMCP_LISTEN=0`
+  (no presence, no claims). `daz-run` does this. A Blender test, or a server started by hand (`--mailbox`), never uses
+  the default mailboxes either. Keep the four names and their meaning (user decisions 2026-12-05 and 2026-12-07).
+- Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only),
+  never the user's profile. Create that folder before starting Blender: 5.2.5 and 5.3.0 ignore one that does not exist
+  and read the user's real preferences and add-ons instead (measured 2026-12-07). mcp's runs also set their own
+  `TEMP`/`TMP`, for that process only: a Blender with a window writes `quit.blend`, the user's "Recover Last Session"
+  file, and its autosaves into the system temp folder (a test run overwrote the user's, 2026-12-05).
+- Inside the Claude desktop app (an MSIX package) writes to `HKCU` and `%APPDATA%` may be virtualized. Start anything
+  that must see the real locations outside the package (`bridge\docs\ai\agents\live-testing.md`): Daz itself, and a
+  real install, since the Blender profiles are under `%APPDATA%`.
+
+## Working in this repository
+
+- One Cargo workspace at the root (plan item 56): `Cargo.toml` (every crate), one `Cargo.lock`, `.cargo\config.toml`
+  (build folder `target\`, `-j 4`, 4 test threads); each side's `.cargo\config.toml` has only its `cargo xtask` alias
+  (packages `mcp-xtask`, `bridge-xtask`). Name your side's packages with `-p`, never `--workspace`: it also builds the
+  other side's and unifies their dependency features into yours. mcp's release builds use `--profile mcp-release` (into
+  `target\mcp-release`), Ferry's `release`.
+- Before every commit: `cargo xtask check` (starts no Blender) in each side you changed, and in both after a change to
+  `crates\`, `Cargo.*` or `.cargo\`. Python tools use the standard
+  library only; run them with `python -I`. Exit code 0 = pass.
+- Commit with `git commit -F <message file> -- <paths>`: only those paths go in, not what another session staged. It
+  takes each path's whole working-tree file, unstaged changes included; to commit part of a file, stage those hunks with
   `git apply --cached` and commit without paths.
 - Never run `git stash`, `git reset --hard`, `git checkout -- .`, `git clean`, a branch switch or anything else that
-  changes the other side's working tree or index. `git status -- .` shows your own side only.
-- A change both sides need in one commit may edit the other subdirectory directly: tell that side's session before
-  starting (user decision 2026-12-17, answer AK). Any other change the other side needs goes to its session as text.
-- Heavy work (Daz Studio or Blender runs, native builds) runs one group at a time across both sides, never in
-  subagents: tell the other session before starting. Isolated Daz instances: `Mc*` are mcp's, `Bx*` bridge's, `Zh*`
-  DAZ汉化's; remove only your own side's.
+  changes files or an index with work in them that is not yours, also when no other session is open. Work and commit on
+  `main`. `git status -- .` shows the current folder only.
+- When two sessions work here, one is in `mcp\` and one in `bridge\` (later by plan item: 2026-12-18 below). A change
+  both sides need in one commit may edit the other folder directly: tell that side's session before starting (user
+  decision 2026-12-17, answer AK). Any other change the other side needs goes to its session as text.
+- Heavy work (Daz Studio or Blender runs, headless `blender -b` too, native builds) runs one group at a time across both
+  sides, never in subagents: tell the other session before starting.
+
+## DAZ汉化 (`..\DAZ汉化`, a repository of its own)
+
+- It translates Daz's UI into Chinese and is installed in the user's real Daz: a `.qm` in the real profile plus a
+  runtime plugin loaded from the real `StartupScript.dsa`. A change it needs goes to its session as text when it has
+  one (user decision 2026-12-05), else into the report.
+- Daz-side UI text of both sides (DAZ Script dialogs, captions, buttons, messages, the plugins' own) stays English in
+  code, never Chinese: DAZ汉化 translates it at paint time (user decision 2026-12-05, its plan item 6). Menu titles, menu
+  paths and action names stay English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add
+  duplicate menus. The MCP server's messages to clients are not Daz UI.
+- Its isolated instances rely on `DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS` and `DBMCP_LISTEN` (Safety above; its
+  `live-testing.md` sends its agents to these files for them), and its runtime check on the painted strings of
+  `bridge/daz/Scripts/DazBlenderBridge/`: tell its session before renaming one or moving that folder, and say so in the
+  report.
+- A new Daz Studio release (it tracks them in its plan item 3) means rebuilding and re-testing both plugins.
 
 ## History from before the merge
 
@@ -44,40 +118,51 @@ features into yours. mcp's release builds use `--profile mcp-release` (into `tar
   Recycle Bin on 2026-12-18; nothing in them was unique. mcp's `29c0a32`, `476af2a` and `a966f35` were never on its
   main: `29c0a32` (an id from before the 2026-12-08 rewrite) has the tree of `7af401c`; `476af2a` and `a966f35` (the
   dropped `release-0.2` branch) are in `%USERPROFILE%\Documents\DazBlenderMCP 备份\20261211\release-0.2.bundle`.
+- The rule files before plan item 67 merged the shared rules here: `git show 36123b9:AGENTS.md`,
+  `36123b9:mcp/AGENTS.md`, `36123b9:bridge/AGENTS.md`; where each rule went: `docs/ai/agents/history.md`.
 
 ## Shared conventions
 
-- Language: text for users is Simplified Chinese (READMEs, `docs/`, the plans). Code, comments, commit messages and
-  the AGENTS.md files are English.
+- Language: text for users is Simplified Chinese (READMEs, `CHANGELOG.md`, `docs/`, the plans). Code, comments, the dev
+  tools' output, commit messages and the AGENTS.md files are English.
 - Commit messages: English, imperative subject; the body lists the changes, the tests and any live check, and names
-  the plan item (`DazBlenderMCP plan item N`, `Ferry plan item N`, or this root's `plan item N`).
+  the plan item (`DazBlenderMCP plan item N`, `Ferry plan item N`, or the root's `plan item N`).
 - Line endings: LF everywhere, CRLF for `*.ps1` and `*.cmd` (`.gitattributes` here and in each subdirectory).
 - There is no Git remote. Creating the GitHub repository, pushing, tagging and publishing each need the user's
   explicit approval, and pushes happen only on push days (global rules). No release work until the user asks for a
   release (both sides, 2026-12-16).
-- `..\DAZ汉化` (the Chinese translation of Daz Studio, `..\..\DAZ汉化` from a subdirectory) is a repository of its
-  own: a change it needs goes to its session as text.
 
-## Human decisions
+## Human decisions (both sides; each side's own are in its AGENTS.md)
 
+- 2026-12-04, 2026-12-05: license GPL-3.0-or-later for everything; Daz Studio 6.26 and later only (no DS 4.24); Blender
+  5.2 LTS minimum, every change tested on 5.2 and 5.3. 2026-12-07: GPLv3 section 7 linking exception for Daz Studio and
+  its SDK (`LICENSE-EXCEPTION.txt` in each folder).
 - 2026-12-17 (plan items 55-58, answers AI-AL): DazBlenderMCP and DazBlenderBridge become one repository,
-  `DazBlender`, with `mcp\` and `bridge\` side by side; both histories are kept unrewritten. One plan here for the
-  merge and the items that span both sides; each side keeps its own plan. This replaces both sides' 2026-12-04/05
-  decisions on separate repositories next to each other.
+  `DazBlender`, with `mcp\` and `bridge\` side by side; both histories are kept unrewritten. This replaces both sides'
+  2026-12-04/05 decisions on separate repositories next to each other. (Its "each side keeps its own plan" ended with
+  plan item 67: one plan at the root.)
 - 2026-12-18: commits carry the global git name (no local `user.name`); sessions keep starting in
   `C:\Users\16097\Desktop\DAZ`.
 - 2026-12-18 (root plan items 66-74, answers AQ and AR): the end point is one product. That means one name, one
   package and installer, one Daz plugin and scripts folder, one Blender extension, one mailbox and spec, one xtask
   and driver set, and one plan and rule set, laid out by function. Until an item lands, the layout above and each
   side's decisions stand; an item that changes a decision asks the user when it starts. Don't add new two-copy
-  code or tooling meanwhile. After Ferry items 32, 35.0 and 29.4, the sessions split work by plan item, not by
-  subdirectory.
+  code or tooling meanwhile. After Ferry items 35.0 and 29.4 (32 was dropped 2026-12-23), sessions split work by plan
+  item, not by subdirectory.
+- 2026-12-23 (plan item 66, answers AS and AT): the product is named Ropeway; the plan's item 66 has the table of new
+  ids, folders, variables and the repository name, what keeps its name (the MCP server names `daz` and `blender`, the
+  exchange format, whatever is stored in users' files) and the version rule (one number, from 0.5.0). It replaces the
+  older decisions on names and first versions; the items in the table do the renaming, and until then the old names in
+  the rules and the code stand.
 
 ## Read on demand
 
 | File | Read when |
 |---|---|
-| `docs/ai/agents/plan.md` (here, at the root) | Before starting any work: its two tables list what is left to do and every candidate, for both sides; then the cross-side items (66-74). |
-| `docs/ai/agents/history.md` (here, at the root) | How the merge (items 55-57) was done or measured, and the user's answers to AI-AR (Chinese). |
-| `mcp/AGENTS.md`, then `mcp/docs/ai/agents/plan.md` | Before working in `mcp\`. |
-| `bridge/AGENTS.md`, then `bridge/docs/ai/agents/plan.md` | Before working in `bridge\`. |
+| `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 and 67 were done or measured, and the user's answers AI-AV (Chinese). |
+| `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
+| `mcp/AGENTS.md` | Before working in `mcp\`. |
+| `bridge/AGENTS.md` | Before working in `bridge\`. |
+| `bridge/docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |
+| `bridge/docs/ai/agents/platform-facts.md` | Before writing DAZ Script (DS 6.26 findings) or changing code for another area it has a section on (list in `bridge/AGENTS.md`'s index): what Daz Studio and Blender were measured to do. |

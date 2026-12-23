@@ -1,6 +1,6 @@
 # Plan item acceptance commands
 
-Moved from `AGENTS.md`'s command table (plan item 15, 2026-12-07); the safety rules and the isolation rules in `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents. Exit code 0 = pass; each driver writes its record under `work/`.
+Moved from `AGENTS.md`'s command table (plan item 15, 2026-12-07); the safety rules and the isolation rules in the root `AGENTS.md` apply to every run. All are heavy: one at a time, never in subagents. Exit code 0 = pass; each driver writes its record under `work/`.
 
 While `cargo xtask accept` runs, leave xtask's sources alone: the Blender scene scripts install the extension with
 `cargo xtask build-blender-ext`, which then tries to rebuild the `mcp-xtask.exe` that is running the acceptance and fails

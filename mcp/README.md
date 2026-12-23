@@ -74,7 +74,7 @@
 
 在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.3.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。套动作的 `apply_motion` 还要 Ferry 的动作模块（它的第 27 项，0.4.0 里还没有）。
 
-- 规划：[`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)（已确认）
+- 规划：[`docs/ai/agents/plan.md`](../docs/ai/agents/plan.md)（仓库根目录，两边一份）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
 - 调研：[`docs/调研-2026-12.md`](docs/调研-2026-12.md)
 

@@ -60,4 +60,4 @@ GPL-3.0-or-later（`LICENSE`），另加一条 GPLv3 第 7 节附加许可（`LI
 
 ## 开发
 
-规则、命令和测试见 `AGENTS.md`，规划见 `docs/ai/agents/plan.md`，交换格式见 `format/SPEC.md`。
+规则、命令和测试见 `AGENTS.md`，规划见仓库根目录的 `docs/ai/agents/plan.md`，交换格式见 `format/SPEC.md`。

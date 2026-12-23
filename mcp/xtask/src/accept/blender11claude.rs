@@ -5,7 +5,7 @@
 //! Plan item 11 acceptance with Claude Code, ported from tests/blender/claude_item11.py (plan item 37): one
 //! `claude -p` (uses a little Claude quota), one Blender renders.
 //!
-//! `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90]`
+//! `cargo xtask accept blender 11-claude [--version 5.3] [--model <alias>] [--seconds 90] [--tasks]`
 //!
 //! Starts one Blender in the background (tests/blender/item4b_scene.py with its own throwaway profile, TEMP/TMP and
 //! mailbox, as item 4b), gives `claude -p` only this server, named `blender`, through a temporary MCP config
@@ -14,6 +14,10 @@
 //! called render_image once, got 'running' with a job, then called wait_for_job with that job until it had the result,
 //! and answered with the file, which exists. Touches no MCP client configuration. Writes
 //! work/blender-runs/claude-item11-<time>/check.json and claude.jsonl (the stream-json transcript).
+//!
+//! --tasks (plan item 64): Claude Code takes MCP tasks (rule S22), as it does in an interactive session; print mode
+//! needs a stream-json input and a variable for it. Passes when the render became a task, Claude Code never called
+//! wait_for_job, and the turn that answered was started by the task's end, not by a message.
 
 use super::leftover;
 use super::scene::{path_text, scene};
@@ -24,9 +28,53 @@ use crate::util::{self, TempDir};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+/// Runs `cmd` (claude -p reading stream-json), sends `prompt` as the one user message and keeps its standard input open
+/// until a turn ends with `file` on disk, which is after the MCP task it waits for; then closes it. The input's end
+/// would end the session, and the task with it.
+fn run_open(cmd: &mut Command, prompt: &str, file: &Path, limit: Duration) -> std::io::Result<util::Outcome> {
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let mut input = child.stdin.take();
+    if let Some(pipe) = &mut input {
+        let message = json!({"type": "user", "message": {"role": "user", "content": prompt}});
+        writeln!(pipe, "{message}")?;
+        pipe.flush()?;
+    }
+    let (send, lines) = mpsc::channel();
+    let out = child.stdout.take();
+    std::thread::spawn(move || {
+        for line in out.into_iter().flat_map(|o| BufReader::new(o).lines()).map_while(Result::ok) {
+            if send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let (end, mut stdout) = (Instant::now() + limit, String::new());
+    while let Ok(line) = lines.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        let m = serde_json::from_str::<Value>(&line).unwrap_or_default();
+        stdout.push_str(&line);
+        stdout.push('\n');
+        if m["type"] == "result" && file.is_file() {
+            input = None; // closes it: claude ends
+        }
+    }
+    drop(input);
+    let code = match child.try_wait()? {
+        None if Instant::now() >= end => {
+            child.kill()?;
+            child.wait()?;
+            None
+        }
+        Some(status) => status.code(),
+        None => child.wait()?.code(),
+    };
+    Ok(util::Outcome { code, stdout, stderr: String::new() })
+}
 
 /// One tool call of a transcript.
 struct Call {
@@ -74,7 +122,17 @@ fn transcript(text: &str) -> (Vec<Call>, Option<Value>) {
     (calls, last)
 }
 
-fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, seconds: u64) {
+/// Whether the call's result says that Claude Code follows it as an MCP task (its wording, 2.1.352).
+fn became_a_task(call: &Call) -> bool {
+    call.result.as_deref().is_some_and(|r| r.contains("started server-side task task-"))
+}
+
+/// Whether the turn this final message ends was started by the end of an MCP task.
+fn woken_by_a_task(last: &Value) -> bool {
+    last["origin"]["kind"] == "task-notification" && last["origin"]["taskKind"] == "mcp-task"
+}
+
+fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, seconds: u64, tasks: bool) {
     let root = run.dir.join("mailbox");
     let extra = ["--command", "dbmcp", "--max-seconds", "900"];
     let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
@@ -90,7 +148,16 @@ fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, 
         {} 。拿到最终结果后，用一行回答：渲染文件的路径和渲染用了多少秒。", path_text(&file));
     let cwd = TempDir::new("dbmcp-claude11-").unwrap_or_else(|e| panic!("a temporary folder: {e}"));
     let mut cmd = Command::new(claude);
-    cmd.args(["-p", &prompt, "--output-format", "stream-json", "--verbose", "--mcp-config"])
+    cmd.arg("-p");
+    if tasks {
+        // print mode takes MCP tasks only from a stream-json input and with the variable (code.claude.com/docs/en/mcp)
+        cmd.args(["--input-format", "stream-json"]);
+        cmd.env("CLAUDE_AUTO_BACKGROUND_TASKS", "1").env("MCP_PROTOCOL_NEGOTIATION", "auto");
+        cmd.env_remove("CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND").env_remove("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS");
+    } else {
+        cmd.arg(&prompt);
+    }
+    cmd.args(["--output-format", "stream-json", "--verbose", "--mcp-config"])
         .arg(&config)
         .args(["--strict-mcp-config", "--setting-sources", "", "--tools", "", "--allowedTools"])
         .args(["mcp__blender__render_image", "mcp__blender__wait_for_job"])
@@ -99,7 +166,9 @@ fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, 
         cmd.args(["--model", m]);
     }
     let t = Instant::now();
-    let done = util::run_captured(&mut cmd, Duration::from_secs(900)).unwrap_or_else(|e| panic!("starting claude: {e}"));
+    let limit = Duration::from_secs(900);
+    let done = if tasks { run_open(&mut cmd, &prompt, &file, limit) } else { util::run_captured(&mut cmd, limit) };
+    let done = done.unwrap_or_else(|e| panic!("starting claude: {e}"));
     let took = round(t.elapsed().as_secs_f64(), 1);
     fs::write(run.dir.join("claude.jsonl"), &done.stdout).unwrap_or_else(|e| panic!("claude.jsonl: {e}"));
     let (calls, last) = transcript(&done.stdout);
@@ -120,19 +189,27 @@ fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, 
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .map(|v| get(&v, "job"))
         .unwrap_or(Value::Null);
-    let ok = renders.len() == 1
+    let asked = renders.len() == 1
         && py_eq(&get(&renders[0].input, "max_seconds"), &json!(seconds))
-        && get(&renders[0].input, "engine").as_str().unwrap_or_default().to_lowercase() == "cycles"
-        && truthy(&job);
-    run.check(&format!("Claude Code called render_image once, Cycles at {seconds} s, and got 'running' with a job \
-        (rule S17)"), ok, summary.clone());
-    let final_wait = waits.last().and_then(|w| w.result.as_deref()).unwrap_or_default();
-    let ok = !waits.is_empty()
-        && waits.iter().all(|w| get(&w.input, "job") == job)
-        && !final_wait.is_empty()
-        && !final_wait.contains("\"running\"")
-        && final_wait.contains("render-claude.png");
-    run.check("then it called wait_for_job with that job, by itself, until the result came (rule S17)", ok, summary);
+        && get(&renders[0].input, "engine").as_str().unwrap_or_default().to_lowercase() == "cycles";
+    if tasks {
+        run.check(&format!("Claude Code called render_image once, Cycles at {seconds} s, and got a task (rule S22)"),
+            asked && became_a_task(renders[0]), summary.clone());
+        let woken = last.as_ref().is_some_and(woken_by_a_task);
+        run.check("then its turn ended, and the task's end started the turn with the answer; it never called \
+            wait_for_job (rule S22)", waits.is_empty() && woken,
+            json!({"calls": summary, "origin": last.as_ref().map(|f| get(f, "origin"))}));
+    } else {
+        run.check(&format!("Claude Code called render_image once, Cycles at {seconds} s, and got 'running' with a job \
+            (rule S17)"), asked && truthy(&job), summary.clone());
+        let final_wait = waits.last().and_then(|w| w.result.as_deref()).unwrap_or_default();
+        let ok = !waits.is_empty()
+            && waits.iter().all(|w| get(&w.input, "job") == job)
+            && !final_wait.is_empty()
+            && !final_wait.contains("\"running\"")
+            && final_wait.contains("render-claude.png");
+        run.check("then it called wait_for_job with that job, by itself, until the result came (rule S17)", ok, summary);
+    }
     let size = if file.is_file() { png_size(&fs::read(&file).unwrap_or_default()) } else { None };
     let answer = last.as_ref().and_then(|f| f["result"].as_str()).unwrap_or_default().to_string();
     run.check("the render is on disk and Claude Code's answer names it",
@@ -140,6 +217,7 @@ fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, 
 }
 
 pub fn main(mut args: Vec<String>) -> u8 {
+    let tasks = util::take_flag(&mut args, "--tasks");
     let options = (|| -> Result<(String, Option<String>, u64), String> {
         let version = util::take_value(&mut args, "--version")?.unwrap_or_else(|| "5.3".into());
         let model = util::take_value(&mut args, "--model")?;
@@ -165,7 +243,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         return 2;
     };
     let mut run = Run::new("claude-item11", &scene());
-    run.guarded(true, |run| claude_run(run, &claude, &version, model.as_deref(), seconds))
+    run.guarded(true, |run| claude_run(run, &claude, &version, model.as_deref(), seconds, tasks))
 }
 
 #[cfg(test)]
@@ -187,6 +265,21 @@ mod tests {
         assert_eq!(calls[0].result.as_deref(), Some(r#"{"job":"j1"}"#));
         assert_eq!((calls[1].name.as_str(), calls[1].result.as_deref(), &calls[1].error),
             ("mcp__blender__wait_for_job", Some("done"), &json!(false)));
-        assert_eq!(last.map(|m| m["result"].clone()), Some(json!("render-claude.png, 90 s")));
+        assert_eq!(last.as_ref().map(|m| m["result"].clone()), Some(json!("render-claude.png, 90 s")));
+        assert!(!became_a_task(&calls[0]) && !last.as_ref().is_some_and(woken_by_a_task));
+    }
+
+    #[test]
+    fn a_task_is_told_from_a_job() {
+        // the shapes Claude Code 2.1.352 wrote on 2026-12-23
+        let lines = [
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__blender__render_image","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":[{"type":"text","text":"MCP tool \"blender/render_image\" started server-side task task-61a4. It was moved to the background"}]}]}}"#,
+            r#"{"type":"result","result":"waiting","is_error":false}"#,
+        ];
+        let (calls, last) = transcript(&lines.join("\n"));
+        assert!(became_a_task(&calls[0]) && !last.as_ref().is_some_and(woken_by_a_task));
+        let end = r#"{"type":"result","result":"done","is_error":false,"origin":{"kind":"task-notification","producer":"session-task","taskKind":"mcp-task"}}"#;
+        assert!(transcript(end).1.as_ref().is_some_and(woken_by_a_task));
     }
 }

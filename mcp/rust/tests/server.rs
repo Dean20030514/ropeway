@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The MCP server (protocol/SPEC.md "MCP server"): rules S2 to S14, S15 to S17, S19 to S21, with fake Daz Studio
-//! listeners. S1 is in stdio.rs, S18 in send.rs. Ported from tests/test_server.py (plan item 37).
+//! The MCP server (protocol/SPEC.md "MCP server"): rules S2 to S17 and S19 to S22, with fake Daz Studio listeners. S1 is in stdio.rs, S18 in send.rs. Ported from tests/test_server.py (plan item 37).
 
 mod common;
 
@@ -29,6 +28,8 @@ const CONFIRMED: &str = "_confirmed"; // rule S16
 const LEASE_CAPABILITY: &str = "codex/connection-lease";
 const LEASE_META: &str = "codex/connectionLease";
 const JOB_TTL_S: f64 = 1800.0; // rule S17
+const TASKS: &str = "io.modelcontextprotocol/tasks"; // rule S22
+const TASK_TTL_S: f64 = 3600.0;
 
 // What many tools have in common: once in each server's instructions, not in each tool (rule S9)
 const CALL_NOTE: &str = "Paths are absolute unless a tool says otherwise. Tools that change a scene do it as one undo \
@@ -192,11 +193,12 @@ fn initialize() {
 
 #[test]
 fn discover() {
-    // rule S4 (and S19: Codex's connection lease is declared here, not in initialize's capabilities)
+    // rule S4 (and S19, S22: Codex's connection lease and MCP Tasks are declared here, not in initialize's
+    // capabilities)
     let mut h = Harness::new();
     let result = h.call_modern("server/discover", json!({}), 1)["result"].clone();
     assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
-    assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}}}));
+    assert_eq!(result["capabilities"], json!({"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}}));
     assert_eq!(result["_meta"][META_SERVER_INFO]["name"], "dazblender-mcp-daz");
     assert_eq!((&result["ttlMs"], &result["cacheScope"]), (&json!(LIST_TTL_MS), &json!("private")));
 }
@@ -440,7 +442,7 @@ fn connection_leases() {
     // process-wide choice; release forgets the lease's
     let mut h = Harness::new();
     let d = h.call_modern("server/discover", json!({}), 1);
-    assert_eq!(d["result"]["capabilities"]["extensions"], json!({LEASE_CAPABILITY: {}}));
+    assert_eq!(d["result"]["capabilities"]["extensions"][LEASE_CAPABILITY], json!({}));
     let who = |pid: i64| -> Vec<(&'static str, Handler)> {
         vec![("get_app_info", handler(move |_| text(json!({"pid": pid}).to_string()))), ("zap", zapper().0), ("nap", nap())]
     };
@@ -770,6 +772,134 @@ fn long_calls() {
     h.server.clear_out();
     assert_eq!(text_of(&h.tool("nap", json!({"seconds": 0.45}), 12)), "slept");
     assert!(!h.server.out().iter().any(|m| m["method"] == "notifications/progress"));
+}
+
+/// A 2026-07-28 request from a client that takes tasks (rule S22), with the chat's `lease` if any.
+fn tasked(h: &mut Harness, method: &str, params: Value, id: i64, lease: Option<Value>) -> Value {
+    let mut params = params;
+    params["_meta"] = modern();
+    params["_meta"][META_CAPABILITIES] = json!({"extensions": {TASKS: {}}});
+    if let Some(lease) = lease {
+        params["_meta"][LEASE_META] = lease;
+    }
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+    h.response(&json!(id), WAIT)
+}
+
+/// tasks/get until the task has ended (its ids from `id` on).
+fn ended(h: &mut Harness, task: &Value, id: i64, lease: Option<Value>) -> Value {
+    for n in 0..100 {
+        let r = tasked(h, "tasks/get", json!({"taskId": task}), id + n, lease.clone())["result"].clone();
+        if r["status"] != "working" {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("task {task} did not end");
+}
+
+#[test]
+fn tasks_extension() {
+    // rule S22: a client that names the Tasks extension in the call's own capabilities gets a task instead of a job
+    let (draw, seen) = drawer();
+    let fail = handler(|_| {
+        std::thread::sleep(Duration::from_millis(500));
+        Outcome::Error("failed".into(), "broken".into())
+    });
+    let mut h = Harness::new();
+    h.server.set_detach_s(0.3);
+    h.app(with_tools(4242, vec![("nap", nap()), ("draw", draw), ("fail", fail)]));
+    let nap_for = |s: f64| json!({"name": "nap", "arguments": {"seconds": s}});
+    // ended in time: answered as for any client
+    let r = tasked(&mut h, "tools/call", nap_for(0.05), 1, None);
+    assert_eq!((&r["result"]["resultType"], text_of(&r).as_str()), (&json!("complete"), "slept"));
+    // still running after detach_s: a task, which tasks/get finds at once
+    let r = tasked(&mut h, "tools/call", nap_for(1.0), 2, None)["result"].clone();
+    let task = r["taskId"].clone();
+    assert_eq!((&r["resultType"], &r["status"]), (&json!("task"), &json!("working")));
+    assert!(task.as_str().unwrap().len() >= 32 && r.get("content").is_none() && r.get("result").is_none(), "{r}");
+    assert!(r["ttlMs"].as_i64().unwrap() >= 3_600_000 && r["pollIntervalMs"].as_i64().unwrap() > 0, "{r}");
+    let created = mailbox::parse_utc(r["createdAt"].as_str().unwrap()).unwrap();
+    assert!((mailbox::now() - created).abs() < 5.0 && r["lastUpdatedAt"] == r["createdAt"], "{r}");
+    let g = tasked(&mut h, "tasks/get", json!({"taskId": task}), 3, None)["result"].clone();
+    assert_eq!((&g["resultType"], &g["status"], &g["taskId"]), (&json!("complete"), &json!("working"), &task));
+    assert!(g["statusMessage"].as_str().unwrap().contains("还在执行") && g.get("result").is_none(), "{g}");
+    // the call is answered: cancelling its request changes nothing
+    h.server.handle_message(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}}));
+    // ended: the call's own result, as often as asked, and through wait_for_job without being used up
+    let done = ended(&mut h, &task, 100, None);
+    assert_eq!((&done["status"], &done["createdAt"]), (&json!("completed"), &r["createdAt"]));
+    assert_eq!(done["result"], json!({"content": [{"type": "text", "text": "slept"}], "isError": false}));
+    assert!(done["lastUpdatedAt"].as_str().unwrap() > done["createdAt"].as_str().unwrap(), "{done}");
+    assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": task}), 4)), "slept");
+    assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": task}), 5, None)["result"], done);
+    // a tool's own error is a completed task too
+    let r = tasked(&mut h, "tools/call", json!({"name": "fail", "arguments": {}}), 6, None);
+    let failed = ended(&mut h, &r["result"]["taskId"], 200, None);
+    assert_eq!((&failed["status"], &failed["result"]["isError"]), (&json!("completed"), &json!(true)), "{failed}");
+    // tasks/cancel: a tool that can stop is asked to, another runs on; both are acknowledged, as is tasks/update
+    let ack = json!({"resultType": "complete"});
+    let r = tasked(&mut h, "tools/call", json!({"name": "draw", "arguments": {"seconds": 8}}), 7, None);
+    let drawing = r["result"]["taskId"].clone();
+    assert_eq!(tasked(&mut h, "tasks/update", json!({"taskId": drawing, "inputResponses": {}}), 8, None)["result"], ack);
+    assert_eq!(seen.lock().unwrap().markers.len(), 0);
+    assert_eq!(tasked(&mut h, "tasks/cancel", json!({"taskId": drawing}), 9, None)["result"], ack);
+    assert_eq!(ended(&mut h, &drawing, 300, None)["result"]["content"][0]["text"], r#"{"stopped": true}"#);
+    assert_eq!(seen.lock().unwrap().stopped.len(), 1);
+    let r = tasked(&mut h, "tools/call", nap_for(0.7), 10, None);
+    assert_eq!(tasked(&mut h, "tasks/cancel", json!({"taskId": r["result"]["taskId"]}), 11, None)["result"], ack);
+    assert_eq!(markers(&h), Vec::<String>::new());
+    let g = tasked(&mut h, "tasks/get", json!({"taskId": r["result"]["taskId"]}), 14, None);
+    assert!(g["result"]["statusMessage"].as_str().unwrap().contains("还在执行"), "{g}");
+    assert_eq!(ended(&mut h, &r["result"]["taskId"], 400, None)["result"]["content"][0]["text"], "slept");
+    assert_eq!(markers(&h), Vec::<String>::new());
+    // kept an hour, twice as long as a job
+    h.server.set_clock_offset(JOB_TTL_S + 60.0);
+    assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": task}), 12, None)["result"]["status"], "completed");
+    h.server.set_clock_offset(TASK_TTL_S + 60.0);
+    assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": task}), 13, None)["error"]["code"], INVALID_PARAMS);
+}
+
+#[test]
+fn tasks_refused() {
+    // rule S22 (with S19): only for a request that names the extension, in the 2026-07-28 revision, and for the chat
+    // whose call became the task
+    let mut h = Harness::new();
+    h.server.set_detach_s(0.3);
+    h.app(with_tools(4242, vec![("nap", nap())]));
+    let nap_for = |s: f64| json!({"name": "nap", "arguments": {"seconds": s}});
+    let task = tasked(&mut h, "tools/call", nap_for(0.6), 1, chat("chat-b"))["result"]["taskId"].clone();
+    for (n, method) in ["tasks/get", "tasks/update", "tasks/cancel"].into_iter().enumerate() {
+        let id = 10 * (n as i64 + 1);
+        let r = h.call_modern(method, json!({"taskId": task}), id);
+        assert_eq!(r["error"]["code"], -32021, "{r}");
+        assert_eq!(r["error"]["data"], json!({"requiredCapabilities": {"extensions": {TASKS: {}}}}));
+        assert_eq!(h.call(method, json!({"taskId": task}), id + 1)["error"]["code"], -32601);
+        for (k, (asked, lease)) in
+            [(json!({"taskId": "task-nope"}), None), (json!({}), None), (json!({"taskId": task}), chat("chat-a")), (json!({"taskId": task}), None)]
+                .into_iter()
+                .enumerate()
+        {
+            let r = tasked(&mut h, method, asked, id + 2 + k as i64, lease);
+            assert_eq!(r["error"]["code"], INVALID_PARAMS, "{method} {k}: {r}");
+        }
+        let r = tasked(&mut h, method, json!({"taskId": task}), id + 6, chat("chat-b"));
+        assert!(r.get("error").is_none(), "{method}: {r}");
+    }
+    ended(&mut h, &task, 100, chat("chat-b"));
+    h.call_modern("codex/connection/release", json!({"leaseId": "chat-b"}), 50);
+    assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": task}), 51, chat("chat-b"))["error"]["code"], INVALID_PARAMS);
+    // the call decides, not an earlier one: without the extension a job as before, which is no task
+    let r = h.call_modern("tools/call", nap_for(0.6), 60);
+    let running = parsed(&text_of(&r));
+    assert_eq!((&r["result"]["resultType"], &running["status"]), (&json!("complete"), &json!("running")));
+    assert_eq!(tasked(&mut h, "tasks/get", json!({"taskId": running["job"]}), 61, None)["error"]["code"], INVALID_PARAMS);
+    assert_eq!(text_of(&h.tool("wait_for_job", json!({"job": running["job"]}), 63)), "slept");
+    // an older-revision request cannot take one, whatever its _meta says
+    let mut params = nap_for(0.6);
+    params["_meta"] = json!({META_CAPABILITIES: {"extensions": {TASKS: {}}}});
+    let r = h.call("tools/call", params, 62);
+    assert_eq!(parsed(&text_of(&r))["status"], "running");
 }
 
 #[test]

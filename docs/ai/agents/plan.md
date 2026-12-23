@@ -32,7 +32,7 @@ AI 操作（原 DazBlenderMCP）：
 |---|---|---|---|
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | Ferry 29.4 | `synth`、`fake_ifacialmocap` 改成 Rust，删掉 `src/dbb_format` 的 Python | 约 2,000 行 Python 加测试；Blender 实测 |
-| 4 | mcp 64 | MCP Tasks：长任务按协议的任务回，客户端自己等结果 | 只有 Claude Code 支持；要用户在自己的终端里实测一次 |
+| 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
 | 5 | 68.2 | 两个 xtask 合成一个 | 等 Ferry 29.4；动 CI 文件，先问 |
 | 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收是草稿，开工前确认 |
@@ -226,22 +226,10 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   2. 扩展 zip 能构建，装进临时配置后可用；模块文件缺失或载不进时显示原因（负向对照）。
   3. 仓库里不再有 `src/dbb_format/*.py`、`tools/fake_ifacialmocap.py`（历史除外）。
 
-### mcp 64. 长任务用 MCP Tasks 回（2026-12-23 从 “MCP Events” 改来）
+### mcp 64. 长任务用 MCP Tasks 回（只剩用户试一次）
 
-- 来由：用户 2026-12-23 选“改做 Tasks”（AV）。Events 的官方文档说，客户端等的是自己发起的长任务的结果时，应该用 Tasks；Events 要设实验变量、只在终端里能用、不能和 Code Mode 同开，通知里也不带结果。原来的 Events 草稿在 `mcp/docs/ai/agents/plan-history.md`，两种机制的调研在 `mcp/docs/调研-2026-12.md` 第二十九节。
-- 现状：一次调用超过约 50 秒，服务器先回一段文字（任务号和“用 `wait_for_job` 取”），模型自己反复去取。
-- 规范：扩展 `io.modelcontextprotocol/tasks`（[ext-tasks](https://github.com/modelcontextprotocol/ext-tasks) 的 `specification/2026-07-28/tasks.md`），只用于 2026-07-28 协议。支持它的有 Claude Code（终端 2.1.304 起，桌面版的本机会话 2.1.331 起，默认就开）；Codex、Cursor 不支持，照旧用任务号加 `wait_for_job`。
-- 做法：
-  1. `server/discover` 的 `capabilities.extensions` 里声明它；旧协议的 `initialize` 不声明。
-  2. 只有这次请求的 `_meta["io.modelcontextprotocol/clientCapabilities"].extensions` 里带着它，超时的调用才回 `resultType: "task"`（任务 id、状态、保留时间、建议的轮询间隔）；否则回的文字和现在一字不差。
-  3. `tasks/get`：没做完回 `working`，做完回 `completed` 和原来的工具结果（工具自己报错也是 `completed` 加 `isError`）；结果取走后，保留时间内还能再取。`tasks/cancel` 照现在取消任务的规则走。
-  4. 任务 id 用猜不出来的长随机串，不用现在的 `job-<6 位>`；别的会话（S19 的租约）拿到 id 也取不到。
-  5. 不认识的 id 回 `-32602`，没声明这个扩展的请求回 `-32021`。
-  6. `protocol/SPEC.md` 加 S 系列规则，写明对照的规范提交。
-- 验收：
-  1. Rust 黑盒测试：声明与不声明、旧协议、转成任务、`tasks/get` 三种状态、取两次、取消、过期、别的租约、没带标记时输出不变；每条规则至少去掉一次实现，看测试变红。
-  2. 用户在自己的终端或桌面版里实测一次：让 AI 渲一张超过 50 秒的图，不插话，看它做完后会不会自己接着说。会不会在会话空闲时自动接着说，官方文档没写清，是这次要看的。
-- 代价：服务器多一套任务的请求；只有 Claude Code 用得上；协议 2027 年可能把它并进核心，到时再对一次。
+- 2026-12-23 做完代码、测试和自动实测，原来的范围和结果在 `mcp/docs/ai/agents/plan-history.md` 第 64 项。
+- 还没做的是验收第 2 条：用户在自己的终端或桌面版里，让 AI 渲一张超过 50 秒的图，不插话，看它做完后会不会自己接着说。`claude -p` 里真的渲了两次，都是自己接着说的；交互式会话没试过。用户真实环境里装的还是旧的服务器，要等下次装新版（装之前照规则先问）之后才能试。
 
 ### mcp 54. 实测 Code Mode 能不能绕过预览
 

@@ -2267,6 +2267,34 @@
   - 第 4 步：`render.py` 把本会话 Cycles 的计算设备类型和 `use` 为真的设备 id 写成 JSON，加在子进程命令行的最后；`renderchild.py` 渲染前设好并 `refresh_devices()`，设不上（这个 Blender 没有这种类型）就用保存的、结果里加一条说明，`child.json` 记下实际用的设备。实测（一次性脚本，`work/blender-runs/prefs-63-20261218-042043`，5.2.6、5.3.1，临时配置、不加 `--factory-startup`）：保存 CUDA 后在后台模式改成 OptiX、不保存就退出，`userpref.blend` 的哈希不变、再读还是 CUDA，所以子进程设的不会写进用户保存的偏好；仓库的 `renderchild.py` 带 OptiX 参数渲染，记录里是 OptiX 和那张卡（设备 id 带空格，经 `subprocess` 的命令行引号传过去没问题），不带参数时用保存的。`tests/fakerender.py` 加 Cycles 偏好的替身（保存的是 CUDA 的第一块卡，不认得的类型报 `TypeError`），`test_blender_ext` 新加 `test_the_sessions_cycles_devices`：传 OptiX 时子进程用 OptiX；本会话没有 Cycles 插件时不传、用保存的；类型不认得时用保存的并有说明；负向对照：父进程不传、子进程不设，都是保存的 CUDA。
   - 测试：xtask 单元测试 125 条（新加 4 条）、`cargo xtask check` 全过（Python 本机 3.15.3、Blender 5.2、5.3 的 3.13.13 各 60 条，Blender 的两种各跳过原有的 TOML 1.0 一条）。第 46 项实测重跑 `cargo xtask accept blender 46 --versions 5.2,5.3`：55 条全过（原来 51 条，加了每次一条像素检查），记录在 `work/blender-runs/item46-20261218-042941`；子进程每张多花 1.6–2.9 秒；`cancel` 和 `notifications/cancelled` 在 5 秒时发出后 7.4–10.8 秒停下；它起的 Blender 都已退出，用户的配置文件夹和 `quit.blend` 没变。
 
+### 64. 长任务用 MCP Tasks 回（2026-12-23 从 “MCP Events” 改来）
+
+原来的范围（2026-12-23 从根目录规划挪来）：
+
+- 来由：用户 2026-12-23 选“改做 Tasks”（AV）。Events 的官方文档说，客户端等的是自己发起的长任务的结果时，应该用 Tasks；Events 要设实验变量、只在终端里能用、不能和 Code Mode 同开，通知里也不带结果。原来的 Events 草稿在 `mcp/docs/ai/agents/plan-history.md`，两种机制的调研在 `mcp/docs/调研-2026-12.md` 第二十九节。
+- 现状：一次调用超过约 50 秒，服务器先回一段文字（任务号和“用 `wait_for_job` 取”），模型自己反复去取。
+- 规范：扩展 `io.modelcontextprotocol/tasks`（[ext-tasks](https://github.com/modelcontextprotocol/ext-tasks) 的 `specification/2026-07-28/tasks.md`），只用于 2026-07-28 协议。支持它的有 Claude Code（终端 2.1.304 起，桌面版的本机会话 2.1.331 起，默认就开）；Codex、Cursor 不支持，照旧用任务号加 `wait_for_job`。
+- 做法：
+  1. `server/discover` 的 `capabilities.extensions` 里声明它；旧协议的 `initialize` 不声明。
+  2. 只有这次请求的 `_meta["io.modelcontextprotocol/clientCapabilities"].extensions` 里带着它，超时的调用才回 `resultType: "task"`（任务 id、状态、保留时间、建议的轮询间隔）；否则回的文字和现在一字不差。
+  3. `tasks/get`：没做完回 `working`，做完回 `completed` 和原来的工具结果（工具自己报错也是 `completed` 加 `isError`）；结果取走后，保留时间内还能再取。`tasks/cancel` 照现在取消任务的规则走。
+  4. 任务 id 用猜不出来的长随机串，不用现在的 `job-<6 位>`；别的会话（S19 的租约）拿到 id 也取不到。
+  5. 不认识的 id 回 `-32602`，没声明这个扩展的请求回 `-32021`。
+  6. `protocol/SPEC.md` 加 S 系列规则，写明对照的规范提交。
+- 验收：
+  1. Rust 黑盒测试：声明与不声明、旧协议、转成任务、`tasks/get` 三种状态、取两次、取消、过期、别的租约、没带标记时输出不变；每条规则至少去掉一次实现，看测试变红。
+  2. 用户在自己的终端或桌面版里实测一次：让 AI 渲一张超过 50 秒的图，不插话，看它做完后会不会自己接着说。会不会在会话空闲时自动接着说，官方文档没写清，是这次要看的。
+- 代价：服务器多一套任务的请求；只有 Claude Code 用得上；协议 2027 年可能把它并进核心，到时再对一次。
+
+2026-12-23 完成（验收第 2 条的用户那一次还没做，留在根目录规划里）：
+
+- 规则写成规格 S22，对照 ext-tasks 提交 `09781e8` 的 `specification/2026-07-28/tasks.md`。实现全在 `rust/src/server.rs`：任务就是原来的任务，换成 128 位的随机 id、记下是哪个会话的，结果留一小时（原来的任务 30 分钟），取多少次都行；`wait_for_job` 拿任务的 id 也能取，取了不会用掉。没带标记的请求和旧协议回的内容不变。
+- 单元和黑盒测试：`tests/server.rs` 新加 `tasks_extension`、`tasks_refused`，`discover` 加了声明。13 条负向对照（不声明；没带标记也回任务；没带标记、旧协议、别的会话也能用 `tasks/*`；`job-` 开头的 id 也能当任务取；只留 30 分钟；永远不忘；`wait_for_job` 取走后没了；`tasks/cancel` 什么都不做；不能停的工具也去停；短 id；不写 `resultType`）全部变红。其中“不能停的工具也去停”第一次没变红，补了断言。黄金记录按 AGENTS.md 重录，两份各只差 `server/discover` 一行。
+- 真实的 Claude Code 2.1.352 加 Blender 5.3.1，90 秒的 Cycles 渲染，`cargo xtask accept blender 11-claude --tasks`：8 条全过，跑了两次。约 50 秒时 Claude Code 收到任务，这一轮就结束了；会话空着，它自己约每 2 秒查一次 `tasks/get`；渲染完 2–3 秒后它自己开了新的一轮，说出文件和用时，全程没有调用 `wait_for_job`。所以调研里没查清的那件事（空闲时会不会自己接着说）在 `claude -p` 里是会的。
+- 要不要任务由客户端每次调用自己定：普通的 `claude -p "……"` 连接时声明支持，但 `tools/call` 里不带标记（抓下来的原文，文档也这么写），所以还是任务号加 `wait_for_job`；不带 `--tasks` 的同一个验收照旧 8 条全过，正好是对照。`claude -p` 要走任务，得用 `--input-format stream-json`、设 `CLAUDE_AUTO_BACKGROUND_TASKS=1`，而且任务做完之前不能关掉输入。
+- 费用（同样的问法各一次）：走任务 0.048 美元，不走任务 0.135 美元；没有重复量，缓存命中也不同，只当参考。
+- 记录：`work/blender-runs/claude-item11-20261223-123659`（任务号）、`-124240` 和 `-124505`（任务；`-124240` 那次的两条红是还没改的旧断言）。
+
 ### 第 55–58 项：两个仓库合成一个（2026-12-18 移到仓库根目录的规划）
 
 原文（来由、对照表、第 55–58 项的做法和验收）连同它们的“已答复”（2026-12-17 晚、2026-12-18）和待答问题 AI–AL，2026-12-18 原样移到仓库根目录的 [`docs/ai/agents/plan.md`](../../../../docs/ai/agents/plan.md)：根目录一份管合并和跨两边的项，两边各留自己的（待答问题 AL）。整体顺序照旧 55 → 56 → 52 → 57 → 41 → 58 → 53；2026-12-18 改成 59 → 60 → 52 → 61 → 62 → 63 → 56 → 57 → 41 → 64 → 58 → 53（待答问题 AM，同日确认，见“第 59–64 项”）；同日再改成根目录第 66–74 项的顺序（根目录 AQ，见文首状态的第二段）。
@@ -2474,6 +2502,7 @@
 | 61 | `mailbox.pyd` 只留扩展用的导出，小了 13.5%；测试改成照规格直接写请求、读回执（`c072b1d`）。 | M2、M4、M6、M8、M11 | `blender-runs/item3-20261218-034550` |
 | 62 | 不在 `instructions` 里加回答语言的要求（用户答 AO），理由见历史。 | — | — |
 | 63 | 子进程渲染的像素和本进程相同，加了检查；会话里没保存的 Cycles 设备设置传给子进程；停止宽限 45 → 55 秒（`ef03e81`）。 | B11 | `blender-runs/item46-20261218-042941` |
+| 64 | 长调用按 MCP 的 Tasks 扩展回任务，Claude Code 自己等、自己接着说；不支持的客户端不变。用户那一次还没试。 | S22 | `blender-runs/claude-item11-20261223-124505` |
 
 #### 第 43、44、53、54 项（已确认，还没做）
 

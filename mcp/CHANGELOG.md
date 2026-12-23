@@ -15,7 +15,9 @@
 
 ### 新增
 
-- 中止 DAZ 的渲染：`render_image` 转成任务后，用 `wait_for_job` 加 `cancel` 就能让 DAZ 停下 Iray 渲染（实测一秒内停下），文件里留着停下时已经渲染出的画面，结果里标出 `stopped`。客户端在调用转成任务之前就取消时（比如在 Claude Code 里按 Esc），DAZ 也会停下渲染，不再一直渲染到 `max_seconds`、期间一直忙着。别的任务不能中止，会执行完。Blender 的渲染没法从外部中止，仍会渲染到时限。
+- 中止 DAZ 的渲染：`render_image` 转成任务后，用 `wait_for_job` 加 `cancel` 就能让 DAZ 停下 Iray 渲染（实测一秒内停下），文件里留着停下时已经渲染出的画面，结果里标出 `stopped`。客户端在调用转成任务之前就取消时（比如在 Claude Code 里按 Esc），DAZ 也会停下渲染，不再一直渲染到 `max_seconds`、期间一直忙着。别的任务不能中止，会执行完。
+- 中止 Blender 的渲染：`render_image` 用 Cycles、`max_seconds` 超过 50 时，在另外启动的一个 Blender 里渲染场景的副本，同样可以用 `wait_for_job` 加 `cancel` 中止，文件里留着已经渲染出的画面。CPU 上默认设置约一秒停下，关掉自适应采样时最多约 40 秒。EEVEE、Workbench 和更短的渲染照旧在当前的 Blender 里做，不能中止。
+- 支持 MCP 的任务扩展（Tasks）：客户端支持时（Claude Code 终端 2.1.304、桌面版 2.1.331 起），超过约 50 秒的调用回的是协议里的任务，由客户端自己等结果、取结果、中止，AI 不用反复调用 `wait_for_job`；结果完成后一小时内可以重复取。不支持的客户端（Codex、Cursor 等）和原来一样。
 - Blender 做的衣服送回 DAZ 时（`export_to_daz`，以及 `send_to_daz` 的 `export`）可以选：`smoothing` 设 DAZ 的网格平滑（默认和 DAZ 自带的衣服一样：Base Shape Matching、迭代 2 次、和人物碰撞、碰撞迭代 3 次；`false` 不加；给一个对象只改其中几项），`face_groups` 设成 `blender` 保留衣服自己的面组（以对象名命名；这时在 DAZ 视口里点衣服选中的是衣服，不再是人物的骨骼），`content_type` 设内容类型（如 `Follower/Wardrobe/Shirt`）。这几项要 Ferry 0.4.0 或更新，更旧的会拒绝并提示；不给时照 Ferry 自己的默认值。`load_from_blender` 的结果里，衣服带上 DAZ 读回的平滑设置和内容类型。
 - 支持 Claude 桌面版（Windows）：`install.cmd` 把 `daz` 和 `blender` 登记进它的 `claude_desktop_config.json`（从微软商店装的和从官网安装程序装的都找得到；几份都有时改最近改过的那份），只替换这两项、别的设置和服务器不动，改之前留备份；`uninstall.cmd` 只删这两项。桌面版只在启动时读配置，开着时安装结果和自检会提醒完全退出再打开。`--clients` 用 `claude-desktop` 指它。
 - 重启和版本提醒：DAZ Studio 或 Blender 在两次调用之间重启过（上次用的那个已不在监听、换了一个在答），或同一个进程重新开始监听（比如重新启用了插件），工具结果的末尾会多一段提醒：场景可能和上次不同，没保存的改动可能已经丢了，先看看现在的场景再接着做。只是换用另一个仍在监听的实例不算。两边插件的版本和服务器不同时，每个实例提醒一次，并说明用同一个发布包重新安装。

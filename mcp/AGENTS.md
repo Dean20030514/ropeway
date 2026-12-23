@@ -164,7 +164,7 @@ specifications and MCP tool names and descriptions are English.
 
 | File | Read when |
 |---|---|
-| `docs/ai/agents/plan-history.md` | How a finished plan item (1-37, 39-42, 45-52, 59-63, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-18, with a table of one row per item near the end (Chinese). |
+| `docs/ai/agents/plan-history.md` | How a finished plan item (1-37, 39-42, 45-52, 59-64, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-18, with a table of one row per item near the end (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
 | `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |

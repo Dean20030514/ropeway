@@ -150,7 +150,8 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
 - **S5 2026-07-28 requests.** `server/discover` without a protocol version, or any 2026-07-28 request without
   `io.modelcontextprotocol/clientCapabilities`, gets -32602. A protocol version other than 2026-07-28 gets -32022 with
   `data` `{supported, requested}`.
-- **S6 resultType.** Every 2026-07-28 result has `resultType` `complete`; results of older-revision requests have none.
+- **S6 resultType.** Every 2026-07-28 result has `resultType` `complete`, but for the answer that makes a call a task
+  (S22: `task`); results of older-revision requests have none.
 - **S7 ping.** Answered with `{}` for older-revision requests; a 2026-07-28 `ping` gets -32601 (removed there).
 - **S8 Malformed input.** A JSON array (batch) gets -32600, a line that is not JSON -32700, a message that is not
   JSON-RPC 2.0 -32600, an unknown method -32601, all with `id` null where the request's id cannot be used. Responses
@@ -193,8 +194,8 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   only when it renders in a child Blender, B11), the server asks it to stop (M17); either way the call's response is suppressed (Claude Code drops a stdio connection that
   answers a cancelled request). The request id is compared as sent (it may
   be 0 or a string); an id the server does not know is ignored. A call that became a job (S17) is answered:
-  cancelling it changes nothing (`wait_for_job`'s `cancel` stops it), and a newer call that reuses its id keeps its own
-  cancellation.
+  cancelling it changes nothing (`wait_for_job`'s `cancel`, or `tasks/cancel`, S22, stops it), and a newer call that
+  reuses its id keeps its own cancellation.
 - **S13 Results.** A reply's text blocks pass through, cut at 40,000 characters in all with a note saying so (Claude
   Code warns above about 10,000 tokens); image blocks become MCP image blocks with base64 data (M12). A reply with
   `ok` false, a timeout, an unclaimed or abandoned request give an `isError` result. JSON in a result is compact,
@@ -294,6 +295,21 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
   release, then reopen the program and the client). Each note asks to look at the scene (`get_scene_summary`) before
   going on. The other app's instance in S18 gets no notes; the server's own tools (`list_instances`, `use_instance`)
   give none and do not count as calls.
+- **S22 Tasks.** The MCP extension `io.modelcontextprotocol/tasks` (modelcontextprotocol/ext-tasks,
+  `specification/2026-07-28/tasks.md` at `09781e8`), for clients that wait for a long call themselves instead of having
+  the model call `wait_for_job`: Claude Code does. `server/discover` declares it (an empty object); `initialize` does
+  not. A `tools/call` that names it in its own `clientCapabilities.extensions` and is still running after S17's 50 s
+  is answered with a task instead of a job: `resultType` `task`, `taskId` (random, 128 bits), `status` `working`,
+  `statusMessage`, `createdAt`, `lastUpdatedAt`, `ttlMs` and `pollIntervalMs` 2000; every other call gets S17's answer,
+  unchanged. `tasks/get` answers the same fields while the call runs, and once it has ended `status` `completed` and
+  `result`, the call's own result; a tool's error is a result with `isError` true, so no task is ever `failed`. The
+  result can be read again for an hour after the call ended (`ttlMs`, counted from `createdAt`, grows until then), and
+  the limit of 50 is S17's, jobs and tasks together. `tasks/cancel` is acknowledged with an empty result; a tool that
+  can stop (S12) is asked to, and the task then ends `completed` with what the tool says of it (`stopped`), another
+  runs to its end. `tasks/update` is acknowledged and does nothing: no task asks for input. A `taskId` that is
+  missing, unknown, expired or of another lease (S19) gets -32602, a request that does not name the extension -32021
+  with `data.requiredCapabilities`, and an older-revision request -32601. `wait_for_job` takes a task's id too and
+  leaves the result in place. The server sends no `notifications/tasks`.
 
 ## DAZ Studio side
 

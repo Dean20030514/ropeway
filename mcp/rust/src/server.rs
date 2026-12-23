@@ -30,6 +30,7 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
+const MISSING_CAPABILITY: i64 = -32021;
 const UNSUPPORTED_VERSION: i64 = -32022;
 pub const MAX_TEXT_CHARS: usize = 40000; // about 10k tokens: Claude Code warns above that
 const LIST_TTL_MS: i64 = 3600 * 1000;
@@ -41,6 +42,9 @@ pub const CONFIRMED: &str = "_confirmed"; // the argument that carries a preview
 pub const DETACH_S: f64 = 50.0; // rule S17: a call still running after this long is answered with a job
 const LEASE_CAPABILITY: &str = "codex/connection-lease"; // rule S19
 const LEASE_META: &str = "codex/connectionLease";
+pub const TASKS: &str = "io.modelcontextprotocol/tasks"; // rule S22
+const TASK_TTL_S: f64 = 3600.0; // S22: a finished task's result is kept this long
+const TASK_POLL_MS: i64 = 2000;
 const MAX_LEASES: usize = 200;
 const MAX_LEASE_CHARS: usize = 200;
 pub const PROGRESS_EVERY_S: f64 = 5.0; // S17
@@ -142,7 +146,9 @@ struct CallState {
     finished: bool,
     finished_at: f64,
     detached: bool,
-    job: Option<String>,
+    job: Option<String>, // a task's id too (S22)
+    created: f64, // when it became a job or a task, and when that last changed: wall clock
+    updated: f64,
     result: Option<Value>,
     stopping: bool, // M17: wait_for_job's cancel asked the app to stop it
 }
@@ -155,6 +161,7 @@ struct Call {
     name: String,
     modern: bool,
     lease: Option<String>, // the Codex chat's connection lease (S19)
+    task: bool,            // its client takes a task instead of a job (S22)
     cancel: Arc<Event>,
     token: Option<Value>, // the client's progressToken
     started: f64,
@@ -231,6 +238,12 @@ fn key_of(id: &Value) -> String {
 
 fn is_id(v: &Value) -> bool {
     v.is_string() || v.is_i64() || v.is_u64()
+}
+
+/// Rule S22: the request's own capabilities name the Tasks extension.
+fn takes_tasks(params: &Map<String, Value>) -> bool {
+    let capabilities = params.get("_meta").and_then(|m| m.get(META_CAPABILITIES));
+    capabilities.and_then(|c| c.get("extensions")).and_then(|e| e.get(TASKS)).is_some_and(Value::is_object)
 }
 
 /// Where to look next when nothing is listening: the installer's read-only self-check (plan item 26).
@@ -530,6 +543,7 @@ impl Server {
             "tools/call" => self.tools_call(request_id, params, modern)?,
             "codex/connection/open" => self.lease_open(request_id, params, modern)?,
             "codex/connection/release" => self.lease_release(request_id, params, modern)?,
+            "tasks/get" | "tasks/update" | "tasks/cancel" if modern => self.task(method, request_id, params)?,
             TEST_METHOD if self.test_hooks => self.test_hook(request_id, params),
             _ => return Err(rpc(METHOD_NOT_FOUND, format!("Method not found: {method}")).into()),
         }
@@ -618,7 +632,7 @@ impl Server {
     fn discover(&self, request_id: &Value) {
         let result = json!({
             "supportedVersions": MODERN,
-            "capabilities": {"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}}},
+            "capabilities": {"tools": {"listChanged": false}, "extensions": {LEASE_CAPABILITY: {}, TASKS: {}}},
             "instructions": catalog::instructions(&self.app),
             "_meta": {META_SERVER_INFO: self.server_info()},
             "ttlMs": LIST_TTL_MS, "cacheScope": "private",
@@ -632,6 +646,14 @@ impl Server {
         match lease.and_then(Value::as_str) {
             Some(s) if (1..=MAX_LEASE_CHARS).contains(&len(s)) => Ok(s.to_string()),
             _ => Err(rpc(INVALID_PARAMS, format!("{what} must be a string of 1 to {MAX_LEASE_CHARS} characters"))),
+        }
+    }
+
+    /// The lease a request carries in its `_meta`.
+    fn lease_of(params: &Map<String, Value>) -> Result<Option<String>, RpcError> {
+        match params.get("_meta").and_then(|m| m.get(LEASE_META)) {
+            None | Some(Value::Null) => Ok(None),
+            Some(l) => Self::lease_id(Some(l), LEASE_META).map(Some),
         }
     }
 
@@ -718,10 +740,7 @@ impl Server {
             return Ok(());
         }
         let meta = params.get("_meta").and_then(Value::as_object);
-        let lease = match meta.and_then(|m| m.get(LEASE_META)) {
-            None | Some(Value::Null) => None,
-            Some(l) => Some(Self::lease_id(Some(l), LEASE_META)?),
-        };
+        let lease = Self::lease_of(params)?;
         let name = definition["name"].as_str().unwrap_or_default().to_string();
         if definition["_runs"] == "server" {
             let content = match name.as_str() {
@@ -743,6 +762,7 @@ impl Server {
             name,
             modern,
             lease,
+            task: modern && takes_tasks(params),
             cancel: Arc::new(Event::new()),
             token,
             started: self.clock(),
@@ -905,6 +925,7 @@ impl Server {
             cs.result = Some(result.clone());
             cs.finished = true;
             cs.finished_at = self.clock();
+            cs.updated = mailbox::now();
             cs.detached
         };
         call.done.set();
@@ -968,25 +989,31 @@ impl Server {
         }
     }
 
-    fn running(&self, call: &Call) -> Value {
+    /// How long a call has run, its status and that in words.
+    fn progress(&self, call: &Call, stopping: bool) -> (i64, &'static str, String) {
         let elapsed = (self.clock() - call.started) as i64;
+        if stopping {
+            // M17: Iray takes a moment to stop, Cycles in a child Blender up to about 37 s (plan item 63)
+            (elapsed, "stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
+        } else {
+            (elapsed, "running", format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。", self.app_name))
+        }
+    }
+
+    fn running(&self, call: &Call) -> Value {
         let (job, stopping) = {
             let cs = lock(&call.st);
             (cs.job.clone(), cs.stopping)
         };
-        let (status, first) = if stopping {
-            // M17: Iray takes a moment to stop, Cycles in a child Blender up to about 37 s (plan item 63)
-            ("stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
-        } else {
-            ("running", format!("还在执行（已 {elapsed} 秒），这时 {} 正忙。", self.app_name))
-        };
+        let (elapsed, status, first) = self.progress(call, stopping);
         let out = json!({"status": status, "job": job, "tool": call.name, "elapsed_s": elapsed,
             "next": format!("{first}用 wait_for_job 加这个 job 取结果：每次最多等 {} 秒，还没完成会再回 {status}；完成后 {} 分钟内可取，只能取一次。",
                             catalog::JOB_WAIT_S, JOB_TTL_S / 60.0)});
         json_result(&out)
     }
 
-    /// Answer a call that is still running with a job (S17); its result waits for wait_for_job.
+    /// Answer a call that is still running with a job (S17), whose result waits for wait_for_job, or with a task (S22),
+    /// whose result waits for tasks/get.
     fn detach(&self, call: &Arc<Call>) {
         {
             let mut st = lock(&self.state);
@@ -996,7 +1023,13 @@ impl Server {
                     return;
                 }
                 cs.detached = true;
-                cs.job = Some(format!("job-{}", mailbox::random_hex(6)));
+                cs.job = Some(if call.task {
+                    format!("task-{}", mailbox::random_hex(16)) // the specification asks for one that cannot be guessed
+                } else {
+                    format!("job-{}", mailbox::random_hex(6))
+                });
+                cs.created = mailbox::now();
+                cs.updated = cs.created;
             }
             self.expire_jobs(&mut st);
             let job = lock(&call.st).job.clone().unwrap_or_default();
@@ -1006,15 +1039,23 @@ impl Server {
                 st.inflight.remove(i);
             }
         }
-        self.result(&call.request_id, self.running(call), call.modern, None);
+        let answer = if call.task {
+            let mut task = self.task_state(call);
+            task["resultType"] = json!("task");
+            task
+        } else {
+            self.running(call)
+        };
+        self.result(&call.request_id, answer, call.modern, None);
     }
 
-    /// Under the state lock: forget results older than JOB_TTL_S, and the oldest finished ones beyond MAX_JOBS.
+    /// Under the state lock: forget results older than JOB_TTL_S (a task's: TASK_TTL_S), and the oldest finished ones
+    /// beyond MAX_JOBS.
     fn expire_jobs(&self, st: &mut State) {
         let now = self.clock();
         st.jobs.retain(|(_, c)| {
             let cs = lock(&c.st);
-            !(cs.finished && now - cs.finished_at > JOB_TTL_S)
+            !(cs.finished && now - cs.finished_at > if c.task { TASK_TTL_S } else { JOB_TTL_S })
         });
         let mut finished: Vec<(f64, String)> = st
             .jobs
@@ -1032,15 +1073,69 @@ impl Server {
         }
     }
 
+    /// The call behind a job or task id; another chat's (S19) is as if there were none.
+    fn job(&self, id: &str, lease: &Option<String>) -> Option<Arc<Call>> {
+        let mut st = lock(&self.state);
+        self.expire_jobs(&mut st);
+        st.jobs.iter().find(|(j, c)| j == id && c.lease == *lease).map(|(_, c)| c.clone())
+    }
+
+    /// M17: ask the app to stop `call`, whose tool can stop; asking again does no harm. True when it had ended before.
+    fn stop(&self, call: &Call) -> bool {
+        let mut cs = lock(&call.st);
+        if !cs.finished {
+            cs.stopping = true;
+            if let Some((app, pid, id)) = lock(&call.request).clone() {
+                mailbox::request_stop(&self.root, &app, pid, &id);
+            }
+        }
+        !cs.stopping
+    }
+
+    // ------------------------------------------------------------ MCP Tasks (rule S22)
+
+    /// A task as `tasks/get` answers it: the call's own result once it has ended.
+    fn task_state(&self, call: &Call) -> Value {
+        let cs = lock(&call.st);
+        let kept_from = if cs.finished { cs.updated } else { mailbox::now() };
+        let mut out = json!({"taskId": cs.job, "status": if cs.finished { "completed" } else { "working" },
+            "createdAt": mailbox::utc(cs.created), "lastUpdatedAt": mailbox::utc(cs.updated),
+            "ttlMs": ((kept_from - cs.created + TASK_TTL_S) * 1000.0) as i64, "pollIntervalMs": TASK_POLL_MS});
+        if cs.finished {
+            out["result"] = cs.result.clone().unwrap_or_default();
+        } else {
+            out["statusMessage"] = json!(self.progress(call, cs.stopping).2);
+        }
+        out
+    }
+
+    /// `tasks/get`, `tasks/update` (this server asks for no input: nothing to do) and `tasks/cancel`.
+    fn task(&self, method: &str, request_id: &Value, params: &Map<String, Value>) -> Result<(), RpcError> {
+        if !takes_tasks(params) {
+            return Err(RpcError {
+                code: MISSING_CAPABILITY,
+                message: "Missing required client capability".into(),
+                data: Some(json!({"requiredCapabilities": {"extensions": {TASKS: {}}}})),
+            });
+        }
+        let lease = Self::lease_of(params)?;
+        let id = params.get("taskId").and_then(Value::as_str).unwrap_or_default();
+        let call = self.job(id, &lease).filter(|c| c.task).ok_or_else(|| rpc(INVALID_PARAMS, "Unknown task"))?;
+        let result = if method == "tasks/get" {
+            self.task_state(&call)
+        } else {
+            if method == "tasks/cancel" && call.stoppable {
+                self.stop(&call);
+            }
+            json!({})
+        };
+        self.result(request_id, result, true, None);
+        Ok(())
+    }
+
     fn tool_wait_for_job(&self, arguments: &Value, cancel: &Event, lease: &Option<String>) -> Result<Value, Fail> {
         let job = arguments["job"].as_str().unwrap_or_default().to_string();
-        let call = {
-            let mut st = lock(&self.state);
-            self.expire_jobs(&mut st);
-            st.jobs.iter().find(|(j, _)| *j == job).map(|(_, c)| c.clone())
-        };
-        let call = call.filter(|c| c.lease == *lease); // another chat's job (S19): as if there were none
-        let Some(call) = call else {
+        let Some(call) = self.job(&job, lease) else {
             return Err(tool_fail(format!(
                 "没有这个 job（{}）：可能已经取走、完成超过 {} 分钟，或者服务器重启过。写文件的工具（如渲染）写下的文件仍在原来的路径。",
                 cut(&job, 64),
@@ -1049,7 +1144,6 @@ impl Server {
         };
         let mut too_late = false;
         if arguments.get("cancel") == Some(&json!(true)) {
-            // M17: only a tool that can stop is asked to; asking again does no harm
             if !call.stoppable {
                 return Err(tool_fail(format!(
                     "job {} 是 {}，不能中止，它会自己执行完。不带 cancel 再调用 wait_for_job 取结果。",
@@ -1057,14 +1151,7 @@ impl Server {
                     call.name
                 )));
             }
-            let mut cs = lock(&call.st);
-            too_late = cs.finished && !cs.stopping;
-            if !cs.finished {
-                cs.stopping = true;
-                if let Some((app, pid, id)) = lock(&call.request).clone() {
-                    mailbox::request_stop(&self.root, &app, pid, &id);
-                }
-            }
+            too_late = self.stop(&call);
         }
         let wait_s = arguments.get("wait_s").and_then(Value::as_f64).unwrap_or(catalog::JOB_WAIT_S as f64);
         let end = self.clock() + wait_s;
@@ -1073,12 +1160,13 @@ impl Server {
                 return Ok(self.running(&call));
             }
         }
-        let mut st = lock(&self.state);
-        let Some(i) = st.jobs.iter().position(|(j, _)| *j == job) else {
-            return Err(tool_fail(format!("job {} 的结果已经被另一个调用取走。", cut(&job, 64))));
-        };
-        st.jobs.remove(i);
-        drop(st);
+        if !call.task {
+            let mut st = lock(&self.state);
+            let Some(i) = st.jobs.iter().position(|(j, _)| *j == job) else {
+                return Err(tool_fail(format!("job {} 的结果已经被另一个调用取走。", cut(&job, 64))));
+            };
+            st.jobs.remove(i);
+        }
         let mut result = lock(&call.st).result.clone().unwrap_or_else(|| failure(""));
         if too_late && let Some(content) = result["content"].as_array_mut() {
             content.push(json!({"type": "text", "text": format!("{} 在取消之前已经完成，没有中止。", call.name)}));

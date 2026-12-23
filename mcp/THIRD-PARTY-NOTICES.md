@@ -29,7 +29,7 @@ MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模�
 | heck | 0.5.0 | MIT OR Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
-| libc | 0.2.191 | MIT OR Apache-2.0 |
+| libc | 0.2.192 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |

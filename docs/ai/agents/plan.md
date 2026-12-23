@@ -56,7 +56,7 @@ AI 操作（原 DazBlenderMCP）：
 | B2、B4 | 灯光从 Blender 回 DAZ；色调映射更像 Iray（需求都是 0） | 没变 | 中 |
 | B8 | 用真实的面捕录制、Mixamo FBX 核对 | 等用户提供文件 | 小 |
 | s | 对照下一版 MCP 规范 | 2027-03-30 才出，之前不用做 | 小 |
-| 维护 | 清理 `bridge\work`（2.7 GB，其中 `daz-runs` 2.6 GB）；锁文件 `libc` 0.2.191 → 0.2.192 | 其余依赖、Rust、Blender 都是最新稳定版。`bridge\work\target.old56`、`mcp\build\rust.old56` 已经不在了 | 小；清单先给用户看 |
+| 维护 | 清理 `bridge\work`（2.7 GB，其中 `daz-runs` 2.6 GB） | 依赖、Rust、Blender 都是最新稳定版（`libc` 2026-12-23 升到 0.2.192）。`bridge\work\target.old56`、`mcp\build\rust.old56` 已经不在了 | 小；清单先给用户看 |
 
 B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–逆5 属于 `DAZ汉化`，在它自己的规划里。
 

@@ -746,7 +746,14 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `screen.screenshot_area` (as drawn, header and sidebars included), scales it down so its longer side is at most
   `max_size` (as D4), saves it as JPEG quality 85 or PNG with `imbuf` (no data-block is made), and returns an image
   block, then a text block with sizes, view (`PERSP`, `ORTHO`, `CAMERA`), camera and shading. An all-black capture (25
-  sampled pixels at most 8 in every channel) gives `failed`, and so does background mode, which has no viewport.
+  sampled pixels at most 8 in every channel) gives `failed`. In background mode, where no window is drawn, it draws
+  the largest 3D viewport of the file's windows, else of its other screens, into an off-screen buffer (`gpu.init`,
+  `GPUOffScreen.draw_view3d`) with that viewport's own view, shading and overlays, `max_size` on the longer side, in
+  the shape of the viewport or, looking through the camera, of its frame; the text block then has `background` true. Not
+  drawn: header, sidebars, gizmos, text over the view, a camera's background images, and the grid of an axis-aligned
+  view that no window has laid out. Rendered shading with an engine that needs a window (Cycles) is drawn as
+  `MATERIAL`, with `notes` saying so. A computer whose GPU cannot draw gives `failed` when Blender notices; without
+  any usable GPU Blender itself may crash there (read in its source, not measured).
 - **B5 Raw Python.** `run_blender_python` is off at every start of Blender. The user turns it on for the session with
   3D View sidebar > MCP > Allow AI Python (This Session), or with `--allow-python` on the `--command dbmcp` line; the
   setting lives in memory only. While off, it answers `disabled` without running anything (the server's message as
@@ -813,8 +820,8 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   a light or empty with mode `aim` only) so its -Z axis looks at the centre of the world bounding box of `objects`
   (default: the selected ones), and with mode `frame` (default for a camera) moves it with `camera_fit_coords` so that
   box, grown by `margin`, fills its view at the render's aspect ratio (an orthographic camera gets its scale).
-  `set_scene_camera` (default: true for a camera) makes it the scene camera, and then the largest 3D viewport looks
-  through it, outside the undo step.
+  `set_scene_camera` (default: true for a camera) makes it the scene camera, and then the largest 3D viewport (in
+  background mode the one B4 draws) looks through it, outside the undo step.
 - **B11 Rendering.** `render_image` renders the scene with `render.render()` in a context that holds the window alone
   (a 3D viewport in the context would render through its own local camera) and saves `Render Result` with
   `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the

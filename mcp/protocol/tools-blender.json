@@ -141,7 +141,7 @@
     {
       "name": "capture_viewport",
       "title": "Capture the Blender viewport",
-      "description": "Screenshot Blender's largest 3D viewport as drawn now (not a render), with its size, view and shading. Fails in background mode.",
+      "description": "Screenshot Blender's largest 3D viewport as drawn now (not a render), with its size, view and shading. Works in background mode.",
       "inputSchema": {
         "type": "object",
         "properties": {

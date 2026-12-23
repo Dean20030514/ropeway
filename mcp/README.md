@@ -45,7 +45,7 @@
 |---|---|
 | `get_scene_summary` | 文件、帧范围、渲染设置、选择和按树的顺序列出的物体。 |
 | `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据。 |
-| `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。 |
+| `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。后台运行的 Blender（没有窗口）也能截：直接画出来，没有标题栏和操作手柄；要有能用的显卡。 |
 | `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 MCP 页里自己打开，只管本次运行。 |
 | `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
 | `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置）。 |

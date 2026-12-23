@@ -10,7 +10,8 @@
 //! window:     Blender 5.2 and 5.3 at the same time, each with a window (opened behind other windows, without
 //!             focus), each running tests/blender/item3_scene.py: the server picks each one with use_instance and
 //!             every tool's result is compared with what that Blender read itself (truth.json). Then both quit.
-//! background: the newest Blender in background mode, listening through `--command dbmcp`.
+//! background: each version in background mode (5.2 draws with OpenGL, 5.3 with Vulkan), listening through
+//!             `--command dbmcp`.
 //! Isolation as in crate::live::blender; the user's Blender profile folder is compared before and after. Writes
 //! work/blender-runs/item3-<time>/check.json.
 
@@ -85,7 +86,9 @@ pub fn main(args: Vec<String>) -> u8 {
             window_phase(run, &versions);
         }
         if only.iter().any(|o| o == "background") {
-            background_session(run, versions.last().expect("a version"), "accept_item3", 45, background);
+            for version in &versions {
+                background_session(run, version, "accept_item3", 45, background);
+            }
         }
     })
 }
@@ -415,9 +418,6 @@ fn background(run: &mut Run, s: &Session) {
     let (r, _) = client.tool("get_scene_summary", json!({}));
     run.check(&format!("background Blender {version}: scene summary as Blender reads it (rules B3 and S20)"),
         !is_error(&r) && py_eq(at(&data_of(&r), "objects"), &summary_rows(truth)), json!(clip(&text_of(&r), 600)));
-    let (r, _) = client.tool("capture_viewport", json!({}));
-    run.check(&format!("background Blender {version}: capture_viewport fails clearly (rule B4)"),
-        is_error(&r) && text_of(&r).contains("background"), json!(clip(&text_of(&r), 300)));
     let (r, _) = client.tool("run_blender_python",
         json!({"code": "bpy.ops.mesh.primitive_monkey_add()\n[o.name for o in C.scene.objects]"}));
     let ran = !is_error(&r) && {
@@ -427,6 +427,58 @@ fn background(run: &mut Run, s: &Session) {
     };
     run.check(&format!("background Blender {version}: Python runs without a window (rule B5)"), ran,
         json!(clip(&text_of(&r), 300)));
+    background_viewport(run, client, version);
+}
+
+/// Every 3D viewport of the file looks from the front, orthographic, 10 units away with a 50 mm lens, at a magenta cube
+/// of 2 units at x 3, z 2 on black: nothing else is drawn.
+const MARK: &str = "from mathutils import Quaternion
+for o in C.scene.objects: o.hide_set(True)
+bpy.ops.mesh.primitive_cube_add(size=2, location=(3, 0, 2))
+for a in (a for s in D.screens for a in s.areas if a.type == 'VIEW_3D'):
+    v, r = a.spaces.active, a.spaces.active.region_3d
+    r.view_perspective, r.view_location, r.view_distance = 'ORTHO', (0, 0, 0), 10
+    r.view_rotation, v.lens, v.overlay.show_overlays = Quaternion((1, 0, 0), 1.5707963), 50, False
+    s = v.shading
+    s.type, s.light, s.color_type, s.single_color = 'SOLID', 'FLAT', 'SINGLE', (1, 0, 1)
+    s.background_type, s.background_color, s.show_object_outline = 'VIEWPORT', (0, 0, 0), False
+";
+
+/// Where the magenta of a picture is: (left, top, right, bottom), the last two exclusive.
+fn magenta_box(png: &[u8]) -> Option<(usize, usize, usize, usize)> {
+    let (_, _, rows) = png_pixels(png)?;
+    let mut at = rows.iter().enumerate().flat_map(|(y, row)| {
+        row.iter().enumerate().filter(|(_, [r, g, b])| *r > 200 && *b > 200 && *g < 60).map(move |(x, _)| (x, y))
+    });
+    let (x, y) = at.next()?;
+    Some(at.fold((x, y, x + 1, y + 1), |b, (x, y)| (b.0.min(x), b.1.min(y), b.2.max(x + 1), b.3.max(y + 1))))
+}
+
+fn background_viewport(run: &mut Run, client: &Client, version: &str) {
+    let picture = |arguments: Value| {
+        let (r, seconds) = client.tool("capture_viewport", arguments);
+        let info = if is_error(&r) { json!(clip(&text_of(&r), 300)) } else { data_of(&r) };
+        let data = images(&r).first().map(|b| b64decode(at(b, "data").as_str().unwrap_or_default())).unwrap_or_default();
+        (data, info, seconds)
+    };
+    client.tool("run_blender_python", json!({"code": MARK}));
+    let (png, info, seconds) = picture(json!({"format": "png", "max_size": 1000}));
+    // by hand: half the longer side shows 36 / 50 * 10 = 7.2 units, so 500 px; the cube spans x 2 to 4, z 1 to 3
+    let middle = png_size(&png).map_or(0.0, |(_, h)| f64::from(h) / 2.0);
+    let unit = 500.0 / 7.2;
+    let want = [500.0 + 2.0 * unit, middle - 3.0 * unit, 500.0 + 4.0 * unit, middle - unit];
+    let got = magenta_box(&png).map(|b| [b.0 as f64, b.1 as f64, b.2 as f64, b.3 as f64]);
+    run.check(&format!("background Blender {version}: capture_viewport draws the viewport's own view, the right way up \
+        (rule B4)"), png_size(&png).map(|s| s.0.max(s.1)) == Some(1000) && info["background"] == true
+        && info["view"] == "ORTHO" && got.is_some_and(|g| g.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1.5)),
+        json!({"magenta": got, "expected": want, "info": info, "seconds": seconds}));
+    // Cycles cannot draw without a window: material shading instead, said so, and the user's shading kept
+    client.tool("run_blender_python", json!({"code": "C.scene.render.engine = 'CYCLES'
+for a in (a for s in D.screens for a in s.areas if a.type == 'VIEW_3D'): a.spaces.active.shading.type = 'RENDERED'"}));
+    let (jpeg, info, seconds) = picture(json!({}));
+    run.check(&format!("background Blender {version}: Rendered shading with Cycles is drawn as material preview, and \
+        says so (rule B4)"), jpeg_size(&jpeg).is_some() && info["shading"] == "RENDERED"
+        && info["notes"].to_string().contains("MATERIAL"), json!({"info": info, "seconds": seconds}));
 }
 
 #[cfg(test)]

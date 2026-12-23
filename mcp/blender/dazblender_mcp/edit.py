@@ -758,7 +758,7 @@ def frame_camera(call):
             cam.data.ortho_scale = old_scale
         raise
     viewed = False
-    if set_scene and not bpy.app.background:
+    if set_scene:
         found = tools.view3d()
         if found is not None:  # B10: the viewport is UI, not scene data: outside the undo step
             found[1].spaces.active.region_3d.view_perspective = "CAMERA"

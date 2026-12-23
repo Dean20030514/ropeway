@@ -1777,6 +1777,51 @@ class RawPythonTest(unittest.TestCase):
         self.assertEqual(world.bpy.app.handlers.load_pre, [])
 
 
+class ViewportTest(unittest.TestCase):
+    """Rule B4: which 3D viewport capture_viewport takes (tools.py's view3d) on stand-ins. What it draws is checked by
+    `cargo xtask accept blender 3`."""
+
+    @staticmethod
+    def screen(*areas, temporary=False):
+        """A screen with areas of (type, width, region types); a region is told by its number in the area."""
+        rna = types.SimpleNamespace
+        return rna(is_temporary=temporary, areas=[
+            rna(type=kind, width=width, height=100, regions=[rna(type=r, number=i) for i, r in enumerate(regions)])
+            for kind, width, regions in areas])
+
+    def found(self, shown, others=(), background=False, texts=None):
+        """(which window or None, the area's width, the region's number) for windows showing the screens `shown` in a
+        file that has `others` too."""
+        world, rna = World(texts), types.SimpleNamespace
+        windows = [rna(screen=s) for s in shown]
+        world.bpy.context.window_manager = rna(windows=windows)
+        world.data.screens, world.bpy.app.background = [*shown, *others], background
+        got = world.tools.view3d()
+        return got and (windows.index(got[0]) if got[0] is not None else None, got[1].width, got[2].number)
+
+    def test_the_largest_viewport_of_the_windows(self):
+        one = ("HEADER", "WINDOW")
+        small, big = self.screen(("VIEW_3D", 300, one), ("OUTLINER", 900, one)), self.screen(("VIEW_3D", 500, one))
+        render = self.screen(("VIEW_3D", 800, one), temporary=True)
+        for background in (False, True):  # a window's viewport comes before a larger one no window shows
+            self.assertEqual(self.found([small, big, render], [self.screen(("VIEW_3D", 700, one))], background), (1, 500, 1))
+
+    def test_background_mode_takes_a_screen_no_window_shows(self):
+        shown = self.screen(("NODE_EDITOR", 900, ("WINDOW",)))
+        others = [self.screen(("VIEW_3D", 300, ("WINDOW",))), self.screen(("VIEW_3D", 700, ("WINDOW",))),
+                  self.screen(("VIEW_3D", 800, ("WINDOW",)), temporary=True)]
+        self.assertEqual(self.found([shown], others, background=True), (None, 700, 0))
+        self.assertIsNone(self.found([shown], others))  # with windows, nothing draws those
+        self.assertIsNone(self.found([shown], background=True))
+
+    def test_a_quad_view_gives_the_region_region_3d_belongs_to(self):
+        quad = self.screen(("VIEW_3D", 500, ("HEADER", "WINDOW", "WINDOW", "WINDOW", "WINDOW")))
+        self.assertEqual(self.found([quad]), (0, 500, 4))
+        # negative control: the first of the four is another view's
+        text = source("tools.py")
+        self.assertIn("regions[-1]", text)
+        self.assertEqual(self.found([quad], texts={"tools.py": text.replace("regions[-1]", "regions[0]")}), (0, 500, 1))
+
 FAKE_RENDER = os.path.join(_support.ROOT, "tests", "fakerender.py")
 RENDER_STOP_CHECK = "os.path.exists(stop_file) or now >= end"
 RENDER_KILL = "                child.kill()\n                killed = True\n"

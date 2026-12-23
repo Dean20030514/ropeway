@@ -93,25 +93,33 @@ def numbered(stem, ext=""):
 
 # ---------------------------------------------------------------- context
 
-def view3d():
-    """(window, area, region) of the largest 3D viewport in Blender's windows, or None."""
+def _largest_view3d(screens):
+    """(window, area, region) of the largest 3D viewport among (window, screen) pairs, or None."""
     best = None
-    for window in bpy.context.window_manager.windows:
-        if window.screen.is_temporary:  # a render or preferences window: cannot be overridden
-            continue
-        for area in window.screen.areas:
+    for window, screen in screens:
+        for area in screen.areas:
             if area.type != "VIEW_3D":
                 continue
-            region = next((r for r in area.regions if r.type == "WINDOW"), None)
-            if region is not None and (best is None or area.width * area.height > best[1].width * best[1].height):
-                best = (window, area, region)
+            regions = [r for r in area.regions if r.type == "WINDOW"]  # four in a quad view: region_3d is the last one's
+            if regions and (best is None or area.width * area.height > best[1].width * best[1].height):
+                best = (window, area, regions[-1])
     return best
+
+
+def view3d():
+    """(window, area, region) of the largest 3D viewport in Blender's windows, or None. In background mode, when they
+    show none, that of the file's other screens, with None for the window."""
+    windows = bpy.context.window_manager.windows  # not a render or preferences window: it cannot be overridden
+    found = _largest_view3d([(w, w.screen) for w in windows if not w.screen.is_temporary])
+    if found is None and bpy.app.background:
+        found = _largest_view3d([(None, s) for s in bpy.data.screens if not s.is_temporary])
+    return found
 
 
 def override():
     """temp_override arguments for B2: the largest 3D viewport, else the first window, else nothing (background)."""
     found = view3d()
-    if found is not None:
+    if found is not None and found[0] is not None:
         window, area, region = found
         return {"window": window, "area": area, "region": region}
     window = next((w for w in bpy.context.window_manager.windows if not w.screen.is_temporary), None)
@@ -428,18 +436,21 @@ def write_preview(source, target, max_size, fmt="jpeg", refuse_black=False):
 def capture_viewport(call):
     max_size = call.arguments.get("max_size", 1024)
     fmt = call.arguments.get("format", "jpeg")
-    if bpy.app.background:  # the file's screens are still there, but nothing is drawn
-        raise ToolError("failed", "Blender runs in background mode: there is no viewport to capture")
+    background = bpy.app.background
     found = view3d()
     if found is None:
         raise ToolError("failed", "there is no 3D viewport to capture")
     window, area, region = found
     folder = call.results_dir()
-    raw = os.path.join(folder, "capture.png")
-    with bpy.context.temp_override(window=window, area=area, region=region):
-        result = bpy.ops.screen.screenshot_area(filepath=raw, check_existing=False)
-    if "FINISHED" not in result:
-        raise ToolError("failed", f"the screenshot did not finish: {sorted(result)}")
+    raw, notes = os.path.join(folder, "capture.png"), []
+    if background:
+        from . import offscreen  # gpu and numpy: needed here only
+        notes = offscreen.draw(area, region, max_size, raw)
+    else:
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            result = bpy.ops.screen.screenshot_area(filepath=raw, check_existing=False)
+        if "FINISHED" not in result:
+            raise ToolError("failed", f"the screenshot did not finish: {sorted(result)}")
     # the operator writes the scene's output format and fixes the extension to match it
     written = [n for n in os.listdir(folder) if n.startswith("capture.")]
     if not written:
@@ -447,7 +458,7 @@ def capture_viewport(call):
     raw = os.path.join(folder, written[0])
     name = "viewport.png" if fmt == "png" else "viewport.jpg"
     try:
-        captured, size = write_preview(raw, os.path.join(folder, name), max_size, fmt, refuse_black=True)
+        captured, size = write_preview(raw, os.path.join(folder, name), max_size, fmt, refuse_black=not background)
     finally:
         with contextlib.suppress(OSError):
             os.remove(raw)
@@ -456,6 +467,10 @@ def capture_viewport(call):
     info = {"width": size[0], "height": size[1], "captured": captured, "format": fmt,
             "view": view, "camera": bpy.context.scene.camera.name if view == "CAMERA" and bpy.context.scene.camera
             else None, "shading": space.shading.type}
+    if background:
+        info["background"] = True
+    if notes:
+        info["notes"] = notes
     return [image(name, "image/png" if fmt == "png" else "image/jpeg"), *reply(info)]
 
 

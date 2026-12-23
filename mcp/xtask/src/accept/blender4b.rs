@@ -649,9 +649,9 @@ fn background(t: &mut Tester, truth: &Value) {
     let ok = is(at(&d, "name"), "BG Cam")
         && contains(at(&state, "objects"), &json!("BG Cam"))
         && is(at(&state, "scene_camera"), "BG Cam")
-        && *at(&f, "viewport_looks_through") == json!(false);
-    t.check("without a window create_object and frame_camera work, and no viewport is touched (rules B7 and \
-        B10)", ok, json!([d, f]));
+        && *at(&f, "viewport_looks_through") == json!(true);
+    t.check("without a window create_object and frame_camera work, and the viewport B4 draws looks through the camera \
+        (rules B7 and B10)", ok, json!([d, f]));
     let out = t.inst.folder.join("render-background.png");
     let r = t.tool("render_image", json!({"file": path_text(&out), "engine": "workbench", "width": 200}));
     let size = if out.is_file() { png_size(&fs::read(&out).unwrap_or_default()) } else { None };

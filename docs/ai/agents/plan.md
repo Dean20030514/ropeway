@@ -33,7 +33,7 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
+| 9–10 | 71、72 | 一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
 | 12 | 74 | 真实环境换成合并后的产品 | 每一步在对话里问，UAC 由用户点 |
 
@@ -45,7 +45,7 @@ AI 操作（原 DazBlenderMCP）：
 
 | 编号 | 做什么 | 2026-12-23 核对的结果 | 代价 |
 |---|---|---|---|
-| 逆1 | 量 C++ 整块读取（权重、形变、顶点）比脚本快多少，稳定超过约 1 s 才谈下沉 | 没变。插件在第 70 项要合并重编，测量入口放在那时做可以少编一次 | 中：重编插件、隔离 DAZ，复制 DLL 要点 UAC |
+| 逆1 | 量 C++ 整块读取（权重、形变、顶点）比脚本快多少，稳定超过约 1 s 才谈下沉 | 没变。没有选进第 70 项，所以那次重编没有带测量入口 | 中：重编插件、隔离 DAZ，复制 DLL 要点 UAC |
 | B3 | DAZ 自带衣服的网格平滑在 Blender 里近似（需求约 5） | 没变 | 中 |
 | B7 | aniBlock、材质和灯光的动画（需求约 4） | 没变；aniBlock 没有公开的解析实现 | 大 |
 | B6 | 身材滑块全勾时的导入和播放性能（需求 1–2） | 没变 | 中 |
@@ -62,8 +62,8 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 剩下的非 Rust 代码（全局约定每轮列出；非空行，2026-12-23 数）
 
-- 已排进规划：mcp 插件的 C++ 信箱核心和测试约 820 行（69）；五个 `.cmd` 68 行（72）。
-- 调宿主 API，留原语言：两个 Blender 扩展 13,704 行 Python（加随扩展发的 `src/dbmcp` 220 行）；DAZ 端脚本 8,819 行；两个插件其余的 C++/Qt 约 1,580 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
+- 已排进规划：五个 `.cmd` 68 行（72）。（mcp 插件的 C++ 信箱核心第 69 项已换成 Rust。）
+- 调宿主 API，留原语言：两个 Blender 扩展 13,704 行 Python（加随扩展发的 `src/dbmcp` 220 行）；DAZ 端脚本 8,819 行；DAZ 插件的 C++/Qt 约 850 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
 - 参照只能是 Python：mcp `test_toml_cases.py` 158 行。
 
 ## 规划项（按顺序）
@@ -118,8 +118,8 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 每项开工前照旧调研（GitHub、论坛）。做法和验收开工时可以细化，改范围要先问。
   - 重任务两边合起来一次只跑一组。动真实环境的每一步都在对话里问（第 74 项）。
   - DAZ汉化（12-18 bridge 更正、补充）：
-    - 它的扫描器（`tools/scan_daz.py`）读的是 DAZ 自己的资源。Ferry 的字符串靠运行时检查发现（`tools/test_runtime.ps1` 找没有译文就画出来的字），不读 `bridge/daz/Scripts`；它的译文里还没有 Ferry 的条目。
-    - 真正连着的：它给自己启动的每个 DAZ 设 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBB_SCRIPTS`（一个空文件夹）和 `DBMCP_LISTEN=0`（它的 AGENTS.md 第 23 行）。第 69 项改了名，旧名照认，它不用跟着改；第 70 项或以后不再认旧名时，它启动 DAZ 的办法要在同一步跟着改，先告诉它。它的 `Zh*` 实例也载入这两个 DLL。
+    - 它的扫描器（`tools/scan_daz.py`）读的是 DAZ 自己的资源。Ferry 的字符串靠运行时检查发现（`tools/test_runtime.ps1` 找没有译文就画出来的字），不读 Ferry 的脚本文件夹（第 70 项起是 `daz/scripts`）；它的译文里还没有 Ferry 的条目。
+    - 真正连着的：它给自己启动的每个 DAZ 设 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBB_SCRIPTS`（一个空文件夹）和 `DBMCP_LISTEN=0`（它的 AGENTS.md 第 23 行）。第 69、70 项改了名，旧名照认，它不用跟着改；以后不再认旧名时，它启动 DAZ 的办法要在同一步跟着改，先告诉它。它的 `Zh*` 实例也载入我们的 DLL。
     - 它的运行时插件从真实的 `StartupScript.dsa` 载入：合并后的安装程序不能改这个文件（Ferry 现在也不改）。
     - 菜单标题、菜单路径和动作名存在用户的 `menus.dsx` 里。改脚本文件夹、动作类或菜单之前，先写成文字发给它的会话。动作名尽量不改：一改，用户的菜单位置和快捷键就丢了。
     - 它的文档还写着合并前的路径（如 `live-testing.md` 第 37 行让 `DBB_SCRIPTS` 指向 `..\DazBlenderBridge\daz\Scripts\DazBlenderBridge`），已记在第 55 项留给用户的几步里，它开会话时转给它。
@@ -131,8 +131,8 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 | 是什么 | 旧 | 新 | 在哪项改 |
 |---|---|---|---|
 | 产品名 | Ferry、DazBlenderMCP | Ropeway | 73 |
-| DAZ 插件 | `dsp_DazBlenderBridge.dll`、`dsp_DazBlenderMCP.dll`；`DzPlugin` 名和日志前缀 `DazBlenderBridge`、`DazBlenderMCP` | `dsp_Ropeway.dll`；`Ropeway` | 70 |
-| DAZ 脚本文件夹 | `Scripts\DazBlenderBridge` | `Scripts\Ropeway` | 70 |
+| DAZ 插件 | `dsp_DazBlenderBridge.dll`、`dsp_DazBlenderMCP.dll`；`DzPlugin` 名和日志前缀 `DazBlenderBridge`、`DazBlenderMCP` | `dsp_Ropeway.dll`；`Ropeway` | 70（已改） |
+| DAZ 脚本文件夹 | `Scripts\DazBlenderBridge` | `Scripts\Ropeway` | 70（已改） |
 | Blender 扩展 id 和名字 | `dbb_bridge`（Ferry）、`dazblender_mcp` | `ropeway`（Ropeway） | 71 |
 | 信箱 | `<GetTempPath>\DazBlenderBridge\mailbox`、`%USERPROFILE%\.dazblendermcp\mailbox` | `%USERPROFILE%\.ropeway\mailbox` | 69（已改） |
 | 安装位置和记录 | `%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry\install.json` | `%USERPROFILE%\.ropeway\` | 72 |
@@ -218,33 +218,17 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - 规格 `spec\MAILBOX.md`，核心 `crates\mailbox`，两个插件经 `crates\mailbox-c`（Rust 静态库）用它；传送和 AI 调用是同一个文件夹 `%USERPROFILE%\.ropeway\mailbox` 里的两类请求。原来的范围、用户的答复和检查记录在 `history.md`。
 - 真实环境没有换：装着的仍是旧版，两边各用自己的旧文件夹，到第 74 项一起换。只换其中一样会让它和另一头互相看不见。
 
-### 70. 一个 DAZ 插件（原第 65 项的 DAZ 部分）
+### 70. 一个 DAZ 插件（已完成，2026-12-23）
 
-- 范围：
-  - 两个 DLL 合成一个（`daz\plugin`）：一个信箱监听、两边的菜单动作、mcp 的工具脚本都在里面。
-  - Ferry 的 DAZ 脚本挪进 `daz\scripts`，装到同一个文件夹。
-  - 去掉两边互相避让的变量：信箱在第 69 项合成了一个，剩 `ROPEWAY_LISTEN` 和 `DBB_SCRIPTS`、`DBMCP_SCRIPTS`，照第 66 项的表换。
-  - 两个插件现在各有一个监听，在同一个进程里写两份在场记录（`daz-<pid>.json`、`daz-<pid>-packages.json`）；合成一个监听后，去掉 `spec\MAILBOX.md` 里 M6 的 `part`。
-- 验收：
-  - 两边插件的 C++ 测试和 `dumpbin`；
-  - 实测：mcp 第 2、12、29d 项，Ferry 的 `menu_actions`、`link_g9`、`quick_action`；
-  - DAZ汉化 的检查照过；
-  - 量一次合并前后 DAZ 的启动时间和内存，写进记录（原第 65 项要量的）。
-- bridge 补：
-  - mcp 找 `dbb_export.js` 的办法和插件找 `Load from Blender.dsa` 一样（内容目录，或 `DBB_SCRIPTS`）：脚本文件夹挪了或改名，mcp 的查找和安装程序一起改。
-  - 过渡期：两个 DLL 注册同样的动作类会冲突，所以迁移先卸旧 DLL，卸的时候不能有 DAZ 在跑，隔离实例也算（12-16 一个隔离 DAZ 占着 DLL，卸载删不掉）。
-  - `ferry-install diagnose` 认的日志行和 DLL 名跟着改（见第 66 项）。
-  - Ferry 12-05 的长期许可只管复制 Ferry 自己新编的 DLL；合并后的 DLL 算不算，在本项或第 74 项问用户。
-- 代价：
-  - `menus.dsx` 里的菜单：动作名不改就不会丢。
-  - 合成一个 DLL 之后，就不能再单独停用其中一边。
-  - 智能应用控制拦未签名的 DLL：合成一个之后，它被拦，两样功能一起停（bridge 补）。
+- `daz\plugin` 编出 `dsp_Ropeway.dll`，两边原来的两个 DLL 不再有；Ferry 的 DAZ 脚本在 `daz\scripts`，装到 `Scripts\Ropeway`；所有版本号是 0.5.0（没有发布）。原来的范围、用户的答复、检查和合并前后的启动时间、内存在 `history.md`。
+- 真实环境没有换：装着的仍是旧版的两个 DLL 和旧脚本文件夹，到第 74 项一起换。新旧 DLL 不能同时在 `plugins` 里。
 
 ### 71. 一个 Blender 扩展（原第 65 项的 Blender 部分）
 
 - 范围：
   - `dazblender_mcp`、`dbb_bridge` 合成一个扩展，id 照第 66 项定的。
   - mcp 的工具改成直接调扩展里的模块，不再按 `bl_ext.user_default.dbb_bridge` 去找。
+  - 两个扩展的监听合成一个以后，去掉信箱核心里的 `part` 和 `spec\MAILBOX.md` M6 里说它的那句（第 70 项只去掉了 DAZ 插件用的那一半）。
   - 编译模块（`mailbox.pyd`、`dbb_format.pyd`）合成一个还是留两个，开工时量了再定；同时明说 Ferry 2026-12-17 的裁决（一个 zip 里带 `.pyd` 和 `.abi3.so`，不用 wheel）保留还是改。
 - bridge 补：
   - Linux：合并后的扩展在 Linux 的检查里也要能载入。mcp 的 `mailbox.pyd` 要有 Linux 版，或者在 Windows 以外不导入它。
@@ -295,6 +279,9 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ### 74. 真实环境换成合并后的产品（替代 mcp 第 53 项）
 
 - 范围：卸掉 Ferry 0.4.0 和 mcp 的开发版，装上合并后的产品。装前备份；每一步都在对话里问，UAC 由用户点。删旧脚本、写新脚本都是写内容库，删旧 DLL 也要另外同意，每次都问；动手前告诉 DAZ汉化 的会话（bridge 补，迁移的细节见第 72 项）。
+- 开工时问（第 70 项留下的）：
+  - Ferry 2026-12-05 的长期许可（复制自己新编的 `dsp_DazBlenderBridge.dll`）算不算合并后的 `dsp_Ropeway.dll`。问之前每次都问。
+  - AI 脚本开关在用户的 `menus.dsx` 里记着旧位置 `DazBlenderMCP` 子菜单，换了 DLL 多半还显示在那里（开关照常能用）；要不要挪到 `Connect > Ropeway`。
 - 验收：
   - `status`、`diagnose` 没有报问题；
   - 真实 DAZ 和 Blender 5.2、5.3 里，一键传送和 AI 客户端的 `get_app_info` 都能用；
@@ -302,7 +289,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 69 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 70 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。

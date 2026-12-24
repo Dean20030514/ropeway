@@ -545,7 +545,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
 
 Reported by DazBlenderMCP (2026-12-06), which wraps `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo
 removed the fitted clothing and brought its unfitted prop back at the scene root. Measured with the package of
-`tests/daz/make_undo_job.py` (a 416-vertex generated skirt and a five-bone pose preset for Genesis 9).
+`accept make-job undo` (a 416-vertex generated skirt and a five-bone pose preset for Genesis 9).
 
 - `UndoStack.push()` fails outside a hold, so a script's own changes outside a hold are not recorded. Daz's file loads
   record themselves: `openFile(path, true)` pushes its own entry outside a hold (caption `Load: <name>`, translated in

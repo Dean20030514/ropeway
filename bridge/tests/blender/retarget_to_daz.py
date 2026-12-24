@@ -25,7 +25,7 @@ Each is exported with Export to Daz (animation on) and every frame recorded as p
 Run: cargo xtask blender-run --version all tests/blender/retarget_to_daz.py -- --run work/daz-runs/<export run>
 Writes retarget-<g9|g8>-<Blender version>.json and retarget-<Blender version>/ (motions, packages, content directory,
 .f32 files) into the run folder; then tests/daz/anim_to_daz_g9.dsa (job.figure) loads them in Daz and
-tests/daz/check_retarget_to_daz.py compares.
+`accept daz-check retarget-to-daz` compares.
 """
 
 import importlib

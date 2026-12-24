@@ -23,7 +23,7 @@ driven values) with the sliders' own values as the pose preset carries them (the
 
 Run: cargo xtask blender-run --version all tests/blender/anim_to_daz_g9.py -- --run work/daz-runs/<export run>
 Writes anim-combos-<Blender version>.json and anim-<Blender version>/ (packages, content directory, mailbox, .f32
-files) into the run folder; then tests/daz/anim_to_daz_g9.dsa and tests/daz/check_anim_to_daz_g9.py compare with Daz.
+files) into the run folder; then tests/daz/anim_to_daz_g9.dsa and `accept daz-check anim-to-daz-g9` compare with Daz.
 """
 
 import importlib

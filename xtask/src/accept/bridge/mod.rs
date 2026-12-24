@@ -10,11 +10,13 @@
 //! docs/ai/agents/acceptance-commands.md. Everything that starts Daz Studio or Blender is heavy: one at a time, never in
 //! a subagent. Exit code 0 = every check passed, 1 = one failed, 2 = it could not start.
 
+mod anim;
 mod apply_g9;
 mod erc;
 mod evaluated;
 mod hd_order;
 mod jcm;
+mod jobs;
 mod light_fit;
 mod link;
 mod link_camera;
@@ -26,9 +28,12 @@ mod probe;
 mod quick_dialog;
 mod real_daz;
 mod release;
+mod scale;
 mod shape_g9;
+mod sliders;
 mod undo_clothing;
 mod undo_timeline;
+mod uvsets;
 
 use super::daz::{DazRun, daz_run_in};
 use crate::live::{indented, normcase, truthy};
@@ -49,10 +54,15 @@ const USAGE: &str = "usage: cargo xtask accept <name> [options]   (in bridge\\)
       the one-click send still shows its report or its dialog when it should (plan item 12.1's negative control)
   release [--zip <release zip>] [--g9 <package folder>] [--no-daz] [--upgrade-from <older release zip>]
       the release zip installed, used and removed, every location redirected (plan item 11 acceptances 3-5)
+  make-job <job> <folder> [options]
+      what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo
+      | load-probe <package with Genesis9> <folder> [<tag>]
   daz-check <check> <run folder> [options]
       what a Daz run left (work\\daz-runs\\<run>), also as daz-run --then-check <check>:
       load-g9 | link-g9 | jcm | load-graft | undo-clothing [--baseline <run>] | undo-timeline | probe
-      | hd-order [--negative] | erc [--negative] | shape-g9 | apply-g9 | light-fit [--json <file>]";
+      | hd-order [--negative] | erc [--negative] | shape-g9 | apply-g9 | light-fit [--json <file>]
+      | sliders-g9 | arkit-g9 | arkit-bake-g9 | anim-to-daz-g9 [<its plugin run>] | retarget-to-daz [<another run> ...]
+      | uvsets | export-uvsets | scale";
 
 pub fn main(args: &[String]) -> u8 {
     let (run, rest): (fn(Vec<String>) -> u8, &[String]) = match args {
@@ -76,6 +86,7 @@ fn driver(name: &str) -> Option<fn(Vec<String>) -> u8> {
         "link-camera" => link_camera::main,
         "quick-dialog" => quick_dialog::main,
         "release" => release::main,
+        "make-job" => jobs::main,
         _ => return None,
     })
 }
@@ -94,6 +105,14 @@ fn check(name: &str) -> Option<fn(Vec<String>) -> u8> {
         "shape-g9" => shape_g9::main,
         "apply-g9" => apply_g9::main,
         "light-fit" => light_fit::main,
+        "sliders-g9" => sliders::sliders,
+        "arkit-g9" => sliders::arkit_names,
+        "arkit-bake-g9" => sliders::arkit_bake,
+        "anim-to-daz-g9" => anim::animated,
+        "retarget-to-daz" => anim::retargeted,
+        "uvsets" => uvsets::probed,
+        "export-uvsets" => uvsets::exported,
+        "scale" => scale::main,
         _ => return None,
     })
 }
@@ -386,7 +405,7 @@ mod tests {
         for name in listed.split('|') {
             assert!(check(name.split_whitespace().next().unwrap()).is_some(), "{name}");
         }
-        for name in ["menu", "link", "link-camera", "quick-dialog", "release"] {
+        for name in ["menu", "link", "link-camera", "quick-dialog", "release", "make-job"] {
             assert!(driver(name).is_some() && USAGE.contains(&format!("\n  {name}")), "{name}");
         }
         assert_eq!((main(&[]), main(&["daz-check".into()]), main(&["nothing".into()])), (2, 2, 2));

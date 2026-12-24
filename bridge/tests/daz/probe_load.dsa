@@ -5,9 +5,9 @@
 
 // Probe for plan item 4: how a morph asset (.dsf) written by dbb_format.dson gets into a scene where Genesis 9 is
 // already loaded, and what applying a pose preset (.duf) does to locked, limited and ERC-driven channels.
-// Inputs come from tests/daz/make_load_probe.py (a temporary content folder under work/; no content directory is
+// Inputs come from `accept make-job load-probe` (a temporary content folder under work/; no content directory is
 // added to Daz). Reads the user's Genesis 9 (read only); writes only into the run folder.
-// Run: python -I tests/daz/make_load_probe.py <pkg-rest> work/load-probe
+// Run: cargo xtask accept make-job load-probe <pkg-rest> work/load-probe
 //      cargo xtask daz-run --script tests\daz\probe_load.dsa --instance Load --job work\load-probe\job.json
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

@@ -29,7 +29,7 @@ capture of all 52 names at 60 fps.
 Run: cargo xtask blender-run tests/blender/check_arkit_g9.py -- --run work/daz-runs/<export run>
 Writes arkit-combos-<Blender version>.json, arkit-<Blender version>/<label>.f32, arkit-roundtrip-<Blender version>.json
 and the packages arkit-roundtrip-<Blender version>/<label>/ into the run folder; then tests/daz/sliders_g9.dsa (mode
-"check" with the arkit-combos files, mode "roundtrip" with the arkit-roundtrip files) and tests/daz/check_arkit_g9.py
+"check" with the arkit-combos files, mode "roundtrip" with the arkit-roundtrip files) and `accept daz-check arkit-g9`
 compare with Daz.
 """
 

@@ -4,14 +4,15 @@
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! What Blender evaluates for a combination of sliders and pose against what Daz Studio shows for it: shared by the
-//! checks of the shapes. A Blender script of tests/blender writes a file of combinations (`combos`, their vertices in
-//! files next to it), a Daz script of tests/daz sets the same ones and records each in ds-<file>/<label>.json.
+//! checks of the sliders, the ARKit names, the shapes and the animations. A Blender script of tests/blender writes a
+//! file of combinations (`combos`, their vertices in files next to it), a Daz script of tests/daz sets the same ones and
+//! records each in ds-<file>/<label>.json.
 
 use super::{apart, items, num, nums, text};
 use crate::live::{at, truthy};
 use dbb_format::package;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -36,6 +37,13 @@ pub fn skeleton(folder: &Path) -> Skeleton {
         }
     }
     out
+}
+
+/// The bones of every package the combinations of a file name.
+pub fn skeletons(data: &Value) -> HashMap<String, Skeleton> {
+    let run = Path::new(text(at(data, "run")));
+    let names: BTreeSet<&str> = items(at(data, "combos")).iter().map(|e| text(at(e, "package"))).collect();
+    names.into_iter().map(|name| (name.to_string(), skeleton(&run.join(name)))).collect()
 }
 
 /// Daz: rest point `p` (cm, figure rest space) under a bone's record [m11..m34, ox, oy, oz].
@@ -179,6 +187,11 @@ pub fn problems(data: &Value, info: &Value) -> Vec<String> {
     out
 }
 
+/// How many entries a record has, 0 when it is not there.
+pub fn size(v: &Value) -> usize {
+    v.as_object().map_or_else(|| items(v).len(), Map::len)
+}
+
 /// ` <name>=<list>` for a line of the report, nothing when the list is empty.
 pub fn listed(name: &str, list: &[String]) -> String {
     if list.is_empty() { String::new() } else { format!(" {name}={}", json!(list)) }
@@ -187,6 +200,23 @@ pub fn listed(name: &str, list: &[String]) -> String {
 /// `ok ` or `BAD`.
 pub fn mark(passed: bool) -> &'static str {
     if passed { "ok " } else { "BAD" }
+}
+
+/// `expect=<expect> vertex=... bone=... value=...`, with `own` the own values too, and the first things missing.
+pub fn measured(c: &Compared, expect: &str, own: bool) -> String {
+    let own = if own { format!(" own={:.2e}", c.own) } else { String::new() };
+    format!("expect={expect:4} vertex={:.6} bone={:.6} value={:.6}{own}{}", c.vertex(), c.bone_cm, c.value,
+        listed("missing", c.missing(3)))
+}
+
+/// The labels of the rows that did not pass.
+pub fn failed(rows: &[Value]) -> Vec<String> {
+    rows.iter().filter(|r| !truthy(&r["passed"])).map(|r| text(&r["label"]).to_string()).collect()
+}
+
+/// Every value of a record holds, and there is one.
+pub fn all_hold(checks: &Value) -> bool {
+    checks.as_object().is_some_and(|c| !c.is_empty() && c.values().all(truthy))
 }
 
 #[cfg(test)]

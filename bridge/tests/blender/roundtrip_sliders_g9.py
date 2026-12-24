@@ -24,7 +24,7 @@ directly ("expect_direct").
 Run: cargo xtask blender-run tests/blender/roundtrip_sliders_g9.py -- --run work/daz-runs/<export run>
 Writes roundtrip-combos-<Blender version>.json, roundtrip-<Blender version>/<label>.f32 and the packages
 roundtrip-<Blender version>/<label>/ (their content directory: roundtrip-<Blender version>/content) into the run
-folder; then tests/daz/sliders_g9.dsa (mode "roundtrip") and tests/daz/check_sliders_g9.py compare with Daz.
+folder; then tests/daz/sliders_g9.dsa (mode "roundtrip") and `accept daz-check sliders-g9` compare with Daz.
 """
 
 import json

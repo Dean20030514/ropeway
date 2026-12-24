@@ -29,7 +29,7 @@ Also records import times, package and .blend sizes and the playback frame rate 
 
 Run: cargo xtask blender-run tests/blender/check_sliders_g9.py -- --run work/daz-runs/<export run>
 Writes sliders-combos-<Blender version>.json and sliders-<Blender version>/<label>.f32 into the run folder; then
-tests/daz/sliders_g9.dsa (mode "check") and tests/daz/check_sliders_g9.py compare with Daz.
+tests/daz/sliders_g9.dsa (mode "check") and `accept daz-check sliders-g9` compare with Daz.
 """
 
 import json

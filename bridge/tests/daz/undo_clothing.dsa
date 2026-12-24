@@ -6,7 +6,7 @@
 // Undo after loading clothing (dbb_import.js loadClothing; reported by DazBlenderMCP 2026-12-06). Daz Studio 6.26's
 // Transfer Utility drops every undo item the enclosing hold recorded before it (tests/daz/probe_undo.dsa), so a load
 // wrapped in one hold used to undo into the unfitted prop back at the scene root and the figure in its rest pose.
-// On a posed Genesis 9 (read only), with the package of tests/daz/make_undo_job.py (a pose preset and a generated
+// On a posed Genesis 9 (read only), with the package of `accept make-job undo` (a pose preset and a generated
 // skirt), records what Daz shows:
 //   hold       DazBlenderMCP's way: one hold around a recorded change (X of a node the loader never touches) and
 //              loadPackage: after the load, undo, redo, undo;
@@ -18,7 +18,7 @@
 //              equal: with the loader unchanged the two differed by 0.0025 cm (Daz's fit depends on what the scene
 //              loaded before); the checker's --baseline compares the hold case with a run before a change exactly.
 // `accept daz-check undo-clothing` checks result.json.
-// Run: python -I tests/daz/make_undo_job.py work/undo-job, then
+// Run: cargo xtask accept make-job undo work/undo-job, then
 //      cargo xtask daz-run --script tests\daz\undo_clothing.dsa --instance UndoCloth --job work\undo-job\job.json --timeout 900
 //      cargo xtask accept daz-check undo-clothing work/daz-runs/<run> [--baseline work/daz-runs/<run before a change>]
 (function () {

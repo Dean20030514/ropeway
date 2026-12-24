@@ -13,7 +13,7 @@ slider) and bakes:
     (0.001 cm), and written for Daz (arkit-bake-<version>.json: the copies' vertices of the Basis and of each key,
     the sliders' own values arkit.own_values gives), with two negative controls compared with another record: the
     eyeBlinkLeft key against eyeBlinkRight's, the Basis against jawOpen's; tests/daz/sliders_g9.dsa (mode "check")
-    and tests/daz/check_arkit_bake_g9.py compare with Daz;
+    and `accept daz-check arkit-bake-g9` compare with Daz;
   - sums: 8 random combinations of 4 to 12 names on the copies against the figure: recorded only;
   - FBX: Blender's own export and import of the copies and the plain armature: every name on some mesh;
   - Rigify: with a Rigify control rig posed at random the bake equals the one at rest without it (its constraints

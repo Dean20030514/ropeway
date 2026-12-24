@@ -12,7 +12,7 @@
 //   (pkg-g9-again, the time to compare with the old one's: the first export after loading takes longer).
 // Run: cargo xtask daz-run --script tests\daz\export_uvsets.dsa --instance UvExport --job <job.json>
 //      --timeout 1200, job.json {"oldExporter": "<dbb_export.js from before plan item 17.1>"}; then
-//      python -I tests/daz/check_export_uvsets.py work/daz-runs/<run>.
+//      cargo xtask accept daz-check export-uvsets work/daz-runs/<run>.
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";

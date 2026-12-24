@@ -7,9 +7,9 @@
 // order, UVs, groups, Iray Uber materials), the Transfer Utility's defaults and a scripted transfer onto Genesis 9
 // (output node, bones, weights, following, template path), the OBJ importer's options, and saving the fitted item
 // as a Figure/Prop asset (which also writes a wearable .duf) into a temporary content directory (added for this session
-// only, addContentDirectory(dir, false)) and loading it again in a new scene. Inputs: tests/daz/make_clothing_probe.py.
+// only, addContentDirectory(dir, false)) and loading it again in a new scene. Inputs: `accept make-job clothing-probe`.
 // Writes result.json in the run folder; the content directory is under work/.
-// Run: python -I tests/daz/make_clothing_probe.py work/clothing-probe, then
+// Run: cargo xtask accept make-job clothing-probe work/clothing-probe, then
 //      cargo xtask daz-run --script tests\daz\probe_clothing.dsa --instance Cloth --job work\clothing-probe\job.json --timeout 900
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

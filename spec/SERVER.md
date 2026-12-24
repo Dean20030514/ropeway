@@ -800,7 +800,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   operators the importer runs add no steps of their own. When the importer fails, every data-block made since the
   call began is removed, the scene settings it may change (Cycles' transparent bounces, EEVEE's ray tracing, the frame
   rate, the frame range and the current frame, the scene camera, the render size and pixel aspect, the world and its
-  fake user, the view exposure), the selection and the active object are put back, the call is `failed`
+  fake user, the view exposure), the selection, the active object and its mode are put back, and so is what a package
+  of clothing or hair alone changes on the armature of the figure it attaches to: its bones, their limits and pose, its
+  properties and drivers. It is the taking back of all three ways into Blender (`rollback.py`, plan item 75;
+  `MAILBOX.md` M18). The call is `failed`
   with the importer's message, and no undo step is added. A package of updates (D11 `update`) poses or adds sliders to
   the figures already in the scene, which the importer finds and checks before changing anything (its `ImportError_`);
   when it fails with another error, the message says the figures it updates may be partly changed instead of that

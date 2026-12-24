@@ -662,11 +662,15 @@ def set_material(call):
         if settings:
             changed = change_inputs(material, settings, notes, undo)
         assigned, shared = [], {}
+        given = {}  # data that had no slot -> the one it got: objects that share it get one between them
         for obj, slot in plan:
+            if slot is None and obj.data in given:
+                slot = given[obj.data]
             if slot is None:
                 obj.data.materials.append(material)
                 undo.append(lambda o=obj: o.data.materials.pop(index=len(o.data.materials) - 1))
-                slot, previous, action = len(obj.material_slots) - 1, None, "added"
+                slot = given[obj.data] = len(obj.material_slots) - 1
+                previous, action = None, "added"
             else:
                 previous = obj.material_slots[slot].material
                 action = "already_assigned" if previous == material else "replaced"

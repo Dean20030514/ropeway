@@ -93,11 +93,12 @@
         if (r.scene && r.scene.camera) {
             lines.push("Viewport camera " + r.scene.camera + ", render size " + r.scene.render_size.join(" x "));
         }
-        let text = (lines.length ? lines.join("\n") : "Nothing was loaded.") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
+        let text = lines.join("\n") + "\n\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
+        if (!r.ok) {
+            text = r.put_back ? dbbIn.failureText(r) : "Nothing was loaded.";
+        }
         if (r.warnings.length) {
-            const shown = r.warnings.slice(0, 12);
-            if (r.warnings.length > shown.length) { shown.push("... and " + (r.warnings.length - shown.length) + " more"); }
-            text += "\n\nWarnings:\n" + shown.join("\n");
+            text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
         }
         if (r.ok) {
             MessageBox.information(text, caption, "&OK");
@@ -116,8 +117,7 @@
     let result;
     let handled = null;
     setBusyCursor();
-    beginUndo(); // the whole load is one undo step (clothing is not recorded: dbb_import.js loadClothing)
-    try {
+    try { // the whole load is one undo step, a failed one is put back (dbb_import.js loadOrPutBack)
         if (opts.claimed) {
             handled = link.handleClaimed(rootPath, opts.claimed);
         } else if (opts.pending) {
@@ -126,7 +126,7 @@
                 throw new Error("Blender has not sent anything (or another Daz Studio loaded it)");
             }
         } else {
-            result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+            result = dbbIn.loadOrPutBack({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
         }
         if (handled) {
             result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [link.replyText(handled.reply)], timings: { total: 0 } };
@@ -134,7 +134,6 @@
     } catch (e) {
         result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };
     } finally {
-        acceptUndo(caption);
         clearBusyCursor();
     }
     if (preset) {

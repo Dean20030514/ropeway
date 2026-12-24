@@ -26,7 +26,7 @@
 //! Undo bookkeeping as in crate::accept::scene: run_blender_python pushes an undo step of its own after its code.
 
 use super::blender5::{
-    EXTENSION, Options, STATE, T5, TRANSFER, busy_seen, catalog_order, listed, literal, newest, options, presence, scene,
+    EXTENSION, Options, ROLLBACK, STATE, T5, busy_seen, catalog_order, listed, literal, newest, options, presence, scene,
     synth, window_run, write_record,
 };
 use super::scene::{Tester, allow_python, diff, first, path_text, refusals};
@@ -44,13 +44,13 @@ const UNDO_NAME: &str = "Ropeway import_daz_package";
 const CAMERA: &str = "[C.scene.camera.name if C.scene.camera else None, C.scene.render.resolution_x, \
                       C.scene.render.resolution_y, round(C.scene.render.pixel_aspect_x, 3), \
                       round(C.scene.render.pixel_aspect_y, 3)]";
-// bridge.py's SCENE_SETTINGS before the cameras: the negative control puts it back for one failed import
+// rollback.py's SCENE_SETTINGS before the cameras: the negative control puts it back for one failed import
 const OLD_SETTINGS: &str = r#"(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"))"#;
 // the scene's world, view exposure and the worlds with a fake user, which set_world changes (the transfer's
 // lighting.set_world)
 const WORLD: &str = "[C.scene.world.name if C.scene.world else None, round(C.scene.view_settings.exposure, 4), \
                      sorted(w.name for w in D.worlds if w.use_fake_user)]";
-// bridge.py's SCENE_SETTINGS with the cameras, before the lights: the lights' negative control
+// rollback.py's SCENE_SETTINGS with the cameras, before the lights: the lights' negative control
 const CAMERA_SETTINGS: &str = r#"(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"), ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y"))"#;
 
 fn read(path: &Path) -> Value {
@@ -150,8 +150,27 @@ fn refusal_checks(t: &mut T5) {
     t.check("an importer that fails part-way leaves nothing behind: no new data-blocks, the scene settings, selection \
              and active object as they were (rule B13)", failed.0 && py_eq(&s3, &s1),
         json!([failed.1, first(diff(&s1, &s3, ""), 8)]));
-    let back = t.state(4, false);
-    t.check("refused and failed imports add no undo step: four undos reach the state before the last change (rule B13)",
+    // the two other ways in (plan item 75): Daz Studio's Send to Blender (spec/MAILBOX.md M18) and File > Import, run
+    // as the menu runs it, with an undo step when it finishes
+    let link = t.py(&format!(
+        "import sys\nlist(sys.modules['{EXTENSION}.link'].import_request({{'manifest': {}, 'options': {{}}}}))[:2]",
+        literal(&t.manifest())
+    ));
+    let s4 = t.state(0, false);
+    let menu = t.py(&format!(
+        "try:\n    _r = str(bpy.ops.import_scene.dbb_package('EXEC_DEFAULT', True, filepath={}))\n\
+         except RuntimeError as e:\n    _r = str(e)\n_r",
+        literal(&t.manifest())
+    ));
+    let s5 = t.state(0, false);
+    let says = |v: &Value| ["planted failure", "nothing was changed"].iter().all(|w| py_str(v).contains(w));
+    t.check("the same failure when Daz Studio sends the package and in File > Import: both say so and leave nothing \
+             behind (plan item 75, rule M18)",
+        nth(&link, 0) == &json!(false) && says(nth(&link, 1)) && says(&menu) && py_eq(&s4, &s1) && py_eq(&s5, &s1),
+        json!([link, menu, first(diff(&s1, &s4, ""), 8), first(diff(&s1, &s5, ""), 8)]));
+    // the change, s1, s2, s3 and the two calls with a state after each (run_blender_python adds a step to its call)
+    let back = t.state(8, false);
+    t.check("refused and failed imports add no undo step: eight undos reach the state before the last change (rule B13)",
         py_eq(&back, &s_before), first(diff(&s_before, &back, ""), 8));
     t.py(&format!(
         "import sys\n_imp = sys.modules['{EXTENSION}.importer']\n_imp.add_vertex_groups = _imp._dbmcp_saved\n\
@@ -334,14 +353,14 @@ fn cameras(t: &mut T5) {
         t.check("an importer that fails after setting the scene camera leaves the scene camera, render size and pixel \
                  aspect as they were, and no camera (rule B13)",
             failed.0 && py_eq(&s4, &s3) && py_eq(&cam4, &cam0), json!([failed.1, cam4, first(diff(&s3, &s4, ""), 6)]));
-        // negative control: with bridge.py's scene settings as they were before the cameras, they stay changed
-        t.py(&format!("import sys\n_m = {TRANSFER}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {OLD_SETTINGS}\nTrue"));
+        // negative control: with rollback.py's scene settings as they were before the cameras, they stay changed
+        t.py(&format!("import sys\n_m = {ROLLBACK}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {OLD_SETTINGS}\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
         finally(t, |t| {
             let failed = refused(t, at_folder.clone(), &["planted after the scene camera"], "failed");
             seen = (failed.0, failed.1, t.py(CAMERA));
         }, |t| {
-            t.py(&format!("import sys\n_m = {TRANSFER}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
+            t.py(&format!("import sys\n_m = {ROLLBACK}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
         });
         let (ok, text, cam5) = seen;
         t.check("negative control: with the scene settings list as it was before, that failure leaves the render size \
@@ -430,14 +449,14 @@ fn lights(t: &mut T5) {
         t.check("an importer that fails after setting the world leaves the world, its fake user and the exposure as \
                  they were, and no light (rule B13)",
             failed.0 && py_eq(&s4, &s3) && py_eq(&w4, &w0), json!([failed.1, w4, first(diff(&s3, &s4, ""), 6)]));
-        // negative control: with bridge.py's scene settings as they were before the lights, the world is lost
-        t.py(&format!("import sys\n_m = {TRANSFER}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {CAMERA_SETTINGS}\nTrue"));
+        // negative control: with rollback.py's scene settings as they were before the lights, the world is lost
+        t.py(&format!("import sys\n_m = {ROLLBACK}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {CAMERA_SETTINGS}\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
         finally(t, |t| {
             let failed = refused(t, at_folder.clone(), &["planted after the world"], "failed");
             seen = (failed.0, failed.1, t.py(WORLD));
         }, |t| {
-            t.py(&format!("import sys\n_m = {TRANSFER}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
+            t.py(&format!("import sys\n_m = {ROLLBACK}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
         });
         let (ok, text, w5) = seen;
         t.check("negative control: with the scene settings list as it was before, that failure leaves the scene without \

@@ -23,10 +23,11 @@
 // (timeline: { fps, start_frame, frame_count, current_frame } as set, else null) and each pose also has frames, keys
 // and blocked: [{ channel, frame, frames, value, target, limited }], the channels that did not reach the preset's
 // value (limited: held by their limits) from their first such frame on.
-// Undo: wrapped in one hold (UndoStack.beginHold() / accept(), or beginUndo() / acceptUndo() as Load from Blender.dsa
-// does) the load is one undo step (checked with pose presets, animated ones and their timeline included: undo gives
-// the frame rate, ranges and time back, tests/daz/undo_timeline.dsa; morphs and maps not tested); without a hold Daz
-// records only its own file loads, one entry each. Clothing is not undoable and stays after undo (loadClothing).
+// Undo: wrapped in one hold (UndoStack.beginHold() / accept(), as loadOrPutBack does) the load is one undo step
+// (checked with pose presets, animated ones and their timeline included: undo gives the frame rate, ranges and time
+// back, tests/daz/undo_timeline.dsa); without a hold Daz records only its own file loads, one entry each. Clothing is
+// not undoable and stays after undo (loadClothing); so does a morph, at 0.
+//   dbbIn.loadOrPutBack({...}) is the same as one undo step, and puts the scene back when not all of it loads.
 //
 // Measured in Daz Studio 6.26 (tests/daz/probe_load.dsa, docs/ai/agents/platform-facts.md):
 // - a morph asset merged with openFile() needs its scene instance to name a parent: a small loader .duf (written
@@ -180,7 +181,7 @@ function ferryMorph(m, data, path) {
     return String(m.getValueControl().getPath()) === String(data.modifier_library[0].group);
 }
 
-function loadMorph(fig, asset, packageDir, warnings) {
+function loadMorph(fig, asset, packageDir, warnings, replaced) {
     const data = readJson(asset.path);
     const lib = data.modifier_library && data.modifier_library[0];
     if (!lib || !lib.morph) {
@@ -205,6 +206,9 @@ function loadMorph(fig, asset, packageDir, warnings) {
         const d = m.getDeltas();
         if (d.usesDeferredLoading()) {
             d.loadDeltas();
+        }
+        if (replaced) {
+            replaced.push({ morph: m, deltas: d.copyDeltas() });
         }
         d.removeAllDeltas();
         lib.morph.deltas.values.forEach(function (v) { d.addDelta(v[0], new DzVec3(v[1], v[2], v[3])); });
@@ -993,7 +997,7 @@ function loadClothing(fig, asset, warnings) {
     // stays (docs/ai/agents/platform-facts.md "Daz: undo", tests/daz/undo_clothing.dsa).
     UndoStack.lock();
     try {
-        return fitClothing(fig, asset, warnings);
+        return dbb.keepKeys(function () { return fitClothing(fig, asset, warnings); });
     } finally {
         UndoStack.unlock();
     }
@@ -1279,6 +1283,18 @@ function loadCamera(rec, timeline, range, warnings) {
         animated: animated, frames: animated ? timeline.frame_count : 1, problems: problems.length } };
 }
 
+// General Render's Constrain Proportions, null when the renderer has none.
+function constrainSetting() {
+    const rm = App.getRenderMgr();
+    const els = rm.getRenderElementObjects ? rm.getRenderElementObjects() || [] : [];
+    for (let i = 0; i < els.length; i++) {
+        if (els[i].getName && String(els[i].getName()) === "General Render") {
+            return els[i].findProperty("Constrain Proportions");
+        }
+    }
+    return null;
+}
+
 function showCamera(cam, size, warnings) {
     // the camera into the active viewport, the render settings to its size: the render uses the options' imageSize
     // (with General Render's Constrain Proportions off; probe_camera_load.dsa step render_size_2: a 1-sample Iray
@@ -1288,15 +1304,11 @@ function showCamera(cam, size, warnings) {
     } catch (e) {
         warnings.push("the viewport camera was not set: " + e.message);
     }
-    const rm = App.getRenderMgr();
-    const els = rm.getRenderElementObjects ? rm.getRenderElementObjects() : [];
-    for (let i = 0; i < els.length; i++) {
-        const p = els[i].findProperty("Constrain Proportions");
-        if (p && String(els[i].getName()) === "General Render") {
-            p.setBoolValue(false);
-        }
+    const constrain = constrainSetting();
+    if (constrain) {
+        constrain.setBoolValue(false);
     }
-    const opts = rm.getRenderOptions();
+    const opts = App.getRenderMgr().getRenderOptions();
     opts.imageSize = new Size(size[0], size[1]);
     const got = [opts.imageSize.width, opts.imageSize.height];
     if (got[0] !== size[0] || got[1] !== size[1]) {
@@ -1307,10 +1319,15 @@ function showCamera(cam, size, warnings) {
 
 // ---------------------------------------------------------------- package
 
-function loadPackage(opts) {
+function emptyResult(manifest) {
+    return { ok: false, manifest: manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [], cameras: [],
+        warnings: [], failures: [], timeline: null, scene: {}, timings: { total: 0 } };
+}
+
+// `replaced` (sceneState().replaced) collects the deltas a morph had before this load replaced them.
+function loadPackage(opts, replaced) {
     const t0 = Date.now();
-    const result = { ok: false, manifest: opts.manifest, morphs: [], shapes: [], poses: [], maps: [], clothing: [],
-        cameras: [], warnings: [], timeline: null, scene: {}, timings: {} };
+    const result = emptyResult(opts.manifest);
     const manifest = readManifest(opts.manifest);
     const packageDir = dbb.folderOf(opts.manifest);
     const preferred = rootFigure(opts.figure || Scene.getPrimarySelection());
@@ -1318,7 +1335,10 @@ function loadPackage(opts) {
     // pose presets and cameras with a key per frame (spec/FORMAT.md "Animation")
     const timeline = manifest.timeline || null;
     let range = null;
-    let failed = 0;
+    const failed = function (what, e) {
+        result.failures.push(what + ": " + e.message);
+        result.warnings.push(what + ": " + e.message);
+    };
     const useTimeline = function () {
         if (!range) {
             range = setTimeline(timeline, result.warnings);
@@ -1339,7 +1359,7 @@ function loadPackage(opts) {
                 try {
                     const fig = findTarget(asset, preferred);
                     if (type === "morph") {
-                        const r = loadMorph(fig, asset, packageDir, result.warnings);
+                        const r = loadMorph(fig, asset, packageDir, result.warnings, replaced);
                         r.value = asset.value;
                         loaded.push(r);
                     } else if (type === "shape") {
@@ -1355,8 +1375,7 @@ function loadPackage(opts) {
                         result.maps.push(loadDisplacement(fig, asset, result.warnings));
                     }
                 } catch (e) {
-                    failed++;
-                    result.warnings.push(asset.name + ": " + e.message);
+                    failed(asset.name, e);
                 }
             });
             const valued = loaded.filter(function (r) { return r.value !== null && r.value !== undefined; });
@@ -1389,8 +1408,7 @@ function loadPackage(opts) {
                     shown = { cam: r.cam, rec: rec, info: r.info };
                 }
             } catch (e) {
-                failed++;
-                result.warnings.push((rec.label || rec.name) + ": " + e.message);
+                failed(rec.label || rec.name, e);
             }
         });
         if (shown && opts.camera !== false) {
@@ -1403,14 +1421,162 @@ function loadPackage(opts) {
         }
         restoreSelection(saved);
     }
-    result.ok = failed === 0 && result.morphs.length + result.shapes.length + result.poses.length
+    result.ok = !result.failures.length && result.morphs.length + result.shapes.length + result.poses.length
         + result.maps.length + result.clothing.length + result.cameras.length > 0;
     result.timings.total = Date.now() - t0;
     return result;
 }
 
+// ---------------------------------------------------------------- a load that fails (plan item 75)
+
+// Where the scene is before a load, as far as cancelling the undo step does not bring it back (platform-facts.md "Daz:
+// undo"): what is new after it (morphs, auto-follow's morphs on fitted items, fitted clothing), the deltas a morph
+// loaded again had, the viewport camera and the render size. And the timeline, which cancelling brings back for this
+// loader, and the selection.
+function sceneState() {
+    const known = {};
+    sceneNodes().forEach(function (n) {
+        known[elementKey(n)] = true;
+        modifiersOf(n).forEach(function (m) { known[elementKey(m)] = true; });
+    });
+    const anim = Scene.getAnimRange();
+    const play = Scene.getPlayRange();
+    const render = App.getRenderMgr().getRenderOptions();
+    const constrain = constrainSetting();
+    let view = null;
+    try {
+        view = MainWindow.getViewportMgr().getActiveViewport().get3DViewport();
+    } catch (e) {
+        // no viewport: nothing to put back there
+    }
+    return {
+        known: known, replaced: [], selection: saveSelection(), step: Scene.getTimeStep(), time: Scene.getTime(),
+        anim: [anim.start, anim.end], play: [play.start, play.end], view: view, camera: view ? view.getCamera() : null,
+        size: [render.imageSize.width, render.imageSize.height], aspect: [render.aspectWidth, render.aspectHeight],
+        aspectConstrained: !!render.isAspectConstrained, constrain: constrain ? !!constrain.getValue() : null,
+    };
+}
+
+function modifiersOf(node) {
+    const obj = node.inherits("DzBone") ? null : node.getObject();
+    const out = [];
+    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+        out.push(obj.getModifier(i));
+    }
+    return out;
+}
+
+// The scene back to `state` once the load's undo step is cancelled; what could not be put back. Nothing of it is
+// recorded, so the user's next undo is of what they did before the load.
+function putBack(state) {
+    const problems = [];
+    const step = function (what, fn) {
+        try {
+            fn();
+        } catch (e) {
+            problems.push(what + " (" + (e && e.message ? e.message : e) + ")");
+        }
+    };
+    UndoStack.lock();
+    try {
+        step("new objects", function () {
+            const added = sceneNodes().filter(function (n) { return !state.known[elementKey(n)]; });
+            added.filter(function (n) { // with everything parented to it
+                return !n.getNodeParent() || state.known[elementKey(n.getNodeParent())];
+            }).forEach(function (n) {
+                if (!Scene.removeNode(n)) {
+                    throw new Error(String(n.getLabel()) + " stays");
+                }
+            });
+        });
+        step("new morphs", function () {
+            sceneNodes().forEach(function (n) {
+                modifiersOf(n).filter(function (m) { return !state.known[elementKey(m)]; }).forEach(function (m) {
+                    n.getObject().removeModifier(m);
+                });
+            });
+        });
+        step("the shape of morphs loaded before", function () {
+            state.replaced.forEach(function (r) {
+                const d = r.morph.getDeltas();
+                d.removeAllDeltas();
+                r.deltas.copyDeltasTo(d);
+            });
+        });
+        step("the timeline", function () {
+            Scene.setTimeStep(state.step);
+            Scene.setAnimRange(new DzTimeRange(state.anim[0], state.anim[1])); // the play range stays within it: first
+            Scene.setPlayRange(new DzTimeRange(state.play[0], state.play[1]));
+            Scene.setTime(state.time);
+        });
+        step("the viewport camera", function () {
+            if (state.view && state.camera) {
+                state.view.setCamera(state.camera);
+            }
+        });
+        step("the render size", function () {
+            const render = App.getRenderMgr().getRenderOptions();
+            const constrain = constrainSetting();
+            if (constrain) {
+                constrain.setBoolValue(false);
+            }
+            render.isAspectConstrained = false; // the size and the ratio as they were, then the locks
+            render.imageSize = new Size(state.size[0], state.size[1]);
+            render.setAspectRatio(state.aspect[0], state.aspect[1]);
+            render.isAspectConstrained = state.aspectConstrained;
+            if (constrain) {
+                constrain.setBoolValue(state.constrain);
+            }
+        });
+        step("the selection", function () { restoreSelection(state.selection); });
+        dbb.settle();
+    } finally {
+        UndoStack.unlock();
+    }
+    return problems;
+}
+
+// loadPackage as the user runs it (Load from Blender, a package Blender sent): one undo step, or, when not all of the
+// package loads, the scene as it was and no undo step. Never throws. The result has `put_back` too: null when it
+// loaded, else { problems: what could not be put back }; then `failures` says why and `warnings` the rest.
+function loadOrPutBack(opts) {
+    const state = sceneState();
+    let result = null;
+    UndoStack.beginHold();
+    try {
+        result = loadPackage(opts, state.replaced);
+    } catch (e) {
+        result = emptyResult(opts.manifest);
+        result.failures.push(String(e && e.message ? e.message : e));
+    }
+    if (result.ok) {
+        UndoStack.accept("Load from Blender");
+        result.put_back = null;
+    } else {
+        UndoStack.cancel();
+        result.put_back = { problems: putBack(state) };
+        result.warnings = result.warnings.filter(function (w) { return result.failures.indexOf(w) < 0; });
+    }
+    return result;
+}
+
+// Why loadOrPutBack's result is not ok, for the user and for Blender.
+function failureText(result) {
+    const why = result.failures.slice(0, 3);
+    if (result.failures.length > why.length) {
+        why.push("and " + (result.failures.length - why.length) + " more");
+    }
+    const left = result.put_back.problems;
+    const saved = result.clothing.filter(function (c) { return c.saved; }).map(function (c) { return c.saved; });
+    return "Daz Studio could not load the package: " + (why.join("; ") || "there is nothing in it to load")
+        + ". The scene was put back" + (left.length ? ", except " + left.join("; ") : "") + "."
+        + (saved.length ? " The clothing files it saved stay: " + saved.join(", ") + "." : "");
+}
+
 module.exports = {
     loadPackage: loadPackage,
+    loadOrPutBack: loadOrPutBack,
+    failureText: failureText,
     readManifest: readManifest,
     channelOf: channelOf,
     transfer: transfer, // for tests: the same Transfer Utility settings on another mesh

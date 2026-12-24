@@ -35,7 +35,9 @@ class ExportError_(Exception):
 # ------------------------------------------------------------------ finding the Daz objects
 
 def figure_parts(obj):
-    """(mesh object, armature object or None) for a selected imported mesh or armature."""
+    """(mesh object, armature object or None) for a selected imported mesh or armature, or the Rigify rig on it."""
+    if obj is not None and obj.get("dbb_figure"):  # a Rigify rig stands for the Daz armature it poses
+        obj = bpy.data.objects.get(obj["dbb_figure"])
     if obj is None:
         raise ExportError_("select a mesh or armature imported from Daz")
     if obj.type == "ARMATURE":

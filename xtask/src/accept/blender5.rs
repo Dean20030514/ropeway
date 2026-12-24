@@ -31,6 +31,9 @@ pub const EXTENSION: &str = "bl_ext.user_default.ropeway";
 /// The module of the tools that move content (blender/ropeway/ai/transfer.py), found by its name's end.
 pub const TRANSFER: &str = "next(m for n, m in sys.modules.items() if n.endswith('.ropeway.ai.transfer'))";
 
+/// The module that takes a failed import back (blender/ropeway/rollback.py).
+pub const ROLLBACK: &str = "next(m for n, m in sys.modules.items() if n.endswith('.ropeway.rollback'))";
+
 /// The scene as Blender reads it, short enough for one result (shape keys as a count and a digest of their names).
 pub const STATE: &str = r#"
 import hashlib

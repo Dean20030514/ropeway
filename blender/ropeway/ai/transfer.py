@@ -11,8 +11,8 @@ it was an extension of its own, looked up by name):
   own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our own with the UNDO
   flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such an operator around
   this importer, or the File > Import operator, crashed Blender in some sessions (after the extension had been disabled
-  and enabled again, or after an earlier undo push), while the direct call and one push never did. A failed import takes
-  back every data-block it made and the scene settings it changed, and adds no undo step.
+  and enabled again, or after an earlier undo push), while the direct call and one push never did. rollback.py takes a
+  failed import back, and no undo step is added.
 - export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with exporter.py or clothing.py: plan_export or
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
@@ -20,7 +20,7 @@ it was an extension of its own, looked up by name):
 - apply_motion (rule B22, plan item 51) keys a .bvh or .fbx motion onto an imported figure with motion.py: load_motion,
   match_bones and mapping_of, the call's `bones` over the matches, then its apply_motion; the motion's armature and
   whatever else the file brought are removed afterwards, and a failure at any step puts back the keys of the figure and
-  its Rigify rigs (Keys), their poses, the data-blocks and the scene settings (Snapshot).
+  its Rigify rigs (Keys), their poses, the data-blocks and the scene settings (rollback.Snapshot).
 """
 
 import json
@@ -30,8 +30,9 @@ import time
 import bpy
 
 from . import ToolError, anim, edit, tools
-from .. import clothing, exporter, importer, motion
+from .. import clothing, exporter, motion, rollback
 from ..dbb_format import dson, schema
+from ..rollback import Snapshot
 
 invalid = tools.invalid
 
@@ -50,18 +51,8 @@ CLOTHING_DEFAULTED = ("smoothing", "face_groups", "content_type")
 SMOOTHING_TYPES = ("base_shape_matching", "generic")
 FACE_GROUPS = ("figure", "blender")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
-# the scene settings the importer may change (its report's "scene"), put back when it fails: (the
-# scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
-# Blender moves the end up to a start set past it, and the start down to an end set before it. The scene camera and
-# render size: set_camera (cameras.set_scene_camera). The world and exposure: set_world (lighting.set_world; Snapshot
-# also puts back the fake user it gives the world it replaced)
-SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
-                  ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"),
-                  ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"),
-                  ("render", "pixel_aspect_y"), ("", "world"), ("view_settings", "exposure"))
 # the importer's, each default true
 IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world")
-SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
 
 
 def package_folder(path):
@@ -101,16 +92,6 @@ def read_manifest(folder):
     return manifest
 
 
-def updates(folder, manifest):
-    """Whether the package updates figures already in the scene (exchange format 0.11's Object.update: every object
-    of the package has it, or none)."""
-    try:
-        with open(os.path.join(folder, manifest["objects"][0]["file"]), encoding="utf-8") as f:
-            return bool(json.load(f).get("update"))
-    except (OSError, UnicodeDecodeError, ValueError, LookupError, TypeError, AttributeError):
-        return False
-
-
 def bounded(value, depth=0):
     """A value of a report made fit for a result: text clipped, lists and dicts at most MAX_ROWS
     items, three levels deep."""
@@ -145,75 +126,6 @@ def folder_megabytes(folder):
     return round(total / 1048576, 1)
 
 
-# ---------------------------------------------------------------- taking a failed import back
-
-def _id_collections():
-    for prop in bpy.data.bl_rna.properties:
-        if prop.type == "COLLECTION" and prop.identifier not in SKIP_DATA:
-            yield getattr(bpy.data, prop.identifier)
-
-
-class Snapshot:
-    """What a failed import has to put back: the data-blocks there were, the scene settings, selection and active."""
-
-    def __init__(self, context):
-        self.ids = {block.as_pointer() for blocks in _id_collections() for block in blocks}
-        scene = context.scene
-        self.settings = []
-        for owner, name in SCENE_SETTINGS:
-            struct = getattr(scene, owner, None) if owner else scene
-            if struct is not None and hasattr(struct, name):
-                self.settings.append((struct, name, getattr(struct, name)))
-        # set_world gives the world it replaces a fake user when nothing else uses it
-        self.world = (scene.world, scene.world.use_fake_user) if scene.world is not None else None
-        layer = context.view_layer
-        self.layer = layer
-        self.active = layer.objects.active.name if layer.objects.active else None
-        self.selected = [o.name for o in layer.objects if o.select_get()]
-
-    def new_ids(self):
-        made = {}  # by pointer: some data-blocks are listed by more than one bpy.data collection (measured)
-        for blocks in _id_collections():
-            for block in blocks:
-                pointer = block.as_pointer()
-                if pointer not in self.ids and pointer not in made:
-                    made[pointer] = block
-        return list(made.values())
-
-    def restore(self):
-        problems = []
-        if bpy.context.mode != "OBJECT":
-            try:
-                bpy.ops.object.mode_set(mode="OBJECT")
-            except Exception as e:
-                problems.append(f"mode: {e}")
-        made = self.new_ids()
-        if made:
-            try:
-                bpy.data.batch_remove(made)
-            except Exception as e:
-                problems.append(f"{len(made)} new data-blocks: {e}")
-        for struct, name, value in self.settings:
-            try:
-                setattr(struct, name, value)
-            except Exception as e:
-                problems.append(f"{name}: {e}")
-        if self.world is not None:
-            try:
-                self.world[0].use_fake_user = self.world[1]
-            except Exception as e:
-                problems.append(f"world fake user: {e}")
-        self.reselect()
-        return problems
-
-    def reselect(self):
-        """The selection and the active object put back."""
-        objects = self.layer.objects
-        for obj in objects:
-            obj.select_set(obj.name in self.selected)
-        objects.active = objects.get(self.active) if self.active else None
-
-
 # ---------------------------------------------------------------- the tool
 
 def _row(obj, package_ids, attached):
@@ -245,23 +157,10 @@ def import_daz_package(call):
     context = bpy.context
     snapshot = Snapshot(context)
     try:
-        report = importer.import_package(folder, context, **options)
-        error = None if isinstance(report, dict) else TypeError(f"the importer returned {type(report).__name__}")
-    except Exception as e:  # taken back below
-        report, error = None, e
-    if error is not None:
-        problems = snapshot.restore()
-        why = tools.clip(f"{type(error).__name__}: {error}", 1000)
-        message = "Ropeway could not import the package: " + why
-        if problems:
-            message += "; could not put back: " + "; ".join(problems)
-        elif updates(folder, manifest) and not isinstance(error, importer.ImportError_):
-            # its checks (ImportError_) run before an update changes anything; anything else may come after
-            message += ("; new data-blocks and the scene settings were put back, but the figures it updates may be "
-                        "partly changed")
-        else:
-            message += "; nothing was changed"
-        raise ToolError("failed", message)
+        report = rollback.import_package(snapshot, folder, context, **options)
+    except rollback.Failed as e:
+        raise ToolError("failed", "Ropeway could not import the package: "
+                                  f"{tools.clip(e.why, 1000)}; {e.outcome}") from None
 
     tools.push_undo(UNDO_NAME)
     made = snapshot.new_ids()

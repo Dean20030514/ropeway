@@ -61,7 +61,7 @@ pub const USAGE: &str = "usage: cargo xtask accept <name> [options]: content bet
   quick-dialog
       the one-click send still shows its report or its dialog when it should (plan item 12.1's negative control)
   make-job <job> <folder> [options]
-      what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo
+      what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo | failed-load
       | load-probe <package with Genesis9> <folder> [<tag>] | camera [--export] [--only <shot>,...]
       | render [--set item5|hair|strands|all|bake|swatches] | light [--only <group>,...] [--followup | --accept]
   daz-check <check> <run folder> [options]

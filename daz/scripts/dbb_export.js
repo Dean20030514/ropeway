@@ -926,8 +926,9 @@ function zeroPoseSliders(sliders, saved) {
 
 // setValue(v) keys the scene's current time, and setting the old value back leaves that key (measured in 6.26,
 // tests/daz/probe_anim.dsa: 3 keys, then 4; a property without keys gets one too when the time is not 0,
-// tests/daz/anim_g9.dsa); a new key changes a TCB curve around it. Every property exportPackage() changes goes through
-// change(), which notes its keys first; finishKeys() puts them back.
+// tests/daz/anim_g9.dsa); a new key changes a TCB curve around it. Every property exportPackage() changes, and what
+// fitting clothing sets for a moment (dbb_import.js), goes through change(), which notes its keys first; finishKeys()
+// puts them back.
 let keyJournal = null;
 
 function propKey(prop) {
@@ -983,6 +984,19 @@ function finishKeys(journal) {
         }
     });
     return fixed;
+}
+
+// fn(), leaving no key behind that change() made.
+function keepKeys(fn) {
+    const journal = { keys: {} };
+    const outer = keyJournal;
+    keyJournal = journal;
+    try {
+        return fn();
+    } finally {
+        keyJournal = outer;
+        finishKeys(journal);
+    }
 }
 
 // ---------------------------------------------------------------- controls (spec/FORMAT.md "Controls")
@@ -3149,16 +3163,7 @@ function poseRoots(nodes, warnings, what) {
 }
 
 function exportPackage(opts) {
-    // changes to keyed properties are undone on the way out (finishKeys)
-    const journal = { keys: {} };
-    const outer = keyJournal;
-    keyJournal = journal;
-    try {
-        return exportPackageNow(opts);
-    } finally {
-        keyJournal = outer;
-        finishKeys(journal);
-    }
+    return keepKeys(function () { return exportPackageNow(opts); });
 }
 
 function exportPackageNow(opts) {
@@ -3680,4 +3685,5 @@ module.exports = {
     setRestChannels: setRestChannels,
     setRestPose: setRestPose,
     restorePose: restorePose,
+    keepKeys: keepKeys,
 };

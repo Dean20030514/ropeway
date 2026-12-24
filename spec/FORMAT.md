@@ -446,8 +446,8 @@ An AssetEntry of `type` `clothing` lists it.
   undo. Daz Studio 6.26's Transfer Utility drops every undo item recorded before it in the enclosing hold: recorded,
   an undo brought the unfitted prop back at the scene root, left the figure in its rest pose and did not undo the
   morphs, pose and maps loaded before it. The pose and what the caller records in the same hold undo and redo as
-  recorded (`tests/daz/undo_clothing.dsa`; morphs and maps not tested); "Load from Blender" makes the whole load one
-  undo step.
+  recorded (`tests/daz/undo_clothing.dsa`); "Load from Blender" makes the whole load one undo step, and when part of
+  the package does not load it puts the scene back, the fitted item included (`tests/daz/failed_load.dsa`).
 - Measured in Daz Studio 6.26 on Genesis 9 (`tests/daz/probe_clothing.dsa`): the prop keeps the vertex order, the UVs
   of every corner, face groups and materials, and Daz shows the Iray Uber values written; fitted with no morph on, the
   item's rest shape equals the prop's within 2e-5 cm, it gets 18 bones and a skin binding, a bent thigh moves it, a

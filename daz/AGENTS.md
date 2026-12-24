@@ -50,7 +50,7 @@ or changing its parameters or its result's structure, changes the tools in the s
   (`[{key, count, morphs, bytes, helpers}]`; its keys go in `sliders` too); `sceneCameras()`, `sceneLights()`;
   `FORMAT_VERSION`, `PLUGIN_VERSION`.
 - `dbb_import.js`: `loadPackage({manifest, morphs, pose, ...})` and its result, `readManifest`, `FORMAT_VERSION`,
-  `PLUGIN_VERSION`.
+  `PLUGIN_VERSION`. (`loadOrPutBack` is what the transfer itself calls: one undo step, or the scene as it was.)
 
 ## Human decisions
 

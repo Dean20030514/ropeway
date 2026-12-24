@@ -1,0 +1,347 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and Ropeway contributors
+# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+"""Plan item 75 on generated data, all but its fifth point (test_failed_import_synth.py):
+
+1. a package Daz sent that came in with warnings: the last message counts them and the sidebar shows them (rule M18);
+2. with a Rigify rig on the figure active, Send to Daz sends the figure the rig poses, and the sidebar names the target;
+3. with one of Daz's own morphs active, or a key that moves nothing, the pose still goes, and the result names the key
+   left out; a key named outright is refused as before, and a sculpted key still goes;
+4. what belongs to one figure is not remembered for the next (Blender remembers an operator's last properties); what the
+   caller gives stays, and the user's own choices are still remembered;
+6. the window the import runs in is the one with the largest 3D view, also when it is not the first window;
+7. set_material gives a mesh several objects share one slot, not one for each.
+
+Run: cargo xtask blender-run --version all tests/blender/test_send_details_synth.py
+No Daz content involved (crates/dbb-synth).
+"""
+
+import importlib
+import os
+import sys
+import tempfile
+import traceback
+import types
+
+import addon_utils
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _ext  # noqa: E402  (also puts src/ on sys.path)
+import _synth as synth  # noqa: E402
+from dbb_format import package  # noqa: E402
+
+
+def module(name):
+    return importlib.import_module(f"{_ext.MODULE}.{name}")
+
+
+def fresh():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return _ext.install()
+
+
+def imported(importer, folder, made):
+    package.write_package(folder, *made)
+    return importer.import_package(folder, bpy.context)
+
+
+class Layout:
+    """Takes a panel's drawing: the labels it puts down."""
+
+    def __init__(self, labels=None):
+        self.labels = [] if labels is None else labels
+
+    def label(self, text="", **_k):
+        self.labels.append(text)
+
+    def row(self, **_k):
+        return Layout(self.labels)
+
+    column = box = row
+
+    def __getattr__(self, _name):
+        return lambda *_a, **_k: types.SimpleNamespace()
+
+
+def panel():
+    layout = Layout()
+    module("daz").DBB_PT_link.draw(types.SimpleNamespace(layout=layout), bpy.context)
+    return layout.labels
+
+
+class Reports:
+    """An operator run by hand: its execute() with what it reports kept."""
+
+    def __init__(self, cls, **values):
+        self.cls, self.values, self.reports = cls, values, []
+
+    def run(self):
+        me = types.SimpleNamespace(**self.values)
+        me.report = lambda kind, text: self.reports.append([next(iter(kind)), text])
+        return self.cls.execute(me, bpy.context)
+
+
+def warnings_shown(tmp, checks, info):
+    fresh()
+    link = module("link")
+    folder = os.path.join(tmp, "warn")
+    package.write_package(folder, *synth.person_shirt_alone_package())
+    ok, message, warnings = link.import_request({"manifest": os.path.join(folder, "manifest.json"), "options": {}})
+    shown = panel()
+    info["warnings"] = {"message": message, "warnings": warnings, "last_message": link.last_message(), "panel": shown}
+    checks["came_in_with_a_warning"] = ok and len(warnings) == 1
+    checks["last_message_counts_warnings"] = "1 warning" in link.last_message()
+    checks["reply_message_as_before"] = "warning" not in message  # Daz's side shows the reply's list itself
+    checks["sidebar_shows_the_warning"] = any(warnings[0][:40] in t for t in shown)
+    # the next one without warnings does not keep the old ones
+    clean = os.path.join(tmp, "clean")
+    package.write_package(clean, *synth.person_package(shirt=False))
+    link.import_request({"manifest": os.path.join(clean, "manifest.json"), "options": {}})
+    shown = panel()
+    info["clean"] = [link.last_message(), link.last_warnings(), shown]
+    checks["no_warning_no_mention"] = "warning" not in link.last_message() and not any(
+        warnings[0][:40] in t for t in shown)
+
+
+def rigify_selected(tmp, checks, info):
+    importer = fresh()
+    addon_utils.enable("rigify", default_set=True)
+    r = imported(importer, os.path.join(tmp, "person"), synth.person_package())
+    arm = bpy.data.objects[r["armatures"]["StickPerson"]]
+    body = bpy.data.objects[r["objects"]["StickPerson"]["object"]]
+    rig = bpy.data.objects[module("rigify_rig").add_rigify(bpy.context, arm)["rig"]]
+    bpy.context.view_layer.objects.active = rig
+    exporter, daz = module("exporter"), module("daz")
+    try:
+        checks["rigify_rig_stands_for_its_figure"] = exporter.figure_parts(rig) == (body, arm)
+    except exporter.ExportError_ as e:
+        info["rigify"] = str(e)
+        checks["rigify_rig_stands_for_its_figure"] = False
+    checks["sidebar_knows_the_target"] = daz._send_target(bpy.context, None) is not None
+    content = os.path.join(tmp, "content-rigify")
+    os.makedirs(content)
+    try:
+        done = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=os.path.join(tmp, "out-rigify"),
+                                               export_pose=True, pose_name="P", send=False)
+    except RuntimeError as e:
+        done, info["rigify_export"] = set(), str(e)
+    checks["pose_sent_from_the_rigify_rig"] = done == {"FINISHED"}
+    other = bpy.data.objects.new("Other", bpy.data.armatures.new("Other"))
+    bpy.context.scene.collection.objects.link(other)
+    try:
+        exporter.figure_parts(other)
+        checks["other_armature_still_refused"] = False
+    except exporter.ExportError_:
+        checks["other_armature_still_refused"] = True
+
+
+def daz_key_active(tmp, checks, info):
+    importer = fresh()
+    r = imported(importer, os.path.join(tmp, "cube"), synth.cube_figure_package())
+    mesh = bpy.data.objects[r["objects"]["CubeFigure"]["object"]]
+    own = mesh.shape_key_add(name="Bulge", from_mix=False)
+    own.points[8].co.z += 0.03
+    mesh.shape_key_add(name="Still", from_mix=False)
+    keys = [k.name for k in mesh.data.shape_keys.key_blocks]
+    bpy.context.view_layer.objects.active = mesh
+    content = os.path.join(tmp, "content")
+    os.makedirs(content)
+    daz, link = module("daz"), module("link")
+    prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
+    prefs.content_dir = content
+    asked, real_send = [], link.send_to_daz
+    link.send_to_daz = lambda _root, manifest, **_k: asked.append(manifest) or ("pending", "sent")
+    seen = {}
+    try:
+        for i, name in enumerate(keys):
+            mesh.active_shape_key_index = i
+            d = daz.export_defaults(bpy.context, mesh, prefs)
+            op = Reports(daz.DBB_OT_send_to_daz)
+            try:
+                done = sorted(op.run())
+            except RuntimeError as e:
+                done = [str(e)]
+            seen[name] = {"shape_key": d["shape_key"], "left_out": d.get("left_out"), "done": done,
+                          "reports": op.reports}
+    finally:
+        link.send_to_daz = real_send
+    info["active_key"] = seen
+    checks["every_active_key_sends"] = all(v["done"] == ["FINISHED"] for v in seen.values()) and len(asked) == len(keys)
+    checks["sculpted_key_goes"] = seen["Bulge"]["shape_key"] == "Bulge" and not seen["Bulge"]["left_out"]
+    checks["basis_is_no_key_to_mention"] = seen[keys[0]]["shape_key"] == "" and not seen[keys[0]]["left_out"]
+    left = [n for n in keys if n not in (keys[0], "Bulge")]
+    checks["daz_keys_there"] = len(left) >= 2
+    checks["other_keys_left_out"] = all(seen[n]["shape_key"] == "" and n in (seen[n]["left_out"] or "") for n in left)
+    checks["result_names_the_key_left_out"] = all(any(n in text for _k, text in seen[n]["reports"]) for n in left)
+    for name, words in ((left[0], "already a Daz morph"), ("Still", "does not move any vertex")):
+        try:
+            bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=os.path.join(tmp, "named"), shape_key=name,
+                                            export_pose=True, pose_name="P", send=False)
+            checks[f"named_outright_refused_{words.split()[0]}"] = False
+        except RuntimeError as e:
+            checks[f"named_outright_refused_{words.split()[0]}"] = words in str(e)
+
+
+PER_OBJECT = {"dbb_to_daz": ("content_dir", "package_dir", "shape_key", "pose_name", "export_pose", "bake_detail",
+                             "frame_start", "frame_end"),
+              "dbb_clothing_to_daz": ("content_dir", "package_dir", "figure"),
+              "dbb_cameras_to_daz": ("package_dir", "frame_start", "frame_end")}
+REMEMBERED = {"dbb_to_daz": ("group", "animation", "scene_range", "map_size", "send", "cameras"),
+              "dbb_clothing_to_daz": ("projection", "save_asset", "smoothing", "content_type", "send"),
+              "dbb_cameras_to_daz": ("animation", "scene_range", "send")}
+
+
+def not_remembered(tmp, checks, info):
+    importer = fresh()
+    a = imported(importer, os.path.join(tmp, "a"), synth.cube_figure_package())
+    mesh = bpy.data.objects[a["objects"]["CubeFigure"]["object"]]
+    mesh.shape_key_add(name="Bulge", from_mix=False).points[8].co.z += 0.03
+    mesh.active_shape_key_index = mesh.data.shape_keys.key_blocks.find("Bulge")
+    bpy.context.view_layer.objects.active = mesh
+    content = os.path.join(tmp, "content-a")
+    os.makedirs(content)
+    bpy.ops.export_scene.dbb_to_daz("EXEC_DEFAULT", True, content_dir=content, package_dir=os.path.join(tmp, "out-a"),
+                                    shape_key="Bulge", export_pose=False, pose_name="Pose of A", group="/Mine",
+                                    send=False)
+    flags = {op: {n: getattr(bpy.ops.export_scene, op).get_rna_type().properties[n].is_skip_save
+                  for n in PER_OBJECT[op] + REMEMBERED[op]} for op in PER_OBJECT}
+    info["skip_save"] = flags
+    checks["per_object_values_not_remembered"] = all(flags[op][n] for op in PER_OBJECT for n in PER_OBJECT[op])
+    checks["choices_still_remembered"] = not any(flags[op][n] for op in REMEMBERED for n in REMEMBERED[op])
+
+    # the dialog of the next figure: what Blender starts it from is what the last run left, but for those values
+    last = bpy.context.window_manager.operator_properties_last("export_scene.dbb_to_daz")
+    info["last"] = {n: getattr(last, n) for n in ("group", "pose_name", "shape_key", "export_pose")}
+
+    daz = module("daz")
+    given = {}
+
+    class Dialog:
+        """The operator as Blender calls its invoke(): the values given, the rest at their defaults."""
+
+        def __init__(self, cls, **values):
+            rna = getattr(bpy.ops.export_scene, cls.bl_idname.split(".")[1]).get_rna_type()
+            for p in rna.properties:
+                if p.identifier != "rna_type":
+                    setattr(self, p.identifier, values.get(p.identifier, getattr(p, "default", "")))
+            self.properties = types.SimpleNamespace(is_property_set=lambda k: k in values)
+            self.report = lambda *_a: None
+            self.cls = cls
+
+        def __getattr__(self, name):  # the operator's own methods
+            return types.MethodType(getattr(self.cls, name), self)
+
+    context = types.SimpleNamespace(
+        active_object=mesh, scene=bpy.context.scene, preferences=bpy.context.preferences,
+        view_layer=bpy.context.view_layer, selected_objects=[],
+        window_manager=types.SimpleNamespace(invoke_props_dialog=lambda op, **_k: given.update(op=op) or {"RUNNING_MODAL"}))
+    op = Dialog(daz.DBB_OT_export_to_daz)
+    daz.DBB_OT_export_to_daz.invoke(op, context, None)
+    checks["dialog_starts_from_this_figure"] = op.shape_key == "Bulge" and op.pose_name.endswith(" pose") \
+        and op.export_pose is True and op.bake_detail is False
+    op = Dialog(daz.DBB_OT_export_to_daz, export_pose=False, bake_detail=True, pose_name="Given", shape_key="",
+                frame_start=3, frame_end=9)
+    daz.DBB_OT_export_to_daz.invoke(op, context, None)
+    checks["dialog_keeps_what_the_caller_gave"] = [op.export_pose, op.bake_detail, op.pose_name, op.shape_key,
+                                                   op.frame_start, op.frame_end] == [False, True, "Given", "", 3, 9]
+
+
+def window_with_a_view(_tmp, checks, info):
+    fresh()
+    link, listen, tools = module("link"), module("listen"), module("ai.tools")
+
+    def window(temporary, *areas):
+        return types.SimpleNamespace(screen=types.SimpleNamespace(is_temporary=temporary, areas=[
+            types.SimpleNamespace(type=kind, width=w, height=h, regions=[types.SimpleNamespace(type="WINDOW")])
+            for kind, w, h in areas]))
+
+    images, small, large = window(False, ("IMAGE_EDITOR", 900, 900)), window(False, ("VIEW_3D", 300, 300)), \
+        window(False, ("PROPERTIES", 200, 900), ("VIEW_3D", 800, 700))
+    preferences = window(True, ("VIEW_3D", 2000, 2000))
+    real, tried = tools.bpy, {}
+    tools.bpy = types.SimpleNamespace(app=types.SimpleNamespace(background=False), context=types.SimpleNamespace(
+        window_manager=types.SimpleNamespace(windows=[images, preferences, small, large])))
+    try:
+        tried["found"] = tools.override()
+    finally:
+        tools.bpy = real
+    checks["largest_view_of_all_windows"] = tried["found"].get("window") is large
+    # the import runs in that window: link asks the same function, and has none of its own
+    asked, real_override = [], tools.override
+    tools.override = lambda: asked.append(1) or real_override()
+    try:
+        link.import_request({"manifest": os.path.join(_tmp, "missing", "manifest.json"), "options": {}})
+    finally:
+        tools.override = real_override
+    info["window"] = {"asked": len(asked), "own": hasattr(link, "_window_override"), "listen": hasattr(listen, "tools")}
+    checks["import_asks_for_that_window"] = bool(asked) and not hasattr(link, "_window_override")
+
+
+def shared_mesh_material(_tmp, checks, info):
+    fresh()
+    edit = module("ai.edit")
+
+    def three(prefix, slots=0):
+        me = bpy.data.meshes.new(prefix)
+        me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+        for _ in range(slots):
+            me.materials.append(None)
+        for n in "ABC":
+            bpy.context.scene.collection.objects.link(bpy.data.objects.new(prefix + n, me))
+        return me
+
+    def run(me, material, **more):
+        return edit.set_material(types.SimpleNamespace(arguments=dict(
+            {"material": material, "objects": [o.name for o in bpy.data.objects if o.data == me]}, **more)))
+
+    me = three("Shared")
+    reply = str(run(me, "Red", base_color=[1, 0, 0]))
+    info["shared_mesh"] = {"slots": [m and m.name for m in me.materials], "reply": reply[:600]}
+    checks["one_slot_on_a_shared_mesh"] = [m and m.name for m in me.materials] == ["Red"]
+    checks["every_object_reported"] = all(f'"SharedA' .replace("A", n) in reply for n in "ABC")
+    # a failure after the slot was added takes just that slot back
+    bad = three("Bad")
+    real = edit.done
+    calls = []
+
+    class Refusing:
+        """The last object of the plan: its data takes the material, then something fails."""
+        name, type, data = "Bad!", "MESH", bad
+
+        @property
+        def material_slots(self):
+            calls.append(1)
+            raise RuntimeError("planted failure")
+
+    plan = edit.material_slots
+    edit.material_slots = lambda scene, a: plan(scene, a) + [(Refusing(), 0)]
+    try:
+        run(bad, "Blue")
+        checks["planted_failure_reached"] = False
+    except RuntimeError:
+        checks["planted_failure_reached"] = bool(calls)
+    finally:
+        edit.material_slots, edit.done = plan, real
+    checks["failure_takes_its_slot_back"] = len(bad.materials) == 0 and "Blue" not in bpy.data.materials
+    one = three("One", slots=1)
+    run(one, "Green")
+    checks["an_empty_slot_is_used"] = [m and m.name for m in one.materials] == ["Green"]
+
+
+def main():
+    args = _ext.script_args()
+    checks, info = {}, {}
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        for step in (warnings_shown, rigify_selected, daz_key_active, not_remembered, window_with_a_view,
+                     shared_mesh_material):
+            try:
+                step(tmp, checks, info)
+            except Exception:
+                info[step.__name__ + "_error"] = traceback.format_exc()
+                checks[step.__name__ + "_ran"] = False
+    _ext.finish(args, checks, info)
+
+
+main()

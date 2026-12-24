@@ -298,7 +298,9 @@
                 + ", Daz Studio " + dbb.PLUGIN_VERSION + ")."
             : "";
         if (l.state === "replied") {
-            return link.replyText(l.reply) + (l.reply.ok ? "" : "\n" + manual) + versions;
+            const warnings = l.reply.warnings || [];
+            return link.replyText(l.reply) + (warnings.length ? "\nBlender's warnings:\n" + link.warningLines(warnings) : "")
+                + (l.reply.ok ? "" : "\n" + manual) + versions;
         }
         if (l.state === "not_listening") {
             return "Blender is not listening (3D View sidebar > Ropeway > Listen for Daz Studio).\n" + manual;
@@ -341,9 +343,7 @@
             + "\n\n" + linkText(r.link)
             + "\nTime: " + (r.timings.total / 1000).toFixed(1) + " s";
         if (r.warnings.length) {
-            const shown = r.warnings.slice(0, 12);
-            if (r.warnings.length > shown.length) { shown.push("... and " + (r.warnings.length - shown.length) + " more"); }
-            text += "\n\nWarnings:\n" + shown.join("\n");
+            text += "\n\nWarnings:\n" + link.warningLines(r.warnings);
         }
         MessageBox.information(text, "Send to Blender", "&OK");
     }

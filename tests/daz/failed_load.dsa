@@ -1,0 +1,302 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Plan item 75, Daz side, with the packages of `accept make-job failed-load`.
+// A load that fails leaves nothing behind: on a Genesis 9 (read only) with a shirt, that has a morph Ropeway loaded, a
+// pose, a camera of its own in the viewport, a render size, a timeline and an undo step of the user's, a package that
+// changes all of it and holds one morph Daz refuses:
+//   menu    Load from Blender.dsa with the manifest;
+//   link    the same package sent through a mailbox (Load from Blender.dsa, pending): and the reply says why, and that
+//           the scene was put back;
+//   broken  a manifest the loader refuses, sent the same way.
+// Each: every node, modifier, property (value, keys, lock), the displacement map, the known morph's deltas, the
+// timeline, the viewport camera, the render settings and the selection as before, and the next undo is the user's own.
+//   good    the package without the bad morph: loads, one undo step, and changes every one of those (so the comparison
+//           sees them).
+// Blender's import warnings show in Daz:
+//   dialog  Send to Blender.dsa of a prop to a mailbox where this script answers as Blender with 14 warnings: the
+//           report has the first 12 and how many more (read from Daz's log, where a run without prompts writes it).
+// Self-checking: result.json's ok is the verdict, its failed lists the checks that failed. Negative control: job.scripts,
+// a folder with the scripts from before plan item 75.
+// Run: cargo xtask accept make-job failed-load work/failed-load, then
+//      cargo xtask daz-run transfer --script tests\daz\failed_load.dsa --instance FailedLoad
+//          --job work\failed-load\job.json --timeout 1200
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const LIBRARY = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
+
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const scripts = job.scripts || job.dazScripts;
+    const dbb = require(scripts + "/dbb_export.js");
+    const link = require(scripts + "/dbb_link.js");
+    const step = h.stepper(out);
+    const KNOWN = "DbbFailKnown";
+
+    function settle() {
+        for (let i = 0; i < 3; i++) { processEvents(); }
+    }
+    function options() { return App.getRenderMgr().getRenderOptions(); }
+    function view() { return MainWindow.getViewportMgr().getActiveViewport().get3DViewport(); }
+    function run(name, argument) {
+        const s = new DzScript();
+        if (!s.loadFromFile(scripts + "/" + name)) { throw new Error("could not load " + name); }
+        const r = String(s.execute([argument]));
+        settle();
+        return r;
+    }
+    function deltasOf(m) {
+        const d = m.getDeltas();
+        if (d.usesDeferredLoading()) { d.loadDeltas(); }
+        const list = [];
+        for (let i = 0; i < d.getNumDeltas(); i++) {
+            const v = d.getDeltaVec(i);
+            list.push([d.getDeltaIndex(i), v.x, v.y, v.z].map(function (x) { return Math.round(x * 1e4) / 1e4; }).join(" "));
+        }
+        return list.sort().join(",");
+    }
+
+    // everything of the scene by a name for it: "<area>|<what>" -> text
+    function fingerprint(fig) {
+        const all = {};
+        function properties(area, element) {
+            for (let i = 0; i < element.getNumProperties(); i++) {
+                const p = element.getProperty(i);
+                let value = "";
+                if (p.inherits("DzNumericProperty")) {
+                    const map = p.isMappable && p.isMappable() ? p.getMapValue() : null;
+                    value = p.getRawValue ? p.getRawValue() : p.getDoubleValue();
+                    value = Math.round(value * 1e6) / 1e6 + (map ? " " + map.getFilename() : "");
+                }
+                all[area + "|" + i + " " + p.getName()] = [value, p.getNumKeys ? p.getNumKeys() : 0,
+                    p.isLocked ? p.isLocked() : ""].join(" ");
+            }
+        }
+        const nodes = Scene.getNodeList();
+        for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            const id = n.getName() + "#" + n.elementID;
+            const target = n.getFollowTarget ? n.getFollowTarget() : null;
+            all["nodes|" + id] = [n.className(), n.getLabel(), n.getNodeParent() ? n.getNodeParent().elementID : "",
+                target ? target.elementID : ""].join(" ");
+            properties("properties|" + id, n);
+            const obj = n.inherits("DzBone") ? null : n.getObject();
+            if (!obj) { continue; }
+            for (let k = 0; k < obj.getNumModifiers(); k++) {
+                const m = obj.getModifier(k);
+                all["modifiers|" + id + "/" + k] = m.getName() + "#" + m.elementID;
+                properties("modifier values|" + id + "/" + m.getName(), m);
+            }
+            const shape = obj.getCurrentShape();
+            for (let k = 0; n === fig && k < shape.getNumMaterials(); k++) {
+                properties("materials|" + shape.getMaterial(k).getName(), shape.getMaterial(k));
+            }
+        }
+        const known = fig.getObject().findModifier(KNOWN);
+        all["deltas|" + KNOWN] = known ? deltasOf(known) : "";
+        const anim = Scene.getAnimRange(), play = Scene.getPlayRange();
+        all["timeline|"] = [Scene.getTimeStep(), anim.start, anim.end, play.start, play.end, Scene.getTime()].join(" ");
+        const o = options();
+        all["render|"] = [o.imageSize.width, o.imageSize.height, o.aspectWidth, o.aspectHeight, o.isAspectConstrained,
+            o.renderType, App.getRenderMgr().getActiveRenderer().getName()].join(" ");
+        const elements = App.getRenderMgr().getRenderElementObjects();
+        for (let i = 0; i < elements.length; i++) {
+            const p = elements[i].findProperty("Constrain Proportions");
+            if (p) { all["render|constrain " + elements[i].getName()] = String(p.getValue()); }
+        }
+        all["viewport camera|"] = String(view().getCamera().getName());
+        const chosen = [];
+        for (let i = 0; i < Scene.getNumSelectedNodes(); i++) { chosen.push(Scene.getSelectedNode(i).elementID); }
+        const primary = Scene.getPrimarySelection();
+        all["selection|"] = chosen.sort().join(" ") + "/" + (primary ? primary.elementID : "");
+        all["undo|"] = [UndoStack.getNumUndoItems(), UndoStack.getUndoCaption()].join(" ");
+        return all;
+    }
+    // { areas: { area: how many differ }, first: some of them, all: their names }
+    function difference(a, b) {
+        const r = { areas: {}, first: [], all: [] };
+        const keys = {};
+        Object.keys(a).concat(Object.keys(b)).forEach(function (k) { keys[k] = true; });
+        Object.keys(keys).forEach(function (k) {
+            if (a[k] === b[k]) { return; }
+            const area = k.split("|")[0];
+            r.areas[area] = (r.areas[area] || 0) + 1;
+            r.all.push(k);
+            if (r.areas[area] <= 3) {
+                r.first.push(k + ": " + String(a[k]).slice(0, 80) + " -> " + String(b[k]).slice(0, 80));
+            }
+        });
+        return r;
+    }
+    function same(d) { return Object.keys(d.areas).length === 0; }
+
+    let fig = null;
+    let marker = null;
+    step("scene", function () {
+        Scene.clear();
+        settle();
+        const cm = App.getContentMgr();
+        cm.openFile(LIBRARY + "Genesis 9.duf", false);
+        settle();
+        fig = Scene.findNode("Genesis9");
+        if (!fig) { throw new Error("Genesis 9 did not load"); }
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        cm.openFile(LIBRARY + "Clothing/Daz Originals/Base Clothing/G9 Base Shirt.duf", true);
+        settle();
+        out.info.followers = Scene.getNodeList().filter(function (n) {
+            return n.getFollowTarget && n.getFollowTarget() && !n.inherits("DzBone");
+        }).map(function (n) { return String(n.getName()); });
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        run("Load from Blender.dsa", { manifest: job.first });
+        fig.getAllBones().forEach(function (b, i) { if (i % 5 === 0) { b.getZRotControl().setValue(i % 7); } });
+        ["DbbFailOldCam", "DbbFailMarker"].forEach(function (name) {
+            const n = name === "DbbFailMarker" ? new DzNode() : new DzBasicCamera();
+            n.setName(name);
+            n.setLabel(name);
+            Scene.addNode(n);
+        });
+        marker = Scene.findNode("DbbFailMarker");
+        const cam = Scene.findNode("DbbFailOldCam");
+        cam.getZPosControl().setValue(250);
+        view().setCamera(cam);
+        options().isAspectConstrained = false;
+        options().imageSize = new Size(800, 600);
+        Scene.setTimeStep(200);
+        Scene.setAnimRange(new DzTimeRange(0, 20000));
+        Scene.setPlayRange(new DzTimeRange(2000, 12000));
+        Scene.setTime(1400);
+        settle();
+        out.checks.known_morph_loaded = !!fig.getObject().findModifier(KNOWN);
+    });
+    // the user's own last step before each load
+    function userStep() {
+        clearUndoStack();
+        marker.getXPosControl().setValue(1);
+        UndoStack.beginHold();
+        marker.getXPosControl().setValue(2);
+        UndoStack.accept("User Step");
+        settle();
+        return fingerprint(fig);
+    }
+    function nothingLeft(name, before) {
+        const t = Date.now();
+        const left = difference(before, fingerprint(fig));
+        delete left.all;
+        out.info[name] = { left: left, fingerprint_ms: Date.now() - t, entries: Object.keys(before).length };
+        out.checks[name + "_leaves_nothing"] = same(left);
+        UndoStack.undo();
+        settle();
+        out.checks[name + "_next_undo_is_the_users"] = marker.getXPosControl().getValue() === 1;
+    }
+
+    const box = dir + "/mailbox-load";
+    function sent(name, manifest) {
+        const before = userStep();
+        const request = link.sendRequest(box, "daz", manifest, {});
+        run("Load from Blender.dsa", { pending: true, mailbox: box });
+        nothingLeft(name, before);
+        const reply = link.readReply(box, request.id, true);
+        out.info[name].reply = reply;
+        const said = reply && reply.error ? String(reply.error.message) : "";
+        out.checks[name + "_reply_says_so"] = !!reply && !reply.ok && /The scene was put back\./.test(said);
+        return said;
+    }
+    step("menu", function () {
+        const before = userStep();
+        run("Load from Blender.dsa", { manifest: job.bad });
+        nothingLeft("menu", before);
+    });
+    step("link", function () {
+        const said = sent("link", job.bad);
+        out.checks.link_reply_says_why = said.indexOf("DbbFailBad: made for 3 vertices") >= 0
+            && said.indexOf(job.saved) >= 0;
+    });
+    step("broken", function () {
+        const path = dir + "/broken/manifest.json";
+        new DzDir(dir).mkpath(dir + "/broken");
+        const m = JSON.parse(dbb.readText(job.bad));
+        m.direction = "daz_to_blender";
+        dbb.writeText(path, dbb.asciiJson(m, true));
+        out.checks.broken_reply_says_why = sent("broken", path).indexOf("daz_to_blender") >= 0;
+    });
+    step("good", function () {
+        const before = userStep();
+        run("Load from Blender.dsa", { manifest: job.good });
+        const changed = difference(before, fingerprint(fig));
+        out.info.good = { changed: changed, undo: [UndoStack.getNumUndoItems(), String(UndoStack.getUndoCaption())] };
+        // of what was in the scene, only what the package sets: the skirt's fitting leaves no key on a posed bone
+        const others = Object.keys(before).filter(function (k) {
+            return /^properties\|/.test(k) && changed.all.indexOf(k) >= 0
+                && !/^properties\|(l_upperarm|head|DbbFailOldCam|DbbFailMarker)#/.test(k);
+        });
+        out.info.good.others = others.slice(0, 20);
+        out.checks.good_changes_nothing_else = others.length === 0;
+        delete changed.all;
+        // the selection is put back after a good load too
+        out.checks.good_changes_each = ["nodes", "properties", "modifiers", "modifier values", "materials", "deltas",
+            "timeline", "render", "viewport camera", "undo"].every(function (a) { return changed.areas[a] > 0; });
+        out.checks.good_is_one_step = UndoStack.getNumUndoItems() === 2
+            && String(UndoStack.getUndoCaption()) === "Load from Blender";
+    });
+
+    step("dialog", function () {
+        const mailbox = dir + "/mailbox-send";
+        const warnings = [];
+        for (let i = 1; i <= 14; i++) { warnings.push("DbbWarning" + i + " from Blender"); }
+        // a Blender that listens there and answers
+        new DzDir(dir).mkpath(mailbox + "/presence");
+        dbb.writeText(mailbox + "/presence/blender-4242.json", dbb.asciiJson({ format: link.FORMAT,
+            format_version: link.VERSION, pid: 4242, updated: new Date().toISOString(), actions: ["import_package"],
+            program: { app: "Blender", app_version: "5.3.0", plugin_version: dbb.PLUGIN_VERSION } }, true));
+        let answered = 0;
+        const timer = new DzTimer();
+        connect(timer, "timeout()", function () {
+            link.pending(mailbox, "blender").forEach(function (path) {
+                if (link.claim(path)) {
+                    link.writeReply(mailbox, link.readMessage(path).id, null, "Blender imported 1 objects: Skirt",
+                        warnings, 0.1);
+                    link.finish(path);
+                    answered++;
+                }
+            });
+        });
+        timer.start(100);
+        try {
+            Scene.selectAllNodes(false);
+            App.getContentMgr().openFile(job.prop, true);
+            settle();
+            const prop = Scene.findNodeByLabel("DBB Fail Skirt");
+            Scene.selectAllNodes(false);
+            prop.select(true);
+            Scene.setPrimarySelection(prop);
+            const st = new DzAppSettings("DazBlenderBridge/SendToBlender");
+            st.setStringValue("folderParent", dir + "/quick");
+            st.setBoolValue("animation", false);
+            st.setBoolValue("send", true);
+            run("Send to Blender.dsa", { quick: true, mailbox: mailbox });
+        } finally {
+            timer.stop();
+        }
+        out.info.dialog = { answered: answered, log: String(App.getLogFilename()) };
+        const log = dbb.readText(String(App.getLogFilename())) || "";
+        const at = log.lastIndexOf(":: Send to Blender :");
+        const shown = at < 0 ? "" : log.slice(at, at + 4000);
+        out.info.dialog.shown = shown.slice(0, 1500);
+        const has = function (text) { return shown.indexOf(text) >= 0; };
+        out.checks.dialog_shows_blenders_warnings = answered === 1 && has("Blender imported 1 objects")
+            && has("DbbWarning1 from Blender") && has("DbbWarning12 from Blender") && !has("DbbWarning13 from Blender")
+            && has("... and 2 more");
+    });
+
+    out.ok = h.noErrors(out) && Object.keys(out.checks).length > 0
+        && Object.keys(out.checks).every(function (k) { return out.checks[k]; });
+    out.failed = Object.keys(out.checks).filter(function (k) { return !out.checks[k]; });
+    h.finish(dbb, dir, out);
+})();

@@ -8,6 +8,9 @@
 //!   with bare materials, and as an OBJ;
 //! - undo (tests/daz/undo_clothing.dsa, tests/daz/probe_undo.dsa): blender_to_daz packages for Genesis 9, `pkg` with a
 //!   pose preset of five bones and the skirt as clothing fitted to it and not saved, `pkg-cloth` with the clothing alone;
+//! - failed-load (tests/daz/failed_load.dsa, plan item 75): packages for Genesis 9 that change all a load can change:
+//!   `pkg-first` a morph, `pkg-good` that morph with other deltas, a new one, a displacement map, a pose over a
+//!   timeline, clothing and two cameras, `pkg-bad` the same and a morph for another mesh, which Daz refuses;
 //! - load-probe (tests/daz/probe_load.dsa, plan item 4): morphs and a pose preset for the Genesis 9 of a package, and
 //!   the loader variants, in a content folder Daz never maps;
 //! - camera, light, render: camera_job.rs, light_job.rs, render_job.rs.
@@ -27,6 +30,7 @@ pub fn main(args: Vec<String>) -> u8 {
         ["render", ..] => render_job::main(&args[1..]),
         ["clothing-probe", out] if !out.starts_with("--") => clothing_probe(&folder(out)),
         ["undo", out] if !out.starts_with("--") => undo(&folder(out)),
+        ["failed-load", out] if !out.starts_with("--") => failed_load(&folder(out)),
         ["load-probe", pkg, out] => load_probe(&folder(pkg), &folder(out), "A"),
         ["load-probe", pkg, out, tag] => load_probe(&folder(pkg), &folder(out), tag),
         _ => usage(),
@@ -202,25 +206,100 @@ fn undo(out: &Path) -> u8 {
     ]);
     let pose_path = content.join("People").join("DazBlenderBridge").join(format!("{pose_name}.duf"));
     write_pose(&pose_path, must(dson::file_url(&path_text(&pose_path))), &bones);
-    let clothing = json!({
-        "type": "clothing", "path": slashes(&duf), "content_dir": slashes(&content), "name": name,
-        "target_geometry_url": "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1", "target_label": "Genesis 9",
-        "value": null, "projection": "figure", "saved_path": null,
-    });
-    let pose = json!({
-        "type": "pose", "path": slashes(&pose_path), "content_dir": slashes(&content), "name": pose_name,
-        "target_geometry_url": null, "target_label": "Genesis 9", "value": null,
-    });
-    for (folder, assets) in [(&pkg, vec![&pose, &clothing]), (&cloth_pkg, vec![&clothing])] {
-        let [direction, app, version, plugin] = ["blender_to_daz", "Blender", "5.3.0", "0.0.0-test"].map(Record::str);
-        let assets = assets.into_iter().map(record).collect();
-        let manifest = package::new_manifest(direction, app, version, plugin, Vec::new(), assets, None);
-        must(package::write_package(&path_text(folder), &manifest, Default::default(), true));
-    }
+    let clothing = asset("clothing", name, &duf, &content, json!({"projection": "figure", "saved_path": null}));
+    let pose = asset("pose", pose_name, &pose_path, &content, json!({}));
+    write_package(&pkg, &[&pose, &clothing], json!({}));
+    write_package(&cloth_pkg, &[&clothing], json!({}));
     wrote(out, &json!({
         "manifest": slashes(&pkg.join("manifest.json")), "clothOnly": slashes(&cloth_pkg.join("manifest.json")),
         "prop": slashes(&duf), "name": name, "vertex_count": mesh.vertices.len(), "bones": bones,
     }))
+}
+
+const G9_GEOMETRY: &str = "/data/Daz%203D/Genesis%209/Base/Genesis9.dsf#Genesis9-1";
+const G9_VERTICES: i64 = 25182;
+
+/// An AssetEntry for Genesis 9, with what `more` adds or changes.
+fn asset(kind: &str, name: &str, path: &Path, content: &Path, more: Value) -> Value {
+    let geometry = (kind != "pose").then_some(G9_GEOMETRY);
+    let mut entry = json!({
+        "type": kind, "path": slashes(path), "content_dir": slashes(content), "name": name,
+        "target_geometry_url": geometry, "target_label": "Genesis 9", "value": null,
+    });
+    entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    entry
+}
+
+/// A blender_to_daz package of `assets`, with what `more` adds to its manifest.
+fn write_package(folder: &Path, assets: &[&Value], more: Value) {
+    let [direction, app, version, plugin] = ["blender_to_daz", "Blender", "5.3.0", "0.0.0-test"].map(Record::str);
+    let assets = assets.iter().map(|a| record(a)).collect();
+    let mut manifest = package::new_manifest(direction, app, version, plugin, Vec::new(), assets, None);
+    for (key, value) in more.as_object().unwrap() {
+        manifest.as_dict_mut().unwrap().insert(key, record(value));
+    }
+    must(package::write_package(&path_text(folder), &manifest, Default::default(), true));
+}
+
+/// A morph of a mesh of `count` vertices, every 50th of them moved by DELTA times `scale`: its file and what it holds.
+fn morph(content: &Path, geometry: &str, count: i64, name: &str, scale: f64) -> (PathBuf, Record) {
+    let deltas: Vec<Record> = (0..count).step_by(50).map(|i| {
+        Record::List([Record::Int(i)].into_iter().chain(DELTA.map(|d| Record::Float(scale * d))).collect())
+    }).collect();
+    let name = Record::str(name);
+    let (path, asset_id) = must(dson::morph_asset_location(&path_text(content), geometry, &name, &author(), None));
+    let data = must(dson::morph_dsf(&dson::Morph {
+        asset_id: &Record::Str(asset_id), geometry_url: &Record::str(geometry), name: &name, label: &name,
+        group: &Record::str("/Morphs/DazBlenderBridge"), vertex_count: &Record::Int(count),
+        min_value: &Record::Float(0.0), max_value: &Record::Float(1.0), author: &author(), modified: &Record::Null,
+    }, &deltas));
+    (PathBuf::from(path), data)
+}
+
+fn failed_load(out: &Path) -> u8 {
+    let [first, second] = ["content-first", "content"].map(|f| out.join(f));
+    let morph_asset = |content: &Path, name: &str, count: i64, scale: f64, value: f64| {
+        let (path, data) = morph(content, G9_GEOMETRY, count, name, scale);
+        write_dson(&path, &data);
+        asset("morph", name, &path, content, json!({"value": value}))
+    };
+    let known = morph_asset(&first, "DbbFailKnown", G9_VERTICES, 1.0, 0.5);
+    let again = morph_asset(&second, "DbbFailKnown", G9_VERTICES, 2.0, 0.8);
+    let new = morph_asset(&second, "DbbFailNew", G9_VERTICES, 1.0, 1.0);
+    let bad = morph_asset(&second, "DbbFailBad", 3, 1.0, 1.0);
+    let map = second.join("Runtime").join("Textures").join("DazBlenderBridge").join("DbbFailMap.png");
+    fs::create_dir_all(map.parent().unwrap()).unwrap_or_else(|e| panic!("{}: {e}", map.display()));
+    super::job_files::write_png_grey(&map, &[vec![0, 128], vec![128, 255]]);
+    let map = asset("displacement", "DbbFailMap", &map, &second, json!({
+        "material": "Body", "displacement_min": -0.1, "displacement_max": 0.1, "detail_level": 2,
+    }));
+    let pose_path = second.join("People").join("DazBlenderBridge").join("DbbFailPose.duf");
+    write_pose(&pose_path, must(dson::file_url(&path_text(&pose_path))),
+        &json!([{"bone": "l_upperarm", "rotation": [0.0, 0.0, -40.0]}, {"bone": "head", "rotation": [8.0, 15.0, 0.0]}]));
+    let pose = asset("pose", "DbbFailPose", &pose_path, &second, json!({}));
+    let duf = out.join("pkg-good").join("clothing").join("DbbFailSkirt.duf");
+    skirt().write_prop(&duf, "DbbFailSkirt", "DBB Fail Skirt", &materials());
+    let saved = second.join("People").join("Genesis 9").join("Clothing").join("DbbFailSkirt.duf");
+    let clothing = asset("clothing", "DbbFailSkirt", &duf, &second,
+        json!({"projection": "figure", "saved_path": slashes(&saved)}));
+    let camera = |name: &str, x: f64, active: bool| json!({
+        "id": name, "name": name, "label": name, "parent": null,
+        "world_matrix": [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 120.0], [0.0, 0.0, 1.0, 300.0], [0.0, 0.0, 0.0, 1.0]],
+        "perspective": true, "focal_length": 50.0, "frame_width": 36.0, "lens_shift": [0.0, 0.0],
+        "depth_of_field": false, "focal_distance": 150.0, "f_stop": 2.8, "aperture_blades": 0, "aperture_rotation": 0.0,
+        "render_size": [640, 360], "active": active,
+    });
+    // the scene has a camera of the first name already (failed_load.dsa)
+    let more = json!({
+        "timeline": {"fps": 24, "start_frame": 5, "frame_count": 3, "current_frame": 6},
+        "cameras": [camera("DbbFailOldCam", 40.0, false), camera("DbbFailCam", 0.0, true)],
+    });
+    let good = [&again, &new, &map, &pose, &clothing];
+    write_package(&out.join("pkg-first"), &[&known], json!({}));
+    write_package(&out.join("pkg-good"), &good, more.clone());
+    write_package(&out.join("pkg-bad"), &[&good[..], &[&bad]].concat(), more);
+    let [first, good, bad] = ["pkg-first", "pkg-good", "pkg-bad"].map(|p| slashes(&out.join(p).join("manifest.json")));
+    wrote(out, &json!({"first": first, "good": good, "bad": bad, "prop": slashes(&duf), "saved": slashes(&saved)}))
 }
 
 fn write_pose(path: &Path, asset_id: String, bones: &Value) {
@@ -240,22 +319,8 @@ fn load_probe(pkg: &Path, out: &Path, tag: &str) -> u8 {
     };
     let n = count.as_int().expect("a vertex count");
     let content = out.join("content");
-    let deltas = |scale: f64| -> Vec<Record> {
-        (0..n).step_by(50).map(|i| {
-            Record::List([Record::Int(i)].into_iter().chain(DELTA.map(|d| Record::Float(scale * d))).collect())
-        }).collect()
-    };
-    let morph = |name: &str, scale: f64| -> (PathBuf, Record) {
-        let name = Record::str(name);
-        let geometry = url.as_str().expect("a geometry URL");
-        let (path, asset_id) = must(dson::morph_asset_location(&path_text(&content), geometry, &name, &author(), None));
-        let data = must(dson::morph_dsf(&dson::Morph {
-            asset_id: &Record::Str(asset_id), geometry_url: url, name: &name, label: &name,
-            group: &Record::str("/Morphs/DazBlenderBridge"), vertex_count: count, min_value: &Record::Float(0.0),
-            max_value: &Record::Float(1.0), author: &author(), modified: &Record::Null,
-        }, &deltas(scale)));
-        (PathBuf::from(path), data)
-    };
+    let geometry = url.as_str().expect("a geometry URL");
+    let morph = |name: &str, scale: f64| morph(&content, geometry, n, name, scale);
 
     // A: the morph file itself, its scene instance attached to the selected node
     let name = format!("dbbProbe{tag}A");
@@ -305,7 +370,7 @@ fn load_probe(pkg: &Path, out: &Path, tag: &str) -> u8 {
         "content": slashes(&content), "variants": variants, "duf": slashes(&pose_path), "delta": DELTA, "pose": bones,
         "reload": {"dsf": slashes(&path), "newFile": slashes(&new_file)},
     }));
-    println!("{}", json!({"variants": said, "deltas": deltas(1.0).len()}));
+    println!("{}", json!({"variants": said, "deltas": (0..n).step_by(50).count()}));
     0
 }
 
@@ -352,6 +417,23 @@ mod tests {
         assert_eq!((kinds("pkg"), kinds("pkg-cloth")), (vec!["pose".into(), "clothing".into()], vec!["clothing".to_string()]));
         assert!(Path::new(job["prop"].as_str().unwrap()).is_file());
         assert_eq!((job["bones"].as_array().unwrap().len(), &job["vertex_count"]), (5, &json!(416)));
+    }
+
+    #[test]
+    fn the_failed_load_job_differs_by_the_morph_daz_refuses() {
+        let dir = TempDir::new("xtask-failed-").unwrap();
+        assert_eq!(failed_load(dir.path()), 0);
+        let job = job(dir.path());
+        let names = |package: &str| {
+            let read = package::read_package(&path_text(Path::new(job[package].as_str().unwrap()).parent().unwrap()), true).unwrap();
+            let assets = read.manifest.get("assets").unwrap().items().into_owned();
+            assets.iter().map(|a| a.get("name").unwrap().py_str()).collect::<Vec<_>>()
+        };
+        let good = ["DbbFailKnown", "DbbFailNew", "DbbFailMap", "DbbFailPose", "DbbFailSkirt"];
+        assert_eq!((names("first"), names("good")), (good[..1].to_vec().into_iter().map(String::from).collect(),
+            good.map(String::from).to_vec()));
+        assert_eq!(names("bad"), [&good[..], &["DbbFailBad"]].concat());
+        assert!(Path::new(job["prop"].as_str().unwrap()).is_file() && !Path::new(job["saved"].as_str().unwrap()).exists());
     }
 
     #[test]

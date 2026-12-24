@@ -258,22 +258,29 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual({schema["properties"][k]["default"] for k in bridge["IMPORT_OPTIONS"]}, {True})
         self.assertLessEqual(set(bridge["IMPORT_OPTIONS"]), parameters("importer.py", "import_package"))
         self.assertIn("options = {k: a.get(k, True) for k in IMPORT_OPTIONS}", text)
-        self.assertIn("importer.import_package(folder, context, **options)", text)
+        # the taking back is the extension's, for all three ways in (plan item 75): only rollback.py calls the importer
+        self.assertIn("rollback.import_package(snapshot, folder, context, **options)", text)
+        undoing = source("../rollback.py")
+        self.assertIn("importer.import_package(folder, context, **options)", undoing)
+        for module in ("transfer.py", "../link.py", "../daz.py"):
+            self.assertEqual(source(module).count("rollback.import_package("), 1, module)
+            self.assertNotIn("importer.import_package(", source(module), module)
+        settings = constants("../rollback.py")["SCENE_SETTINGS"]
         frames = ("fps", "fps_base", "frame_start", "frame_end", "frame_current")
-        timeline = [s for s in bridge["SCENE_SETTINGS"] if s[1] in frames]
+        timeline = [s for s in settings if s[1] in frames]
         self.assertEqual(timeline, [("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"),
                                     ("", "frame_current")])
-        swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
-        self.assertNotEqual([s for s in constants("transfer.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
+        swapped = undoing.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
+        self.assertNotEqual([s for s in constants("rollback.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
                             timeline)
         # and what set_camera changes (Ferry 0.4.0, its cameras.set_scene_camera: report["scene"] keys)
         self.assertLessEqual({("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"),
                               ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y")},
-                             set(bridge["SCENE_SETTINGS"]))
+                             set(settings))
         # and set_world (0.4.0, its lighting.set_world: report["scene"] world, exposure); the fake user it gives the
         # world it replaced is put back by Snapshot (`cargo xtask accept blender 5a` checks it in Blender)
-        self.assertLessEqual({("", "world"), ("view_settings", "exposure")}, set(bridge["SCENE_SETTINGS"]))
-        self.assertIn("self.world[0].use_fake_user = self.world[1]", text)
+        self.assertLessEqual({("", "world"), ("view_settings", "exposure")}, set(settings))
+        self.assertIn('setattr(self.world[0], "use_fake_user", self.world[1])', undoing)
 
     def test_clothing_options(self):
         """Rule B14: smoothing, face_groups and content_type go to plan_clothing only when given, else its own defaults
@@ -526,10 +533,10 @@ class BlenderExtensionTest(unittest.TestCase):
     def test_update_report(self):
         """Rule B13 (plan item 25): a package of pose or slider updates adds `update` and, per
         figure it updated, the importer's `updated` to import_daz_package's result, bounded; a whole package adds
-        neither. `updates` tells an update package by its first object file."""
-        text = source("transfer.py")
+        neither. `updates` (rollback.py) tells an update package by its first object file."""
         names = {"updates", "bounded", "updated"}
-        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
+        body = [n for name in ("transfer.py", "../rollback.py") for n in ast.parse(source(name)).body
+                if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual({n.name for n in body}, names)
         namespace: dict = {"os": os, "json": json, "MAX_ROWS": 50,
                            "tools": types.SimpleNamespace(clip=lambda s, n=200: s if len(s) <= n else s[:n] + "...")}
@@ -551,16 +558,22 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(updated({"objects": {"g9": {"object": "Genesis 9 Mesh"}}}), {})
 
         with tempfile.TemporaryDirectory() as tmp:
+            def written(name, record):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                    json.dump(record, f)
+
             os.mkdir(os.path.join(tmp, "objects"))
-            manifest = {"objects": [{"id": "g9", "file": "objects/g9.json"}]}
-            self.assertFalse(updates(tmp, manifest))  # no object file: not known to be one
+            self.assertFalse(updates(tmp))  # no manifest
+            written("manifest.json", {"objects": [{"id": "g9", "file": "objects/g9.json"}]})
+            self.assertFalse(updates(tmp))  # no object file: not known to be one
             for record, expected in (({"id": "g9", "update": "pose"}, True), ({"id": "g9", "update": None}, False),
                                      ({"id": "g9"}, False)):
-                with open(os.path.join(tmp, "objects", "g9.json"), "w", encoding="utf-8") as f:
-                    json.dump(record, f)
-                self.assertIs(updates(tmp, manifest), expected, record)
-            self.assertFalse(updates(tmp, {"objects": []}))
-            self.assertFalse(updates(tmp, {}))
+                written("objects/g9.json", record)
+                self.assertIs(updates(tmp), expected, record)
+            written("objects/g9.json", {"id": "g9", "update": "pose"})
+            for manifest in ({"objects": []}, {}, []):
+                written("manifest.json", manifest)
+                self.assertFalse(updates(tmp), manifest)
 
     def test_apply_motion(self):
         """Rule B22 (plan item 51) on stand-ins for the extension's motion module and for Blender: the file, the
@@ -624,7 +637,7 @@ class BlenderExtensionTest(unittest.TestCase):
                 return {"warnings": ["a settling warning"], "frames": 30, "first": 1, "last": 30, "bones": 3,
                         "twist_bones": [], "keys": 270, "in_place": in_place, "seconds": 0.1}
 
-        class Snap:  # transfer.Snapshot
+        class Snap:  # rollback.Snapshot
             def __init__(self, context):
                 log.append("snapshot")
                 self.settings = []

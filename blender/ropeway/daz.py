@@ -29,7 +29,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntPropert
 from bpy_extras.io_utils import ImportHelper
 
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, rigify_rig, \
-    shapes
+    rollback, shapes
 from .dbb_format import ifacialmocap, retarget
 
 # Simplified Chinese UI strings (Blender picks them when the interface language is Chinese); __init__.py has the
@@ -274,6 +274,9 @@ TRANSLATIONS = {
 }
 
 
+SHOWN_WARNINGS = 12  # of the last package from Daz Studio, in the sidebar
+
+
 def _prefs(context):
     addon = context.preferences.addons.get(__package__)
     return addon.preferences if addon else None
@@ -298,7 +301,9 @@ def content_target(prefs, mesh):
 
 
 def export_defaults(context, obj, prefs):
-    """Content directory, package folder, shape key and pose name an export starts from."""
+    """Content directory, package folder, shape key and pose name an export starts from. `left_out`: why the active
+    shape key is not the one to send ("" when it is, or none is active): one of Daz's own, or one that moves nothing
+    (plan item 75; plan_export refuses them when they are named outright)."""
     mesh, arm = exporter.figure_parts(obj)
     # a Multires modifier of the user's own is there to sculpt on; the import's "Daz HD" may hold no sculpt (baking
     # it costs seconds), so that one waits for the box in the dialog
@@ -306,7 +311,7 @@ def export_defaults(context, obj, prefs):
     content_dir, content_from = content_target(prefs, mesh)
     out = {"content_dir": content_dir, "content_from": content_from, "package_dir": "", "shape_key": "",
            "pose_name": (mesh.get("dbb_label") or mesh.name) + " pose", "export_pose": arm is not None,
-           "bake_detail": sculpt}
+           "bake_detail": sculpt, "left_out": ""}
     if mesh.get("dbb_package"):
         out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
     else:
@@ -315,8 +320,28 @@ def export_defaults(context, obj, prefs):
     keys = mesh.data.shape_keys
     active = mesh.active_shape_key
     if keys and active and active != keys.reference_key:
-        out["shape_key"] = active.name
+        if exporter.safe_name(active.name) in exporter.daz_morph_names(mesh):
+            out["left_out"] = f"Shape key {active.name!r} is Daz's own morph: not sent"
+        elif keys.use_relative and not exporter.shape_key_deltas(mesh, active.name):
+            out["left_out"] = f"Shape key {active.name!r} moves no vertex: not sent"
+        else:
+            out["shape_key"] = active.name
     return out
+
+
+class _StartsFresh:
+    """The export operators: what belongs to one object (its properties have SKIP_SAVE, so Blender does not start the
+    next dialog from them) starts from that object, unless the caller gave it."""
+
+    def start_from(self, values):
+        for key, value in values.items():
+            if not self.properties.is_property_set(key):
+                setattr(self, key, value)
+
+    def start_range(self, context):
+        """The custom frame range starts from the scene's."""
+        first, last = (max(0, v) for v in exporter.scene_frame_range(context.scene))
+        self.start_from({"frame_start": first, "frame_end": last})
 
 
 class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
@@ -357,13 +382,13 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         path = self.filepath
         folder = path if os.path.isdir(path) else os.path.dirname(path)
         try:
-            result = importer.import_package(folder, context, apply_daz_pose=self.apply_daz_pose,
-                                             subdivision=self.subdivision, animation=self.animation,
-                                             set_timeline=self.set_timeline, set_camera=self.set_camera,
-                                             set_world=self.set_world)
-        except Exception as e:  # report every failure in the UI instead of a traceback
-            self.report({"ERROR"}, f"{type(e).__name__}: {e}")
-            return {"CANCELLED"}
+            result = rollback.import_package(rollback.Snapshot(context), folder, context,
+                                             apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
+                                             animation=self.animation, set_timeline=self.set_timeline,
+                                             set_camera=self.set_camera, set_world=self.set_world)
+        except rollback.Failed as e:  # said in the UI instead of a traceback
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
             for name in result.get("armatures", {}).values():
                 if name in bpy.data.objects:
@@ -375,7 +400,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
-class DBB_OT_export_to_daz(bpy.types.Operator):
+class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
     """Write a shape key as a Daz morph and the pose as a Daz pose preset"""
 
     bl_idname = "export_scene.dbb_to_daz"
@@ -383,18 +408,19 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     content_dir: StringProperty(
-        name="Daz Content Directory", subtype="DIR_PATH",
+        name="Daz Content Directory", subtype="DIR_PATH", options={"SKIP_SAVE"},
         description="A content directory mapped in Daz Studio; morphs and poses are saved inside it")
     package_dir: StringProperty(
-        name="Package Folder", subtype="DIR_PATH",
+        name="Package Folder", subtype="DIR_PATH", options={"SKIP_SAVE"},
         description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
-    shape_key: StringProperty(name="Shape Key", description="Shape key to write as a Daz morph (empty: none)")
+    shape_key: StringProperty(name="Shape Key", description="Shape key to write as a Daz morph (empty: none)",
+                              options={"SKIP_SAVE"})
     group: StringProperty(name="Morph Group", description="Daz property group of the morph slider",
                           default=exporter.DEFAULT_GROUP)
     export_pose: BoolProperty(name="Pose",
                               description="Write the armature's pose and the Daz sliders' values as a Daz pose preset",
-                              default=True)
-    pose_name: StringProperty(name="Pose Name")
+                              default=True, options={"SKIP_SAVE"})
+    pose_name: StringProperty(name="Pose Name", options={"SKIP_SAVE"})
     animation: BoolProperty(
         name="Animation", default=False,
         description="Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
@@ -402,10 +428,12 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
     scene_range: BoolProperty(
         name="Scene Frame Range", default=True,
         description="Export the scene's frame range (its preview range when that is on)")
-    frame_start: IntProperty(name="Start", default=1, min=0, description="First frame to export")
-    frame_end: IntProperty(name="End", default=250, min=0, description="Last frame to export")
+    frame_start: IntProperty(name="Start", default=1, min=0, options={"SKIP_SAVE"},
+                           description="First frame to export")
+    frame_end: IntProperty(name="End", default=250, min=0, options={"SKIP_SAVE"},
+                           description="Last frame to export")
     bake_detail: BoolProperty(
-        name="Bake Sculpted Detail", default=False,
+        name="Bake Sculpted Detail", default=False, options={"SKIP_SAVE"},
         description="Bake what is sculpted on the Multires modifier into displacement maps for the figure's "
                     "materials")
     map_size: EnumProperty(name="Map Size", default="2048", description="Width and height of each displacement map",
@@ -427,13 +455,11 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         except exporter.ExportError_ as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
-        for key in ("content_dir", "package_dir", "shape_key", "pose_name"):
-            if not getattr(self, key):
-                setattr(self, key, defaults[key])
-        self.export_pose = defaults["export_pose"] and self.export_pose
-        self.bake_detail = defaults["bake_detail"] or self.bake_detail
-        if self.scene_range:  # the custom range starts from the scene's
-            self.frame_start, self.frame_end = (max(0, v) for v in exporter.scene_frame_range(context.scene))
+        self.start_from({k: defaults[k] for k in ("content_dir", "package_dir", "shape_key", "pose_name",
+                                                  "export_pose", "bake_detail")})
+        self.export_pose = self.export_pose and defaults["export_pose"]
+        self._left_out = defaults["left_out"]
+        self.start_range(context)
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -443,6 +469,8 @@ class DBB_OT_export_to_daz(bpy.types.Operator):
         layout.prop(self, "package_dir")
         if mesh.data.shape_keys:
             layout.prop_search(self, "shape_key", mesh.data.shape_keys, "key_blocks")
+            if self._left_out and not self.shape_key:
+                layout.label(text=self._left_out, icon="INFO")
         layout.prop(self, "group")
         row = layout.row()
         row.enabled = arm is not None
@@ -529,7 +557,7 @@ def _is_own_mesh(obj):
     return obj is not None and obj.type == "MESH" and not obj.get("dbb_id")
 
 
-class DBB_OT_export_clothing(bpy.types.Operator):
+class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
     """Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"""
 
     bl_idname = "export_scene.dbb_clothing_to_daz"
@@ -537,13 +565,14 @@ class DBB_OT_export_clothing(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     content_dir: StringProperty(
-        name="Daz Content Directory", subtype="DIR_PATH",
+        name="Daz Content Directory", subtype="DIR_PATH", options={"SKIP_SAVE"},
         description="Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it")
     package_dir: StringProperty(
-        name="Package Folder", subtype="DIR_PATH",
+        name="Package Folder", subtype="DIR_PATH", options={"SKIP_SAVE"},
         description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
     figure: StringProperty(
-        name="Daz Figure", description="The Daz figure the clothing is for (an imported figure at its rest pose)")
+        name="Daz Figure", description="The Daz figure the clothing is for (an imported figure at its rest pose)",
+        options={"SKIP_SAVE"})
     projection: EnumProperty(name="Weight Projection", default="figure", items=list(clothing.PROJECTIONS),
                              description="Where Daz takes the clothing's bone weights from")
     save_asset: BoolProperty(
@@ -576,18 +605,15 @@ class DBB_OT_export_clothing(bpy.types.Operator):
 
     def invoke(self, context, event):
         obj = context.active_object
-        if not self.figure:
-            fig = clothing.default_figure(context, obj)
-            self.figure = fig.name if fig is not None else ""
+        fig = clothing.default_figure(context, obj)
+        self.start_from({"figure": fig.name if fig is not None else ""})
         prefs = _prefs(context)
         fig = bpy.data.objects.get(self.figure)
         defaults = None
         if fig is not None and clothing.is_figure(fig):
             defaults = export_defaults(context, fig, prefs)
-        if not self.content_dir:
-            self.content_dir = defaults["content_dir"] if defaults else (prefs.content_dir if prefs else "")
-        if not self.package_dir and defaults:
-            self.package_dir = defaults["package_dir"]
+        self.start_from({"content_dir": defaults["content_dir"] if defaults else (prefs.content_dir if prefs else ""),
+                         "package_dir": defaults["package_dir"] if defaults else ""})
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -640,7 +666,7 @@ def cameras_package_dir():
     return os.path.join(link.package_root(), "cameras")
 
 
-class DBB_OT_cameras_to_daz(bpy.types.Operator):
+class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
     """Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"""
 
     bl_idname = "export_scene.dbb_cameras_to_daz"
@@ -648,7 +674,7 @@ class DBB_OT_cameras_to_daz(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     package_dir: StringProperty(
-        name="Package Folder", subtype="DIR_PATH",
+        name="Package Folder", subtype="DIR_PATH", options={"SKIP_SAVE"},
         description="Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json")
     animation: BoolProperty(
         name="Animation", default=False,
@@ -657,8 +683,10 @@ class DBB_OT_cameras_to_daz(bpy.types.Operator):
     scene_range: BoolProperty(
         name="Scene Frame Range", default=True,
         description="Export the scene's frame range (its preview range when that is on)")
-    frame_start: IntProperty(name="Start", default=1, min=0, description="First frame to export")
-    frame_end: IntProperty(name="End", default=250, min=0, description="Last frame to export")
+    frame_start: IntProperty(name="Start", default=1, min=0, options={"SKIP_SAVE"},
+                           description="First frame to export")
+    frame_end: IntProperty(name="End", default=250, min=0, options={"SKIP_SAVE"},
+                           description="Last frame to export")
     send: BoolProperty(
         name="Send to Daz Studio", default=True,
         description="Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)")
@@ -668,10 +696,8 @@ class DBB_OT_cameras_to_daz(bpy.types.Operator):
         return bool(_selected_cameras(context))
 
     def invoke(self, context, event):
-        if not self.package_dir:
-            self.package_dir = cameras_package_dir()
-        if self.scene_range:
-            self.frame_start, self.frame_end = (max(0, v) for v in exporter.scene_frame_range(context.scene))
+        self.start_from({"package_dir": cameras_package_dir()})
+        self.start_range(context)
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
@@ -732,6 +758,8 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             # then it is remembered
             bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
             return {"FINISHED"}
+        if d["left_out"]:
+            self.report({"INFO"}, d["left_out"])
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
@@ -743,7 +771,7 @@ def _send_target(context, prefs):
     """The content directory Send to Daz would save the active figure into, "" when it would ask, None when the active
     object is no figure imported from Daz."""
     obj = context.active_object
-    if obj is None or not obj.get("dbb_id") and not (obj.parent and obj.parent.get("dbb_id")):
+    if obj is None or not any(o.get("dbb_id") or o.get("dbb_figure") for o in (obj, obj.parent) if o):
         return None
     try:
         mesh, _arm = exporter.figure_parts(obj)
@@ -789,6 +817,14 @@ class DBB_PT_link(bpy.types.Panel):
                             icon="CON_ROTLIMIT", depress=on)
         if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
             layout.label(text=link.last_message())
+        warnings = link.last_warnings()  # what the package came in with (plan item 75)
+        if warnings:
+            col = layout.column(align=True)
+            for w in warnings[:SHOWN_WARNINGS]:
+                for k, line in enumerate(_wrap(w, 48)):
+                    col.label(text=line, icon="ERROR" if k == 0 else "BLANK1")
+            if len(warnings) > SHOWN_WARNINGS:
+                col.label(text=f"... and {len(warnings) - SHOWN_WARNINGS} more (in the system console)", icon="BLANK1")
 
 
 class DBB_OT_reset_sliders(bpy.types.Operator):

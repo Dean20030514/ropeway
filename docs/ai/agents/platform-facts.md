@@ -577,6 +577,14 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   now widens the animation range to hold both ranges, sets the play range, then the animation range: undo, redo and
   undo again give each timeline exactly, in a hold and through Load from Blender. `setTimeStep` and `setTime` undo as
   recorded. Run 20261207-051955-UndoTimeline (old loader in the same run as the negative control).
+- **What cancelling a hold (`UndoStack.cancel()`) leaves of a load, and how it goes** (plan item 75,
+  `tests/daz/failed_load.dsa`, which compares 14,335 entries of a scene): the morph a merged file brought and
+  auto-follow's copies of it on fitted items (all at 0), fitted clothing, deltas replaced in place, the viewport camera
+  and the render size; nodes the script added, values, keys, maps and the timeline come back. With the stack locked,
+  `Scene.removeNode()` takes a fitted item with its bones, `DzObject.removeModifier()` a morph (the controls on the
+  figure go with it), and `DzMorphDeltas.copyDeltas()` before, `removeAllDeltas()` and `copyDeltasTo()` after, put
+  replaced deltas back exactly; the user's undo stack is then as it was. Listing every modifier by `elementID` first
+  costs little: the whole comparison takes 0.3 s.
 - Runs: probe 20261206-095501 to 100807-Undo (rounds 1 to 5); `undo_clothing.dsa` on the old loader
   20261206-193734-UndoCloth (11 checks fail), on the fixed one 20261206-193937-UndoCloth (all pass, `--baseline` the
   old run). The Daz Script fit of the same prop outside a hold differed from the loader's by 0.0025 cm in both: it

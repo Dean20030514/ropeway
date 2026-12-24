@@ -17,13 +17,16 @@ import time
 
 import bpy
 
-from . import exporter, importer
+from . import exporter, importer, rollback
+from .ai import tools
 from .dbb_format import mailbox
 
 POLL_S = 0.2
 REPLY_WAIT_S = 60.0
 
-_state = {"last": ""}
+UNDO_NAME = "Import from Daz Studio"
+
+_state = {"last": "", "warnings": []}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s", "reply_wait_s"}
@@ -53,44 +56,37 @@ def last_message():
     return _state["last"]
 
 
+def last_warnings():
+    """What the package last_message() is about came in with (none after another message)."""
+    return list(_state["warnings"])
+
+
 def last_sent():
     """What the last send_to_daz sent and got: {"request", "state", "text", "reply"} ({} before the first)."""
     return dict(_sent)
 
 
-def _note(text):
-    _state["last"] = text
-    print(f"Ropeway: {text}")
+def _note(text, warnings=()):
+    _state.update(last=text, warnings=list(warnings))
+    for line in (text, *warnings):
+        print(f"Ropeway: {line}")
 
 
 # ---------------------------------------------------------------- receiving
 
-def _window_override():
-    """Arguments for context.temp_override: the first window with a 3D view, so operators find their context."""
-    wm = bpy.context.window_manager
-    for window in getattr(wm, "windows", []):
-        for area in window.screen.areas:
-            if area.type == "VIEW_3D":
-                region = next((r for r in area.regions if r.type == "WINDOW"), None)
-                return {"window": window, "area": area, "region": region}
-        return {"window": window}
-    return {}
-
-
 def import_request(request):
-    """Rule M18: import the package `request` names. Returns what the reply says: (ok, message, warnings)."""
+    """Rule M18: import the package `request` names; one that fails is taken back (rollback.py). Returns what the
+    reply says: (ok, message, warnings)."""
     warnings = []
     try:
         folder = os.path.dirname(request["manifest"])
         opts = request["options"]
-        override = _window_override()
-        with bpy.context.temp_override(**override):
-            result = importer.import_package(
-                folder, bpy.context, apply_daz_pose=bool(opts.get("apply_daz_pose", True)),
-                subdivision=bool(opts.get("subdivision", True)), animation=bool(opts.get("animation", True)),
-                set_timeline=bool(opts.get("set_timeline", True)))
-            if override:
-                bpy.ops.ed.undo_push(message="Import from Daz Studio")
+        with bpy.context.temp_override(**tools.override()):
+            result = rollback.import_package(
+                rollback.Snapshot(bpy.context), folder, bpy.context,
+                apply_daz_pose=bool(opts.get("apply_daz_pose", True)), subdivision=bool(opts.get("subdivision", True)),
+                animation=bool(opts.get("animation", True)), set_timeline=bool(opts.get("set_timeline", True)))
+        tools.push_undo(UNDO_NAME)
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
             [x["objects"][0] for x in (result.get("lights") or {}).values()]
@@ -100,9 +96,14 @@ def import_request(request):
         done = {"pose": "posed", "sliders": "added sliders to"}.get(result.get("update"), "imported")
         message = f"Blender {done} {importer.what_imported(result)}: {labels}" + (f" and {more} more" if more > 0 else "")
         warnings = [str(w) for w in result["warnings"]]
+    except rollback.Failed as e:
+        ok, message = False, f"Blender could not import it: {e}"
+        if not e.clean:  # what stayed can be undone
+            tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    _note(message)
+    count = f" ({len(warnings)} warning{'' if len(warnings) == 1 else 's'})" if warnings else ""
+    _note(message + count, warnings)
     return ok, message, warnings
 
 

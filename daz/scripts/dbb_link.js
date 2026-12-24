@@ -318,6 +318,13 @@ function sendPackage(rootPath, to, manifest, options, claimMs, replyMs) {
     }
 }
 
+// Up to 12 of `warnings`, a line each, and how many more there are.
+function warningLines(warnings) {
+    const shown = warnings.slice(0, 12);
+    if (warnings.length > shown.length) { shown.push("... and " + (warnings.length - shown.length) + " more"); }
+    return shown.join("\n");
+}
+
 // Whether Send to Blender can end without its report dialog (plan item 12.1): the export `r` worked with no warning
 // and Blender replied that it imported the package with no warning, from the same release. Anything else, including
 // "nobody listens", is worth a dialog.
@@ -406,11 +413,11 @@ function summary(r) {
     const cams = (r.cameras || []).map(function (c) {
         return "camera " + c.label + (c.created ? " (new)" : "") + (c.animated ? " (" + c.frames + " frames)" : "");
     });
-    const all = parts.length ? [parts.join(", ") + (on ? " on " + on : "")].concat(cams) : cams;
-    return all.length ? "Daz Studio loaded " + all.join(", ") : "Daz Studio loaded nothing";
+    return "Daz Studio loaded " + (parts.length ? [parts.join(", ") + (on ? " on " + on : "")] : []).concat(cams).join(", ");
 }
 
-// Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker.
+// Load the package of a claimed request with dbb_import.js, reply, and remove the request and its marker. A failed
+// load is put back before the reply says so.
 // Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
 function handleClaimed(rootPath, claimedPath) {
     const t0 = Date.now();
@@ -432,12 +439,12 @@ function handleClaimed(rootPath, claimedPath) {
         code = "failed";
         const opts = request.options || {};
         const dbbIn = require("./dbb_import.js");
-        result = dbbIn.loadPackage({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
+        result = dbbIn.loadOrPutBack({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
         warnings = result.warnings;
-        message = summary(result);
         if (result.ok) {
             code = null;
         }
+        message = result.ok ? summary(result) : dbbIn.failureText(result);
     } catch (e) {
         message = "Daz Studio could not load it: " + (e && e.message ? e.message : e);
     }
@@ -494,6 +501,7 @@ module.exports = {
     wait: wait,
     sendPackage: sendPackage,
     quietSend: quietSend,
+    warningLines: warningLines,
     pending: pending,
     claim: claim,
     finish: finish,

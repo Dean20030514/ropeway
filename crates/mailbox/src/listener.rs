@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! A program's end of the mailbox (protocol/SPEC.md "Mailbox"): keeps its presence fresh and answers the requests in
 //! its inbox. The Blender extension runs it through its Rust module (`pyd/`), the tests' fake programs directly.
@@ -1198,7 +1198,7 @@ mod tests {
         assert_eq!(names(&root.join("replies")), ["new.json"]);
         assert_eq!(names(&root.join("results")), Vec::<String>::new());
         // every deadline is shorter than the sweep age, so a request still running (a long render) is never swept
-        for (app, source) in [("daz", include_str!("../../protocol/tools-daz.json")), ("blender", include_str!("../../protocol/tools-blender.json"))] {
+        for (app, source) in [("daz", include_str!("../../../mcp/protocol/tools-daz.json")), ("blender", include_str!("../../../mcp/protocol/tools-blender.json"))] {
             let tools: Value = serde_json::from_str(source).unwrap();
             for tool in tools["tools"].as_array().unwrap() {
                 let timeout = tool["_timeout_s"].as_f64().unwrap_or_else(|| panic!("{app}.{}: no _timeout_s", tool["name"]));

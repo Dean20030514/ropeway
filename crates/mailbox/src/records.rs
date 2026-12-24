@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! Mailbox records (protocol/SPEC.md "Records") and their checks, for the server and the Blender extension alike
 //! (ported from the Python `src/dbmcp/records.py`, plan items 30 and 42). The record tables in SPEC.md and RECORDS
@@ -383,7 +384,7 @@ mod tests {
 
     #[test]
     fn records_match_the_spec() {
-        let spec = spec_tables(include_str!("../../protocol/SPEC.md"));
+        let spec = spec_tables(include_str!("../../../mcp/protocol/SPEC.md"));
         let code: Vec<_> = RECORDS
             .iter()
             .map(|(record, fields)| {

@@ -32,7 +32,7 @@ dbb-synth = { path = "../bridge/crates/dbb-synth" }
 # PNG pixels: the pictures the tools return
 flate2 = "1.1.11"
 # the mailbox and its records (mcp plan item 42)
-dbmcp-mailbox = { path = "../mcp/mailbox" }
+dbmcp-mailbox = { path = "../crates/mailbox" }
 # the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
 # item 57)
 win = { package = "dazblender-win", path = "../crates/win" }

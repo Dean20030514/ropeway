@@ -19,19 +19,20 @@ pub const FILE: &str = "mailbox.pyd";
 pub const BUILD_FILE: &str = "mailbox.build";
 const PACKAGE: &str = "dbmcp-pyd";
 
-/// The build of the module the sources make: the crate's version and a hash of what it is built from (the mailbox
-/// crate, the pyd crate, the workspace's Cargo.lock in the folder above `root`, root plan item 56), the same for the
-/// same sources so that cargo does not rebuild it.
+/// The build of the module the sources make: the crate's version and a hash of what it is built from (the pyd crate
+/// in `root`, and beside `root` the shared mailbox crate and the workspace's Cargo.lock, root plan items 56 and 69),
+/// the same for the same sources so that cargo does not rebuild it.
 pub fn build_id(root: &Path) -> io::Result<String> {
-    let lock = root.parent().unwrap_or(root).join("Cargo.lock");
-    let mut files = vec![("Cargo.lock".to_string(), lock)];
-    for krate in ["mailbox", "pyd"] {
-        files.push((format!("{krate}/Cargo.toml"), root.join(krate).join("Cargo.toml")));
-        let mut sources: Vec<PathBuf> =
-            fs::read_dir(root.join(krate).join("src"))?.filter_map(|e| Some(e.ok()?.path())).collect();
+    let repo = root.parent().unwrap_or(root);
+    let mut files = vec![("Cargo.lock".to_string(), repo.join("Cargo.lock"))];
+    for krate in [repo.join("crates").join("mailbox"), root.join("pyd")] {
+        let name = |file: &Path| file.strip_prefix(repo).unwrap_or(file).to_string_lossy().replace('\\', "/");
+        let manifest = krate.join("Cargo.toml");
+        files.push((name(&manifest), manifest));
+        let mut sources: Vec<PathBuf> = fs::read_dir(krate.join("src"))?.filter_map(|e| Some(e.ok()?.path())).collect();
         sources.sort();
         for file in sources.into_iter().filter(|p| p.extension().is_some_and(|x| x == "rs")) {
-            files.push((file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/"), file));
+            files.push((name(&file), file));
         }
     }
     let mut hash = Sha256::new();
@@ -96,12 +97,13 @@ mod tests {
         // negative control: a copy whose mailbox crate differs gets another id; so does one whose Cargo.lock differs
         let tmp = scratch("pyd-id");
         let copy = tmp.path().join("mcp");
-        for krate in ["mailbox", "pyd"] {
-            fs::create_dir_all(copy.join(krate).join("src")).unwrap();
-            fs::copy(root.join(krate).join("Cargo.toml"), copy.join(krate).join("Cargo.toml")).unwrap();
-            for e in fs::read_dir(root.join(krate).join("src")).unwrap() {
+        for krate in ["mcp/pyd", "crates/mailbox"] {
+            let (from, to) = (util::root().join(krate), tmp.path().join(krate));
+            fs::create_dir_all(to.join("src")).unwrap();
+            fs::copy(from.join("Cargo.toml"), to.join("Cargo.toml")).unwrap();
+            for e in fs::read_dir(from.join("src")).unwrap() {
                 let e = e.unwrap();
-                fs::copy(e.path(), copy.join(krate).join("src").join(e.file_name())).unwrap();
+                fs::copy(e.path(), to.join("src").join(e.file_name())).unwrap();
             }
         }
         let lock = util::root().join("Cargo.lock");
@@ -110,7 +112,7 @@ mod tests {
         fs::write(tmp.path().join("Cargo.lock"), "# changed\n").unwrap();
         assert_ne!(build_id(&copy).unwrap(), id, "another Cargo.lock");
         fs::copy(&lock, tmp.path().join("Cargo.lock")).unwrap();
-        fs::write(copy.join("mailbox").join("src").join("lib.rs"), "// changed\n").unwrap();
+        fs::write(tmp.path().join("crates/mailbox/src/lib.rs"), "// changed\n").unwrap();
         assert_ne!(build_id(&copy).unwrap(), id);
     }
 

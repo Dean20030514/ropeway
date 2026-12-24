@@ -5,12 +5,13 @@
 
 //! mcp's protocol/SPEC.md and its tests must say the same thing: every numbered rule is covered by a test that names it
 //! (the word rule, then the number). Ported from tests/test_spec_sync.py (plan item 37). The record tables are
-//! checked against the mailbox crate's RECORDS by its own test (mailbox/src/records.rs `records_match_the_spec`).
+//! checked against the mailbox crate's RECORDS by its own test (crates/mailbox/src/records.rs
+//! `records_match_the_spec`).
 //!
 //! The tests looked at: the Python unit tests (tests/test_*.py), the live checks in an isolated Daz Studio or Blender
 //! (tests/daz/, tests/blender/ and, ported to Rust, this crate's src/accept/: D1, D2, B1, B2, B4 need the program), and the
-//! Rust unit tests, the part of each file under rust/src and mailbox/src from `#[cfg(test)]` on, with the Rust
-//! integration tests (rust/tests/) whole.
+//! Rust unit tests, the part of each file under rust/src and the root's crates/mailbox/src from `#[cfg(test)]` on, with
+//! the Rust integration tests (rust/tests/) whole.
 
 use crate::util;
 use std::collections::BTreeSet;
@@ -89,8 +90,8 @@ fn rules_tested(root: &Path) -> BTreeSet<String> {
     for path in python.into_iter().chain(live) {
         texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
     }
-    for dir in ["rust/src", "mailbox/src"] {
-        for path in files_in(&root.join(dir), |n| n.ends_with(".rs")) {
+    for dir in [root.join("rust").join("src"), util::root().join("crates").join("mailbox").join("src")] {
+        for path in files_in(&dir, |n| n.ends_with(".rs")) {
             let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             texts.push(text.find("#[cfg(test)]").map(|i| text[i..].to_string()).unwrap_or_default());
         }

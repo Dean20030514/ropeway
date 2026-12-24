@@ -13,7 +13,7 @@
 //!   --out  build folder (default: the side's build/daz-plugin)
 //! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH) and cargo, which CMake runs for
 //! the plugin's Rust mailbox library. Heavy: a native build, 4 workers. The mailbox test leaves records in a temporary
-//! folder: mcp's a presence and two replies, which must pass the server's record checks (mcp/mailbox), Ferry's one of
+//! folder: mcp's a presence and two replies, which must pass the server's record checks (crates/mailbox), Ferry's one of
 //! each, which must pass the mailbox validator of dbb-format (Ferry plan item 29.2). A build with the SDK whose tests
 //! passed leaves `STAMP` (the DLL's SHA-256) in the build folder for `cargo xtask build-release`. Builds only, never
 //! installs. Exit code 0 = built and tested, 1 = a step failed, 2 = a tool or folder is missing.

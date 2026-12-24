@@ -1652,6 +1652,11 @@ RENDER_DEVICES = '        command.append(json.dumps(devices, separators=(",", ":
 CHILD_DEVICES = "    if devices is not None:\n"
 
 
+# Under this a render of 20 s was stopped or skipped. No tighter: what takes 1.2 s on an idle computer took up to 2.8 s
+# while cargo built beside it (2026-12-17, 2026-12-24), so a bound of 1 or 2 s fails now and then without a fault.
+STOPPED_S = 10.0
+
+
 class RenderChildTest(unittest.TestCase):
     """Rule B11 with M17: render_image's child Blender (render.py's render_in_child and renderchild.py), with
     tests/fakerender.py in Blender's place. Blender itself is checked live."""
@@ -1756,13 +1761,13 @@ class RenderChildTest(unittest.TestCase):
 
     def test_a_stop_saves_what_was_rendered(self):
         # rules B11 and M17: the marker, 0.5 s into the render, makes the child raise one SIGINT; the render stops at
-        # its next check, and what it had rendered is saved, within 1 s, long before the grace period (2 s) ends
+        # its next check, and what it had rendered is saved, before the grace period (2 s) ends: no note says otherwise
         with open(os.path.join(EXT, "renderchild.py"), encoding="utf-8") as f:
             child = f.read()
         render = source("render.py")
         got = self.render(self.module(), stop_at="rendering", stop_after=0.5, render_s=20)
         self.assertEqual((got.stopped, got.file, got.notes), (True, "partial", []))
-        self.assertLess(got.since_stop, 1.0)
+        self.assertLess(got.since_stop, STOPPED_S)
         self.assert_clean(got)
         # negative controls: a parent that never looks at the marker renders to the end; a child that never raises
         # SIGINT is ended after the grace period, with nothing saved; one that saves only finished renders saves nothing
@@ -1788,7 +1793,7 @@ class RenderChildTest(unittest.TestCase):
             child = f.read()
         got = self.render(self.module(), stop_at="starting", stop_after=0.3, start_s=1.5, render_s=20)
         self.assertEqual((got.stopped, got.file, got.notes), (True, None, []))
-        self.assertLess(got.since_stop, 2.0)
+        self.assertLess(got.since_stop, STOPPED_S)
         self.assert_clean(got)
         # negative control: without the raise from render_pre the stop is lost and the render runs to its end
         self.assertIn(CHILD_RAISE_AT_START, child)
@@ -1801,9 +1806,7 @@ class RenderChildTest(unittest.TestCase):
         # it a moment late, stops it from render_pre): nothing is rendered either way
         got = self.render(self.module(), stop_after=0, load_s=1, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
-        # the render alone takes 20 s; measured 1.2 s idle and up to 2.6 s during cargo xtask check (2026-12-17), so
-        # the bound only tells a skipped render from one that ran
-        self.assertLess(got.elapsed, 10)
+        self.assertLess(got.elapsed, STOPPED_S)
         self.assert_clean(got)
 
     def test_a_child_that_does_not_stop_is_ended(self):
@@ -1812,7 +1815,8 @@ class RenderChildTest(unittest.TestCase):
         got = self.render(self.module(STOP_GRACE_S=1.0), stop_at="rendering", stop_after=0.3, stuck=1, render_s=20)
         self.assertEqual((got.stopped, got.file), (True, None))
         self.assertIn("had not stopped 1 s after it was asked to and was ended", got.notes[0])
-        self.assertLess(got.since_stop, 2.0)
+        self.assertGreaterEqual(got.since_stop, 1.0)
+        self.assertLess(got.since_stop, STOPPED_S)
         self.assert_clean(got)
         # negative control: a parent that never ends it waits for the render's own end
         self.assertIn(RENDER_KILL, render)

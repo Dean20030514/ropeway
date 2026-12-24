@@ -2,7 +2,7 @@
 
 What Daz Studio 6.26 and Blender 5.2/5.3 do, measured by this repository's probes and acceptance runs (moved out of
 `live-testing.md` on 2026-12-07, plan item 13.1). Read the section for the area you change; how to run Daz and
-Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\DAZ汉化`.
+Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\DAZ汉化`.
 
 ## Daz Script (DS 6.26, measured with `tests/daz/probe_api.dsa`)
 
@@ -12,7 +12,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   or write `unescape(encodeURIComponent(s))` to get UTF-8 bytes. Both were checked. The DS4 reference also lists
   `DzFile.writeUtf8` (not tried in DS6).
 - **Rotations.** `DzQuat` is the conjugate of the Hamilton quaternion (`q.multVec(v)` = Hamilton `q* v q`); the bone
-  rotation model is in `format/SPEC.md` "Space and units" and `crates/dbb-format/src/rotation.rs`. It matched four posed
+  rotation model is in `spec/FORMAT.md` "Space and units" and `crates/dbb-format/src/rotation.rs`. It matched four posed
   Genesis 9 bones (rotation orders XYZ, XZY, YZX) within 5e-8 and a child bone's world position within 4e-6 cm; the
   three wrong variants (no conjugation, reversed order, `O^-1 R O`) all fail the check.
 - `DzMatrix3` (`getWSTransform()`) is 3x4 with fields `m11` to `m34`, acting on column vectors, translation in `m14`,
@@ -37,12 +37,12 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   loading the deltas of all 1207 installed morphs 5.7 s.
 - Modules: `require(<absolute or relative path>)` loads a CommonJS file (`module.exports`); `include()` is broken in
   6.26 ("Legacy Include"). `DzScript.execute(args)` runs another script, which reads `getArguments()`.
-- Plain objects (sibling DazBlenderMCP, DS 6.26.2026.30901, 2026-12-05, its commit 7af401c): `Object.prototype`
+- Plain objects (DS 6.26.2026.30901, 2026-12-05, DazBlenderMCP commit 7af401c): `Object.prototype`
   carries getter-only accessors named after the Qt signals of the registered widget classes. Most have the signature
   in the name (`clicked(int)`), `selected` is bare, and the set changes with the classes and plugins loaded
   (`Object.getOwnPropertyNames(Object.prototype)` lists them). Outside strict mode `obj.selected = true` on a plain
   object is ignored without an error and the key is missing from the JSON; an object literal (`{selected: true}`),
-  `Object.defineProperty` and objects from `Object.create(null)` are not affected. DazBlenderMCP lost the "selected"
+  `Object.defineProperty` and objects from `Object.create(null)` are not affected. The AI tools lost the "selected"
   flag of its scene summaries this way. Here the exporter's maps keyed by Daz names (material property labels,
   `skin.weights` bone names, morph and control ids, node keys) would drop a key named like that; none seen so far.
 - Since DAZ Script 6.25 every object has `className()` and `inherits()`, plain objects and arrays too (a plain
@@ -60,7 +60,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   remove it, and eyelid correctives driven by it stay on (about 0.17 mm on 624 vertices). Pose-driven test: follow
   `getController(i).getProperty()`, `getLinkProperty()` and `getFollowProperty()` to a node transform channel.
 - Colours: `getFloatColorValue()` is linear 0–1, `getColorValue()` 0–255. Daz converts between the two with gamma
-  2.2, not the sRGB curve (sibling DazBlenderMCP, DS 6.26, 2026-12-08, on the Environment Options node's float
+  2.2, not the sRGB curve (the AI tools, DS 6.26, 2026-12-08, on the Environment Options node's float
   colours: linear (0.5, 0.2, 0.1) reads 186, 123, 90; 186 reads 0.4995, 128 0.2195, 26 0.0066; the curves differ by up
   to 0.0085, at 191). `setFloatColorValue` clamps components above 1. To set one from a script, change the value
   `getFloatColorValue()` returns (`f.setValue(r, g, b)`) and set it back. `getMaterialName()` gives the type, e.g.
@@ -147,7 +147,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
 - Measured rule (24 random poses, every Genesis 9 property the graph reaches, worst relative error 2.75e-7): value =
   clamp((raw + sum of add inputs `scalar * x + addend` or spline(x)) * product of multiply inputs, min, max). TCB
   splines are Hermite pieces with slope 0 at both end keys and Catmull-Rom slopes inside; outside the keys they hold
-  the end values. `format/SPEC.md` "Controls" has the rule; `crates/dbb-format/src/formula.rs` implements it.
+  the end values. `spec/FORMAT.md` "Controls" has the rule; `crates/dbb-format/src/formula.rs` implements it.
 - Aliases (`isAlias()`, `getAliasTarget()`): a bone's alias of a morph reads the target. Anomaly: Daz reads some
   Genesis 9 Flex morphs (`body_bs_Flex*`, aliased on bones) at twice the formula (clamped), which ones depending on
   what the script did before (one run: hamstring, triceps, calf, upper back; another: biceps). Within one script run it
@@ -336,7 +336,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   `getFollowTargetWeldIndex(i)` (target vertex), `getFollowTargetHiddenFaces()` (the target faces the weld drops:
   the same as the faces `getOriginalToWeldMeshList()` of the target's current shape maps to -1), and on the target's
   shape `getWeldMeshToOriginalList()` (kept faces in weld order). `getCachedGeom()` of the target stays its own mesh
-  (vertex count unchanged); Daz's welded mesh is built from both as format/SPEC.md "Geografts" says.
+  (vertex count unchanged); Daz's welded mesh is built from both as spec/FORMAT.md "Geografts" says.
 - Genesis 9 Toon Eye Socket: 400 vertices, 116 paired, 398 hidden body faces (25124 welded faces); Toon Base Shorts
   graft: 318 vertices, 106 paired, no hidden faces. Both targets and the socket carry a push modifier
   (`ToonShellOffset`) at 0 with zero weights; the shorts' Toon Outline prop has 0 vertices and a push `Offset` of 0.1
@@ -543,7 +543,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
 
 ## Daz: undo (DS 6.26, `tests/daz/probe_undo.dsa`, `tests/daz/undo_clothing.dsa`, `tests/daz/undo_timeline.dsa`)
 
-Reported by DazBlenderMCP (2026-12-06), which wraps `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo
+Reported by the AI tools (2026-12-06), which wrap `loadPackage` in `UndoStack.beginHold()` / `accept()`: one undo
 removed the fitted clothing and brought its unfitted prop back at the scene root. Measured with the package of
 `accept make-job undo` (a 416-vertex generated skirt and a five-bone pose preset for Genesis 9).
 
@@ -571,7 +571,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   script runs through `DzScript.execute()`. With nothing recorded inside (a package with clothing only) it still
   pushes an entry under the caption.
 - **Undo replays the timeline's changes backwards, and Daz keeps the play range within the animation range while
-  undoing too** (reported by DazBlenderMCP 2026-12-07, `tests/daz/undo_timeline.dsa`): the loader set the animation
+  undoing too** (reported by the AI tools 2026-12-07, `tests/daz/undo_timeline.dsa`): the loader set the animation
   range, then the play range, so undoing put the play range back first, cut to the loaded animation range (from 24 fps,
   animation 0-20000, play 2000-12000 ticks, a 30 fps package of frames 1-14: play 2000-2240 after undo). `setTimeline`
   now widens the animation range to hold both ranges, sets the play range, then the animation range: undo, redo and
@@ -618,7 +618,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   native animation keyed 131, Rigify 298. Loading 12-14 frames took 0.5-1.3 s; a static pose 0.5-2 s.
 - **A preset without the figure node (Blender's armature object did not move) leaves the figure's keys as they are**,
   also keys an earlier package set: in one Daz scene, packages loaded after one that moved the figure showed that
-  movement (21-77 cm off Blender, run 20261207-023445-AnimToDaz). The design (format/SPEC.md "Animation"); the test
+  movement (21-77 cm off Blender, run 20261207-023445-AnimToDaz). The design (spec/FORMAT.md "Animation"); the test
   checks the keys stay, then puts the figure at rest.
 - Locks stay on in the check; the loader unlocks what it keys and locks it again (5 to 79 locked channels per
   package; a package after one that keyed everything counts each locked channel whose keys it deleted: 346).
@@ -797,23 +797,23 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   reply), Load from Blender of a pending package 0.26-0.37 s. Headless Blender never listens by itself
   (`link.start` writes the presence, no timer): `tests/blender/link_g9.py` polls with `refresh_presence` and
   `handle_next`.
-- The default mailbox is in the user's home folder since root plan item 69 (`..\spec\MAILBOX.md` M1), found through
+- The default mailbox is in the user's home folder since root plan item 69 (`spec\MAILBOX.md` M1), found through
   `USERPROFILE` by every program, `dbb_link.js` included (without the variable, `new DzDir(App.getHomePath()).homePath()`
   gives the same folder: `accept link`'s `fallback_in_home`). The Claude app's package virtualization covers `AppData`,
   `%TEMP%` with it, not the home folder.
 
-### The Daz plugin (`..\daz\plugin`, DS6 SDK)
+### The Daz plugin (`daz\plugin`, DS6 SDK)
 
-- One plugin for both sides since root plan item 70, `dsp_Ropeway.dll`; before it `dsp_DazBlenderBridge.dll` here and
-  `dsp_DazBlenderMCP.dll` in `mcp\`. Neither old DLL may be in `plugins` with it: they register the same action
-  classes (both installers refuse).
+- One plugin for both sides since root plan item 70, `dsp_Ropeway.dll`; before it `dsp_DazBlenderBridge.dll`
+  (the transfer's) and `dsp_DazBlenderMCP.dll` (the AI tools'). Neither old DLL may be in `plugins` with it: they
+  register the same action classes.
 - Build: `cargo xtask build-daz-plugin --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
-  `..\build\daz-plugin\Release\dsp_Ropeway.dll` and runs the C++ tests). The user installed the SDK
+  `build\daz-plugin\Release\dsp_Ropeway.dll` and runs the C++ tests). The user installed the SDK
   with DAZ Install Manager into the Public content library: `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio
   6.26+ BETA SDK Latest` (SDK 6.26.2026.27900; `docs\DAZScript\` there is the DAZ Script API reference). Read only,
   never copied into the repository. The SDK's own CMakeLists wants Qt WebEngine, 3D, Multimedia and more; ours uses
   only `include\`, `x64\lib\dzcore.lib`, `dzsdkmemory.lib` and `include\dzsdkmemorydefines.cpp`.
-- Its mailbox is the Rust static library `..\crates\mailbox-c` (root plan item 69; plan item 28 made the first one
+- Its mailbox is the Rust static library `crates\mailbox-c` (root plan item 69; plan item 28 made the first one
   here): the crate `mailbox` with `serde_json` behind a plain C interface, `catch_unwind` in every
   export (since Rust 1.81 a panic crossing `extern "C"` ends the process, Daz with it), wrapped for Qt by
   `qt/RopewayMailbox.h`. `mailbox-c.cmake` has cargo build it into the build folder and links the system libraries rustc
@@ -847,7 +847,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   the user's real setup (approved in chat; scripts in `ContentDir0`, record in `%LOCALAPPDATA%\Ferry\install.json`):
   0.1.0 at 07:33, upgraded to 0.2.0 at 20:12 by running `install.cmd --yes` over it outside the app package (the
   0.1.0 scripts were checked unchanged against the record first, since install overwrites them; the DLL was already
-  the release's, so no UAC). `xtask/src/accept/bridge/real_daz.rs` looks in the `ContentDir<n>` registry values and the
+  the release's, so no UAC). `xtask/src/accept/transfer/real_daz.rs` looks in the `ContentDir<n>` registry values and the
   installer's record (`%USERPROFILE%\.ropeway\install.json` since root plan item 72); `accept menu`, `accept link
   --installed` and `accept install` (without `--no-daz`) exit 2 with that message before starting anything. Runs with `ROPEWAY_SCRIPTS` (`accept link` without
   `--installed`, `daz-run` by default) are not affected: the plugin takes the variable first. Scripts installed by 0.4.0
@@ -927,7 +927,7 @@ Measured 2026-12-23 in Blender 5.2.6 and 5.3.1, with the extensions `dbb_bridge`
   and `new DzTonemapperNode()` (the UI actions are `DzNewEnvironmentNodeAction`, `DzNewTonemapperNodeAction`).
   Environment Mode items: 0 Dome and Scene, 1 Dome Only, 2 Sun-Sky Only, 3 Scene Only. Environment Map is a
   `DzFloatProperty`: `setMap(App.getImageMgr().getImage(path))`. A scene Daz has not rendered may have neither node
-  yet (DazBlenderMCP, 2026-12-09: no environment and no tone mapper in its package; its `set_environment` then made
+  yet (the AI tools, 2026-12-09: no environment and no tone mapper in its package; its `set_environment` then made
   only the environment node, and since its local commit c60bf08 makes the tone mapper node, Tonemapper Options, too):
   the exporter writes none, with no warning (a warning would end
   every one-click send from a new scene in a report dialog; `tests/daz/export_no_env.dsa`).
@@ -1257,7 +1257,7 @@ mapper's settings (`work/daz-runs/20261209-051337-Light`, follow-up `-052318-Lig
 ## DazScriptServer (plugin 2.18.0, `bluemoonfoundry/daz-script-server`, AGPL)
 
 - Was installed in the user's Daz (`plugins\dsp_DazScriptServer-ds6.26-windows.dll`) and loaded in isolated instances
-  too; the DazBlenderMCP session removed it with the user's approval on 2026-12-07 (plan.md "现状").
+  too; it was removed with the user's approval on 2026-12-07 (plan.md "现状").
   The user's settings have "Start server when pane opens" on, so an isolated instance starts the server by itself, on
   the stored port and `127.0.0.1` only (checked 2026-12-04: `/health` and `/status` answer 200 without a token;
   `/execute` without a token answers 401 `AUTH_MISSING_TOKEN`; the probe scripts, `tests/daz/server_probe.dsa` and
@@ -1306,7 +1306,7 @@ the fastest of three imports into an empty scene:
   ms to read or write), `ShapeKey.data` goes item by item with the same buffer (4.2-4.5 ms); same bits both ways. Both
   raise `RuntimeError` for an array of shape (N, 3).
 - An integer beyond a float's range is valid JSON; `math.isfinite` raises `OverflowError` on it (fixed in 15.1).
-- Array files (15.3, format/SPEC.md "Array files"): the same export's objects 51.4 -> 15.5 MB (0.30; the 28.9 MB of
+- Array files (15.3, spec/FORMAT.md "Array files"): the same export's objects 51.4 -> 15.5 MB (0.30; the 28.9 MB of
   eye textures Daz composites are unchanged); reading 0.71-0.74 -> 0.45-0.47 s (the fastest of three; single imports
   0.45-0.52 s), the whole import 1.54-1.57 -> 1.18-1.28 s (2.41-2.42 s before item 15: -47 to -51%); first import's
   peak working set 688-695 -> 694-707 MB. Decoding into the record's lists takes 0.21-0.30 s with the cyclic garbage

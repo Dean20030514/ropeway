@@ -1,140 +1,39 @@
-# AGENTS.md
+# AGENTS.md: blender
 
-Rules for coding agents in `bridge\` of the DazBlender repository ("this repository" below), DazBlenderBridge, public
-name Ferry: two plugins that move content between Daz Studio 6 and Blender 5.x, "Daz to Blender" and "Blender to Daz",
-sharing one exchange format. Read the root `..\AGENTS.md` first: the safety rules (real profiles, the `plugins` folder,
-content libraries, isolated instances `Bx<Name>`, test isolation), Git, DAZ汉化 and the conventions are there and apply
-here. Read the plan (`..\docs\ai\agents\plan.md`) before starting work; the index at the end lists what else to read
-and when.
+The Blender extension `blender/ropeway`: import, export, motion, Rigify and panels of the transfer, the AI tools in its
+`ai/`, one listener for both, one compiled module `dbb_format`. Read the root `AGENTS.md` first: safety, commands,
+conventions and the shared decisions are there. Paths are from the repository root.
 
-## Sibling repositories
-
-- `..\mcp` (DazBlenderMCP, MCP server) uses the same mailbox: one specification, `..\spec\MAILBOX.md`, one core,
-  `..\crates\mailbox`, one folder (root plan item 69), one Daz plugin (item 70) and one Blender extension (item 71).
-  `..\..\DAZ汉化` translates Daz's UI;
-  its runtime check reports painted strings without a translation, and its isolated instances point `DBB_SCRIPTS` (still
-  read) at our `..\daz\scripts` when they test our dialogs.
-- DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
-  Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (`Scripts\Ropeway` in the content
-  directories, or the folder `ROPEWAY_SCRIPTS`, older name `DBB_SCRIPTS`, names):
-  `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly, slidersOnly, allCameras, allLights, contentDirs})` and its result (`ok`, `folder`,
-  `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
-  `sliderGroups(nodes)` (`[{key, count}]`), `shapeGroups(nodes)` (`[{key, count, morphs, bytes, helpers}]`; its keys go
-  in `sliders` too), `sceneCameras()`, `sceneLights()`; `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
-  result, `readManifest`, `FORMAT_VERSION` (`crates/dbb-format/tests/daz_versions.rs`). Blender side: the same extension
-  since root plan item 71, whose `ai/transfer.py` calls `importer`, `exporter`, `clothing`, `motion` and `dbb_format`
-  directly; what it calls and which result keys it reads is in `..\mcp\protocol\SPEC.md` B13, B14 and B22, and
-  `..\mcp\tests\test_blender_ext.py` checks the parameters. `exporter.plan_export`, `plan_cameras` and
-  `clothing.plan_clothing` write nothing to disk: the tools check their paths before `write_export`. Renaming one,
-  changing its parameters or its result's structure changes the tools in the same commit. For those and for bumping the
-  exchange format version: name DazBlenderMCP in the commit body and the report.
-- A change to the mailbox changes both sides' programs: the root AGENTS.md says where it is and what to run.
-
-## Commands
-
-The dev tools are `cargo xtask <command>` (package `xtask` in `..\xtask`, both sides'; Rust stable; only `serde_json`,
-`flate2` and `windows-sys`, as in DazBlenderMCP, plus `pyo3` in `crates/dbb-format-py` only). Run them and the Python
-tools from this folder: it is what makes a command both sides have work on Ferry. Exit code 0 = pass.
-
-| When | Command |
-|---|---|
-| Before every commit | `cargo xtask check` (`pymodule`, then `cargo test`, then all tests with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender; CI runs it on Linux with `--require-blender`, `..\.github\workflows\ci.yml`; Blender's folders: `xtask/src/blender.rs`, `ROPEWAY_BLENDER_ROOT`) |
-| Build `dbb_format`'s compiled module | `cargo xtask pymodule` (`crates/dbb-format-py` into `src/dbb_format.pyd`, Linux `dbb_format.abi3.so`; not committed; a Python that imported it from `src/` keeps it locked on Windows) |
-| One test file | `python -I -m unittest discover -s tests -p test_core.py`; Rust: `cargo test -p dbb-format --test schema` |
-| Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
-| A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
-| A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then-check <check>] [--then-timeout 120]` (`cargo xtask accept` lists the checks; heavy; 3 = a Daz is open: ask, never close it) |
-| Assemble the Blender extension (both sides') | `cargo xtask build-blender-ext [--out <folder>]` (from `..\blender\ropeway`, the compiled module built first; into `<folder>/ropeway`, default `..\build`; `blender-run` does this itself for the tests) |
-| Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3, which also installs the zip into a throwaway profile and runs its `--command ropeway`; into `..\dist`) |
-| Build the Daz plugin (both sides') and run its C++ tests | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; without an SDK only what needs none is built and tested; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `..\build\daz-plugin`) |
-| The plugin's File > Send To items in an isolated Daz | `cargo xtask accept menu [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
-| Build the release package (both sides') | `cargo xtask build-release [--no-blender-build]` (root `AGENTS.md`) |
-| The release zip installed, used, migrated to and removed | `cargo xtask accept install` (root `AGENTS.md`; the Daz part needs the release's DLL installed and refuses while our scripts are in a real content directory) |
-| The installer, from the repository | root `AGENTS.md` (`..\crates\installer`, root plan item 72) |
-
-- The Python module `dbb_format` (plan item 29) is Rust: `crates/dbb-format` (logic, `cargo test`) and
-  `crates/dbb-format-py` (Python names and types, `tests/test_core.py`; it puts its submodules into `sys.modules`). A
-  changed binding needs `cargo xtask pymodule` before the Python tests see it. Python code runs on 3.13 (Blender
-  5.2/5.3 ship 3.13.13; the system Python is newer).
-- Generated test data comes from `crates/dbb-synth` (plan item 29.4): Rust tests call it, Python and Blender tests
-  `import _synth as synth` (`tests/_synth.py`), which runs `xtask synth call`: after changing the crate,
-  `cargo build -p xtask` before a Python test run by hand (`check` and `blender-run` use the program they are).
-  Results are copies: `add_*` changes nothing in place, take what it returns.
-- A change to what a package holds changes the record table in `format/SPEC.md` and `RECORDS` in
-  `crates/dbb-format/src/schema.rs` together (`cargo test -p dbb-format --test spec_sync` fails otherwise), and follows
-  SPEC.md "Versions".
-- The DSON shapes in `crates/dbb-format/tests/dson.rs` come from files Daz Studio ships; change them only after
-  looking at such files again (read only, never copied into the repository).
-- DAZ Script code under `..\daz\scripts` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
-  run, `node --check` on a `.js` copy catches syntax errors.
-- `..\blender\ropeway` gets the compiled module when built (`cargo xtask build-blender-ext`): import it relatively
-  (`from .dbb_format import ...`), never from `src/` by path. An `ImportError` raised while the extension loads needs a
-  `name` (Blender's `addon_utils.enable` fails on `None`). An exception in `register()` makes Blender drop the extension
-  and its preferences: what only a restart or the user can mend (`_find_problem` in its `__init__.py`: an old extension
-  enabled, the module of an earlier version still loaded) leaves it enabled and idle instead.
-
-## Repository conventions
-
-- The root AGENTS.md's shared conventions apply. Plugin UI strings are English in code and reach Chinese users through
-  translation: in Blender the extension's own translation table, on the Daz side DAZ汉化.
+- The extension gets its compiled module when built (`cargo xtask build-blender-ext`; `blender-run` does it for the
+  tests): import it relatively (`from .dbb_format import ...`), never from `build/python/` by path.
+- An `ImportError` raised while the extension loads needs a `name` (Blender's `addon_utils.enable` fails on `None`). An
+  exception in `register()` makes Blender drop the extension and its preferences: what only a restart or the user can
+  mend (`_find_problem` in `__init__.py`: an old extension enabled, the module of an earlier version still loaded)
+  leaves it enabled and idle instead.
+- An extension updated in a running Blender (measured 2026-12-17 and 2026-12-23 on 5.2.6 and 5.3.1: the new files are
+  installed, the old module stays loaded, importing it again gives the old one without an error) compares the loaded
+  build with `dbb_format.build` and asks for a restart instead of working.
+- `ai/pyrun.py` and `ai/__init__.py` (`ToolError`, `text`, `image`) are tested outside Blender, so no `bpy` in them;
+  relative imports only.
+- `ai/transfer.py` calls `importer`, `exporter`, `clothing`, `motion` and `dbb_format` directly; what it calls and which
+  result keys it reads is in `spec/SERVER.md` B13, B14 and B22, and `tests/test_blender_ext.py` checks the parameters.
+  `exporter.plan_export`, `plan_cameras` and `clothing.plan_clothing` write nothing to disk: the tools check their paths
+  before `write_export`. A changed parameter or result changes the tools in the same commit.
+- A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
+  is drawn there, popups included: a test scene script sets `preferences.view.show_splash = False` (throwaway profile
+  only) and checks the picture's pixels, not just its size (`tests/blender/item3_scene.py`).
+- UI strings are English in code; their Chinese goes into the extension's own translation table (a table in
+  each module, registered together by `__init__.py`).
 
 ## Human decisions
 
-- 2026-12-04: both plugins start in the same round, sharing one exchange format.
-- 2026-12-04: both plugins, the shared format and the tests live in one place (`bridge\` since 2026-12-18).
-- 2026-12-04: own implementation: the Daz side is DAZ Script only (no C++ plugin, no DS6 SDK), the Blender side is an
-  extension for Blender 5.x. `daz3d/DazToBlender` (Apache-2.0) and Diffeomorphic (GPL-2.0-or-later) are reference only;
-  any reused code keeps a header naming its source and license.
-- 2026-12-04: later published to a public repository under `Dean20030514`.
-- 2026-12-04: live tests may read the user's Genesis 9, Genesis 9 Starter Essentials and Genesis 8 content (read only;
-  never committed, never written to).
-- 2026-12-05: Genesis 3 Female with Genevieve 7 stands in for a Genesis 8 character in plan item 5's acceptance (no
-  Genesis 8 base figure installed); same read-only terms.
-- 2026-12-05: plan item 7 does not use DazScriptServer (third-party, AGPL, needs the shared API token). Its channel is
-  a local mailbox folder; on the Daz side a small C++ plugin of our own (DS6 SDK) watches it. This reverses the
-  "no C++ plugin, no DS6 SDK" part of the 2026-12-04 decision for the channel only: exporting and loading stay DAZ
-  Script, and without the plugin everything still works through files (history.md "已答复" 8).
-- 2026-12-05: standing approval to copy each newly built plugin DLL into
-  `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user's words: 同意编好的 DLL 每次装进 ...plugins). Qt 6.10.3
-  msvc2022_64 devkit downloaded with approval to `%USERPROFILE%\Qt\6.10.3\msvc2022_64`.
-- 2026-12-05: "AI to DAZ" and "AI to Blender" (MCP, AI assistants operating Daz and Blender) are a separate project,
-  `..\mcp`, started after plan item 7; item 7's channel is designed so it can reuse it.
-- 2026-12-05: plan item 8 covers geografts, hair, HD morphs and Blender-made clothing, in that order (8.1–8.4); adjustable
-  expression sliders become a new item 9 (animation and packaging move to 10 and 11). Blender->Daz HD never writes
-  `.dhdm` (PA-only feature, reverse-engineered format, EULA clause): base-resolution morph plus baked normal or
-  displacement maps. Third-party G9 hair (Eirgrid, Mavick, BJ Shaved Hair V3) and the G8 Strand-Based Hair Mohawk may be
-  read in live tests on the same read-only terms (history.md "已答复" 9–10).
-
-- 2026-12-06: plan item 9 makes face and body pose controls adjustable in Blender and adds an ARKit 52 name layer;
-  shape (`/Actor`) controls stay baked at export (history.md "已答复" 12). The user keeps posing the original bones:
-  slider parts are added by hidden helper bones, never by drivers on the posable channels.
-- 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (replaced by Ropeway, root plan item 66); the
-  repository folder (`bridge\` since the 2026-12-18 merge), the extension id (until root plan item 71) and the public interfaces
-  keep their names (the DLL and the variables too until root plan item 70). A release zip (its `.cmd` files were
-  replaced by `ropeway.exe` in root plan item 72) puts the scripts into Daz's first content directory, the DLL into
-  `plugins` and the extension into every Blender 5.2+; the plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
-  GPLv3 section 7 linking exception for Daz Studio and its SDK, the release ships the prebuilt DLL.
-- 2026-12-08 (plan item 16, history.md "已答复" 20; its version and repository name were replaced on 2026-12-23, root plan
-  item 66): the first public version is 0.3.0 (0.1.0 and 0.2.0 were only
-  installed locally); the GitHub repository is `ferry-3d`; commits carry the GitHub noreply address (history rewritten
-  before the first push); immutable releases are on, so a Release is created as a draft, its files attached, then
-  published; no code signing (the docs say Smart App Control blocks the plugin); no announcement posts for now.
-- 2026-12-08 (plan items 17-21, history.md "已答复" 24): body shape (`/Actor`) controls may become adjustable sliders in
-  stages (item 21), reversing the "shape controls stay baked" part of 2026-12-06; this round's format changes go into
-  one bump to 0.12 (plugins 0.4.0), since 0.3.0 ships format 0.11.
-- 2026-12-17 (plan item 29, history.md "已答复" 46): `src/dbb_format` moves to Rust in four batches (29.1-29.4): a pure
-  crate `crates/dbb-format` and a PyO3 module `crates/dbb-format-py` (the only crate allowed `pyo3`). The compiled
-  module goes straight into the extension's package folder (Windows `.pyd` and Linux `.abi3.so` in one zip), not as a
-  wheel. Python names and module paths stay. `tests/daz/*.py` and the top-level drivers are not part of it (they became
-  `cargo xtask accept` on 2026-12-23, root plan item 68.3).
-
-## Read on demand
-
-| File | Read when |
-|---|---|
-| `format/SPEC.md` | Before changing what either plugin writes or reads, or the DSON assets "Blender to Daz" writes. |
-| `docs/ai/agents/history.md` | How a finished item (1–15, 17–31, 33, 34, 35.0, 36, 39), item 16 before its pause or the dropped item 32 was scoped, accepted or measured, its known limitations, or a user answer ("已答复" 1–57). Comments that cite `plan.md "已答复"` or an old item mean this file. |
-| `docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: the drivers, isolated instances, side effects on the real setup. |
-| `docs/ai/agents/acceptance-commands.md` | Re-running a plan item's acceptance, a probe or a test on generated data, or adding a new item's commands (after `live-testing.md`). |
-| `docs/ai/agents/platform-facts.md` | Before changing code for an area it has a section on (Daz Script, loading, ERC, sliders, grafts, hair, UV sets, HD, clothing, undo, animation, motion files and retargeting, dForce, Rigify, mailbox and plugin, Iray, package reading and import speed): what Daz Studio and Blender were measured to do. |
-| `docs/调研-2026-12.md` | Choosing an approach, comparing with existing bridges, or deciding what to support (Chinese). |
+- 2026-12-04: own implementation, an extension for Blender 5.x. `daz3d/DazToBlender` (Apache-2.0) and Diffeomorphic
+  (GPL-2.0-or-later) are reference only.
+- 2026-12-06 (Ferry 9, history.md "已答复" 12): face and body pose controls are adjustable in Blender, with an ARKit 52
+  name layer. The user keeps posing the original bones: slider parts are added by hidden helper bones, never by drivers
+  on the posable channels.
+- 2026-12-08 (Ferry 17-21, history.md "已答复" 24): body shape (`/Actor`) controls may become adjustable sliders too, when
+  the user ticks them in the send dialog; otherwise they are baked at export.
+- 2026-12-16: `ai/pyrun.py` stays Python; the records and the mailbox are Rust.
+- 2026-12-17 (Ferry 29, history.md "已答复" 46): the compiled module goes straight into the extension's package folder
+  (Windows `.pyd` and Linux `.abi3.so` in one zip), not as a wheel.

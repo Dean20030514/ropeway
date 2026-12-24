@@ -2,7 +2,7 @@
 
 How to drive Daz Studio 6 (6.26.2026.30901 on the user's machine) and Blender 5.x for live checks. The safety rules in
 `AGENTS.md` come first: nothing here permits touching the user's real profiles or content libraries without asking.
-Notes marked "sibling" come from `..\..\DAZ汉化` (`docs/ai/agents/live-testing.md`); the rest were measured here. What
+Notes marked "sibling" come from `..\DAZ汉化` (`docs/ai/agents/live-testing.md`); the rest were measured here. What
 Daz Studio and Blender were measured to do (the probes' findings) is in `platform-facts.md`, by area.
 
 ## Drivers
@@ -10,9 +10,10 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 | What | Command | Exit code |
 |---|---|---|
 | Blender, headless | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` | 0 all ok, 1 a run failed, 2 usage or Blender missing |
-| Daz, isolated instance | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check> \| --then <check.py>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
+| Daz, isolated instance | `cargo xtask daz-run ai\|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then-check <check> \| --then <check.py>] [--then-timeout 120] [--then-at-start] [--keep]` | 0 ok and profile clean, 1 script or check failed, or profile/instance not clean, 2 driver error, 3 a Daz is already running |
 
-The commands for each plan item's acceptance, the probes and the tests on generated data are in `acceptance-commands.md`.
+The commands for each plan item's acceptance, the probes and the tests on generated data are in
+`acceptance-transfer.md` (Ferry's plan items) and `acceptance-ai.md` (mcp's).
 
 - `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
   Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets the mailbox to a temporary folder
@@ -20,7 +21,8 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
   requests in the user's shared mailbox (then `%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the
   same day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
-- `daz-run` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
+- `daz-run` (options of `ai` only: `--prompts`, `--no-listen`, `--repo-scripts`, `--scripts-folder`,
+  `--transfer-scripts`) copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `--job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see
   `platform-facts.md` "Daz Script") and then `done.json`. `tests/daz/harness.js`, copied next to it, has the shared
@@ -29,15 +31,15 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   profile files and removes the instance folder and key (`--keep` leaves them). `summary.json` records all of it.
 - `--then-check <check>` runs `cargo xtask accept daz-check <check> <run folder>` after `done.json`, while Daz is still
   open and idle (at most 120 s; output in `then.txt`); `--then <check.py>` does the same with a Python file of your own.
-  The checks are Rust, `xtask\src\accept\bridge\` (root plan item 68.3); `cargo xtask accept` lists them.
+  The checks are Rust, `xtask\src\accept\transfer\` (root plan item 68.3); `cargo xtask accept` lists them.
 - `daz-run` refuses to start while any Daz runs: never close the user's Daz to make room, ask.
 - A run of `probe_api.dsa` takes about 25 s of script time (Genesis 9 loads in 9 to 13 s); the whole round about 40 s.
 
 ## Daz: isolated instances
 
-- Start: `"C:\Program Files\DAZ 3D\DAZStudio6\DAZStudio.exe" -instanceName Bx<Name> -noPrompt -noCMSWarning [file]`.
-  The instance has its own folder `%APPDATA%\DAZ 3D\Studio6 [Bx<Name>]` (with a space) and its own registry key
-  `HKCU\Software\DAZ\Studio6[Bx<Name>]` (no space), including its own `StartupScript.dsa`.
+- Start: `"C:\Program Files\DAZ 3D\DAZStudio6\DAZStudio.exe" -instanceName <prefix><Name> -noPrompt -noCMSWarning [file]`.
+  The instance has its own folder `%APPDATA%\DAZ 3D\Studio6 [<prefix><Name>]` (with a space) and its own registry key
+  `HKCU\Software\DAZ\Studio6[<prefix><Name>]` (no space), including its own `StartupScript.dsa`.
 - A `.dsa` given on the command line runs once the UI is up; the log then says `Script executed successfully: <path>`
   or reports the error. Daz does not exit by itself afterwards.
 - `-noPrompt` makes Daz exit as soon as a dialog window opens (a `DzBasicDialog` such as a script's options dialog;
@@ -48,7 +50,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   without it (sibling).
 - A fresh instance without `-noPrompt` shows the Improvement Program consent prompt. It is the user's choice: leave it
   (sibling).
-- After each round remove every `Studio6 [Bx*]` folder and `Studio6[Bx*]` key you created, and say what was removed
+- After each round remove every `Studio6 [<prefix>*]` folder and `Studio6[<prefix>*]` key you created, and say what was removed
   (`daz-run` does this and lists it in `summary.json`).
 - PowerShell paths containing `[...]` need `-LiteralPath`; otherwise `Copy-Item` and `Test-Path` silently do nothing.
   `-like` patterns treat `[` as a wildcard: compare with `.Contains()`.
@@ -90,7 +92,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.6 LTS since 2026-12-16 and
   5.3.1 since 2026-12-08, both with Python 3.13.13; earlier rounds ran 5.2.3 or 5.2.5 and 5.3.0). 5.2 is unpacked from
   the official zip (no MSI record; the 5.2.5 backup `Blender 5.2.5-old` was removed on 2026-12-17 with the user's
-  approval, and DazBlenderMCP's `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has profiles for 5.2 and 5.3 (Ferry 0.4.0 installed in both since 2026-12-11).
+  approval, and `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has profiles for 5.2 and 5.3 (Ferry 0.4.0 installed in both since 2026-12-11).
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
 - The extension under test: `cargo xtask blender-run` assembles `blender/ropeway` (at the repository root) plus the compiled module

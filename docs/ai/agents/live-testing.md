@@ -92,7 +92,8 @@ The commands for each plan item's acceptance, the probes and the tests on genera
 - Installed: `C:\Program Files\Blender Foundation\Blender 5.2\` and `...\Blender 5.3\` (5.2.6 LTS since 2026-12-16 and
   5.3.1 since 2026-12-08, both with Python 3.13.13; earlier rounds ran 5.2.3 or 5.2.5 and 5.3.0). 5.2 is unpacked from
   the official zip (no MSI record; the 5.2.5 backup `Blender 5.2.5-old` was removed on 2026-12-17 with the user's
-  approval, and `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has profiles for 5.2 and 5.3 (Ferry 0.4.0 installed in both since 2026-12-11).
+  approval, and `Blender 5.2.3-old` on 2026-12-16), 5.3 is the MSI. The user has
+  profiles for 5.2 and 5.3 (both have the Ropeway extension 0.5.0 since 2026-12-24, plan item 74).
 - Headless runs: `blender.exe -b --factory-startup --python-exit-code 1 --python <script> -- <args>`, with
   `BLENDER_USER_RESOURCES` set to a temporary folder for that process only (`cargo xtask blender-run` does both).
 - The extension under test: `cargo xtask blender-run` assembles `blender/ropeway` (at the repository root) plus the compiled module

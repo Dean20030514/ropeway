@@ -33,7 +33,7 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 9–10 | 71、72 | 一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
+| 10 | 72 | 一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
 | 12 | 74 | 真实环境换成合并后的产品 | 每一步在对话里问，UAC 由用户点 |
 
@@ -51,6 +51,7 @@ AI 操作（原 DazBlenderMCP）：
 | B6 | 身材滑块全勾时的导入和播放性能（需求 1–2） | 没变 | 中 |
 | B2、B4 | 灯光从 Blender 回 DAZ；色调映射更像 Iray（需求都是 0） | 没变 | 中 |
 | B8 | 用真实的面捕录制、Mixamo FBX 核对 | 等用户提供文件 | 小 |
+| HD | 查 Ferry 8.3 的 HD 检查（`check_hd.py`）为什么有点超限 | 2026-12-23 第 71 项时发现：Blender 5.2.6 和 5.3.1 里姿势归零后，161 万个点有 16 个差到 0.0038 cm（限 0.001 cm）；导入时写进去的误差仍是 0.00004 cm。第 71 项之前的扩展结果一样，从什么时候开始的没查。肉眼看不出 | 小：先查是检查没归零干净还是扩展的事 |
 | s | 对照下一版 MCP 规范 | 2027-03-30 才出，之前不用做 | 小 |
 | 维护 | 清理 `bridge\work`（2.7 GB，其中 `daz-runs` 2.6 GB） | 依赖、Rust、Blender 都是最新稳定版（`libc` 2026-12-23 升到 0.2.192）。`bridge\work\target.old56`、`mcp\build\rust.old56` 已经不在了 | 小；清单先给用户看 |
 
@@ -63,7 +64,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ### 剩下的非 Rust 代码（全局约定每轮列出；非空行，2026-12-23 数）
 
 - 已排进规划：五个 `.cmd` 68 行（72）。（mcp 插件的 C++ 信箱核心第 69 项已换成 Rust。）
-- 调宿主 API，留原语言：两个 Blender 扩展 13,704 行 Python（加随扩展发的 `src/dbmcp` 220 行）；DAZ 端脚本 8,819 行；DAZ 插件的 C++/Qt 约 850 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
+- 调宿主 API，留原语言：Blender 扩展 13,931 行 Python（第 71 项起是一个）；DAZ 端脚本 8,819 行；DAZ 插件的 C++/Qt 约 850 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
 - 参照只能是 Python：mcp `test_toml_cases.py` 158 行。
 
 ## 规划项（按顺序）
@@ -107,12 +108,12 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - mcp 2026-12-05：`protocol/SPEC.md` 各自一份（同日再确认“继续各自一份”）；信箱文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`。第 69 项已经改掉。
   - mcp 2026-12-07：发布包带三个 `.cmd`；服务器装到 `%USERPROFILE%\.dazblendermcp\server`。
   - 根目录 2026-12-17（AJ、AL）：两个子目录并列，两边各留规划，两个会话并行。
-  - bridge AGENTS.md 里给 mcp 用的公共接口，合并后变成内部接口，那一节要改写。
+  - bridge AGENTS.md 里给 mcp 用的公共接口：Blender 端的第 71 项起是同一个扩展里的内部接口，那一节已改写；DAZ 端的照旧列着。
   - bridge 补：
     - Ferry 2026-12-05：用自己的 C++ 插件做通道，信箱规格在 Ferry 的 `format/SPEC.md`；复制 Ferry 自己编的 DLL 的长期许可；DAZ 端界面留英文，由 DAZ汉化 翻译（这一条建议保留）。
     - Ferry 2026-12-07 还有：不做 DIM 包；扩展只经 GitHub Releases 发；GPLv3 第 7 条例外，发布包带编好的 DLL。
     - Ferry 2026-12-08 还有：第一个公开版本 0.3.0（由第 66 项的版本规则替代）；提交用 GitHub 的 noreply 地址（第一次推送前改写历史）；不可变的 release；不做代码签名。
-    - Ferry 2026-12-17（第 29 项）：编译模块直接放进扩展文件夹，一个 zip 里同时带 `.pyd` 和 `.abi3.so`，不用 wheel。第 71 项要明说保留还是改。
+    - Ferry 2026-12-17（第 29 项）：编译模块直接放进扩展文件夹，一个 zip 里同时带 `.pyd` 和 `.abi3.so`，不用 wheel。第 71 项定：保留。
 - 各项共同的做法：
   - 每合一样，就在根目录的最终位置做出合并后的那一份。同一次改动里删掉两边的旧实现、测试和文档里的旧用法（全局约定：不留两套并行的实现）。`mcp\`、`bridge\` 里剩下的，由最后一项挪完。
   - 每项开工前照旧调研（GitHub、论坛）。做法和验收开工时可以细化，改范围要先问。
@@ -223,20 +224,10 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - `daz\plugin` 编出 `dsp_Ropeway.dll`，两边原来的两个 DLL 不再有；Ferry 的 DAZ 脚本在 `daz\scripts`，装到 `Scripts\Ropeway`；所有版本号是 0.5.0（没有发布）。原来的范围、用户的答复、检查和合并前后的启动时间、内存在 `history.md`。
 - 真实环境没有换：装着的仍是旧版的两个 DLL 和旧脚本文件夹，到第 74 项一起换。新旧 DLL 不能同时在 `plugins` 里。
 
-### 71. 一个 Blender 扩展（原第 65 项的 Blender 部分）
+### 71. 一个 Blender 扩展（已完成，2026-12-23）
 
-- 范围：
-  - `dazblender_mcp`、`dbb_bridge` 合成一个扩展，id 照第 66 项定的。
-  - mcp 的工具改成直接调扩展里的模块，不再按 `bl_ext.user_default.dbb_bridge` 去找。
-  - 两个扩展的监听合成一个以后，去掉信箱核心里的 `part` 和 `spec\MAILBOX.md` M6 里说它的那句（第 70 项只去掉了 DAZ 插件用的那一半）。
-  - 编译模块（`mailbox.pyd`、`dbb_format.pyd`）合成一个还是留两个，开工时量了再定；同时明说 Ferry 2026-12-17 的裁决（一个 zip 里带 `.pyd` 和 `.abi3.so`，不用 wheel）保留还是改。
-- bridge 补：
-  - Linux：合并后的扩展在 Linux 的检查里也要能载入。mcp 的 `mailbox.pyd` 要有 Linux 版，或者在 Windows 以外不导入它。
-  - 新旧扩展同时启用会注册失败（操作符 id 相同）。快捷键按操作符 id 认，id 不改就保得住；偏好要在卸旧扩展之前读出来（见第 66 项）。
-- 验收：
-  - 两边的 Blender 实测：mcp 的 3、4b、5a–5d、9a、11、13、22、29、46、51；Ferry 照它的验收命令。
-  - 旧扩展还在时的行为（第 72 项负责卸掉它）。
-- 代价：Blender 换扩展 id 等于装一个新扩展，偏好设置带不过去（调研第二十七节），要在用户文档里写清楚。
+- `blender\ropeway`（id `ropeway`，名字 Ropeway）：两边原来的两个扩展不再有；一个监听、一个编译模块 `dbb_format`、侧栏一个标签。`blender -b --command dbmcp` 改成 `--command ropeway`。原来的范围、检查和实测在 `history.md`。
+- 真实环境没有换：Blender 5.2、5.3 里装着的仍是旧版的两个扩展，到第 74 项一起换。旧扩展还启用着时新扩展不工作，侧栏写明是哪一个。
 
 ### 72. 一个安装程序和发布包（原第 58 项）
 
@@ -248,7 +239,10 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - 不是发布：只改安装程序和发布包的构建。
 - bridge 补（迁移和清单）：
   - 脚本在用户的内容库里（`My Library\Scripts\DazBlenderBridge`），删或写都算写内容库，每次都问。先按 `install.json` 里的 SHA-256 比对：0.4.0 的安装程序覆盖时不查用户改过没有。
-  - 扩展：记录里没有配置路径，经记下的每个 `blender.exe` 去卸；要留偏好就先复制出来。
+  - 扩展：记录里没有配置路径，经记下的每个 `blender.exe` 去卸；要留偏好就先复制出来。第 71 项量到的：
+    - 旧扩展的偏好（Ferry 的 `content_dir`、`listen_for_daz`，mcp 的监听开关）只有在旧扩展启用着、它的偏好类还注册着的时候读得到：先读，再卸，再写进 `ropeway` 的偏好。`extension_path_user` 的数据也跟着扩展 id 走。
+    - 不能在 `ropeway` 自己的 `register()` 里卸旧扩展；由安装程序在另起的 Blender 里做，做完那个 Blender 就退出。
+    - 现在两个安装程序装的是同一个 `ropeway-<版本>.zip`，碰到启用着的旧扩展只在结果里写明要用户自己卸；`status`、`diagnose` 也报。合成一个安装程序时换成直接迁移。
   - 旧 DLL：删要用户每次同意（长期许可只管把新编的 DLL 复制进去）；也告诉 DAZ汉化，它的 `Zh*` 实例载入这些 DLL。
   - 记录：新记录写好、迁移成功后才删 `%LOCALAPPDATA%\Ferry\install.json`；在那之前 `status`、`diagnose` 要报出旧的那份。
   - 旧信箱文件夹有两个：`<GetTempPath>\DazBlenderBridge\mailbox` 和 `%USERPROFILE%\.dazblendermcp\mailbox`（第 69 项）。
@@ -257,7 +251,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
     - `status`、`diagnose` 看到旧文件夹里还有新鲜的在场记录，就报“这一头还是旧版，两边互相看不见”。只更新了一头时，用户看到的只是“对方没在接收”，这条是唯一的线索。
     - 环境变量 `DBB_MAILBOX`、`DBMCP_MAILBOX` 设着的话提醒改名：新版照认。
   - 卸载时，新信箱 `%USERPROFILE%\.ropeway\mailbox` 没有程序监听才删。现在两个卸载程序都留着它，因为另一样可能还在用。
-  - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。第 69 项起两边的表也核对编进插件的 crate；Ferry 扩展里的 `dbb_format.pyd`（第 29 项起，带 PyO3）还没有核对，也没有列进表里，合表时补上。
+  - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。第 69 项起两边的表也核对编进插件的 crate；第 71 项起也核对编进扩展的 `dbb_format` 的 crate（带 PyO3）。
 - 验收：
   - mcp 的 `accept install 6`；
   - Ferry 的 `cargo test -p ferry-install`（含 `--ignored`），以及 `cargo xtask accept release`（在 `bridge\` 里）合并后的等价验收；
@@ -289,7 +283,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 70 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 71 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。

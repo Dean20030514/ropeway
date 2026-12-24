@@ -8,16 +8,16 @@ and the switch for running AI-written Python, off at every start (rule B5)."""
 import bpy
 
 from .. import listen
+from ..language import draw_text
 
-# Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
+# names, descriptions and fixed labels in Simplified Chinese (language.py)
 TRANSLATIONS = {
-    ("*", "AI Assistants"): "AI 助手",
-    ("Operator", "Allow AI Python (This Session)"): "允许 AI 运行 Python（本次会话）",
-    ("*", "Allow AI Python (This Session)"): "允许 AI 运行 Python（本次会话）",
-    ("*", "Let AI assistants run Python code in this Blender until it closes; their client still asks you "
-          "before each call"): "让 AI 助手在这个 Blender 关闭前可以运行 Python 代码；它们的客户端每次调用前仍会问你",
-    ("*", "AI Python is allowed until Blender closes"): "关闭 Blender 前都允许 AI 运行 Python",
-    ("*", "AI Python is off"): "AI 运行 Python 已关闭",
+    "AI Assistants": "AI 助手",
+    "Allow AI Python (This Session)": "允许 AI 运行 Python（本次会话）",
+    ("Let AI assistants run Python code in this Blender until it closes; their client still asks you "
+     "before each call"): "让 AI 助手在这个 Blender 关闭前可以运行 Python 代码；它们的客户端每次调用前仍会问你",
+    "AI Python is allowed until Blender closes": "关闭 Blender 前都允许 AI 运行 Python",
+    "AI Python is off": "AI 运行 Python 已关闭",
 }
 
 
@@ -51,7 +51,7 @@ class DBMCP_PT_panel(bpy.types.Panel):
         col = layout.column(align=True)
         col.label(text="Listening" if listening else "Not listening", icon="CHECKMARK" if listening else "X")
         if listening:
-            col.label(text=f"pid {listen.state['listener'].pid}")
+            draw_text(col, context, f"process {listen.state['listener'].pid}")
         on = listen.state["allow_python"]
         layout.operator(DBMCP_OT_allow_python.bl_idname, depress=on, icon="CONSOLE")
         layout.label(text="AI Python is allowed until Blender closes" if on else "AI Python is off",

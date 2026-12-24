@@ -22,6 +22,7 @@ from mathutils import Matrix
 
 from . import importer, rigify_rig
 from .dbb_format import facecap
+from .language import some
 
 LINEAR = 1  # Keyframe.interpolation 'LINEAR' as foreach_set takes it
 DAZ_TO_BLENDER = Matrix(((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)))  # Daz +Y up, +Z forward
@@ -52,17 +53,13 @@ def write_keys(obj, path, index, frames, values):
     return len(frames)
 
 
-def _shown(items, limit=6):
-    return ", ".join(items[:limit]) + (", ..." if len(items) > limit else "")
-
-
 def head_channels(rig, rotations):
     """{bone: (data path, [values per channel])} turning neck1, neck2 and head by the Daz-axes `rotations` relative
     to the chest; or a reason why not."""
     names = [b for b, _ in facecap.HEAD_SPLIT]
     missing = [b for b in names if b not in rig.pose.bones]
     if missing:
-        return f"no {_shown(missing)} bones: head rotation needs Genesis 9's neck1, neck2 and head"
+        return f"no {some(missing)} bones: head rotation needs Genesis 9's neck1, neck2 and head"
     if any(rig.pose.bones[b].constraints.get(rigify_rig.CONSTRAINT) for b in names):
         return "a Rigify rig poses the neck and head: head rotation is left out (key its neck and head controls)"
     fractions = [f for _, f in facecap.HEAD_SPLIT]
@@ -105,10 +102,10 @@ def import_capture(context, rig, path, start_frame, swap_sides=False, neutral_ro
         cap = facecap.swap_sides(cap)
     warnings = []
     if cap["unknown"]:
-        warnings.append(f"{len(cap['unknown'])} columns are not ARKit names, left out: {_shown(cap['unknown'])}")
+        warnings.append(f"{len(cap['unknown'])} columns are not ARKit names, left out: {some(cap['unknown'])}")
     absent = sorted(n for n in cap["names"] if n not in layer)
     if absent:
-        warnings.append(f"{len(absent)} names have no slider on {rig.name}, left out: {_shown(absent)}")
+        warnings.append(f"{len(absent)} names have no slider on {rig.name}, left out: {some(absent)}")
     if cap["eyes"]:
         warnings.append("Eye rotation columns are not used: the eyes follow the eyeLook names")
     scene = context.scene

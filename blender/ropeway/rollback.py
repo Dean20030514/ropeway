@@ -66,9 +66,9 @@ def import_package(snapshot, folder, context, **options):
     # sliders are left whole: the figure's list of them would name what taking the new bones and drivers away removes
     partly = not isinstance(error, importer.ImportError_) and updates(folder)
     problems = snapshot.restore(rigs=not partly)
-    why = f"{type(error).__name__}: {error}"
+    why = str(error) if isinstance(error, importer.ImportError_) else f"{type(error).__name__}: {error}"
     if problems:
-        raise Failed(why, "could not put back: " + "; ".join(problems), False) from error
+        raise Failed(why, f"could not put back: {'; '.join(problems)}", False) from error
     if partly:
         raise Failed(why, "new data-blocks and the scene settings were put back, but the figures it updates may be "
                           "partly changed", False) from error

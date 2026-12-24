@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–78 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–79 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -858,6 +858,27 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 6. `ai\edit.py` 解析属性路径，`ai\transfer.py` 选导出种类（草稿建议留在 Python，用户选了也换，AX）。
 
 验收：换前换后同样的输入，输出逐位相同（骨骼、贴图的 PNG 哈希、驱动器表达式的文字、滑块值）；故意改动一处算法，对照会变红。
+
+### 79. Blender 的提示全说中文（简1）（2026-12-24 完成）
+
+- 所有译文归到两处：名称、说明、固定标签在各模块的 `TRANSLATIONS`（`{英文: 中文}`），由 `language.register` 一次登记到 `*` 和 `Operator` 两个上下文、`zh_HANS` 和 `zh_Hans` 两种语言代码（中文 Windows 上语言设成“自动”时 Blender 用后一个，以前整个扩展都是英文）；拼出来的消息在新的 `language.py` 的 `MESSAGES`，按整句登记（约 400 句），显示时才换成中文。
+- 结果、错误、警告、现场捕捉、弹窗、侧栏、`poll` 提示都有中文，包括编译模块（`crates\dbb-format`）和 DAZ 端脚本报来的。AI 工具、控制台、给 DAZ 的答复仍是英文。Python 和 Windows 自己的报错保留原文，只译常见的三种（找不到文件、没有权限、磁盘满）。
+- 侧栏的长文字自动换行，中文按字断行、标点不放行首（5.3 用 Blender 自带的多行标签，5.2 自己量宽度）。
+- 统一了几处措辞：“还有 N 个”的写法（`language.some`）；警告数写成 `(warnings: N)`；导入时自己检查出的问题不再带异常类名。
+- Blender 自带译文的词以它为准：姿态、姿态名称、运动。《安装与使用》里引用的界面文字在第 81 项一起核对。
+- 测试：
+  - `tests\test_language.py`（11 个）：从扩展、编译模块、DAZ 脚本的源码里取出每条能显示的消息，填上样例后不能剩下英文；固定文字都在表里；占位符和中文对得上；手算的整句、换行样例。
+  - `tests\blender\test_language_synth.py`（两个版本）：注册的 216 段文字（操作、面板、属性、枚举项的名字和说明）在 `zh_HANS` 和“自动”下都查得到中文；报错是中文，给 DAZ 的答复是英文；侧栏每行是中文；切回英文后全是英文。
+  - 负向对照：删一条消息、删一个标签、只登记 `*`、不登记 `zh_Hans`、不检查行首标点，各让对应的测试变红。
+- 截图看过（5.2.6 和 5.3.1，一次性配置）：侧栏、导出对话框、弹窗、偏好设置都是中文，长句断行正常。扩展列表里的一句英文简介来自 `blender_manifest.toml`，Blender 不译它。
+
+原来的范围和验收（从规划挪来）：
+
+- 按钮和菜单的译文登记在正确的上下文；语言设成“自动”时也有中文。
+- 操作结果、错误、警告、现场捕捉的消息都有中文。给 AI 工具、日志和 DAZ 的仍是英文。
+- 加测试：界面文字都有译文、上下文对、占位符前后一致，漏一条就变红。
+
+验收：两个版本、中文界面，每类文字在程序里看一眼（截图）；测试的负向对照。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

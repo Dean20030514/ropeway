@@ -31,250 +31,251 @@ from bpy_extras.io_utils import ImportHelper
 from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, rigify_rig, \
     rollback, shapes
 from .dbb_format import ifacialmocap, retarget
+from .language import draw_text, ui
 
-# Simplified Chinese UI strings (Blender picks them when the interface language is Chinese); __init__.py has the
-# preferences'
+# Simplified Chinese for the names, descriptions and fixed texts below (language.py: the other messages)
 TRANSLATIONS = {
-    ("*", "Daz Exchange Package (manifest.json)"): "Daz 交换包 (manifest.json)",
-    ("Operator", "Import Daz Exchange Package"): "导入 Daz 交换包",
-    ("*", "Import Daz Exchange Package"): "导入 Daz 交换包",
-    ("*", "Import a package written by Ropeway's Daz script"): "导入 Ropeway 的 Daz 脚本写出的交换包",
-    ("*", "Apply Daz Pose"): "套用 Daz 姿势",
-    ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
-    ("*", "Subdivision"): "细分",
-    ("*", "Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
-          "where the package has one"): "Daz 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
-    ("*", "Animation"): "动画",
-    ("*", "Key the animation of Daz Studio's play range where the package has one"):
-        "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
-    ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
-    ("*", "Set Active Camera"): "设为当前相机",
-    ("*", "Set World and Exposure"): "设置世界环境和曝光",
-    ("*", "Light the scene with the package's Iray environment as its world, and give it the exposure of "
-          "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
-    ("*", "Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
-          "else the first) and its render size the scene's"):
-        "把交换包里的相机设为场景相机（Daz Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
-    ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
-          "re-timed to the scene's frame rate)"):
+    "Daz Exchange Package (manifest.json)": "DAZ 交换包 (manifest.json)",
+    "Import Daz Exchange Package": "导入 DAZ 交换包",
+    "Import from Daz Studio": "从 DAZ Studio 导入",  # one-click import's undo step (link.py)
+    "Import from Daz Studio (failed)": "从 DAZ Studio 导入（失败）",
+    "Import a package written by Ropeway's Daz script": "导入 Ropeway 的 DAZ 脚本写出的交换包",
+    "Apply Daz Pose": "套用 DAZ 姿势",
+    "Pose the armature as it was in Daz Studio": "按 DAZ Studio 里的姿势摆好骨架",
+    "Subdivision": "细分",
+    ("Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
+     "where the package has one"): "DAZ 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
+    "Animation": "动画",
+    "Key the animation of Daz Studio's play range where the package has one":
+        "交换包带有动画时，按 DAZ Studio 播放范围逐帧打关键帧",
+    "Use Daz Frame Rate": "使用 DAZ 帧率",
+    "Set Active Camera": "设为当前相机",
+    "Set World and Exposure": "设置世界环境和曝光",
+    ("Light the scene with the package's Iray environment as its world, and give it the exposure of "
+     "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
+    ("Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
+     "else the first) and its render size the scene's"):
+        "把交换包里的相机设为场景相机（DAZ Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
+    ("Give the scene the package's frame rate, frame range and current frame (else the animation is "
+     "re-timed to the scene's frame rate)"):
         "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
-    ("*", "Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
-          "constraints, IK, a Rigify rig); Daz takes the frame rate and range"):
-        "把帧范围内每一帧的姿势写出（带动骨骼的一切都算：关键帧、约束、IK、Rigify 控制骨架）；Daz 会改用这里的帧率和范围",
-    ("*", "Scene Frame Range"): "场景帧范围",
-    ("*", "Export the scene's frame range (its preview range when that is on)"):
+    ("Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
+     "constraints, IK, a Rigify rig); Daz takes the frame rate and range"):
+        "把帧范围内每一帧的姿势写出（带动骨骼的一切都算：关键帧、约束、IK、Rigify 控制骨架）；DAZ 会改用这里的帧率和范围",
+    "Scene Frame Range": "场景帧范围",
+    "Export the scene's frame range (its preview range when that is on)":
         "导出场景的帧范围（开启预览范围时用预览范围）",
-    ("*", "First frame to export"): "导出的第一帧",
-    ("*", "Last frame to export"): "导出的最后一帧",
-    ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
-    ("Operator", "Export to Daz"): "导出到 Daz",
-    ("*", "Export to Daz"): "导出到 Daz",
-    ("*", "Write a shape key as a Daz morph and the pose as a Daz pose preset"):
-        "把形态键写成 Daz 形变、把姿势写成 Daz 姿势预设",
-    ("*", "A content directory mapped in Daz Studio; morphs and poses are saved inside it"):
-        "Daz Studio 里已登记的内容目录；形变和姿势存到这里",
-    ("*", "Package Folder"): "交换包文件夹",
-    ("*", "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json"):
-        "写出文件清单的位置；在 Daz 里运行 Load from Blender 并选它的 manifest.json",
-    ("*", "Shape Key"): "形态键",
-    ("*", "Shape key to write as a Daz morph (empty: none)"): "要写成 Daz 形变的形态键（留空则不写）",
-    ("*", "Morph Group"): "形变分组",
-    ("*", "Daz property group of the morph slider"): "形变滑块在 Daz 里的属性分组",
-    ("*", "Pose"): "姿势",
-    ("*", "Write the armature's pose and the Daz sliders' values as a Daz pose preset"):
-        "把骨架的姿势和 Daz 滑块的值写成 Daz 姿势预设",
-    ("*", "Pose Name"): "姿势名称",
-    ("*", "Bake Sculpted Detail"): "烘焙雕刻细节",
-    ("*", "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials"):
+    "First frame to export": "导出的第一帧",
+    "Last frame to export": "导出的最后一帧",
+    "Daz Morph and Pose": "DAZ 形变和姿势",
+    "Export to Daz": "导出到 DAZ",
+    "Write a shape key as a Daz morph and the pose as a Daz pose preset":
+        "把形态键写成 DAZ 形变、把姿势写成 DAZ 姿势预设",
+    "A content directory mapped in Daz Studio; morphs and poses are saved inside it":
+        "DAZ Studio 里已登记的内容目录；形变和姿势存到这里",
+    "Package Folder": "交换包文件夹",
+    "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json":
+        "写出文件清单的位置；在 DAZ 里运行 Load from Blender 并选它的 manifest.json",
+    "Shape Key": "形态键",
+    "Shape key to write as a Daz morph (empty: none)": "要写成 DAZ 形变的形态键（留空则不写）",
+    "Morph Group": "形变分组",
+    "Daz property group of the morph slider": "形变滑块在 DAZ 里的属性分组",
+    "Pose": "姿态",
+    "Write the armature's pose and the Daz sliders' values as a Daz pose preset":
+        "把骨架的姿势和 DAZ 滑块的值写成 DAZ 姿势预设",
+    "Pose Name": "姿态名称",
+    "Bake Sculpted Detail": "烘焙雕刻细节",
+    "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials":
         "把多级精度修改器上雕刻的细节烘焙成人物各材质的置换贴图",
-    ("*", "Map Size"): "贴图尺寸",
-    ("*", "Width and height of each displacement map"): "每张置换贴图的宽高",
-    ("Operator", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
-    ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
-    ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
+    "Map Size": "贴图尺寸",
+    "Width and height of each displacement map": "每张置换贴图的宽高",
+    "Add Rigify Control Rig (Daz)": "添加 Rigify 控制骨架 (DAZ)",
+    "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following":
         "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
-    ("Operator", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
-    ("*", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
-    ("*", "Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
-          "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
-        "逐帧给 Rigify 控制器打关键帧，重现 Daz 骨骼上的动画；四肢留在 FK（与原动画一致），IK 控制器在关节处对齐；"
-        "Daz 骨骼自己的关键帧被静音",
-    ("*", "Send to Daz Studio"): "发送到 Daz Studio",
-    ("*", "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)"):
-        "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
-    ("Operator", "Send to Daz"): "发送到 Daz",
-    ("*", "Send to Daz"): "发送到 Daz",
-    ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) "
-          "to Daz Studio and ask it to load them"):
-        "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 Daz Studio 并让它载入",
-    ("*", "Selected Cameras"): "选中的相机",
-    ("*", "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them"):
-        "同时发送选中的相机：Daz Studio 更新同名的相机，没有就新建",
-    ("*", "Daz Cameras"): "Daz 相机",
-    ("Operator", "Export Cameras to Daz"): "导出相机到 Daz",
-    ("*", "Export Cameras to Daz"): "导出相机到 Daz",
-    ("*", "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"):
-        "把选中的相机发到 Daz Studio：更新同名的相机，没有就新建",
-    ("*", "Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame rate "
-          "and range"):
-        "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；Daz 会改用这里的帧率和范围",
-    ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
-        "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
-    ("*", "Waiting for Daz Studio to load it"): "等 Daz Studio 载入",
-    ("*", "No Daz content directory yet: Send to Daz asks"): "还没有 Daz 内容目录：发送到 Daz 时会问",
-    ("*", "Listening"): "正在接收",
-    ("*", "Not listening"): "未在接收",
-    ("*", "Versions differ: install both sides from one Ropeway release"):
+    "Transfer Daz Animation to Rigify (Daz)": "把 DAZ 动画转到 Rigify (DAZ)",
+    ("Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
+     "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
+        "逐帧给 Rigify 控制器打关键帧，重现 DAZ 骨骼上的动画；四肢留在 FK（与原动画一致），IK 控制器在关节处对齐；"
+        "DAZ 骨骼自己的关键帧被静音",
+    "Send to Daz Studio": "发送到 DAZ Studio",
+    "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)":
+        "让 DAZ Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
+    "Send to Daz": "发送到 DAZ",
+    ("Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) "
+     "to Daz Studio and ask it to load them"):
+        "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 DAZ Studio 并让它载入",
+    "Selected Cameras": "选中的相机",
+    "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them":
+        "同时发送选中的相机：DAZ Studio 更新同名的相机，没有就新建",
+    "Daz Cameras": "DAZ 相机",
+    "Export Cameras to Daz": "导出相机到 DAZ",
+    "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them":
+        "把选中的相机发到 DAZ Studio：更新同名的相机，没有就新建",
+    ("Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame rate "
+     "and range"):
+        "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；DAZ 会改用这里的帧率和范围",
+    "Import what Daz Studio's Send to Blender sends, without File > Import":
+        "自动导入 DAZ Studio 的 Send to Blender 发来的交换包，不用 File > Import",
+    "Listening": "正在接收",
+    "Not listening": "未在接收",
+    "Versions differ: install both sides from one Ropeway release":
         "两端版本不同：请用同一个 Ropeway 发布包重装两端",
-    ("*", "Import Daz Package..."): "导入 Daz 交换包...",
-    ("*", "Daz Clothing"): "Daz 服装",
-    ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
-    ("*", "Export Clothing to Daz"): "导出服装到 Daz",
-    ("*", "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"):
-        "把网格作为服装发到 Daz Studio，由 Daz 的 Transfer Utility 穿到人物身上",
+    "Import Daz Package...": "导入 DAZ 交换包...",
+    "Daz Clothing": "DAZ 服装",
+    "Export Clothing to Daz": "导出服装到 DAZ",
+    "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility":
+        "把网格作为服装发到 DAZ Studio，由 DAZ 的 Transfer Utility 穿到人物身上",
     # own words, not Blender's ("Projection" is the camera's): add-on translations apply everywhere
-    ("*", "Daz Figure"): "Daz 人物",
-    ("*", "The Daz figure the clothing is for (an imported figure at its rest pose)"):
-        "服装要穿到的 Daz 人物（导入的人物，处在静止姿势）",
-    ("*", "Weight Projection"): "权重来源",
-    ("*", "Where Daz takes the clothing's bone weights from"): "Daz 从哪里给服装取骨骼权重",
-    ("*", "Weights from the nearest part of the figure: clothing that hugs the body"):
+    "Daz Figure": "DAZ 人物",
+    "The Daz figure the clothing is for (an imported figure at its rest pose)":
+        "服装要穿到的 DAZ 人物（导入的人物，处在静止姿势）",
+    "Weight Projection": "权重来源",
+    "Where Daz takes the clothing's bone weights from": "DAZ 从哪里给服装取骨骼权重",
+    "Weights from the nearest part of the figure: clothing that hugs the body":
         "取人物身上最近处的权重：适合贴身衣物",
-    ("*", "Tight Bodysuit"): "紧身连体衣",
-    ("*", "Daz's tight bodysuit template"): "Daz 的紧身连体衣模板",
-    ("*", "Loose Bodysuit"): "宽松连体衣",
-    ("*", "Daz's loose bodysuit template: shirts and jackets that stand off the body"):
-        "Daz 的宽松连体衣模板：离身体有距离的衬衫、外套",
-    ("*", "Tight Dress"): "紧身连衣裙",
-    ("*", "Daz's tight dress template: weights bridge the legs"): "Daz 的紧身连衣裙模板：两腿之间的权重连起来",
-    ("*", "Loose Dress or Skirt"): "宽松连衣裙或裙子",
-    ("*", "Daz's loose dress template: skirts and dresses hang between the legs"):
-        "Daz 的宽松连衣裙模板：裙子和连衣裙在两腿之间自然垂下",
-    ("*", "Footwear"): "鞋",
-    ("*", "Daz's footwear template"): "Daz 的鞋模板",
-    ("*", "Long Gloves"): "长手套",
-    ("*", "Daz's long gloves template"): "Daz 的长手套模板",
-    ("*", "Save as Daz Asset"): "存成 Daz 资产",
-    ("*", "Daz Mesh Smoothing"): "DAZ 网格平滑",
-    ("*", "Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
-          "poses and pushes it out of the figure (Iray renders it)"):
+    "Tight Bodysuit": "紧身连体衣",
+    "Daz's tight bodysuit template": "DAZ 的紧身连体衣模板",
+    "Loose Bodysuit": "宽松连体衣",
+    "Daz's loose bodysuit template: shirts and jackets that stand off the body":
+        "DAZ 的宽松连体衣模板：离身体有距离的衬衫、外套",
+    "Tight Dress": "紧身连衣裙",
+    "Daz's tight dress template: weights bridge the legs": "DAZ 的紧身连衣裙模板：两腿之间的权重连起来",
+    "Loose Dress or Skirt": "宽松连衣裙或裙子",
+    "Daz's loose dress template: skirts and dresses hang between the legs":
+        "DAZ 的宽松连衣裙模板：裙子和连衣裙在两腿之间自然垂下",
+    "Footwear": "鞋",
+    "Daz's footwear template": "DAZ 的鞋模板",
+    "Long Gloves": "长手套",
+    "Daz's long gloves template": "DAZ 的长手套模板",
+    "Save as Daz Asset": "存成 DAZ 资产",
+    "Daz Mesh Smoothing": "DAZ 网格平滑",
+    ("Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
+     "poses and pushes it out of the figure (Iray renders it)"):
         "给穿好的服装加 DAZ 的网格平滑（DAZ 自带服装都有）：摆姿势时把服装抚平并推出身体（Iray 渲染时生效）",
-    ("*", "Daz Smoothing Type"): "DAZ 平滑类型",
-    ("*", "Base Shape Matching"): "保持原形（Base Shape Matching）",
-    ("*", "Keeps the clothing's own shape, as Daz's own clothing does"): "保持服装原来的形状，DAZ 自带服装用这种",
-    ("*", "Generic (Daz)"): "通用（Generic）",
-    ("*", "Plain smoothing: evens out a low-poly mesh but changes its shape"): "普通平滑：能抚平低面数网格，但会改变形状",
-    ("*", "Daz Smoothing Iterations"): "DAZ 平滑迭代次数",
-    ("*", "Collide with the Daz Figure"): "与 DAZ 人物碰撞",
-    ("*", "Push the clothing out of the figure it is fitted to"): "把服装推出所穿的人物",
-    ("*", "Daz Collision Iterations"): "DAZ 碰撞迭代次数",
-    ("*", "Keep Blender's Face Groups"): "保留 Blender 的面组",
-("*", "With a projection template Daz then deforms it differently"): "用投影模板时，DAZ 里的变形也会因此不同",
-    ("*", "Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
-          "selects the figure's bone under it"):
+    "Daz Smoothing Type": "DAZ 平滑类型",
+    "Base Shape Matching": "保持原形（Base Shape Matching）",
+    "Keeps the clothing's own shape, as Daz's own clothing does": "保持服装原来的形状，DAZ 自带服装用这种",
+    "Generic (Daz)": "通用（Generic）",
+    "Plain smoothing: evens out a low-poly mesh but changes its shape": "普通平滑：能抚平低面数网格，但会改变形状",
+    "Daz Smoothing Iterations": "DAZ 平滑迭代次数",
+    "Collide with the Daz Figure": "与 DAZ 人物碰撞",
+    "Push the clothing out of the figure it is fitted to": "把服装推出所穿的人物",
+    "Daz Collision Iterations": "DAZ 碰撞迭代次数",
+    "Keep Blender's Face Groups": "保留 Blender 的面组",
+    "With a projection template Daz then deforms it differently": "用投影模板时，DAZ 里的变形也会因此不同",
+    ("Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
+     "selects the figure's bone under it"):
         "保留服装自己的面组；不勾时 DAZ 换成人物的面组，在 DAZ 里点服装会选中下面的骨骼",
-    ("*", "Daz Content Type"): "DAZ 内容类型",
-    ("*", "The kind of clothing, as Daz's content library sorts it"): "服装种类，DAZ 内容库按它分类",
-    ("*", "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)"):
-        "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
-    ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
-        "Daz 内容目录；勾选“存成 Daz 资产”时穿好的服装存到这里",
-    ("*", "Daz Sliders"): "Daz 滑块",
-    ("*", "Search Sliders"): "搜索滑块",
-    ("*", "Show the sliders whose name contains this text"): "只显示名字里含这段文字的滑块",
-    ("*", "Only Sliders Not at 0"): "只看不为 0 的滑块",
-    ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
-    ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
-    ("*", "Reset Daz Sliders"): "Daz 滑块归零",
-    ("*", "Use Daz Limits"): "使用 Daz 限位",
-    ("*", "Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)"):
-        "在 Daz 开着限位的地方限制骨骼的转动（Daz 面板里可一键开关）",
-    ("Operator", "Toggle Daz Limits"): "开关 Daz 限位",
-    ("*", "Toggle Daz Limits"): "开关 Daz 限位",
-    ("*", "Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"):
-        "关闭或打开人物骨骼的 Daz 关节限位（Rigify 控制器没有限位）",
-    ("*", "Daz Limits On"): "Daz 限位：开",
-    ("*", "Daz Limits Off"): "Daz 限位：关",
-    ("*", "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz"):
-        "把人物的所有 Daz 滑块和 ARKit 名字设为 0，身材滑块回到从 Daz 发来时的身材",
-    ("Operator", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
-    ("*", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
-    ("*", "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"):
-        "把滑块现在给出的身材设为人物的静止身材，如同 Daz 按这个身材发送过来",
-    ("*", "The shape sliders are at the rest shape already"): "身材滑块已经是静止身材",
-    ("Operator", "Unlock Shape"): "解锁身材",
-    ("*", "Unlock Shape"): "解锁身材",
-    ("*", "Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
-          "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
-    ("*", "No slider matches"): "没有符合的滑块",
-    ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
-    ("Operator", "Import Face Capture"): "导入面捕录制",
-    ("*", "Import Face Capture"): "导入面捕录制",
-    ("*", "Import Face Capture..."): "导入面捕录制...",
-    ("*", "Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording"):
+    "Daz Content Type": "DAZ 内容类型",
+    "Wardrobe": "服装",
+    "Shirt": "上衣",
+    "Pant": "裤子",
+    "Skirt": "裙子",
+    "Dress": "连衣裙",
+    "Full-Body": "全身",
+    "Outerwear/Top": "外套/上装",
+    "Outerwear/Bottom": "外套/下装",
+    "Underwear/Top": "内衣/上装",
+    "Underwear/Bottom": "内衣/下装",
+    "Socks": "袜子",
+    "Gloves": "手套",
+    "Headwear": "帽子头饰",
+    "The kind of clothing, as Daz's content library sorts it": "服装种类，DAZ 内容库按它分类",
+    "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)":
+        "让 DAZ 把穿好的服装存进内容目录（People/<人物>/Clothing）",
+    "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it":
+        "DAZ 内容目录；勾选“存成 DAZ 资产”时穿好的服装存到这里",
+    "Daz Sliders": "DAZ 滑块",
+    "Search Sliders": "搜索滑块",
+    "Show the sliders whose name contains this text": "只显示名字里含这段文字的滑块",
+    "Only Sliders Not at 0": "只看不为 0 的滑块",
+    "Show only the sliders that are not at 0": "只显示不为 0 的滑块",
+    "Reset Daz Sliders": "DAZ 滑块归零",
+    "Use Daz Limits": "使用 DAZ 限位",
+    "Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)":
+        "在 DAZ 开着限位的地方限制骨骼的转动（DAZ 面板里可一键开关）",
+    "Toggle Daz Limits": "开关 DAZ 限位",
+    "Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)":
+        "关闭或打开人物骨骼的 DAZ 关节限位（Rigify 控制器没有限位）",
+    "Daz Limits On": "DAZ 限位：开",
+    "Daz Limits Off": "DAZ 限位：关",
+    "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz":
+        "把人物的所有 DAZ 滑块和 ARKit 名字设为 0，身材滑块回到从 DAZ 发来时的身材",
+    "Apply Shape to Rest Pose": "应用身材到静止姿势",
+    "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape":
+        "把滑块现在给出的身材设为人物的静止身材，如同 DAZ 按这个身材发送过来",
+    "Unlock Shape": "解锁身材",
+    ("Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
+     "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
+    "No slider matches": "没有符合的滑块",
+    "Face Capture for Daz Figure (.csv, .txt)": "DAZ 人物的面捕录制 (.csv, .txt)",
+    "Import Face Capture": "导入面捕录制",
+    "Import Face Capture...": "导入面捕录制...",
+    "Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording":
         "用 Live Link Face 的 CSV 或 Face Cap 的 TXT 录制给人物的 ARKit 名字打关键帧",
-    ("*", "Start Frame"): "起始帧",
-    ("*", "Scene frame of the recording's first row"): "录制第一行对应的场景帧",
-    ("*", "Swap Left and Right"): "左右对调",
-    ("*", "Mirror the recording: Left names drive the Right ones, the head turns and tips the other way"):
+    "Start Frame": "起始帧",
+    "Scene frame of the recording's first row": "录制第一行对应的场景帧",
+    "Swap Left and Right": "左右对调",
+    "Mirror the recording: Left names drive the Right ones, the head turns and tips the other way":
         "把录制左右镜像：Left 名字驱动 Right 名字，头部转向和侧倾反过来",
-    ("*", "Neutral Row"): "中性帧校准",
-    ("*", "Measure the face (and head) from one row of the file: the actor's neutral face"):
+    "Neutral Row": "中性帧校准",
+    "Measure the face (and head) from one row of the file: the actor's neutral face":
         "以文件里的某一行（演员的中性表情）为零点量脸部（和头部）",
-    ("*", "Row"): "行",
-    ("*", "Row of the file (1: the first) with the actor's neutral face"): "文件里演员中性表情所在的行（1 为第一行）",
-    ("*", "Head Rotation"): "头部旋转",
-    ("*", "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)"):
+    "Row": "行",
+    "Row of the file (1: the first) with the actor's neutral face": "文件里演员中性表情所在的行（1 为第一行）",
+    "Head Rotation": "头部旋转",
+    "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)":
         "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
-    ("*", "iFacialMocap"): "iFacialMocap",
-    ("*", "Phone"): "手机",
-    ("*", "IP address iFacialMocap shows on the phone"): "iFacialMocap 在手机上显示的 IP 地址",
-    ("*", "Port"): "端口",
-    ("*", "UDP port iFacialMocap sends to (the app's default: 49983)"): "iFacialMocap 发送到的 UDP 端口（应用默认 49983）",
-    ("Operator", "Start Receiving"): "开始接收",
-    ("*", "Start Receiving"): "开始接收",
-    ("*", "Drive the figure's ARKit names live from iFacialMocap on a phone"): "用手机上的 iFacialMocap 实时驱动人物的 ARKit 名字",
-    ("Operator", "Stop Receiving"): "停止接收",
-    ("*", "Stop Receiving"): "停止接收",
-    ("*", "Stop receiving from iFacialMocap (a recording under way becomes keys)"): "停止接收 iFacialMocap（正在录制的内容写成关键帧）",
-    ("Operator", "Record"): "录制",
-    ("*", "Record"): "录制",
-    ("*", "Keep every frame received from now on; they become keys at the current frame when recording stops"):
+    "iFacialMocap": "iFacialMocap",
+    "Phone": "手机",
+    "IP address iFacialMocap shows on the phone": "iFacialMocap 在手机上显示的 IP 地址",
+    "Port": "端口",
+    "UDP port iFacialMocap sends to (the app's default: 49983)": "iFacialMocap 发送到的 UDP 端口（应用默认 49983）",
+    "Start Receiving": "开始接收",
+    "Drive the figure's ARKit names live from iFacialMocap on a phone": "用手机上的 iFacialMocap 实时驱动人物的 ARKit 名字",
+    "Stop Receiving": "停止接收",
+    "Stop receiving from iFacialMocap (a recording under way becomes keys)": "停止接收 iFacialMocap（正在录制的内容写成关键帧）",
+    "Record": "录制",
+    "Keep every frame received from now on; they become keys at the current frame when recording stops":
         "从现在起保留收到的每一帧，停止录制时从当前帧起写成关键帧",
-    ("Operator", "Stop Recording"): "停止录制",
-    ("*", "Stop Recording"): "停止录制",
-    ("*", "Write the frames recorded as keys on the ARKit names"): "把录到的帧写成 ARKit 名字的关键帧",
-    ("Operator", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
-    ("*", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
-    ("*", "Bake ARKit Shape Keys..."): "烘焙 ARKit 形态键...",
-    ("*", "Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
-          "FBX; the figure stays as it is"):
+    "Stop Recording": "停止录制",
+    "Write the frames recorded as keys on the ARKit names": "把录到的帧写成 ARKit 名字的关键帧",
+    "Bake ARKit Shape Keys (Daz)": "烘焙 ARKit 形态键 (DAZ)",
+    "Bake ARKit Shape Keys...": "烘焙 ARKit 形态键...",
+    ("Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
+     "FBX; the figure stays as it is"):
         "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
-    ("*", "Motion for Daz Figure (.bvh, .fbx)"): "Daz 人物的动作文件 (.bvh, .fbx)",
-    ("Operator", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
-    ("*", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
-    ("*", "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's"):
+    "Motion for Daz Figure (.bvh, .fbx)": "DAZ 人物的动作文件 (.bvh, .fbx)",
+    "Load Motion for Daz Figure": "为 DAZ 人物载入动作",
+    "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's":
         "载入 Mixamo（FBX 或 BVH）或其他 BVH 动作，并把它的骨骼和人物的骨骼对应起来",
-    ("*", "Load Motion File..."): "载入动作文件...",
-    ("*", "Motion"): "动作",
-    ("Operator", "Apply Motion"): "套用动作",
-    ("*", "Apply Motion"): "套用动作",
-    ("*", "Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose (its upper "
-          "arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, then takes the keys"):
+    "Load Motion File...": "载入动作文件...",
+    "Motion": "运动",
+    "Apply Motion": "套用动作",
+    ("Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose (its upper "
+     "arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, then takes the keys"):
         "把动作逐帧打成人物自己骨骼的关键帧：先按人物的静止姿势校准（上臂和大腿转到动作文件的方向），髋部位移按髋高缩放；"
         "人物有 Rigify 控制骨架时，关键帧再转到控制骨架上",
-    ("*", "In Place"): "原地",
-    ("*", "Keep the hips over their place: only their up and down moves"): "髋部留在原地：只保留上下移动",
-    ("*", "All Bones"): "所有骨骼",
-    ("*", "List every bone of the motion, not only those not matched"): "列出动作文件的所有骨骼，而不只是没对上的",
-    ("*", "Motion Bone"): "动作骨骼",
-    ("*", "Figure Bone"): "人物骨骼",
-    ("*", "The figure's bone this motion bone moves (empty: none)"): "这根动作骨骼带动的人物骨骼（留空：不带动）",
-    ("*", "Its figure is gone: load the motion again"): "对应的人物已不在场景里：请重新载入动作",
+    "In Place": "原地",
+    "Keep the hips over their place: only their up and down moves": "髋部留在原地：只保留上下移动",
+    "All Bones": "所有骨骼",
+    "List every bone of the motion, not only those not matched": "列出动作文件的所有骨骼，而不只是没对上的",
+    "Motion Bone": "动作骨骼",
+    "Figure Bone": "人物骨骼",
+    "The figure's bone this motion bone moves (empty: none)": "这根动作骨骼带动的人物骨骼（留空：不带动）",
+    "Its figure is gone: load the motion again": "对应的人物已不在场景里：请重新载入动作",
+    **{f"Daz content type {t[0]}": f"DAZ 内容类型 {t[0]}" for t in clothing.CONTENT_TYPES},
 }
 
 
 SHOWN_WARNINGS = 12  # of the last package from Daz Studio, in the sidebar
+
+
+def _say(op, level, text, warnings=()):
+    """Report `text` after `warnings`, in the language of Blender's interface."""
+    for w in warnings:
+        op.report({"WARNING"}, ui(w))
+    op.report({level}, ui(text))
 
 
 def _prefs(context):
@@ -387,16 +388,17 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                                              animation=self.animation, set_timeline=self.set_timeline,
                                              set_camera=self.set_camera, set_world=self.set_world)
         except rollback.Failed as e:  # said in the UI instead of a traceback
-            self.report({"ERROR"}, str(e))
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"} if e.clean else {"FINISHED"}  # FINISHED: Blender adds the undo step for what stayed
         if not self.use_daz_limits:  # plan item 17.3: the import adds them on
             for name in result.get("armatures", {}).values():
                 if name in bpy.data.objects:
                     importer.set_limits(bpy.data.objects[name], False)
-        for w in result["warnings"][:20]:
-            self.report({"WARNING"}, w)
-        done = {"pose": "Posed", "sliders": "Added sliders to"}.get(result.get("update"), "Imported")
-        self.report({"INFO"}, f"{done} {importer.what_imported(result)} in {result['timings']['total']:.1f} s")
+        what, seconds = importer.what_imported(result), result["timings"]["total"]
+        done = {"pose": f"Posed {what} in {seconds:.1f} s",
+                "sliders": f"Added sliders to {what} in {seconds:.1f} s"}.get(
+            result.get("update"), f"Imported {what} in {seconds:.1f} s")
+        _say(self, "INFO", done, result["warnings"][:20])
         return {"FINISHED"}
 
 
@@ -453,7 +455,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         try:
             defaults = export_defaults(context, context.active_object, _prefs(context))
         except exporter.ExportError_ as e:
-            self.report({"ERROR"}, str(e))
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         self.start_from({k: defaults[k] for k in ("content_dir", "package_dir", "shape_key", "pose_name",
                                                   "export_pose", "bake_detail")})
@@ -470,7 +472,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
         if mesh.data.shape_keys:
             layout.prop_search(self, "shape_key", mesh.data.shape_keys, "key_blocks")
             if self._left_out and not self.shape_key:
-                layout.label(text=self._left_out, icon="INFO")
+                layout.label(text=ui(self._left_out), icon="INFO", translate=False)
         layout.prop(self, "group")
         row = layout.row()
         row.enabled = arm is not None
@@ -511,7 +513,7 @@ class DBB_OT_export_to_daz(_StartsFresh, bpy.types.Operator):
                 frame_end=None if self.scene_range else self.frame_end,
                 cameras=_selected_cameras(context) if self.cameras else ())
         except Exception as e:  # every refusal is a message, not a traceback
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         prefs = _prefs(context)
         if prefs:
@@ -529,28 +531,31 @@ def _selected_cameras(context):
     return sorted(out, key=lambda o: o != active)
 
 
+WRITTEN = {"morph": "morph {}", "pose": "pose {}", "displacement": "displacement map {}", "clothing": "clothing {}",
+           "shape": "shape {}", "camera": "camera {}"}
+
+
 def _report_sent(op, result, send, content_dir):
     """Report what was written where and, with `send`, ask Daz to load it (without waiting: the sidebar shows the
     answer). `content_dir` None: nothing went into a content directory (cameras only)."""
-    names = ", ".join([f"{a['type']} {a['name']}" for a in result["assets"]]
-                      + [f"camera {c['label']}" for c in result.get("cameras", [])])
+    names = ", ".join([WRITTEN[a["type"]].format(a["name"]) for a in result["assets"]]
+                      + [WRITTEN["camera"].format(c["label"]) for c in result.get("cameras", [])])
     if result["assets"]:
-        names += f" into {content_dir}"
+        names = f"{names} into {content_dir}"
     manifest = os.path.join(result["package"], "manifest.json")
-    for w in result.get("warnings", []):
-        op.report({"WARNING"}, w)
+    warnings = result.get("warnings", [])
     if not send:
-        op.report({"INFO"}, f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}")
+        _say(op, "INFO", f"Wrote {names}. In Daz: Load from Blender, then pick {manifest}", warnings)
         return
     try:
         state, text = link.send_to_daz(link.mailbox_root(), manifest)
     except OSError as e:
-        op.report({"WARNING"}, f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
-                               f"{manifest}")
+        _say(op, "WARNING", f"Wrote {names}, but could not send it ({e}). In Daz: Load from Blender, then pick "
+                            f"{manifest}", warnings)
         return
     if state == "waiting":
         text = "Sent to Daz Studio; the Ropeway tab in the sidebar shows its answer"
-    op.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
+    _say(op, "WARNING" if state == "failed" else "INFO", f"Wrote {names}. {text}", warnings)
 
 
 def _is_own_mesh(obj):
@@ -652,7 +657,7 @@ class DBB_OT_export_clothing(_StartsFresh, bpy.types.Operator):
                 projection=self.projection, save_asset=self.save_asset, smoothing=smoothing,
                 face_groups="blender" if self.keep_face_groups else "figure", content_type=self.content_type)
         except Exception as e:  # every refusal is a message, not a traceback
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         prefs = _prefs(context)
         if prefs:
@@ -722,7 +727,7 @@ class DBB_OT_cameras_to_daz(_StartsFresh, bpy.types.Operator):
                 frame_start=None if self.scene_range else self.frame_start,
                 frame_end=None if self.scene_range else self.frame_end)
         except Exception as e:  # every refusal is a message, not a traceback
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         _report_sent(self, result, self.send, None)
         return {"FINISHED"}
@@ -751,7 +756,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
         try:
             d = export_defaults(context, context.active_object, prefs)
         except exporter.ExportError_ as e:
-            self.report({"ERROR"}, str(e))
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
         if not d["content_dir"] or not os.path.isdir(bpy.path.abspath(d["content_dir"])):
             # no preference and a package without Daz's content directories (or none exists): the dialog asks once,
@@ -759,7 +764,7 @@ class DBB_OT_send_to_daz(bpy.types.Operator):
             bpy.ops.export_scene.dbb_to_daz("INVOKE_DEFAULT")
             return {"FINISHED"}
         if d["left_out"]:
-            self.report({"INFO"}, d["left_out"])
+            _say(self, "INFO", d["left_out"])
         r = bpy.ops.export_scene.dbb_to_daz(
             "EXEC_DEFAULT", content_dir=d["content_dir"], package_dir=d["package_dir"], shape_key=d["shape_key"],
             export_pose=d["export_pose"], pose_name=d["pose_name"], bake_detail=d["bake_detail"], animation=False,
@@ -796,19 +801,19 @@ class DBB_PT_link(bpy.types.Panel):
             col = layout.column(align=True)
             listening = listen.serves_daz()
             col.label(text="Listening" if listening else "Not listening", icon="CHECKMARK" if listening else "X")
-            col.label(text=link.daz_status(root))
+            draw_text(col, context, link.daz_status(root))
             others = link.daz_versions_differ(root)
             if others:
                 col.label(text="Versions differ: install both sides from one Ropeway release", icon="ERROR")
-                col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}")
+                col.label(text=f"Daz Studio {', '.join(others)}, Blender {exporter.PLUGIN_VERSION}", translate=False)
         layout.operator(DBB_OT_send_to_daz.bl_idname, icon="EXPORT")
         target = _send_target(context, prefs)
         if target is not None:  # where Send to Daz saves (plan item 12.2)
-            layout.label(text=f"Saves into {target}" if target else "No Daz content directory yet: Send to Daz asks",
-                         icon="FILE_FOLDER")
+            draw_text(layout, context, f"Saves into {target}" if target else
+                      "No Daz content directory yet: Send to Daz asks", "FILE_FOLDER")
         sent = link.sent_status()
-        if sent:  # the last send to Daz: waiting (static text, translated), then Daz's answer
-            layout.label(text=sent[0], icon=sent[1])
+        if sent:  # the last send to Daz: waiting, then Daz's answer
+            draw_text(layout, context, *sent)
         layout.operator(DBB_OT_import_package.bl_idname, text="Import Daz Package...", icon="IMPORT")
         rig = importer.limits_rig(context.active_object)
         if rig is not None:  # plan item 17.3
@@ -816,15 +821,14 @@ class DBB_PT_link(bpy.types.Panel):
             layout.operator(DBB_OT_toggle_limits.bl_idname, text="Daz Limits On" if on else "Daz Limits Off",
                             icon="CON_ROTLIMIT", depress=on)
         if link.last_message() and not (sent and link.last_message().endswith(sent[0])):
-            layout.label(text=link.last_message())
+            draw_text(layout, context, link.last_message())
         warnings = link.last_warnings()  # what the package came in with (plan item 75)
         if warnings:
             col = layout.column(align=True)
             for w in warnings[:SHOWN_WARNINGS]:
-                for k, line in enumerate(_wrap(w, 48)):
-                    col.label(text=line, icon="ERROR" if k == 0 else "BLANK1")
+                draw_text(col, context, w, "ERROR")
             if len(warnings) > SHOWN_WARNINGS:
-                col.label(text=f"... and {len(warnings) - SHOWN_WARNINGS} more (in the system console)", icon="BLANK1")
+                draw_text(col, context, f"... and {len(warnings) - SHOWN_WARNINGS} more (in the system console)", "BLANK1")
 
 
 class DBB_OT_reset_sliders(bpy.types.Operator):
@@ -868,7 +872,7 @@ class DBB_OT_apply_shape(bpy.types.Operator):
             return False
         why = shapes.why_not(rig)
         if why:
-            cls.poll_message_set(why)
+            cls.poll_message_set(ui(why))
             return False
         return True
 
@@ -877,13 +881,10 @@ class DBB_OT_apply_shape(bpy.types.Operator):
         try:
             r = shapes.apply_shape(context, rig)
         except shapes.ShapeError as e:  # our refusals are messages, not tracebacks
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"FINISHED"} if e.changed else {"CANCELLED"}  # changed: an undo step to take it back
-        for w in r["warnings"]:
-            self.report({"WARNING"}, w)
-        rebuilt = f"; {r['rigify']['rig']} made again" if r.get("rigify") else ""
-        self.report({"INFO"}, f"{rig.name}: shape applied, {r['bones']} bones and {len(r['meshes'])} meshes at the "
-                              f"new rest shape{rebuilt}")
+        done = f"{rig.name}: shape applied, {r['bones']} bones and {len(r['meshes'])} meshes at the new rest shape"
+        _say(self, "INFO", f"{done}; {r['rigify']['rig']} made again" if r.get("rigify") else done, r["warnings"])
         return {"FINISHED"}
 
 
@@ -970,13 +971,11 @@ class DBB_OT_import_face_capture(bpy.types.Operator, ImportHelper):
             r = capture.import_capture(context, rig, self.filepath, self.start_frame, self.swap_sides,
                                        self.neutral_row if self.calibrate else 0, self.head_rotation)
         except (OSError, ValueError) as e:
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        for w in r["warnings"]:
-            self.report({"WARNING"}, w)
-        head = f"; head on {', '.join(r['head_bones'])}" if r["head_bones"] else ""
-        self.report({"INFO"}, f"{r['file']}: {r['names']} ARKit names keyed from {r['rows']} rows, frames "
-                              f"{r['first_frame']:g} to {r['last_frame']:g}{head}")
+        done = (f"{r['file']}: {r['names']} ARKit names keyed from {r['rows']} rows, frames {r['first_frame']:g} to "
+                f"{r['last_frame']:g}")
+        _say(self, "INFO", f"{done}; head on {', '.join(r['head_bones'])}" if r["head_bones"] else done, r["warnings"])
         return {"FINISHED"}
 
 
@@ -996,10 +995,10 @@ class DBB_OT_bake_arkit(bpy.types.Operator):
         try:
             r = arkit_bake.bake(context, importer.slider_rig(context.active_object))
         except ValueError as e:
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        self.report({"INFO"}, f"{r['collection']}: {len(r['objects'])} meshes with {len(r['names'])} ARKit shape keys "
-                              f"on {r['armature']} ({r['seconds']:g} s)")
+        _say(self, "INFO", f"{r['collection']}: {len(r['objects'])} meshes with {len(r['names'])} ARKit shape keys on "
+                           f"{r['armature']} ({r['seconds']:g} s)")
         return {"FINISHED"}
 
 
@@ -1022,7 +1021,7 @@ class DBB_OT_face_live_start(bpy.types.Operator):
         problem = live.start(importer.slider_rig(context.active_object), scene.dbb_ifm_phone, scene.dbb_ifm_port,
                              self.phone_port, self.bind)
         if problem:
-            self.report({"ERROR"}, problem)
+            _say(self, "ERROR", problem)
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -1041,7 +1040,7 @@ class DBB_OT_face_live_stop(bpy.types.Operator):
     def execute(self, context):
         live.stop()
         msg = live.message()
-        self.report({msg["level"]}, msg["text"])
+        _say(self, msg["level"], msg["text"])
         return {"FINISHED"}
 
 
@@ -1059,7 +1058,7 @@ class DBB_OT_face_live_record(bpy.types.Operator):
     def execute(self, context):
         problem = live.start_recording(context.scene)
         if problem:
-            self.report({"ERROR"}, problem)
+            _say(self, "ERROR", problem)
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -1079,7 +1078,7 @@ class DBB_OT_face_live_stop_recording(bpy.types.Operator):
     def execute(self, context):
         live.stop_recording(context.scene)
         msg = live.message()
-        self.report({msg["level"]}, msg["text"])
+        _say(self, msg["level"], msg["text"])
         return {"FINISHED"}
 
 
@@ -1093,31 +1092,17 @@ def draw_live(box, context):
         row.prop(context.scene, "dbb_ifm_port", text="Port")
         box.operator(DBB_OT_face_live_start.bl_idname, icon="PLAY")
     else:
-        box.label(text=f"{s['phone']}: {s['received']} frames, {s['fps']} fps", icon="RADIOBUT_ON")
+        draw_text(box, context, f"{s['phone']}: {s['received']} frames, {s['fps']} fps", "RADIOBUT_ON")
         row = box.row(align=True)
         if s["recording"] is None:
             row.operator(DBB_OT_face_live_record.bl_idname, icon="REC")
         else:
-            row.operator(DBB_OT_face_live_stop_recording.bl_idname, text=f"Stop Recording ({s['recording']})",
-                         icon="SNAP_FACE")
+            row.operator(DBB_OT_face_live_stop_recording.bl_idname, text=ui(f"Stop Recording ({s['recording']})"),
+                         icon="SNAP_FACE", translate=False)
         row.operator(DBB_OT_face_live_stop.bl_idname, icon="PAUSE")
     msg = live.message()
     if msg["text"]:
-        icon = {"ERROR": "ERROR", "WARNING": "ERROR"}.get(msg["level"], "INFO")
-        col = box.column(align=True)
-        for k, line in enumerate(_wrap(msg["text"], 48)):
-            col.label(text=line, icon=icon if k == 0 else "BLANK1")
-
-
-def _wrap(text, width):
-    lines, line = [], ""
-    for word in text.split():
-        if line and len(line) + 1 + len(word) > width:
-            lines.append(line)
-            line = word
-        else:
-            line = f"{line} {word}" if line else word
-    return lines + ([line] if line else [])
+        draw_text(box, context, msg["text"], "INFO" if msg["level"] == "INFO" else "ERROR")
 
 
 ARKIT_GROUP = "ARKit"
@@ -1168,28 +1153,28 @@ class DBB_PT_sliders(bpy.types.Panel):
             return
         locked = importer.shape_lock(rig)
         if locked:  # plan item 21.1: the Rigify rig was made at this shape
-            layout.label(text=f"Shape locked: {locked} was made at this shape", icon="LOCKED")
+            draw_text(layout, context, f"Shape locked: {locked} was made at this shape", "LOCKED")
             layout.operator(DBB_OT_unlock_shape.bl_idname, icon="UNLOCKED")
         elif any(s.get("shape") for s in rig.get("dbb_sliders", [])):  # plan item 21.2
             layout.operator(DBB_OT_apply_shape.bl_idname, icon="ARMATURE_DATA")
             control = rigify_rig.control_rig(rig)
             if control is not None and importer.changed_shapes(rig):
-                layout.label(text=f"{control.name}: controls at the old joints until the shape is applied",
-                             icon="INFO")
+                draw_text(layout, context, f"{control.name}: controls at the old joints until the shape is applied",
+                          "INFO")
         for key, items in groups.items():
             title = f"{key.replace('/Pose Controls/', '', 1)} ({len(items)})"
             if text or wm.dbb_slider_nonzero:  # a search shows what it found without opening groups
                 body = layout.box()
-                body.label(text=title)
+                body.label(text=title, translate=False)
             else:
                 header, body = layout.panel("dbb_sliders" + "".join(c if c.isalnum() else "_" for c in key),
                                             default_closed=True)
-                header.label(text=title)
+                header.label(text=title, translate=False)
                 if body is None:
                     continue
             col = body.column(align=True)
             for s in items:
-                col.prop(rig, importer.prop_path(s["prop"]), text=s["label"], slider=True)
+                col.prop(rig, importer.prop_path(s["prop"]), text=s["label"], translate=False, slider=True)
 
 
 class DBB_OT_add_rigify(bpy.types.Operator):
@@ -1208,11 +1193,12 @@ class DBB_OT_add_rigify(bpy.types.Operator):
         try:
             result = rigify_rig.add_rigify(context, context.active_object)
         except Exception as e:  # Rigify's and our refusals are messages, not tracebacks
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        self.report({"INFO"}, ("Rigify was off: enabled it (Edit > Preferences > Add-ons). " if result["rigify_enabled"]
-                               else "") + f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch "
-                                          f"starts off (stretched limbs deform differently in Daz)")
+        if result["rigify_enabled"]:
+            _say(self, "INFO", "Rigify was off: enabled it (Edit > Preferences > Add-ons)")
+        _say(self, "INFO", f"{result['rig']}: {result['followed']} Daz bones follow it; IK Stretch starts off (stretched "
+                           f"limbs deform differently in Daz)")
         return {"FINISHED"}
 
 
@@ -1237,11 +1223,14 @@ class DBB_OT_rigify_transfer(bpy.types.Operator):
         try:
             r = rigify_rig.transfer_animation(context, daz_rig)
         except Exception as e:  # our refusals are messages, not tracebacks
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        self.report({"INFO"}, f"{r['rig']}: frames {r['first']}-{r['last']}, {r['controls']} controls keyed, "
-                              f"{len(r['limbs'])} limbs left at FK, their IK controls aligned at the joints")
+        _say(self, "INFO", f"{r['rig']}: frames {r['first']}-{r['last']}, {r['controls']} controls keyed, "
+                           f"{len(r['limbs'])} limbs left at FK, their IK controls aligned at the joints")
         return {"FINISHED"}
+
+
+UNKNOWN_NAMES = "unknown names"  # of a motion's bones, where retarget.SOURCE_LABELS names their source
 
 
 class DBB_OT_load_motion(bpy.types.Operator, ImportHelper):
@@ -1263,15 +1252,13 @@ class DBB_OT_load_motion(bpy.types.Operator, ImportHelper):
             source, warnings = motion.load_motion(context, self.filepath)
             m = motion.match_bones(source, figure)
         except (motion.MotionError, RuntimeError) as e:  # Blender's importers raise RuntimeError
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        for w in warnings:
-            self.report({"WARNING"}, w)
         if m["missing"]:
-            self.report({"WARNING"}, f"not matched: {', '.join(m['missing'])}; set them in the sidebar (Ropeway > Motion)")
-        kind = retarget.SOURCE_LABELS.get(m["source"] or "", "unknown names")
-        self.report({"INFO"}, f"{source.name} ({kind}): {len(m['map'])} bones matched to {figure.name}, "
-                              f"{len(m['unknown'])} not; Ropeway > Motion > Apply Motion keys them")
+            warnings = [*warnings, f"not matched: {', '.join(m['missing'])}; set them in the sidebar (Ropeway > Motion)"]
+        kind = retarget.SOURCE_LABELS.get(m["source"] or "", UNKNOWN_NAMES)
+        _say(self, "INFO", f"{source.name} ({kind}): {len(m['map'])} bones matched to {figure.name}, "
+                           f"{len(m['unknown'])} not; Ropeway > Motion > Apply Motion keys them", warnings)
         return {"FINISHED"}
 
 
@@ -1300,13 +1287,13 @@ class DBB_OT_apply_motion(bpy.types.Operator):
         try:
             r = motion.apply_motion(context, source, figure, in_place=self.in_place)
         except (motion.MotionError, rigify_rig.RigifyError) as e:
-            self.report({"ERROR"}, f"{e}")
+            _say(self, "ERROR", str(e))
             return {"CANCELLED"}
-        for w in r["warnings"]:
-            self.report({"WARNING"}, w)
-        rig = f"; the Rigify rig took them ({r['rigify']['controls']} controls)" if r.get("rigify") else ""
-        self.report({"INFO"}, f"{figure.name}: {r['bones']} bones keyed, frames {r['first']}-{r['last']}, "
-                              f"hips scaled {r['scale']:.3f}{rig} ({r['seconds']:.1f} s)")
+        done = (f"{figure.name}: {r['bones']} bones keyed in {r['seconds']:.1f} s, frames {r['first']}-{r['last']}, "
+                f"hips scaled {r['scale']:.3f}")
+        if r.get("rigify"):
+            done = f"{done}; the Rigify rig took them ({r['rigify']['controls']} controls)"
+        _say(self, "INFO", done, r["warnings"])
         return {"FINISHED"}
 
 
@@ -1333,17 +1320,18 @@ class DBB_PT_motion(bpy.types.Panel):
         if figure is None:
             layout.label(text="Its figure is gone: load the motion again", icon="ERROR")
             return
-        kind = retarget.SOURCE_LABELS.get(source.get(motion.KIND, ""), "unknown names")
-        layout.label(text=f"{source.get(motion.FILE, source.name)} ({kind})", icon="ARMATURE_DATA")
-        layout.label(text=f"Onto {figure.name}", icon="OUTLINER_OB_ARMATURE")
+        kind = ui(retarget.SOURCE_LABELS.get(source.get(motion.KIND, ""), UNKNOWN_NAMES))
+        layout.label(text=f"{source.get(motion.FILE, source.name)} ({kind})", icon="ARMATURE_DATA", translate=False)
+        layout.label(text=ui(f"Onto {figure.name}"), icon="OUTLINER_OB_ARMATURE", translate=False)
         items = source.dbb_motion_bones
         matched = sum(1 for it in items if it.target)
         wm = context.window_manager
-        layout.prop(wm, "dbb_motion_all_bones", text=f"All Bones ({matched} of {len(items)} matched)")
+        layout.prop(wm, "dbb_motion_all_bones", text=ui(f"All Bones ({matched} of {len(items)} matched)"),
+                    translate=False)
         col = layout.column(align=True)
         for it in items:
             if wm.dbb_motion_all_bones or not it.target:
-                col.prop_search(it, "target", figure.data, "bones", text=it.source)
+                col.prop_search(it, "target", figure.data, "bones", text=it.source, translate=False)
         layout.prop(context.scene, "dbb_motion_in_place")
         layout.operator(DBB_OT_apply_motion.bl_idname, icon="ACTION")
 

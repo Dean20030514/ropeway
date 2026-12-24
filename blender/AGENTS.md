@@ -22,8 +22,11 @@ conventions and the shared decisions are there. Paths are from the repository ro
 - A new Blender profile shows the Quick Setup splash over the viewport, and `screen.screenshot_area` captures whatever
   is drawn there, popups included: a test scene script sets `preferences.view.show_splash = False` (throwaway profile
   only) and checks the picture's pixels, not just its size (`tests/blender/item3_scene.py`).
-- UI strings are English in code; their Chinese goes into the extension's own translation table (a table in
-  each module, registered together by `__init__.py`).
+- UI strings are English in code. The Chinese of names, descriptions and fixed labels is in the module's `TRANSLATIONS`
+  (`{English: Chinese}`); that of every message (raised, warned, reported or put into the sidebar, also when it comes from
+  `crates/dbb-format` or `daz/scripts`) is in `MESSAGES` of `language.py`, by whole sentence with marks for names and
+  numbers. Show a message through `ui` or `draw_text` and leave it English until then: the AI tools, the console and Daz
+  Studio get it too. `tests/test_language.py` names what has no Chinese.
 
 ## Human decisions
 

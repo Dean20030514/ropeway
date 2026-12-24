@@ -201,9 +201,12 @@ def tick():
     if now - state.last_at > QUIET_S:
         if not state.quiet:
             state.quiet = True
-            what = "since the start" if state.received == 0 else f"for {QUIET_S:g} s"
-            _note(f"No frames from {state.phone} {what}: is iFacialMocap open, on the same network, and is this "
-                  f"computer's firewall letting port {state.port} in?", "WARNING")
+            if state.received == 0:
+                _note(f"No frames from {state.phone} since the start: is iFacialMocap open, on the same network, and is "
+                      f"this computer's firewall letting port {state.port} in?", "WARNING")
+            else:
+                _note(f"No frames from {state.phone} for {QUIET_S:g} s: is iFacialMocap still open, and on the same "
+                      f"network?", "WARNING")
             _redraw()
         if now - state.asked_at > ASK_AGAIN_S:
             _ask(state)

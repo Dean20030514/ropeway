@@ -56,6 +56,8 @@ class Layout:
     def label(self, text="", **_k):
         self.labels.append(text)
 
+    label_multiline = label
+
     def row(self, **_k):
         return Layout(self.labels)
 
@@ -92,7 +94,7 @@ def warnings_shown(tmp, checks, info):
     shown = panel()
     info["warnings"] = {"message": message, "warnings": warnings, "last_message": link.last_message(), "panel": shown}
     checks["came_in_with_a_warning"] = ok and len(warnings) == 1
-    checks["last_message_counts_warnings"] = "1 warning" in link.last_message()
+    checks["last_message_counts_warnings"] = "(warnings: 1)" in link.last_message()
     checks["reply_message_as_before"] = "warning" not in message  # Daz's side shows the reply's list itself
     checks["sidebar_shows_the_warning"] = any(warnings[0][:40] in t for t in shown)
     # the next one without warnings does not keep the old ones

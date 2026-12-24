@@ -35,6 +35,7 @@ from bpy_extras import anim_utils
 from mathutils import Matrix, Vector
 
 from . import importer
+from .language import some
 
 HELPER_PREFIX = "DBB-"
 LOCAL_PREFIX = "DBL-"
@@ -140,19 +141,19 @@ def check(daz_rig):
     if not addon_utils.check("rigify")[1]:
         problems.append("Rigify is not enabled (Edit > Preferences > Add-ons > Rigify)")
     if daz_rig is None or daz_rig.type != "ARMATURE":
-        return problems + ["select the armature of a figure imported from Daz"]
+        problems.append("select the armature of a figure imported from Daz")
+        return problems
     if daz_rig.get("dbb_rigify") and bpy.data.objects.get(daz_rig["dbb_rigify"]):
         problems.append(f"{daz_rig.name} already has the Rigify rig {daz_rig['dbb_rigify']}")
     changed = importer.changed_shapes(daz_rig)
     if changed:  # the rig is made from the rest skeleton, which is at the shape sent (plan item 21.1)
-        problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz "
-                        f"({', '.join(changed[:4])}{' ...' if len(changed) > 4 else ''}): Reset Daz Sliders first")
+        problems.append(f"{daz_rig.name}'s shape sliders differ from the shape sent from Daz ({some(changed)}): "
+                        f"Reset Daz Sliders first")
     layout, follow = plan()
     names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
     missing = sorted(n for n in names if n not in daz_rig.data.bones)
     if missing:
-        problems.append(f"{daz_rig.name} is not a Genesis 9 armature (missing {', '.join(missing[:6])}"
-                        f"{' ...' if len(missing) > 6 else ''})")
+        problems.append(f"{daz_rig.name} is not a Genesis 9 armature (missing {some(missing)})")
     return problems
 
 
@@ -502,7 +503,7 @@ def check_rebuild(context, daz_rig):
     names = set(follow) | {spec[1] for head_tail in layout.values() for spec in head_tail}
     missing = sorted(n for n in names if n not in daz_rig.data.bones)
     if missing:
-        raise RigifyError(f"{daz_rig.name} has no bone {', '.join(missing[:6])}: the Rigify rig cannot be made again")
+        raise RigifyError(f"{daz_rig.name} has no bone {some(missing)}: the Rigify rig cannot be made again")
     _Matcher(context, daz_rig)  # its refusals: a bone no single control moves
 
 
@@ -968,8 +969,8 @@ class _Matcher:
             used.setdefault(found[0].name, []).append(name)
         shared = {c: n for c, n in used.items() if len(n) > 1}
         if unmapped or shared:
-            raise RigifyError("no single control moves " + ", ".join(unmapped + [f"{c} ({'/'.join(n)})"
-                                                                               for c, n in shared.items()]))
+            unmapped += [f"{c} ({'/'.join(n)})" for c, n in shared.items()]
+            raise RigifyError(f"no single control moves {some(unmapped)}")
         self.entries = entries
         self.levels = [[e for e in entries if e[0] == d] for d in sorted({e[0] for e in entries})]
         # forearms with a twist control: the FK forearm takes the Daz forearm's pose and the twist control what the

@@ -25,18 +25,7 @@ from . import importer, rigify_rig
 from .dbb_format import arkit, formula, sliders
 from .dbb_format.sliders import merge_controls, merge_formulas
 from .dbb_format import animation as A
-
-SHOWN = 8  # names listed in a warning
-
-
-def _shown(names):
-    return ", ".join(names[:SHOWN]) + (", ..." if len(names) > SHOWN else "")
-
-
-def _missing(report, label, what, names, where):
-    if names:
-        report.warn(f"{label}: {len(names)} {what} not in {where}, left out: {_shown(names)}")
-
+from .language import some
 
 def _set_aside(id_data, what, report):
     """Takes away the action `id_data` plays (kept with a fake user), so the update shows; `what` names it in the
@@ -88,7 +77,8 @@ def _set_sliders(rig, family, report):
             rig[name] = float(c["value"])
             meta[c["id"]]["value"] = float(c["value"])
             done += 1
-    _missing(report, family[0]["label"], "sliders", lost, rig.name)
+    if lost:
+        report.warn(f"{family[0]['label']}: {len(lost)} sliders not in {rig.name}, left out: {some(lost)}")
     rig.update_tag()
     return done
 
@@ -117,10 +107,11 @@ def _pose(rig, mesh_obj, rec, family, objects, report):
     pivoted = {p["bone"] for frec in family[1:] for p in frec.get("driven_pivots", [])}
     moved = [n for n, c in centers.items() if n in bones and n not in pivoted and "dbb_center" in bones[n] and max(
         abs(a - b) for a, b in zip(bones[n]["dbb_center"], c)) > importer.FIT_TOLERANCE_CM]
-    _missing(report, rec["label"], "bones", lost, rig.name)
+    if lost:
+        report.warn(f"{rec['label']}: {len(lost)} bones not in {rig.name}, left out: {some(lost)}")
     if moved:
         report.warn(f"{rec['label']}: {len(moved)} bones of clothing have other joint centres in {rig.name}, left "
-                    f"out (send the clothing whole again): {_shown(moved)}")
+                    f"out (send the clothing whole again): {some(moved)}")
     keep = [n for n in order if n in bones and n not in moved]
     importer.add_limits(rig, rec)  # the limits as Daz has them now (plan item 17.3)
     for frec in family[1:]:

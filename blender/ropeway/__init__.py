@@ -26,6 +26,9 @@ import sys
 import bpy
 from bpy.props import BoolProperty, StringProperty
 
+from . import language
+from .language import draw_text, ui
+
 BUILD_FILE = "dbb_format.build"  # written by `cargo xtask build-blender-ext`: the build of the module next to it
 OLD_EXTENSIONS = {"dbb_bridge": "Ferry", "dazblender_mcp": "DazBlenderMCP"}  # what this extension replaces, by id
 RESTART = "Restart Blender to finish updating Ropeway"
@@ -33,7 +36,8 @@ REPLACES = "Ropeway replaces these extensions: disable or uninstall them, then r
 
 
 def _popup(title, message):
-    """Show `message`, a line per sentence, once a window is up. Nothing in background Blender."""
+    """Show `message`, a line per sentence, once a window is up. Nothing in background Blender. In the interface's
+    language: Blender translates neither the title nor a text put together."""
     if bpy.app.background:
         return
     tries = [0]
@@ -45,11 +49,11 @@ def _popup(title, message):
             return 1.0 if tries[0] < 30 else None
 
         def draw(menu, _context):
-            for line in message.split(". "):
-                menu.layout.label(text=line.rstrip("."))
+            for line in ui(message).replace("。", "。\n").replace(". ", ".\n").splitlines():
+                menu.layout.label(text=line.rstrip(".。"), translate=False)
 
         with bpy.context.temp_override(window=wm.windows[0]):
-            wm.popup_menu(draw, title=title, icon='ERROR')
+            wm.popup_menu(draw, title=ui(title), icon='ERROR')
         return None
 
     bpy.app.timers.register(popup, first_interval=1.0)
@@ -69,6 +73,7 @@ def _load_module():
                    "block it (README).")
         print(f"Ropeway: {message}")
         _popup("Ropeway could not load", message)
+        del sys.modules[language.__name__]  # as if never imported: enabling a repaired installation reads its file again
         # name: Blender's addon_utils.enable reads it (it fails on None)
         raise ImportError(message, name=__name__ + ".dbb_format", path=e.path) from e
 
@@ -125,21 +130,21 @@ class ROPEWAY_Preferences(bpy.types.AddonPreferences):
                     "Cursor)")
     # no mailbox folder (Ferry plan item 12.3): Daz Studio's side never saw a folder set here; ROPEWAY_MAILBOX moves both
 
-    def draw(self, _context):
+    def draw(self, context):
         layout = self.layout
-        _draw_problem(layout)
+        _draw_problem(layout, context)
         layout.label(text="Content directory and package folder for exports to Daz")
         layout.prop(self, "content_dir")
         layout.prop(self, "listen_for_daz")
         layout.prop(self, "listen_for_ai")
 
 
-def _draw_problem(layout):
+def _draw_problem(layout, context):
     what, detail = _problem
     if what is None:
         return
     col = layout.column(align=True)
-    col.label(text=what, icon="ERROR")
+    draw_text(col, context, what, "ERROR")
     if what == REPLACES:
         col.label(text=detail, translate=False)
 
@@ -153,20 +158,17 @@ class ROPEWAY_PT_notice(bpy.types.Panel):
     bl_region_type = "UI"
     bl_category = "Ropeway"
 
-    def draw(self, _context):
-        _draw_problem(self.layout)
+    def draw(self, context):
+        _draw_problem(self.layout, context)
 
 
-# Simplified Chinese UI strings (Blender picks them when the interface language is Chinese); daz.py and ai/panel.py have
-# theirs
+# Simplified Chinese for the names and labels above (language.py has the messages); daz.py and ai/panel.py have theirs
 TRANSLATIONS = {
-    ("*", RESTART): "重启 Blender 以完成 Ropeway 的更新",
-    ("*", REPLACES): "Ropeway 取代了下面的扩展：请停用或卸载它们，然后重启 Blender",
-    ("*", "Daz Content Directory"): "Daz 内容目录",
-    ("*", "Content directory and package folder for exports to Daz"): "导出到 Daz 用的内容目录和交换包文件夹",
-    ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
-    ("*", "Listen for AI Assistants"): "接收 AI 助手的请求",
-    ("*", "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)"):
+    "Daz Content Directory": "DAZ 内容目录",
+    "Content directory and package folder for exports to Daz": "导出到 DAZ 用的内容目录和交换包文件夹",
+    "Listen for Daz Studio": "接收 DAZ Studio 发来的内容",
+    "Listen for AI Assistants": "接收 AI 助手的请求",
+    "Answer requests from the Ropeway server (AI assistants such as Claude Code, Codex, Cursor)":
         "回应 Ropeway 服务器（Claude Code、Codex、Cursor 等 AI 助手）发来的请求",
 }
 
@@ -180,15 +182,14 @@ def register():
     global _problem, _parts, _cli
     _problem = _find_problem()
     bpy.utils.register_class(ROPEWAY_Preferences)
-    strings = dict(TRANSLATIONS)
+    tables = [TRANSLATIONS]
     if _problem[0] is None:
         from . import daz, listen
         from .ai import panel
         _parts = (daz, panel, listen)
         for part in _parts:
             part.register()
-        strings.update(daz.TRANSLATIONS)
-        strings.update(panel.TRANSLATIONS)
+        tables += [daz.TRANSLATIONS, panel.TRANSLATIONS]
         command = listen.serve
     else:
         _parts = ()
@@ -196,7 +197,7 @@ def register():
         command = _refuse
         print(": ".join(_problem))
         _popup("Ropeway", ". ".join(t for t in _problem if t) if _problem[0] == REPLACES else _problem[0])
-    bpy.app.translations.register(__package__, {"zh_HANS": strings})
+    language.register(__package__, *tables)
     _cli = bpy.utils.register_cli_command("ropeway", command)
 
 

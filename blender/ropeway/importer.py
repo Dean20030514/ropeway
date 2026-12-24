@@ -20,6 +20,7 @@ from mathutils import Matrix, Vector
 from . import cameras, hair, hdshape, lighting, shading
 from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
 from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
+from .language import some
 
 SHAPE_KEY_LIMIT = 10.0  # Blender's slider range
 
@@ -1110,9 +1111,8 @@ def add_arkit(rig, rec, recs, report):
     if not lay["names"]:
         return 0
     if lay["missing"]:
-        shown = ", ".join(lay["missing"][:6]) + (", ..." if len(lay["missing"]) > 6 else "")
         report.warn(f"{rec['label']}: {len(lay['missing'])} ARKit names have no slider (send their groups from Daz to "
-                    f"use them): {shown}")
+                    f"use them): {some(lay['missing'])}")
     for name in lay["names"]:
         rig[name] = 0.0
         rig.id_properties_ui(name).update(default=0.0, min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
@@ -1506,9 +1506,8 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
 def what_imported(result):
     """'N objects and M cameras and K lights' for an import's result (the objects left out when only cameras or
     lights came)."""
-    cams = len(result.get("cameras") or {})
-    lights = len(result.get("lights") or {})
-    parts = [f"{len(result['objects'])} objects"] if result["objects"] or not (cams or lights) else []
+    objects, cams, lights = (len(result.get(key) or {}) for key in ("objects", "cameras", "lights"))
+    parts = [f"{objects} objects"] if objects or not (cams or lights) else []
     return " and ".join(parts + ([f"{cams} cameras"] if cams else []) + ([f"{lights} lights"] if lights else []))
 
 
@@ -1553,9 +1552,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
             have = {str(s["id"]) for s in rig.get("dbb_sliders", [])}
             missing = sorted({c["id"] for c in rec.get("controls", []) if c["slider"]} - have)
             if missing:
-                mesh_obj, why = None, (f"{rig.name} has no slider {missing[0]}"
-                                       f"{f' and {len(missing) - 1} more' if len(missing) > 1 else ''}: send "
-                                       f"{fitted['label']} again with the same slider groups")
+                mesh_obj, why = None, (f"{rig.name} has no slider {some(missing, 1)}: send {fitted['label']} again "
+                                       f"with the same slider groups")
             elif rec.get("offset_channels") or rec.get("driven_pivots"):
                 mesh_obj, why = None, f"sliders move bones of {rec['label']}'s own"
         if mesh_obj is None or rig is None:
@@ -1567,8 +1565,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         control_rig = bpy.data.objects.get(rig.get("dbb_rigify") or "")
         own = [b["name"] for b in rec["skeleton"] if b["name"] not in rig.data.bones]
         if control_rig is not None and own:
-            report.warn(f"{rec['label']}: its own bones ({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}) "
-                        f"follow the Daz bones; the Rigify rig {control_rig.name} has no controls for them")
+            report.warn(f"{rec['label']}: its own bones ({some(own)}) follow the Daz bones; the Rigify rig "
+                        f"{control_rig.name} has no controls for them")
         rid = ATTACHED_ROOT + rig.name
         objects.setdefault(rid, attached_root(rig, mesh_obj, rid))
         rec["conform_target"] = rid
@@ -1720,8 +1718,7 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
         lost = [m["name"] for m in rec["morphs"] if m["kind"] != "shape" and m["control"] is None
                 and (keys is None or m["name"] not in keys.key_blocks)]
         if lost:
-            report.warn(f"{rec['label']}: {mesh_obj.name} has no shape key to follow for {', '.join(lost[:5])}"
-                        + (f" and {len(lost) - 5} more" if len(lost) > 5 else ""))
+            report.warn(f"{rec['label']}: {mesh_obj.name} has no shape key to follow for {some(lost)}")
         report.objects[rid]["attached_to"] = {"figure": mesh_obj.name, "armature": rig.name}
 
     t = time.monotonic()

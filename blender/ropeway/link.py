@@ -20,6 +20,7 @@ import bpy
 from . import exporter, importer, rollback
 from .ai import tools
 from .dbb_format import mailbox
+from .language import some
 
 POLL_S = 0.2
 REPLY_WAIT_S = 60.0
@@ -90,11 +91,11 @@ def import_request(request):
         made = [o["object"] for o in result["objects"].values()] + \
             [c["object"] for c in (result.get("cameras") or {}).values()] + \
             [x["objects"][0] for x in (result.get("lights") or {}).values()]
-        labels = ", ".join(made[:3])
-        more = len(made) - 3
+        what, labels = importer.what_imported(result), some(made, 3)
         ok = True
-        done = {"pose": "posed", "sliders": "added sliders to"}.get(result.get("update"), "imported")
-        message = f"Blender {done} {importer.what_imported(result)}: {labels}" + (f" and {more} more" if more > 0 else "")
+        message = {"pose": f"Blender posed {what}: {labels}",
+                   "sliders": f"Blender added sliders to {what}: {labels}"}.get(
+            result.get("update"), f"Blender imported {what}: {labels}")
         warnings = [str(w) for w in result["warnings"]]
     except rollback.Failed as e:
         ok, message = False, f"Blender could not import it: {e}"
@@ -102,8 +103,7 @@ def import_request(request):
             tools.push_undo(f"{UNDO_NAME} (failed)")
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    count = f" ({len(warnings)} warning{'' if len(warnings) == 1 else 's'})" if warnings else ""
-    _note(message + count, warnings)
+    _note(f"{message} (warnings: {len(warnings)})" if warnings else message, warnings)
     return ok, message, warnings
 
 
@@ -143,9 +143,10 @@ def poll_sent():
     root, rid = _wait["root"], _wait["id"]
     reply = mailbox.read_reply(root, rid)
     if reply is not None:
-        return _settle("loaded" if reply["ok"] else "failed", mailbox.reply_text(reply) + (
-            f" ({len(reply['warnings'])} warnings: " + "; ".join(reply["warnings"][:3]) + ")"
-            if reply["warnings"] else ""), reply)
+        text, warnings = mailbox.reply_text(reply), reply["warnings"]
+        if warnings:
+            text = f"{text} ({len(warnings)} warnings: {'; '.join(warnings[:3])})"
+        return _settle("loaded" if reply["ok"] else "failed", text, reply)
     now = time.monotonic()
     if _wait["claimed"] is None and mailbox.is_claimed(root, "daz", rid):
         _wait["claimed"] = now

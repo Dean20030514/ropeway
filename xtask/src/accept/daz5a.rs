@@ -38,7 +38,7 @@
 //!       is named Cameras-<time> (removed afterwards). With job "lights" (DazBlenderBridge 32484a5) a point light too,
 //!       which all_cameras leaves out, and the same for all_lights (its package also carries the Iray environment and
 //!       tone mapping set_environment made; the default folder Lights-<time>).
-//! DazBlenderBridge's validator is its `cargo xtask validate`, run in --bridge (blender5d::validate_in).
+//! DazBlenderBridge's validator is `cargo xtask validate` (blender5d::validate_in).
 //! Rules: protocol/SPEC.md D11 (named in each check), with S9.
 
 use super::blender5d::validate_in;
@@ -62,7 +62,8 @@ const MODES: [&str; 3] = ["main", "missing", "cameras"];
 
 // ---------------------------------------------------------------- what the drivers of items 5a to 5d share
 
-/// DazBlenderBridge's repository (--bridge, default ..\bridge) and its Daz scripts.
+/// DazBlenderBridge's repository (--bridge, default ..\bridge) and its Daz scripts; the Blender extension and the
+/// validator are always this repository's.
 pub struct Bridge {
     pub repo: PathBuf,
     pub scripts: PathBuf,
@@ -88,12 +89,6 @@ impl Bridge {
     pub fn scripts_of(repo: &Path) -> PathBuf {
         let own = repo.join("daz").join("Scripts").join("DazBlenderBridge");
         if own.is_dir() { own } else { repo.with_file_name("daz").join("scripts") }
-    }
-
-    /// Its `cargo xtask build-blender-ext` is there (its plan item 25.2), which tests/blender/item5a_scene.py
-    /// assembles its extension with.
-    pub fn builds_blender_ext(&self) -> bool {
-        super::blender5::bridge_xtask_has(&self.repo, "blender_ext.rs")
     }
 
     /// Its Daz script `name` is there; else Err(2), said.
@@ -249,10 +244,9 @@ pub fn fresh_and_busy(c: &mut DazCheck, name: &str, seconds: f64, seen: &[Value]
     c.check(name, ok, json!({"seconds": seconds, "updates": seen.len(), "busy_seen": busy_seen}));
 }
 
-/// DazBlenderBridge's validator (the job's bridgeRepo) accepts the package in `folder` (--strict), checked as `name`.
+/// DazBlenderBridge's validator accepts the package in `folder` (--strict), checked as `name`.
 pub fn validated(c: &mut DazCheck, name: &str, folder: &str) {
-    let repo = PathBuf::from(py_str(&get(&c.job, "bridgeRepo")));
-    let (code, out) = validate_in(&repo, &c.run, folder);
+    let (code, out) = validate_in(&c.run, folder);
     c.check(name, code == Some(0), json!(out));
 }
 

@@ -44,7 +44,6 @@ use crate::live::{at, clip, data_of, get, is_error, nth, py_eq, py_str, round, t
 use crate::util;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -82,9 +81,8 @@ pub fn drive_item(mut args: Vec<String>, item: &str) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if !bridge.scripts.join("dbb_export.js").is_file() || !bridge.builds_blender_ext() {
-        println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.repo.display());
-        return 2;
+    if let Err(code) = bridge.has("dbb_export.js") {
+        return code;
     }
     let blender = blender_exe(&version);
     if !blender.is_file() {
@@ -123,8 +121,7 @@ pub struct Side {
 
 impl Side {
     pub fn new(c: &mut DazCheck) -> Side {
-        let mut run = Run::at(&c.run.join("blender"), &blender5::scene());
-        run.env = vec![("ROPEWAY_BRIDGE_REPO".into(), OsString::from(py_str(&get(&c.job, "bridgeRepo"))))];
+        let run = Run::at(&c.run.join("blender"), &blender5::scene());
         let version = get(&c.job, "blender").as_str().unwrap_or("5.3").to_string();
         Side { run, inst: None, client: None, version, profile: profile_snapshot(), quit: stat_or_none(&system_quit()),
             blenders: blender_pids() }

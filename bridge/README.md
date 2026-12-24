@@ -40,13 +40,13 @@ Blender → DAZ（Blender 里“发送到 Daz”，DAZ 里 `File > Send To > Loa
 
 - DAZ 脚本复制进 DAZ Studio 的第一个内容目录的 `Scripts/Ropeway`；
 - DAZ 插件 `dsp_Ropeway.dll` 复制进 DAZ Studio 的 `plugins` 文件夹（会弹出 UAC，点“是”）；DazBlenderMCP 装的是同一个插件；
-- Blender 扩展装进本机每个 5.2 以上的 Blender 并启用。
+- Blender 扩展 `ropeway` 装进本机每个 5.2 以上的 Blender 并启用；DazBlenderMCP 装的是同一个扩展。
 
 DAZ Studio 或 Blender 开着时对应的一步会跳过，关掉后再运行一次即可。`uninstall.cmd` 只删安装时放进去的东西；`install.cmd status` 查看装到了哪里。
 
 - 解压前先解除锁定（右键 zip > 属性 > 勾选“解除锁定”，或 PowerShell 里 `Unblock-File`），否则双击 `install.cmd` 会被 Windows 拦下或要你确认。
 - DAZ 插件和安装程序都没有代码签名。Windows 11 的 Smart App Control（智能应用控制）开着时它们会被拦下：`install.cmd` 运行不了（按《安装与使用》1.3 手动安装），一键互传和 `File > Send To` 下的菜单项不能用，从内容库运行脚本导出、导入照常（见《安装与使用》第 7 节）。
-- 下一个版本起 Blender 扩展带一个编译好的模块 `dbb_format.pyd`（Linux 是 `dbb_format.abi3.so`，同样没有签名）。它被拦下时扩展整个加载不了，Blender 弹窗写明 “Ferry's compiled module (dbb_format) did not load” 和原因；这时只能关掉 Smart App Control，或者先不升级（见《安装与使用》第 7 节）。
+- 下一个版本起 Blender 扩展带一个编译好的模块 `dbb_format.pyd`（Linux 是 `dbb_format.abi3.so`，同样没有签名）。它被拦下时扩展整个加载不了，Blender 弹窗写明 “Ropeway's compiled module (dbb_format) did not load” 和原因；这时只能关掉 Smart App Control，或者先不升级（见《安装与使用》第 7 节）。
 
 每个功能怎么用、选项是什么意思，见 [安装与使用](docs/安装与使用.md)。
 

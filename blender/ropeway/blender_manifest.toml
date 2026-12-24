@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
-id = "dbb_bridge"
+id = "ropeway"
 version = "0.5.0"
-name = "Ferry"
-tagline = "Exchange figures, morphs and poses with Daz Studio"
+name = "Ropeway"
+tagline = "Work with Daz Studio, and let AI assistants work in Blender"
 maintainer = "Dean20030514"
 type = "add-on"
 tags = ["Import-Export", "Pipeline"]
@@ -16,5 +16,5 @@ license = ["SPDX:GPL-3.0-or-later"]
 copyright = ["2026 Dean20030514"]
 
 [permissions]
-files = "Read exchange packages, write morphs and poses for Daz Studio"
+files = "Exchange files with Daz Studio and with the MCP server"
 network = "Receive iFacialMocap face capture from a phone"

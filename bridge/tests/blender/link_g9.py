@@ -63,27 +63,29 @@ def main():
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _ext.install()
-    link = importlib.import_module(_ext.MODULE + ".link")
+    link, listen = (importlib.import_module(f"{_ext.MODULE}.{n}") for n in ("link", "listen"))
     mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
     os.environ[mb.ENV] = root  # link.mailbox_root(): no mailbox preference since plan item 12.3
     prefs.content_dir = ""  # plan item 12.2: the package's content directories decide
 
     def result():
-        link.stop()
+        listen.stop()
         _ext.write_result(args["result"], {"ok": bool(checks) and all(checks.values()), "checks": checks,
                                            "info": info})
 
     # 1. listen until Daz Studio's Send to Blender arrives, import it, reply
-    link.start(root)
+    answers = _ext.record_imports()
+    listen.start(root, ai=False)
     info["pid"] = os.getpid()
-    reply, waited = wait_for(link.handle_next, WAIT_S, stop_file, tick=link.refresh_presence)
+    reply, waited = wait_for(lambda: answers and answers[0], WAIT_S, stop_file, tick=listen.tick)
+    reply = reply or None
     info["waited_for_daz_s"] = round(waited, 1)
     info["reply_to_daz"] = reply
     checks["imported_and_replied"] = reply is not None and reply["ok"] and "imported" in reply["message"]
     if not checks["imported_and_replied"]:
         return result()
-    link.stop()  # this Blender handles one request; the Daz test waits for the next Blender's presence
+    listen.stop()  # this Blender handles one request; the Daz test waits for the next Blender's presence
     checks["presence_removed"] = all(p["pid"] != os.getpid() for p in mb.listeners(root, "blender", clean=False))
     mesh = next((o for o in bpy.data.objects if o.type == "MESH" and o.get("dbb_id") == "Genesis9"), None)
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("dbb_id") == "Genesis9"), None)
@@ -94,8 +96,7 @@ def main():
     # plan item 12.2: what Daz listed, all under work/ (else stop before anything is written), and where it will save
     listed = json.loads(mesh.get("dbb_content_dirs") or "null")
     info["content_dirs"] = listed
-    addon = sys.modules[_ext.MODULE]
-    target, source = addon.content_target(prefs, mesh)
+    target, source = importlib.import_module(_ext.MODULE + ".daz").content_target(prefs, mesh)
     info["content_target"] = [target, source]
     checks["content_dirs_only_under_work"] = bool(listed) and all(
         os.path.normcase(os.path.abspath(d)).startswith(os.path.normcase(WORK) + os.sep) for d in listed)

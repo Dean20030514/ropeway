@@ -6,12 +6,13 @@
 //! A program's end of the mailbox (spec/MAILBOX.md): keeps its presence fresh, claims the requests in its inboxes and
 //! answers them. A host uses it in one of two ways:
 //!
-//! - `start` and `tick` (the MCP extension in Blender, through `mcp/pyd`; the tests' fake programs): the host's main
-//!   loop calls `tick`, which refreshes the presence and runs tools through two functions of the host: `busy`, which
-//!   says whether the program can run tools now (M13), and `run`, which runs one. Neither is called with a lock held.
-//!   While `run` runs, a thread of ours rewrites the presence, marked busy with the reason `tool`, whenever
-//!   `heartbeat_s` passed since the last write (B2): a tool that holds the host's main thread longer than a presence
-//!   lives (a render) does not look like a program that ended.
+//! - `start` and `tick` (the Blender extension, through `dbb_format.mailbox`; the tests' fake programs): the host's
+//!   main loop calls `tick`, which refreshes the presence and runs what came in through functions of the host: `busy`,
+//!   which says whether the program can run anything now (M13), and `run`, which runs a tool; `tick_all` also brings
+//!   in packages, through `import`. None is called with a lock held. While one runs, a thread of ours rewrites the
+//!   presence, marked busy with the reason (`tool`, `loading`), whenever `heartbeat_s` passed since the last write
+//!   (B2): a tool that holds the host's main thread longer than a presence lives (a render) does not look like a
+//!   program that ended.
 //! - `keep`, `set_busy`, `next` and `finish` (Daz Studio's plugin, through `crates/mailbox-c`): one thread of ours
 //!   writes the presence from start to stop, so the host's main thread never waits for the disk; it only says why it
 //!   is busy, takes the next request, runs it as it likes and hands back the outcome.
@@ -115,10 +116,10 @@ pub struct Serves {
     pub tools: Option<Vec<String>>,
     /// `import_package` requests from the inbox all instances of the program share
     pub packages: bool,
-    /// the `<part>` of its presence's name: for the second listener in one process (Ferry's extension in Blender, until
-    /// root plan item 71)
-    pub part: Option<String>,
 }
+
+/// What a host's import says about a package: the outcome and the command's warnings (M18).
+pub type Imported = (Outcome, Vec<String>);
 
 /// A request this listener claimed and checked, for the host to run and `finish`.
 #[derive(Debug)]
@@ -226,7 +227,7 @@ impl Inner {
     }
 
     fn presence_path(&self) -> PathBuf {
-        mailbox::part_presence_path(&self.root, &self.app, self.pid, self.serves.part.as_deref())
+        mailbox::presence_path(&self.root, &self.app, self.pid)
     }
 
     /// Where its tool calls come in.
@@ -319,19 +320,19 @@ impl Inner {
     fn note(&self, _event: String) {}
 }
 
-/// The heartbeat for one run of a tool (B2); stopped when dropped.
+/// The heartbeat for one run of a tool or one package (B2); stopped when dropped.
 struct Heartbeat {
     done: Arc<(Mutex<bool>, Condvar)>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Heartbeat {
-    fn start(inner: &Arc<Inner>, tool: &str, every: Option<f64>) -> Heartbeat {
+    fn start(inner: &Arc<Inner>, reason: Value, every: Option<f64>) -> Heartbeat {
         let done = Arc::new((Mutex::new(false), Condvar::new()));
         let Some(every) = every.filter(|s| *s > 0.0) else {
             return Heartbeat { done, thread: None };
         };
-        let (inner, flag, reason) = (Arc::clone(inner), Arc::clone(&done), tool_reason(tool));
+        let (inner, flag) = (Arc::clone(inner), Arc::clone(&done));
         let beat = move || {
             let (lock, wake) = &*flag;
             let wait = Duration::from_secs_f64(every.min(1.0));
@@ -352,8 +353,10 @@ impl Heartbeat {
                 }
                 let now = mailbox::now();
                 if now - state.written >= every {
-                    state.busy = true; // a tool runs: no other request can start (M13)
-                    state.reason = mailbox::busy_reason(Some(&reason));
+                    if inner.serves.tools.is_some() {
+                        state.busy = true; // no other request can start now (M13)
+                        state.reason = mailbox::busy_reason(Some(&reason));
+                    }
                     let _ = inner.write_presence(&mut state, now); // try again at the next beat
                 }
             }
@@ -398,9 +401,6 @@ impl Listener {
     pub fn serving(root: &Path, app: &str, program: Value, serves: Serves, pid: i64) -> Result<Listener, String> {
         if !mailbox::APPS.iter().any(|(a, _)| *a == app) {
             return Err(format!("app must be one of daz, blender, not {}", text::quote(app)));
-        }
-        if let Some(part) = serves.part.as_deref().filter(|p| !mailbox::is_part(p)) {
-            return Err(format!("part must be 1 to 20 lower-case letters, not {}", text::quote(part)));
         }
         let mut tools = serves.tools.clone().unwrap_or_default();
         tools.sort();
@@ -548,31 +548,46 @@ impl Listener {
     }
 
     /// Rewrite the presence when the program's busy state or reason changed, or it is due (M6, M13). Returns whether
-    /// the program is busy.
+    /// the program is busy; a listener without tools does not say so in its presence.
     pub fn refresh(&self, now: f64, busy: Busy) -> Result<bool, MailboxError> {
         let (is_busy, reason) = busy.parts();
+        let shown = is_busy && self.inner.serves.tools.is_some();
+        let reason = if shown { reason } else { None };
         let mut state = self.inner.lock();
-        if is_busy != state.busy || reason != state.reason || now - state.written >= mailbox::REFRESH_S {
-            state.busy = is_busy;
+        if shown != state.busy || reason != state.reason || now - state.written >= mailbox::REFRESH_S {
+            state.busy = shown;
             state.reason = reason;
             self.inner.write_presence(&mut state, now)?;
         }
         Ok(is_busy)
     }
 
-    /// Refresh the presence when due and answer up to `max_per_tick` tool calls. Returns how many.
+    /// Refresh the presence when due and answer up to `max_per_tick` tool calls. Returns how many. For a listener that
+    /// takes no packages.
     pub fn tick(
         &self,
         now: f64,
         busy: &mut dyn FnMut() -> Result<Busy, Aborted>,
         run: &mut dyn FnMut(&Call<'_>) -> Result<Outcome, Aborted>,
     ) -> Result<usize, Stop> {
+        self.tick_all(now, busy, run, &mut |_| Ok((Outcome::line(false, "this program takes no packages"), Vec::new())))
+    }
+
+    /// `tick` for a listener that takes packages too: tool calls first (M7), and `import` brings in the package a
+    /// request names (M18).
+    pub fn tick_all(
+        &self,
+        now: f64,
+        busy: &mut dyn FnMut() -> Result<Busy, Aborted>,
+        run: &mut dyn FnMut(&Call<'_>) -> Result<Outcome, Aborted>,
+        import: &mut dyn FnMut(&Value) -> Result<Imported, Aborted>,
+    ) -> Result<usize, Stop> {
         let state = busy().map_err(|_| Stop::Aborted)?;
         if self.refresh(now, state)? {
             return Ok(0);
         }
         let mut handled = 0;
-        for path in mailbox::unclaimed(&self.inbox(), None) {
+        for path in self.pending() {
             if handled >= self.max_per_tick() {
                 break;
             }
@@ -580,7 +595,7 @@ impl Listener {
                 Step::NotOurs => continue,
                 Step::Answered(result) => result?,
                 Step::Run(taken) => {
-                    let result = self.run(&taken, busy, run);
+                    let result = self.run(&taken, busy, run, import);
                     self.release(&path);
                     result?;
                 }
@@ -590,34 +605,41 @@ impl Listener {
         Ok(handled)
     }
 
-    /// Run a claimed tool call through the host and reply (the caller removes the request and its marker afterwards).
+    /// Run a claimed request through the host and reply (the caller removes the request and its marker afterwards).
     fn run(
         &self,
         taken: &Taken,
         busy: &mut dyn FnMut() -> Result<Busy, Aborted>,
         run: &mut dyn FnMut(&Call<'_>) -> Result<Outcome, Aborted>,
+        import: &mut dyn FnMut(&Value) -> Result<Imported, Aborted>,
     ) -> Result<(), Stop> {
-        let tool = taken.request["tool"].as_str().unwrap_or_default();
-        let call = Call {
-            root: &self.inner.root,
-            id: &taken.id,
-            tool,
-            arguments: &taken.request["arguments"],
-            app: &self.inner.app,
-            pid: self.inner.pid,
-        };
+        let package = taken.action == IMPORT_PACKAGE;
+        let tool = if package { IMPORT_PACKAGE } else { taken.request["tool"].as_str().unwrap_or_default() };
         self.inner.log(json!({"event": "tool start", "tool": tool}));
-        let outcome = {
-            let _heartbeat = Heartbeat::start(&self.inner, tool, self.heartbeat_s());
-            run(&call)
+        let done = {
+            let reason = if package { json!({"kind": "loading"}) } else { tool_reason(tool) };
+            let _heartbeat = Heartbeat::start(&self.inner, reason, self.heartbeat_s());
+            if package {
+                import(&taken.request)
+            } else {
+                run(&Call {
+                    root: &self.inner.root,
+                    id: &taken.id,
+                    tool,
+                    arguments: &taken.request["arguments"],
+                    app: &self.inner.app,
+                    pid: self.inner.pid,
+                })
+                .map(|outcome| (outcome, Vec::new()))
+            }
         };
         self.inner.log(json!({"event": "tool end", "tool": tool, "took": seconds_since(taken.claimed)}));
-        let outcome = outcome.map_err(|_| Stop::Aborted)?;
+        let (outcome, warnings) = done.map_err(|_| Stop::Aborted)?;
         // M13: a tool that left the program busy shows in the presence first; the reply matters more than the
         // presence, whose writing the next tick tries again
         let state = busy().map_err(|_| Stop::Aborted)?;
         let _ = self.refresh(mailbox::now(), state);
-        Ok(self.reply(&taken.id, taken.action, taken.claimed, &outcome, &[])?)
+        Ok(self.reply(&taken.id, taken.action, taken.claimed, &outcome, &warnings)?)
     }
 
     // ------------------------------------------------------------ keep, set_busy, next and finish
@@ -1602,6 +1624,99 @@ mod tests {
         assert!(mailbox::take_reply(&root, &id).unwrap().is_none());
     }
 
+    /// A listener that takes packages, and tool calls when `tools`.
+    fn package_listener(root: &Path, tools: bool) -> Listener {
+        let tools = tools.then(|| vec!["get_app_info".to_string()]);
+        Listener::serving(root, "daz", program(), Serves { tools, packages: true }, PID).unwrap()
+    }
+
+    fn send_package(root: &Path) -> Value {
+        let blender = json!({"app": "Blender", "app_version": "5.3.0", "plugin_version": "0.5.0"});
+        mailbox::send_package(root, "daz", &root.join("pkg"), &json!({"pose": false}), &blender).unwrap()
+    }
+
+    #[test]
+    fn one_tick_serves_both_kinds() {
+        // rules M4, M6, M7 and M18: one presence lists both actions; tool calls come first, one request a tick
+        let root = Root::new();
+        let listener = package_listener(&root, true);
+        listener.start(mailbox::now()).unwrap();
+        assert_eq!(names(&root.join("presence")), [format!("daz-{PID}.json")]);
+        assert_eq!(presence_of(&root)["actions"], json!(["run_tool", "import_package"]));
+        let package = send_package(&root);
+        let call = send(&root);
+        let mut imported = Vec::new();
+        let mut tick = || {
+            let mut import = |request: &Value| {
+                imported.push(request.clone());
+                Ok((Outcome::line(true, "loaded it"), vec!["w".to_string()]))
+            };
+            listener.tick_all(mailbox::now(), &mut free, &mut fake, &mut import).unwrap()
+        };
+        assert_eq!(tick(), 1);
+        assert_eq!(take(&root, &call)["action"], "run_tool");
+        assert_eq!((tick(), tick()), (1, 0));
+        assert_eq!(imported, [package.clone()]);
+        let reply = take(&root, package["id"].as_str().unwrap());
+        assert_eq!((&reply["action"], &reply["ok"], &reply["warnings"]), (&json!("import_package"), &json!(true), &json!(["w"])));
+        assert_eq!(mailbox::reply_text(&reply), "loaded it");
+        assert_eq!(names(&mailbox::package_inbox(&root, "daz")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_busy_program_takes_no_package() {
+        // rule M13: a busy program claims no package either; one that runs no tools does not say it is busy
+        for tools in [true, false] {
+            let root = Root::new();
+            let listener = package_listener(&root, tools);
+            listener.start(mailbox::now()).unwrap();
+            let package = send_package(&root);
+            let render = || Ok(Busy::Reason(json!({"kind": "render"})));
+            let mut never = |_: &Value| -> Result<Imported, Aborted> { panic!("claimed") };
+            let now = mailbox::now() + mailbox::REFRESH_S + 1.0; // due: the presence is written
+            assert_eq!(listener.tick_all(now, &mut { render }, &mut fake, &mut never).unwrap(), 0);
+            let presence = presence_of(&root);
+            let reason = if tools { json!({"kind": "render"}) } else { Value::Null };
+            assert_eq!((&presence["busy"], &presence["busy_reason"]), (&json!(tools), &reason));
+            let id = package["id"].as_str().unwrap();
+            assert_eq!(names(&mailbox::package_inbox(&root, "daz")), [format!("{id}.json")]);
+            // free again: taken
+            let mut import = |_: &Value| Ok((Outcome::line(false, "not a package"), Vec::new()));
+            assert_eq!(listener.tick_all(now, &mut free, &mut fake, &mut import).unwrap(), 1);
+            assert_eq!(take(&root, id)["error"], json!({"code": "failed", "message": "not a package"}));
+        }
+    }
+
+    #[test]
+    fn a_long_import_keeps_the_presence_fresh() {
+        // rules B2 and M13: while the host brings in a package, the heartbeat says it is loading; without tools the
+        // presence is only kept fresh
+        for tools in [true, false] {
+            let root = Root::new();
+            let listener = package_listener(&root, tools);
+            listener.set_heartbeat_s(Some(0.1));
+            listener.start(mailbox::now()).unwrap();
+            send_package(&root);
+            let first = presence_of(&root);
+            let mut seen = Vec::new();
+            let mut import = |_: &Value| {
+                for _ in 0..12 {
+                    sleep(Duration::from_millis(50));
+                    seen.push(presence_of(&root));
+                }
+                Ok((Outcome::line(true, "loaded it"), Vec::new()))
+            };
+            assert_eq!(listener.tick_all(mailbox::now(), &mut free, &mut fake, &mut import).unwrap(), 1);
+            seen.retain(|p| p["updated"] != first["updated"]);
+            assert!(!seen.is_empty());
+            let expected = if tools { (json!(true), json!({"kind": "loading"})) } else { (json!(false), Value::Null) };
+            for p in &seen {
+                assert_eq!((p["busy"].clone(), p["busy_reason"].clone()), expected);
+            }
+            assert_eq!(presence_of(&root)["busy"], false);
+        }
+    }
+
     #[test]
     fn calls_name_their_folders() {
         // rule M17: a tool finds its stop marker, and its results folder (M12), through its call
@@ -1632,8 +1747,6 @@ mod tests {
         assert_eq!(message["tools"], json!(["get_app_info", "snapshot"]));
         assert_eq!(message["actions"], json!(["run_tool"]));
         assert!(Listener::new(&root, "maya", program(), &[], PID).is_err());
-        let part = Serves { part: Some("a/b".into()), ..Serves::default() };
-        assert!(Listener::serving(&root, "daz", program(), part, PID).is_err());
     }
 
     #[test]

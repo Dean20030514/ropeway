@@ -12,7 +12,7 @@ Format `ropeway-mailbox`, version `0.1` (root plan item 69). It replaces `dazble
 `dazblender-mailbox` 0.2, whose folders it neither reads nor removes. The implementation is the Rust crate
 `crates/mailbox`: `mailbox.rs` (the files, both ends), `listener.rs` (the listening side) and `records.rs` (the tables
 below; its test `records_match_the_spec` keeps them equal). `dbmcp.exe`, Daz Studio's plugin (through the C interface
-`crates/mailbox-c`) and both Blender extensions are built with it. DAZ Script cannot call it: `daz/scripts/dbb_link.js`
+`crates/mailbox-c`) and the Blender extension are built with it. DAZ Script cannot call it: `daz/scripts/dbb_link.js`
 has the sending side and the claim of a package request in its own code, and follows the same rules.
 
 Rules are numbered `M`; every rule is covered by a test that names it, in the crate, in `mcp/tests/`,
@@ -23,7 +23,6 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 ```
 <mailbox>/
   presence/<app>-<pid>.json          Presence of a listening program; <app> is daz or blender
-  presence/<app>-<pid>-<part>.json   the same, for a second listener in one process (M6)
   inbox/<app>-<pid>/<id>.json        run_tool Request for that program
   inbox/<app>/<id>.json              import_package Request for whichever <app> takes it first
   <inbox>/<id>.claim                 Empty marker: whoever created it owns the request (M7)
@@ -56,10 +55,9 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
 - **M6 Presence.** A program writes its presence when it starts listening, rewrites it at least every 5 s (`updated`)
   and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its own inbox, when empty) when it stops. A
   presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and
-  presences whose file name does not match their `pid` and `program.app`, and may remove stale ones. A process with
-  two listeners (Blender with both extensions, until root plan item 71 makes them one) names the second one's presence
-  `<app>-<pid>-<part>.json`, `<part>` being 1 to 20 lower-case letters (`packages`); each listener writes and removes
-  only its own. A sender looks for a presence whose `actions` list what it wants done, not for a plugin's name.
+  presences whose file name does not match their `pid` and `program.app`, and may remove stale ones. A process has one
+  listener and one presence. A sender looks for a presence whose `actions` list what it wants done, not for a plugin's
+  name.
 - **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with
   exclusive creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation
   succeeds. A receiver that created the marker but finds `<id>.json` gone removes the marker and skips it (the sender
@@ -104,8 +102,9 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   nobody claimed in time (M9) is reported with the program's reason when its presence says busy by then (a dialog that
   came up after the request was sent). A tool that leaves the program busy (it started a render) has the program
   rewrite its presence before the reply, so the client's next call is told "busy" at once instead of waiting for M9.
-  A listener that does not list `run_tool` writes `busy` false and no reason: packages wait for it without a limit,
-  and it too claims none while its program is busy.
+  A busy program claims no package either: Blender is busy with `loading` while it brings one in. A listener that does
+  not list `run_tool` writes `busy` false and no reason: packages wait for it without a limit, and it too claims none
+  while its program is busy.
 - **M14 Sweeping.** Left behind by timeouts, cancellations or crashes, and removed: replies, results folders, `.tmp`
   files, and requests and markers (M7, M17) in the inboxes of single programs, older than two hours (every deadline is
   shorter, so a tool call still running is never swept); requests and markers in `inbox/<app>` older than 36 hours
@@ -178,7 +177,7 @@ are) and longer texts (cut to the limits), so a newer program's presence stays r
 
 | Field | Type | Required | Values | Meaning |
 |---|---|---|---|---|
-| `kind` | string | yes | | Daz Studio (D2): `dialog`, `popup`, `cursor`, `progress`, `render`, `loading`, `tool`. Blender (B2): `render`, `bake`, `modal_operator`, `tool`. |
+| `kind` | string | yes | | Daz Studio (D2): `dialog`, `popup`, `cursor`, `progress`, `render`, `loading`, `tool`. Blender (B2): `render`, `bake`, `modal_operator`, `loading`, `tool`. |
 | `title` | string | no | | A `dialog`'s window title; at most 200 characters. |
 | `text` | string | no | | A `dialog`'s text, plain, one line per label; at most 500 characters. |
 | `buttons` | array<string> | no | | A `dialog`'s visible, enabled buttons, `&` markers removed; at most 10 of at most 60 characters. |

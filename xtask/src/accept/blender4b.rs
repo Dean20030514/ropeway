@@ -12,7 +12,7 @@
 //!             tests/blender/item4b_scene.py. The seven tools of item 4b are called through the server; what they did
 //!             is read back with run_blender_python (switched on by the scene script's test timer, as the user
 //!             would), and Blender's own undo (bpy.ops.ed.undo) shows what one undo step takes back. Then Blender quits.
-//! background: the newest version in background mode (`--command dbmcp`): the tools without a window.
+//! background: the newest version in background mode (`--command ropeway`): the tools without a window.
 //! Isolation as in crate::live::blender; the user's Blender profile folder and the system temp folder's quit.blend
 //! are compared before and after. Writes work/blender-runs/item4b-<time>/check.json. The Tester and how undo steps
 //! are counted: super::scene.

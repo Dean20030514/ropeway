@@ -65,7 +65,7 @@ pub fn truthy(value: &Value) -> bool {
     }
 }
 
-/// The flags whose usual value rule S20 leaves out (src/dbmcp/pyrun.py's lists).
+/// The flags whose usual value rule S20 leaves out (blender/ropeway/ai/pyrun.py's lists).
 pub const USUALLY_TRUE: [&str; 5] = ["visible", "visible_in_render", "show_viewport", "show_render", "enabled"];
 pub const USUALLY_FALSE: [&str; 13] = [
     "selected",
@@ -84,7 +84,7 @@ pub const USUALLY_FALSE: [&str; 13] = [
 ];
 const AS_IS: [&str; 3] = ["value", "default", "custom_properties"];
 
-/// A read tool's result without what it would say by default (rule S20, src/dbmcp/pyrun.py `lean`): keys whose value
+/// A read tool's result without what it would say by default (rule S20, blender/ropeway/ai/pyrun.py `lean`): keys whose value
 /// is null or an empty list or object, the flags at their usual value, and `<name>_total` when it equals the length of
 /// the list `<name>` beside it. Lists keep every item; the keys in AS_IS keep their value untouched.
 pub fn lean(value: &Value) -> Value {
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(lean(&v), json!({"items": [1, 2], "value": null, "k": 0}));
         let totals = json!({"a": [1], "a_total": 1.0, "b": [1], "b_total": true, "c": [1, 2], "c_total": 3});
         assert_eq!(lean(&totals), json!({"a": [1], "b": [1], "c": [1, 2], "c_total": 3}));
-        // the live checks' case (xtask/src/live, plan item 37), which follows src/dbmcp/pyrun.py
+        // the live checks' case (xtask/src/live, plan item 37), which follows blender/ropeway/ai/pyrun.py
         let got = lean(&json!({"name": "a", "data": null, "children": [], "visible": true, "hide": false,
             "selected": true, "modifiers": [{"name": "m", "show_viewport": true, "options": {}}],
             "value": null, "custom_properties": {}, "items": [1, 2], "items_total": 2, "other_total": 2,

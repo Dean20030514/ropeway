@@ -9,24 +9,42 @@ Ferry 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 
 | DAZ Studio 6（含 DzCore 库） | DAZ 3D 的最终用户许可协议 | DAZ 端插件 `dsp_Ropeway.dll` 运行时链接 DAZ Studio 的库，由用户自己安装的 DAZ Studio 提供；DAZ 端脚本在 DAZ Studio 里运行。 |
 | DAZ Studio SDK（DS6 SDK 6.26） | DAZ 3D 的 SDK 许可 | 编译插件时只用到 SDK 的头文件、导入库和宏，SDK 本身不放进仓库、不随包分发。 |
 | Qt 6（Core、Gui、Widgets） | LGPL-3.0 | 插件运行时动态链接 DAZ Studio 自带的 Qt 6 库，发布包不含 Qt，也没有改动 Qt。编译时用的是 Qt 6.10.3 开发包的头文件和工具（moc）。按 LGPL-3.0，你可以换用自己编译的兼容 Qt 库；Qt 的源代码和许可见 https://www.qt.io/licensing 和 https://code.qt.io 。 |
-| Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dbb_bridge` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
+| Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `ropeway` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
 
-## 编进安装程序和 DAZ 插件的组件
+## 编进安装程序、Blender 扩展和 DAZ 插件的组件
 
-安装程序 `ferry-install.exe` 和 DAZ 插件 `dsp_Ropeway.dll` 里的信箱库用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下表的 crate（插件里没有 `windows-link` 和 `windows-sys`）。每一项的许可全文在发布包的 `THIRD-PARTY-LICENSES.txt` 里（可选 MIT 的按 MIT 分发）。`cargo xtask build-release` 核对这张表和实际编进去的 crate 一致。
+安装程序 `ferry-install.exe`、Blender 扩展里的编译模块 `dbb_format`（`dbb_format.pyd` 和 `dbb_format.abi3.so`）以及 DAZ 插件 `dsp_Ropeway.dll` 里的信箱库都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下表的 crate（构建 `dbb_format` 时用到的宏 crate 也列在内；三者各只用到其中一部分）。每一项的许可全文在发布包的 `THIRD-PARTY-LICENSES.txt` 里（可选 MIT 的按 MIT 分发）。`cargo xtask build-release` 核对这张表和实际编进去的 crate 一致。
 
 | crate | 版本 | 许可 |
 |---|---|---|
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | foldhash | 0.2.0 | Zlib |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| heck | 0.5.0 | MIT OR Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
+| libc | 0.2.192 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
+| once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| pyo3 | 0.30.1 | MIT OR Apache-2.0 |
+| pyo3-ffi | 0.30.1 | MIT OR Apache-2.0 |
+| pyo3-macros | 0.30.1 | MIT OR Apache-2.0 |
+| pyo3-macros-backend | 0.30.1 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| simd-adler32 | 0.3.10 | MIT |
+| syn | 3.0.10 | MIT OR Apache-2.0 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.101.0 | MIT OR Apache-2.0 |
+| zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
 
 ## 参考过、没有拿代码的项目

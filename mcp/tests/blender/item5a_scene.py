@@ -2,12 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 5a live checks, inside Blender: install this repository's extension and DazBlenderBridge's into this run's
-throwaway profile, enable both, then listen as a user's Blender would.
+"""Plan item 5a live checks, inside Blender: install the extension into this run's throwaway profile and enable it,
+then listen as a user's Blender would.
 
 Started by the Blender drivers of plan items 5a to 5d (`cargo xtask accept blender 5a`, xtask/src/accept/blender5.rs) and
 the Daz checks that start a Blender (xtask/src/accept/daz12.rs, daz19.rs) only: they set a temporary
-BLENDER_USER_RESOURCES, a scratch ROPEWAY_MAILBOX and ROPEWAY_BRIDGE_REPO; this script refuses to install anywhere else:
+BLENDER_USER_RESOURCES and a scratch ROPEWAY_MAILBOX; this script refuses to install anywhere else:
   blender --factory-startup --no-window-focus --python item5a_scene.py
 ROPEWAY_TEST_DIR is this Blender's folder in the run. A test timer plays the user through trigger files in that folder:
 `allow-python` clicks the sidebar switch, `stop` quits Blender.
@@ -27,13 +27,11 @@ import bpy
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DIR = os.environ["ROPEWAY_TEST_DIR"]
-BRIDGE_REPO = os.environ["ROPEWAY_BRIDGE_REPO"]
-MODULE = "bl_ext.user_default.dazblender_mcp"
-BRIDGE_MODULE = "bl_ext.user_default.dbb_bridge"
+MODULE = "bl_ext.user_default.ropeway"
 
 
 def install():
-    """Copy both assembled extensions into the throwaway user repository and enable them."""
+    """Put the assembled extension into the throwaway user repository and enable it."""
     user = os.path.normcase(os.path.abspath(bpy.utils.resource_path("USER")))
     throwaway = os.environ.get("BLENDER_USER_RESOURCES")
     if not throwaway or not user.startswith(os.path.normcase(os.path.abspath(throwaway))):
@@ -44,19 +42,10 @@ def install():
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
     # the repository's extension, assembled by cargo xtask (plan item 36)
     subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)
-    # DazBlenderBridge's, assembled by its own cargo xtask (its plan item 25.2). ..\bridge is in this repository's
-    # Cargo workspace (root plan item 56); a --bridge snapshot elsewhere builds into its own target folder, as
-    # bridge_cargo in xtask/src/accept/blender5.rs has it
-    env = dict(os.environ)
-    ours = os.path.join(os.path.dirname(ROOT), "bridge")
-    if os.path.normcase(os.path.realpath(BRIDGE_REPO)) != os.path.normcase(os.path.realpath(ours)):
-        env["CARGO_TARGET_DIR"] = os.path.join(BRIDGE_REPO, "target")
-    subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=BRIDGE_REPO, env=env, check=True)
-    for module in (MODULE, BRIDGE_MODULE):
-        errors = []
-        addon_utils.enable(module, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
-        if errors or module not in sys.modules:
-            raise RuntimeError(f"enabling {module} failed: {errors}")
+    errors = []
+    addon_utils.enable(MODULE, default_set=True, handle_error=lambda ex: errors.append(repr(ex)))
+    if errors or MODULE not in sys.modules:
+        raise RuntimeError(f"enabling {MODULE} failed: {errors}")
 
 
 def window_override():
@@ -97,15 +86,15 @@ def main():
         view = bpy.context.preferences.view  # this throwaway profile only:
         view.use_save_prompt = False  # quit without asking
         view.show_splash = False
-        schema = sys.modules[BRIDGE_MODULE + ".dbb_format.schema"]
+        schema = sys.modules[MODULE + ".dbb_format.schema"]
         if not bpy.app.background:
             with bpy.context.temp_override(**window_override()):
                 bpy.ops.ed.undo_push(message="item5a scene")
             bpy.app.timers.register(test_timer, first_interval=0.5, persistent=True)
         repo = bpy.utils.user_resource("EXTENSIONS", path="user_default")
-        with open(os.path.join(repo, "dbb_bridge", "blender_manifest.toml"), "rb") as f:
+        with open(os.path.join(repo, "ropeway", "blender_manifest.toml"), "rb") as f:
             bridge_version = tomllib.load(f).get("version")
-        truth = {"pid": os.getpid(), "version": bpy.app.version_string, "bridge_module": BRIDGE_MODULE,
+        truth = {"pid": os.getpid(), "version": bpy.app.version_string, "bridge_module": MODULE,
                  "bridge_format_version": schema.FORMAT_VERSION, "bridge_version": bridge_version}
         with open(os.path.join(DIR, "truth.json"), "w", encoding="utf-8") as f:
             json.dump(truth, f, ensure_ascii=False, indent=1)

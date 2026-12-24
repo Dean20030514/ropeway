@@ -1,114 +1,68 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-"""The DazBlenderBridge tools, run by listen.py on Blender's main thread with the enabled DazBlenderBridge
-extension's own code:
+"""The tools that move content between Daz Studio and Blender, run by listen.py on Blender's main thread with the
+extension's own importer, exporter and motion module (one extension since root plan item 71; until then
+DazBlenderBridge was an extension of its own, looked up by name):
 
-- import_daz_package (protocol/SPEC.md rule B13, plan item 5a) imports an exchange package with its importer. The
-  importer is called directly and one undo step is pushed after it (tools.push_undo). The operators it runs add no
-  steps of their own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our
-  own with the UNDO flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such
-  an operator around this importer, or DazBlenderBridge's own File > Import operator, crashed Blender in some
-  sessions (after the Bridge extension had been disabled and enabled again, or after an earlier undo push), while the
-  direct call and one push never did. A failed import takes back every data-block it made and the scene settings it
-  changed, and adds no undo step.
-- export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with its exporter: plan_export or
+- import_daz_package (mcp/protocol/SPEC.md rule B13, plan item 5a) imports an exchange package with importer.py. It is
+  called directly and one undo step is pushed after it (tools.push_undo). The operators it runs add no steps of their
+  own: bpy.ops called from Python pushes none unless asked to. Wrapping the call in an operator of our own with the UNDO
+  flag was tried and dropped (measured 2026-12-06, Blender 5.3): run from the listener's timer, such an operator around
+  this importer, or the File > Import operator, crashed Blender in some sessions (after the extension had been disabled
+  and enabled again, or after an earlier undo push), while the direct call and one push never did. A failed import takes
+  back every data-block it made and the scene settings it changed, and adds no undo step.
+- export_to_daz (rule B14, plan item 5b) writes a blender_to_daz package with exporter.py or clothing.py: plan_export or
   plan_clothing build the files without writing them, the files already in the content directory are refused unless
   `replace` (the user's decision, 2026-12-06), then write_export writes them. The .blend file does not change.
   Clothing's smoothing, face_groups and content_type go to plan_clothing only when given (clothing_options).
-- apply_motion (rule B22, plan item 51) keys a .bvh or .fbx motion onto an imported figure with its motion module
-  (DazBlenderBridge's plan item 27): load_motion, match_bones and mapping_of, the call's `bones` over the matches,
-  then its apply_motion; the motion's armature and whatever else the file brought are removed afterwards, and a
-  failure at any step puts back the keys of the figure and its Rigify rigs (Keys), their poses, the data-blocks and the
-  scene settings (Snapshot).
-
-All need DazBlenderBridge 0.2.0 or later (Ferry 0.2.0 installs its Daz scripts and Blender extension together): its
-importer, exporter and errors are called as that version has them; apply_motion also its motion module, found by its
-names (motion_module).
+- apply_motion (rule B22, plan item 51) keys a .bvh or .fbx motion onto an imported figure with motion.py: load_motion,
+  match_bones and mapping_of, the call's `bones` over the matches, then its apply_motion; the motion's armature and
+  whatever else the file brought are removed afterwards, and a failure at any step puts back the keys of the figure and
+  its Rigify rigs (Keys), their poses, the data-blocks and the scene settings (Snapshot).
 """
 
-import importlib
-import inspect
 import json
 import os
-import re
-import sys
 import time
 
 import bpy
 
-from . import anim, edit, tools
-from .dbmcp import ToolError
+from . import ToolError, anim, edit, tools
+from .. import clothing, exporter, importer, motion
+from ..dbb_format import dson, schema
 
 invalid = tools.invalid
 
 UNDO_NAME = "DazBlenderMCP import_daz_package"
-BRIDGE_ID = "dbb_bridge"  # DazBlenderBridge's extension id (its module is bl_ext.<repository>.dbb_bridge)
-BRIDGE_MIN = (0, 2, 0)  # the oldest DazBlenderBridge (its exporter.PLUGIN_VERSION) these tools call
 MAX_ROWS = 50
 MAX_WARNINGS = 20
 # export_to_daz (the server's catalog offers the same lists: tests/test_blender_ext.py compares them)
-MAP_SIZES = (512, 1024, 2048, 4096)  # DazBlenderBridge's bake.SIZES
+MAP_SIZES = (512, 1024, 2048, 4096)  # bake.SIZES
 PROJECTIONS = ("figure", "bodysuit_loose", "bodysuit_tight", "dress_loose", "dress_tight", "footwear", "long_gloves")
 FIGURE_OPTIONS = ("shape_keys", "pose", "pose_name", "bake_detail", "map_size", "animation", "frame_start",
                   "frame_end")
 CLOTHING_OPTIONS = ("projection", "save_clothing", "smoothing", "face_groups", "content_type")
 CAMERA_OPTIONS = ("animation", "frame_start", "frame_end")  # what a package of cameras only takes (plan item 34)
-# what plan_clothing takes from DazBlenderBridge 0.4.0 on (its plan item 20, exchange format 0.12): looked up in its
-# signature, as importer_options does
-NEWER_CLOTHING = ("smoothing", "face_groups", "content_type")
+# what goes to plan_clothing only when given, so that its own defaults apply otherwise (exchange format 0.12)
+CLOTHING_DEFAULTED = ("smoothing", "face_groups", "content_type")
 SMOOTHING_TYPES = ("base_shape_matching", "generic")
 FACE_GROUPS = ("figure", "blender")
 AUTHOR = "DazBlenderBridge"  # the exporter's default author: the folder its files go to under the content directory
-# the scene settings DazBlenderBridge's importer may change (its report's "scene"), put back when it fails: (the
+# the scene settings the importer may change (its report's "scene"), put back when it fails: (the
 # scene's struct, or "" for the scene itself, name). The timeline (exchange format 0.10) goes back start before end:
 # Blender moves the end up to a start set past it, and the start down to an end set before it. The scene camera and
-# render size: set_camera (DazBlenderBridge 0.4.0, its plan item 19.1, cameras.set_scene_camera). The world and
-# exposure: set_world (0.4.0, its plan item 19.2, lighting.set_world; Snapshot also puts back the fake user it gives
-# the world it replaced)
+# render size: set_camera (cameras.set_scene_camera). The world and exposure: set_world (lighting.set_world; Snapshot
+# also puts back the fake user it gives the world it replaced)
 SCENE_SETTINGS = (("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"),
                   ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"),
                   ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"),
                   ("render", "pixel_aspect_y"), ("", "world"), ("view_settings", "exposure"))
-# the importer's, each default true; NEWER_OPTIONS only DazBlenderBridge 0.4.0 and later take (importer_options)
+# the importer's, each default true
 IMPORT_OPTIONS = ("apply_daz_pose", "subdivision", "animation", "set_timeline", "set_camera", "set_world")
-NEWER_OPTIONS = ("set_camera", "set_world")  # its plan items 19.1 and 19.2
 SKIP_DATA = {"window_managers", "workspaces", "screens", "scenes", "libraries"}  # never made by an import
-
-
-def version_of(text):
-    """'0.10' -> (0, 10, 0): a version's leading whole numbers, to compare as numbers; () when it has none."""
-    found = re.match(r"\d+(?:\.\d+)*", text) if isinstance(text, str) else None
-    if found is None:
-        return ()
-    parts = tuple(int(p) for p in found.group().split("."))
-    return parts + (0,) * (len(BRIDGE_MIN) - len(parts))
-
-
-def check_version(module):
-    """B13, B14: refuse a DazBlenderBridge older than BRIDGE_MIN, or one whose exporter has no version."""
-    version = getattr(getattr(module, "exporter", None), "PLUGIN_VERSION", None)
-    if version_of(version) < BRIDGE_MIN:
-        found = f"is version {version[:40]}" if isinstance(version, str) and version else "has no version"
-        raise ToolError("failed", f"DazBlenderBridge's Blender extension here {found}: import_daz_package and "
-                                  "export_to_daz need 0.2.0 or later. The user can install Ferry 0.2.0 or later, which "
-                                  "installs DazBlenderBridge's Daz scripts and Blender extension together, and try "
-                                  "again.")
-
-
-def bridge_module():
-    """DazBlenderBridge's extension module, which must be enabled in this Blender, at BRIDGE_MIN or later."""
-    for key in bpy.context.preferences.addons.keys():
-        if key == BRIDGE_ID or key.endswith("." + BRIDGE_ID):
-            module = sys.modules.get(key)
-            if module is not None and hasattr(module, "importer"):
-                check_version(module)
-                return module
-    raise ToolError("failed", "DazBlenderBridge is not enabled in this Blender: import_daz_package and export_to_daz "
-                              "use its importer and exporter. "
-                              "The user can install and enable the DazBlenderBridge extension (Edit > Preferences > "
-                              "Get Extensions or Add-ons) and try again.")
 
 
 def package_folder(path):
@@ -127,9 +81,9 @@ def package_folder(path):
     return folder
 
 
-def read_manifest(folder, schema):
+def read_manifest(folder):
     """Refuse what the importer would refuse, before anything changes: another format, the other direction, a format
-    version this DazBlenderBridge cannot read."""
+    version this extension cannot read."""
     try:
         with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
@@ -143,8 +97,8 @@ def read_manifest(folder, schema):
                       "Blender (Daz Studio's Load from Blender reads blender_to_daz ones)")
     version = manifest.get("format_version")
     if not schema.is_compatible(version):
-        raise invalid(f"{folder!r} has format version {version!r}; the DazBlenderBridge enabled here reads "
-                      f"{schema.FORMAT_VERSION}: export it again with the DazBlenderBridge Daz scripts that match")
+        raise invalid(f"{folder!r} has format version {version!r}; this extension reads {schema.FORMAT_VERSION}: "
+                      "export it again with the Daz scripts that match")
     return manifest
 
 
@@ -159,7 +113,7 @@ def updates(folder, manifest):
 
 
 def bounded(value, depth=0):
-    """A value of DazBlenderBridge's report made fit for a result: text clipped, lists and dicts at most MAX_ROWS
+    """A value of a report made fit for a result: text clipped, lists and dicts at most MAX_ROWS
     items, three levels deep."""
     if isinstance(value, str):
         return tools.clip(value)
@@ -171,7 +125,7 @@ def bounded(value, depth=0):
 
 
 def updated(report):
-    """B13: what an update package (DazBlenderBridge 0.3.0's pose and slider updates, its plan items 14.2 and 14.3)
+    """B13: what an update package (Ferry's pose and slider updates, its plan items 14.2 and 14.3)
     changed: its kind and, per figure it updated, the report's `updated` (figure, armature, and what it set or added)."""
     kind = report.get("update")
     if kind is None:
@@ -190,7 +144,6 @@ def folder_megabytes(folder):
             except OSError:
                 pass
     return round(total / 1048576, 1)
-
 
 
 # ---------------------------------------------------------------- taking a failed import back
@@ -212,7 +165,7 @@ class Snapshot:
             struct = getattr(scene, owner, None) if owner else scene
             if struct is not None and hasattr(struct, name):
                 self.settings.append((struct, name, getattr(struct, name)))
-        # set_world gives the world it replaces a fake user when nothing else uses it (DazBlenderBridge dbdaea3)
+        # set_world gives the world it replaces a fake user when nothing else uses it
         self.world = (scene.world, scene.world.use_fake_user) if scene.world is not None else None
         layer = context.view_layer
         self.layer = layer
@@ -282,28 +235,18 @@ def _row(obj, package_ids, attached):
     return row
 
 
-def importer_options(arguments, import_package):
-    """The importer's options from the call, each default true. set_camera and set_world go only to an importer that
-    takes them: before DazBlenderBridge 0.4.0 (its plan items 19.1, 19.2) it makes no cameras, lights or world and
-    refuses the keywords."""
-    takes = inspect.signature(import_package).parameters
-    return {k: arguments.get(k, True) for k in IMPORT_OPTIONS if k in takes or k not in NEWER_OPTIONS}
-
-
 def import_daz_package(call):
     a = call.arguments
     t0 = time.monotonic()
     folder = package_folder(a["manifest"])
-    bridge = bridge_module()
-    schema = importlib.import_module(bridge.__name__ + ".dbb_format.schema")
-    manifest = read_manifest(folder, schema)
+    manifest = read_manifest(folder)
     edit.need_object_mode()
 
-    options = importer_options(a, bridge.importer.import_package)
+    options = {k: a.get(k, True) for k in IMPORT_OPTIONS}
     context = bpy.context
     snapshot = Snapshot(context)
     try:
-        report = bridge.importer.import_package(folder, context, **options)
+        report = importer.import_package(folder, context, **options)
         error = None if isinstance(report, dict) else TypeError(f"the importer returned {type(report).__name__}")
     except Exception as e:  # taken back below
         report, error = None, e
@@ -313,7 +256,7 @@ def import_daz_package(call):
         message = "DazBlenderBridge could not import the package: " + why
         if problems:
             message += "; could not put back: " + "; ".join(problems)
-        elif updates(folder, manifest) and not isinstance(error, getattr(bridge.importer, "ImportError_", ())):
+        elif updates(folder, manifest) and not isinstance(error, importer.ImportError_):
             # its checks (ImportError_) run before an update changes anything; anything else may come after
             message += ("; new data-blocks and the scene settings were put back, but the figures it updates may be "
                         "partly changed")
@@ -325,7 +268,7 @@ def import_daz_package(call):
     made = snapshot.new_ids()
     generator = manifest.get("generator") if isinstance(manifest.get("generator"), dict) else {}
     objects = [b for b in made if isinstance(b, bpy.types.Object)]
-    package_ids = {name: pid for kind in ("objects", "cameras", "lights")  # cameras, lights: DazBlenderBridge 0.4.0+
+    package_ids = {name: pid for kind in ("objects", "cameras", "lights")
                    for pid, info in report.get(kind, {}).items()
                    for name in (info["objects"] if kind == "lights" else [info["object"]])}  # two-sided: two lights
     attached = {info["object"]: {"figure": info["attached_to"].get("figure"),
@@ -337,7 +280,7 @@ def import_daz_package(call):
     warnings = [tools.clip(w, 300) for w in report.get("warnings", [])]
     sliders = sum(s.get("sliders", 0) for s in report.get("sliders", {}).values() if isinstance(s, dict))
     out = {"folder": folder, "format_version": manifest.get("format_version"),
-           "bridge_version": bridge.exporter.PLUGIN_VERSION,
+           "bridge_version": exporter.PLUGIN_VERSION,
            "generator": {k: tools.clip(v) for k, v in generator.items()},
            "collections": collections, "objects": rows, "objects_total": len(objects),
            "materials": sum(isinstance(b, bpy.types.Material) for b in made),
@@ -477,38 +420,16 @@ def camera_objects(scene, names):
     return out
 
 
-def camera_support(exporter):
-    """B14 (plan item 34): an exporter that sends no cameras (before DazBlenderBridge 0.4.0, its plan item 19.3: no
-    plan_cameras, a plan_export without `cameras`) is refused before anything is planned."""
-    if hasattr(exporter, "plan_cameras") and "cameras" in inspect.signature(exporter.plan_export).parameters:
-        return
-    raise ToolError("failed", "cameras need DazBlenderBridge 0.4.0 or later; its Blender extension here (version "
-                              f"{tools.clip(getattr(exporter, 'PLUGIN_VERSION', '?'), 40)}) sends no cameras. The user "
-                              "can install Ferry 0.4.0 or later, which installs DazBlenderBridge's Daz scripts and "
-                              "Blender extension together, and try again.")
-
-
-def clothing_options(plan_clothing, a, version):
-    """B14: the keywords for plan_clothing from the call's smoothing, face_groups and content_type. A
-    DazBlenderBridge whose plan_clothing does not take one that is given is refused; none given passes none, so the
-    exporter's own defaults apply. `smoothing` false is none, true the exporter's default, an object that default with
-    the given fields changed."""
-    given = [k for k in NEWER_CLOTHING if k in a]
-    takes = inspect.signature(plan_clothing).parameters
-    missing = [k for k in given if k not in takes]
-    if missing:
-        raise ToolError("failed", f"{', '.join(missing)} need{'s' if len(missing) == 1 else ''} DazBlenderBridge "
-                                  f"0.4.0 or later; its Blender extension here (version {tools.clip(version, 40)}) "
-                                  "sends clothing with its own settings only. The user can install Ferry 0.4.0 or "
-                                  "later, which installs DazBlenderBridge's Daz scripts and Blender extension "
-                                  "together, and try again.")
-    out = {k: a[k] for k in given if k != "smoothing"}
+def clothing_options(a):
+    """B14: the keywords for plan_clothing from the call's smoothing, face_groups and content_type; none given passes
+    none, so its own defaults apply. `smoothing` false is none, true the default, an object that default with the given
+    fields changed."""
+    out = {k: a[k] for k in CLOTHING_DEFAULTED if k in a and k != "smoothing"}
     smoothing = a.get("smoothing", True)
     if smoothing is False:
         out["smoothing"] = None
     elif isinstance(smoothing, dict):
-        default = takes["smoothing"].default
-        out["smoothing"] = dict(default if isinstance(default, dict) else {}, **smoothing)
+        out["smoothing"] = dict(clothing.DEFAULT_SMOOTHING, **smoothing)
     return out
 
 
@@ -522,26 +443,22 @@ def asset_row(asset, content_dir):
         row["saved_path"] = shown(asset["saved_path"], content_dir)
     if asset.get("type") == "displacement":
         row["material"] = asset.get("material")
-    if asset.get("type") == "clothing":  # what DazBlenderBridge 0.4.0 writes (none before it: left out)
-        row.update((k, asset[k]) for k in NEWER_CLOTHING if k in asset)
+    if asset.get("type") == "clothing":
+        row.update((k, asset[k]) for k in CLOTHING_DEFAULTED if k in asset)
     return row
 
 
-def shape_sent(exporter, obj, report):
-    """B14 (plan item 33): the shape DazBlenderBridge 0.4.0's plan_export wrote into the package (its plan item 21.2c:
-    the shape sliders that differ from what Daz sent) as the result's `shape`, or None when it wrote none, and the
-    warnings of noting it: once the package is written its shape_sent notes on the figure's armature that Daz has that
-    shape, so the next export does not send it again and Daz's pose updates for it are not refused. An exporter
-    without shape_sent is not asked."""
+def shape_sent(obj, report):
+    """B14 (plan item 33): the shape plan_export wrote into the package (the shape sliders that differ from what Daz
+    sent) as the result's `shape`, or None when it wrote none, and the warnings of noting it: once the package is written
+    exporter.shape_sent notes on the figure's armature that Daz has that shape, so the next export does not send it again
+    and Daz's pose updates for it are not refused."""
     shape = report.get("shape") or {}
     if not shape.get("sliders"):
         return None, []
     sent = shape.get("sent") or {}
     out = {"sliders": shape["sliders"],
            "sent": {str(k): round(float(v), 4) for k, v in sorted(sent.items())[:MAX_ROWS]}}
-    if not hasattr(exporter, "shape_sent"):
-        return out, [f"DazBlenderBridge {tools.clip(getattr(exporter, 'PLUGIN_VERSION', '?'))} does not note the shape "
-                     "it sent: the next export sends it again"]
     try:
         exporter.shape_sent(obj, report)
     except Exception as e:
@@ -568,12 +485,6 @@ def export_to_daz(call):
         if obj is None:
             raise invalid("give object, or make an object active in Blender")
     figure = tools.find_object(scene, a["figure"]) if wear else None
-    bridge = bridge_module()
-    exporter = importlib.import_module(bridge.__name__ + ".exporter")
-    clothing = importlib.import_module(bridge.__name__ + ".clothing")
-    dson = importlib.import_module(bridge.__name__ + ".dbb_format.dson")
-    if cams:
-        camera_support(exporter)
     edit.need_object_mode()  # the exporter would switch modes itself; the other tools refuse instead
 
     # what the exporter raises for what it refuses (anything else is a failure of its own)
@@ -602,7 +513,7 @@ def export_to_daz(call):
             files, manifest, warnings = clothing.plan_clothing(
                 context, obj, figure, content_dir, folder, projection=a.get("projection", "figure"),
                 save_asset=a.get("save_clothing", True),
-                **clothing_options(clothing.plan_clothing, a, exporter.PLUGIN_VERSION))
+                **clothing_options(a))
         else:
             mesh = parts(obj)
             name = (mesh.get("dbb_label") or mesh.name) if mesh is not None else obj.name
@@ -621,7 +532,7 @@ def export_to_daz(call):
             warnings += (report.get("shape") or {}).get("warnings", [])  # shape sliders a preset cannot name
             warnings += report.get("pose_warnings", [])
             warnings += report.get("bake", {}).get("warnings", [])
-        warnings += report.get("camera_warnings", [])  # as DazBlenderBridge's own export adds them: last
+        warnings += report.get("camera_warnings", [])  # as File > Export adds them: last
     except expected as e:
         raise invalid(f"DazBlenderBridge refused: {tools.clip(e, 1000)}; nothing was written") from None
     except ToolError:
@@ -651,14 +562,14 @@ def export_to_daz(call):
         raise ToolError("failed", f"DazBlenderBridge could not write the package: {type(e).__name__}: "
                                   f"{tools.clip(e, 1000)} (files it wrote may be in {folder}" +
                                   (f" and in {content_dir})" if content_dir is not None else ")")) from None
-    shape, more = shape_sent(exporter, obj, report) if kind == "figure" else (None, [])
+    shape, more = shape_sent(obj, report) if kind == "figure" else (None, [])
     warnings += more
 
     rows = [asset_row(asset, content_dir) for asset in assets[:MAX_ROWS]]
     warnings = [tools.clip(w, 300) for w in warnings if not (a.get("replace") and str(w).endswith(" is replaced"))]
     out = {"manifest": os.path.join(folder, "manifest.json").replace("\\", "/"), "folder": folder.replace("\\", "/"),
            "content_dir": content_dir.replace("\\", "/") if content_dir is not None else None,
-           "format_version": manifest.get("format_version"), "bridge_version": bridge.exporter.PLUGIN_VERSION,
+           "format_version": manifest.get("format_version"), "bridge_version": exporter.PLUGIN_VERSION,
            "kind": kind, "object": obj.name if obj is not None else None,
            "figure": figure.name if figure is not None else None,
            "assets": rows, "assets_total": len(assets), "files_written": len(files),
@@ -677,7 +588,7 @@ def export_to_daz(call):
         bake = report["bake"]
         out["bake"] = {"maps": len(bake.get("maps", [])), "level": bake.get("level"), "size": bake.get("size"),
                        "max_cm": round(float(bake.get("max_cm", 0.0)), 4), "seconds": bake.get("seconds")}
-    if shape is not None:  # B14: the shape sliders that went (DazBlenderBridge 0.4.0)
+    if shape is not None:  # B14: the shape sliders that went
         out["shape"] = shape
     return tools.reply(out)
 
@@ -686,32 +597,7 @@ def export_to_daz(call):
 
 MOTION_UNDO = "DazBlenderMCP apply_motion"
 MOTION_FILES = (".bvh", ".fbx")
-# what apply_motion calls in DazBlenderBridge's motion module (its plan item 27, a public interface since its plan item
-# 33), looked for by name rather than by version number; its apply_motion gets mapping, in_place, frame_start and
-# frame_end only
-MOTION_NAMES = ("load_motion", "match_bones", "mapping_of", "apply_motion", "figure_of", "MotionError")
 MAX_BONES = 200  # = the catalog's bones maxItems
-
-
-def motion_module(bridge):
-    """B22: the enabled DazBlenderBridge's motion module, with every name of MOTION_NAMES."""
-    name = bridge.__name__ + ".motion"
-    try:
-        module = importlib.import_module(name)
-    except ModuleNotFoundError as e:
-        if e.name != name:
-            raise ToolError("failed", "DazBlenderBridge's motion module could not be loaded: "
-                                      + tools.clip(f"{type(e).__name__}: {e}", 500)) from None
-        module = None
-    except Exception as e:
-        raise ToolError("failed", "DazBlenderBridge's motion module could not be loaded: "
-                                  + tools.clip(f"{type(e).__name__}: {e}", 500)) from None
-    lacks = list(MOTION_NAMES) if module is None else [n for n in MOTION_NAMES if not hasattr(module, n)]
-    if lacks:
-        raise ToolError("failed", "The DazBlenderBridge enabled here cannot apply motion files: apply_motion needs the "
-                                  f"motion module of its plan item 27, and it lacks {', '.join(lacks)}. The user can "
-                                  "install a DazBlenderBridge (Ferry) that has it and try again.")
-    return module
 
 
 def motion_file(path):
@@ -751,7 +637,7 @@ def bone_pairs(bones):
     return out
 
 
-def motion_figure(motion, scene, name):
+def motion_figure(scene, name):
     """B22: the Daz figure armature `name` stands for (the module's figure_of: itself, a mesh parented to it or a
     Rigify rig that poses it), and the armatures whose keys apply_motion may change: the figure and those rigs."""
     obj = tools.find_object(scene, name)
@@ -856,11 +742,9 @@ def apply_motion(call):
     path = motion_file(a["file"])
     first, last = motion_frames(a)
     bones = bone_pairs(a.get("bones"))
-    bridge = bridge_module()
-    motion = motion_module(bridge)
     edit.need_object_mode()
     context = bpy.context
-    figure, rigs = motion_figure(motion, context.scene, a["figure"])
+    figure, rigs = motion_figure(context.scene, a["figure"])
 
     snapshot = Snapshot(context)
     keys = Keys(rigs)
@@ -894,7 +778,7 @@ def apply_motion(call):
         message += ("; could not put back: " + "; ".join(problems)) if problems else "; nothing was changed"
         raise ToolError("failed", message) from None
 
-    out = {"file": path, "figure": figure.name, "bridge_version": bridge.exporter.PLUGIN_VERSION}
+    out = {"file": path, "figure": figure.name, "bridge_version": exporter.PLUGIN_VERSION}
     out.update(matches(matched, mapping))
     if report is None:  # preview: nothing keyed, and what the file brought is taken back
         problems = snapshot.restore()

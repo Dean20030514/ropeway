@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """set_world (protocol/SPEC.md rule B15): the scene's world as a color or an HDRI, run by listen.py on Blender's main
 thread inside the context override of B2.
@@ -16,8 +17,7 @@ import os
 
 import bpy
 
-from . import edit, tools
-from .dbmcp import ToolError
+from . import ToolError, edit, tools
 
 num, vec, invalid = tools.num, tools.vec, tools.invalid
 

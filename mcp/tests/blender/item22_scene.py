@@ -9,7 +9,7 @@ write truth.json, then listen as a user's Blender would.
 Started by `cargo xtask accept blender 22` only (it sets a temporary BLENDER_USER_RESOURCES; this script refuses to
 install anywhere else):
   window:     blender --factory-startup --no-window-focus --python item22_scene.py
-  background: blender -b --factory-startup --python item22_scene.py --command dbmcp --max-seconds N --allow-python
+  background: blender -b --factory-startup --python item22_scene.py --command ropeway --max-seconds N --allow-python
 ROPEWAY_TEST_DIR is this Blender's folder in the run. With a window, a test timer plays the user through trigger files in
 that folder: `allow-python` clicks the sidebar switch, `stop` quits Blender.
 
@@ -38,7 +38,7 @@ import bpy
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DIR = os.environ["ROPEWAY_TEST_DIR"]
-MODULE = "bl_ext.user_default.dazblender_mcp"
+MODULE = "bl_ext.user_default.ropeway"
 # types that may need the original mesh: Blender keeps them above modifiers that make new geometry
 MOVE_CANDIDATES = ("SOFT_BODY", "HOOK", "EXPLODE", "MESH_CACHE", "SURFACE_DEFORM", "MESH_DEFORM", "LAPLACIANDEFORM",
                    "CAST", "SMOOTH")

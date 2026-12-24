@@ -6,7 +6,7 @@
 //! Plan item 5c acceptance, Blender side (protocol/SPEC.md rule B13, exchange format 0.10's animation), ported from
 //! tests/blender/accept_item5c.py (plan item 37).
 //!
-//! `cargo xtask accept blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]`
+//! `cargo xtask accept blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The packages are pkg-anim and pkg-still of the newest Daz run of
 //! `cargo xtask accept daz 5c`, or --package (pkg-still next to it). The scene's timeline is set to 24 fps, frames
@@ -20,7 +20,7 @@
 //! Writes work/blender-runs/item5c-<time>/check.json and record.json.
 
 use super::blender5::{
-    BRIDGE, Options, STATE, Step, T5, catalog_order, listed, literal, newest, options, scene, window_run, write_record,
+    EXTENSION, Options, STATE, Step, T5, catalog_order, listed, literal, newest, options, scene, window_run, write_record,
 };
 use super::scene::{Tester, allow_python, diff, first, num, path_text};
 use crate::live::blender::Run;
@@ -187,7 +187,7 @@ fn no_animation(t: &mut T5) {
 fn failure(t: &mut T5) {
     // planted: DazBlenderBridge's importer fails after it changed the timeline and keyed the armature
     let planted = t.py(&format!(
-        "import sys\n_an = sys.modules['{BRIDGE}.animation']\n_an._dbmcp_saved = _an.key_objects\n\
+        "import sys\n_an = sys.modules['{EXTENSION}.animation']\n_an._dbmcp_saved = _an.key_objects\n\
          def _boom(*a, **k):\n    raise RuntimeError('planted failure')\n_an.key_objects = _boom\nTrue"
     ));
     t.py(SET_FIRST);
@@ -201,7 +201,7 @@ fn failure(t: &mut T5) {
         json!([failed.1, first(diff(&s1, &s2, ""), 8)]));
     // negative control: the same failure with DazBlenderBridge's importer called directly
     let direct = t.py(&format!(
-        "import sys\ntry:\n    sys.modules['{BRIDGE}.importer'].import_package({}, C)\n    _r = 'no failure'\n\
+        "import sys\ntry:\n    sys.modules['{EXTENSION}.importer'].import_package({}, C)\n    _r = 'no failure'\n\
          except Exception as e:\n    _r = str(e)\ns = C.scene\n[_r, [s.render.fps, round(s.render.fps_base, 6), \
          s.frame_start, s.frame_end, s.frame_current]]",
         literal(&t.package)
@@ -211,7 +211,7 @@ fn failure(t: &mut T5) {
         py_str(nth(&direct, 0)).contains("planted failure") && py_eq(nth(&direct, 1), &package_timeline()),
         direct.clone());
     t.py(&format!(
-        "import sys\n_an = sys.modules['{BRIDGE}.animation']\n_an.key_objects = _an._dbmcp_saved\n\
+        "import sys\n_an = sys.modules['{EXTENSION}.animation']\n_an.key_objects = _an._dbmcp_saved\n\
          del _an._dbmcp_saved\nTrue"
     ));
 }
@@ -224,7 +224,7 @@ pub fn properties(tools: &[(String, Value)], name: &str) -> Map<String, Value> {
 }
 
 fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &str) {
-    window_run(run, opts, record, v, "accept_item5c", |run, client, inst, label, record| {
+    window_run(run, record, v, "accept_item5c", |run, client, inst, label, record| {
         let tools = listed(client);
         let props = properties(&tools, "import_daz_package");
         run.check(&format!("{label}: tools/list offers import_daz_package with animation and set_timeline (rule S9)"),
@@ -248,7 +248,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no packages: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder> (with \
                       pkg-still next to it)";
-    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "blender_ext.rs") {
+    let opts = match options(args, newest("Item5c", "pkg-anim"), no_package) {
         Ok(o) => o,
         Err(code) => return code,
     };

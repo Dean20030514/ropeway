@@ -6,19 +6,18 @@
 //! Plan item 5a acceptance, Blender side (protocol/SPEC.md rule B13, with S9), ported from
 //! tests/blender/accept_item5a.py (plan item 37).
 //!
-//! `cargo xtask accept blender 5a [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]`
+//! `cargo xtask accept blender 5a [--package <folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is the one export_to_blender wrote in the newest Daz
 //! run of `cargo xtask accept daz 5a` (<run>/pkg-mcp), or --package. Through the server: refusals change nothing and
-//! add no undo step; Edit Mode and a disabled DazBlenderBridge are refused; the import makes what the package holds,
-//! as DazBlenderBridge's importer does with its defaults, and one undo takes all of it back; an importer that fails
-//! part-way (a planted failure) leaves nothing behind. Cameras (DazBlenderBridge 0.4.0, its plan item 19.1; skipped
-//! with an older --bridge): a package of two cameras, written by --bridge's `cargo xtask synth`, makes camera rows with
-//! their package ids, the active one the scene camera at its render size (set_camera false leaves the scene camera
-//! alone), one undo takes it back, and an importer that fails after setting the scene camera leaves the scene camera,
-//! render size and pixel aspect as they were (negative control: with the scene settings list as it was before, they
-//! stay changed). Lights and world (DazBlenderBridge 0.4.0, its plan item 19.2 and commit dbdaea3; skipped with an
-//! older --bridge): its cube figure with four lights, Iray's environment and tone mapper; light rows with their
+//! add no undo step; Edit Mode is refused; the import makes what the package holds, as the extension's importer does
+//! with its defaults, and one undo takes all of it back; an importer that fails part-way (a planted failure) leaves
+//! nothing behind. Cameras (Ferry plan item 19.1): a package of two cameras, written by `cargo xtask synth`, makes
+//! camera rows with their package ids, the active one the scene camera at its render size (set_camera false leaves the
+//! scene camera alone), one undo takes it back, and an importer that fails after setting the scene camera leaves the
+//! scene camera, render size and pixel aspect as they were (negative control: with the scene settings list as it was
+//! before, they stay changed). Lights and world (Ferry plan item 19.2 and commit dbdaea3): the synthetic cube figure
+//! with four lights, Iray's environment and tone mapper; light rows with their
 //! package ids, set_world (default true) makes a new world the scene's and sets the exposure, the world it replaced
 //! keeping a fake user, set_world false leaves both, one undo takes it back, and an importer that fails after setting
 //! the world leaves the world, its fake user and the exposure as they were (negative control: with the scene settings
@@ -28,8 +27,8 @@
 //! Undo bookkeeping as in crate::accept::scene: run_blender_python pushes an undo step of its own after its code.
 
 use super::blender5::{
-    BRIDGE, Options, STATE, T5, bridge_synth, busy_seen, catalog_order, listed, literal, newest, options, presence, scene,
-    window_run, write_record,
+    EXTENSION, Options, STATE, T5, TRANSFER, busy_seen, catalog_order, listed, literal, newest, options, presence, scene,
+    synth, window_run, write_record,
 };
 use super::scene::{Tester, allow_python, diff, first, path_text, refusals};
 use crate::live::blender::Run;
@@ -54,8 +53,6 @@ const WORLD: &str = "[C.scene.world.name if C.scene.world else None, round(C.sce
                      sorted(w.name for w in D.worlds if w.use_fake_user)]";
 // bridge.py's SCENE_SETTINGS with the cameras, before the lights: the lights' negative control
 const CAMERA_SETTINGS: &str = r#"(("cycles", "transparent_max_bounces"), ("eevee", "use_raytracing"), ("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"), ("", "frame_current"), ("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"), ("render", "pixel_aspect_x"), ("render", "pixel_aspect_y"))"#;
-// this repository's bridge module, found by its name's end
-const OURS: &str = "next(m for n, m in sys.modules.items() if n.endswith('.dazblender_mcp.bridge'))";
 
 fn read(path: &Path) -> Value {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -125,7 +122,7 @@ fn refusal_checks(t: &mut T5) {
     let one_object = format!("{}\\{}", path_text(&t.package), py_str(at(nth(at(&manifest, "objects"), 0), "file")));
     // planted: DazBlenderBridge's importer fails after it has made the armature and the first mesh
     let planted = t.py(&format!(
-        "import sys\n_imp = sys.modules['{BRIDGE}.importer']\n_imp._dbmcp_saved = _imp.add_vertex_groups\n\
+        "import sys\n_imp = sys.modules['{EXTENSION}.importer']\n_imp._dbmcp_saved = _imp.add_vertex_groups\n\
          def _boom(*a, **k):\n    raise RuntimeError('planted failure')\n_imp.add_vertex_groups = _boom\nTrue"
     ));
     let s_before = t.state(0, false);
@@ -158,7 +155,7 @@ fn refusal_checks(t: &mut T5) {
     t.check("refused and failed imports add no undo step: four undos reach the state before the last change (rule B13)",
         py_eq(&back, &s_before), first(diff(&s_before, &back, ""), 8));
     t.py(&format!(
-        "import sys\n_imp = sys.modules['{BRIDGE}.importer']\n_imp.add_vertex_groups = _imp._dbmcp_saved\n\
+        "import sys\n_imp = sys.modules['{EXTENSION}.importer']\n_imp.add_vertex_groups = _imp._dbmcp_saved\n\
          del _imp._dbmcp_saved\nTrue"
     ));
 
@@ -167,20 +164,6 @@ fn refusal_checks(t: &mut T5) {
     let mode2 = t.py("bpy.ops.object.mode_set(mode='OBJECT')\nC.mode");
     t.check("in Edit Mode the import is refused with a clear reason (rule B13)",
         mode == json!("EDIT_MESH") && r.0 && mode2 == json!("OBJECT"), json!([mode, [r.0, r.1], mode2]));
-}
-
-/// Last: after the Bridge extension was disabled and enabled again, an import through an operator crashed Blender 5.3
-/// (measured 2026-12-06, bridge.py's docstring).
-fn bridge_off(t: &mut T5) {
-    let off = t.py(&format!(
-        "import addon_utils\naddon_utils.disable('{BRIDGE}', default_set=True)\n'{BRIDGE}' in C.preferences.addons"
-    ));
-    let r = refused(t, json!({"manifest": path_text(&t.manifest())}), &["DazBlenderBridge is not enabled"], "failed");
-    let on = t.py(&format!(
-        "import addon_utils\naddon_utils.enable('{BRIDGE}', default_set=True)\n'{BRIDGE}' in C.preferences.addons"
-    ));
-    t.check("without the DazBlenderBridge extension the import says so (rule B13; the import below, with it enabled \
-             again, is the negative control)", off == json!(false) && r.0 && on == json!(true), json!([off, [r.0, r.1], on]));
 }
 
 // ---------------------------------------------------------------- the import
@@ -270,7 +253,7 @@ fn imports(t: &mut T5) {
     // same objects. Not through that operator: run from a timer it crashed Blender 5.3 in some sessions (measured
     // 2026-12-06, bridge.py's docstring)
     let op = t.py(&format!(
-        "{STATE}\nimport sys\n_b = _state()\nsys.modules['{BRIDGE}.importer'].import_package({}, C)\n_a = _state()\n\
+        "{STATE}\nimport sys\n_b = _state()\nsys.modules['{EXTENSION}.importer'].import_package({}, C)\n_a = _state()\n\
          bpy.ops.ed.undo_push(message='direct')\nbpy.ops.ed.undo()\n\
          {{k: v for k, v in _a['objects'].items() if k not in _b['objects']}}",
         literal(&t.package)
@@ -283,12 +266,7 @@ fn imports(t: &mut T5) {
              vertices, shape keys and modifiers (rule B13)", py_eq(&op, &ours), first(diff(&ours, &op, ""), 10));
 }
 
-// ---------------------------------------------------------------- cameras (DazBlenderBridge 0.4.0)
-
-/// Two cameras, the second active, written by --bridge's `synth`; false when it has none.
-fn camera_package(t: &T5, folder: &Path) -> bool {
-    bridge_synth(&t.bridge, &["package", "cameras", &path_text(folder)]).is_some()
-}
+// ---------------------------------------------------------------- cameras
 
 /// (result, [state, camera] after the import, the same after one undo), read in one call.
 fn camera_import(t: &T5, arguments: Value) -> (Value, Value, Value) {
@@ -303,12 +281,7 @@ fn has_any(changes: &Value, keys: &[&str]) -> bool {
 
 fn cameras(t: &mut T5) {
     let folder = t.t.inst.folder.join("cameras");
-    if !camera_package(t, &folder) {
-        let bridge = path_text(&t.bridge);
-        t.keep(" cameras", json!(format!("skipped: {bridge} has no `cargo xtask synth` (its plan item 29.4)")));
-        println!("{}: cameras skipped, DazBlenderBridge at {bridge} has none", t.t.label);
-        return;
-    }
+    synth(&["package", "cameras", &path_text(&folder)]); // two cameras, the second active
     let cam0 = t.py(&format!("C.scene.render.pixel_aspect_x = 2.0\n{CAMERA}")); // so that the importer's 1.0 is a change
     let s0 = t.state(0, false);
     let at_folder = json!({"manifest": path_text(&folder)});
@@ -344,12 +317,12 @@ fn cameras(t: &mut T5) {
 
     // planted: the importer fails right after it set the scene camera
     t.py(&format!(
-        "import sys\n_c = sys.modules['{BRIDGE}.cameras']\n_c._dbmcp_saved = _c.set_scene_camera\n\
-         def _boom(*a, **k):\n    m = sys.modules['{BRIDGE}.cameras']\n    m._dbmcp_saved(*a, **k)\n\
+        "import sys\n_c = sys.modules['{EXTENSION}.cameras']\n_c._dbmcp_saved = _c.set_scene_camera\n\
+         def _boom(*a, **k):\n    m = sys.modules['{EXTENSION}.cameras']\n    m._dbmcp_saved(*a, **k)\n\
          \x20   raise RuntimeError('planted after the scene camera')\n_c.set_scene_camera = _boom\nTrue"
     ));
     let restore = format!(
-        "import sys\n_c = sys.modules['{BRIDGE}.cameras']\n_c.set_scene_camera = _c._dbmcp_saved\n\
+        "import sys\n_c = sys.modules['{EXTENSION}.cameras']\n_c.set_scene_camera = _c._dbmcp_saved\n\
          del _c._dbmcp_saved\n_r = C.scene.render\nC.scene.camera = D.objects.get({})\n\
          _r.resolution_x, _r.resolution_y = {}, {}\n_r.pixel_aspect_x, _r.pixel_aspect_y = 1.0, 1.0\n{CAMERA}",
         py_literal(nth(&cam0, 0)), nth(&cam0, 1), nth(&cam0, 2)
@@ -363,13 +336,13 @@ fn cameras(t: &mut T5) {
                  aspect as they were, and no camera (rule B13)",
             failed.0 && py_eq(&s4, &s3) && py_eq(&cam4, &cam0), json!([failed.1, cam4, first(diff(&s3, &s4, ""), 6)]));
         // negative control: with bridge.py's scene settings as they were before the cameras, they stay changed
-        t.py(&format!("import sys\n_m = {OURS}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {OLD_SETTINGS}\nTrue"));
+        t.py(&format!("import sys\n_m = {TRANSFER}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {OLD_SETTINGS}\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
         finally(t, |t| {
             let failed = refused(t, at_folder.clone(), &["planted after the scene camera"], "failed");
             seen = (failed.0, failed.1, t.py(CAMERA));
         }, |t| {
-            t.py(&format!("import sys\n_m = {OURS}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
+            t.py(&format!("import sys\n_m = {TRANSFER}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
         });
         let (ok, text, cam5) = seen;
         t.check("negative control: with the scene settings list as it was before, that failure leaves the render size \
@@ -379,13 +352,7 @@ fn cameras(t: &mut T5) {
     });
 }
 
-// ---------------------------------------------------------------- lights and world (DazBlenderBridge 0.4.0)
-
-/// The cube figure with DazBlenderBridge's four test lights, Iray's environment and tone mapper, written by --bridge's
-/// `synth`; false when it has none.
-fn light_package(t: &T5, folder: &Path) -> bool {
-    bridge_synth(&t.bridge, &["package", "lights", &path_text(folder)]).is_some()
-}
+// ---------------------------------------------------------------- lights and world
 
 /// (result, [state, world] after the import, the same after one undo), read in one call.
 fn light_import(t: &T5, arguments: Value) -> (Value, Value, Value) {
@@ -405,12 +372,8 @@ fn py_literal(v: &Value) -> String {
 
 fn lights(t: &mut T5) {
     let folder = t.t.inst.folder.join("lights");
-    if !light_package(t, &folder) {
-        let bridge = path_text(&t.bridge);
-        t.keep(" lights", json!(format!("skipped: {bridge} has no `cargo xtask synth` (its plan item 29.4)")));
-        println!("{}: lights skipped, DazBlenderBridge at {bridge} has none", t.t.label);
-        return;
-    }
+    // the synthetic cube figure with four test lights, Iray's environment and tone mapper
+    synth(&["package", "lights", &path_text(&folder)]);
     let (w0, s0) = (t.py(WORLD), t.state(0, false));
     let at_folder = json!({"manifest": path_text(&folder)});
     let (d, after, undone) = light_import(t, at_folder.clone());
@@ -450,12 +413,12 @@ fn lights(t: &mut T5) {
 
     // planted: the importer fails right after it set the world
     t.py(&format!(
-        "import sys\n_l = sys.modules['{BRIDGE}.lighting']\n_l._dbmcp_saved = _l.set_world\n\
-         def _boom(*a, **k):\n    m = sys.modules['{BRIDGE}.lighting']\n    m._dbmcp_saved(*a, **k)\n\
+        "import sys\n_l = sys.modules['{EXTENSION}.lighting']\n_l._dbmcp_saved = _l.set_world\n\
+         def _boom(*a, **k):\n    m = sys.modules['{EXTENSION}.lighting']\n    m._dbmcp_saved(*a, **k)\n\
          \x20   raise RuntimeError('planted after the world')\n_l.set_world = _boom\nTrue"
     ));
     let restore = format!(
-        "import sys\n_l = sys.modules['{BRIDGE}.lighting']\n_l.set_world = _l._dbmcp_saved\n\
+        "import sys\n_l = sys.modules['{EXTENSION}.lighting']\n_l.set_world = _l._dbmcp_saved\n\
          del _l._dbmcp_saved\nC.scene.world = D.worlds.get({})\nC.scene.view_settings.exposure = {}\n\
          for _w in D.worlds:\n    _w.use_fake_user = _w.name in {}\n{WORLD}",
         py_literal(nth(&w0, 0)), py_literal(nth(&w0, 1)), py_literal(nth(&w0, 2))
@@ -469,13 +432,13 @@ fn lights(t: &mut T5) {
                  they were, and no light (rule B13)",
             failed.0 && py_eq(&s4, &s3) && py_eq(&w4, &w0), json!([failed.1, w4, first(diff(&s3, &s4, ""), 6)]));
         // negative control: with bridge.py's scene settings as they were before the lights, the world is lost
-        t.py(&format!("import sys\n_m = {OURS}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {CAMERA_SETTINGS}\nTrue"));
+        t.py(&format!("import sys\n_m = {TRANSFER}\n_m._dbmcp_saved = _m.SCENE_SETTINGS\n_m.SCENE_SETTINGS = {CAMERA_SETTINGS}\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
         finally(t, |t| {
             let failed = refused(t, at_folder.clone(), &["planted after the world"], "failed");
             seen = (failed.0, failed.1, t.py(WORLD));
         }, |t| {
-            t.py(&format!("import sys\n_m = {OURS}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
+            t.py(&format!("import sys\n_m = {TRANSFER}\n_m.SCENE_SETTINGS = _m._dbmcp_saved\ndel _m._dbmcp_saved\nTrue"));
         });
         let (ok, text, w5) = seen;
         t.check("negative control: with the scene settings list as it was before, that failure leaves the scene without \
@@ -488,7 +451,7 @@ fn lights(t: &mut T5) {
 // ---------------------------------------------------------------- the run
 
 fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &str) {
-    window_run(run, opts, record, v, "accept_item5a", |run, client, inst, label, record| {
+    window_run(run, record, v, "accept_item5a", |run, client, inst, label, record| {
         let tools = listed(client);
         let names: Vec<&str> = tools.iter().map(|(n, _)| n.as_str()).collect();
         run.check(&format!("{label}: tools/list gives the catalog's Blender tools, import_daz_package among them (rule S9)"),
@@ -497,8 +460,8 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
             return false;
         }
         let mut t = T5::new(Tester::new(run, client, inst, label), opts, record);
-        let steps: [(&str, super::blender5::Step); 5] = [("refusals and failures", refusal_checks), ("import", imports),
-            ("cameras", cameras), ("lights", lights), ("DazBlenderBridge disabled", bridge_off)];
+        let steps: [(&str, super::blender5::Step); 4] = [("refusals and failures", refusal_checks), ("import", imports),
+            ("cameras", cameras), ("lights", lights)];
         for (name, f) in steps {
             t.group(name, f);
         }
@@ -508,7 +471,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, v: &s
 
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no package: run cargo xtask accept daz 5a first, or give --package <folder>";
-    let opts = match options(args, newest("Item5a", "pkg-mcp"), no_package, "blender_ext.rs") {
+    let opts = match options(args, newest("Item5a", "pkg-mcp"), no_package) {
         Ok(o) => o,
         Err(code) => return code,
     };

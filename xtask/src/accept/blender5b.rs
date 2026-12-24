@@ -6,7 +6,7 @@
 //! Plan item 5b acceptance, Blender side (protocol/SPEC.md rule B14, with S9), ported from
 //! tests/blender/accept_item5b.py (plan item 37).
 //!
-//! `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]`
+//! `cargo xtask accept blender 5b [--package <folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package that export_to_blender wrote in the newest Daz run of
 //! `cargo xtask accept daz 5a` (<run>/pkg-mcp), or --package, is copied into this run's folder first, so the default
@@ -20,13 +20,13 @@
 //!   bake: a bump sculpted on a Multires level, sent as a displacement map.
 //! Each is compared with what DazBlenderBridge's own plan_export or plan_clothing builds for the same call: the same
 //! files with the same data, apart from the package folder and time stamps. Refusals (paths, folders, options,
-//! objects, shape keys, what DazBlenderBridge refuses, Edit Mode, a disabled DazBlenderBridge) write nothing; no export
+//! objects, shape keys, what DazBlenderBridge refuses, Edit Mode) write nothing; no export
 //! changes the scene (objects, modifiers and their levels, shape key values, the pose, data-block counts) or adds an
 //! undo step. Writes work/blender-runs/item5b-<time>/check.json, record.json and handoff.json (the packages of the
 //! last version, for `cargo xtask accept daz 5b`).
 
 use super::blender5::{
-    BRIDGE, Options, STATE, T5, busy_seen, catalog_order, copy_tree, listed, literal, newest, options, presence, scene,
+    EXTENSION, Options, STATE, T5, busy_seen, catalog_order, copy_tree, listed, literal, newest, options, presence, scene,
     window_run, write_record,
 };
 use super::scene::{Tester, allow_python, diff, first, path_text, refusals};
@@ -91,7 +91,7 @@ fn option_cases() -> [OptionCase; 2] {
 pub fn constants() -> String {
     format!(
         "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = {}, {}, {}, {KEY_VALUE:?}, {}, {}\n",
-        json!(MESH), json!(ARMATURE), json!(KEY), json!(TOP), json!(BRIDGE)
+        json!(MESH), json!(ARMATURE), json!(KEY), json!(TOP), json!(EXTENSION)
     )
 }
 
@@ -684,21 +684,6 @@ fn refusal_checks(t: &mut T5) {
         mode == json!("EDIT_MESH") && r.0 && mode2 == json!("OBJECT"), json!([mode, [r.0, r.1], mode2]));
 }
 
-fn bridge_off(t: &mut T5) {
-    let off = t.py(&format!(
-        "import addon_utils\naddon_utils.disable('{BRIDGE}', default_set=True)\n'{BRIDGE}' in C.preferences.addons"
-    ));
-    let w0 = written(t);
-    let r = refused(t, json!({"object": MESH, "content_dir": content(t), "pose": true}),
-        &["DazBlenderBridge is not enabled"], "failed");
-    let on = t.py(&format!(
-        "import addon_utils\naddon_utils.enable('{BRIDGE}', default_set=True)\n'{BRIDGE}' in C.preferences.addons"
-    ));
-    t.check("without the DazBlenderBridge extension the export says so and writes nothing (rule B14; the exports \
-             above, with it, are the negative control)",
-        off == json!(false) && r.0 && on == json!(true) && written(t) == w0, json!([off, [r.0, r.1], on]));
-}
-
 // ---------------------------------------------------------------- the run
 
 /// Item 5b's Tester: this item's names before every call's code, its state, the folders it sends into.
@@ -712,7 +697,7 @@ pub fn tester<'a, 'b>(t: Tester<'a>, opts: &Options, record: &'b mut Map<String,
 }
 
 fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, handoff: &mut Option<Value>, v: &str) {
-    window_run(run, opts, record, v, "accept_item5b", |run, client, inst, label, record| {
+    window_run(run, record, v, "accept_item5b", |run, client, inst, label, record| {
         let tools = listed(client);
         let names: Vec<&str> = tools.iter().map(|(n, _)| n.as_str()).collect();
         run.check(&format!("{label}: tools/list gives the catalog's Blender tools, export_to_daz among them (rule S9)"),
@@ -721,9 +706,8 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
             return false;
         }
         let mut t = tester(Tester::new(run, client, inst, label), opts, record, state5b(), "_state5b");
-        let steps: [(&str, super::blender5::Step); 7] = [("prepare", prepare), ("clothing", clothing),
-            ("clothing options", clothing_options), ("figure", figure), ("refusals", refusal_checks), ("bake", bake),
-            ("DazBlenderBridge disabled", bridge_off)];
+        let steps: [(&str, super::blender5::Step); 6] = [("prepare", prepare), ("clothing", clothing),
+            ("clothing options", clothing_options), ("figure", figure), ("refusals", refusal_checks), ("bake", bake)];
         for (name, f) in steps {
             t.group(name, f);
         }
@@ -743,7 +727,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
 
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no package: run cargo xtask accept daz 5a first, or give --package <folder>";
-    let mut opts = match options(args, newest("Item5a", "pkg-mcp"), no_package, "blender_ext.rs") {
+    let mut opts = match options(args, newest("Item5a", "pkg-mcp"), no_package) {
         Ok(o) => o,
         Err(code) => return code,
     };
@@ -780,7 +764,7 @@ mod tests {
             assert!(py_eq(&dumped, &case.options), "{}", case.name);
         }
         assert_eq!(constants(), "_MESH, _ARM, _KEY, _KEY_VALUE, _TOP, _BRIDGE = \"Genesis 9 Mesh\", \"Genesis 9\", \
-                                 \"McBelly\", 0.7, \"McTop\", \"bl_ext.user_default.dbb_bridge\"\n");
+                                 \"McBelly\", 0.7, \"McTop\", \"bl_ext.user_default.ropeway\"\n");
     }
 
     #[test]

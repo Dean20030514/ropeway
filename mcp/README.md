@@ -46,7 +46,7 @@
 | `get_scene_summary` | 文件、帧范围、渲染设置、选择和按树的顺序列出的物体。 |
 | `get_object_details` | 一个物体的变换、修改器、约束、材质、动画和它的数据。 |
 | `capture_viewport` | 截 3D 视图画面，按 `max_size` 缩小后返回图片。后台运行的 Blender（没有窗口）也能截：直接画出来，没有标题栏和操作手柄；要有能用的显卡。 |
-| `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 MCP 页里自己打开，只管本次运行。 |
+| `run_blender_python` | 执行一段 Python，整段一步撤销。默认关，要你在 3D 视图侧栏的 Ropeway 页里自己打开，只管本次运行。 |
 | `create_object` | 加几何体、空物体、相机或灯光，默认值与添加菜单一致，可对准别的物体。 |
 | `set_properties` | 按 RNA 路径一次改多个属性（变换、可见性、灯光相机、修改器、渲染设置）。 |
 | `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
@@ -72,7 +72,7 @@
 
 下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。连不上时双击 `status.cmd` 自检，它只读，逐项说哪里不对、怎么修。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
 
-在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.5.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。套动作的 `apply_motion` 用的是 Ferry 的动作模块（它的第 27 项，0.5.0 起有）。
+在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要用 Ferry 0.5.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge）的发布包装好 DAZ 那边的脚本。Blender 这边不用另装：两个项目用的是同一个扩展，Ferry 的导入、导出和套动作（`apply_motion`）都在里面。
 
 - 规划：[`docs/ai/agents/plan.md`](../docs/ai/agents/plan.md)（仓库根目录，两边一份）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)
@@ -92,7 +92,7 @@ cargo xtask check
 cargo xtask build-daz-plugin
 ```
 
-组装 Blender 扩展（加 `--zip` 用 Blender 5.3 校验并打包到 `dist/`；只打包，不安装）：
+组装 Blender 扩展（加 `--zip` 用 Blender 5.3 校验、试装到临时配置并打包到仓库根目录的 `dist/`；不动你的 Blender）：
 
 ```powershell
 cargo xtask build-blender-ext --zip

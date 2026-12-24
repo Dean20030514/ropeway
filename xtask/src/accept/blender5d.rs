@@ -6,7 +6,7 @@
 //! Plan item 5d acceptance, Blender side (protocol/SPEC.md rule B14, exchange format 0.10's animation), ported from
 //! tests/blender/accept_item5d.py (plan item 37).
 //!
-//! `cargo xtask accept blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]`
+//! `cargo xtask accept blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is a copy of pkg-anim of the newest Daz run of
 //! `cargo xtask accept daz 5c` (or --package): Genesis 9 with the animation Daz keyed over frames 0-29, imported with
@@ -25,8 +25,8 @@
 //! for `cargo xtask accept daz 5d`).
 
 use super::blender5::{
-    Options, Step, T5, bridge_cargo, busy_seen, catalog_order, copy_tree, listed, newest, options, scene, window_run,
-    write_record,
+    Options, Step, T5, busy_seen, catalog_order, copy_tree, listed, newest, options, scene, window_run, write_record,
+    xtask,
 };
 use super::blender5b::{ARMATURE, MESH, compare, export, new_paths, normpath, read_manifest, refused, state5b, tester, written};
 use super::blender5c::{package_timeline, properties};
@@ -59,8 +59,8 @@ pub(super) const ROUND_TRIP: [(&str, &[(usize, f64)]); 4] = [
 ];
 pub(super) const ROUND_TRIP_TOLERANCE: f64 = 0.05; // degrees or cm
 
-/// The exchange format version DazBlenderBridge's Blender side writes (its crates/dbb-format, which its dbb_format
-/// module is built from: its plan item 29.2), not one pinned here.
+/// The exchange format version the extension writes (Ferry's crates/dbb-format, which its dbb_format module is built
+/// from, in the folder `repo`), not one pinned here.
 fn bridge_format(repo: &Path) -> String {
     let path = repo.join("crates").join("dbb-format").join("src").join("schema.rs");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -152,25 +152,24 @@ pub(super) fn distinct(values: &[Option<f64>]) -> usize {
     seen.len()
 }
 
-/// DazBlenderBridge's validator on a package folder, --strict: (exit code, the end of its output).
+/// Ferry's validator on a package folder, --strict: (exit code, the end of its output).
 fn validate(t: &T5, folder: &str) -> (Option<i32>, String) {
-    validate_in(&t.bridge, &t.t.inst.folder, folder)
+    validate_in(&t.t.inst.folder, folder)
 }
 
-/// DazBlenderBridge's validator (its `cargo xtask validate`, run in its repository: its plan item 29.2) on a package
-/// folder, --strict, its output kept in `dir`: (exit code, the end of its output).
-pub(super) fn validate_in(bridge: &Path, dir: &Path, folder: &str) -> (Option<i32>, String) {
+/// Ferry's validator (`cargo xtask validate`, its plan item 29.2) on a package folder, --strict, its output kept in
+/// `dir`: (exit code, the end of its output).
+pub(super) fn validate_in(dir: &Path, folder: &str) -> (Option<i32>, String) {
     let (out, err) = (dir.join("validate-stdout.txt"), dir.join("validate-stderr.txt"));
     let file = |p: &Path| File::create(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    let mut child = bridge_cargo(bridge)
-        .args(["xtask", "validate"])
-        .arg(folder)
+    let mut child = xtask()
+        .args(["validate", folder])
         .arg("--strict")
         .stdin(Stdio::null())
         .stdout(file(&out))
         .stderr(file(&err))
         .spawn()
-        .unwrap_or_else(|e| panic!("cargo: {e}"));
+        .unwrap_or_else(|e| panic!("cargo xtask validate: {e}"));
     let deadline = Instant::now() + Duration::from_secs(300);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap_or_else(|e| panic!("cargo xtask validate: {e}")) {
@@ -236,7 +235,7 @@ fn anim(t: &mut T5) {
     let tl = timeline(FIRST, COUNT);
     let list = at(&d, "assets").as_array().cloned().unwrap_or_default();
     let types: Vec<Value> = list.iter().map(|a| at(a, "type").clone()).collect();
-    let format = bridge_format(&t.bridge);
+    let format = bridge_format(&crate::util::bridge());
     let mut detail = Map::new();
     for k in ["assets", "animation", "format_version", "warnings"] {
         detail.insert(k.into(), get(&d, k));
@@ -422,7 +421,7 @@ fn refusal_checks(t: &mut T5) {
 // ---------------------------------------------------------------- the run
 
 fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, handoff: &mut Option<Value>, v: &str) {
-    window_run(run, opts, record, v, "accept_item5d", |run, client, inst, label, record| {
+    window_run(run, record, v, "accept_item5d", |run, client, inst, label, record| {
         let tools = listed(client);
         let props = properties(&tools, "export_to_daz");
         run.check(&format!("{label}: tools/list offers export_to_daz with animation, frame_start and frame_end (rule \
@@ -455,7 +454,7 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
 
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no package: run cargo xtask accept daz 5c first, or give --package <pkg-anim folder>";
-    let mut opts = match options(args, newest("Item5c", "pkg-anim"), no_package, "validate.rs") {
+    let mut opts = match options(args, newest("Item5c", "pkg-anim"), no_package) {
         Ok(o) => o,
         Err(code) => return code,
     };

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """set_keyframes (protocol/SPEC.md rule B19) and the animation get_object_details reports (B3), run by listen.py on
 Blender's main thread inside the context override of B2; bridge.apply_motion (B22) keeps and puts back key points with
@@ -16,8 +17,7 @@ so a failed call leaves the file as it was and pushes no undo step (B6).
 import bpy
 from bpy_extras import anim_utils
 
-from . import edit, tools
-from .dbmcp import ToolError
+from . import ToolError, edit, tools
 
 num, find_object, invalid = tools.num, tools.find_object, tools.invalid
 INTERPOLATIONS = {"bezier": "BEZIER", "linear": "LINEAR", "constant": "CONSTANT"}  # = the catalog's enum

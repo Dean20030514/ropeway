@@ -48,7 +48,7 @@ def _guard_writes(exporter):
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.append(os.path.join(ROOT, "tests"))  # _support and _synth (after the rest: their names shadow none)
 
-EXT_ID = "dbb_bridge"  # xtask/src/blender_ext.rs id()
+EXT_ID = "ropeway"  # xtask/src/blender_ext.rs ID
 MODULE = "bl_ext.user_default." + EXT_ID
 # the compiled module dbb_format inside the extension, on this platform (xtask/src/pymodule.rs file_name)
 MODULE_FILE = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
@@ -107,6 +107,21 @@ def install():
         raise RuntimeError(f"{MODULE} came from {loaded}, not from {repo}")
     _guard_writes(importlib.import_module(MODULE + ".exporter"))
     return importlib.import_module(MODULE + ".importer")
+
+
+def record_imports():
+    """What the extension answers Daz Studio's requests from now on, a list that grows: {"id", "ok", "message",
+    "warnings"}, as in the reply, which Daz Studio's side takes away. Call before listen.start()."""
+    link = importlib.import_module(MODULE + ".link")
+    answers, real = [], link.import_request
+
+    def record(request):
+        ok, message, warnings = real(request)
+        answers.append({"id": request["id"], "ok": ok, "message": message, "warnings": warnings})
+        return ok, message, warnings
+
+    link.import_request = record
+    return answers
 
 
 def write_result(path, result):

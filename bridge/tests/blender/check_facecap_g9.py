@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 9.3b acceptance on Genesis 9: face capture recordings with head rotation (blender/dbb_bridge/capture.py).
+"""Plan item 9.3b acceptance on Genesis 9: face capture recordings with head rotation (blender/ropeway/capture.py).
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (all 52 ARKit names reach a slider) and keys it from
 recordings crates/dbb-synth makes (one minute at 60 fps, all 52 names, known head angles):

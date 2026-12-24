@@ -896,6 +896,24 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   The scripts are copied over the old ones; a file only the older release had would stay, and the record would no
   longer list it (`install_scripts`; plan.md candidate 14).
 
+### Two extensions with the same operators, and an update while Blender runs (root plan item 71, `test_update_synth.py`)
+
+Measured 2026-12-23 in Blender 5.2.6 and 5.3.1, with the extensions `dbb_bridge` and `ropeway`:
+
+- Two enabled add-ons that register a class with the same operator id: the one enabled later silently replaces the
+  other's class; disabling the first one afterwards raises "missing bl_rna", and a restart mends it. So `ropeway`
+  looks for the two it replaced before it registers. The order at start-up is the preferences' order: an old extension
+  enabled after `ropeway` takes the operators without an error until the next start, when `ropeway` finds it and is idle.
+- An exception in `register()` at start-up makes `addon_utils.enable(default_set=True)` take the add-on and its
+  preferences out: an extension that must wait for the user stays enabled and says so in a panel.
+- Preferences belong to the extension id: a new id starts with the defaults, and an old add-on's values can only be read
+  while its `AddonPreferences` class is registered. `extension_path_user` belongs to the id too.
+- Installing a newer zip while Blender runs replaces the files although the `.pyd` is loaded (the old folder is moved
+  into `.~stale~`), but importing the module again gives the one already loaded, without an error: its `BUILD` differs
+  from the file beside it (`dbb_format.build`). After a restart the new one is loaded.
+- One compiled module or two (measured before the merge, first import in Blender's Python): `mailbox.pyd` 698,368 bytes
+  and about 1.5 ms, `dbb_format.pyd` 4,200,448 bytes and about 13.5 ms with the mailbox core already in it. Hence one.
+
 ## Daz: rendering with Iray from a script (DS 6.26, `tests/daz/probe_render.dsa`, `tests/daz/render_compare.dsa`)
 
 - The user's Daz is localized: property labels and enum item texts are Chinese. Find properties by `getName()` and

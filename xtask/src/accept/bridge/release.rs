@@ -11,8 +11,8 @@
 //!
 //! --zip <release zip>: else the newest in release/. --g9 <package folder>: else the newest live G9 package, pkg-sim
 //! else pkg-anim, in the repository's format version. --upgrade-from <older release zip>, --no-daz: below. An older
-//! release must be 0.5.0 or later until root plan item 72: the installer refuses to work beside the DLL of an earlier
-//! one (dsp_DazBlenderBridge.dll).
+//! release must be from root plan item 71 on (0.5.0, extension `ropeway`) until item 72: the installer refuses to work
+//! beside the DLL of an earlier one (dsp_DazBlenderBridge.dll) and leaves its extension in place.
 //!
 //! 1. The zip matches its .sha256 and is unzipped into <run>/pkg.
 //!    With --upgrade-from (plan item 24 acceptance 3): the older release is unzipped into <run>/old and installed the
@@ -48,7 +48,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const VERSIONS: [&str; 2] = ["5.2", "5.3"];
-const EXTENSION: &str = "dbb_bridge";
+const EXTENSION: &str = crate::blender_ext::ID;
 
 /// "52" of "5.2".
 fn tag(version: &str) -> String {

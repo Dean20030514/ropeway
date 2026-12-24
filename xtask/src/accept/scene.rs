@@ -266,12 +266,12 @@ pub fn window_session(run: &mut Run, version: &str, client_name: &str,
 }
 
 /// Blender `version` in background mode in <run>/background-<version>/, listening for `seconds` through
-/// `--command dbmcp`, Python allowed; after `body`'s checks it must stop on its own (rule B1).
+/// `--command ropeway`, Python allowed; after `body`'s checks it must stop on its own (rule B1).
 pub fn background_session(run: &mut Run, version: &str, client_name: &str, seconds: u32,
     body: impl FnOnce(&mut Run, &Session)) {
     let root = run.dir.join("mailbox-background");
     let max = seconds.to_string();
-    let extra = ["--command", "dbmcp", "--max-seconds", max.as_str(), "--allow-python"];
+    let extra = ["--command", "ropeway", "--max-seconds", max.as_str(), "--allow-python"];
     let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
     if !run.ready(&inst, 120.0) {
         return;

@@ -202,11 +202,14 @@ impl World for Fake {
             enabled.retain(|e| *e != format!("bl_ext.user_default.{pkg}"));
         } else if has("--python-expr") {
             let d = ext.join("user_default");
+            let old: Vec<&str> = ["dbb_bridge", "dazblender_mcp"].into_iter()
+                .filter(|id| enabled.contains(&format!("bl_ext.user_default.{id}"))).collect();
             let mut state = json!({
                 "enabled": enabled.contains(&ours),
                 "installed": d.join(EXT_ID).join("blender_manifest.toml").is_file(),
                 "folder": show(&d),
                 "user_data": show(&ext.join(".user").join("user_default").join(EXT_ID)),
+                "old": old,
             });
             if args.iter().any(|a| a.contains("addon_utils")) {
                 state["loaded"] = Value::from(enabled.contains(&ours) && !self.ext_blocked.get());
@@ -808,12 +811,14 @@ fn command_lines_quote_as_windows_reads_them() {
 
 #[test]
 fn blender_is_asked_what_install_py_asked() {
+    // and, since root plan item 71, which of the two extensions ours replaced are enabled
     assert_eq!(
         blender_state_expr(),
         "import bpy, json, os; d = bpy.utils.user_resource('EXTENSIONS', path='user_default'); print('FERRY-STATE ' + \
-         json.dumps({'enabled': 'bl_ext.user_default.dbb_bridge' in bpy.context.preferences.addons, 'installed': \
-         os.path.isfile(os.path.join(d, 'dbb_bridge', 'blender_manifest.toml')), 'folder': d, 'user_data': \
-         os.path.join(bpy.utils.user_resource('EXTENSIONS'), '.user', 'user_default', 'dbb_bridge')}))"
+         json.dumps({'enabled': 'bl_ext.user_default.ropeway' in bpy.context.preferences.addons, 'installed': \
+         os.path.isfile(os.path.join(d, 'ropeway', 'blender_manifest.toml')), 'folder': d, 'user_data': \
+         os.path.join(bpy.utils.user_resource('EXTENSIONS'), '.user', 'user_default', 'ropeway'), 'old': [i for i in \
+         ('dbb_bridge', 'dazblender_mcp') if 'bl_ext.user_default.' + i in bpy.context.preferences.addons]}))"
     );
 }
 
@@ -1077,7 +1082,7 @@ fn diagnose_blender() {
     let (code, out) = diagnose_run(&c, &env);
     assert_eq!(code, 1, "{out}");
     let (line, next) = report_line(&out, "✗ Blender 5.3：");
-    assert!(line.contains("已启用，但载入失败") && next.contains("Ferry could not load"), "{out}");
+    assert!(line.contains("已启用，但载入失败") && next.contains("Ropeway could not load"), "{out}");
     c.world.ext_blocked.set(false);
     let prefs = c.profile(&env, "5.2").join("prefs.json");
     write(&prefs, b"[]");
@@ -1088,8 +1093,27 @@ fn diagnose_blender() {
     assert!(c.world.commands.borrow().iter().any(|cmd| cmd.iter().any(|a| a == &blender_loaded_expr())));
     assert_eq!(blender_loaded_expr(), blender_state_expr().replace(
         "'installed':",
-        "'loaded': bool(__import__('addon_utils').check('bl_ext.user_default.dbb_bridge')[1]), 'installed':"
+        "'loaded': bool(__import__('addon_utils').check('bl_ext.user_default.ropeway')[1]), 'installed':"
     ));
+}
+
+/// Root plan item 71: the extension does nothing while one of the two it replaced is enabled; the user removes those.
+#[test]
+fn an_old_extension_beside_ours_is_named() {
+    let c = installed();
+    let env = c.env(&DIAG);
+    let prefs = c.profile(&env, "5.2").join("prefs.json");
+    write(&prefs, br#"["bl_ext.user_default.dbb_bridge", "bl_ext.user_default.ropeway"]"#);
+    let what = "旧扩展 Ferry 还启用着，Ropeway 扩展在它停用前不工作";
+    let next = "在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载 Ferry，再重启 Blender";
+    let (code, out) = diagnose_run(&c, &env);
+    let line = report_line(&out, "✗ Blender 5.2：");
+    assert!(code == 1 && line.0.ends_with(what) && line.1.contains(next), "{out}");
+    report_line(&out, "✓ Blender 5.3：");
+    let out = run(&env, "status", Some(&c.pkg), &[]).1;
+    assert!(out.contains(&format!("Blender 5.2：已安装并启用，但{what}：{next}")) && out.contains("Blender 5.3：已安装并启用\n"), "{out}");
+    let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,plugin"]);
+    assert!(code == 0 && out.contains(&format!("Blender 5.2：{what}：{next}")) && !out.contains("5.3：旧"), "{out}");
 }
 
 #[test]

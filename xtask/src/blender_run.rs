@@ -25,7 +25,6 @@
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::blender_ext;
-use crate::side::Side;
 use crate::util::{self, TempDir, run_captured};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -161,7 +160,7 @@ pub fn main(args: &[String]) -> u8 {
                 return 2;
             }
         };
-        match blender_ext::build(Side::Bridge, folder.path(), false) {
+        match blender_ext::build(folder.path()) {
             Ok(path) => Some(path),
             Err(e) => {
                 println!("assembling the extension failed: {e}");

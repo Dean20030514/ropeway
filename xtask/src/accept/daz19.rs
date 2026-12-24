@@ -11,9 +11,9 @@
 //! Item 19 changed only the Daz tool script, not the plugin, so the run uses the repository's daz/plugin/scripts
 //! (daz-run --repo-scripts, ROPEWAY_TOOL_SCRIPTS); the installed dsp_Ropeway.dll must be there (its presence must list the
 //! catalog's tools, which the check asserts), and one that differs from build/ is
-//! said, not refused. DazBlenderBridge's Daz scripts and Blender extension come from its repository (--bridge, default
-//! ..\bridge; --bridge-scripts, and the check's Blenders assemble its extension into their throwaway
-//! profiles), never from the Ferry installed in the user's real setup. The run goes through daz-run (instance McItem19,
+//! said, not refused. DazBlenderBridge's Daz scripts come from the repository (--bridge, default ..\bridge;
+//! --bridge-scripts) and the check's Blenders assemble the extension into their throwaway profiles, never from the
+//! Ferry installed in the user's real setup. The run goes through daz-run (instance McItem19,
 //! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
 //! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
 //! Content is read from the user's content library, never written there; every package is in the run folder.
@@ -65,7 +65,6 @@ use crate::live::{at, clip, get, is_error, nth, panic_text, py_eq, py_str, read_
 use crate::{daz_plugin, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -101,7 +100,7 @@ const ESSENTIAL: [&str; 4] = ["start", "load_figure", "load_shirt", "simulate"];
 // subdivision switches are put back.
 const SIM_EVAL: &str = r#"
 import importlib, json
-_axes = importlib.import_module("bl_ext.user_default.dbb_bridge.dbb_format.axes")
+_axes = importlib.import_module("bl_ext.user_default.ropeway.dbb_format.axes")
 _o = D.objects[@OBJECT@]
 _s = C.scene
 _was = _s.frame_current
@@ -156,9 +155,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if !bridge.scripts.join("dbb_export.js").is_file() || !bridge.builds_blender_ext() {
-        println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.repo.display());
-        return 2;
+    if let Err(code) = bridge.has("dbb_export.js") {
+        return code;
     }
     let missing: Vec<&str> = versions.iter().filter(|v| !blender_exe(v).is_file()).map(String::as_str).collect();
     if versions.is_empty() || !missing.is_empty() {
@@ -247,12 +245,12 @@ fn version_numbers(text: &Value) -> Option<(u64, u64, u64)> {
 }
 
 /// The version DazBlenderBridge's repository names on each side.
-fn bridge_versions(repo: &str) -> Value {
+fn bridge_versions(repo: &str, extension: &Path) -> Value {
     let repo = Path::new(repo);
     let mut out = Map::new();
     for (name, path, start, end) in [
         ("dbb_export.js", Bridge::scripts_of(repo).join("dbb_export.js"), "const PLUGIN_VERSION = \"", "\";"),
-        ("exporter.py", repo.join("blender").join("dbb_bridge").join("exporter.py"), "PLUGIN_VERSION = \"", "\"")] {
+        ("exporter.py", extension.join("exporter.py"), "PLUGIN_VERSION = \"", "\"")] {
         let text = fs::read_to_string(path).unwrap_or_default();
         let found = text.lines().find_map(|line| {
             let rest = line.strip_prefix(start)?;
@@ -507,7 +505,7 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     c.data.insert("content_dirs".into(), dirs.clone());
     c.must("get_app_info lists the content directories (rule S15; the driver checks nothing was written there)",
         truthy(&dirs), json!(clip(&call.text, 300)))?;
-    let repo = bridge_versions(&s.bridge_repo);
+    let repo = bridge_versions(&s.bridge_repo, &util::root().join("blender").join("ropeway"));
     c.data.insert("bridge_repo_versions".into(), repo.clone());
     s.expected = get(&repo, "dbb_export.js");
     let named: BTreeSet<String> = repo.as_object().unwrap().values().map(Value::to_string).collect();
@@ -518,7 +516,6 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     let mut insts = Vec::new();
     for (k, version) in s.versions.clone().iter().enumerate() {
         let tag = format!("window-{version}");
-        s.run.env = vec![("ROPEWAY_BRIDGE_REPO".into(), OsString::from(&s.bridge_repo))];
         let inst = s.run.launch(version, &tag, &root, false, &[], k as u32);
         s.procs.lock().unwrap().push(Arc::clone(&inst.proc));
         insts.push(inst);
@@ -966,19 +963,20 @@ mod tests {
         let tmp = util::TempDir::new("dbmcp-daz19-").unwrap();
         let bridge = tmp.path().join("bridge");
         let js = tmp.path().join("daz").join("scripts");
-        let py = bridge.join("blender").join("dbb_bridge");
+        let py = tmp.path().join("blender").join("ropeway");
         fs::create_dir_all(&js).unwrap();
         fs::create_dir_all(&py).unwrap();
         fs::write(js.join("dbb_export.js"), "// x\nconst PLUGIN_VERSION = \"0.4.0\"\r\nconst PLUGIN_VERSION = \"0.4.1\";\n").unwrap();
         fs::write(py.join("exporter.py"), "  PLUGIN_VERSION = \"9\"\nPLUGIN_VERSION = \"0.4.1\"  # x\n").unwrap();
-        let got = bridge_versions(&util::slashes(&bridge));
+        let got = bridge_versions(&util::slashes(&bridge), &py);
         assert_eq!(got, json!({"dbb_export.js": "0.4.1", "exporter.py": "0.4.1"}));
         // a snapshot from before root plan item 70 has its own scripts, which come first
         let old = bridge.join("daz").join("Scripts").join("DazBlenderBridge");
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("dbb_export.js"), "const PLUGIN_VERSION = \"0.3.0\";\n").unwrap();
-        assert_eq!(bridge_versions(&util::slashes(&bridge))["dbb_export.js"], "0.3.0");
-        assert_eq!(bridge_versions("C:/no/such/repo"), json!({"dbb_export.js": null, "exporter.py": null}));
+        assert_eq!(bridge_versions(&util::slashes(&bridge), &py)["dbb_export.js"], "0.3.0");
+        assert_eq!(bridge_versions("C:/no/such/repo", Path::new("C:/no/such")),
+            json!({"dbb_export.js": null, "exporter.py": null}));
     }
 
     #[test]

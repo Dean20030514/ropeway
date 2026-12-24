@@ -1,18 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """One-click send through the mailbox (spec/MAILBOX.md, dbb_format.mailbox: root plan item 69).
 
-Listening: a persistent timer keeps Blender's presence fresh and imports every package Daz Studio's "Send to Blender"
-asks for, the way File > Import does, then replies. Sending: after "Export to Daz" has written a package, a request in
-Daz's inbox asks Daz Studio's plugin to load it; without a listening Daz the request waits for "Load from Blender".
-The buttons send without waiting (plan item 12.3): a timer polls for Daz's answer and the sidebar shows it.
-Background Blender (blender -b) never listens or polls by itself: tests call start(), handle_next(), stop() and
-poll_sent() directly.
+Receiving: import_request() imports the package a request of Daz Studio's "Send to Blender" names, the way File > Import
+does; the listener (listen.py) claims the request, calls it and replies. Sending: after "Export to Daz" has written a
+package, a request in Daz's inbox asks Daz Studio's plugin to load it; without a listening Daz the request waits for
+"Load from Blender". The buttons send without waiting (plan item 12.3): a timer polls for Daz's answer and the sidebar
+shows it. Background Blender (blender -b) runs no timers: tests call poll_sent() directly.
 """
 
-import atexit
 import os
 import tempfile
 import time
@@ -22,11 +21,10 @@ import bpy
 from . import exporter, importer
 from .dbb_format import mailbox
 
-TICK_S = 0.5
 POLL_S = 0.2
 REPLY_WAIT_S = 60.0
 
-_state = {"root": None, "listener": None, "last": "", "handled": 0}
+_state = {"last": ""}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s", "reply_wait_s"}
@@ -52,10 +50,6 @@ def package_root():
     return os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "to-daz")
 
 
-def is_listening():
-    return _state["root"] is not None
-
-
 def last_message():
     return _state["last"]
 
@@ -67,51 +61,10 @@ def last_sent():
 
 def _note(text):
     _state["last"] = text
-    print(f"DazBlenderBridge: {text}")
+    print(f"Ropeway: {text}")
 
 
-# ---------------------------------------------------------------- listening
-
-def start(root):
-    """Listen on `root`: write the presence now; in an interactive Blender also register the timer."""
-    if _state["root"] == root:
-        return
-    stop()
-    _state.update(root=root, listener=mailbox.PackageListener(root, "blender", sender()))
-    _written(_state["listener"].start)
-    if not bpy.app.background and not bpy.app.timers.is_registered(_tick):
-        bpy.app.timers.register(_tick, first_interval=TICK_S, persistent=True)
-
-
-def stop():
-    if bpy.app.timers.is_registered(_tick):
-        bpy.app.timers.unregister(_tick)
-    if _state["listener"] is not None:
-        _state["listener"].stop()
-    _state.update(root=None, listener=None)
-
-
-def refresh_presence():
-    """Write the presence again when it is due."""
-    if _state["listener"] is not None:
-        _written(_state["listener"].refresh)
-
-
-def _written(write):
-    try:
-        write()
-    except mailbox.MailboxError as e:  # a full or vanished folder: keep Blender working
-        _note(f"cannot write the mailbox presence: {e}")
-
-
-def _tick():
-    try:
-        refresh_presence()
-        handle_next()
-    except Exception as e:  # never let the timer die
-        _note(f"listener error: {type(e).__name__}: {e}")
-    return TICK_S
-
+# ---------------------------------------------------------------- receiving
 
 def _window_override():
     """Arguments for context.temp_override: the first window with a 3D view, so operators find their context."""
@@ -125,13 +78,8 @@ def _window_override():
     return {}
 
 
-def handle_next():
-    """Claim and import the oldest pending request for Blender. Returns what the reply said, {"id", "ok", "message",
-    "warnings"}, or None when there was none (a request that cannot be read is answered by the listener itself)."""
-    listener = _state["listener"]
-    request = listener.next() if listener is not None else None
-    if request is None:
-        return None
+def import_request(request):
+    """Rule M18: import the package `request` names. Returns what the reply says: (ok, message, warnings)."""
     warnings = []
     try:
         folder = os.path.dirname(request["manifest"])
@@ -155,16 +103,8 @@ def handle_next():
         warnings = [str(w) for w in result["warnings"]]
     except Exception as e:  # the reply says why; the listener goes on
         ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-    listener.finish(ok, message, warnings)
-    _state["handled"] += 1
     _note(message)
-    return {"id": request["id"], "ok": ok, "message": message, "warnings": warnings}
-
-
-@atexit.register
-def _remove_presence_at_exit():
-    if _state["listener"] is not None:
-        _state["listener"].stop()
+    return ok, message, warnings
 
 
 # ---------------------------------------------------------------- sending

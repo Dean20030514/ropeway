@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 9.3d acceptance on Genesis 9, Blender side: the 52 ARKit shape keys (blender/dbb_bridge/arkit_bake.py).
+"""Plan item 9.3d acceptance on Genesis 9, Blender side: the 52 ARKit shape keys (blender/ropeway/arkit_bake.py).
 
 Imports pkg-sliders of a tests/daz/sliders_g9.dsa export run (check_sliders_g9.Figure; all 52 ARKit names reach a
 slider) and bakes:

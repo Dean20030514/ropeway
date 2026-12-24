@@ -135,7 +135,7 @@ fn woken_by_a_task(last: &Value) -> bool {
 
 fn claude_run(run: &mut Run, claude: &Path, version: &str, model: Option<&str>, seconds: u64, tasks: bool) {
     let root = run.dir.join("mailbox");
-    let extra = ["--command", "dbmcp", "--max-seconds", "900"];
+    let extra = ["--command", "ropeway", "--max-seconds", "900"];
     let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
     if !run.ready(&inst, 120.0) {
         return;

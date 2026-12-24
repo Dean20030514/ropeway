@@ -36,11 +36,11 @@ fn pending(root: &Path, app: &str) -> Vec<PathBuf> {
     mb::unclaimed(&mb::package_inbox(root, app), Some(mb::MAX_AGE_S))
 }
 
-fn presence(root: &Path, app: &str, program: Value, pid: i64, part: Option<&str>, actions: Value, age_s: f64) -> PathBuf {
+fn presence(root: &Path, app: &str, program: Value, pid: i64, actions: Value, age_s: f64) -> PathBuf {
     let now = mb::now() - age_s;
     let message = json!({"format": records::FORMAT, "format_version": records::VERSION, "program": program, "pid": pid,
         "started": mb::utc(now), "updated": mb::utc(now), "actions": actions, "busy": false, "busy_reason": null, "tools": []});
-    let path = mb::part_presence_path(root, app, pid, part);
+    let path = mb::presence_path(root, app, pid);
     mb::write_message(&path, "Presence", &message).unwrap();
     path
 }
@@ -244,18 +244,18 @@ fn presences_that_take_packages() {
     let all = |app| pids(mb::package_listeners(&root, app, true));
     assert!(all("blender").is_empty());
     let packages = json!(["import_package"]);
-    presence(&root, "blender", blender(), 1234, Some("packages"), packages.clone(), 0.0);
-    presence(&root, "daz", daz(), 99, None, json!(["run_tool", "import_package"]), 0.0);
+    presence(&root, "blender", blender(), 1234, packages.clone(), 0.0);
+    presence(&root, "daz", daz(), 99, json!(["run_tool", "import_package"]), 0.0);
     assert_eq!(all("blender"), [1234]);
     assert_eq!(all("daz"), [99]);
     // one that only takes packages is no target for a tool call, and the other way round
     assert!(mb::listeners(&root, "blender", false).is_empty());
     assert_eq!(pids(mb::listeners(&root, "daz", false)), [99]);
-    presence(&root, "blender", blender(), 5, None, json!(["run_tool"]), 0.0);
+    presence(&root, "blender", blender(), 5, json!(["run_tool"]), 0.0);
     assert_eq!(all("blender"), [1234]);
     assert_eq!(pids(mb::listeners(&root, "blender", false)), [5]);
     // stale: ignored, and removed only when cleaning
-    let stale = presence(&root, "blender", blender(), 1234, Some("packages"), packages.clone(), 25.0);
+    let stale = presence(&root, "blender", blender(), 1234, packages.clone(), 25.0);
     assert!(mb::package_listeners(&root, "blender", false).is_empty());
     assert!(stale.exists());
     assert!(all("blender").is_empty());
@@ -265,10 +265,10 @@ fn presences_that_take_packages() {
     fs::write(folder.join("blender-6.json"), "{").unwrap();
     fs::write(folder.join("blender-7.json"), r#"{"format": "ropeway-mailbox"}"#).unwrap();
     fs::create_dir(folder.join("blender-8.json")).unwrap();
-    let fresh = presence(&root, "blender", blender(), 9, Some("packages"), packages.clone(), 0.0);
-    fs::copy(&fresh, folder.join("blender-10-packages.json")).unwrap(); // another process's name
-    fs::copy(&fresh, folder.join("blender-9-Packages2.json")).unwrap(); // no part
-    presence(&root, "blender", daz(), 11, None, packages, 0.0); // another program
+    let fresh = presence(&root, "blender", blender(), 9, packages.clone(), 0.0);
+    fs::copy(&fresh, folder.join("blender-10.json")).unwrap(); // another process's name
+    fs::copy(&fresh, folder.join("blender-9-packages.json")).unwrap(); // a second listener's, before item 71
+    presence(&root, "blender", daz(), 11, packages, 0.0); // another program
     assert_eq!(all("blender"), [9]);
 }
 

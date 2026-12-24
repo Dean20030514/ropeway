@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """render_image (protocol/SPEC.md rule B11): render the scene into a new file with the scene's settings changed for
 that render only, run by listen.py on Blender's main thread.
@@ -21,8 +22,7 @@ import time
 
 import bpy
 
-from . import tools
-from .dbmcp import ToolError, image
+from . import ToolError, image, tools
 
 invalid = tools.invalid
 

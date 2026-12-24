@@ -68,7 +68,7 @@ def main():
         os.environ["ROPEWAY_MAILBOX"] = os.path.join(work, "mailbox")
         bpy.ops.wm.read_factory_settings(use_empty=True)
         importer = _ext.install()
-        addon = sys.modules[_ext.MODULE]
+        addon = importlib.import_module(_ext.MODULE + ".daz")
         mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
         prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
         prefs.content_dir = ""

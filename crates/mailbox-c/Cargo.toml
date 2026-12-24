@@ -13,7 +13,7 @@ description = "The mailbox (crates/mailbox) for the Daz Studio plugin: a static 
 publish = false
 
 # A static library both plugin DLLs link (mailbox-c.cmake builds it with cargo). A crate of its own: the exported
-# functions must not end up in the other programs built with the mailbox (mailbox.pyd, dbb_format.pyd), and a crate
+# functions must not end up in the other programs built with the mailbox (dbmcp.exe, dbb_format.pyd), and a crate
 # that is also a Rust library is built without link-time optimisation.
 [lib]
 name = "ropeway_mailbox"

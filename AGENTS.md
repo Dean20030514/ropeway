@@ -8,6 +8,8 @@ the way to one product (plan items 66-74):
 - `bridge\`: DazBlenderBridge (public name Ferry), two plugins that move content between Daz Studio and Blender.
 - `daz\`: the Daz Studio end of both (plan item 70): the one plugin `dsp_Ropeway.dll` (`daz\plugin`: the listener, both
   sides' menu actions, mcp's tool script) and Ferry's DAZ Scripts (`daz\scripts`, installed into `Scripts\Ropeway`).
+- `blender\ropeway`: the Blender end of both (plan item 71), one extension `ropeway`: Ferry's import, export and panels,
+  mcp's tools in its `ai\`, one listener for both, and one compiled module (`bridge\crates\dbb-format-py`, built in).
 
 This file has the rules for both. Before you touch a file under `mcp\` or `bridge\`, and again after a compaction, read
 that folder's `AGENTS.md`: Codex loads it only when started there, Claude Code and Cursor drop it on compaction. It has
@@ -83,15 +85,15 @@ the commands, conventions and decisions of that side and applies, with this file
   folder it is run in, at the root on both (`daz-run` only inside a side). mcp's part and both sides' live
   acceptances (`accept`) are compiled on Windows only.
 - Before every commit: `cargo xtask check` (starts no Blender), in the side you changed, or at the root (both sides)
-  after a change to `xtask\`, `crates\`, `daz\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs
-  it at the root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`.
-  Exit code 0 = pass.
+  after a change to `xtask\`, `crates\`, `daz\`, `blender\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`,
+  Linux) runs it at the root, which there is Ferry's side. Python tools use the standard library only; run them with
+  `python -I`. Exit code 0 = pass.
 - Variables are named `ROPEWAY_*` (item 66's table).
 - The Daz plugin is built with `cargo xtask build-daz-plugin`, the same from any folder, into `build\daz-plugin`; both
   sides' `build-release` and live checks take that DLL.
 - The version number is one for everything (0.5.0 since plan item 70; `build-release` refuses files that differ).
-- The mailbox is one: rules and records in `spec/MAILBOX.md`, code in `crates/mailbox` (server, both Blender extensions'
-  modules, `xtask`) and, for the Daz plugin, `crates/mailbox-c` (a static library with a C interface and a Qt
+- The mailbox is one: rules and records in `spec/MAILBOX.md`, code in `crates/mailbox` (server, the Blender extension's
+  module, `xtask`) and, for the Daz plugin, `crates/mailbox-c` (a static library with a C interface and a Qt
   wrapper). A change to it changes the specification with it, rebuilds the plugin and runs both sides' checks. Claims
   and withdrawals go through the exclusively created `<id>.claim` marker (M7, M9), never a rename or a delete: those
   were measured not to be exclusive on Windows.
@@ -180,16 +182,19 @@ the commands, conventions and decisions of that side and applies, with this file
 - 2026-12-23 (plan item 70): one Daz plugin, `dsp_Ropeway.dll`, and one scripts folder, `Scripts\Ropeway`; the AI
   scripts switch is under `Connect > Ropeway` (`File > Send To` and all action names stay); everything's version is
   0.5.0, which publishes nothing.
+- 2026-12-23 (plan item 71): one Blender extension, id `ropeway`, with one compiled module `dbb_format`; operator ids and
+  `.blend` property names stay. It keeps Ferry's 2026-12-17 ruling (one zip with the `.pyd` and the `.abi3.so`, no
+  wheel). It does nothing while `dbb_bridge` or `dazblender_mcp` is enabled: they register the same operators.
 
 ## Read on demand
 
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 70 were done or measured, and the user's answers AI-AV and items 69's and 70's (Chinese). |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 71 were done or measured, and the user's answers AI-AV and items 69's and 70's (Chinese). |
 | `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens on either side. |
 | `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
-| `mcp/AGENTS.md` | Before working in `mcp\`, or on `daz\plugin\scripts`. |
-| `bridge/AGENTS.md` | Before working in `bridge\`, or on `daz\scripts`. |
+| `mcp/AGENTS.md` | Before working in `mcp\`, or on `daz\plugin\scripts` or `blender\ropeway\ai`. |
+| `bridge/AGENTS.md` | Before working in `bridge\`, or on `daz\scripts` or the rest of `blender\ropeway`. |
 | `bridge/docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |
 | `bridge/docs/ai/agents/platform-facts.md` | Before writing DAZ Script (DS 6.26 findings) or changing code for another area it has a section on (list in `bridge/AGENTS.md`'s index): what Daz Studio and Blender were measured to do. |

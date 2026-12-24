@@ -10,7 +10,6 @@
 use crate::text;
 use crate::records;
 use serde_json::{Map, Value, json};
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::fs;
@@ -276,15 +275,9 @@ pub(crate) fn remove(path: &Path) -> bool {
 
 // ---------------------------------------------------------------- paths
 
-/// The presence of the process's only listener, or of the one that runs its tools.
+/// The presence of the program `app`-`pid` (M6).
 pub fn presence_path(root: &Path, app: &str, pid: i64) -> PathBuf {
-    part_presence_path(root, app, pid, None)
-}
-
-/// The presence of the process's listener `part` (M6: a second listener in one process).
-pub fn part_presence_path(root: &Path, app: &str, pid: i64, part: Option<&str>) -> PathBuf {
-    let part = part.map_or(Cow::Borrowed(""), |p| Cow::Owned(format!("-{p}")));
-    root.join("presence").join(format!("{app}-{pid}{part}.json"))
+    root.join("presence").join(format!("{app}-{pid}.json"))
 }
 
 /// Where the program `app`-`pid` gets its tool calls (M4).
@@ -416,19 +409,6 @@ pub fn package_listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
     listeners_at(root, app, records::IMPORT_PACKAGE, now(), clean)
 }
 
-/// Whether `name` is a presence file of process `pid` of `app`, with or without a part (M6).
-fn names_presence(name: &str, app: &str, pid: &Value) -> bool {
-    let Some(rest) = name.strip_prefix(&format!("{app}-{pid}")).and_then(|r| r.strip_suffix(".json")) else {
-        return false;
-    };
-    rest.is_empty() || rest.strip_prefix('-').is_some_and(is_part)
-}
-
-/// M6: `<part>` is 1 to 20 lower-case letters.
-pub fn is_part(text: &str) -> bool {
-    (1..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase())
-}
-
 /// The presences of `app` that list `action`, as seen at time `now` (seconds since the epoch).
 pub fn listeners_at(root: &Path, app: &str, action: &str, now: f64, clean: bool) -> Vec<Value> {
     let folder = root.join("presence");
@@ -462,7 +442,7 @@ pub fn listeners_at(root: &Path, app: &str, action: &str, now: f64, clean: bool)
             continue;
         }
         found.extend(message.filter(|m| {
-            names_presence(&name, app, &m["pid"])
+            name == format!("{app}-{}.json", m["pid"])
                 && m["program"]["app"] == app_name(app)
                 && m["actions"].as_array().is_some_and(|a| a.iter().any(|a| a == action))
         }));
@@ -866,7 +846,6 @@ mod tests {
         assert_eq!(clip("ab\u{1F600}cd", 4), "ab\u{1F600}…");
         assert_eq!(clip("ab\u{1F600}cd", 3), "ab…");
         assert_eq!(clip("ab\u{1F600}cd", 5), "ab\u{1F600}cd");
-        assert!(is_part("packages") && !is_part("") && !is_part("Packages") && !is_part("a1") && !is_part(&"a".repeat(21)));
     }
 
     #[test]

@@ -58,13 +58,13 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 3: the Blender tools against what Blender reads itself (rules B1-B5, M13, S9, S11)
   blender 4b [--only window,background] [--versions 5.2,5.3]
       plan item 4b: the tools that change a scene, each undone in one step (rules B2, B6-B12, S9)
-  blender 5a [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
+  blender 5a [--package <folder>] [--versions 5.2,5.3]
       plan item 5a: import_daz_package of a Daz package, its cameras, lights and world (rules B13, S9)
-  blender 5b [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
+  blender 5b [--package <folder>] [--versions 5.2,5.3]
       plan item 5b: export_to_daz of clothing, a morph and pose, a baked displacement (rules B14, S9, S10)
-  blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]
+  blender 5c [--package <pkg-anim folder>] [--versions 5.2,5.3]
       plan item 5c: import_daz_package of Daz's animation and the scene's timeline (rules B13, S9)
-  blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3] [--bridge <repo>]
+  blender 5d [--package <pkg-anim folder>] [--versions 5.2,5.3]
       plan item 5d: export_to_daz of the animation as a keyed pose preset (rules B14, S9)
   blender 9a [--only window,background] [--versions 5.2,5.3]
       plan item 9a: set_world, export_file, save_file, delete_objects and the confirmation (rules B15-B18, S16)
@@ -80,7 +80,7 @@ pub const USAGE: &str = "usage: cargo xtask accept <side> <item> [options]
       plan item 29: notes after code that loads a file, and on a Blender that restarted (rules B5, S21)
   blender 46 [--only window,background] [--versions 5.2,5.3]
       plan item 46: a long Cycles render runs in a child Blender and stops when asked (rules B11, M17, S12, S17)
-  blender 51 [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]
+  blender 51 [--package <folder>] [--versions 5.2,5.3]
       plan item 51: apply_motion of a Mixamo BVH onto Genesis 9 against DazBlenderBridge directly (rules B22, B14)
   daz 2 [--only tools,raw,off,modal,cursor] [--repo-scripts]
       plan item 2: the plugin's listening side and read tools in isolated Daz Studio instances (rules D1-D5, M7-M15)

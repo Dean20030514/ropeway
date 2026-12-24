@@ -29,7 +29,7 @@
 //!             set_property (a Math operation, an image from a PNG the driver writes), a link replacing one, unlink;
 //!             one undo; an op Blender refuses leaves the material untouched, with no copy, node tree or image left
 //!             and no undo step; a shared material only with allow_shared; the Surface warning; all of shader.NODES.
-//! background: the newest version in background mode (`--command dbmcp`): apply's preview, token, refusals and
+//! background: the newest version in background mode (`--command ropeway`): apply's preview, token, refusals and
 //!             rollbacks, a confirmed apply and an edit_shader patch, without a window (no undo there).
 //!
 //! Isolation as in crate::live::blender; Blender's temp folder, profile, open file and image files are checked to be
@@ -61,7 +61,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const EXT: &str = "bl_ext.user_default.dazblender_mcp"; // the extension as item22_scene.py enables it
+const EXT: &str = "bl_ext.user_default.ropeway.ai"; // the tools of the extension as item22_scene.py enables it
 const WARNING: &str = "nothing is linked to Surface of 'Material Output': the material renders black";
 
 fn scene() -> PathBuf {

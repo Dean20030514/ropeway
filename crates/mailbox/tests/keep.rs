@@ -27,8 +27,7 @@ fn tools(root: &Path) -> Listener {
 }
 
 fn packages(root: &Path) -> Listener {
-    let serves = Serves { tools: None, packages: true, part: Some("packages".into()) };
-    Listener::serving(root, "daz", daz(), serves, PID).unwrap()
+    Listener::serving(root, "daz", daz(), Serves { tools: None, packages: true }, PID).unwrap()
 }
 
 /// A listener whose first presence is on disk.
@@ -234,19 +233,20 @@ fn results_of_tool_scripts() {
 
 #[test]
 fn a_listener_for_packages_only() {
-    // rules M4, M6, M13 and M18: its presence has a name of its own; it takes what waits for any instance
+    // rules M4, M6, M13 and M18: it has no inbox of its own; it takes what waits for any instance
     let root = Root::new();
-    let both = kept(tools(&root)); // the other listener of the same process
+    let tools_only = Listener::new(&root, "daz", daz(), &["get_app_info".into()], PID + 1).unwrap();
+    let tools_only = kept(tools_only); // another instance
     let listener = kept(packages(&root));
-    assert_eq!(root.names("presence"), ["daz-4242-packages.json", "daz-4242.json"]);
-    let p = root.json("presence/daz-4242-packages.json");
+    assert_eq!(root.names("presence"), ["daz-4242.json", "daz-4243.json"]);
+    let p = presence(&root);
     assert_eq!((&p["actions"], &p["tools"], &p["busy"]), (&json!(["import_package"]), &json!([]), &json!(false)));
     assert_eq!(records::validate(&p, "Presence", true), Vec::<String>::new());
     listener.settle(Busy::Reason(json!({"kind": "render"}))); // no tools: packages wait without a limit
-    assert_eq!(root.json("presence/daz-4242-packages.json")["busy"], false);
+    assert_eq!(presence(&root)["busy"], false);
 
     let request = mb::send_package(&root, "daz", &root.join("pkg"), &json!({"pose": false}), &blender()).unwrap();
-    assert!(both.next().is_none(), "not a tool call");
+    assert!(tools_only.next().is_none(), "not a tool call");
     let taken = next(&listener);
     assert_eq!((taken.action, &taken.request), ("import_package", &request));
     assert_eq!(taken.path, root.join("inbox").join("daz").join(format!("{}.json", taken.id)));
@@ -262,8 +262,8 @@ fn a_listener_for_packages_only() {
     assert_eq!(root.names("inbox/daz"), Vec::<String>::new());
 
     listener.stop();
-    assert_eq!(root.names("presence"), ["daz-4242.json"], "each removes its own");
-    assert_eq!(root.names("inbox"), ["daz", "daz-4242"], "the shared inbox stays");
+    assert_eq!(root.names("presence"), ["daz-4243.json"], "each removes its own");
+    assert_eq!(root.names("inbox"), ["daz", "daz-4243"], "the shared inbox stays");
 }
 
 #[test]

@@ -210,7 +210,6 @@ fn start(root: &str, options: &str, pid: i64) -> Result<RwListener, String> {
     let serves = Serves {
         tools: options["tools"].as_array().map(names),
         packages: options["packages"] == true,
-        part: None,
     };
     let root = if root.is_empty() { mailbox::default_root() } else { mailbox::absolute(Path::new(root)) };
     let listener = Listener::serving(&root, "daz", options["program"].clone(), serves, pid)?;

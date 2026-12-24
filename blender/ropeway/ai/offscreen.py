@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """A picture of a 3D viewport in background mode (protocol/SPEC.md B4): Blender draws no window there, so the viewport
 is drawn into an off-screen buffer. Main thread only, as all of bpy."""
@@ -11,7 +12,7 @@ import imbuf
 import numpy as np
 from mathutils import Matrix
 
-from .dbmcp import ToolError
+from . import ToolError
 
 SENSOR = 36.0  # mm: what the viewport's focal length is measured against, over the picture's longer side
 WINDOWLESS = ("BLENDER_EEVEE", "BLENDER_WORKBENCH")  # the engines whose "Rendered" shading draws without a window

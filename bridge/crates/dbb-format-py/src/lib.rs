@@ -312,6 +312,14 @@ pub(crate) fn bytes_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     Ok(b.cast::<PyBytes>()?.as_bytes().to_vec())
 }
 
+/// Which build this module is: set by `cargo xtask` when it builds the module for the extension, which writes the same
+/// text into `dbb_format.build` next to it (blender/ropeway/__init__.py asks for a restart of Blender when they differ:
+/// an extension updated while Blender runs, whose process keeps the old module loaded).
+const BUILD: &str = match option_env!("ROPEWAY_MODULE_BUILD") {
+    Some(build) => build,
+    None => "dev",
+};
+
 /// Exchange package format shared by the "Daz to Blender" and "Blender to Daz" plugins (format/SPEC.md).
 // not named dbb_format: #[pymodule] makes a `mod` of the function's name, which would hide the crate dbb_format
 #[pymodule]
@@ -346,7 +354,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         mailbox::module(py)?,
     ];
     // A compiled module is no package: `import dbb_format.axes` finds a submodule only through sys.modules, under the
-    // name this module was imported by (dbb_format in the tests, bl_ext.user_default.dbb_bridge.dbb_format in Blender).
+    // name this module was imported by (dbb_format in the tests, bl_ext.user_default.ropeway.dbb_format in Blender).
     let full = m.name()?.to_string();
     let loaded = py.import("sys")?.getattr("modules")?;
     let mut names = Vec::new();
@@ -364,6 +372,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         }
     }
     m.add("MODULES", PyTuple::new(py, names)?)?;
+    m.add("BUILD", BUILD)?;
     // `add` lists every name in __all__
     m.setattr("__all__", PyList::new(py, PUBLIC.map(|(_, public)| public).concat())?)
 }

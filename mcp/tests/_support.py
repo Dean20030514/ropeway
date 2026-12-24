@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Shared test setup: puts src/ on sys.path (tests run with `python -I`, which leaves it off), and the fake Daz
-Studio or Blender the black-box tests listen as: the mailbox module's Listener (src/dbmcp/mailbox.pyd, which
-`cargo xtask check` builds) with fake tools written in Python (they were tests/fakeapp.py's, plan item 42; the Rust
+"""Shared test setup: puts what the tests import on sys.path (they run with `python -I`): dbb_format, the Blender
+extension's compiled module, from bridge/src/, where `cargo xtask check` builds it, and `ai`, the extension's package of
+tools, whose __init__.py and pyrun.py need no Blender. And the fake Daz Studio or Blender the black-box tests listen as:
+the module's mailbox Listener with fake tools written in Python (they were tests/fakeapp.py's, plan item 42; the Rust
 fake app is `cargo xtask fakeapp`)."""
 
 import calendar
@@ -21,21 +22,27 @@ import uuid
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "src")
+REPO = os.path.dirname(ROOT)
+BRIDGE = os.path.join(REPO, "bridge")
+EXTENSION = os.path.join(REPO, "blender", "ropeway")
 TESTS = os.path.join(ROOT, "tests")
-for _p in (SRC, TESTS):
+for _p in (os.path.join(BRIDGE, "src"), TESTS):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+if EXTENSION not in sys.path:
+    sys.path.append(EXTENSION)  # last: the names of its other modules shadow nothing
 
-from dbmcp import ToolError, image, mailbox, text  # noqa: E402
+from ai import ToolError, image, text  # noqa: E402
+from dbb_format import mailbox  # noqa: E402
+
 
 def assemble_extension(out):
     """`cargo xtask build-blender-ext --out <out>` (plan item 36): the assembled extension's folder. ROPEWAY_XTASK, the
     program `cargo xtask check` runs the tests from, else cargo on PATH."""
     xtask = os.environ.get("ROPEWAY_XTASK")
     command = [xtask] if xtask else ["cargo", "xtask"]
-    subprocess.run(command + ["build-blender-ext", "--out", out, "--debug"], cwd=ROOT, check=True, capture_output=True)
-    return os.path.join(out, "dazblender_mcp")
+    subprocess.run(command + ["build-blender-ext", "--out", out], cwd=ROOT, check=True, capture_output=True)
+    return os.path.join(out, "ropeway")
 
 
 def server_version():
@@ -118,8 +125,8 @@ def listener(root, app="daz", pid=4242, tools=None, plugin_version=None, **kw):
 
 
 # ---------------------------------------------------------------- the server's side of the mailbox, for the tests
-# Written from spec/MAILBOX.md (M2, M4, M6, M8, M11), not with mailbox.pyd: the extension's module only listens
-# (plan item 61), and a test that writes the files itself also checks that the listener reads what the rules say.
+# Written from spec/MAILBOX.md (M2, M4, M6, M8, M11): the extension's module sends no tool calls (plan item 61), and a
+# test that writes the files itself also checks that the listener reads what the rules say.
 
 FORMAT, FORMAT_VERSION = "ropeway-mailbox", "0.1"  # M3; the Records tables of MAILBOX.md
 STALE_S = 20.0  # M6

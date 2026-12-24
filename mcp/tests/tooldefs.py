@@ -25,15 +25,9 @@ import copy
 import json
 import os
 import re
-import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if os.path.join(ROOT, "src") not in sys.path:
-    sys.path.insert(0, os.path.join(ROOT, "src"))
-
-from dbmcp import mailbox  # noqa: E402
-
-APP_NAMES = mailbox.APPS  # display names, also written into presences (M6)
+APP_NAMES = {"daz": "DAZ Studio", "blender": "Blender"}  # display names, also written into presences (M6)
 
 
 def path_of(app):

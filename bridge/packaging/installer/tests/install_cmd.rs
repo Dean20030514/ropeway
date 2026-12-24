@@ -107,7 +107,8 @@ fn diagnose_through_install_cmd() {
 #[ignore = "heavy: starts Blender 5.2 and 5.3"]
 fn diagnose_sees_the_compiled_module_fail_in_real_blender() {
     let version = env!("CARGO_PKG_VERSION");
-    let zip = packaging().parent().unwrap().join("dist").join(format!("dbb_bridge-{version}.zip"));
+    let root = packaging().parent().and_then(Path::parent).unwrap().to_path_buf(); // the repository's: one extension
+    let zip = root.join("dist").join(format!("ropeway-{version}.zip"));
     assert!(zip.is_file(), "{} is missing: run cargo xtask build-blender-ext --zip", zip.display());
     let blenders = std::env::var_os("ROPEWAY_BLENDER_ROOT")
         .filter(|root| !root.is_empty())
@@ -134,7 +135,7 @@ fn diagnose_sees_the_compiled_module_fail_in_real_blender() {
         has(&out, format!("✓ Blender {v}：扩展已安装、启用并载入"));
     }
     for v in ["5.2", "5.3"] {
-        let extension = p.root.join("profiles").join(v).join("extensions").join("user_default").join("dbb_bridge");
+        let extension = p.root.join("profiles").join(v).join("extensions").join("user_default").join("ropeway");
         let module = extension.join("dbb_format.pyd");
         assert!(module.is_file(), "{}", module.display());
         fs::write(&module, [1u8; 64]).unwrap();

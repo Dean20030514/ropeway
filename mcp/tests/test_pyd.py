@@ -2,11 +2,12 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""The mailbox module mailbox.pyd (plan item 42) as Python sees it: what crosses between Python and Rust (tool
-outcomes, arguments, results, busy states), the extension's check of its build, and listen.busy(). The module only
-listens (plan item 61): these tests play the server by writing requests and reading replies and presences as
-spec/MAILBOX.md has them (_support.send, take_reply, listeners). The mailbox rules themselves are the mailbox crate's
-tests (crates/mailbox); `cargo xtask check` runs these on this Python and on Blender's."""
+"""dbb_format.mailbox, the mailbox in the Blender extension's compiled module, as Python sees it: what crosses between
+Python and Rust when it runs tools (tool outcomes, arguments, results, busy states; bridge/tests/test_core.py has the
+package transfers), the extension's check of its build, and listen.busy(). These tests play the server by writing
+requests and reading replies and presences as spec/MAILBOX.md has them (_support.send, take_reply, listeners). The
+mailbox rules themselves are the mailbox crate's tests (crates/mailbox); `cargo xtask check` runs these on this Python
+and on Blender's."""
 
 import ast
 import json
@@ -18,8 +19,8 @@ import types
 import unittest
 
 import _support
-import dbmcp
-from dbmcp import mailbox
+import ai
+from dbb_format import mailbox
 
 
 def send(root, tool="get_app_info", arguments=None, pid=4242):
@@ -71,7 +72,7 @@ class PydTest(unittest.TestCase):
         def keep(call):
             seen.update(root=call.root, id=call.id, tool=call.tool, arguments=call.arguments,
                         stop_file=call.stop_file, results=call.results_dir())
-            return (dbmcp.text("a"), dbmcp.text(seen["arguments"]["名字"]))
+            return (ai.text("a"), ai.text(seen["arguments"]["名字"]))
 
         def odd(call):
             return [{"type": "text", "text": object()}]
@@ -84,7 +85,7 @@ class PydTest(unittest.TestCase):
         self.assertEqual((seen["root"], seen["id"], seen["tool"]), (self.root, rid, "keep"))
         self.assertEqual(seen["stop_file"], os.path.join(_support.inbox_path(self.root, "daz", 4242), rid + ".stop"))
         self.assertTrue(os.path.isdir(seen["results"]))
-        self.assertEqual(_support.take_reply(self.root, rid)["content"], [dbmcp.text("a"), dbmcp.text("头发")])
+        self.assertEqual(_support.take_reply(self.root, rid)["content"], [ai.text("a"), ai.text("头发")])
         error = _support.take_reply(self.root, odd_id)["error"]
         self.assertEqual(error["code"], "internal")
         self.assertIn("not JSON serializable", error["message"])
@@ -116,7 +117,7 @@ class PydTest(unittest.TestCase):
             end = time.monotonic() + 0.6
             while time.monotonic() < end:  # busy in Python, not asleep
                 seen.append(_support.listeners(self.root, "daz")[0])
-            return [dbmcp.text("done")]
+            return [ai.text("done")]
 
         listener = _support.listener(self.root, tools={"slow": slow}, heartbeat_s=0.1)
         listener.start()
@@ -132,13 +133,11 @@ class PydTest(unittest.TestCase):
         self.assertEqual((listener.root, listener.app, listener.pid, listener.max_per_tick), (self.root, "blender", 77, 3))
         listener.max_per_tick = 5
         self.assertEqual(listener.max_per_tick, 5)
-        self.assertEqual(mailbox.Listener(self.root, "daz", _support.DAZ, {}, tool_error=dbmcp.ToolError).pid, os.getpid())
+        self.assertEqual(mailbox.Listener(self.root, "daz", _support.DAZ, {}, tool_error=ai.ToolError).pid, os.getpid())
         with self.assertRaises(ValueError):
-            mailbox.Listener(self.root, "maya", _support.DAZ, {}, tool_error=dbmcp.ToolError)
+            mailbox.Listener(self.root, "maya", _support.DAZ, {}, tool_error=ai.ToolError)
         with self.assertRaises(TypeError):
-            mailbox.Listener(self.root, "daz", _support.DAZ, {})  # tool_error is required
-        self.assertEqual(mailbox.APPS, {"daz": "DAZ Studio", "blender": "Blender"})
-        self.assertEqual(mailbox.__version__, dbmcp.__version__)
+            mailbox.Listener(self.root, "daz", _support.DAZ, {})  # with tools, tool_error is required
         for name in ("ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"):  # rule M1, the old names too
             self.assertEqual(mailbox.default_root({name: self.root}), os.path.abspath(self.root))
         self.assertEqual(mailbox.default_root({"DBB_MAILBOX": "elsewhere", "ROPEWAY_MAILBOX": self.root}),
@@ -174,26 +173,47 @@ class PydTest(unittest.TestCase):
                 self.assertIn(field, error["message"])
 
     def test_build_check(self):
-        # the extension refuses a loaded module that is not the build installed with it (an update without a restart)
-        out = _support.mailbox_root(self)
-        dest = _support.assemble_extension(out)
-        folder = os.path.join(dest, "dbmcp")
-        expected = dbmcp.expected_build(folder)
+        # the extension does nothing with a loaded module that is not the build installed with it (an update without a
+        # restart) or while an extension it replaces is enabled. Its functions, run here with stand-ins for bpy
+        dest = _support.assemble_extension(_support.mailbox_root(self))
+        path = os.path.join(dest, "__init__.py")
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        names = ("BUILD_FILE", "OLD_EXTENSIONS", "RESTART", "REPLACES")
+        functions = ("expected_build", "old_extensions", "_find_problem")
+        body = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in functions) or (
+            isinstance(n, ast.Assign) and n.targets[0].id in names)]
+        self.assertEqual(len(body), len(names) + len(functions))
+        addons = {"bl_ext.user_default.ropeway": None, "io_scene_fbx": None}
+        ns = {"os": os, "__file__": path, "bpy": types.SimpleNamespace(
+            context=types.SimpleNamespace(preferences=types.SimpleNamespace(addons=addons)))}
+        exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)  # our own source
+        expected = ns["expected_build"]()
         self.assertRegex(expected, r"^\d+\.\d+\.\d+-[0-9a-f]{16}$")
         # the module installed with it is that build (in a process of its own: one module per file and process)
-        code = "import sys; sys.path.insert(0, sys.argv[1]); import mailbox; print(mailbox.BUILD)"
-        loaded = subprocess.run([sys.executable, "-I", "-c", code, folder], capture_output=True, text=True, check=True)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import dbb_format; print(dbb_format.BUILD)"
+        loaded = subprocess.run([sys.executable, "-I", "-c", code, dest], capture_output=True, text=True, check=True)
         self.assertEqual(loaded.stdout.strip(), expected)
-        self.assertIsNone(dbmcp.check_build(types.SimpleNamespace(BUILD=expected), expected))
-        self.assertIsNone(dbmcp.check_build(mailbox, None), "no build file: the repository's own module")
-        problem = dbmcp.check_build(types.SimpleNamespace(BUILD="0.1.0-0000000000000000"), expected)
-        self.assertEqual(problem.note, dbmcp.RESTART)
-        self.assertIsNone(dbmcp.expected_build(self.root))
+
+        def problem(build):
+            ns["_module"] = types.SimpleNamespace(BUILD=build)
+            return ns["_find_problem"]()
+
+        self.assertEqual(problem(expected), (None, ""))
+        self.assertEqual(problem("0.1.0-0000000000000000"),
+                         (ns["RESTART"], f"compiled module 0.1.0-0000000000000000, installed {expected}"))
+        self.assertIsNone(ns["expected_build"](self.root), "no build file: the repository's own module")
+        for old, name in (("bl_ext.user_default.dbb_bridge", "Ferry"), ("bl_ext.x.dazblender_mcp", "DazBlenderMCP")):
+            addons[old] = None
+            self.assertEqual(problem(expected), (ns["REPLACES"], name))
+            self.assertEqual(problem("other")[0], ns["RESTART"], "a restart comes first")
+            del addons[old]
+        self.assertEqual(problem(expected), (None, ""))
 
     def test_blender_busy_reason(self):
         # rule B2: the Blender extension's listen.busy(), run here with stand-ins for bpy, gives the running job, else
         # the first modal operator that does not only watch a job, as a busy_reason
-        path = os.path.join(_support.ROOT, "blender", "dazblender_mcp", "listen.py")
+        path = os.path.join(_support.EXTENSION, "listen.py")
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         wanted = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == "busy") or (

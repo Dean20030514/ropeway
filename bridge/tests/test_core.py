@@ -157,8 +157,8 @@ SIGNATURES = {
                  "interior_reflectance": "(vol)", "ior_from_f0": "(f0)", "ior_from_reflectivity": "(r)",
                  "nominal": "(ch)", "recipe": "(material, resolve=None)",
                  "root_to_tip_mean": "(bias, gain, samples=256)", "textures": "(ch)"},
-    # the package transfers of the shared mailbox crate (root plan item 69); what a claim, a reply or a presence takes is
-    # PackageListener's now, and the functions for them had no user outside the extension's link.py and the tests
+    # the shared mailbox crate (root plan items 69 and 71): the sending side of package transfers as functions; what a
+    # claim, a reply or a presence takes is Listener's, which mcp/tests/test_pyd.py covers with its Call
     "mailbox": {"default_root": "(environ=None)", "inbox_path": "(root, app)",
                 "is_claimed": "(root, app, request_id)", "listeners": "(root, app, clean=True)",
                 "other_versions": "(found, mine)", "pending": "(root, app)", "read_message": "(path, record)",
@@ -208,7 +208,7 @@ CONSTANTS = {
     | {n: type for n in ("Value", "Texture", "Product", "OneMinus", "Mix", "Sum", "Mono", "Quotient")}
     | {"DEFAULT_RADIUS": tuple, "RECIPE_VERSION": int},
     "mailbox": {n: str for n in ("ENV", "FORMAT", "VERSION")}
-    | {n: float for n in ("CLAIM_WAIT_S", "REFRESH_S", "STALE_S")} | {"ENVS": tuple, "PackageListener": type},
+    | {n: float for n in ("CLAIM_WAIT_S", "REFRESH_S", "STALE_S")} | {"ENVS": tuple, "Listener": type, "Call": type},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
           ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
@@ -769,16 +769,22 @@ class ModulesTest(unittest.TestCase):
             M.request_path(root, "daz", "../x")
 
         self.assertEqual(M.listeners(root, "daz"), [])
-        end = M.PackageListener(root, "daz", daz, pid=4242)
+        took, answer = [], (True, "加载了 é", ["w 1"])
+
+        def bring_in(request):
+            took.append(request)
+            self.assertTrue(M.is_claimed(root, "daz", request["id"]))
+            self.assertEqual(M.pending(root, "daz"), [])
+            self.assertIsNone(M.read_reply(root, request["id"]))
+            return answer
+
+        end = M.Listener(root, "daz", daz, importer=bring_in, pid=4242)
         self.assertIsNone(end.start())
         found = M.listeners(root, "daz")
         self.assertEqual([(p["pid"], p["program"], p["actions"]) for p in found], [(4242, daz, ["import_package"])])
         self.assertEqual((M.other_versions(found, "0.0.0-test"), M.other_versions(found, "0.0.1-test")),
                          (["0.0.1-test"], []))
-        self.assertIsNone(end.refresh())
-        self.assertIsNone(end.next())
-        with self.assertRaisesRegex(ValueError, "no request to finish"):
-            end.finish(True, "nothing")
+        self.assertEqual(end.tick(), 0)
 
         req = M.send_request(root, "daz", root, blender, {"subdivision": False, "name": "é中"})
         self.assertRegex(req["id"], r"^\d{8}T\d{6}-[0-9a-f]{12}$")
@@ -787,22 +793,16 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(M.pending(root, "daz"), [M.request_path(root, "daz", req["id"])])
         self.assertEqual(M.read_message(M.pending(root, "daz")[0], "Request"), req)
         self.assertFalse(M.is_claimed(root, "daz", req["id"]))
-        self.assertEqual(end.next(), req)
-        self.assertTrue(M.is_claimed(root, "daz", req["id"]))
-        self.assertEqual(M.pending(root, "daz"), [])
-        with self.assertRaisesRegex(ValueError, "the last request is not finished"):
-            end.next()
-        self.assertIsNone(M.read_reply(root, req["id"]))
-        self.assertIsNone(end.finish(True, "加载了 é", ["w 1"]))
+        self.assertEqual((end.tick(), took), (1, [req]))
         self.assertEqual(os.listdir(M.inbox_path(root, "daz")), [])
         reply = M.read_reply(root, req["id"], remove=False)
         self.assertEqual((reply["id"], reply["ok"], reply["warnings"], reply["program"], M.reply_text(reply)),
                          (req["id"], True, ["w 1"], daz, "加载了 é"))
         self.assertEqual(M.read_reply(root, req["id"]), reply)
         self.assertIsNone(M.read_reply(root, req["id"]))
+        answer = (False, "why not", [])
         req = M.send_request(root, "daz", root, blender)
-        self.assertEqual((req["options"], end.next()["id"]), ({}, req["id"]))
-        end.finish(False, "why not")
+        self.assertEqual((req["options"], end.tick(), took[1]["id"]), ({}, 1, req["id"]))
         reply = M.read_reply(root, req["id"])
         self.assertEqual((reply["ok"], reply["warnings"], M.reply_text(reply)), (False, [], "why not"))
         end.stop()
@@ -811,10 +811,10 @@ class ModulesTest(unittest.TestCase):
         afile = os.path.join(root, "a file")
         with open(afile, "w"):
             pass
-        with self.assertRaises(M.MailboxError):  # link.py's start and refresh catch MailboxError
-            M.PackageListener(afile, "blender", blender).start()
+        with self.assertRaises(M.MailboxError):  # listen.py's start catches MailboxError
+            M.Listener(afile, "blender", blender, importer=bring_in).start()
         with self.assertRaisesRegex(M.MailboxError, "program"):  # a presence that is not one is never written
-            M.PackageListener(root, "blender", {"app": 1}).start()
+            M.Listener(root, "blender", {"app": 1}, importer=bring_in).start()
         with self.assertRaisesRegex(M.MailboxError, r"gone\.json"):
             M.read_message(os.path.join(root, "gone.json"), "Reply")
 

@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Plan item 29, every batch: the extension zip installs and works. Installs the newest dist/dbb_bridge-*.zip (made
-by `cargo xtask build-blender-ext --zip`) into the run's temporary profile with Blender's own operator, enables
+"""Plan item 29, every batch: the extension zip installs and works. Installs the newest dist/ropeway-*.zip of the
+repository root (made by `cargo xtask build-blender-ext --zip`) into the run's temporary profile with Blender's own operator, enables
 it, and checks that the compiled module dbb_format loads from there, its submodules are registered under their old
 names with no .py left for them, and they work.
 
@@ -19,13 +19,13 @@ import sys
 import addon_utils
 import bpy
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-EXT = "bl_ext.user_default.dbb_bridge"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+EXT = "bl_ext.user_default.ropeway"
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    zips = sorted(glob.glob(os.path.join(ROOT, "dist", "dbb_bridge-*.zip")), key=os.path.getmtime)
+    zips = sorted(glob.glob(os.path.join(ROOT, "dist", "ropeway-*.zip")), key=os.path.getmtime)
     user = os.environ.get("BLENDER_USER_RESOURCES", "")
     info = {"zip": zips[-1] if zips else None, "profile": user}
     checks = {"zip_built": bool(zips), "temporary_profile": bool(user) and os.path.normcase(

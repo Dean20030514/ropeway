@@ -4,16 +4,15 @@
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 //! `cargo xtask check [--only-this-python] [--require-blender]`: all of a side's tests, at the repository root both
-//! sides'. First what the tests need is built: mcp's dbmcp.exe and mailbox module (into src/dbmcp/mailbox.pyd), Ferry's
-//! Python module (`pymodule.rs`, into src/); git ignores both. Then the Rust tests (`cargo test`) of the side's packages,
-//! of this program and of crates/, then every `tests/test_*.py` of the side with this Python (`python` on PATH) and with
-//! the Python inside each installed Blender (5.2, 5.3; `blender.rs` says where). One that failed does not stop the rest.
-//! Exit code 0 = all passed.
+//! sides'. First what the tests need is built: the Python module dbb_format (`pymodule.rs`, into bridge/src/, which git
+//! ignores) and for mcp dbmcp.exe. Then the Rust tests (`cargo test`) of the side's packages, of this program and of
+//! crates/, then every `tests/test_*.py` of the side with this Python (`python` on PATH) and with the Python inside each
+//! installed Blender (5.2, 5.3; `blender.rs` says where). One that failed does not stop the rest. Exit code 0 = all
+//! passed.
 //!
-//! Starts no Blender, only its bundled interpreter: the extensions and their modules must load in Blender's Python 3.13.
-//! A Blender not found is skipped with a warning, or fails with --require-blender (CI). The Python tests get
-//! `ROPEWAY_XTASK` (this program: it assembles mcp's extension for them and makes Ferry's test data) and `ROPEWAY_EXE`
-//! (the debug dbmcp.exe).
+//! Starts no Blender, only its bundled interpreter: the extension's module must load in Blender's Python 3.13. A Blender
+//! not found is skipped with a warning, or fails with --require-blender (CI). The Python tests get `ROPEWAY_XTASK` (this
+//! program: it assembles the extension for them and makes Ferry's test data) and `ROPEWAY_EXE` (the debug dbmcp.exe).
 
 use crate::blender::{Blenders, VERSIONS};
 use crate::pymodule;
@@ -25,7 +24,7 @@ use std::process::Command;
 /// A side's packages, and those of neither side. Each group is tested by a cargo run of its own, never --workspace: that
 /// would unify the dependency features of one group into another's (root plan item 56). dbb-format-py is the Python
 /// module: `pymodule` builds it as one, and the Python tests test it.
-const MCP: [&str; 2] = ["dbmcp", "dbmcp-pyd"];
+const MCP: [&str; 1] = ["dbmcp"];
 const BRIDGE: [&str; 3] = ["ferry-install", "dbb-format", "dbb-synth"];
 const SHARED: [&str; 7] = ["xtask", "dazblender-sha256", "dazblender-zip", "dazblender-win", "dazblender-daz-run",
     "dazblender-mailbox", "dazblender-mailbox-c"];
@@ -44,31 +43,16 @@ fn cargo_test(packages: &[&str]) -> bool {
     cargo(&args)
 }
 
-/// Builds what the side's tests need.
-fn build(side: Side) -> Result<(), String> {
-    match side {
-        #[cfg(windows)]
-        Side::Mcp => {
-            use crate::pyd;
-            if !cargo(&["build", "--package", "dbmcp"]) {
-                return Err("cargo build (the tests need dbmcp.exe)".into());
-            }
-            println!("== cargo build --package dbmcp-pyd, into src/dbmcp/{}", pyd::FILE);
-            let dest = side.root().join("src").join("dbmcp").join(pyd::FILE);
-            pyd::build(&side.root(), false)
-                .and_then(|(module, _)| pyd::install(&module, &dest).map_err(|e| format!("copying it: {e}")))
-                .map_err(|e| format!("the mailbox module (the tests need it): {e}"))
-        }
-        #[cfg(not(windows))]
-        Side::Mcp => Err("mcp's tests need Windows".into()),
-        // the Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
-        Side::Bridge => {
-            println!("== pymodule");
-            let path = pymodule::build(&side.root()).map_err(|e| format!("pymodule (the Python tests need it): {e}"))?;
-            println!("built {}", path.display());
-            Ok(())
-        }
+/// Builds what the tests of `sides` need.
+fn build(sides: &[Side]) -> Result<(), String> {
+    if sides.contains(&Side::Mcp) && !cargo(&["build", "--package", "dbmcp"]) {
+        return Err("cargo build (mcp's tests need dbmcp.exe)".into());
     }
+    // both sides' Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
+    println!("== pymodule");
+    let path = pymodule::build().map_err(|e| format!("pymodule (the Python tests need it): {e}"))?;
+    println!("built {}", path.display());
+    Ok(())
 }
 
 /// The interpreters to test with: a label, and the program (None: not found, which fails).
@@ -128,11 +112,9 @@ pub fn main(args: &[String]) -> u8 {
         Ok(sides) => sides,
         Err(code) => return code,
     };
-    for side in &sides {
-        if let Err(e) = build(*side) {
-            println!("FAILED: {e}");
-            return 1;
-        }
+    if let Err(e) = build(&sides) {
+        println!("FAILED: {e}");
+        return 1;
     }
     let mut failed: Vec<String> = Vec::new();
     for side in &sides {

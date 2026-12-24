@@ -13,8 +13,9 @@
 //!   the earlier release had (plan candidate 14; install.py left them behind, unrecorded).
 //! - plugin: daz/dsp_Ropeway.dll into Daz Studio's plugins folder (Program Files: the user answers UAC). DazBlenderMCP
 //!   installs the same DLL (root plan item 70). It is refused while one of the two DLLs it replaced is there.
-//! - blender: the extension dbb_bridge into every Blender 5.2 or newer under Program Files, enabled. Uninstall removes
-//!   that extension only.
+//! - blender: the extension ropeway into every Blender 5.2 or newer under Program Files, enabled. DazBlenderMCP installs
+//!   the same one (root plan item 71). While one of the two extensions it replaced is enabled it does nothing: named
+//!   here, removed by the user (by the installer from root plan item 72 on). Uninstall removes that extension only.
 //!
 //! A Daz step is skipped while Daz Studio runs, the Blender step while Blender runs. What was installed is recorded in
 //! %LOCALAPPDATA%\Ferry\install.json. `status` says what is installed; `diagnose` (diagnose.rs, plan item 30), read
@@ -34,7 +35,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const NAME: &str = "Ferry";
-pub const EXT_ID: &str = "dbb_bridge";
+pub const EXT_ID: &str = "ropeway";
+/// The two extensions it replaced (blender/ropeway/__init__.py OLD_EXTENSIONS): (id, the name the user knows)
+const OLD_EXTENSIONS: [(&str, &str); 2] = [("dbb_bridge", "Ferry"), ("dazblender_mcp", "DazBlenderMCP")];
 pub const DLL: &str = "dsp_Ropeway.dll";
 /// The two plugins it replaced (Ferry's and DazBlenderMCP's, 0.4.0 and 0.2.0): Daz Studio cannot have them beside it,
 /// they register the same actions and answer the same requests. Until root plan item 72 their own uninstallers go
@@ -908,7 +911,8 @@ fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<Stri
 
 // ---- Blender --------------------------------------------------------------------------------------------------------
 
-/// The Python a Blender runs to say where its extensions are and whether ours is installed and enabled.
+/// The Python a Blender runs to say where its extensions are, whether ours is installed and enabled, and which of the
+/// ones it replaced are enabled.
 fn blender_state_expr() -> String {
     state_expr("")
 }
@@ -921,12 +925,14 @@ fn blender_loaded_expr() -> String {
 
 /// blender_state_expr with `extra` (keys of the printed dict) before 'installed'.
 fn state_expr(extra: &str) -> String {
+    let old = OLD_EXTENSIONS.map(|(id, _)| format!("'{id}'")).join(", ");
     format!(
         "import bpy, json, os; d = bpy.utils.user_resource('EXTENSIONS', path='user_default'); \
          print('FERRY-STATE ' + json.dumps({{'enabled': 'bl_ext.user_default.{EXT_ID}' in \
          bpy.context.preferences.addons, {extra}'installed': os.path.isfile(os.path.join(d, '{EXT_ID}', \
          'blender_manifest.toml')), 'folder': d, 'user_data': os.path.join(bpy.utils.user_resource('EXTENSIONS'), \
-         '.user', 'user_default', '{EXT_ID}')}}))"
+         '.user', 'user_default', '{EXT_ID}'), 'old': [i for i in ({old}) if 'bl_ext.user_default.' + i in \
+         bpy.context.preferences.addons]}}))"
     )
 }
 
@@ -990,6 +996,8 @@ struct State {
     installed: bool,
     folder: String,
     user_data: String,
+    /// the names of the extensions it replaced that are still enabled
+    old: Vec<&'static str>,
     /// as install.py printed it in a message: Python's repr of the dict
     shown: String,
 }
@@ -1009,12 +1017,14 @@ fn blender_state_by(env: &Env, v: (u32, u32), exe: &str, expr: String) -> Step<S
             let state: Value = serde_json::from_str(rest).map_err(|e| Stop::Refused(format!("ValueError: {e}")))?;
             let flag = |k: &str| state.get(k).and_then(Value::as_bool).unwrap_or(false);
             let text = |k: &str| state.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            let old = |id: &str| state["old"].as_array().is_some_and(|ids| ids.iter().any(|i| i == id));
             return Ok(State {
                 enabled: flag("enabled"),
                 loaded: flag("loaded"),
                 installed: flag("installed"),
                 folder: text("folder"),
                 user_data: text("user_data"),
+                old: OLD_EXTENSIONS.iter().filter(|(id, _)| old(id)).map(|(_, name)| *name).collect(),
                 shown: py_repr(&state),
             });
         }
@@ -1022,7 +1032,16 @@ fn blender_state_by(env: &Env, v: (u32, u32), exe: &str, expr: String) -> Step<S
     refused(format!("读不到 Blender {}.{} 的扩展状态：{}", v.0, v.1, tail(&r)))
 }
 
-/// The extension zips of the package (`blender\dbb_bridge-*.zip`, case ignored as on Windows), sorted.
+/// What to say while extensions ours replaced (`names`) are enabled in a Blender: what is wrong, and what to do.
+fn old_extensions(names: &[&str]) -> (String, String) {
+    let names = names.join("、");
+    (
+        format!("旧扩展 {names} 还启用着，Ropeway 扩展在它停用前不工作"),
+        format!("在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载 {names}，再重启 Blender"),
+    )
+}
+
+/// The extension zips of the package (`blender\ropeway-*.zip`, case ignored as on Windows), sorted.
 fn package_zips(package: &Path) -> Vec<PathBuf> {
     let folder = package.join("blender");
     let prefix = format!("{EXT_ID}-");
@@ -1078,6 +1097,10 @@ fn install_blender(
             items.push(Value::from(exe.as_str()));
         }
         notes.push(format!("Blender {}.{}：已安装并启用（{}）", v.0, v.1, state.folder));
+        if !state.old.is_empty() {
+            let (what, next) = old_extensions(&state.old);
+            notes.push(format!("Blender {}.{}：{what}：{next}", v.0, v.1));
+        }
     }
     Ok(notes)
 }
@@ -1108,6 +1131,9 @@ fn uninstall_blender(env: &Env, blenders: &[((u32, u32), String)], record: &mut 
             fs::remove_dir_all(user_data).at(user_data)?;
             notes.push(format!("Blender {}.{}：删除扩展的用户数据 {}", v.0, v.1, state.user_data));
         }
+    }
+    if !notes.is_empty() {
+        notes.push("DazBlenderMCP 用的也是这个扩展：还要用它时，重新运行它的 install.cmd".to_string());
     }
     record.shift_remove("blenders");
     Ok(notes)
@@ -1339,6 +1365,10 @@ pub fn status(env: &Env, args: &Args, package: &Path, out: &mut dyn Write) -> u8
             }
             for (v, exe) in &blenders {
                 let text = match blender_state(env, *v, exe) {
+                    Ok(s) if s.installed && s.enabled && !s.old.is_empty() => {
+                        let (what, next) = old_extensions(&s.old);
+                        format!("已安装并启用，但{what}：{next}")
+                    }
                     Ok(s) if s.installed && s.enabled => "已安装并启用".to_string(),
                     Ok(s) if s.installed => "已安装、没启用".to_string(),
                     Ok(_) => "没有安装".to_string(),

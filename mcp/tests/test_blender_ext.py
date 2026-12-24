@@ -30,12 +30,12 @@ import unittest
 from unittest import mock
 
 import _support
-from dbmcp import ToolError, __version__, image, mailbox, pyrun, text
+from ai import ToolError, image, pyrun, text
+from dbb_format import mailbox
 import tooldefs
 
-EXT_ID = "dazblender_mcp"
-EXT = os.path.join(_support.ROOT, "blender", EXT_ID)
-MODULES = ("__init__.py", "pyrun.py")  # what the extension takes from src/dbmcp, besides the mailbox module
+EXT = os.path.join(_support.EXTENSION, "ai")  # the tools; the modules they call (importer.py, ...) are one folder up
+BPY_FREE = ("ai/__init__.py", "ai/pyrun.py")  # these tests import them without Blender
 
 
 def source(name):
@@ -52,7 +52,14 @@ CHANGING = {"create_object", "set_properties", "set_keyframes", "rename_items", 
 ADDING = {"create_object", "render_image", "import_daz_package", "export_to_daz", "send_to_daz",
           "edit_shader"} | CONFIRMED  # not idempotent
 DESTRUCTIVE = {"run_blender_python", "export_to_daz", "send_to_daz"} | CONFIRMED  # B5; B14 (and S18) overwrite files in content_dir with replace
-BRIDGE_REPO = os.path.join(os.path.dirname(_support.ROOT), "bridge")  # DazBlenderBridge, next to mcp\
+
+
+def parameters(name, function):
+    """The parameter names of a function of the extension's module `name` (importer.py, ...), read without bpy."""
+    with open(os.path.join(_support.EXTENSION, name), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    found = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
+    return {a.arg for a in found.args.args + found.args.kwonlyargs}
 
 
 def constants(name, text=None):
@@ -73,7 +80,7 @@ def constants(name, text=None):
 
 
 def rust_str_arrays(text):
-    """The `pub const NAME: [&str; N] = [...];` of a Rust source (DazBlenderBridge's schema.rs) as tuples, each checked
+    """The `pub const NAME: [&str; N] = [...];` of a Rust source (Ferry's schema.rs) as tuples, each checked
     against the length it declares."""
     arrays = {}
     for m in re.finditer(r"^pub const (\w+): \[&str; (\d+)\] =\s*\[(.*?)\];", text, re.M | re.S):
@@ -97,7 +104,7 @@ EXPORT_STEPS = ("plan_cameras", "plan_export", "plan_clothing", "lexists", "writ
 
 
 def export_calls(text):
-    """In bridge.py's export_to_daz: the calls that plan, check for existing files and write, in line order (method
+    """In transfer.py's export_to_daz: the calls that plan, check for existing files and write, in line order (method
     names), read without importing bpy."""
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.FunctionDef) and node.name == "export_to_daz":
@@ -108,7 +115,7 @@ def export_calls(text):
 
 
 def import_calls(text):
-    """In bridge.py: the operator classes, and the order of the calls to the importer and to push_undo in
+    """In transfer.py: the operator classes, and the order of the calls to the importer and to push_undo in
     import_daz_package (method names, by line), read without importing bpy."""
     tree = ast.parse(text)
     operators = [n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
@@ -119,28 +126,6 @@ def import_calls(text):
             calls = [(c.lineno, c.func.attr) for c in ast.walk(node) if isinstance(c, ast.Call)
                      and isinstance(c.func, ast.Attribute) and c.func.attr in ("import_package", "push_undo")]
     return operators, [name for _, name in sorted(calls)]
-
-
-BRIDGE_KEY = "bl_ext.user_default.dbb_bridge"  # DazBlenderBridge's module when installed from a zip
-
-
-def bridge_lookup(text, modules):
-    """bridge.py's bridge_module() and its version check, run without Blender: their source with stand-ins for bpy (the
-    enabled extensions are `modules`' keys) and for sys.modules."""
-    names = ("version_of", "check_version", "bridge_module")
-    body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
-    preferences = types.SimpleNamespace(addons=dict.fromkeys(modules))
-    namespace = dict(constants("bridge.py", text), re=re, ToolError=ToolError,
-                     sys=types.SimpleNamespace(modules=modules),
-                     bpy=types.SimpleNamespace(context=types.SimpleNamespace(preferences=preferences)))
-    exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
-    return namespace["bridge_module"]
-
-
-def bridge_stand_in(version, exporter=True):
-    """A DazBlenderBridge extension module whose exporter has PLUGIN_VERSION `version` (None: none)."""
-    found = types.SimpleNamespace(**({} if version is None else {"PLUGIN_VERSION": version}))
-    return types.SimpleNamespace(__name__=BRIDGE_KEY, importer=object(), **({"exporter": found} if exporter else {}))
 
 
 class BlenderExtensionTest(unittest.TestCase):
@@ -169,10 +154,10 @@ class BlenderExtensionTest(unittest.TestCase):
         size = tools["capture_viewport"]["inputSchema"]["properties"]["max_size"]
         self.assertEqual((size["minimum"], size["maximum"], size["default"]), (256, 1568, 1024))
         # the description sends the user to the switch the extension really has (rule B5)
-        self.assertIn("3D View sidebar > MCP > Allow AI Python", tools["run_blender_python"]["description"])
-        init = source("__init__.py")
-        self.assertIn('bl_category = "MCP"', init)
-        self.assertIn('bl_label = "Allow AI Python (This Session)"', init)
+        self.assertIn("3D View sidebar > Ropeway > Allow AI Python", tools["run_blender_python"]["description"])
+        panel = source("panel.py")
+        self.assertIn('bl_category = "Ropeway"', panel)
+        self.assertIn('bl_label = "Allow AI Python (This Session)"', panel)
         schema = tools["get_object_details"]["inputSchema"]
         self.assertEqual(tooldefs.check_arguments(schema, {"object": "Cube", "max_items": 5}), [])
         self.assertEqual(tooldefs.check_arguments(schema, {"object": "x" * 256}),
@@ -218,7 +203,7 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(sorted(anim["INTERPOLATIONS"]), sorted(props["set_keyframes"]["interpolation"]["enum"]))
         self.assertEqual(anim["MAX_KEYS"], tooldefs.MAX_KEYS)
         # rule B22: the matches apply_motion takes at most, and the frames it takes
-        self.assertEqual(constants("bridge.py")["MAX_BONES"], props["apply_motion"]["bones"]["maxItems"])
+        self.assertEqual(constants("transfer.py")["MAX_BONES"], props["apply_motion"]["bones"]["maxItems"])
         self.assertEqual((props["apply_motion"]["frame_end"]["maximum"], anim["MAX_FRAME"]), (anim["MAX_FRAME"],) * 2)
         self.assertEqual(props["set_keyframes"]["keys"]["items"]["properties"]["frames"]["maxItems"], tooldefs.MAX_KEYS)
         # rule B15: Blender's own HDRIs set_world takes by name (the description lists them)
@@ -251,11 +236,11 @@ class BlenderExtensionTest(unittest.TestCase):
 
     def test_import_undo(self):
         # rule B13: the importer is called directly and one undo step is pushed after it; no operator wraps it (one
-        # crashed Blender 5.3, measured 2026-12-06: bridge.py's docstring). `cargo xtask accept blender 5a` checks
+        # crashed Blender 5.3, measured 2026-12-06: transfer.py's docstring). `cargo xtask accept blender 5a` checks
         # that one undo takes the import back
-        bridge = constants("bridge.py")
-        self.assertEqual((bridge["UNDO_NAME"], bridge["BRIDGE_ID"]), ("DazBlenderMCP import_daz_package", "dbb_bridge"))
-        text = source("bridge.py")
+        bridge = constants("transfer.py")
+        self.assertEqual(bridge["UNDO_NAME"], "DazBlenderMCP import_daz_package")
+        text = source("transfer.py")
         self.assertEqual(import_calls(text), ([], ["import_package", "push_undo"]))
         # negative controls: a push before the import, a missing push and a wrapping operator show up
         pushed_first = text.replace("    snapshot = Snapshot(context)\n",
@@ -271,12 +256,15 @@ class BlenderExtensionTest(unittest.TestCase):
         # format 0.10) back too, the start before the end (Blender moves the other one when they would cross)
         self.assertEqual(sorted(bridge["IMPORT_OPTIONS"]), sorted(set(schema["properties"]) - {"manifest"}))
         self.assertEqual({schema["properties"][k]["default"] for k in bridge["IMPORT_OPTIONS"]}, {True})
+        self.assertLessEqual(set(bridge["IMPORT_OPTIONS"]), parameters("importer.py", "import_package"))
+        self.assertIn("options = {k: a.get(k, True) for k in IMPORT_OPTIONS}", text)
+        self.assertIn("importer.import_package(folder, context, **options)", text)
         frames = ("fps", "fps_base", "frame_start", "frame_end", "frame_current")
         timeline = [s for s in bridge["SCENE_SETTINGS"] if s[1] in frames]
         self.assertEqual(timeline, [("render", "fps"), ("render", "fps_base"), ("", "frame_start"), ("", "frame_end"),
                                     ("", "frame_current")])
         swapped = text.replace('("", "frame_start"), ("", "frame_end")', '("", "frame_end"), ("", "frame_start")')
-        self.assertNotEqual([s for s in constants("bridge.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
+        self.assertNotEqual([s for s in constants("transfer.py", swapped)["SCENE_SETTINGS"] if s[1] in frames],
                             timeline)
         # and what set_camera changes (DazBlenderBridge 0.4.0, its cameras.set_scene_camera: report["scene"] keys)
         self.assertLessEqual({("", "camera"), ("render", "resolution_x"), ("render", "resolution_y"),
@@ -287,128 +275,64 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertLessEqual({("", "world"), ("view_settings", "exposure")}, set(bridge["SCENE_SETTINGS"]))
         self.assertIn("self.world[0].use_fake_user = self.world[1]", text)
 
-    def test_importer_options(self):
-        """Rule B13: the call's importer options, each default true, go to the importer; set_camera and set_world
-        only to one that takes them (DazBlenderBridge 0.4.0+, its plan items 19.1, 19.2), since an older one refuses
-        the keywords."""
-        text = source("bridge.py")
-        body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "importer_options"]
-        bridge = constants("bridge.py")
-        namespace = {"inspect": inspect, "IMPORT_OPTIONS": bridge["IMPORT_OPTIONS"],
-                     "NEWER_OPTIONS": bridge["NEWER_OPTIONS"]}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
-        options = namespace["importer_options"]
-
-        def new(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                set_camera=True, set_world=True):
-            pass
-
-        def cameras_only(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                         set_camera=True):  # DazBlenderBridge d46cccb-9d8794b
-            pass
-
-        def old(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True):
-            pass
-        self.assertEqual(options({"manifest": "m", "set_camera": False, "animation": False}, new),
-                         {"apply_daz_pose": True, "subdivision": True, "animation": False, "set_timeline": True,
-                          "set_camera": False, "set_world": True})
-        self.assertEqual(options({"set_world": False}, cameras_only),
-                         {"apply_daz_pose": True, "subdivision": True, "animation": True, "set_timeline": True,
-                          "set_camera": True})
-        self.assertEqual(options({"set_camera": False}, old),
-                         {"apply_daz_pose": True, "subdivision": True, "animation": True, "set_timeline": True})
-        # the import passes them through this function
-        self.assertIn("options = importer_options(a, bridge.importer.import_package)", text)
-
     def test_clothing_options(self):
-        """Rule B14: smoothing, face_groups and content_type go to plan_clothing only when given, so an older
-        DazBlenderBridge works as before without them; one whose plan_clothing lacks a given one (before 0.4.0, its
-        plan item 20) is refused. smoothing false is none, an object changes the exporter's own default. The clothing
-        row of the result shows what went into the manifest."""
-        text = source("bridge.py")
+        """Rule B14: smoothing, face_groups and content_type go to plan_clothing only when given, else its own defaults
+        apply. smoothing false is none, an object changes the exporter's own default. The clothing row of the result
+        shows what went into the manifest."""
+        text = source("transfer.py")
         body = [n for n in ast.parse(text).body
                 if isinstance(n, ast.FunctionDef) and n.name in ("clothing_options", "asset_row")]
-        bridge = constants("bridge.py")
-        namespace = {"inspect": inspect, "ToolError": ToolError, "NEWER_CLOTHING": bridge["NEWER_CLOTHING"],
-                     "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n]), "shown": lambda p, c: p}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
-        options, row = namespace["clothing_options"], namespace["asset_row"]
+        bridge = constants("transfer.py")
         default = {"type": "base_shape_matching", "iterations": 2, "collide": True, "collision_iterations": 3}
-
-        def new(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True, author="A",
-                smoothing=default, face_groups="figure", content_type="Follower/Wardrobe"):  # DazBlenderBridge 6bf028e
-            pass
-
-        def old(context, obj, figure, content_dir, package_dir, projection="figure", save_asset=True, author="A"):
-            pass
+        namespace = {"CLOTHING_DEFAULTED": bridge["CLOTHING_DEFAULTED"],
+                     "clothing": types.SimpleNamespace(DEFAULT_SMOOTHING=default),
+                     "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n]), "shown": lambda p, c: p}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
+        options, row = namespace["clothing_options"], namespace["asset_row"]
         for given, expected in (({"figure": "G9", "projection": "dress_loose"}, {}), ({"smoothing": True}, {}),
                                 ({"smoothing": False}, {"smoothing": None}),
                                 ({"smoothing": {"iterations": 4, "collide": False}},
                                  {"smoothing": dict(default, iterations=4, collide=False)}),
                                 ({"face_groups": "blender", "content_type": "Follower/Wardrobe/Shirt"},
                                  {"face_groups": "blender", "content_type": "Follower/Wardrobe/Shirt"})):
-            self.assertEqual(options(new, given, "0.4.0"), expected, given)
+            self.assertEqual(options(given), expected, given)
         self.assertEqual(default["iterations"], 2)  # the exporter's default is not changed
-        self.assertEqual(options(old, {"projection": "footwear", "save_clothing": False}, "0.3.0"), {})
-        for given, named in (({"smoothing": False}, "smoothing needs"),
-                             ({"face_groups": "blender", "content_type": "Follower/Wardrobe"},
-                              "face_groups, content_type need")):
-            with self.assertRaises(ToolError) as caught:
-                options(old, given, "0.3.0")
-            self.assertEqual(caught.exception.code, "failed")
-            self.assertIn(named + " DazBlenderBridge 0.4.0 or later", str(caught.exception))
-            self.assertIn("(version 0.3.0)", str(caught.exception))
-        # the export passes them through this function
-        self.assertIn("**clothing_options(clothing.plan_clothing, a, exporter.PLUGIN_VERSION)", text)
+        # the export passes them through this function, and plan_clothing takes them
+        self.assertIn("**clothing_options(a)", text)
+        self.assertLessEqual({"projection", "save_asset", *bridge["CLOTHING_DEFAULTED"]},
+                             parameters("clothing.py", "plan_clothing"))
         asset = {"type": "clothing", "name": "Skirt", "target_label": "Genesis 9", "path": "p.duf",
                  "smoothing": None, "face_groups": "blender", "content_type": "Follower/Wardrobe/Skirt"}
         self.assertEqual(row(asset, "C:/Lib"), {"type": "clothing", "name": "Skirt", "target": "Genesis 9",
                                                 "file": "p.duf", "smoothing": None, "face_groups": "blender",
                                                 "content_type": "Follower/Wardrobe/Skirt"})
-        older = {k: v for k, v in asset.items() if k not in bridge["NEWER_CLOTHING"]}  # DazBlenderBridge 0.3.0
-        self.assertEqual(set(row(older, "C:/Lib")), {"type", "name", "target", "file"})
         self.assertNotIn("face_groups", row(dict(asset, type="morph", value=1.0), "C:/Lib"))
 
     def test_shape_sent(self):
-        """Rule B14 (plan item 33): the shape DazBlenderBridge 0.4.0's plan_export wrote (report "shape", its plan item
-        21.2c) becomes the result's shape and is noted with its shape_sent once the package is written, so the next
-        export does not send it again; an exporter without shape_sent is not asked (a warning says the shape goes
-        again), nor is one when no shape went; the shape's own warnings join the export's."""
-        text = source("bridge.py")
+        """Rule B14 (plan item 33): the shape plan_export wrote (report "shape", Ferry plan item 21.2c) becomes the
+        result's shape and is noted with the exporter's shape_sent once the package is written, so the next export does
+        not send it again; it is not asked when no shape went; the shape's own warnings join the export's."""
+        text = source("transfer.py")
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "shape_sent"]
         namespace = {"MAX_ROWS": 2, "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n])}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
         shape_sent = namespace["shape_sent"]
         noted = []
-
-        class New:  # DazBlenderBridge e410500
-            PLUGIN_VERSION = "0.4.0"
-
-            @staticmethod
-            def shape_sent(obj, report):
-                noted.append((obj, report))
-                return len(report["shape"]["sent"])
+        namespace["exporter"] = types.SimpleNamespace(shape_sent=lambda obj, report: noted.append((obj, report)))
+        self.assertEqual(parameters("exporter.py", "shape_sent"), {"obj", "report"})
 
         report = {"shape": {"sliders": 3, "sent": {"c": 0.123456, "a": 1, "b": 0.0}, "warnings": []}}
-        self.assertEqual(shape_sent(New, "Genesis 9", report), ({"sliders": 3, "sent": {"a": 1.0, "b": 0.0}}, []))
+        self.assertEqual(shape_sent("Genesis 9", report), ({"sliders": 3, "sent": {"a": 1.0, "b": 0.0}}, []))
         self.assertEqual(noted, [("Genesis 9", report)])
         noted.clear()
         for nothing in ({}, {"shape": {"sliders": 0, "sent": {}, "warnings": ["w"]}}):  # no shape went
-            self.assertEqual(shape_sent(New, "Genesis 9", nothing), (None, []))
+            self.assertEqual(shape_sent("Genesis 9", nothing), (None, []))
         self.assertEqual(noted, [])
 
-        class Without:  # an exporter that writes the shape and has no shape_sent
-            PLUGIN_VERSION = "0.3.9"
-        out, warnings = shape_sent(Without, "Genesis 9", report)
-        self.assertEqual(out["sliders"], 3)
-        self.assertEqual(warnings, ["DazBlenderBridge 0.3.9 does not note the shape it sent: the next export sends it "
-                                    "again"])
-
-        class Failing(New):
-            @staticmethod
-            def shape_sent(obj, report):
-                raise KeyError("dbb_daz_shape")
-        out, warnings = shape_sent(Failing, "Genesis 9", report)
+        def failing(obj, report):
+            raise KeyError("dbb_daz_shape")
+        namespace["exporter"] = types.SimpleNamespace(shape_sent=failing)
+        out, warnings = shape_sent("Genesis 9", report)
         self.assertEqual(out["sliders"], 3)
         self.assertEqual(len(warnings), 1)
         self.assertIn("noting it on the armature failed (KeyError: 'dbb_daz_shape'): the next export sends it again",
@@ -419,19 +343,18 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertIn('warnings += (report.get("shape") or {}).get("warnings", [])', text)
         lines = text.splitlines()
         write = next(i for i, s in enumerate(lines) if "exporter.write_export(files, manifest, folder)" in s)
-        call = next(i for i, s in enumerate(lines) if "shape_sent(exporter, obj, report) if kind == \"figure\" else (None, [])" in s)
+        call = next(i for i, s in enumerate(lines) if "shape_sent(obj, report) if kind == \"figure\" else (None, [])" in s)
         self.assertLess(write, call)
         self.assertIn('out["shape"] = shape', text)
 
     def test_export_cameras(self):
         """Rule B14 (plan item 34): `cameras` goes with a figure's changes (plan_export's cameras), or alone (a package
         of cameras only, plan_cameras: a folder and no content directory, only animation and its frames); never with
-        clothing. Cameras are camera objects, each once, and an exporter without plan_cameras or plan_export's
-        cameras (before DazBlenderBridge 0.4.0, its plan item 19.3) is refused before anything is planned."""
-        text = source("bridge.py")
+        clothing. Cameras are camera objects, each once."""
+        text = source("transfer.py")
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
-                and n.name in ("export_kind", "camera_objects", "camera_support")]
-        bridge = constants("bridge.py")
+                and n.name in ("export_kind", "camera_objects")]
+        bridge = constants("transfer.py")
         objects = {"Cam": types.SimpleNamespace(name="Cam", type="CAMERA"),
                    "Cam.001": types.SimpleNamespace(name="Cam.001", type="CAMERA"),
                    "Genesis 9": types.SimpleNamespace(name="Genesis 9", type="ARMATURE")}
@@ -443,11 +366,11 @@ class BlenderExtensionTest(unittest.TestCase):
             if name not in objects:
                 raise invalid(f"no object named {name!r}")
             return objects[name]
-        namespace = {"inspect": inspect, "ToolError": ToolError, "invalid": invalid,
+        namespace = {"ToolError": ToolError, "invalid": invalid,
                      "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n], find_object=find_object),
                      **{k: bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")}}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
-        kind, objs, support = namespace["export_kind"], namespace["camera_objects"], namespace["camera_support"]
+        exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
+        kind, objs = namespace["export_kind"], namespace["camera_objects"]
         alone = {"cameras": ["Cam"], "folder": "C:/out/cams"}
         for given in (alone, dict(alone, animation=True, frame_start=1, frame_end=48), dict(alone, content_dir="C:/L"),
                       dict(alone, pose=False, bake_detail=False)):
@@ -474,54 +397,23 @@ class BlenderExtensionTest(unittest.TestCase):
         with self.assertRaises(ToolError) as caught:
             objs(None, ["Cam", "Genesis 9"])
         self.assertIn("'Genesis 9' is a armature object, not a camera", str(caught.exception))
-
-        class New:  # DazBlenderBridge e410500
-            PLUGIN_VERSION = "0.4.0"
-
-            @staticmethod
-            def plan_cameras(context, cameras, package_dir, animation=False, frame_start=None, frame_end=None,
-                             report=None):
-                pass
-
-            @staticmethod
-            def plan_export(context, obj, content_dir, package_dir, shape_keys=(), report=None, animation=False,
-                            frame_start=None, frame_end=None, cameras=()):
-                pass
-
-        class Old:  # before its plan item 19.3
-            PLUGIN_VERSION = "0.3.0"
-
-            @staticmethod
-            def plan_export(context, obj, content_dir, package_dir, shape_keys=(), report=None):
-                pass
-
-        class Half(Old):  # plan_cameras without plan_export's cameras
-            plan_cameras = New.plan_cameras
-        self.assertIsNone(support(New))
-        for exporter in (Old, Half):
-            with self.assertRaises(ToolError) as caught:
-                support(exporter)
-            self.assertEqual(caught.exception.code, "failed")
-            self.assertIn("cameras need DazBlenderBridge 0.4.0 or later; its Blender extension here (version 0.3.0) "
-                          "sends no cameras", str(caught.exception))
-        # the options a package of cameras only passes on are plan_cameras' own
-        takes = inspect.signature(New.plan_cameras).parameters
-        self.assertLessEqual(set(bridge["CAMERA_OPTIONS"]), set(takes))
-        # export_to_daz: the exporter is asked before anything is planned, the cameras go to plan_export with a
-        # figure, their warnings join the rest, and the result lists them
+        # the options a package of cameras only passes on are plan_cameras' own, and those of a figure plan_export's
+        self.assertLessEqual({*bridge["CAMERA_OPTIONS"], "report"}, parameters("exporter.py", "plan_cameras"))
+        figure = set(bridge["FIGURE_OPTIONS"]) - {"pose"} | {"export_pose", "report", "cameras"}
+        self.assertLessEqual(figure, parameters("exporter.py", "plan_export"))
+        # export_to_daz: the cameras go to plan_export with a figure, their warnings join the rest, and the result
+        # lists them
         export = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "export_to_daz")
         code = ast.unparse(export)
-        self.assertLess(code.index("camera_support(exporter)"), code.index("edit.need_object_mode()"))
-        self.assertLess(code.index("camera_support(exporter)"), code.index("exporter.plan_cameras("))
         self.assertIn("options['cameras'] = cams", code)
         self.assertIn("warnings += report.get('camera_warnings', [])", code)
         self.assertIn("out['cameras'] = ", code)
 
     def test_camera_and_light_rows(self):
-        """Rule B13: a camera or light DazBlenderBridge 0.4.0 made (its report's "cameras" and "lights", by package
+        """Rule B13: a camera or light the importer made (its report's "cameras" and "lights", by package
         id; a light's "objects" are two for a two-sided one) carries its package id in its row of import_daz_package's
         result, as objects do."""
-        text = source("bridge.py")
+        text = source("transfer.py")
         lines = text.splitlines()
         first = next(i for i, s in enumerate(lines) if s.strip().startswith("package_ids = "))
         code = textwrap.dedent("\n".join(lines[first:first + 3]))
@@ -531,14 +423,14 @@ class BlenderExtensionTest(unittest.TestCase):
         exec(code, namespace)  # our own source
         self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig", "Cam 1": "Cam_1", "Panel": "Panel",
                                                     "Panel (back)": "Panel"})
-        namespace = {"report": {"objects": {"fig": {"object": "Genesis 9 Mesh"}}}}  # DazBlenderBridge before 0.4.0
+        namespace = {"report": {"objects": {"fig": {"object": "Genesis 9 Mesh"}}}}  # neither
         exec(code, namespace)
         self.assertEqual(namespace["package_ids"], {"Genesis 9 Mesh": "fig"})
 
     def test_export_checks_before_writing(self):
-        # rule B14: DazBlenderBridge's plan_* build the files without writing them; the existing ones are checked
+        # rule B14: the exporter's plan_* build the files without writing them; the existing ones are checked
         # (os.path.lexists) before write_export, and export_to_daz / export_clothing, which write at once, are not used
-        text = source("bridge.py")
+        text = source("transfer.py")
         self.assertEqual(export_calls(text), ["plan_cameras", "plan_clothing", "plan_export", "lexists", "write_export"])
         # negative controls: writing before the check, and the exporter's own writing entry point, show up
         early = text.replace("    # B14: files already in the content directory",
@@ -549,14 +441,14 @@ class BlenderExtensionTest(unittest.TestCase):
         direct = text.replace("exporter.write_export(files, manifest, folder)", "exporter.export_to_daz(context, obj)")
         self.assertIn("export_to_daz", export_calls(direct))
         # the lists the extension checks against are the ones the schema offers
-        bridge = constants("bridge.py")
+        bridge = constants("transfer.py")
         props = next(t for t in tooldefs.tools("blender") if t["name"] == "export_to_daz")["inputSchema"]["properties"]
         self.assertEqual((bridge["MAP_SIZES"], bridge["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         self.assertEqual(props["map_size"]["enum"], list(tooldefs.BAKE_SIZES))
         self.assertEqual(props["projection"]["enum"], list(tooldefs.PROJECTIONS))
         self.assertEqual((props["smoothing"]["properties"]["type"]["enum"], props["face_groups"]["enum"]),
                          (list(bridge["SMOOTHING_TYPES"]), list(bridge["FACE_GROUPS"])))
-        self.assertLessEqual(set(bridge["NEWER_CLOTHING"]), set(bridge["CLOTHING_OPTIONS"]))
+        self.assertLessEqual(set(bridge["CLOTHING_DEFAULTED"]), set(bridge["CLOTHING_OPTIONS"]))
         self.assertLessEqual(set(bridge["FIGURE_OPTIONS"]) | set(bridge["CLOTHING_OPTIONS"]), set(props))
         check = tooldefs.check_arguments
         schema = {"type": "object", "properties": props, "required": ["content_dir"], "additionalProperties": False}
@@ -567,7 +459,7 @@ class BlenderExtensionTest(unittest.TestCase):
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_start": -1},
                     {"content_dir": "C:/Lib", "pose": True, "animation": True, "frame_end": 2.5}):
             self.assertNotEqual(check(schema, bad), [], bad)
-        # B14's clothing options (DazBlenderBridge 0.4.0)
+        # B14's clothing options
         wear = {"content_dir": "C:/Lib", "figure": "Genesis 9"}
         for good in ({"smoothing": False}, {"smoothing": True}, {"smoothing": {}},
                      {"smoothing": {"type": "generic", "iterations": 100, "collide": False, "collision_iterations": 0}},
@@ -586,41 +478,13 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertLess(text.index("give pose: true too"), text.index("nothing to send"))
         self.assertLess(text.index("apply only with animation: true"), text.index("nothing to send"))
 
-    def test_bridge_version(self):
-        """Rules B13 and B14: import_daz_package and export_to_daz refuse a DazBlenderBridge older than Ferry 0.2.0
-        (its exporter's PLUGIN_VERSION, compared as numbers) or without a version, as `failed`, sending the user to
-        Ferry 0.2.0 or later; 0.2.0 and later are used."""
-        text = source("bridge.py")
-        for version in ("0.2.0", "0.2", "0.10.0", "0.2.1", "1.0.0"):
-            module = bridge_stand_in(version)
-            self.assertIs(bridge_lookup(text, {BRIDGE_KEY: module})(), module, version)
-        for version, exporter, says in (("0.1.9", True, "is version 0.1.9"), ("0.1.0", True, "is version 0.1.0"),
-                                        (None, True, "has no version"), ("", True, "has no version"),
-                                        (None, False, "has no version")):
-            with self.assertRaises(ToolError, msg=(version, exporter)) as caught:
-                bridge_lookup(text, {BRIDGE_KEY: bridge_stand_in(version, exporter)})()
-            self.assertEqual(caught.exception.code, "failed")
-            self.assertIn(says, caught.exception.message)
-            self.assertIn("install Ferry 0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender "
-                          "extension together", caught.exception.message)
-        # without the extension (or with another module of that name) the call says it is not enabled
-        for modules in ({}, {BRIDGE_KEY: types.SimpleNamespace(__name__=BRIDGE_KEY)}):
-            with self.assertRaises(ToolError) as caught:
-                bridge_lookup(text, modules)()
-            self.assertIn("DazBlenderBridge is not enabled in this Blender", caught.exception.message)
-        # negative control: without the check an old one would be used
-        unchecked = text.replace("                check_version(module)\n", "")
-        self.assertNotEqual(unchecked, text)
-        old = bridge_stand_in("0.1.9")
-        self.assertIs(bridge_lookup(unchecked, {BRIDGE_KEY: old})(), old)
-
     def test_attached_rows(self):
-        """Rule B13: an object DazBlenderBridge attached to a figure already in the scene (its report's attached_to,
-        its plan item 12.4) carries attached_to in its row of import_daz_package's result; other objects do not."""
-        text = source("bridge.py")
+        """Rule B13: an object the importer attached to a figure already in the scene (its report's attached_to,
+        Ferry plan item 12.4) carries attached_to in its row of import_daz_package's result; other objects do not."""
+        text = source("transfer.py")
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "_row"]
         namespace: dict = {}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
         row = namespace["_row"]
         mesh = types.SimpleNamespace(vertices=[0] * 8, polygons=[0] * 6, shape_keys=None)
         shirt = types.SimpleNamespace(name="Shirt", type="MESH", parent=None, data=mesh, modifiers=[])
@@ -660,16 +524,16 @@ class BlenderExtensionTest(unittest.TestCase):
         self.assertEqual(custom_value("x" * 300, 50), "x" * 200 + "...[cut]")
 
     def test_update_report(self):
-        """Rule B13 (plan item 25): a package of pose or slider updates (DazBlenderBridge 0.3.0) adds `update` and, per
+        """Rule B13 (plan item 25): a package of pose or slider updates adds `update` and, per
         figure it updated, the importer's `updated` to import_daz_package's result, bounded; a whole package adds
         neither. `updates` tells an update package by its first object file."""
-        text = source("bridge.py")
+        text = source("transfer.py")
         names = {"updates", "bounded", "updated"}
         body = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual({n.name for n in body}, names)
         namespace: dict = {"os": os, "json": json, "MAX_ROWS": 50,
                            "tools": types.SimpleNamespace(clip=lambda s, n=200: s if len(s) <= n else s[:n] + "...")}
-        exec(compile(ast.Module(body=body, type_ignores=[]), "bridge.py", "exec"), namespace)  # our own source
+        exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
         updated, updates = namespace["updated"], namespace["updates"]
 
         pose = {"update": "pose", "objects": {
@@ -699,12 +563,12 @@ class BlenderExtensionTest(unittest.TestCase):
             self.assertFalse(updates(tmp, {}))
 
     def test_apply_motion(self):
-        """Rule B22 (plan item 51) on stand-ins for DazBlenderBridge's motion module and for Blender: the file, the
-        frames, `bones`, the module and the figure are checked before anything changes; `bones` lies over the matches,
+        """Rule B22 (plan item 51) on stand-ins for the extension's motion module and for Blender: the file, the
+        frames, `bones` and the figure are checked before anything changes; `bones` lies over the matches,
         and a refused one takes back what the file brought; preview keys nothing and takes the file back; a failure at
         any step puts back the keys, the poses and the data-blocks, adds no undo step and is `failed`; a success removes
         what the file brought, puts the selection back, pushes one undo step and reports the matches and the keys."""
-        bridge_text, tools_text, anim_text = source("bridge.py"), source("tools.py"), source("anim.py")
+        bridge_text, tools_text, anim_text = source("transfer.py"), source("tools.py"), source("anim.py")
 
         def functions(text, names):
             return [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name in names]
@@ -728,7 +592,7 @@ class BlenderExtensionTest(unittest.TestCase):
         scene = types.SimpleNamespace(objects=[figure, mesh, cube, rig])
         log, state = [], {"loaded": False}
 
-        class Motion:  # DazBlenderBridge's motion module, as its AGENTS.md lists it (its plan item 33)
+        class Motion:  # the extension's motion module
             class MotionError(Exception):
                 pass
 
@@ -760,7 +624,7 @@ class BlenderExtensionTest(unittest.TestCase):
                 return {"warnings": ["a settling warning"], "frames": 30, "first": 1, "last": 30, "bones": 3,
                         "twist_bones": [], "keys": 270, "in_place": in_place, "seconds": 0.1}
 
-        class Snap:  # bridge.Snapshot
+        class Snap:  # transfer.Snapshot
             def __init__(self, context):
                 log.append("snapshot")
                 self.settings = []
@@ -776,7 +640,7 @@ class BlenderExtensionTest(unittest.TestCase):
             def reselect(self):
                 log.append("reselect")
 
-        class Keys:  # bridge.Keys
+        class Keys:  # transfer.Keys
             def __init__(self, rigs):
                 log.append(("keys", [r.name for r in rigs]))
 
@@ -801,43 +665,38 @@ class BlenderExtensionTest(unittest.TestCase):
             return found[0]
 
         def run(arguments, motion, text=bridge_text):
-            """bridge.apply_motion of `text` with `motion` as DazBlenderBridge's module (an exception class: the import
-            raises it)."""
+            """transfer.apply_motion of `text` with `motion` as the extension's motion module."""
             log.clear()
             state["loaded"] = False
-
-            def import_module(name):
-                if isinstance(motion, type) and issubclass(motion, Exception):
-                    raise motion("No module named 'numpy'", name="numpy")
-                if motion is None:
-                    raise ModuleNotFoundError(f"No module named {name!r}", name=name)
-                return motion
-            namespace = dict(constants("bridge.py", text), os=os, time=time, ToolError=ToolError, invalid=invalid)
+            namespace = dict(constants("transfer.py", text), os=os, time=time, ToolError=ToolError, invalid=invalid)
             namespace.update(
                 tools=types.SimpleNamespace(absolute=shared["absolute"], clip=shared["clip"], find_object=find_object,
                                             reply=lambda out: out, push_undo=lambda m: log.append(("undo", m))),
                 anim=types.SimpleNamespace(is_frame=anim["is_frame"], MAX_FRAME=anim["MAX_FRAME"]),
                 edit=types.SimpleNamespace(need_object_mode=lambda: None, editable=lambda block, what: None),
-                importlib=types.SimpleNamespace(import_module=import_module),
-                bridge_module=lambda: types.SimpleNamespace(__name__=BRIDGE_KEY,
-                                                            exporter=types.SimpleNamespace(PLUGIN_VERSION="0.4.0")),
+                motion=motion, exporter=types.SimpleNamespace(PLUGIN_VERSION="0.4.0"),
                 Snapshot=Snap, Keys=Keys, pose_of=lambda r: [], put_back=lambda saved: log.append("pose back"),
                 bpy=types.SimpleNamespace(context=types.SimpleNamespace(scene=scene),
                                           data=types.SimpleNamespace(batch_remove=lambda ids: log.append(("remove", ids))),
                                           app=types.SimpleNamespace(background=False),
                                           types=types.SimpleNamespace(ID=Named)))
-            names = ("motion_module", "motion_file", "motion_frames", "bone_pairs", "motion_figure", "with_bones",
+            names = ("motion_file", "motion_frames", "bone_pairs", "motion_figure", "with_bones",
                      "matches", "apply_motion", "bounded")
-            exec(compile(ast.Module(body=functions(text, names), type_ignores=[]), "bridge.py", "exec"),
+            exec(compile(ast.Module(body=functions(text, names), type_ignores=[]), "transfer.py", "exec"),
                  namespace)  # our own source
             return namespace["apply_motion"](types.SimpleNamespace(arguments=arguments))
 
-        def refused(arguments, code, words, motion="a working one", text=bridge_text):
+        def refused(arguments, code, words, motion=None, text=bridge_text):
             with self.assertRaises(ToolError) as caught:
-                run(arguments, Motion() if motion == "a working one" else motion, text)
+                run(arguments, motion or Motion(), text)
             self.assertEqual(caught.exception.code, code, arguments)
             self.assertIn(words, str(caught.exception), arguments)
             return str(caught.exception)
+
+        for name in ("figure_of", "load_motion", "match_bones", "mapping_of", "apply_motion"):  # as the real ones
+            takes = set(inspect.signature(getattr(Motion(), name)).parameters)
+            real = parameters("motion.py", name)
+            self.assertEqual(len(takes - real - {"fig"}), 0, f"{name}: {takes - real}")
 
         def applied():
             return [e for e in log if isinstance(e, tuple) and e[0] == "apply"]
@@ -858,13 +717,6 @@ class BlenderExtensionTest(unittest.TestCase):
                                  ({"figure": "Cube"}, "is not a figure"), ({"figure": "Nope"}, "no object named")):
                 refused(dict(good, **given), "invalid_arguments", words)
                 self.assertNotIn("snapshot", log, given)
-            # a DazBlenderBridge without the motion module, with one that lacks a name, or one that cannot load
-            refused(good, "failed", "lacks load_motion, match_bones, mapping_of, apply_motion", None)
-            lacking = types.SimpleNamespace(**{n: object() for n in ("load_motion", "match_bones", "mapping_of",
-                                                                     "figure_of", "MotionError")})
-            refused(good, "failed", "lacks apply_motion.", lacking)
-            refused(good, "failed", "could not be loaded: ModuleNotFoundError", ModuleNotFoundError)
-            self.assertEqual(log, [])
             # preview, given a mesh of the figure: its Rigify rig's keys are kept too, nothing is keyed and the file
             # goes again
             out = run(dict(good, figure="Genesis 9 Mesh", preview=True), Motion())
@@ -911,19 +763,17 @@ class BlenderExtensionTest(unittest.TestCase):
             self.assertNotEqual(applied(), [])
 
     def test_bridge_lists_match(self):
-        # the map sizes and projections are DazBlenderBridge's (bake.SIZES, and PROJECTIONS of its Rust schema, which
-        # its dbb_format is built from since its plan item 29.2): read from the sibling repository when it is there
-        bake = os.path.join(BRIDGE_REPO, "blender", "dbb_bridge", "bake.py")
-        schema = os.path.join(BRIDGE_REPO, "crates", "dbb-format", "src", "schema.rs")
-        if not (os.path.isfile(bake) and os.path.isfile(schema)):
-            self.skipTest("DazBlenderBridge is not at ..\\bridge")
+        # the map sizes and projections are the exporter's (bake.SIZES, and PROJECTIONS of the Rust schema that
+        # dbb_format is built from)
+        bake = os.path.join(_support.EXTENSION, "bake.py")
+        schema = os.path.join(_support.BRIDGE, "crates", "dbb-format", "src", "schema.rs")
         with open(bake, encoding="utf-8") as f:
             sizes = constants("bake.py", f.read())["SIZES"]
         with open(schema, encoding="utf-8") as f:
             ferry = rust_str_arrays(f.read())
         self.assertEqual((tuple(sizes), ferry["PROJECTIONS"]), (tooldefs.BAKE_SIZES, tooldefs.PROJECTIONS))
         # B14: its clothing smoothing types and face groups (exchange format 0.12)
-        bridge = constants("bridge.py")
+        bridge = constants("transfer.py")
         self.assertEqual((ferry["SMOOTHING_TYPES"], ferry["FACE_GROUPS"]),
                          (bridge["SMOOTHING_TYPES"], bridge["FACE_GROUPS"]))
 
@@ -973,18 +823,28 @@ class BlenderExtensionTest(unittest.TestCase):
             self.assertNotEqual(check(schema, bad), [], bad)
 
     def test_assembly(self):
-        # rule B1: the extension carries copies of the bpy-free modules it imports, imported relatively
+        # rule B1: the extension is blender/ropeway with the compiled module and its build; its modules import each
+        # other relatively
         out = tempfile.mkdtemp(prefix="dbmcp-ext-")
         self.addCleanup(shutil.rmtree, out, True)
         dest = _support.assemble_extension(out)  # cargo xtask build-blender-ext (plan item 36)
-        self.assertEqual(sorted(os.listdir(os.path.join(dest, "dbmcp"))), sorted(MODULES + ("mailbox.build", "mailbox.pyd")))
+
+        def names(folder):
+            return {n for n in os.listdir(folder) if n != "__pycache__"}
+        module = "dbb_format.pyd" if sys.platform == "win32" else "dbb_format.abi3.so"
+        self.assertEqual(names(dest) - names(_support.EXTENSION) - {"dbb_format.pyd", "dbb_format.abi3.so"},
+                         {"dbb_format.build"})
+        self.assertIn(module, names(dest))
+        self.assertEqual(names(os.path.join(dest, "ai")), names(EXT))
         with open(os.path.join(dest, "blender_manifest.toml"), "rb") as f:
             manifest = tomllib.load(f)
-        self.assertEqual((manifest["id"], manifest["version"]), (EXT_ID, __version__))
+        self.assertEqual((manifest["id"], manifest["name"], manifest["version"]), ("ropeway", "Ropeway", _support.VERSION))
         self.assertEqual(manifest["blender_version_min"], "5.2.0")
-        self.assertEqual(list(manifest["permissions"]), ["files"])  # a mailbox folder, no network
-        reason = manifest["permissions"]["files"]
-        self.assertTrue(len(reason) <= 64 and not reason.endswith("."), reason)
+        # a mailbox folder and packages; the network is the face capture's, never the tools'
+        self.assertEqual(sorted(manifest["permissions"]), ["files", "network"])
+        for short in (manifest["tagline"], *manifest["permissions"].values()):  # Blender's own validation
+            self.assertTrue(len(short) <= 64 and not short.endswith("."), short)
+        own = {n[:-3] for n in names(_support.EXTENSION) | names(EXT) if n.endswith(".py")} | {"ai", "dbb_format"}
         for folder, _, files in os.walk(dest):
             for name in files:
                 if not name.endswith(".py"):
@@ -993,12 +853,17 @@ class BlenderExtensionTest(unittest.TestCase):
                 py_compile.compile(path, cfile=os.path.join(out, "x.pyc"), doraise=True)
                 with open(path, encoding="utf-8") as f:
                     tree = ast.parse(f.read())
+                bpy_free = os.path.relpath(path, dest).replace("\\", "/") in BPY_FREE
                 for node in ast.walk(tree):
-                    if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("dbmcp"):
-                        self.assertGreater(node.level, 0, f"{path}: import dbmcp relatively")
-                    if folder.endswith("dbmcp") and isinstance(node, (ast.Import, ast.ImportFrom)):
-                        names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
-                        self.assertFalse(any(n.split(".")[0] == "bpy" for n in names), f"{path} imports bpy")
+                    if isinstance(node, ast.Import):
+                        modules = [a.name for a in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                        modules = [node.module]
+                    else:
+                        continue
+                    self.assertFalse(own & {m.split(".")[0] for m in modules}, f"{path}: import it relatively")
+                    if bpy_free:
+                        self.assertNotIn("bpy", modules, path)
 
 
 # ---------------------------------------------------------------- stand-ins for Blender (rules B20 and B21)

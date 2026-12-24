@@ -20,7 +20,7 @@
 //!   install    dbmcp.exe copied and all five clients registered with it, old `daz` replaced, other entries kept,
 //!              backups made, the Claude Code project-local `daz` reported; `claude mcp list` connects; Blender 5.2 and
 //!              5.3 have the extension; status.cmd, the self-check, finds nothing wrong (plan item 26)
-//!   use        each client's registered command reaches a background Blender 5.2 and 5.3 (`--command dbmcp`, which the
+//!   use        each client's registered command reaches a background Blender 5.2 and 5.3 (`--command ropeway`, which the
 //!              installed extension provides) and an isolated Daz Studio (cargo xtask daz-run, its check
 //!              `accept daz-check 6`) that loads the installed plugin, the same file as the release's; get_app_info
 //!              answers with that program's pid. While Daz runs, the Daz step skips.
@@ -97,7 +97,7 @@ const DSH_WITHOUT_DAZ: &str = "# Cordis patch rows
 ";
 
 const DLL: &str = crate::daz_plugin::DLL;
-const EXT_ID: &str = "dazblender_mcp";
+const EXT_ID: &str = crate::blender_ext::ID;
 const NAMES: [&str; 2] = ["daz", "blender"];
 const SANDBOX_REFUSAL: &str = "测试模式（--home）下要同时";
 const USAGE: &str = "usage: cargo xtask accept install 6 [--package <release folder>] [--no-daz] [--keep]";
@@ -130,12 +130,6 @@ fn cursor() -> Value {
 /// Python's json.dumps(value, indent=2): `ascii` escapes what is not ASCII (its default), else it is kept.
 fn dumps(value: &Value, ascii: bool) -> String {
     if ascii { util::ascii_json(value) } else { serde_json::to_string_pretty(value).expect("JSON serializes") }
-}
-
-/// The server's version: `__version__` in src/dbmcp/__init__.py.
-fn version() -> String {
-    let init = fs::read_to_string(util::mcp().join("src").join("dbmcp").join("__init__.py")).unwrap_or_default();
-    crate::release::server_version(&init).expect("src/dbmcp/__init__.py names __version__")
 }
 
 fn digest(path: &Path) -> String {
@@ -739,7 +733,7 @@ impl Run {
             let root = self.p.mailbox.join(format!("blender {name}"));
             let log = fs::File::create(self.p.base.join(format!("blender {name}.txt"))).expect("the Blender log");
             let mut cmd = Command::new(exe);
-            cmd.args(["-b", "--command", "dbmcp", "--max-seconds", "300"])
+            cmd.args(["-b", "--command", EXT_ID, "--max-seconds", "300"])
                 .env("BLENDER_USER_RESOURCES", self.p.blender.join(&name)).envs(util::mailbox_env(&root))
                 .env("TEMP", &self.p.temp).env("TMP", &self.p.temp).env_remove("BLENDER_USER_SCRIPTS")
                 .stdin(Stdio::null()).stdout(log.try_clone().expect("the log")).stderr(log);
@@ -749,7 +743,7 @@ impl Run {
             let _ = wait_until(|| (listening() || matches!(proc.0.try_wait(), Ok(Some(_)))).then_some(()), 90.0, 0.5);
             let up = listening();
             let poll = proc.poll();
-            self.check(&format!("Blender {name}: `--command dbmcp` from the installed extension listens"), up,
+            self.check(&format!("Blender {name}: `--command {EXT_ID}` from the installed extension listens"), up,
                 json!(format!("exit {poll}")));
             if up {
                 for r in list(&reg["blender"]) {
@@ -883,7 +877,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{USAGE}");
         return 2;
     }
-    let version = version();
+    let version = crate::fakeapp::server_version(&util::mcp());
     let name = format!("DazBlenderMCP-{version}");
     let package = package.map_or_else(|| util::mcp().join("release").join(&name), PathBuf::from);
     if !package.join("install.cmd").is_file() {

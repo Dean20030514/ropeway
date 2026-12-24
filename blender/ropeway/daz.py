@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-"""Ferry (extension id dbb_bridge): exchange packages between Daz Studio and Blender (format/SPEC.md).
+"""The Daz Studio side of the extension: exchange packages between Daz Studio and Blender (format/SPEC.md), as
+operators, menu entries and the panels of 3D View sidebar > Ropeway. It was Ferry's extension until root plan item 71.
 
 File > Import > Daz Exchange Package (manifest.json): a package written by the Daz script "Send to Blender".
 File > Export > Daz Morph and Pose: shape keys as Daz morphs and the pose as a Daz pose preset, for the Daz
@@ -11,333 +13,266 @@ File > Export > Daz Clothing: a mesh made in Blender as clothing for an imported
 File > Export > Daz Cameras: the selected cameras, as Daz cameras of the same names (cameras.py, plan item 19.3).
 Object > Add Rigify Control Rig (Daz): a Rigify rig that poses an imported Genesis 9 armature (rigify_rig.py).
 Object > Transfer Daz Animation to Rigify (Daz): the Daz bones' keys baked onto that rig's controls (rigify_rig.py).
-3D View sidebar > Daz: one-click send both ways through the mailbox (link.py), and the figure's Daz sliders.
+The Daz Studio panel: one-click send both ways through the mailbox (link.py, listen.py).
 File > Import > Face Capture for Daz Figure: a Live Link Face CSV or Face Cap TXT on the ARKit names (capture.py).
 File > Import > Motion for Daz Figure: a Mixamo (FBX, BVH) or other BVH motion keyed on the figure (motion.py).
-3D View sidebar > Daz > Motion: its bones the name tables did not match, and Apply Motion.
-3D View sidebar > Daz > Daz Sliders: iFacialMocap live on the ARKit names, recorded as keys on request (live.py).
+The Motion panel: its bones the name tables did not match, and Apply Motion.
+The Daz Sliders panel: the figure's Daz sliders, and iFacialMocap live on the ARKit names, recorded as keys on request
+(live.py).
 Object > Bake ARKit Shape Keys (Daz): copies of the figure's meshes with 52 ARKit shape keys (arkit_bake.py).
 """
 
-import importlib
 import json
 import os
-import sys
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 
-
-def _show_load_error(message):
-    """Ferry's compiled module did not load (plan item 29: Smart App Control, an antivirus, another platform): say why
-    in a popup once a window is up, besides the traceback Blender prints. Enabling the extension in Preferences also
-    reports the message, but an extension enabled at startup fails silently otherwise."""
-    print(f"Ferry: {message}")
-    if bpy.app.background:
-        return
-    tries = [0]
-
-    def popup():
-        wm = bpy.context.window_manager
-        if wm is None or not wm.windows:
-            tries[0] += 1
-            return 1.0 if tries[0] < 30 else None
-
-        def draw(menu, _context):
-            for line in message.split(". "):
-                menu.layout.label(text=line.rstrip("."))
-
-        with bpy.context.temp_override(window=wm.windows[0]):
-            wm.popup_menu(draw, title="Ferry could not load", icon='ERROR')
-        return None
-
-    bpy.app.timers.register(popup, first_interval=1.0)
-
-
-# dbb_format, the compiled module, loads first: a failure is reported, not hidden. (`from . import dbb_format` calls a
-# missing file a circular import.)
-try:
-    importlib.import_module(".dbb_format", __package__)
-except ImportError as _e:
-    _message = (f"Ferry's compiled module (dbb_format) did not load: {str(_e).rstrip('.。')}. It is built for 64-bit "
-                f"Windows and Linux (this is {sys.platform}); on Windows, Smart App Control or an antivirus may block it "
-                f"(README).")
-    _show_load_error(_message)
-    # name: Blender's addon_utils.enable reads it (it fails on None)
-    raise ImportError(_message, name=__name__ + ".dbb_format", path=_e.path) from _e
-
-from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, live, motion, rigify_rig, shapes
+from . import arkit_bake, bake, capture, clothing, exporter, hdshape, importer, link, listen, live, motion, rigify_rig, \
+    shapes
 from .dbb_format import ifacialmocap, retarget
 
-# Simplified Chinese UI strings (Blender picks them when the interface language is Chinese)
+# Simplified Chinese UI strings (Blender picks them when the interface language is Chinese); __init__.py has the
+# preferences'
 TRANSLATIONS = {
-    "zh_HANS": {
-        ("*", "Daz Exchange Package (manifest.json)"): "Daz 交换包 (manifest.json)",
-        ("Operator", "Import Daz Exchange Package"): "导入 Daz 交换包",
-        ("*", "Import Daz Exchange Package"): "导入 Daz 交换包",
-        ("*", "Import a package written by Ferry's Daz script"): "导入 Ferry 的 Daz 脚本写出的交换包",
-        ("*", "Apply Daz Pose"): "套用 Daz 姿势",
-        ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
-        ("*", "Subdivision"): "细分",
-        ("*", "Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
-              "where the package has one"): "Daz 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
-        ("*", "Animation"): "动画",
-        ("*", "Key the animation of Daz Studio's play range where the package has one"):
-            "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
-        ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
-        ("*", "Set Active Camera"): "设为当前相机",
-        ("*", "Set World and Exposure"): "设置世界环境和曝光",
-        ("*", "Light the scene with the package's Iray environment as its world, and give it the exposure of "
-              "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
-        ("*", "Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
-              "else the first) and its render size the scene's"):
-            "把交换包里的相机设为场景相机（Daz Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
-        ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
-              "re-timed to the scene's frame rate)"):
-            "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
-        ("*", "Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
-              "constraints, IK, a Rigify rig); Daz takes the frame rate and range"):
-            "把帧范围内每一帧的姿势写出（带动骨骼的一切都算：关键帧、约束、IK、Rigify 控制骨架）；Daz 会改用这里的帧率和范围",
-        ("*", "Scene Frame Range"): "场景帧范围",
-        ("*", "Export the scene's frame range (its preview range when that is on)"):
-            "导出场景的帧范围（开启预览范围时用预览范围）",
-        ("*", "First frame to export"): "导出的第一帧",
-        ("*", "Last frame to export"): "导出的最后一帧",
-        ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
-        ("Operator", "Export to Daz"): "导出到 Daz",
-        ("*", "Export to Daz"): "导出到 Daz",
-        ("*", "Write a shape key as a Daz morph and the pose as a Daz pose preset"):
-            "把形态键写成 Daz 形变、把姿势写成 Daz 姿势预设",
-        ("*", "Daz Content Directory"): "Daz 内容目录",
-        ("*", "A content directory mapped in Daz Studio; morphs and poses are saved inside it"):
-            "Daz Studio 里已登记的内容目录；形变和姿势存到这里",
-        ("*", "Package Folder"): "交换包文件夹",
-        ("*", "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json"):
-            "写出文件清单的位置；在 Daz 里运行 Load from Blender 并选它的 manifest.json",
-        ("*", "Shape Key"): "形态键",
-        ("*", "Shape key to write as a Daz morph (empty: none)"): "要写成 Daz 形变的形态键（留空则不写）",
-        ("*", "Morph Group"): "形变分组",
-        ("*", "Daz property group of the morph slider"): "形变滑块在 Daz 里的属性分组",
-        ("*", "Pose"): "姿势",
-        ("*", "Write the armature's pose and the Daz sliders' values as a Daz pose preset"):
-            "把骨架的姿势和 Daz 滑块的值写成 Daz 姿势预设",
-        ("*", "Pose Name"): "姿势名称",
-        ("*", "Bake Sculpted Detail"): "烘焙雕刻细节",
-        ("*", "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials"):
-            "把多级精度修改器上雕刻的细节烘焙成人物各材质的置换贴图",
-        ("*", "Map Size"): "贴图尺寸",
-        ("*", "Width and height of each displacement map"): "每张置换贴图的宽高",
-        ("*", "Content directory and package folder for exports to Daz"): "导出到 Daz 用的内容目录和交换包文件夹",
-        ("Operator", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
-        ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
-        ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
-            "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
-        ("Operator", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
-        ("*", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
-        ("*", "Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
-              "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
-            "逐帧给 Rigify 控制器打关键帧，重现 Daz 骨骼上的动画；四肢留在 FK（与原动画一致），IK 控制器在关节处对齐；"
-            "Daz 骨骼自己的关键帧被静音",
-        ("*", "Send to Daz Studio"): "发送到 Daz Studio",
-        ("*", "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)"):
-            "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
-        ("Operator", "Send to Daz"): "发送到 Daz",
-        ("*", "Send to Daz"): "发送到 Daz",
-        ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) "
-              "to Daz Studio and ask it to load them"):
-            "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 Daz Studio 并让它载入",
-        ("*", "Selected Cameras"): "选中的相机",
-        ("*", "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them"):
-            "同时发送选中的相机：Daz Studio 更新同名的相机，没有就新建",
-        ("*", "Daz Cameras"): "Daz 相机",
-        ("Operator", "Export Cameras to Daz"): "导出相机到 Daz",
-        ("*", "Export Cameras to Daz"): "导出相机到 Daz",
-        ("*", "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"):
-            "把选中的相机发到 Daz Studio：更新同名的相机，没有就新建",
-        ("*", "Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame rate "
-              "and range"):
-            "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；Daz 会改用这里的帧率和范围",
-        ("*", "Listen for Daz Studio"): "接收 Daz Studio 发来的内容",
-        ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
-            "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
-        ("*", "Waiting for Daz Studio to load it"): "等 Daz Studio 载入",
-        ("*", "No Daz content directory yet: Send to Daz asks"): "还没有 Daz 内容目录：发送到 Daz 时会问",
-        ("*", "Listening"): "正在接收",
-        ("*", "Not listening"): "未在接收",
-        ("*", "Versions differ: install both sides from one Ferry release"):
-            "两端版本不同：请用同一个 Ferry 发布包重装两端",
-        ("*", "Import Daz Package..."): "导入 Daz 交换包...",
-        ("*", "Daz Clothing"): "Daz 服装",
-        ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
-        ("*", "Export Clothing to Daz"): "导出服装到 Daz",
-        ("*", "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"):
-            "把网格作为服装发到 Daz Studio，由 Daz 的 Transfer Utility 穿到人物身上",
-        # own words, not Blender's ("Projection" is the camera's): add-on translations apply everywhere
-        ("*", "Daz Figure"): "Daz 人物",
-        ("*", "The Daz figure the clothing is for (an imported figure at its rest pose)"):
-            "服装要穿到的 Daz 人物（导入的人物，处在静止姿势）",
-        ("*", "Weight Projection"): "权重来源",
-        ("*", "Where Daz takes the clothing's bone weights from"): "Daz 从哪里给服装取骨骼权重",
-        ("*", "Weights from the nearest part of the figure: clothing that hugs the body"):
-            "取人物身上最近处的权重：适合贴身衣物",
-        ("*", "Tight Bodysuit"): "紧身连体衣",
-        ("*", "Daz's tight bodysuit template"): "Daz 的紧身连体衣模板",
-        ("*", "Loose Bodysuit"): "宽松连体衣",
-        ("*", "Daz's loose bodysuit template: shirts and jackets that stand off the body"):
-            "Daz 的宽松连体衣模板：离身体有距离的衬衫、外套",
-        ("*", "Tight Dress"): "紧身连衣裙",
-        ("*", "Daz's tight dress template: weights bridge the legs"): "Daz 的紧身连衣裙模板：两腿之间的权重连起来",
-        ("*", "Loose Dress or Skirt"): "宽松连衣裙或裙子",
-        ("*", "Daz's loose dress template: skirts and dresses hang between the legs"):
-            "Daz 的宽松连衣裙模板：裙子和连衣裙在两腿之间自然垂下",
-        ("*", "Footwear"): "鞋",
-        ("*", "Daz's footwear template"): "Daz 的鞋模板",
-        ("*", "Long Gloves"): "长手套",
-        ("*", "Daz's long gloves template"): "Daz 的长手套模板",
-        ("*", "Save as Daz Asset"): "存成 Daz 资产",
-        ("*", "Daz Mesh Smoothing"): "DAZ 网格平滑",
-        ("*", "Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
-              "poses and pushes it out of the figure (Iray renders it)"):
-            "给穿好的服装加 DAZ 的网格平滑（DAZ 自带服装都有）：摆姿势时把服装抚平并推出身体（Iray 渲染时生效）",
-        ("*", "Daz Smoothing Type"): "DAZ 平滑类型",
-        ("*", "Base Shape Matching"): "保持原形（Base Shape Matching）",
-        ("*", "Keeps the clothing's own shape, as Daz's own clothing does"): "保持服装原来的形状，DAZ 自带服装用这种",
-        ("*", "Generic (Daz)"): "通用（Generic）",
-        ("*", "Plain smoothing: evens out a low-poly mesh but changes its shape"): "普通平滑：能抚平低面数网格，但会改变形状",
-        ("*", "Daz Smoothing Iterations"): "DAZ 平滑迭代次数",
-        ("*", "Collide with the Daz Figure"): "与 DAZ 人物碰撞",
-        ("*", "Push the clothing out of the figure it is fitted to"): "把服装推出所穿的人物",
-        ("*", "Daz Collision Iterations"): "DAZ 碰撞迭代次数",
-        ("*", "Keep Blender's Face Groups"): "保留 Blender 的面组",
-    ("*", "With a projection template Daz then deforms it differently"): "用投影模板时，DAZ 里的变形也会因此不同",
-        ("*", "Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
-              "selects the figure's bone under it"):
-            "保留服装自己的面组；不勾时 DAZ 换成人物的面组，在 DAZ 里点服装会选中下面的骨骼",
-        ("*", "Daz Content Type"): "DAZ 内容类型",
-        ("*", "The kind of clothing, as Daz's content library sorts it"): "服装种类，DAZ 内容库按它分类",
-        ("*", "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)"):
-            "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
-        ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
-            "Daz 内容目录；勾选“存成 Daz 资产”时穿好的服装存到这里",
-        ("*", "Daz Sliders"): "Daz 滑块",
-        ("*", "Search Sliders"): "搜索滑块",
-        ("*", "Show the sliders whose name contains this text"): "只显示名字里含这段文字的滑块",
-        ("*", "Only Sliders Not at 0"): "只看不为 0 的滑块",
-        ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
-        ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
-        ("*", "Reset Daz Sliders"): "Daz 滑块归零",
-        ("*", "Use Daz Limits"): "使用 Daz 限位",
-        ("*", "Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)"):
-            "在 Daz 开着限位的地方限制骨骼的转动（Daz 面板里可一键开关）",
-        ("Operator", "Toggle Daz Limits"): "开关 Daz 限位",
-        ("*", "Toggle Daz Limits"): "开关 Daz 限位",
-        ("*", "Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"):
-            "关闭或打开人物骨骼的 Daz 关节限位（Rigify 控制器没有限位）",
-        ("*", "Daz Limits On"): "Daz 限位：开",
-        ("*", "Daz Limits Off"): "Daz 限位：关",
-        ("*", "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz"):
-            "把人物的所有 Daz 滑块和 ARKit 名字设为 0，身材滑块回到从 Daz 发来时的身材",
-        ("Operator", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
-        ("*", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
-        ("*", "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"):
-            "把滑块现在给出的身材设为人物的静止身材，如同 Daz 按这个身材发送过来",
-        ("*", "The shape sliders are at the rest shape already"): "身材滑块已经是静止身材",
-        ("Operator", "Unlock Shape"): "解锁身材",
-        ("*", "Unlock Shape"): "解锁身材",
-        ("*", "Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
-              "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
-        ("*", "No slider matches"): "没有符合的滑块",
-        ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
-        ("Operator", "Import Face Capture"): "导入面捕录制",
-        ("*", "Import Face Capture"): "导入面捕录制",
-        ("*", "Import Face Capture..."): "导入面捕录制...",
-        ("*", "Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording"):
-            "用 Live Link Face 的 CSV 或 Face Cap 的 TXT 录制给人物的 ARKit 名字打关键帧",
-        ("*", "Start Frame"): "起始帧",
-        ("*", "Scene frame of the recording's first row"): "录制第一行对应的场景帧",
-        ("*", "Swap Left and Right"): "左右对调",
-        ("*", "Mirror the recording: Left names drive the Right ones, the head turns and tips the other way"):
-            "把录制左右镜像：Left 名字驱动 Right 名字，头部转向和侧倾反过来",
-        ("*", "Neutral Row"): "中性帧校准",
-        ("*", "Measure the face (and head) from one row of the file: the actor's neutral face"):
-            "以文件里的某一行（演员的中性表情）为零点量脸部（和头部）",
-        ("*", "Row"): "行",
-        ("*", "Row of the file (1: the first) with the actor's neutral face"): "文件里演员中性表情所在的行（1 为第一行）",
-        ("*", "Head Rotation"): "头部旋转",
-        ("*", "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)"):
-            "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
-        ("*", "iFacialMocap"): "iFacialMocap",
-        ("*", "Phone"): "手机",
-        ("*", "IP address iFacialMocap shows on the phone"): "iFacialMocap 在手机上显示的 IP 地址",
-        ("*", "Port"): "端口",
-        ("*", "UDP port iFacialMocap sends to (the app's default: 49983)"): "iFacialMocap 发送到的 UDP 端口（应用默认 49983）",
-        ("Operator", "Start Receiving"): "开始接收",
-        ("*", "Start Receiving"): "开始接收",
-        ("*", "Drive the figure's ARKit names live from iFacialMocap on a phone"): "用手机上的 iFacialMocap 实时驱动人物的 ARKit 名字",
-        ("Operator", "Stop Receiving"): "停止接收",
-        ("*", "Stop Receiving"): "停止接收",
-        ("*", "Stop receiving from iFacialMocap (a recording under way becomes keys)"): "停止接收 iFacialMocap（正在录制的内容写成关键帧）",
-        ("Operator", "Record"): "录制",
-        ("*", "Record"): "录制",
-        ("*", "Keep every frame received from now on; they become keys at the current frame when recording stops"):
-            "从现在起保留收到的每一帧，停止录制时从当前帧起写成关键帧",
-        ("Operator", "Stop Recording"): "停止录制",
-        ("*", "Stop Recording"): "停止录制",
-        ("*", "Write the frames recorded as keys on the ARKit names"): "把录到的帧写成 ARKit 名字的关键帧",
-        ("Operator", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
-        ("*", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
-        ("*", "Bake ARKit Shape Keys..."): "烘焙 ARKit 形态键...",
-        ("*", "Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
-              "FBX; the figure stays as it is"):
-            "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
-        ("*", "Motion for Daz Figure (.bvh, .fbx)"): "Daz 人物的动作文件 (.bvh, .fbx)",
-        ("Operator", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
-        ("*", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
-        ("*", "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's"):
-            "载入 Mixamo（FBX 或 BVH）或其他 BVH 动作，并把它的骨骼和人物的骨骼对应起来",
-        ("*", "Load Motion File..."): "载入动作文件...",
-        ("*", "Motion"): "动作",
-        ("Operator", "Apply Motion"): "套用动作",
-        ("*", "Apply Motion"): "套用动作",
-        ("*", "Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose (its upper "
-              "arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, then takes the keys"):
-            "把动作逐帧打成人物自己骨骼的关键帧：先按人物的静止姿势校准（上臂和大腿转到动作文件的方向），髋部位移按髋高缩放；"
-            "人物有 Rigify 控制骨架时，关键帧再转到控制骨架上",
-        ("*", "In Place"): "原地",
-        ("*", "Keep the hips over their place: only their up and down moves"): "髋部留在原地：只保留上下移动",
-        ("*", "All Bones"): "所有骨骼",
-        ("*", "List every bone of the motion, not only those not matched"): "列出动作文件的所有骨骼，而不只是没对上的",
-        ("*", "Motion Bone"): "动作骨骼",
-        ("*", "Figure Bone"): "人物骨骼",
-        ("*", "The figure's bone this motion bone moves (empty: none)"): "这根动作骨骼带动的人物骨骼（留空：不带动）",
-        ("*", "Its figure is gone: load the motion again"): "对应的人物已不在场景里：请重新载入动作",
-    },
+    ("*", "Daz Exchange Package (manifest.json)"): "Daz 交换包 (manifest.json)",
+    ("Operator", "Import Daz Exchange Package"): "导入 Daz 交换包",
+    ("*", "Import Daz Exchange Package"): "导入 Daz 交换包",
+    ("*", "Import a package written by Ferry's Daz script"): "导入 Ferry 的 Daz 脚本写出的交换包",
+    ("*", "Apply Daz Pose"): "套用 Daz 姿势",
+    ("*", "Pose the armature as it was in Daz Studio"): "按 Daz Studio 里的姿势摆好骨架",
+    ("*", "Subdivision"): "细分",
+    ("*", "Add a Subdivision Surface modifier where Daz showed SubD, a Multires modifier with the HD shape "
+          "where the package has one"): "Daz 里开着细分的物体加细分修改器；交换包带 HD 形状的加多级精度修改器并套上它",
+    ("*", "Animation"): "动画",
+    ("*", "Key the animation of Daz Studio's play range where the package has one"):
+        "交换包带有动画时，按 Daz Studio 播放范围逐帧打关键帧",
+    ("*", "Use Daz Frame Rate"): "使用 Daz 帧率",
+    ("*", "Set Active Camera"): "设为当前相机",
+    ("*", "Set World and Exposure"): "设置世界环境和曝光",
+    ("*", "Light the scene with the package's Iray environment as its world, and give it the exposure of "
+          "Iray's tone mapping"): "用交换包里的 Iray 环境作为场景的世界环境照明，并按 Iray 色调映射设置曝光",
+    ("*", "Make the package's camera the scene's camera (the one Daz Studio's viewport looked through, "
+          "else the first) and its render size the scene's"):
+        "把交换包里的相机设为场景相机（Daz Studio 视口正在用的那台，没有就用第一台），渲染尺寸也改成它的",
+    ("*", "Give the scene the package's frame rate, frame range and current frame (else the animation is "
+          "re-timed to the scene's frame rate)"):
+        "把场景的帧率、帧范围和当前帧设成交换包的（否则按场景帧率重新换算动画时间）",
+    ("*", "Write the pose at every frame of the frame range (whatever moves the bones counts: keys, "
+          "constraints, IK, a Rigify rig); Daz takes the frame rate and range"):
+        "把帧范围内每一帧的姿势写出（带动骨骼的一切都算：关键帧、约束、IK、Rigify 控制骨架）；Daz 会改用这里的帧率和范围",
+    ("*", "Scene Frame Range"): "场景帧范围",
+    ("*", "Export the scene's frame range (its preview range when that is on)"):
+        "导出场景的帧范围（开启预览范围时用预览范围）",
+    ("*", "First frame to export"): "导出的第一帧",
+    ("*", "Last frame to export"): "导出的最后一帧",
+    ("*", "Daz Morph and Pose"): "Daz 形变和姿势",
+    ("Operator", "Export to Daz"): "导出到 Daz",
+    ("*", "Export to Daz"): "导出到 Daz",
+    ("*", "Write a shape key as a Daz morph and the pose as a Daz pose preset"):
+        "把形态键写成 Daz 形变、把姿势写成 Daz 姿势预设",
+    ("*", "A content directory mapped in Daz Studio; morphs and poses are saved inside it"):
+        "Daz Studio 里已登记的内容目录；形变和姿势存到这里",
+    ("*", "Package Folder"): "交换包文件夹",
+    ("*", "Where the list of written files goes; in Daz run Load from Blender and pick its manifest.json"):
+        "写出文件清单的位置；在 Daz 里运行 Load from Blender 并选它的 manifest.json",
+    ("*", "Shape Key"): "形态键",
+    ("*", "Shape key to write as a Daz morph (empty: none)"): "要写成 Daz 形变的形态键（留空则不写）",
+    ("*", "Morph Group"): "形变分组",
+    ("*", "Daz property group of the morph slider"): "形变滑块在 Daz 里的属性分组",
+    ("*", "Pose"): "姿势",
+    ("*", "Write the armature's pose and the Daz sliders' values as a Daz pose preset"):
+        "把骨架的姿势和 Daz 滑块的值写成 Daz 姿势预设",
+    ("*", "Pose Name"): "姿势名称",
+    ("*", "Bake Sculpted Detail"): "烘焙雕刻细节",
+    ("*", "Bake what is sculpted on the Multires modifier into displacement maps for the figure's materials"):
+        "把多级精度修改器上雕刻的细节烘焙成人物各材质的置换贴图",
+    ("*", "Map Size"): "贴图尺寸",
+    ("*", "Width and height of each displacement map"): "每张置换贴图的宽高",
+    ("Operator", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
+    ("*", "Add Rigify Control Rig (Daz)"): "添加 Rigify 控制骨架 (Daz)",
+    ("*", "Generate a Rigify rig that poses the imported Genesis 9 armature; its correctives keep following"):
+        "生成一套 Rigify 骨架来摆导入的 Genesis 9 骨架的姿势；修正形变照常跟随",
+    ("Operator", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
+    ("*", "Transfer Daz Animation to Rigify (Daz)"): "把 Daz 动画转到 Rigify (Daz)",
+    ("*", "Key the Rigify controls, frame by frame, to play the animation on the Daz bones; the limbs are left at "
+          "FK, where it matches, and the IK controls follow at the joints; the Daz bones' own keys are muted"):
+        "逐帧给 Rigify 控制器打关键帧，重现 Daz 骨骼上的动画；四肢留在 FK（与原动画一致），IK 控制器在关节处对齐；"
+        "Daz 骨骼自己的关键帧被静音",
+    ("*", "Send to Daz Studio"): "发送到 Daz Studio",
+    ("*", "Ask Daz Studio to load it right away (its plugin, or Load from Blender without picking a file)"):
+        "让 Daz Studio 马上载入（经它的插件，或在 Load from Blender 里不用选文件）",
+    ("Operator", "Send to Daz"): "发送到 Daz",
+    ("*", "Send to Daz"): "发送到 Daz",
+    ("*", "Export the active shape key and the pose (a mesh made in Blender: as clothing; cameras: as cameras) "
+          "to Daz Studio and ask it to load them"):
+        "把当前形态键和姿势（Blender 里做的网格则作为服装，相机则作为相机）导出到 Daz Studio 并让它载入",
+    ("*", "Selected Cameras"): "选中的相机",
+    ("*", "Also send the selected cameras: Daz Studio updates the cameras of the same names, or makes them"):
+        "同时发送选中的相机：Daz Studio 更新同名的相机，没有就新建",
+    ("*", "Daz Cameras"): "Daz 相机",
+    ("Operator", "Export Cameras to Daz"): "导出相机到 Daz",
+    ("*", "Export Cameras to Daz"): "导出相机到 Daz",
+    ("*", "Send the selected cameras to Daz Studio: it updates the cameras of the same names, or makes them"):
+        "把选中的相机发到 Daz Studio：更新同名的相机，没有就新建",
+    ("*", "Key what the cameras do over the frame range (moving, zooming, focusing); Daz takes the frame rate "
+          "and range"):
+        "把相机在帧范围内的变化（移动、变焦、对焦）逐帧打关键帧；Daz 会改用这里的帧率和范围",
+    ("*", "Import what Daz Studio's Send to Blender sends, without File > Import"):
+        "自动导入 Daz Studio 的 Send to Blender 发来的交换包，不用 File > Import",
+    ("*", "Waiting for Daz Studio to load it"): "等 Daz Studio 载入",
+    ("*", "No Daz content directory yet: Send to Daz asks"): "还没有 Daz 内容目录：发送到 Daz 时会问",
+    ("*", "Listening"): "正在接收",
+    ("*", "Not listening"): "未在接收",
+    ("*", "Versions differ: install both sides from one Ferry release"):
+        "两端版本不同：请用同一个 Ferry 发布包重装两端",
+    ("*", "Import Daz Package..."): "导入 Daz 交换包...",
+    ("*", "Daz Clothing"): "Daz 服装",
+    ("Operator", "Export Clothing to Daz"): "导出服装到 Daz",
+    ("*", "Export Clothing to Daz"): "导出服装到 Daz",
+    ("*", "Send the mesh to Daz Studio as clothing; Daz fits it to the figure with its Transfer Utility"):
+        "把网格作为服装发到 Daz Studio，由 Daz 的 Transfer Utility 穿到人物身上",
+    # own words, not Blender's ("Projection" is the camera's): add-on translations apply everywhere
+    ("*", "Daz Figure"): "Daz 人物",
+    ("*", "The Daz figure the clothing is for (an imported figure at its rest pose)"):
+        "服装要穿到的 Daz 人物（导入的人物，处在静止姿势）",
+    ("*", "Weight Projection"): "权重来源",
+    ("*", "Where Daz takes the clothing's bone weights from"): "Daz 从哪里给服装取骨骼权重",
+    ("*", "Weights from the nearest part of the figure: clothing that hugs the body"):
+        "取人物身上最近处的权重：适合贴身衣物",
+    ("*", "Tight Bodysuit"): "紧身连体衣",
+    ("*", "Daz's tight bodysuit template"): "Daz 的紧身连体衣模板",
+    ("*", "Loose Bodysuit"): "宽松连体衣",
+    ("*", "Daz's loose bodysuit template: shirts and jackets that stand off the body"):
+        "Daz 的宽松连体衣模板：离身体有距离的衬衫、外套",
+    ("*", "Tight Dress"): "紧身连衣裙",
+    ("*", "Daz's tight dress template: weights bridge the legs"): "Daz 的紧身连衣裙模板：两腿之间的权重连起来",
+    ("*", "Loose Dress or Skirt"): "宽松连衣裙或裙子",
+    ("*", "Daz's loose dress template: skirts and dresses hang between the legs"):
+        "Daz 的宽松连衣裙模板：裙子和连衣裙在两腿之间自然垂下",
+    ("*", "Footwear"): "鞋",
+    ("*", "Daz's footwear template"): "Daz 的鞋模板",
+    ("*", "Long Gloves"): "长手套",
+    ("*", "Daz's long gloves template"): "Daz 的长手套模板",
+    ("*", "Save as Daz Asset"): "存成 Daz 资产",
+    ("*", "Daz Mesh Smoothing"): "DAZ 网格平滑",
+    ("*", "Give the fitted clothing Daz's mesh smoothing, as Daz's own clothing has: it evens out the clothing in "
+          "poses and pushes it out of the figure (Iray renders it)"):
+        "给穿好的服装加 DAZ 的网格平滑（DAZ 自带服装都有）：摆姿势时把服装抚平并推出身体（Iray 渲染时生效）",
+    ("*", "Daz Smoothing Type"): "DAZ 平滑类型",
+    ("*", "Base Shape Matching"): "保持原形（Base Shape Matching）",
+    ("*", "Keeps the clothing's own shape, as Daz's own clothing does"): "保持服装原来的形状，DAZ 自带服装用这种",
+    ("*", "Generic (Daz)"): "通用（Generic）",
+    ("*", "Plain smoothing: evens out a low-poly mesh but changes its shape"): "普通平滑：能抚平低面数网格，但会改变形状",
+    ("*", "Daz Smoothing Iterations"): "DAZ 平滑迭代次数",
+    ("*", "Collide with the Daz Figure"): "与 DAZ 人物碰撞",
+    ("*", "Push the clothing out of the figure it is fitted to"): "把服装推出所穿的人物",
+    ("*", "Daz Collision Iterations"): "DAZ 碰撞迭代次数",
+    ("*", "Keep Blender's Face Groups"): "保留 Blender 的面组",
+("*", "With a projection template Daz then deforms it differently"): "用投影模板时，DAZ 里的变形也会因此不同",
+    ("*", "Keep the clothing's own face group; off, Daz gives it the figure's, so clicking the clothing in Daz "
+          "selects the figure's bone under it"):
+        "保留服装自己的面组；不勾时 DAZ 换成人物的面组，在 DAZ 里点服装会选中下面的骨骼",
+    ("*", "Daz Content Type"): "DAZ 内容类型",
+    ("*", "The kind of clothing, as Daz's content library sorts it"): "服装种类，DAZ 内容库按它分类",
+    ("*", "Let Daz save the fitted clothing in the content directory (People/<figure>/Clothing)"):
+        "让 Daz 把穿好的服装存进内容目录（People/<人物>/Clothing）",
+    ("*", "Daz content directory; with Save as Daz Asset the fitted clothing is saved inside it"):
+        "Daz 内容目录；勾选“存成 Daz 资产”时穿好的服装存到这里",
+    ("*", "Daz Sliders"): "Daz 滑块",
+    ("*", "Search Sliders"): "搜索滑块",
+    ("*", "Show the sliders whose name contains this text"): "只显示名字里含这段文字的滑块",
+    ("*", "Only Sliders Not at 0"): "只看不为 0 的滑块",
+    ("*", "Show only the sliders that are not at 0"): "只显示不为 0 的滑块",
+    ("Operator", "Reset Daz Sliders"): "Daz 滑块归零",
+    ("*", "Reset Daz Sliders"): "Daz 滑块归零",
+    ("*", "Use Daz Limits"): "使用 Daz 限位",
+    ("*", "Limit the bones' rotations where Daz limits them (the Daz panel turns the limits off and on)"):
+        "在 Daz 开着限位的地方限制骨骼的转动（Daz 面板里可一键开关）",
+    ("Operator", "Toggle Daz Limits"): "开关 Daz 限位",
+    ("*", "Toggle Daz Limits"): "开关 Daz 限位",
+    ("*", "Turn the Daz joint limits of the figure's bones off or on (Rigify's controls have none)"):
+        "关闭或打开人物骨骼的 Daz 关节限位（Rigify 控制器没有限位）",
+    ("*", "Daz Limits On"): "Daz 限位：开",
+    ("*", "Daz Limits Off"): "Daz 限位：关",
+    ("*", "Set every Daz slider and ARKit name of the figure to 0, and its shape sliders to the shape sent from Daz"):
+        "把人物的所有 Daz 滑块和 ARKit 名字设为 0，身材滑块回到从 Daz 发来时的身材",
+    ("Operator", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
+    ("*", "Apply Shape to Rest Pose"): "应用身材到静止姿势",
+    ("*", "Make the shape the sliders give now the figure's rest shape, as if Daz had sent it at this shape"):
+        "把滑块现在给出的身材设为人物的静止身材，如同 Daz 按这个身材发送过来",
+    ("*", "The shape sliders are at the rest shape already"): "身材滑块已经是静止身材",
+    ("Operator", "Unlock Shape"): "解锁身材",
+    ("*", "Unlock Shape"): "解锁身材",
+    ("*", "Let the shape sliders move again: the Rigify controls stay at the old joints until the shape is "
+          "applied"): "让身材滑块可以再拨：应用身材之前，Rigify 控制器停在旧关节",
+    ("*", "No slider matches"): "没有符合的滑块",
+    ("*", "Face Capture for Daz Figure (.csv, .txt)"): "Daz 人物的面捕录制 (.csv, .txt)",
+    ("Operator", "Import Face Capture"): "导入面捕录制",
+    ("*", "Import Face Capture"): "导入面捕录制",
+    ("*", "Import Face Capture..."): "导入面捕录制...",
+    ("*", "Key the figure's ARKit names from a Live Link Face CSV or a Face Cap TXT recording"):
+        "用 Live Link Face 的 CSV 或 Face Cap 的 TXT 录制给人物的 ARKit 名字打关键帧",
+    ("*", "Start Frame"): "起始帧",
+    ("*", "Scene frame of the recording's first row"): "录制第一行对应的场景帧",
+    ("*", "Swap Left and Right"): "左右对调",
+    ("*", "Mirror the recording: Left names drive the Right ones, the head turns and tips the other way"):
+        "把录制左右镜像：Left 名字驱动 Right 名字，头部转向和侧倾反过来",
+    ("*", "Neutral Row"): "中性帧校准",
+    ("*", "Measure the face (and head) from one row of the file: the actor's neutral face"):
+        "以文件里的某一行（演员的中性表情）为零点量脸部（和头部）",
+    ("*", "Row"): "行",
+    ("*", "Row of the file (1: the first) with the actor's neutral face"): "文件里演员中性表情所在的行（1 为第一行）",
+    ("*", "Head Rotation"): "头部旋转",
+    ("*", "Turn the neck and head as the recording's head turns (Genesis 9: neck1 40%, neck2 40%, head 20%)"):
+        "按录制里的头部转动转颈和头（Genesis 9：neck1 40%、neck2 40%、head 20%）",
+    ("*", "iFacialMocap"): "iFacialMocap",
+    ("*", "Phone"): "手机",
+    ("*", "IP address iFacialMocap shows on the phone"): "iFacialMocap 在手机上显示的 IP 地址",
+    ("*", "Port"): "端口",
+    ("*", "UDP port iFacialMocap sends to (the app's default: 49983)"): "iFacialMocap 发送到的 UDP 端口（应用默认 49983）",
+    ("Operator", "Start Receiving"): "开始接收",
+    ("*", "Start Receiving"): "开始接收",
+    ("*", "Drive the figure's ARKit names live from iFacialMocap on a phone"): "用手机上的 iFacialMocap 实时驱动人物的 ARKit 名字",
+    ("Operator", "Stop Receiving"): "停止接收",
+    ("*", "Stop Receiving"): "停止接收",
+    ("*", "Stop receiving from iFacialMocap (a recording under way becomes keys)"): "停止接收 iFacialMocap（正在录制的内容写成关键帧）",
+    ("Operator", "Record"): "录制",
+    ("*", "Record"): "录制",
+    ("*", "Keep every frame received from now on; they become keys at the current frame when recording stops"):
+        "从现在起保留收到的每一帧，停止录制时从当前帧起写成关键帧",
+    ("Operator", "Stop Recording"): "停止录制",
+    ("*", "Stop Recording"): "停止录制",
+    ("*", "Write the frames recorded as keys on the ARKit names"): "把录到的帧写成 ARKit 名字的关键帧",
+    ("Operator", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
+    ("*", "Bake ARKit Shape Keys (Daz)"): "烘焙 ARKit 形态键 (Daz)",
+    ("*", "Bake ARKit Shape Keys..."): "烘焙 ARKit 形态键...",
+    ("*", "Copies of the figure's meshes with one shape key per ARKit name, on a plain armature, for other tools and "
+          "FBX; the figure stays as it is"):
+        "复制人物的网格，每个 ARKit 名字烘成一个形态键，挂在一副干净的骨架上，供别的工具和 FBX 使用；人物本身不变",
+    ("*", "Motion for Daz Figure (.bvh, .fbx)"): "Daz 人物的动作文件 (.bvh, .fbx)",
+    ("Operator", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
+    ("*", "Load Motion for Daz Figure"): "为 Daz 人物载入动作",
+    ("*", "Load a Mixamo (FBX or BVH) or other BVH motion and match its bones to the figure's"):
+        "载入 Mixamo（FBX 或 BVH）或其他 BVH 动作，并把它的骨骼和人物的骨骼对应起来",
+    ("*", "Load Motion File..."): "载入动作文件...",
+    ("*", "Motion"): "动作",
+    ("Operator", "Apply Motion"): "套用动作",
+    ("*", "Apply Motion"): "套用动作",
+    ("*", "Key the motion on the figure's own bones, frame by frame, turned to the figure's rest pose (its upper "
+          "arms and thighs onto the motion's) and scaled to its hips; the Rigify rig, if any, then takes the keys"):
+        "把动作逐帧打成人物自己骨骼的关键帧：先按人物的静止姿势校准（上臂和大腿转到动作文件的方向），髋部位移按髋高缩放；"
+        "人物有 Rigify 控制骨架时，关键帧再转到控制骨架上",
+    ("*", "In Place"): "原地",
+    ("*", "Keep the hips over their place: only their up and down moves"): "髋部留在原地：只保留上下移动",
+    ("*", "All Bones"): "所有骨骼",
+    ("*", "List every bone of the motion, not only those not matched"): "列出动作文件的所有骨骼，而不只是没对上的",
+    ("*", "Motion Bone"): "动作骨骼",
+    ("*", "Figure Bone"): "人物骨骼",
+    ("*", "The figure's bone this motion bone moves (empty: none)"): "这根动作骨骼带动的人物骨骼（留空：不带动）",
+    ("*", "Its figure is gone: load the motion again"): "对应的人物已不在场景里：请重新载入动作",
 }
-
-
-def _listen_changed(self, context):
-    if self.listen_for_daz and not bpy.app.background:
-        link.start(link.mailbox_root())
-    else:
-        link.stop()
-
-
-class DBB_Preferences(bpy.types.AddonPreferences):
-    bl_idname = __package__
-
-    content_dir: StringProperty(
-        name="Daz Content Directory", subtype="DIR_PATH",
-        description="A content directory mapped in Daz Studio; morphs and poses are saved inside it")
-    listen_for_daz: BoolProperty(
-        name="Listen for Daz Studio", default=True, update=_listen_changed,
-        description="Import what Daz Studio's Send to Blender sends, without File > Import")
-    # no mailbox folder (plan item 12.3): Daz Studio's side never saw a folder set here; ROPEWAY_MAILBOX moves both
-
-    def draw(self, context):
-        self.layout.label(text="Content directory and package folder for exports to Daz")
-        self.layout.prop(self, "content_dir")
-        self.layout.prop(self, "listen_for_daz")
 
 
 def _prefs(context):
@@ -587,7 +522,7 @@ def _report_sent(op, result, send, content_dir):
                                f"{manifest}")
         return
     if state == "waiting":
-        text = "Sent to Daz Studio; the Daz tab in the sidebar shows its answer"
+        text = "Sent to Daz Studio; the Ropeway tab in the sidebar shows its answer"
     op.report({"WARNING"} if state == "failed" else {"INFO"}, f"Wrote {names}. {text}")
 
 
@@ -823,7 +758,7 @@ class DBB_PT_link(bpy.types.Panel):
     bl_idname = "VIEW3D_PT_dbb_link"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Daz"
+    bl_category = "Ropeway"
 
     def draw(self, context):
         layout = self.layout
@@ -832,8 +767,8 @@ class DBB_PT_link(bpy.types.Panel):
             layout.prop(prefs, "listen_for_daz")
             root = link.mailbox_root()
             col = layout.column(align=True)
-            col.label(text="Listening" if link.is_listening() else "Not listening",
-                      icon="CHECKMARK" if link.is_listening() else "X")
+            listening = listen.serves_daz()
+            col.label(text="Listening" if listening else "Not listening", icon="CHECKMARK" if listening else "X")
             col.label(text=link.daz_status(root))
             others = link.daz_versions_differ(root)
             if others:
@@ -1166,7 +1101,7 @@ class DBB_PT_sliders(bpy.types.Panel):
     bl_idname = "VIEW3D_PT_dbb_sliders"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Daz"
+    bl_category = "Ropeway"
 
     @classmethod
     def poll(cls, context):
@@ -1298,10 +1233,10 @@ class DBB_OT_load_motion(bpy.types.Operator, ImportHelper):
         for w in warnings:
             self.report({"WARNING"}, w)
         if m["missing"]:
-            self.report({"WARNING"}, f"not matched: {', '.join(m['missing'])}; set them in the sidebar (Daz > Motion)")
+            self.report({"WARNING"}, f"not matched: {', '.join(m['missing'])}; set them in the sidebar (Ropeway > Motion)")
         kind = retarget.SOURCE_LABELS.get(m["source"] or "", "unknown names")
         self.report({"INFO"}, f"{source.name} ({kind}): {len(m['map'])} bones matched to {figure.name}, "
-                              f"{len(m['unknown'])} not; Daz > Motion > Apply Motion keys them")
+                              f"{len(m['unknown'])} not; Ropeway > Motion > Apply Motion keys them")
         return {"FINISHED"}
 
 
@@ -1345,7 +1280,7 @@ class DBB_PT_motion(bpy.types.Panel):
     bl_idname = "VIEW3D_PT_dbb_motion"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Daz"
+    bl_category = "Ropeway"
     bl_options = {"DEFAULT_CLOSED"}
 
     @classmethod
@@ -1396,20 +1331,13 @@ def menu_func_export(self, context):
     self.layout.operator(DBB_OT_cameras_to_daz.bl_idname, text="Daz Cameras")
 
 
-CLASSES = (DBB_Preferences, DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
+CLASSES = (DBB_OT_import_package, DBB_OT_export_to_daz, DBB_OT_export_clothing,
            DBB_OT_cameras_to_daz, DBB_OT_send_to_daz,
            DBB_OT_add_rigify, DBB_OT_rigify_transfer, DBB_OT_reset_sliders, DBB_OT_apply_shape,
            DBB_OT_unlock_shape, DBB_OT_toggle_limits,
            DBB_OT_import_face_capture, DBB_OT_bake_arkit, DBB_OT_face_live_start,
            DBB_OT_face_live_stop, DBB_OT_face_live_record, DBB_OT_face_live_stop_recording, motion.DBB_MotionBone,
            DBB_OT_load_motion, DBB_OT_apply_motion, DBB_PT_link, DBB_PT_sliders, DBB_PT_motion)
-
-
-def _start_listening():
-    prefs = _prefs(bpy.context)
-    if prefs and prefs.listen_for_daz:
-        link.start(link.mailbox_root())
-    return None  # run once
 
 
 @bpy.app.handlers.persistent
@@ -1438,19 +1366,12 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export)
     bpy.types.VIEW3D_MT_object.append(menu_func_object)
-    bpy.app.translations.register(__package__, TRANSLATIONS)
-    if not bpy.app.background:  # preferences are loaded by the time the timer runs
-        bpy.app.timers.register(_start_listening, first_interval=1.0, persistent=True)
 
 
 def unregister():
-    if bpy.app.timers.is_registered(_start_listening):
-        bpy.app.timers.unregister(_start_listening)
-    link.stop()
     if _stop_live in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.remove(_stop_live)
     live.stop(keep_recording=False)
-    bpy.app.translations.unregister(__package__)
     bpy.types.VIEW3D_MT_object.remove(menu_func_object)
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import)

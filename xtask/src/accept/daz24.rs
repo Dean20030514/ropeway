@@ -34,7 +34,8 @@
 //! Afterwards Blender quits as in item 12's check.
 //!
 //! Since root plan item 69 a commit from before it, the default one too, is refused: its server speaks the old mailbox
-//! format. The comparison was made and recorded on 2026-12-08 (mcp's plan-history.md, item 24).
+//! format; and since item 71 so is one after it, whose extension is no longer mcp's own. The comparison was made and
+//! recorded on 2026-12-08 (mcp's plan-history.md, item 24).
 
 use super::daz::{DazCheck, INSTALLED, Step, finish_record};
 use super::daz12::{FIGURE_NODE, Side, blender_long, daz_long, long_on, quit_blender, run_check, shown, tool_names};
@@ -56,7 +57,7 @@ const BEFORE: &str = "c524579";
 const HAIR: &str = "/People/Genesis 9/Hair/Daz Originals/Eirgrid Hair/Eirgrid Hair G9.duf";
 /// All answers together at least this much shorter.
 const TARGET: f64 = 0.25;
-/// blender/dazblender_mcp/tools.py: a custom property's list or object longer than this is not shown.
+/// blender/ropeway/ai/tools.py: a custom property's list or object longer than this is not shown.
 const MAX_VALUE: usize = 1000;
 /// What an answer after may leave out besides S20's nulls, empties and flags at their usual value: keys whose values
 /// go without saying (D3's default equal to the value and limits that do not apply, channels at rest, counts equal to
@@ -113,13 +114,17 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("{usage}");
         return 2;
     }
-    if !bridge.scripts.join("dbb_export.js").is_file() || !bridge.builds_blender_ext() {
-        println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.repo.display());
-        return 2;
+    if let Err(code) = bridge.has("dbb_export.js") {
+        return code;
     }
-    if !has_this_mailbox(&commit) {
+    if !has(&commit, "spec/MAILBOX.md") {
         println!("the server of {commit} is from before root plan item 69: it speaks the old mailbox format, so it and \
                   this repository's server cannot both reach one plugin");
+        return 2;
+    }
+    if !has(&commit, "mcp/blender/dazblender_mcp") {
+        println!("the Blender extension of {commit} is the one for both sides (root plan item 71): this comparison loads \
+                  mcp's own from before");
         return 2;
     }
     let blender = blender_exe(&version);
@@ -158,10 +163,10 @@ pub fn main(mut args: Vec<String>) -> u8 {
     finish_record(record, "item24", "item 24 acceptance", &[format!("lengths before and after: {}", py_dumps(&sums))])
 }
 
-/// Whether `commit` has the mailbox of root plan item 69 (spec/MAILBOX.md), the only one the plugin reads.
-fn has_this_mailbox(commit: &str) -> bool {
-    let spec = format!("{commit}:spec/MAILBOX.md");
-    let out = Command::new("git").arg("-C").arg(util::root()).args(["cat-file", "-e", &spec]).output();
+/// Whether `commit` has `path`: spec/MAILBOX.md is the mailbox of root plan item 69, the only one the plugin reads.
+fn has(commit: &str, path: &str) -> bool {
+    let object = format!("{commit}:{path}");
+    let out = Command::new("git").arg("-C").arg(util::root()).args(["cat-file", "-e", &object]).output();
     out.is_ok_and(|o| o.status.success())
 }
 
@@ -559,8 +564,9 @@ mod tests {
 
     #[test]
     fn a_commit_from_before_the_merge_and_one_after_it_are_both_extracted() {
-        // plan item 55: BEFORE has this side's files at its root, HEAD under mcp/
-        for commit in [BEFORE, "HEAD"] {
+        // plan item 55: BEFORE has this side's files at its root, item 70's last commit under mcp/ (item 71 moved the
+        // extension to blender/ropeway)
+        for commit in [BEFORE, "aef83b1"] {
             let dir = util::TempDir::new("xtask-daz24-").unwrap();
             let folder = dir.path().join("before");
             extract(commit, &folder).unwrap_or_else(|e| panic!("{commit}: {e}"));
@@ -568,5 +574,7 @@ mod tests {
             assert!(folder.join("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa").is_file(), "{commit}");
             assert!(folder.join("blender").join("dazblender_mcp").is_dir(), "{commit}");
         }
+        assert!(has("aef83b1", "mcp/blender/dazblender_mcp") && has("aef83b1", "spec/MAILBOX.md"));
+        assert!(!has(BEFORE, "spec/MAILBOX.md") && !has(BEFORE, "mcp/blender/dazblender_mcp"));
     }
 }

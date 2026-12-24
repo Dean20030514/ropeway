@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """export_file, save_file and delete_objects (protocol/SPEC.md rules B16 to B18), run by listen.py on Blender's main
 thread inside the context override of B2.
@@ -20,8 +21,7 @@ import time
 
 import bpy
 
-from . import edit, tools
-from .dbmcp import ToolError
+from . import ToolError, edit, tools
 
 clip, find_object, invalid = tools.clip, tools.find_object, tools.invalid
 

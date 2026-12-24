@@ -37,21 +37,22 @@ def main():
     checks, info = {}, {"blender": bpy.app.version_string}
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _ext.install()
-    link = importlib.import_module(_ext.MODULE + ".link")
+    listen = importlib.import_module(_ext.MODULE + ".listen")
     mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
     os.environ[mb.ENV] = root  # link.mailbox_root()
 
-    link.start(root)
-    reply, t0 = None, time.monotonic()
+    answers = _ext.record_imports()
+    listen.start(root, ai=False)
+    t0 = time.monotonic()
     try:
-        while reply is None and time.monotonic() - t0 < WAIT_S and not os.path.exists(stop_file):
-            link.refresh_presence()
-            reply = link.handle_next()
-            if reply is None:
+        while not answers and time.monotonic() - t0 < WAIT_S and not os.path.exists(stop_file):
+            listen.tick()
+            if not answers:
                 time.sleep(0.2)
     finally:
-        link.stop()  # one request per Blender; the Daz test waits for the next Blender's presence
+        listen.stop()  # one request per Blender; the Daz test waits for the next Blender's presence
     info["waited_s"] = round(time.monotonic() - t0, 1)
+    reply = answers[0] if answers else None
     info["reply"] = reply
     manifests = sorted(glob.glob(os.path.join(out_root, "quick-*", "*", "manifest.json")), key=os.path.getmtime)
     manifest = json.load(open(manifests[-1], encoding="utf-8")) if manifests else {}

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """Cameras of a daz_to_blender package (plan item 19.1, format/SPEC.md "Cameras"): Blender cameras that render what
 Iray renders through the Daz cameras (dbb_format.camera holds the measured model), parented as in Daz, keyed when

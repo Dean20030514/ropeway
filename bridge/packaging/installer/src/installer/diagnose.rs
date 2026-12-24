@@ -263,14 +263,18 @@ fn check_blenders(env: &Env, args: &Args) -> (Vec<Finding>, Vec<(String, PathBuf
             folders.push((label.clone(), PathBuf::from(&s.folder)));
         }
         let line = match state {
+            Ok(s) if s.installed && s.enabled && s.loaded && !s.old.is_empty() => {
+                let (what, next) = old_extensions(&s.old);
+                problem(format!("{label}：{what}"), next)
+            }
             Ok(s) if s.installed && s.enabled && s.loaded => finding(Mark::Fine, format!("{label}：扩展已安装、启用并载入（{}）", s.folder)),
             Ok(s) if s.installed && s.enabled => problem(
                 format!("{label}：扩展已启用，但载入失败（多半是编译模块被 Windows 拦下）"),
-                format!("打开 {label} 看弹窗“Ferry could not load”写的原因；也看下面“代码完整性”一项"),
+                format!("打开 {label} 看弹窗“Ropeway could not load”写的原因；也看下面“代码完整性”一项"),
             ),
             Ok(s) if s.installed => problem(
                 format!("{label}：扩展已安装，没有启用"),
-                "在 Blender 的偏好设置 > 扩展（Get Extensions 旁的已安装列表）里勾上 Ferry，或重新运行 install.cmd",
+                "在 Blender 的偏好设置 > 扩展（Get Extensions 旁的已安装列表）里勾上 Ropeway，或重新运行 install.cmd",
             ),
             Ok(_) => problem(format!("{label}：没有安装扩展"), RUN_INSTALL),
             Err(stop) => finding(Mark::Unchecked, format!("{label}：{}", why(stop))),
@@ -289,7 +293,7 @@ fn check_sac(sac: Option<u32>, test_mode: bool) -> Finding {
             "智能应用控制：开着。它拦下没有签名的 DLL：DAZ Studio 载入不了 Ferry 的插件（一键互传和 File > Send To 不能用），\
              Blender 载入不了扩展的编译模块",
             "它不给单个文件开例外：要么在 Windows 安全中心 > 应用和浏览器控制 > 智能应用控制设置里关掉它（关掉后它也不再拦别的没签名的程序），\
-             要么只用文件交换（从内容库 Scripts > DazBlenderBridge 运行脚本）",
+             要么只用文件交换（从内容库 Scripts > Ropeway 运行脚本）",
         ),
         Some(2) => finding(Mark::Note, "智能应用控制：评估模式，现在只记录不拦；Windows 之后可能自动打开或关掉它"),
         Some(n) => finding(Mark::Note, format!("智能应用控制：状态值 {n}，不认识")),

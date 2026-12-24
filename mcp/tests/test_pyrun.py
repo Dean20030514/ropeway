@@ -2,13 +2,13 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Running Python for run_blender_python without Blender (src/dbmcp/pyrun.py): rule B5."""
+"""Running Python for run_blender_python without Blender (blender/ropeway/ai/pyrun.py): rule B5."""
 
 import json
 import unittest
 
-import _support  # noqa: F401 - puts src/ on sys.path
-from dbmcp import pyrun
+import _support  # noqa: F401 - puts blender/ropeway on sys.path
+from ai import pyrun
 
 
 def run(code, describe=None, limit=pyrun.MAX_TEXT, **names):

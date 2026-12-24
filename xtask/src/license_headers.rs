@@ -13,9 +13,9 @@
 //! DazBlenderBridge (Ferry), as its top comment says with one of the phrases of `adapted_markers`, carries Ferry's
 //! copyright line after ours, as Ferry's own files do (Ferry commit 4dd1899).
 //!
-//! What both sides share, the repository root's `crates\` (root plan item 57), `xtask\` (item 68.2) and `daz\` (item
-//! 70), is checked here too (Ferry has no header check): every file carries both copyright lines and names both sides'
-//! LICENSE-EXCEPTION.txt.
+//! What both sides share, the repository root's `crates\` (root plan item 57), `xtask\` (item 68.2), `daz\` (item 70) and
+//! `blender\` (item 71), is checked here too (Ferry has no header check): every file carries both copyright lines and
+//! names both sides' LICENSE-EXCEPTION.txt.
 
 use crate::util::{self, walk};
 use std::collections::BTreeSet;
@@ -99,7 +99,8 @@ fn first_line(path: &str, text: &str) -> Option<&'static str> {
     (text.lines().next() == Some(first)).then_some(first)
 }
 
-/// The header of a file in the root's crates\, xtask\ and daz\: both copyright lines, both sides' exception files.
+/// The header of a file in the root's crates\, xtask\, daz\ and blender\: both copyright lines, both sides' exception
+/// files.
 fn shared_header(prefix: &str) -> Vec<String> {
     [SPDX, OURS, FERRY, SHARED_EXCEPTION].iter().map(|l| format!("{prefix}{l}")).collect()
 }
@@ -109,7 +110,7 @@ fn problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, header(prefix_of(path)?, adapted(text)))
 }
 
-/// As `problem`, for a file of the root's crates\, xtask\ or daz\.
+/// As `problem`, for a file of the root's crates\, xtask\, daz\ or blender\.
 fn shared_problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, shared_header(prefix_of(path)?))
 }
@@ -156,11 +157,7 @@ fn every_source_file_starts_with_the_header() {
     let files = source_files(&root);
     // the listing found the repository's files: a few that stay in their host's language (a count shrinks as plan
     // item 37 replaces Python with Rust, which this check does not read)
-    let kept = [
-        "blender/dazblender_mcp/__init__.py",
-        "src/dbmcp/__init__.py",
-        "rust/src/main.rs",
-    ];
+    let kept = ["tests/_support.py", "tests/blender/item3_scene.py", "rust/src/main.rs"];
     let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
     assert!(missing.is_empty(), "{} files listed, without {missing:?}", files.len());
     let bad = problems(&root, &files, problem);
@@ -171,7 +168,7 @@ fn every_source_file_starts_with_the_header() {
 fn every_shared_file_starts_with_both_headers() {
     // git lists the files under each folder, relative to it
     for (name, kept) in [("crates", "sha256/src/lib.rs"), ("daz", "plugin/src/RopewayPlugin.cpp"),
-        ("daz", "scripts/dbb_link.js"), ("xtask", "src/license_headers.rs")] {
+        ("daz", "scripts/dbb_link.js"), ("blender", "ropeway/__init__.py"), ("xtask", "src/license_headers.rs")] {
         let folder = util::root().join(name);
         let files = source_files(&folder);
         assert!(files.iter().any(|f| f == kept), "{} files listed under {}", files.len(), folder.display());

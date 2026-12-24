@@ -9,7 +9,7 @@
 //! `cargo xtask accept blender 46 [--only window,background] [--versions 5.2,5.3]`
 //!
 //! For each version, a Blender with a window (behind other windows) and then one in background mode
-//! (`--command dbmcp`), each on item 4b's scene (tests/blender/item4b_scene.py), through a server started with its
+//! (`--command ropeway`), each on item 4b's scene (tests/blender/item4b_scene.py), through a server started with its
 //! test hooks:
 //! - an in-process Cycles render (max_seconds 20, 16 samples) and the same with max_seconds 55, which runs in a child
 //!   Blender: same size, camera and samples, the same pixels (plan item 63; the PNG text fields that differ go into
@@ -271,7 +271,7 @@ fn window_run(run: &mut Run, version: &str) {
 
 fn background_run(run: &mut Run, version: &str) {
     let root = run.dir.join(format!("mailbox-background-{version}"));
-    let extra = ["--command", "dbmcp", "--max-seconds", "300", "--allow-python"];
+    let extra = ["--command", "ropeway", "--max-seconds", "300", "--allow-python"];
     let inst = run.launch(version, &format!("background-{version}"), &root, true, &extra, 0);
     if !run.ready(&inst, 120.0) {
         return;

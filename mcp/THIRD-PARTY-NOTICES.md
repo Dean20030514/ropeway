@@ -9,13 +9,12 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 | DAZ Studio 6（含 DzCore 库） | DAZ 3D 的最终用户许可协议 | DAZ 端插件 `dsp_Ropeway.dll` 运行时链接 DAZ Studio 的库，由用户自己安装的 DAZ Studio 提供。 |
 | DAZ Studio SDK（DS6 SDK 6.26） | DAZ 3D 的 SDK 许可 | 编译插件时只用到 SDK 的头文件和宏，SDK 本身不放进仓库、不随包分发。 |
 | Qt 6（Core、Gui、Widgets 等） | LGPL-3.0 | 插件运行时链接 DAZ Studio 自带的 Qt 库，发布包不含 Qt。 |
-| Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dazblender_mcp` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
+| Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `ropeway` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
+| Ferry（DazBlenderBridge）的 DAZ 脚本 | GPL-3.0-or-later | `export_to_blender`、`load_from_blender`（以及用到它们的 `send_to_blender`、`send_to_daz`）在 DAZ 端调用用户另装的 Ferry 脚本，发布包不含它们。 |
 
-| DazBlenderBridge | GPL-3.0-or-later | `export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender` 四个工具调用用户另装的 DazBlenderBridge，发布包不含它。 |
+## 编进 dbmcp.exe、Blender 扩展和 DAZ 插件的组件
 
-## 编进 dbmcp.exe、mailbox.pyd 和 DAZ 插件的组件
-
-MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的信箱模块 `mailbox.pyd`，以及 DAZ 插件 `dsp_Ropeway.dll` 里的信箱库，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `mailbox.pyd` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
+MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的编译模块 `dbb_format`（`dbb_format.pyd` 和 `dbb_format.abi3.so`），以及 DAZ 插件 `dsp_Ropeway.dll` 里的信箱库，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `dbb_format` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
 
 | crate | 版本 | 许可 |
 |---|---|---|
@@ -55,7 +54,8 @@ MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的信箱模块 `mai
 
 以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later，发布名 Ferry），各文件开头注明了来源，许可声明里另带 Ferry 的版权行：
 
-- DazBlender 根目录的 `crates/mailbox`（编进 `dbmcp.exe`、随 Blender 扩展分发的 `mailbox.pyd`，经 `crates/mailbox-c` 编进 DAZ 插件）：信箱的写入、在线和认领规则，来自它当时的 `src/dbb_format/mailbox.py`。2026-12-23 起两边共用这一份（根目录规划第 69 项）。
+- DazBlender 根目录的 `crates/mailbox`（编进 `dbmcp.exe`、Blender 扩展的 `dbb_format`，经 `crates/mailbox-c` 编进 DAZ 插件）：信箱的写入、在线和认领规则，来自它当时的 `src/dbb_format/mailbox.py`。2026-12-23 起两边共用这一份（根目录规划第 69 项）。
+- DazBlender 根目录的 `blender/ropeway`（Blender 扩展）：2026-12-23 起是两边合成的一个扩展（根目录规划第 71 项），搬运内容的模块来自 Ferry 的 `dbb_bridge`，`ai/` 来自本项目的 `dazblender_mcp`。
 - DazBlender 根目录的 `crates/win`（编进 `dbmcp.exe`）：Windows 调用（注册表、进程、UAC、事件日志等）。2026-12-18 起两边共用这一份（根目录规划第 57 项），由本项目的 `rust/src/win.rs` 和 Ferry 安装程序、两边 xtask 里的几份合成。
 
 仓库里另有几个构建和测试脚本改写自 DazBlenderBridge，不随发布包分发。

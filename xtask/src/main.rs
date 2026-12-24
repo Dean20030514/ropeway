@@ -33,8 +33,6 @@ mod fake;
 mod license_headers;
 #[cfg(windows)]
 mod live;
-#[cfg(windows)]
-mod pyd;
 mod pymodule;
 mod release;
 mod side;
@@ -64,10 +62,9 @@ for the side whose folder it is run in, mcp\\ or bridge\\; at the repository roo
   check [--only-this-python] [--require-blender]
       the programs and modules the tests need built, cargo test, then every tests/test_*.py with this Python and the
       Python inside Blender 5.2 and 5.3 (--require-blender: fails without one of them)
-  build-blender-ext [--out <folder>] [--zip] [--debug]
-      the Blender extension into <folder>/dazblender_mcp or <folder>/dbb_bridge (default: the side's build/), its
-      module built; --zip: Blender 5.3 checks and zips it into the side's dist/ (heavy); --debug: with the debug build
-      of mcp's mailbox module
+  build-blender-ext [--out <folder>] [--zip]
+      the Blender extension, the same from any folder, into <folder>/ropeway (default: build/ at the root), its module
+      built; --zip: Blender 5.3 checks it, zips it into dist/ at the root and loads that zip (heavy)
   build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]
       the Daz plugin and its tests (heavy; Windows, Visual Studio 2026)
   build-release [--no-blender-build]
@@ -94,7 +91,7 @@ mcp's (Windows):
 
 Ferry's:
   pymodule
-      crates/dbb-format-py built into src/dbb_format.pyd (Windows) or src/dbb_format.abi3.so (Linux)
+      crates/dbb-format-py built into bridge/src/dbb_format.pyd (Windows) or dbb_format.abi3.so (Linux)
   blender-run [--version 5.2|5.3|all] <script.py> [-- args...]
       a script in headless Blender with a throwaway profile, the extension assembled for it (heavy)
   synth call <function> | constants | bvh <file> | package cameras|lights <folder> | phone [options]

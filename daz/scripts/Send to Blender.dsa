@@ -8,7 +8,7 @@
 // Iray's environment and tone mapper, as an exchange
 // package that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/Ropeway) or a custom action.
-// When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
+// When Blender listens (its 3D View sidebar > Ropeway > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
 // animation, simulation, poseOnly, allCameras, allLights, send, mailbox, contentDirs } to DzScript.execute(); nothing
@@ -302,7 +302,7 @@
             return link.replyText(l.reply) + (l.reply.ok ? "" : "\n" + manual) + versions;
         }
         if (l.state === "not_listening") {
-            return "Blender is not listening (3D View sidebar > Daz > Listen for Daz Studio).\n" + manual;
+            return "Blender is not listening (3D View sidebar > Ropeway > Listen for Daz Studio).\n" + manual;
         }
         if (l.state === "withdrawn") {
             return "Blender did not answer within " + (link.CLAIM_WAIT_MS / 1000) + " s.\n" + manual + versions;

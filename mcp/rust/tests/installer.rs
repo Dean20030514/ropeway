@@ -521,7 +521,7 @@ fn sandbox_needs_every_outside_location_redirected() {
     fs::create_dir_all(pf.join("Blender Foundation").join("Blender 5.3").join("5.3")).unwrap();
     fs::write(pf.join("Blender Foundation").join("Blender 5.3").join("blender.exe"), "").unwrap();
     let package = temp(&mut dirs, "dbmcp-pkg ");
-    write(&package.join("blender").join("dazblender_mcp-0.2.0.zip"), "");
+    write(&package.join("blender").join("ropeway-0.2.0.zip"), "");
     let common = [a("install"), a("--yes"), a("--home"), a(&home), a("--program-files"), a(&pf), a("--package"),
         a(&package), a("--test-running"), a("")];
     let cases = [(["--skip", "blender,daz", "--clients", "claude"].as_slice(), environ(&home, None, false, &[&bin]),
@@ -914,8 +914,7 @@ impl Setup {
         let server = home.join(".dazblendermcp").join("server");
         let installed = server.join("dbmcp.exe");
         let version = version();
-        let blender = json!({"installed": true, "enabled": true, "version": version, "folder": "x", "ferry": "0.3.0",
-            "ferry_installed": true});
+        let blender = json!({"installed": true, "enabled": true, "version": version, "folder": "x", "old": []});
         let bin = stub_bin(&mut dirs);
         let env = environ(&home, Some(&claude), true, &[&bin]);
         let common = vec![a("--home"), a(&home), a("--program-files"), a(&pf), a("--daz-plugins"), a(&plugins),
@@ -1027,10 +1026,10 @@ fn sac_block(s: &Setup) -> String {
     ci_block(s, SAC_POLICY, 60.0, None, None).0
 }
 
-/// Plan item 42: Blender's extension folder holds its mailbox module, and Code Integrity blocked that file.
+/// Plan item 42: Blender's extension folder holds its compiled module, and Code Integrity blocked that file.
 fn blocked_module(s: &mut Setup) {
     let folder = s.temp();
-    let module = folder.join("dazblender_mcp").join("dbmcp").join("mailbox.pyd");
+    let module = folder.join("ropeway").join("dbb_format.pyd");
     write(&module, "a module");
     s.blender["folder"] = json!(pstring(&folder));
     s.ci = Some(vec![ci_block(s, SAC_POLICY, 60.0, None, Some(&module)).0]);
@@ -1104,11 +1103,11 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             s.blender["enabled"] = json!(false);
         }), "Blender 5.3：没装扩展", "装了新版本的 Blender 后要再运行一次"),
         ("Blender 5.3's extension is off", change(|s| s.blender["enabled"] = json!(false)), "Blender 5.3：扩展装了但没启用",
-            "启用 DazBlenderMCP"),
+            "启用 Ropeway"),
         ("Blender 5.3 has an older extension", change(|s| s.blender["version"] = json!("0.1.0")),
             "Blender 5.3：扩展是 0.1.0，服务器是 ", "关掉 Blender 后运行 install.cmd"),
-        ("Blender 5.3 has a Ferry too old", change(|s| s.blender["ferry"] = json!("0.1.5")),
-            "Blender 5.3：Ferry 0.1.5 太旧，互传要 0.2.0 起", "在这个 Blender 里装 Ferry 0.3.0"),
+        ("Blender 5.3 still has both old extensions", change(|s| s.blender["old"] = json!(["dazblender_mcp", "dbb_bridge"])),
+            "Blender 5.3：旧扩展 Ferry、DazBlenderMCP 还启用着", "卸载 Ferry、DazBlenderMCP，再重启 Blender"),
         ("the Daz plugin is not there", change(|s| fs::remove_file(s.plugins.join(DLL)).unwrap()),
             "DAZ Studio 插件：没有安装", "关掉 DAZ Studio 后运行 install.cmd"),
         ("an old Daz plugin is there too", change(|s| write(&s.plugins.join("dsp_DazBlenderBridge.dll"), "old")),
@@ -1125,7 +1124,7 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             "被应用控制策略 Contoso & Lockdown 拦下", "请管理员放行这个文件"),
         ("an unnamed policy blocked the Daz plugin", change(|s| s.ci = Some(vec![ci_block(s, "", 60.0, None, None).0])),
             "被Windows 的应用控制拦下", "是别的应用控制策略的话，请管理员放行"),
-        ("Smart App Control blocked Blender's mailbox module", change(blocked_module),
+        ("Smart App Control blocked Blender's compiled module", change(blocked_module),
             "被智能应用控制拦下，Blender 载入不了它，这个 Blender 不会监听", "之后重开 Blender"),
     ]
 }
@@ -1135,12 +1134,8 @@ fn notes() -> Vec<(&'static str, Change, &'static str, &'static str)> {
     vec![
         ("Ferry 0.2 in Daz", change(|s| s.ferry_daz("0.2.1")), "! DAZ Studio（",
             "Ferry 0.2.1。互传能用；只送姿势或滑杆（update）要 0.3.0 起"),
-        ("Ferry's extension off", change(|s| s.blender["ferry"] = Value::Null), "! Blender 5.3：Ferry 的扩展装了但没启用", ""),
-        ("no Ferry anywhere", change(|s| {
-            s.blender["ferry"] = Value::Null;
-            s.blender["ferry_installed"] = json!(false);
-            fs::remove_file(&s.ferry_script).unwrap();
-        }), "– Blender 5.3：没有 Ferry（DazBlenderBridge）", ""),
+        ("no Ferry in Daz", change(|s| fs::remove_file(&s.ferry_script).unwrap()),
+            "– DAZ Studio：没有 Ferry（DazBlenderBridge）", ""),
         ("a Daz with an older plugin listens", change(|s| s.listen("0.1.0")), "! DAZ Studio（pid 4242）在监听，但插件是 0.1.0",
             "：重开 DAZ Studio"),
         ("Smart App Control on", change(|s| s.sac = Some("1".into())), "! Windows 的智能应用控制开着", "dbmcp.exe 也可能被拦"),
@@ -1172,7 +1167,7 @@ fn all_fine() {
     for start in [format!("✓ 服务器 {version}：与发布包里的相同"), "✓ Claude Code：daz 和 blender 已登记".into(),
         "✓ Claude 桌面版：daz 和 blender 已登记".into(), "✓ Codex：daz 和 blender 已登记".into(),
         "✓ Cursor（Grok Build）：daz 和 blender 已登记".into(), "✓ dsh：daz 和 blender 已登记".into(),
-        format!("✓ Blender 5.3：扩展 {version} 已安装并启用"), "✓ Blender 5.3：Ferry 0.3.0".into(),
+        format!("✓ Blender 5.3：扩展 {version} 已安装并启用"),
         "✓ DAZ Studio 插件：已安装".into(), "✓ DAZ Studio（".into(), "✓ DAZ Studio（pid 4242）在监听".into(),
         "– Blender：现在没有在监听".into()] {
         assert!(lines.iter().any(|x| x.starts_with(&start)), "{start}\n{shown}");

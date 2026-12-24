@@ -5,7 +5,7 @@
 
 //! Plan item 51 acceptance, Blender side (protocol/SPEC.md rule B22, with B14, S9 and S10).
 //!
-//! `cargo xtask accept blender 51 [--package <folder>] [--versions 5.2,5.3] [--bridge <repo>]`
+//! `cargo xtask accept blender 51 [--package <folder>] [--versions 5.2,5.3]`
 //!
 //! Blenders as crate::accept::blender5 starts them. The package is item 5a's Genesis 9 (pkg-mcp of the newest run of
 //! `cargo xtask accept daz 5a`, or --package), imported with import_daz_package; then the scene is set to 30 fps,
@@ -28,13 +28,13 @@
 //!   export: apply_motion given the figure's mesh, then export_to_daz with pose and animation (item 5d's measure): the
 //!       timeline of the motion's frames, a value at every frame, the files DazBlenderBridge's plan_export builds,
 //!       valid for its validator (--strict).
-//! Writes work/blender-runs/item51-<time>/check.json, record.json (with DazBlenderBridge's commit) and handoff.json
-//! (the last version's package, for `cargo xtask accept daz 51`).
+//! Writes work/blender-runs/item51-<time>/check.json, record.json (with the repository's commit) and handoff.json (the
+//! last version's package, for `cargo xtask accept daz 51`).
 //!
 //! Undo bookkeeping as in crate::accept::scene: run_blender_python pushes an undo step of its own after its code.
 
 use super::blender5::{
-    Options, Step, T5, bridge_synth, busy_seen, catalog_order, listed, literal, newest, options, scene, window_run,
+    Options, Step, T5, TRANSFER, busy_seen, catalog_order, listed, literal, newest, options, scene, synth, window_run,
     write_record,
 };
 use super::blender5b::{ARMATURE, MESH, compare, export, normpath, read_manifest, state5b, tester};
@@ -55,8 +55,6 @@ const JOINTS: i64 = 52; // mixamo_skeleton's
 const FRAMES: i64 = 24; // random_motion's default
 // the hip's location keyed before the motion: one key inside its frames, one after them
 const PLANTED: [(i64, [f64; 3]); 2] = [(3, [0.05, 0.02, -0.03]), (200, [0.01, -0.02, 0.04])];
-// this repository's bridge module, found by its name's end
-const OURS: &str = "next(m for n, m in sys.modules.items() if n.endswith('.dazblender_mcp.bridge'))";
 
 // item 5d's state with the rotation modes and the hip's keys at the planted frames
 const STATE51: &str = r#"
@@ -187,8 +185,7 @@ fn prepare(t: &mut T5) {
     let folder = t.t.inst.folder.join("motion");
     fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let (walk, broken, txt) = (folder.join("walk.bvh"), folder.join("broken.bvh"), folder.join("walk.txt"));
-    let made = bridge_synth(&t.bridge, &["bvh", &path_text(&walk)])
-        .unwrap_or_else(|| panic!("Problem: {} has no `cargo xtask synth` (its plan item 29.4)", t.bridge.display()));
+    let made = synth(&["bvh", &path_text(&walk)]);
     let made: Value = serde_json::from_str(&made).unwrap_or(json!(made));
     for (path, text) in [(&broken, "HIERARCHY\nROOT mixamorig:Hips\n{\n  OFFSET 0 0\n"), (&txt, "not a motion\n")] {
         fs::write(path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -267,13 +264,13 @@ fn rollback(t: &mut T5) {
             py_eq(&back, &s_before), first(diff(&s_before, &back, ""), 8));
         // negative control: without the keys put back, that failure leaves them as DazBlenderBridge wrote them
         let s2 = t.state(0, false);
-        t.py(&format!("import sys\n_o = {OURS}\n_o._dbmcp_saved = _o.Keys.restore\n_o.Keys.restore = lambda self: []\nTrue"));
+        t.py(&format!("import sys\n_o = {TRANSFER}\n_o._dbmcp_saved = _o.Keys.restore\n_o.Keys.restore = lambda self: []\nTrue"));
         let mut seen = (false, String::new(), Value::Null);
         finally(t, |t| {
             let f = refused(t, args(t, json!({})), &["planted after the keys"], "failed");
             seen = (f.0, f.1, t.state(0, false));
         }, |t| {
-            t.py(&format!("import sys\n_o = {OURS}\n_o.Keys.restore = _o._dbmcp_saved\ndel _o._dbmcp_saved\nTrue"));
+            t.py(&format!("import sys\n_o = {TRANSFER}\n_o.Keys.restore = _o._dbmcp_saved\ndel _o._dbmcp_saved\nTrue"));
         });
         let (ok, text, s3) = seen;
         t.check("negative control: with Keys.restore doing nothing, that failure leaves the keys changed",
@@ -417,7 +414,7 @@ fn export_motion(t: &mut T5) {
         py_eq(at(&cmp, "files"), &json!(1)) && !truthy(at(&cmp, "wrong")) && truthy(at(&cmp, "assets_same"))
             && py_eq(at(&cmp, "timeline"), &tl),
         cmp);
-    let (code, out) = validate_in(&t.bridge, &t.t.inst.folder, &py_str(at(&e, "folder")));
+    let (code, out) = validate_in(&t.t.inst.folder, &py_str(at(&e, "folder")));
     t.check("DazBlenderBridge's validator accepts the package (--strict)", code == Some(0), json!(out));
     t.packages.insert("motion".into(), at(&e, "manifest").clone());
     t.carry.insert("timeline".into(), tl);
@@ -426,7 +423,7 @@ fn export_motion(t: &mut T5) {
 // ---------------------------------------------------------------- the run
 
 fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, handoff: &mut Option<Value>, v: &str) {
-    window_run(run, opts, record, v, "accept_item51", |run, client, inst, label, record| {
+    window_run(run, record, v, "accept_item51", |run, client, inst, label, record| {
         let tools = listed(client);
         let props = properties(&tools, "apply_motion");
         let wanted = ["file", "figure", "in_place", "frame_start", "frame_end", "bones", "preview"];
@@ -456,25 +453,26 @@ fn version(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, hando
     });
 }
 
-/// DazBlenderBridge's commit and its uncommitted changes under blender/ and src/ (what the scene installs).
-fn bridge_commit(opts: &Options) -> Value {
+/// The repository's commit and its uncommitted changes to what the extension is built from (what the scene installs).
+fn extension_commit() -> Value {
     let git = |a: &[&str]| {
-        Command::new("git").arg("-C").arg(&opts.bridge).args(a).output().ok()
+        Command::new("git").arg("-C").arg(crate::util::root()).args(a).output().ok()
             .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
-    json!({"commit": git(&["rev-parse", "--short", "HEAD"]), "changes": git(&["status", "--porcelain", "--", "blender", "src"])})
+    let changes = git(&["status", "--porcelain", "--", "blender", "bridge/crates", "crates/mailbox"]);
+    json!({"commit": git(&["rev-parse", "--short", "HEAD"]), "changes": changes})
 }
 
 pub fn main(args: Vec<String>) -> u8 {
     let no_package = "no package: run cargo xtask accept daz 5a first, or give --package <folder>";
-    let opts = match options(args, newest("Item5a", "pkg-mcp"), no_package, "blender/dbb_bridge/motion.py") {
+    let opts = match options(args, newest("Item5a", "pkg-mcp"), no_package) {
         Ok(o) => o,
         Err(code) => return code,
     };
     let mut run = Run::new("item51", &scene());
     let mut record = Map::new();
     record.insert("package".into(), json!(path_text(&opts.package)));
-    record.insert("bridge".into(), bridge_commit(&opts));
+    record.insert("extension".into(), extension_commit());
     println!("package: {}", opts.package.display());
     let mut handoff = None;
     let code = run.guarded(true, |run| {

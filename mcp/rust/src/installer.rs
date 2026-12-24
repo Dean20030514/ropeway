@@ -9,8 +9,10 @@
 //! Each step changes only what it owns:
 //! - the registrations named `daz` and `blender`. An older registration under the same name, such as DazScriptServer's
 //!   daz-mcp-server or this project's Python server, is replaced (user decision 2026-12-07).
-//! - the extension `dazblender_mcp`, the plugin `dsp_Ropeway.dll`, and `~/.dazblendermcp`. Ferry installs the same
-//!   plugin (root plan item 70); it is refused while one of the two DLLs it replaced is there.
+//! - the extension `ropeway`, the plugin `dsp_Ropeway.dll`, and `~/.dazblendermcp`. Ferry installs the same two (root
+//!   plan items 70 and 71). The plugin is refused while one of the two DLLs it replaced is there; the extension does
+//!   nothing while one of the two it replaced is enabled: named here, removed by the user (by the installer from root
+//!   plan item 72 on).
 //!
 //! Configuration files:
 //! - A file is backed up before its first change of the day.
@@ -37,7 +39,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NAMES: [&str; 2] = ["daz", "blender"]; // the registered server names, one per app (`--app`)
 const EXE: &str = "dbmcp.exe";
 const OLD_SERVER_SCRIPT: &str = "dbmcp_server.py"; // the Python server, 0.2.0 and earlier
-const EXT_ID: &str = "dazblender_mcp";
+const EXT_ID: &str = "ropeway";
+/// The two extensions it replaced (blender/ropeway/__init__.py OLD_EXTENSIONS): (id, the name the user knows)
+const OLD_EXTENSIONS: [(&str, &str); 2] = [("dbb_bridge", "Ferry"), ("dazblender_mcp", "DazBlenderMCP")];
 pub const DLL: &str = "dsp_Ropeway.dll";
 /// The two plugins it replaced (Ferry's and ours, 0.4.0 and 0.2.0): Daz Studio cannot have them beside it, they
 /// register the same actions and answer the same requests. Until root plan item 72 their own uninstallers go first.
@@ -55,10 +59,10 @@ const CI_BLOCKED: u32 = 3077; // "did not meet the signing level requirements or
 const CI_LOOKED_AT: usize = 200; // the newest block events the self-check reads
 const SAC_POLICY: &str = "VerifiedAndReputable"; // how Smart App Control's policy names start (…Desktop: enforcing)
 
-/// What a Blender's profile holds: our extension (installed, enabled, its version) and Ferry's (`ferry`: its exporter's
-/// PLUGIN_VERSION, or its manifest's version, when enabled; `ferry_installed` when it is in user_default or enabled).
+/// What a Blender's profile holds: our extension (installed, enabled, its version) and `old`, the ids of the extensions
+/// it replaced (OLD_EXTENSIONS) that are enabled.
 const BLENDER_SCRIPT: &str = r#"
-import bpy, json, os, sys, tomllib
+import bpy, json, os, tomllib
 d = bpy.utils.user_resource('EXTENSIONS', path='user_default')
 def version(folder):
     try:
@@ -67,17 +71,11 @@ def version(folder):
     except (OSError, ValueError):
         return None
 addons = bpy.context.preferences.addons.keys()
-ferry = [k for k in addons if k == 'dbb_bridge' or k.endswith('.dbb_bridge')]
-module = sys.modules.get(ferry[0]) if ferry else None
-ferry_version = None
-if module is not None:
-    ferry_version = getattr(getattr(module, 'exporter', None), 'PLUGIN_VERSION', None) or version(
-        os.path.dirname(getattr(module, '__file__', '') or ''))
 print('DBMCP-STATE ' + json.dumps({
-    'enabled': 'bl_ext.user_default.dazblender_mcp' in addons,
-    'installed': os.path.isfile(os.path.join(d, 'dazblender_mcp', 'blender_manifest.toml')),
-    'version': version(os.path.join(d, 'dazblender_mcp')), 'folder': d,
-    'ferry': ferry_version, 'ferry_installed': bool(ferry) or os.path.isdir(os.path.join(d, 'dbb_bridge'))}))
+    'enabled': 'bl_ext.user_default.ropeway' in addons,
+    'installed': os.path.isfile(os.path.join(d, 'ropeway', 'blender_manifest.toml')),
+    'version': version(os.path.join(d, 'ropeway')), 'folder': d,
+    'old': [i for i in ('dbb_bridge', 'dazblender_mcp') if any(k.rpartition('.')[2] == i for k in addons)]}))
 "#;
 
 fn blender_state_expr() -> String {
@@ -1535,6 +1533,18 @@ fn blender_state(env: &Env, version: (u32, u32), exe: &Path) -> Step<Value> {
     refused(format!("读不到 {} 的扩展状态：{}", show(exe), tail(&r, 600)))
 }
 
+/// While extensions ours replaced are enabled in a Blender (its state's `old`): what is wrong, and what to do.
+fn old_extensions(state: &Value) -> Option<(String, String)> {
+    let ids = state["old"].as_array()?;
+    let names: Vec<&str> =
+        OLD_EXTENSIONS.iter().filter(|(id, _)| ids.iter().any(|i| i == id)).map(|(_, name)| *name).collect();
+    let names = Some(names.join("、")).filter(|n| !n.is_empty())?;
+    Some((
+        format!("旧扩展 {names} 还启用着，Ropeway 扩展在它停用前不工作"),
+        format!("在 Blender 的 编辑 > 偏好设置 > 扩展 里卸载 {names}，再重启 Blender"),
+    ))
+}
+
 fn blender_guard(env: &Env) -> Step<()> {
     if env.sandbox && var("BLENDER_USER_RESOURCES").is_none() {
         return refused("测试模式（--home）下要同时设 BLENDER_USER_RESOURCES，否则会装进真实的 Blender 配置");
@@ -1579,6 +1589,9 @@ fn install_blender(env: &Env, package: &Path, blenders: &[((u32, u32), PathBuf)]
             return refused(format!("{} 没装上扩展（{}）：{}", label_of(*v), state, tail(&r, 600)));
         }
         notes.push(format!("{}：已安装并启用（{}）", label_of(*v), plain(&state["folder"])));
+        if let Some((what, next)) = old_extensions(&state) {
+            notes.push(format!("{}：{what}：{next}", label_of(*v)));
+        }
     }
     Ok(notes)
 }
@@ -1595,6 +1608,9 @@ fn uninstall_blender(env: &Env, blenders: &[((u32, u32), PathBuf)]) -> Step<Vec<
             return refused(format!("{} 的扩展没删掉：{}", label_of(*v), tail(&r, 600)));
         }
         notes.push(label_of(*v));
+    }
+    if !notes.is_empty() {
+        notes.push("Ferry 用的也是这个扩展：还要用它时，重新运行它的 install.cmd".to_string());
     }
     Ok(notes)
 }
@@ -2132,7 +2148,8 @@ fn check_client(env: &Env, report: &mut Report, client: Client) {
     }
 }
 
-/// Ferry (DazBlenderBridge) on one side: needed by the link tools only.
+/// Ferry's (DazBlenderBridge's) scripts in Daz Studio: needed by the link tools only. Its end in Blender is part of the
+/// extension.
 fn check_ferry(report: &mut Report, where_: &str, version: Option<&str>, fix: &str) {
     match version {
         None => report.add(
@@ -2168,29 +2185,21 @@ fn check_blender(env: &Env, report: &mut Report, blenders: &[((u32, u32), PathBu
         } else if !truthy(&s["enabled"]) {
             report.fail(
                 format!("{label}：扩展装了但没启用"),
-                "在 Blender 的 编辑 > 偏好设置 > 扩展 里启用 DazBlenderMCP，或运行 install.cmd",
+                "在 Blender 的 编辑 > 偏好设置 > 扩展 里启用 Ropeway，或运行 install.cmd",
             );
+        } else if let Some((what, next)) = old_extensions(&s) {
+            report.fail(format!("{label}：{what}"), next);
         } else if let Some(server) = version.filter(|sv| s["version"].as_str() != Some(*sv)) {
             report.fail(format!("{label}：扩展是 {ext}，服务器是 {server}"), "关掉 Blender 后运行 install.cmd");
         } else {
             report.add(Kind::Ok, format!("{label}：扩展 {ext} 已安装并启用"), &[]);
         }
-        // plan item 42: the extension's mailbox module is a DLL that Code Integrity may block
-        let module = Path::new(s["folder"].as_str().unwrap_or_default()).join(EXT_ID).join("dbmcp").join("mailbox.pyd");
+        // plan item 42: the extension's compiled module is a DLL that Code Integrity may block
+        let module = Path::new(s["folder"].as_str().unwrap_or_default()).join(EXT_ID).join("dbb_format.pyd");
         if truthy(&s["installed"]) && module.is_file() {
-            let what = format!("{label}：扩展的邮箱模块 mailbox.pyd");
+            let what = format!("{label}：扩展的编译模块 dbb_format.pyd");
             let lost = "这个 Blender 不会监听，Blender 这边的工具都用不了";
             check_blocked(env, report, &module, &Loaded { label: &what, host: "Blender", lost });
-        }
-        let ferry = s["ferry"].as_str().filter(|f| !f.is_empty());
-        if truthy(&s["ferry_installed"]) && ferry.is_none() {
-            report.add(
-                Kind::Note,
-                format!("{label}：Ferry 的扩展装了但没启用，互传用不了；要用时在偏好设置 > 扩展 里启用"),
-                &[],
-            );
-        } else {
-            check_ferry(report, &label, ferry, "在这个 Blender 里装 Ferry 0.3.0 或更新的版本");
         }
     }
 }
@@ -2260,7 +2269,7 @@ struct Loaded<'a> {
 }
 
 /// Plan item 29b: Code Integrity blocked an installed DLL (an event 3077 naming it, from when the file was put there
-/// on), so its program could not load it: the Daz plugin, or the Blender extension's mailbox.pyd (plan item 42).
+/// on), so its program could not load it: the Daz plugin, or the Blender extension's dbb_format.pyd (plan item 42).
 /// Smart App Control's blocks no longer apply once it is off.
 fn check_blocked(env: &Env, report: &mut Report, dll: &Path, what: &Loaded<'_>) {
     // a copy keeps the package's modification time; its creation time is when the install wrote it
@@ -2613,10 +2622,11 @@ model = \"gpt-6-mini\"
 
     #[test]
     fn blender_state_is_the_python_expression() {
-        // what installer.py passed to Blender (0.2.0), pinned so the script and its quoting stay as measured
+        // as installer.py passed it to Blender (0.2.0), pinned so the script and its quoting stay as measured
         let expr = blender_state_expr();
-        assert!(expr.starts_with("exec(\"\\nimport bpy, json, os, sys, tomllib\\nd = bpy.utils.user_resource("));
-        assert!(expr.ends_with("os.path.isdir(os.path.join(d, 'dbb_bridge'))}))\\n\")"));
+        assert!(expr.starts_with("exec(\"\\nimport bpy, json, os, tomllib\\nd = bpy.utils.user_resource("));
+        assert!(expr.ends_with("if any(k.rpartition('.')[2] == i for k in addons)]}))\\n\")"));
+        assert!(OLD_EXTENSIONS.iter().all(|(id, _)| expr.contains(&format!("'{id}'"))) && expr.contains(EXT_ID));
         assert!(!expr.contains('\n'));
     }
 

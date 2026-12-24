@@ -25,16 +25,16 @@ and what the Blender extension ships, uses the standard library only; run it wit
 
 | When | Command |
 |---|---|
-| Before every commit | `cargo xtask check` (builds `dbmcp.exe` and the mailbox module `src\dbmcp\mailbox.pyd` and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
-| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `..\target\debug\dbmcp.exe`), `cargo test -p dbmcp -p dazblender-mailbox -p dbmcp-pyd`; the tools' own: `cargo test -p xtask` |
-| One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (the tests import `src\dbmcp\mailbox.pyd`: run `cargo xtask check` once first) |
+| Before every commit | `cargo xtask check` (builds `dbmcp.exe` and the extension's module `dbb_format` (`..\bridge\src\dbb_format.pyd`) and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
+| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `..\target\debug\dbmcp.exe`), `cargo test -p dbmcp -p dazblender-mailbox`; the tools' own: `cargo test -p xtask` |
+| One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (the tests import `..\bridge\src\dbb_format.pyd`: run `cargo xtask pymodule` first) |
 | Run the server by hand | `..\target\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]` |
 | Claude Code end to end (plan item 1 acceptance) | `cargo xtask claude-code-check [--app daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
 | Build the Daz plugin and run its C++ tests (heavy) | `cargo xtask build-daz-plugin` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `..\build\daz-plugin\Release`; builds only, never installs) |
 | One run in an isolated Daz (heavy) | `cargo xtask daz-run --script <file.dsa> --instance <Name> [--then <check.py>] [--no-listen] [--repo-scripts] [--bridge-scripts ..\daz\scripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
-| Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>] [--zip] [--debug]` (into `build\dazblender_mcp`, with the release `mailbox.pyd` and its build id `mailbox.build`, `--debug` the debug one; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
-| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `..\daz\plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe and in `mailbox.pyd` (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
+| Assemble the Blender extension (both sides') | `cargo xtask build-blender-ext [--out <folder>] [--zip]` (from `..\blender\ropeway` into `..\build\ropeway`, with the release `dbb_format.pyd` and its build id `dbb_format.build`; `--zip` validates and builds `..\dist\ropeway-<version>.zip` with Blender 5.3 and tries it in a throwaway profile; never installs into the user's) |
+| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `..\daz\plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe and in `dbb_format.pyd` (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `..\target\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,claude-desktop,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. Claude desktop's folders are then looked for under `<home>\AppData`. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`, `--test-desktop`, `--test-ci-events`) |
 | Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout serde_json's pretty printer writes; `rust/tests/tool_definitions.rs` checks it, the form and the budget); a changed argument also needs `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package dbmcp --test tool_definitions` |
 
@@ -46,15 +46,16 @@ Studio or Blender in `rust/tests/common/` (plan item 37); `tests/test_*.py` test
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 
-- The mailbox is the root's crate `..\crates\mailbox` (records, files, the listening side), built into `dbmcp.exe` and,
-  through PyO3 (`pyd/`, abi3 for Python 3.13 and later), into the Blender extension's `mailbox.pyd`. PyO3 is used in `pyd/`
-  only: `cargo tree -p dbmcp` must not show it. `src/dbmcp/__init__.py` (`ToolError`, `text`, `image`, the loader
-  `load_mailbox()`) and `pyrun.py` go into the extension's `dbmcp/` with the module: Python 3.13 (Blender 5.2/5.3 ship
-  3.13.13), relative imports only, no `bpy`. `cargo xtask check` runs every test on that Python.
-- Windows cannot delete a loaded `.pyd`, and a Python process keeps the module it loaded: `cargo xtask check` moves a
-  loaded `src\dbmcp\mailbox.pyd` aside (`mailbox.pyd.oldN`), and an extension updated in a running Blender (measured
-  2026-12-17 on 5.2.6 and 5.3.1: the new files are installed, the old module stays loaded) compares the loaded build
-  with `mailbox.build` and asks for a restart instead of listening.
+- The mailbox is the root's crate `..\crates\mailbox` (records, files, the listening side), built into `dbmcp.exe` and
+  into the Blender extension's `dbb_format` (`mailbox` in it; `..\bridge\crates\dbb-format-py`, the only crate with
+  PyO3: `cargo tree -p dbmcp` must not show it).
+- The Blender tools are `..\blender\ropeway\ai` (root plan item 71): `pyrun.py` and `ai/__init__.py` (`ToolError`,
+  `text`, `image`) are tested outside Blender, so no `bpy` in them; Python 3.13 (Blender 5.2/5.3 ship 3.13.13), relative
+  imports only. What imports, exports or applies motions for Ferry's side is called directly (`ai/transfer.py`).
+- Windows cannot delete a loaded `.pyd`, and a Python process keeps the module it loaded: an extension updated in a
+  running Blender (measured 2026-12-17 and 2026-12-23 on 5.2.6 and 5.3.1: the new files are installed, the old module
+  stays loaded, importing it again gives the old one without an error) compares the loaded build with
+  `dbb_format.build` and asks for a restart instead of working.
 - A change to the server's behaviour changes `protocol/SPEC.md` with it, one to the mailbox `..\spec\MAILBOX.md`: its
   record tables must match `RECORDS` in `..\crates\mailbox\src\records.rs` (its test `records_match_the_spec`), and every
   numbered rule of both needs a test that names it (`rule M7`); `xtask/src/spec_sync.rs` (a test of `cargo test -p
@@ -146,8 +147,8 @@ specifications and MCP tool names and descriptions are English.
 - 2026-12-16 (plan-history.md "已答复（2026-12-16，本轮选题）"): no release work (version numbers, the release
   package, the GitHub repository, tags, code signing, public CI) until the user asks for a release; plan items 16 and
   38 are paused. The
-  extension's `records.py` and `mailbox.py` are to become Rust (a `.pyd`, plan item 42; PyO3 and its crates are
-  allowed in that crate only), as are the Daz plugin's mailbox core (a static library, item 43) and the release `.cmd`
+  extension's `records.py` and `mailbox.py` are to become Rust (a `.pyd`, plan item 42; its crate joined Ferry's
+  `dbb-format-py` in root plan item 71), as are the Daz plugin's mailbox core (a static library, item 43) and the release `.cmd`
   files (`dbmcp.exe`, item 44); `dbmcp.exe` keeps the three crates, and `pyrun.py` stays Python. Until each item
   lands, the code stays as it is and the rules above apply. Item 42 landed on 2026-12-17; items 43 and 44 are now the
   root plan's items 69 and 72.

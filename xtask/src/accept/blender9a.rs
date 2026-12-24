@@ -14,7 +14,7 @@
 //!             (switched on by the scene script's test timer, as the user would) and from the files on disk, and
 //!             Blender's own undo shows what one undo step takes back. Every guard of the confirmation (S16) has a call
 //!             that it stops.
-//! background: the newest version in background mode (`--command dbmcp`): the four tools without a window.
+//! background: the newest version in background mode (`--command ropeway`): the four tools without a window.
 //! Isolation as in crate::live::blender; every file a Blender writes is in the run folder. The user's Blender profile
 //! folder and the system temp folder's quit.blend are compared before and after. Writes
 //! work/blender-runs/item9a-<time>/check.json.

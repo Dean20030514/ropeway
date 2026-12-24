@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 24 acceptance 3: the installed extension's preferences, set before an upgrade and read after it
-(`accept release --upgrade-from`).
+(`accept release --upgrade-from`, from a release with the extension `ropeway`: root plan item 71).
 
     ROPEWAY_BLENDER_PROFILES=<folder> cargo xtask blender-run --version 5.3 tests/blender/ext_prefs.py -- \
         [--set <dir>] --out <file.json>
@@ -22,7 +22,7 @@ import tomllib
 
 import bpy
 
-KEY = "bl_ext.user_default.dbb_bridge"
+KEY = "bl_ext.user_default.ropeway"
 
 
 def args():
@@ -40,13 +40,13 @@ def main():
         raise RuntimeError("run with ROPEWAY_BLENDER_PROFILES: the installed extension's profile")
     info = {"enabled": KEY in bpy.context.preferences.addons}
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default")
-    manifest = os.path.join(repo, "dbb_bridge", "blender_manifest.toml")
+    manifest = os.path.join(repo, "ropeway", "blender_manifest.toml")
     if os.path.isfile(manifest):
         with open(manifest, "rb") as f:
             info["version"] = tomllib.load(f)["version"]
     root = bpy.utils.user_resource("EXTENSIONS")
     info["copies"] = sum(1 for d, _dirs, files in os.walk(root)
-                         if os.path.basename(d).startswith("dbb_bridge") and "blender_manifest.toml" in files)
+                         if os.path.basename(d).startswith("ropeway") and "blender_manifest.toml" in files)
     prefs = bpy.context.preferences.addons[KEY].preferences if info["enabled"] else None
     if prefs is not None and "set" in a:
         prefs.content_dir = a["set"]

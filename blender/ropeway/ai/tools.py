@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """Blender's tools (protocol/SPEC.md rules B3 to B5), run by listen.py on Blender's main thread.
 
@@ -19,8 +20,7 @@ import bpy
 import imbuf
 import mathutils
 
-from .dbmcp import pyrun
-from .dbmcp import ToolError, image, text
+from . import ToolError, image, pyrun, text
 
 MAX_TEXT = 200  # B3: text from the file
 MAX_PATH = 500
@@ -30,7 +30,7 @@ UNDO_NAME = "DazBlenderMCP script"
 
 
 def _listen():
-    from . import listen  # listen imports this module
+    from .. import listen  # listen imports this module
     return listen
 
 
@@ -478,7 +478,7 @@ def run_blender_python(call):
     listen = _listen()
     if not listen.state["allow_python"]:
         raise ToolError("disabled", "Running Python is off. The user can turn it on in Blender: 3D View sidebar > "
-                                    "MCP > Allow AI Python (This Session).")
+                                    "Ropeway > Allow AI Python (This Session).")
     namespace = {"__name__": "__dbmcp__", "bpy": bpy, "C": bpy.context, "D": bpy.data}
     dirty = []  # B5: per file the code loads, whether the file open before had unsaved changes
 
@@ -519,7 +519,7 @@ def push_undo(message):
 
 
 def handlers():
-    from . import anim, bridge, check, edit, files, modifiers, render, shader, world  # they import this module
+    from . import anim, check, edit, files, modifiers, render, shader, transfer, world  # they import this module
     return {"get_app_info": get_app_info, "get_scene_summary": in_context(get_scene_summary),
             "get_object_details": in_context(get_object_details), "capture_viewport": capture_viewport,
             "run_blender_python": in_context(run_blender_python),
@@ -530,8 +530,8 @@ def handlers():
             "edit_shader": in_context(shader.edit_shader),
             "frame_camera": in_context(edit.frame_camera), "render_image": render.render_image,
             "check_scene": in_context(check.check_scene),
-            "import_daz_package": in_context(bridge.import_daz_package),
-            "export_to_daz": in_context(bridge.export_to_daz),
-            "apply_motion": in_context(bridge.apply_motion),
+            "import_daz_package": in_context(transfer.import_daz_package),
+            "export_to_daz": in_context(transfer.export_to_daz),
+            "apply_motion": in_context(transfer.apply_motion),
             "set_world": in_context(world.set_world), "export_file": in_context(files.export_file),
             "save_file": in_context(files.save_file), "delete_objects": in_context(files.delete_objects)}

@@ -33,7 +33,7 @@ mod bridge;
 mod mcp;
 
 #[cfg(windows)]
-pub use mcp::{crate_version, server_version};
+pub use mcp::crate_version;
 
 /// What the shipped programs are built for, and what THIRD-PARTY-LICENSES.txt lists the crates of.
 const TARGET: &str = "x86_64-pc-windows-msvc";
@@ -71,7 +71,7 @@ fn cmake_versions(text: &str) -> Vec<String> {
 
 /// The `version = "..."` before a TOML file's first table (`table` None) or in the table that starts with the line
 /// `table`.
-fn toml_version(text: &str, table: Option<&str>) -> Option<String> {
+pub fn toml_version(text: &str, table: Option<&str>) -> Option<String> {
     let mut inside = table.is_none();
     for line in text.lines() {
         let line = line.trim();
@@ -125,13 +125,17 @@ fn newest_mtime(folder: &Path) -> Option<SystemTime> {
     files.iter().filter_map(|f| fs::metadata(folder.join(f)).and_then(|m| m.modified()).ok()).max()
 }
 
-/// The side's extension zip of `version`, built now unless `keep` and it is there; Err(exit code), said.
-fn extension_zip(side: Side, version: &str, keep: bool) -> Result<PathBuf, u8> {
-    let zip = side.root().join("dist").join(format!("{}-{version}.zip", blender_ext::id(side)));
+/// The extension's zip, which must be of `version`, built now unless `keep` and it is there; Err(exit code), said.
+fn extension_zip(version: &str, keep: bool) -> Result<PathBuf, u8> {
+    let (zip, found) = (blender_ext::zip_file(), blender_ext::version());
+    if found != version {
+        println!("the Blender extension has version {found}, the package {version}");
+        return Err(2);
+    }
     if keep && zip.is_file() {
         return Ok(zip);
     }
-    match blender_ext::run(side, None, false, true) {
+    match blender_ext::run(None, true) {
         0 if zip.is_file() => Ok(zip),
         0 => {
             println!("the extension build did not leave {}", zip.display());

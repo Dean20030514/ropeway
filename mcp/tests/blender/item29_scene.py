@@ -24,7 +24,7 @@ import bpy
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 DIR = os.environ["ROPEWAY_TEST_DIR"]
-MODULE = "bl_ext.user_default.dazblender_mcp"
+MODULE = "bl_ext.user_default.ropeway"
 
 
 def done(name, value=""):

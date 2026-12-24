@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """Motion files onto Genesis figures (plan item 27): a Mixamo (FBX or BVH) or other BVH animation keyed on an imported
 Genesis 9, 8 or 3 figure's own bones, ready for "Blender to Daz" (plan item 10.2) or Ferry's Rigify rig (10.4).

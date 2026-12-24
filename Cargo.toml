@@ -6,10 +6,10 @@
 # One Cargo workspace for both sides (root plan item 56), with one Cargo.lock; cargo builds into target\
 # (.cargo\config.toml, which also has the `cargo xtask` alias). Commands name their packages (-p), never --workspace,
 # which would unify the other side's dependency features.
-# - mcp\ (DazBlenderMCP): the MCP server and installer (dbmcp.exe in its release package) and the Blender extension's
-#   mailbox.pyd (pyd).
-# - bridge\ (Ferry): the installer (ferry-install.exe), and the exchange format library with its Python module
-#   (dbb_format in the Blender extension) and the test data made with it (dbb-synth, never shipped).
+# - mcp\ (DazBlenderMCP): the MCP server and installer (dbmcp.exe in its release package).
+# - bridge\ (Ferry): the installer (ferry-install.exe), the exchange format library, the Blender extension's compiled
+#   module (dbb-format-py: dbb_format, the format and the mailbox) and the test data made with the library (dbb-synth,
+#   never shipped).
 # - xtask\: the development tools of both sides (root plan item 68.2), never shipped.
 # - crates\: code both sides share (root plan item 57), packages dazblender-*: SHA-256 (dazblender-sha256), zip archives
 #   (dazblender-zip), the Windows calls (dazblender-win), the isolated Daz Studio driver behind `cargo
@@ -19,15 +19,16 @@
 [workspace]
 members = [
     "xtask",
-    "mcp/pyd", "mcp/rust",
+    "mcp/rust",
     "bridge/packaging/installer",
     "bridge/crates/dbb-format", "bridge/crates/dbb-format-py", "bridge/crates/dbb-synth",
     "crates/sha256", "crates/zip", "crates/win", "crates/daz-run", "crates/mailbox", "crates/mailbox-c",
 ]
 resolver = "3"
 
-# Ferry builds with the default release profile. DazBlenderMCP's release builds (dbmcp.exe, mailbox.pyd) use this one,
-# its release profile before the workspace: `--profile mcp-release`, into target\mcp-release (root plan item 56).
+# Ferry and the Blender extension's module build with the default release profile. DazBlenderMCP's release build
+# (dbmcp.exe) uses this one, its release profile before the workspace: `--profile mcp-release`, into target\mcp-release
+# (root plan item 56).
 [profile.mcp-release]
 inherits = "release"
 opt-level = 3

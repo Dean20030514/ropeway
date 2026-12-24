@@ -5,7 +5,7 @@
 """Plan items 29.1 and 29.4: the extension with its compiled module dbb_format (dbb_format.pyd or dbb_format.abi3.so).
 
 A module that does not load (a file of garbage, as when Smart App Control blocks it, or no file) makes enabling fail
-with Ferry's message naming the reason, and nothing of the extension past the package is imported. The real module
+with a message naming the reason, and nothing of the extension past the package is imported. The real module
 then loads from the extension's own folder (not from src/), its modules are where the Python modules were, and the
 extension survives being disabled and enabled again in one session (the module stays loaded; Python hands it back).
 
@@ -47,7 +47,7 @@ def main():
         info[case + "_errors"] = [f"{type(e).__name__}: {e}" for e in errors]
         message = str(errors[0]) if errors else ""
         checks[case + "_refused"] = bool(errors) and isinstance(errors[0], ImportError) and MODULE not in sys.modules
-        checks[case + "_says_why"] = message.startswith("Ferry's compiled module (dbb_format) did not load:") and \
+        checks[case + "_says_why"] = message.startswith("Ropeway's compiled module (dbb_format) did not load:") and \
             "Smart App Control" in message and sys.platform in message and "circular" not in message
         checks[case + "_imports_nothing_else"] = not any(m.startswith(MODULE + ".") for m in sys.modules)
         addon_utils.disable(MODULE, default_set=True)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 """set_modifiers (protocol/SPEC.md rule B20), run by listen.py on Blender's main thread inside the context override
 of B2.
@@ -22,8 +23,7 @@ The checks of a property's value (`settable`, `check_value`) serve edit_shader (
 
 import bpy
 
-from . import edit, files, tools
-from .dbmcp import ToolError
+from . import ToolError, edit, files, tools
 
 num, clip, invalid = tools.num, tools.clip, tools.invalid
 

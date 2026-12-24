@@ -104,15 +104,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dbmcp-pyd"
-version = "0.5.0"
-dependencies = [
- "dazblender-mailbox",
- "pyo3",
- "serde_json",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

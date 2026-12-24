@@ -10,7 +10,8 @@ and when.
 ## Sibling repositories
 
 - `..\mcp` (DazBlenderMCP, MCP server) uses the same mailbox: one specification, `..\spec\MAILBOX.md`, one core,
-  `..\crates\mailbox`, one folder (root plan item 69) and one Daz plugin (item 70). `..\..\DAZ汉化` translates Daz's UI;
+  `..\crates\mailbox`, one folder (root plan item 69), one Daz plugin (item 70) and one Blender extension (item 71).
+  `..\..\DAZ汉化` translates Daz's UI;
   its runtime check reports painted strings without a translation, and its isolated instances point `DBB_SCRIPTS` (still
   read) at our `..\daz\scripts` when they test our dialogs.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
@@ -20,29 +21,12 @@ and when.
   `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
   `sliderGroups(nodes)` (`[{key, count}]`), `shapeGroups(nodes)` (`[{key, count, morphs, bytes, helpers}]`; its keys go
   in `sliders` too), `sceneCameras()`, `sceneLights()`; `dbb_import.js` `loadPackage({manifest, morphs, pose, ...})` and its
-  result, `readManifest`, `FORMAT_VERSION` (`crates/dbb-format/tests/daz_versions.rs`). Blender side (extension id `dbb_bridge`): `importer.import_package(folder, context,
-  apply_daz_pose, subdivision, animation, set_timeline, set_camera, set_world)` and its result keys (`objects[]` with `object`, `vertices`,
-  `faces`, `morphs`, `attached_to` when attached to a figure already in Blender, `updated` for a pose or slider update; `warnings`, `timings`, `scene`, `materials`, `animation`,
-  `update` "pose" or "sliders" for an update, `cameras` record id -> `object`, `active`, `render_size`, `parent`, `parent_bone`; `lights` record id -> `objects`, `parent`, `parent_bone`; `scene` `world` and `exposure` when set), `exporter.export_to_daz`, `clothing.export_clothing`,
-  `dbb_format.schema.FORMAT`, `FORMAT_VERSION` and `is_compatible(version)`. Also `exporter.plan_export` (returns
-  `(files, manifest)`, fills `report` with `sliders`, `pose_warnings`, `bake`), `clothing.plan_clothing` (returns
-  `(files, manifest, warnings)`) and `exporter.write_export(files, manifest, package_dir)`: the `plan_*` functions
-  write nothing to disk, and DazBlenderMCP checks their paths (`manifest["assets"]` `path`, `saved_path`) before
-  writing; `bake.SIZES` and `schema.PROJECTIONS` too; and `exporter.figure_parts`, `exporter.ExportError_`,
-  `clothing.ClothingError`, `dson.DsonError`, `dson.read_dson`, `cargo xtask build-blender-ext --out <folder>`
-  (writes `<folder>/dbb_bridge`, extension id `dbb_bridge`; run in `bridge\`; replaced
-  `tools/build_blender_ext.py`'s `assemble()` and `EXT_ID`, plan item 25.2); also `exporter.plan_cameras`, `shape_sent`, `PLUGIN_VERSION`,
-  `axes.point_to_daz`, `axes.DAZ_TO_BLENDER_SCALE`, `cargo xtask synth bvh <file>` (prints `joints`, `frames`, `fps`)
-  and `synth package cameras|lights <folder>` (plan item 29.4), the `pub const FORMAT_VERSION: &str = "...";`
-  line of `crates/dbb-format/src/schema.rs` (read by a regex; `schema.py`'s `FORMAT_VERSION = "..."` line until plan
-  item 29.2), `schema.PROJECTIONS`, `SMOOTHING_TYPES`, `FACE_GROUPS` (it parsed them out of `schema.py`), and
-  `cargo xtask validate <folder> [--strict]` (replaced `python -I tools/validate.py <folder>`, plan item 29.2; its
-  list of 2026-12-17, plan items 25.2 and 29; it switched in its cc3f5a7). Also `motion` (plan item 33, for DazBlenderMCP's tool
-  `apply_motion`): `load_motion(context, path)` -> `(armature, warnings)`, `match_bones(motion, figure)` (`retarget`'s
-  `bone_map` result plus `driven`), `mapping_of(motion, figure)`, `apply_motion(context, motion, figure, mapping,
-  in_place, frame_start, frame_end)` (its other keyword arguments are not part of it) and its report keys `warnings`,
-  `frames`, `first`, `last`, `bones`, `twist_bones`, `keys`, `in_place`, `seconds` (`rigify` only when the Rigify
-  transfer ran), `figure_of(obj)`, `MotionError`. Renaming one, changing its parameters or its result's structure, or bumping the
+  result, `readManifest`, `FORMAT_VERSION` (`crates/dbb-format/tests/daz_versions.rs`). Blender side: the same extension
+  since root plan item 71, whose `ai/transfer.py` calls `importer`, `exporter`, `clothing`, `motion` and `dbb_format`
+  directly; what it calls and which result keys it reads is in `..\mcp\protocol\SPEC.md` B13, B14 and B22, and
+  `..\mcp\tests\test_blender_ext.py` checks the parameters. `exporter.plan_export`, `plan_cameras` and
+  `clothing.plan_clothing` write nothing to disk: the tools check their paths before `write_export`. Renaming one,
+  changing its parameters or its result's structure changes the tools in the same commit. For those and for bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
 - A change to the mailbox changes both sides' programs: the root AGENTS.md says where it is and what to run.
 
@@ -60,8 +44,8 @@ tools from this folder: it is what makes a command both sides have work on Ferry
 | Check a package folder | `cargo xtask validate <folder> [--strict]` (1 = invalid, problems printed) |
 | A script in headless Blender 5.2 and 5.3 | `cargo xtask blender-run [--version 5.2\|5.3\|all] <script.py> [-- args]` (heavy) |
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then-check <check>] [--then-timeout 120]` (`cargo xtask accept` lists the checks; heavy; 3 = a Daz is open: ask, never close it) |
-| Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
-| Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3; into `dist/`) |
+| Assemble the Blender extension (both sides') | `cargo xtask build-blender-ext [--out <folder>]` (from `..\blender\ropeway`, the compiled module built first; into `<folder>/ropeway`, default `..\build`; `blender-run` does this itself for the tests) |
+| Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3, which also installs the zip into a throwaway profile and runs its `--command ropeway`; into `..\dist`) |
 | Build the Daz plugin (both sides') and run its C++ tests | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; without an SDK only what needs none is built and tested; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `..\build\daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `cargo xtask accept menu [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
 | Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
@@ -83,9 +67,11 @@ tools from this folder: it is what makes a command both sides have work on Ferry
   looking at such files again (read only, never copied into the repository).
 - DAZ Script code under `..\daz\scripts` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
-- `blender/dbb_bridge` gets the compiled module when built (`cargo xtask build-blender-ext`): import it relatively
+- `..\blender\ropeway` gets the compiled module when built (`cargo xtask build-blender-ext`): import it relatively
   (`from .dbb_format import ...`), never from `src/` by path. An `ImportError` raised while the extension loads needs a
-  `name` (Blender's `addon_utils.enable` fails on `None`).
+  `name` (Blender's `addon_utils.enable` fails on `None`). An exception in `register()` makes Blender drop the extension
+  and its preferences: what only a restart or the user can mend (`_find_problem` in its `__init__.py`: an old extension
+  enabled, the module of an earlier version still loaded) leaves it enabled and idle instead.
 
 ## Repository conventions
 
@@ -123,8 +109,8 @@ tools from this folder: it is what makes a command both sides have work on Ferry
   shape (`/Actor`) controls stay baked at export (history.md "已答复" 12). The user keeps posing the original bones:
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
 - 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (replaced by Ropeway, root plan item 66); the
-  repository folder (`bridge\` since the 2026-12-18 merge), extension id `dbb_bridge` and the public interfaces keep
-  their names (the DLL and the variables too until root plan item 70). A release zip with `install.cmd`/`uninstall.cmd`
+  repository folder (`bridge\` since the 2026-12-18 merge), the extension id (until root plan item 71) and the public interfaces
+  keep their names (the DLL and the variables too until root plan item 70). A release zip with `install.cmd`/`uninstall.cmd`
   (scripts into Daz's first content directory, the DLL into `plugins`, the extension into every Blender 5.2+); the
   plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
   GPLv3 section 7 linking exception for Daz Studio and its SDK, the release ships the prebuilt DLL.

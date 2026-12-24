@@ -40,7 +40,7 @@ def main():
     args = _ext.script_args()
     importer = _ext.install()
     exporter = importlib.import_module(_ext.MODULE + ".exporter")
-    ui = importlib.import_module(_ext.MODULE)
+    ui = importlib.import_module(_ext.MODULE + ".daz")
     importer.arkit.GENESIS9 = TABLE
     checks, info = {}, {}
     manifest, objects = synth.cube_figure_package(sliders=True)

@@ -18,7 +18,7 @@
 //!             reports the animation; remove deletes keys, and an F-curve left without any; one undo takes each call
 //!             back; a call that fails part-way changes nothing and pushes no undo step; bad items are refused; Pose
 //!             Mode works (and new keys are Bezier without interpolation), Edit Mode is refused.
-//! background: the newest version in background mode (`--command dbmcp`): keys and the timeline without a window.
+//! background: the newest version in background mode (`--command ropeway`): keys and the timeline without a window.
 //!
 //! Isolation as in crate::live::blender; the user's profile and quit.blend are compared before and after. Writes
 //! work/blender-runs/item13-<time>/check.json and record.json (what Blender read). Undo steps are counted as in

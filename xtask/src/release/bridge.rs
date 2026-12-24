@@ -15,7 +15,6 @@
 use super::{Shipped, cmake_versions, make_zip, sums, toml_version};
 use crate::blender_ext;
 use crate::daz_plugin;
-use crate::side::Side;
 use crate::util::{self, copy_tree, walk};
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,21 +25,25 @@ const NAME: &str = "Ferry";
 /// The installer: its crate and the file the package has it as.
 const INSTALLER_CRATE: &str = "ferry-install";
 const INSTALLER: &str = "ferry-install.exe";
-/// The plugin version the link's live acceptance expects Daz to report, from the side's folder; like the Daz scripts
-/// and the plugin, at the repository root.
+/// The plugin version the link's live acceptance expects Daz to report, from the side's folder; like the Daz scripts,
+/// the plugin and the Blender extension, at the repository root.
 const ACCEPT_LINK: &str = "../xtask/src/accept/bridge/link_g9.rs";
 const PLUGIN: &str = "../daz/plugin/CMakeLists.txt";
+const MANIFEST: &str = "../blender/ropeway/blender_manifest.toml";
+const EXPORTER: &str = "../blender/ropeway/exporter.py";
 /// Where a content directory has the Daz scripts.
 const SCRIPTS: &str = "Scripts/Ropeway";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
-/// The installer, without what only its build scripts need: that is not in the exe.
+/// The installer, the extension's module and the plugin's library, without what only their build scripts need: that is
+/// in none of them.
 const SHIPPED: Shipped = Shipped {
-    crates: &[INSTALLER_CRATE, "dazblender-mailbox-c"],
+    crates: &[INSTALLER_CRATE, "dbb-format-py", "dazblender-mailbox-c"],
     build_dependencies: false,
-    without: "neither ferry-install.exe nor the Daz plugin has",
-    intro: "ferry-install.exe and the Daz plugin's mailbox library are built from Ferry's source (GPL-3.0-or-later, see\n\
-            LICENSE) with Rust's standard library and the crates below compiled into them. Each is listed with its\n\
-            license expression and the text of the license it is distributed under here (MIT where it offers MIT).\n",
+    without: "none of ferry-install.exe, dbb_format.pyd and the Daz plugin has",
+    intro: "ferry-install.exe, the Blender extension's compiled module dbb_format and the Daz plugin's mailbox library are\n\
+            built from Ferry's source (GPL-3.0-or-later, see LICENSE) with Rust's standard library and the crates below\n\
+            compiled into them. Each is listed with its license expression and the text of the license it is\n\
+            distributed under here (MIT where it offers MIT).\n",
 };
 
 /// package path: repository path
@@ -85,11 +88,8 @@ fn toml(text: &str, table: Option<&str>) -> String {
 /// {where: version} for every place that states the plugins' version; `read` gives a repository file's text.
 pub fn versions(read: &dyn Fn(&str) -> String) -> BTreeMap<&'static str, String> {
     let mut found = BTreeMap::new();
-    found.insert("blender/dbb_bridge/blender_manifest.toml", toml(&read("blender/dbb_bridge/blender_manifest.toml"), None));
-    found.insert(
-        "blender/dbb_bridge/exporter.py",
-        one(lines_between(&read("blender/dbb_bridge/exporter.py"), "PLUGIN_VERSION = \"", "\"", false)),
-    );
+    found.insert(MANIFEST, toml(&read(MANIFEST), None));
+    found.insert(EXPORTER, one(lines_between(&read(EXPORTER), "PLUGIN_VERSION = \"", "\"", false)));
     // dbb_export.js keeps its own line: DazBlenderMCP reads the version there (its installer and accept daz 19)
     for rel in ["../daz/scripts/dbb_export.js", "../daz/scripts/dbb_util.js"] {
         found.insert(rel, one(lines_between(&read(rel), "const PLUGIN_VERSION = \"", "\";", false)));
@@ -251,7 +251,7 @@ pub fn audit(folder: &Path) -> Vec<String> {
             problems.push(format!("missing: {rel}"));
         }
     }
-    let ext = blender_ext::id(Side::Bridge);
+    let ext = blender_ext::ID;
     if !actual.iter().any(|f| f.starts_with(&format!("blender/{ext}-")) && f.ends_with(".zip")) {
         problems.push(format!("missing: blender/{ext}-<version>.zip"));
     }
@@ -288,7 +288,7 @@ pub fn build(no_blender_build: bool) -> Result<(), u8> {
         println!("building the installer did not leave {}", installer.display());
         return Err(1);
     }
-    let ext_zip = super::extension_zip(Side::Bridge, &ver, no_blender_build)?;
+    let ext_zip = super::extension_zip(&ver, no_blender_build)?;
     let parts = Built { dll: &dll, ext_zip: &ext_zip, installer: &installer, licenses: &licenses };
     let dest = assemble(&root, &root.join("release"), &ver, &parts)
         .map_err(|e| said(1)(format!("assembling the package failed: {e}")))?;
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(found["packaging/installer/Cargo.toml"], "0.4.1");
         assert_eq!(found[ACCEPT_LINK], "<2 matches>");
         assert_eq!(found["CHANGELOG.md"], "0.4.0");
-        assert_eq!(found["blender/dbb_bridge/exporter.py"], "<0 matches>");
+        assert_eq!(found[EXPORTER], "<0 matches>");
     }
 
     struct Package {
@@ -368,12 +368,12 @@ mod tests {
 
         fn ext(&self, extra: Option<&str>) {
             let mut z = zip::ZipWriter::new(Vec::new());
-            z.add("blender_manifest.toml", b"id = 'dbb_bridge'\n").unwrap();
+            z.add("blender_manifest.toml", b"id = 'ropeway'\n").unwrap();
             z.add("dbb_format.pyd", b"").unwrap();
             if let Some(name) = extra {
                 z.add(name, b"").unwrap();
             }
-            self.write("blender/dbb_bridge-0.1.0.zip", &z.finish().unwrap());
+            self.write("blender/ropeway-0.1.0.zip", &z.finish().unwrap());
         }
 
         fn sums(&self) {
@@ -488,7 +488,8 @@ mod tests {
     }
 
     /// cargo metadata's shape for: the installer -> serde_json (normal) -> itoa; -> dazblender-sha256 (a member); a
-    /// dev-dependency; a build script's dependency. The plugin's mailbox library -> serde_json and memchr.
+    /// dev-dependency; a build script's dependency. The plugin's mailbox library -> serde_json and memchr. The
+    /// extension's module -> pyo3.
     fn metadata() -> Value {
         let pkg = |id: &str, name: &str| {
             serde_json::json!({"id": id, "name": name, "version": "1.0.0", "license": "MIT",
@@ -496,14 +497,16 @@ mod tests {
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         serde_json::json!({
-            "workspace_members": ["inst", "sha", "box"],
+            "workspace_members": ["inst", "sha", "box", "module"],
             "packages": [pkg("inst", INSTALLER_CRATE), pkg("sha", "dazblender-sha256"), pkg("json", "serde_json"),
                          pkg("itoa", "itoa"), pkg("dev", "devonly"), pkg("cc", "cc"),
-                         pkg("box", "dazblender-mailbox-c"), pkg("mem", "memchr")],
+                         pkg("box", "dazblender-mailbox-c"), pkg("mem", "memchr"),
+                         pkg("module", "dbb-format-py"), pkg("pyo3", "pyo3")],
             "resolve": {"nodes": [
                 {"id": "inst", "deps": [dep("json", Value::Null), dep("sha", Value::Null),
                                         dep("dev", "dev".into()), dep("cc", "build".into())]},
                 {"id": "box", "deps": [dep("json", Value::Null), dep("mem", Value::Null)]}, {"id": "mem", "deps": []},
+                {"id": "module", "deps": [dep("pyo3", Value::Null)]}, {"id": "pyo3", "deps": []},
                 {"id": "json", "deps": [dep("itoa", Value::Null)]},
                 {"id": "sha", "deps": []}, {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []},
             ]},
@@ -511,10 +514,10 @@ mod tests {
     }
 
     #[test]
-    fn the_crates_are_what_the_installer_and_the_plugin_are_built_from() {
+    fn the_crates_are_what_ships_is_built_from() {
         let rows = crates_from(&metadata(), &SHIPPED).unwrap();
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["itoa", "memchr", "serde_json"]);
+        assert_eq!(names, ["itoa", "memchr", "pyo3", "serde_json"]);
         assert_eq!(rows[0].folder, Path::new("/src/itoa"));
     }
 
@@ -522,15 +525,19 @@ mod tests {
     fn the_notice_table_must_match() {
         let rows = crates_from(&metadata(), &SHIPPED).unwrap();
         let good = "| crate | 版本 | 许可 |\n|---|---|---|\n| itoa | 1.0.0 | MIT |\n| memchr | 1.0.0 | MIT |\n\
-                    | serde_json | 1.0.0 | MIT |\n| Blender 5.2 及以上 | GPL-2.0-or-later | x |\n";
+                    | pyo3 | 1.0.0 | MIT |\n| serde_json | 1.0.0 | MIT |\n\
+                    | Blender 5.2 及以上 | GPL-2.0-or-later | x |\n";
         assert_eq!(SHIPPED.notice_problems(good, &rows), Vec::<String>::new());
-        let stale = "| itoa | 0.9.0 | MIT |\n| memchr | 1.0.0 | MIT |\n| serde_json | 1.0.0 | MIT |\n| zlib | 1.0.0 | Zlib |\n";
+        let stale = "| itoa | 0.9.0 | MIT |\n| memchr | 1.0.0 | MIT |\n| pyo3 | 1.0.0 | MIT |\n\
+                     | serde_json | 1.0.0 | MIT |\n| zlib | 1.0.0 | Zlib |\n";
         assert_eq!(
             SHIPPED.notice_problems(stale, &rows),
             [
                 "THIRD-PARTY-NOTICES.md lacks the crate itoa 1.0.0 (MIT)",
-                "THIRD-PARTY-NOTICES.md lists the crate itoa 0.9.0, which neither ferry-install.exe nor the Daz plugin has",
-                "THIRD-PARTY-NOTICES.md lists the crate zlib 1.0.0, which neither ferry-install.exe nor the Daz plugin has",
+                "THIRD-PARTY-NOTICES.md lists the crate itoa 0.9.0, which none of ferry-install.exe, dbb_format.pyd and the \
+                 Daz plugin has",
+                "THIRD-PARTY-NOTICES.md lists the crate zlib 1.0.0, which none of ferry-install.exe, dbb_format.pyd and the \
+                 Daz plugin has",
             ]
         );
     }

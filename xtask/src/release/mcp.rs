@@ -5,14 +5,13 @@
 
 //! mcp's `cargo xtask build-release [--no-blender-build]` (mcp plan item 6): release/DazBlenderMCP-<version>/ and
 //! release/DazBlenderMCP-<version>.zip.
-//! - Refuses unless the plugin (the root's daz/plugin) and rust/Cargo.toml have the version of src/dbmcp
-//!   (`__version__`), CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates in
-//!   dbmcp.exe and in the extension's mailbox.pyd (plan item 42).
+//! - Refuses unless the plugin (the root's daz/plugin) and the Blender extension have the server's version
+//!   (rust/Cargo.toml), CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates
+//!   in dbmcp.exe, the extension's compiled module and the plugin.
 //! - dbmcp.exe, the server and the installer, is built here with the workspace's profile mcp-release (plan item 30).
 //! - <name>-notes.md next to the zip is this version's CHANGELOG.md entry, for the GitHub release.
 use super::{Shipped, cargo_version, cmake_versions, make_zip, sums};
 use crate::daz_plugin;
-use crate::side::Side;
 use crate::util::{self, walk};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,12 +20,12 @@ use std::process::Command;
 const EXE: &str = "dbmcp.exe";
 /// The plugin's project version, from the side's folder.
 const PLUGIN: &str = "../daz/plugin/CMakeLists.txt";
-/// dbmcp.exe and the Blender extension's mailbox.pyd (mcp plan item 42), with what their build scripts need.
+/// dbmcp.exe, the Blender extension's compiled module and the plugin's library, with what their build scripts need.
 const SHIPPED: Shipped = Shipped {
-    crates: &["dbmcp", "dbmcp-pyd", "dazblender-mailbox-c"],
+    crates: &["dbmcp", "dbb-format-py", "dazblender-mailbox-c"],
     build_dependencies: true,
-    without: "none of dbmcp.exe, mailbox.pyd and the Daz plugin has",
-    intro: "dbmcp.exe, the Blender extension's mailbox.pyd and the Daz plugin's mailbox library are built from\n\
+    without: "none of dbmcp.exe, dbb_format.pyd and the Daz plugin has",
+    intro: "dbmcp.exe, the Blender extension's module dbb_format and the Daz plugin's mailbox library are built from\n\
             DazBlenderMCP's source (GPL-3.0-or-later, see LICENSE) with Rust's standard library and the crates below\n\
             compiled into them.\n\
             Each is listed with its license expression and the text of the license it is distributed under here\n\
@@ -47,15 +46,6 @@ pub const TOP_FILES: [(&str, &str); 8] = [
 
 fn read_repo(rel: &str) -> String {
     fs::read_to_string(util::mcp().join(rel)).unwrap_or_default()
-}
-
-/// The server's version: `__version__ = "..."` in src/dbmcp/__init__.py.
-pub fn server_version(init: &str) -> Option<String> {
-    init.lines().find_map(|l| {
-        let v = l.strip_prefix("__version__ = \"")?;
-        let end = v.find('"')?;
-        Some(v[..end].to_string())
-    })
 }
 
 /// The [package] version of the crate whose Cargo.toml is `manifest`, "0.0.0" when there is none.
@@ -87,16 +77,14 @@ pub fn changelog_entry(text: &str, version: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// What keeps a release of this version from being built: a plugin or an exe of another version, no changelog entry.
-pub fn version_problems(version: &str, cmake: &str, cargo: &str, changelog: &str) -> Vec<String> {
+/// What keeps a release of this version from being built: a plugin of another version, no changelog entry. (The
+/// extension's version is checked where its zip is taken.)
+pub fn version_problems(version: &str, cmake: &str, changelog: &str) -> Vec<String> {
     let shown = |v: Option<String>| v.unwrap_or_else(|| "None".into());
     let mut problems = Vec::new();
     let plugin = cmake_versions(cmake).into_iter().next();
     if plugin.as_deref() != Some(version) {
         problems.push(format!("{PLUGIN} has version {}, the server {version}", shown(plugin)));
-    }
-    if cargo_version(cargo).as_deref() != Some(version) {
-        problems.push(format!("rust/Cargo.toml has version {}, the server {version}", shown(cargo_version(cargo))));
     }
     if changelog_entry(changelog, version).is_none() {
         problems.push(format!("CHANGELOG.md has no entry for {version}"));
@@ -137,12 +125,12 @@ pub fn assemble(root: &Path, out: &Path, version: &str, built: &Built) -> std::i
 /// Builds the package; Err(exit code), said.
 pub fn build(no_blender_build: bool) -> Result<(), u8> {
     let root = util::mcp();
-    let Some(version) = server_version(&read_repo("src/dbmcp/__init__.py")) else {
-        println!("src/dbmcp/__init__.py has no __version__");
+    let Some(version) = cargo_version(&read_repo("rust/Cargo.toml")) else {
+        println!("rust/Cargo.toml has no version");
         return Err(2);
     };
     let changelog = read_repo("CHANGELOG.md");
-    let mut problems = version_problems(&version, &read_repo(PLUGIN), &read_repo("rust/Cargo.toml"), &changelog);
+    let mut problems = version_problems(&version, &read_repo(PLUGIN), &changelog);
     let rows = SHIPPED.rows()?;
     problems.extend(SHIPPED.notice_problems(&read_repo("THIRD-PARTY-NOTICES.md"), &rows));
     if !problems.is_empty() {
@@ -158,7 +146,7 @@ pub fn build(no_blender_build: bool) -> Result<(), u8> {
         println!("building it did not leave {}", exe.display());
         return Err(1);
     }
-    let ext_zip = super::extension_zip(Side::Mcp, &version, no_blender_build)?;
+    let ext_zip = super::extension_zip(&version, no_blender_build)?;
     let parts = Built { exe: &exe, dll: &dll, ext_zip: &ext_zip, licenses: &licenses };
     let built = assemble(&root, &root.join("release"), &version, &parts).and_then(|dest| {
         let path = make_zip(&dest)?;
@@ -200,15 +188,15 @@ odd
 ";
 
     fn version() -> String {
-        server_version(&read_repo("src/dbmcp/__init__.py")).unwrap()
+        cargo_version(&read_repo("rust/Cargo.toml")).unwrap()
     }
 
     #[test]
     fn versions_agree() {
-        let (cmake, cargo, log) = (read_repo(PLUGIN), read_repo("rust/Cargo.toml"), read_repo("CHANGELOG.md"));
+        let (cmake, log) = (read_repo(PLUGIN), read_repo("CHANGELOG.md"));
         assert_eq!(cmake_versions(&cmake), [version()]);
-        assert_eq!(cargo_version(&cargo), Some(version()));
-        assert_eq!(version_problems(&version(), &cmake, &cargo, &log), Vec::<String>::new());
+        assert_eq!(crate::blender_ext::version(), version());
+        assert_eq!(version_problems(&version(), &cmake, &log), Vec::<String>::new());
     }
 
     #[test]
@@ -224,18 +212,15 @@ odd
     #[test]
     fn what_keeps_a_version_from_release() {
         let cmake = "cmake_minimum_required(VERSION 3.28)\nproject(RopewayPlugin VERSION 0.1.0 LANGUAGES CXX)\n";
-        let cargo = "[package]\nname = \"dbmcp\"\nversion = \"0.1.0\"\n\n[dependencies]\nflate2 = { version = \"1.1.11\" }\n";
-        assert_eq!(version_problems("0.1.0", cmake, cargo, LOG), Vec::<String>::new());
-        assert_eq!(
-            version_problems("0.2.0", cmake, cargo, LOG),
-            ["../daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0",
-             "rust/Cargo.toml has version 0.1.0, the server 0.2.0"]
-        );
-        assert_eq!(version_problems("0.1.0", cmake, cargo, "# 更新日志\n"), ["CHANGELOG.md has no entry for 0.1.0"]);
-        assert_eq!(version_problems("0.4.0", "project(X)\n", "[x]\n", LOG).len(), 3);
+        assert_eq!(version_problems("0.1.0", cmake, LOG), Vec::<String>::new());
+        assert_eq!(version_problems("0.2.0", cmake, LOG),
+            ["../daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0"]);
+        assert_eq!(version_problems("0.1.0", cmake, "# 更新日志\n"), ["CHANGELOG.md has no entry for 0.1.0"]);
+        assert_eq!(version_problems("0.4.0", "project(X)\n", LOG).len(), 2);
         // a dependency's version is not the package's
+        let cargo = "[package]\nname = \"dbmcp\"\nversion = \"0.1.0\"\n\n[dependencies]\nflate2 = { version = \"1.1.11\" }\n";
+        assert_eq!(cargo_version(cargo).as_deref(), Some("0.1.0"));
         assert_eq!(cargo_version("[dependencies]\nversion = \"9.9.9\"\n[package]\nname = \"x\"\n"), None);
-        assert_eq!(server_version("x = 1\n__version__ = \"1.2.3\"\n").as_deref(), Some("1.2.3"));
     }
 
     #[test]
@@ -253,7 +238,7 @@ odd
             SHIPPED.notice_problems(&format!("{table}| DazBlenderBridge | GPL-3.0-or-later | x |\n"),
                 &[row("a-b", "1.0.2", "MIT OR Apache-2.0"), row("d", "2.0.0", "MIT")]),
             ["THIRD-PARTY-NOTICES.md lacks the crate d 2.0.0 (MIT)",
-             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which none of dbmcp.exe, mailbox.pyd and the Daz plugin has"]
+             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which none of dbmcp.exe, dbb_format.pyd and the Daz plugin has"]
         );
     }
 
@@ -270,7 +255,7 @@ odd
     }
 
     /// cargo metadata's shape for: dbmcp -> serde_json (normal) -> itoa; -> cc (build); -> a dev-dependency; ->
-    /// the workspace's mailbox crate -> memchr; dbmcp-pyd -> pyo3 and the mailbox crate; the plugin's mailbox library ->
+    /// the workspace's mailbox crate -> memchr; dbb-format-py -> pyo3 and the mailbox crate; the plugin's mailbox library ->
     /// the mailbox crate and zmij; the workspace's xtask, which none of them uses.
     #[test]
     fn the_crates_are_what_dbmcp_is_built_from() {
@@ -280,10 +265,10 @@ odd
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         let meta = serde_json::json!({
-            "workspace_members": ["dbmcp", "mailbox", "pyd", "library", "xtask"],
+            "workspace_members": ["dbmcp", "mailbox", "module", "library", "xtask"],
             "packages": [pkg("dbmcp", "dbmcp"), pkg("xtask", "xtask"), pkg("json", "serde_json"), pkg("itoa", "itoa"),
                          pkg("dev", "devonly"), pkg("cc", "cc"), pkg("only", "xtask-only"),
-                         pkg("mailbox", "dazblender-mailbox"), pkg("memchr", "memchr"), pkg("pyd", "dbmcp-pyd"),
+                         pkg("mailbox", "dazblender-mailbox"), pkg("memchr", "memchr"), pkg("module", "dbb-format-py"),
                          pkg("pyo3", "pyo3"), pkg("library", "dazblender-mailbox-c"), pkg("zmij", "zmij")],
             "resolve": {"root": null, "nodes": [
                 {"id": "dbmcp", "deps": [dep("json", Value::Null), dep("dev", "dev".into()), dep("cc", "build".into()),
@@ -291,7 +276,7 @@ odd
                 {"id": "xtask", "deps": [dep("only", Value::Null)]},
                 {"id": "json", "deps": [dep("itoa", Value::Null)]},
                 {"id": "mailbox", "deps": [dep("memchr", Value::Null)]},
-                {"id": "pyd", "deps": [dep("pyo3", Value::Null), dep("mailbox", Value::Null)]}, {"id": "pyo3", "deps": []},
+                {"id": "module", "deps": [dep("pyo3", Value::Null), dep("mailbox", Value::Null)]}, {"id": "pyo3", "deps": []},
                 {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []}, {"id": "only", "deps": []},
                 {"id": "memchr", "deps": []}, {"id": "zmij", "deps": []},
                 {"id": "library", "deps": [dep("mailbox", Value::Null), dep("zmij", Value::Null)]},
@@ -301,9 +286,9 @@ odd
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["cc", "itoa", "memchr", "pyo3", "serde_json", "zmij"]);
         assert_eq!(rows[1].folder, Path::new("/src/itoa"));
-        let mut no_pyd = meta.clone();
-        no_pyd["workspace_members"] = serde_json::json!(["dbmcp", "mailbox", "library", "xtask"]);
-        assert_eq!(crates_from(&no_pyd, &SHIPPED).unwrap_err(), "cargo metadata has no dbmcp-pyd");
+        let mut without = meta.clone();
+        without["workspace_members"] = serde_json::json!(["dbmcp", "mailbox", "library", "xtask"]);
+        assert_eq!(crates_from(&without, &SHIPPED).unwrap_err(), "cargo metadata has no dbb-format-py");
     }
 
     #[test]

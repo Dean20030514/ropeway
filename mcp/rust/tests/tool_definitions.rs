@@ -373,9 +373,11 @@ fn budget() {
 fn the_sizes_are_counted_as_before() {
     // the port counts what tests/test_tool_definitions.py counted (measured 2026-12-17 on the same files): a change of
     // the definitions changes these with the budget's comment. Root plan item 70: the menu "DazBlenderMCP" (13
-    // characters) that run_daz_script's description names became "Ropeway" (7), 6 fewer in both of daz's
+    // characters) that run_daz_script's description names became "Ropeway" (7), 6 fewer in both of daz's. Item 71: the
+    // sidebar tab "MCP" became "Ropeway", 4 more, and what only another extension's version decided went out of four
+    // descriptions, 140 fewer (31 + 42 + 15 + 15 + 37), 136 fewer in both of blender's
     let sizes: Vec<usize> = apps().flat_map(|app| [chars(&listed(app)), chars(&visible(app))]).collect();
-    assert_eq!(sizes, [20542, 17091, 25246, 21527]);
+    assert_eq!(sizes, [20542, 17091, 25110, 21391]);
 }
 
 #[test]

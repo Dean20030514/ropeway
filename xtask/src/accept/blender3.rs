@@ -12,7 +12,7 @@
 //!             focus), each running tests/blender/item3_scene.py: the server picks each one with use_instance and
 //!             every tool's result is compared with what that Blender read itself (truth.json). Then both quit.
 //! background: each version in background mode (5.2 draws with OpenGL, 5.3 with Vulkan), listening through
-//!             `--command dbmcp`.
+//!             `--command ropeway`.
 //! Isolation as in crate::live::blender; the user's Blender profile folder is compared before and after. Writes
 //! work/blender-runs/item3-<time>/check.json.
 
@@ -414,7 +414,7 @@ fn background(run: &mut Run, s: &Session) {
     let (client, truth, version) = (s.client, s.truth, &s.inst.version);
     let (r, _) = client.tool("get_app_info", json!({}));
     let info = if is_error(&r) { json!({}) } else { data_of(&r) };
-    run.check(&format!("background Blender {version} listens through --command dbmcp, Python allowed on its command \
+    run.check(&format!("background Blender {version} listens through --command ropeway, Python allowed on its command \
         line (rules B1 and B5)"), info["background"] == true && info["raw_script"] == true, info.clone());
     let (r, _) = client.tool("get_scene_summary", json!({}));
     run.check(&format!("background Blender {version}: scene summary as Blender reads it (rules B3 and S20)"),

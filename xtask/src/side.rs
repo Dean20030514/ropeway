@@ -3,8 +3,8 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! Which side of the repository a command works on, for the commands both sides have (check, build-blender-ext,
-//! build-release, daz-run; root plan item 68.2): the one whose folder it is run in, `mcp\` or `bridge\`. Run anywhere
+//! Which side of the repository a command works on, for the commands both sides have (check, build-release, daz-run;
+//! root plan item 68.2): the one whose folder it is run in, `mcp\` or `bridge\`. Run anywhere
 //! else, the repository root above all, it does both, mcp first; daz-run needs one side.
 //!
 //! mcp's part of this program is Windows only: elsewhere (CI runs on Linux) the root's commands leave mcp out and say

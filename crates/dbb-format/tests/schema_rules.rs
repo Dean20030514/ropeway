@@ -291,6 +291,60 @@ fn rule_21_clothing() {
     assert_manifest_valid(&m, "no optional fields");
 }
 
+/// Root plan item 85: the smoothing an exported item has in Daz Studio
+#[test]
+fn rule_33_object_smoothing() {
+    const SHIRT: &str = "objects/CubeShirt/smoothing";
+    let smoothing = || j(r#"{"type": "base_shape_matching", "iterations": 2, "collide": true, "collision_iterations": 3}"#);
+    let with = |path: &str, change: &dyn Fn(&mut Value)| {
+        let mut root = d2b();
+        let mut s = smoothing();
+        change(&mut s);
+        set(&mut root, path, s);
+        root
+    };
+    // fitted (here to a figure not in the package): it collides with that figure, another object, one that was not
+    // sent, or nothing
+    assert_valid(&with(SHIRT, &|_| {}), "with its figure");
+    assert_valid(&with(SHIRT, &|s| set(s, "collision_item", st("Hat"))), "with another object");
+    assert_valid(&with(SHIRT, &|s| set(s, "collision_item", Value::Null)), "with one that was not sent");
+    assert_valid(&with(SHIRT, &|s| {
+        set(s, "collide", Value::Bool(false));
+        set(s, "collision_iterations", Value::Int(0));
+    }), "no collision");
+    let mut root = d2b();
+    set(&mut root, SHIRT, Value::Null);
+    assert_valid(&root, "null");
+    let cases: [(&str, Case); 9] = [
+        (SHIRT, case(|s| set(s, "iterations", Value::Int(0)), "smoothing.iterations: expected 1 to 100")),
+        (SHIRT, case(|s| set(s, "collision_iterations", Value::Int(0)), "at least 1 when collide")),
+        (SHIRT, case(|s| set(s, "collision_item", st("Nope")), "'Nope' is not an object with vertices")),
+        (SHIRT, case(|s| set(s, "collision_item", st("CubePaint")), "'CubePaint' is not an object with vertices")),
+        (SHIRT, case(|s| set(s, "collision_item", st("CubeShirt")), "cannot refer to itself")),
+        (SHIRT, case(
+            |s| {
+                set(s, "collision_item", Value::Null);
+                set(s, "collide", Value::Bool(false));
+            },
+            "only with collide",
+        )),
+        ("objects/Hat/smoothing", case(|_| {}, "needed, the object is not fitted to a figure")),
+        ("objects/CubePaint/smoothing", case(|s| set(s, "collision_item", st("Hat")), "not a shell or strands")),
+        ("objects/CubeShirt/smoothing", case(|s| set(s, "type", st("laplacian")), "smoothing.type")),
+    ];
+    for (k, (path, (change, text))) in cases.iter().enumerate() {
+        assert_reported_in(&with(path, change), text, format!("case {k}"));
+    }
+    // an update sends no geometry, so none of this
+    let mut root = update_sample();
+    set(&mut root, "objects/CubeFigure/smoothing", smoothing());
+    assert_reported(&root, "smoothing: an update has none");
+    // clothing on its way to Daz Studio collides with its figure or nothing
+    let mut m = fx("b2d_clothing");
+    set(&mut m, "assets/0/smoothing/collision_item", Value::Null);
+    reported_in(&manifest_errors(&m), "only an object of a daz_to_blender package has one", "clothing asset");
+}
+
 #[test]
 fn rule_22_animation() {
     // a bone rotation channel, one value per frame

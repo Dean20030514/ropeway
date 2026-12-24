@@ -15,7 +15,7 @@ import time
 import bpy
 from mathutils import Vector
 
-from . import exporter
+from . import collide, exporter
 from .dbb_format import axes, dson, package, schema
 
 # (value, label, description) of AssetEntry.projection, in the order of Daz's Transfer Utility list
@@ -240,6 +240,11 @@ def uber_from_material(mat, warnings):
 
 def clothing_mesh(context, obj, fig_mesh, warnings):
     """(mesh dict for dson.prop_duf, materials [(name, channels)]): the evaluated mesh in the figure's rest space."""
+    with collide.off(obj):
+        return _clothing_mesh(context, obj, fig_mesh, warnings)
+
+
+def _clothing_mesh(context, obj, fig_mesh, warnings):
     depsgraph = context.evaluated_depsgraph_get()
     ev = obj.evaluated_get(depsgraph)
     to_fig = fig_mesh.evaluated_get(depsgraph).matrix_world.inverted() @ ev.matrix_world

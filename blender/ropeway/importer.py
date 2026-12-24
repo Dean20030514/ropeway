@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import cameras, hair, hdshape, lighting, sent, shading
+from . import cameras, collide, hair, hdshape, lighting, sent, shading
 from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
 from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
 from .language import some
@@ -1614,7 +1614,7 @@ def what_imported(result):
 
 
 def import_package(folder, context, apply_daz_pose=True, subdivision=True, animation=True, set_timeline=True,
-                   set_camera=True, set_world=True, update_figure=False, lose_sculpts=False):
+                   set_camera=True, set_world=True, collision=True, update_figure=False, lose_sculpts=False):
     """Import every object, camera and light of the package into a new collection. Returns the report as a dict.
 
     `set_camera`: make the package's active camera (else its first) the scene's camera, at its render size (plan item
@@ -1627,6 +1627,9 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
     whatever `apply_daz_pose` says); `set_timeline`: give the scene the package's frame rate, frame range and current
     frame (else the keys are re-timed to the scene's frame rate). A package of pose updates (spec/FORMAT.md "Pose
     updates") poses the figures already in the scene instead (update.apply_updates; its result has "update").
+
+    `collision`: keep the clothing Daz's mesh smoothing keeps out of the body out of it (collide.py; an object's row in
+    the result then has "collision", what it is kept out of).
 
     `update_figure`: the figures of a whole package give their shape to those already in the scene instead of coming in
     (resend.update_figures; the options above do not matter then); `lose_sculpts`: also when what was sculpted on their
@@ -1911,6 +1914,8 @@ def import_package(folder, context, apply_daz_pose=True, subdivision=True, anima
                                                  roots, report, set_timeline, folder=folder, grafts=grafts,
                                                  cameras=cams)
         report.timings["animation"] = round(time.monotonic() - t, 3)
+    if collision:
+        collide.add_all(ordered, objects, made, attached, grafts, report)
     if attached and not collection.objects and not collection.children:
         # everything went to figures already in the scene: no empty collection
         bpy.data.collections.remove(collection)

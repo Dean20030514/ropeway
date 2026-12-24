@@ -147,6 +147,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("animation", "Animation|null"),
         no("node", "Node|null"),
         no("cache", "VertexCache|null"),
+        no("smoothing", "Smoothing|null"),
     ]),
     ("Node", &[y("center", "vec3"), y("orientation", "quat"), yv("rotation_order", "string", &ROTATION_ORDERS)]),
     ("Camera", &[
@@ -351,7 +352,7 @@ pub static RECORDS: &[(&str, &[Field])] = &[
         no("shown", "map<array<number>>"),
     ]),
     ("Smoothing", &[yv("type", "string", &SMOOTHING_TYPES), y("iterations", "integer"), y("collide", "boolean"),
-        y("collision_iterations", "integer")]),
+        y("collision_iterations", "integer"), no("collision_item", "string|null")]),
 ];
 
 pub fn record(name: &str) -> Option<&'static [Field]> {
@@ -1023,6 +1024,9 @@ fn object_rules(obj: &Value, path: &str, errors: &mut Vec<String>) -> Result<()>
     if let Some(anim) = obj.get_some("animation") {
         animation_rules(obj, anim, path, errors);
     }
+    if let Some(smooth) = obj.get_some("smoothing") {
+        smoothing_rules(obj, smooth, path, errors);
+    }
     if let Some(cache) = obj.get_some("cache") {
         cache_rules(obj, cache, path, errors);
     }
@@ -1102,7 +1106,8 @@ fn update_rules(obj: &Value, path: &str, errors: &mut Vec<String>) {
     if !f(obj, "parent").is_null() || obj.get_some("graft").is_some() {
         errors.push(format!("{path}: an update has parent and graft null"));
     }
-    if let Some(extra) = ["fitted_to", "shell", "strands", "hd", "cache"].iter().find(|k| obj.get_some(k).is_some()) {
+    const NONE: [&str; 6] = ["fitted_to", "shell", "strands", "hd", "cache", "smoothing"];
+    if let Some(extra) = NONE.iter().find(|k| obj.get_some(k).is_some()) {
         errors.push(format!("{path}.{extra}: an update has none"));
     }
     let target = obj.get_some("update_of");
@@ -1593,6 +1598,35 @@ fn inside(path: &str, folder: &str) -> bool {
     !format!("/{rest}/").contains("/../")
 }
 
+/// Rules 21 and 33: the numbers of a Smoothing record.
+fn smoothing_ranges(smooth: &Value, path: &str, errors: &mut Vec<String>) {
+    let it = int(smooth, "iterations");
+    if !(1..=100).contains(&it) {
+        errors.push(format!("{path}.smoothing.iterations: expected 1 to 100"));
+    }
+    let ci = int(smooth, "collision_iterations");
+    if !(0..=100).contains(&ci) || (f(smooth, "collide").truthy() && ci < 1) {
+        errors.push(format!("{path}.smoothing.collision_iterations: expected 0 to 100, at least 1 when collide"));
+    }
+}
+
+/// Rule 33, the part that needs only the object (the object it collides with: validate_package_data).
+fn smoothing_rules(obj: &Value, smooth: &Value, path: &str, errors: &mut Vec<String>) {
+    if int(f(obj, "mesh"), "vertex_count") == 0 || obj.get_some("shell").is_some() || obj.get_some("strands").is_some() {
+        errors.push(format!("{path}.smoothing: belongs to an object with vertices that is not a shell or strands"));
+    }
+    smoothing_ranges(smooth, path, errors);
+    let named = smooth.as_dict().is_some_and(|d| d.contains("collision_item"));
+    let collides = f(smooth, "collide").truthy();
+    if named && !collides {
+        errors.push(format!("{path}.smoothing.collision_item: only with collide"));
+    }
+    let fitted = obj.get_some("conform_target").is_some() || obj.get_some("fitted_to").is_some();
+    if collides && !named && !fitted {
+        errors.push(format!("{path}.smoothing.collision_item: needed, the object is not fitted to a figure"));
+    }
+}
+
 /// Rule 21: clothing has a projection and a saved path (inside content_dir) and names its figure, and may have
 /// smoothing, face_groups and a content type; other assets have none of these fields.
 fn clothing_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
@@ -1624,13 +1658,9 @@ fn clothing_rules(asset: &Value, path: &str, errors: &mut Vec<String>) {
         errors.push(format!("{path}.saved_path: expected a .duf file inside content_dir"));
     }
     if let Some(smooth) = asset.get_some("smoothing") {
-        let it = int(smooth, "iterations");
-        if !(1..=100).contains(&it) {
-            errors.push(format!("{path}.smoothing.iterations: expected 1 to 100"));
-        }
-        let ci = int(smooth, "collision_iterations");
-        if !(0..=100).contains(&ci) || (f(smooth, "collide").truthy() && ci < 1) {
-            errors.push(format!("{path}.smoothing.collision_iterations: expected 0 to 100, at least 1 when collide"));
+        smoothing_ranges(smooth, path, errors);
+        if smooth.as_dict().is_some_and(|d| d.contains("collision_item")) {
+            errors.push(format!("{path}.smoothing.collision_item: only an object of a daz_to_blender package has one"));
         }
     }
     if d.contains("content_type") && !content_type_ok(s(asset, "content_type")) {
@@ -1990,6 +2020,18 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
                 errors.push(format!("{path}.{key}: {} is not an object in the package", text::repr_str(r)));
             } else if key == "conform_target" && types[r] != "figure" {
                 errors.push(format!("{path}.conform_target: {} is not a figure", text::repr_str(r)));
+            }
+        }
+        // rule 33, the object it collides with
+        if let Some(r) = obj.get_some("smoothing").and_then(|v| v.get_some("collision_item")).and_then(Value::as_str) {
+            let vertices = objects.get(r).and_then(|o| o.get("mesh")).and_then(|m| m.get("vertex_count"));
+            if r == oid {
+                errors.push(format!("{path}.smoothing.collision_item: an object cannot refer to itself"));
+            } else if !types.contains_key(r) || vertices.is_none_or(|n| !n.truthy()) {
+                errors.push(format!(
+                    "{path}.smoothing.collision_item: {} is not an object with vertices in the package",
+                    text::repr_str(r)
+                ));
             }
         }
     }

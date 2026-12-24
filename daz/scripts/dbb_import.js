@@ -788,42 +788,24 @@ function transfer(fig, prop, template, keepFaceGroups, smooth) {
     return out;
 }
 
-// AssetEntry.smoothing.type -> the Smoothing Type item (labels are translated: set by index)
-const SMOOTHING_TYPES = { base_shape_matching: 0, generic: 1 };
-
-function smoother(node) {
-    const obj = node.getObject();
-    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
-        if (obj.getModifier(i).inherits("DzMeshSmoothModifier")) {
-            return obj.getModifier(i);
-        }
-    }
-    return null;
-}
-
 function smoothingOf(node) {
     // what the item's smoothing modifier holds, as a Smoothing record plus the channels Ropeway leaves alone
-    const m = smoother(node);
+    const m = dbb.smoother(node);
     if (!m) {
         return null;
     }
-    const v = function (name) {
-        const p = m.findProperty(name);
-        return p ? (p.inherits("DzBoolProperty") ? p.getBoolValue() : p.getValue()) : null;
-    };
-    const types = Object.keys(SMOOTHING_TYPES);
-    const c = m.getCollisionItem ? m.getCollisionItem() : null;
+    const s = dbb.smoothingState(m);
     return {
-        enabled: v("Enable Smoothing"), type: types[v("Smoothing Type")] || null, iterations: v("Smoothing Iterations"),
-        collision_item: c ? String(c.getLabel()) : null, collision_iterations: v("Collision Iterations"),
-        interactive_update: v("Interactive Update"),
+        enabled: s.enabled, type: s.type, iterations: s.iterations,
+        collision_item: s.item ? String(s.item.getLabel()) : null, collision_iterations: s.collision_iterations,
+        interactive_update: s.interactive_update,
     };
 }
 
 function smoothClothing(item, fig, s, warnings) {
     // spec/FORMAT.md "Clothing": the mesh smoothing modifier as Daz's own clothing has it, Interactive Update off
     // (Iray renders the smoothing anyway; tests/daz/probe_smoothing.dsa)
-    let m = smoother(item);
+    let m = dbb.smoother(item);
     if (!m) {
         m = new DzMeshSmoothModifier();
         item.getObject().addModifier(m);
@@ -836,7 +818,7 @@ function smoothClothing(item, fig, s, warnings) {
         setPropValue(p, value);
     };
     set("Enable Smoothing", true);
-    set("Smoothing Type", SMOOTHING_TYPES[s.type]);
+    set("Smoothing Type", dbb.SMOOTHING_TYPES[s.type]);
     set("Smoothing Iterations", s.iterations);
     set("Collision Iterations", s.collision_iterations);
     set("Interactive Update", false);
@@ -1582,7 +1564,7 @@ module.exports = {
     channelOf: channelOf,
     transfer: transfer, // for tests: the same Transfer Utility settings on another mesh
     projectionTemplate: projectionTemplate,
-    smoother: smoother, // for tests: a node's mesh smoothing modifier
+    smoother: dbb.smoother, // for tests: a node's mesh smoothing modifier
     smoothingOf: smoothingOf, // and what it holds
     smoothClothing: smoothClothing, // for tests: the smoothing a fitted item gets
     PLUGIN_VERSION: "0.5.0",

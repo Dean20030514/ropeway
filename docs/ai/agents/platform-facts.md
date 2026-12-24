@@ -1147,6 +1147,19 @@ Measured 2026-12-23 in Blender 5.2.6 and 5.3.1, with the extensions `dbb_bridge`
   channel its limits keep at most 0.01 (cm or degrees) from the value as a double click does: no own value, no
   correction, no warning (`dbb_import.js` `LIMIT_SLACK`, `heldNear`).
 
+## Blender: keeping Daz's clothing out of the body (root plan item 85, run 20261224-140734-Smooth85)
+
+- A Shrinkwrap modifier (nearest surface point, "Outside", 0.05 cm) after the Armature takes the G9 Base Shirt and
+  Shorts in a wide pose from 49 and 61 vertices more than 0.1 cm inside the body to 0, on 5.2.6 and 5.3.1 alike; Daz's
+  own smoothing leaves 0 and 11. As subdivided for the viewport 30 and 51 are left of 197 and 109: the points between
+  two pushed ones. Corrective Smooth beside it came no closer to Daz's smoothed shape (audit of 2026-12-24).
+- **A modifier whose target has a Subdivision modifier makes Blender subdivide the target on the processor** (otherwise
+  the graphics card does it while drawing): 60 frames of the dressed figure in a window took 2.3 to 3.5 times as long
+  (Solid 1.7 -> 5.9 s, Material Preview 3.8 -> 9.1 s on 5.3.1), without subdivision about 6 ms more per frame. So the
+  modifier is on in renders only: 0.3 to 3 % slower. `tests/blender/check_smooth_g9.py --play` measures it.
+- What is inside depends on the target's face directions: against a mesh whose faces look inwards (as the generated cube
+  figure's do) every point outside counts as inside.
+
 ## Daz: mesh smoothing (DS 6.26, plan item 20, `tests/daz/probe_smoothing.dsa`, run 20261210-225218-Smooth)
 
 - G9 Base Shirt and G9 Base Shorts each carry one `DzMeshSmoothModifier` (after their morphs and skin binding):

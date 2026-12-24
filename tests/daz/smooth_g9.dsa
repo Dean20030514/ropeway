@@ -1,0 +1,153 @@
+// DAZ Studio version 6 filetype DAZ Script
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+// Root plan item 85 acceptance, Daz side: the mesh smoothing an export names (spec/FORMAT.md "Mesh smoothing"), on
+// Genesis 9 with the G9 Base Shirt and Shorts (smoothing on, colliding with the figure) and the G9 Base Bikini (off); read
+// only.
+//   pkg-rest, pkg-pose1 to 3   the figure dressed in both, at rest and in three random poses (10, 30 and 45 degrees),
+//                              with what Daz shows (truth-<pose>.json: { "Genesis9", "<id>_off", "<id>_on": flat x,
+//                              y, z in cm }, the garments with smoothing off and on, cached with Interactive Update on);
+//   pkg-off                    the shirt's smoothing switched off;
+//   pkg-other                  the shirt collides with the shorts;
+//   pkg-alone, pkg-alone-other the shirt alone, colliding with its figure, and with the shorts, which are not sent;
+//   pkg-bikini                 the bikini, whose modifier is off as Daz ships it.
+// For tests/blender/check_smooth_g9.py.
+// Run: cargo xtask daz-run transfer --script tests\daz\smooth_g9.dsa --instance Smooth85 --timeout 1800
+(function () {
+    const dir = new DzFileInfo(getScriptFileName()).path();
+    const h = require(dir + "/harness.js");
+    const job = h.readJob(dir);
+    const dbb = require(job.dazScripts + "/dbb_export.js");
+    const LIB = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/";
+    const BASE = LIB + "Clothing/Daz Originals/Base Clothing/G9 Base ";
+    const out = { ok: false, errors: {}, timings: {}, exports: {}, info: {} };
+    const step = h.stepper(out);
+    let fig = null;
+    const items = {};
+
+    function settle() { processEvents(); dbb.settle(); }
+
+    function wear(key, file) {
+        Scene.selectAllNodes(false);
+        fig.select(true);
+        Scene.setPrimarySelection(fig);
+        const known = {};
+        for (let i = 0; i < Scene.getNumNodes(); i++) { known[String(Scene.getNode(i).elementID)] = true; }
+        App.getContentMgr().openFile(file, true);
+        settle();
+        for (let i = 0; i < Scene.getNumNodes(); i++) {
+            const n = Scene.getNode(i);
+            if (!known[String(n.elementID)] && n.inherits("DzFigure")) { items[key] = n; }
+        }
+        out.info[key] = { id: String(items[key].getName()), smoothing: state(items[key]) };
+    }
+
+    function state(node) {
+        const s = dbb.smoothingState(dbb.smoother(node));
+        s.item = s.item ? String(s.item.getName()) : null;
+        return s;
+    }
+
+    function cached(node) {
+        const o = node.getObject();
+        o.forceCacheUpdate(node, false);
+        const g = o.getCachedGeom();
+        const parts = new Array(g.getNumVertices());
+        for (let i = 0; i < parts.length; i++) {
+            const v = g.getVertex(i);
+            parts[i] = v.x.toFixed(5) + "," + v.y.toFixed(5) + "," + v.z.toFixed(5);
+        }
+        return "[" + parts.join(",") + "]";
+    }
+
+    function truth(name) {
+        const rows = ["\"Genesis9\":" + cached(fig)];
+        ["shirt", "shorts"].forEach(function (key) {
+            const m = dbb.smoother(items[key]);
+            const live = m.findProperty("Interactive Update");
+            const on = m.findProperty("Enable Smoothing");
+            const was = [live.getBoolValue(), on.getBoolValue()];
+            on.setBoolValue(false);
+            settle();
+            rows.push("\"" + items[key].getName() + "_off\":" + cached(items[key]));
+            on.setBoolValue(true);
+            live.setBoolValue(true);
+            settle();
+            rows.push("\"" + items[key].getName() + "_on\":" + cached(items[key]));
+            live.setBoolValue(was[0]);
+            on.setBoolValue(was[1]);
+            settle();
+        });
+        dbb.writeText(dir + "/truth-" + name + ".json", "{" + rows.join(",") + "}");
+    }
+
+    function exported(name, node) {
+        const before = [state(items.shirt), state(items.shorts)];
+        const r = dbb.exportPackage({ folder: dir + "/pkg-" + name, nodes: [node || fig] });
+        out.exports[name] = { ok: r.ok, warnings: r.warnings.slice(0, 20),
+            objects: r.objects.map(function (o) { return o.id; }),
+            kept: JSON.stringify(before) === JSON.stringify([state(items.shirt), state(items.shorts)]) };
+        return r;
+    }
+
+    step("load", function () {
+        App.getContentMgr().openFile(LIB + "Genesis 9.duf", false);
+        settle();
+        fig = Scene.findNode("Genesis9");
+        fig.getAllBones().forEach(function (b) {
+            [b.getXRotControl(), b.getYRotControl(), b.getZRotControl()].forEach(function (c) {
+                if (c.getValue() !== 0) { c.setValue(0); }
+            });
+        });
+        wear("shirt", BASE + "Shirt.duf");
+        wear("shorts", BASE + "Shorts.duf");
+    });
+    if (!items.shirt || !items.shorts) { h.finish(dbb, dir, out, {}); return; }
+
+    function shoot(name) {
+        settle();
+        truth(name);
+        exported(name);
+    }
+    step("rest", function () { shoot("rest"); });
+    let seed = 12345;
+    function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; }
+    [10, 30, 45].forEach(function (amp, i) {
+        step("pose" + (i + 1), function () {
+            fig.getAllBones().forEach(function (b) {
+                b.getXRotControl().setValue(amp * rnd());
+                b.getYRotControl().setValue(amp * rnd());
+                b.getZRotControl().setValue(amp * rnd());
+            });
+            shoot("pose" + (i + 1));
+        });
+    });
+
+    step("alone", function () { exported("alone", items.shirt); });
+    step("other", function () {
+        const m = dbb.smoother(items.shirt);
+        m.setCollisionItem(items.shorts);
+        settle();
+        exported("other");
+        exported("alone-other", items.shirt);
+        m.setCollisionItem(fig);
+    });
+    step("off", function () {
+        const on = dbb.smoother(items.shirt).findProperty("Enable Smoothing");
+        on.setBoolValue(false);
+        settle();
+        exported("off");
+        on.setBoolValue(true);
+    });
+    step("bikini", function () {
+        wear("bikini", BASE + "Bikini.duf");
+        exported("bikini");
+    });
+
+    const E = out.exports;
+    out.ok = h.noErrors(out) && Object.keys(E).length === 9
+        && Object.keys(E).every(function (k) { return E[k].ok && E[k].kept; });
+    h.finish(dbb, dir, out, {});
+})();

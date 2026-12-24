@@ -2476,6 +2476,56 @@ function warnUnsupportedModifiers(node, warnings) {
     }
 }
 
+// ---------------------------------------------------------------- mesh smoothing (spec/FORMAT.md "Mesh smoothing")
+
+// Smoothing.type -> the Smoothing Type item (labels are translated: by index)
+const SMOOTHING_TYPES = { base_shape_matching: 0, generic: 1 };
+
+function smoother(node) {
+    const obj = node.getObject ? node.getObject() : null;
+    for (let i = 0; obj && i < obj.getNumModifiers(); i++) {
+        if (obj.getModifier(i).inherits("DzMeshSmoothModifier")) {
+            return obj.getModifier(i);
+        }
+    }
+    return null;
+}
+
+function smoothingState(m) {
+    // what a mesh smoothing modifier holds; item: the node it collides with, or null
+    const v = function (name) {
+        const p = m.findProperty(name);
+        return p ? (p.inherits("DzBoolProperty") ? p.getBoolValue() : p.getValue()) : null;
+    };
+    return {
+        enabled: v("Enable Smoothing"), type: Object.keys(SMOOTHING_TYPES)[v("Smoothing Type")] || null,
+        iterations: v("Smoothing Iterations"), collision_iterations: v("Collision Iterations"),
+        interactive_update: v("Interactive Update"), item: (m.getCollisionItem ? m.getCollisionItem() : null) || null,
+    };
+}
+
+function smoothingRecord(node, fittedTo, solid, warnings) {
+    // the smoothing Daz Studio gives the item when it renders, or null; fittedTo: the figure it is fitted to; solid:
+    // node key -> id of what it can collide with in the package
+    const m = smoother(node);
+    const s = m ? smoothingState(m) : null;
+    if (!s || !s.enabled || !s.type || !(s.iterations >= 1)) {
+        return null;
+    }
+    const range = function (n) { return Math.max(0, Math.min(100, Math.round(n || 0))); };
+    const collide = !!s.item && s.collision_iterations >= 1;
+    const record = { type: s.type, iterations: range(s.iterations), collide: collide,
+        collision_iterations: range(s.collision_iterations) };
+    if (collide && !(fittedTo && nodeKey(s.item) === nodeKey(fittedTo))) {
+        record.collision_item = solid[nodeKey(s.item)] || null;
+        if (!record.collision_item) {
+            warnings.push(node.getLabel() + ": Daz Studio keeps it out of " + s.item.getLabel()
+                + ", which is not exported: Blender cannot");
+        }
+    }
+    return record;
+}
+
 // ---------------------------------------------------------------- package
 
 // ---------------------------------------------------------------- animation (spec/FORMAT.md "Animation")
@@ -3341,8 +3391,12 @@ function exportPackageNow(opts) {
     // Iray's environment and tone mapper (plan item 19.2): in every package but one of updates
     const scene = update ? { environment: null, mapTexture: null, tone_mapping: null } : environmentRecords(warnings);
     const idOf = {};
+    const solid = {}; // the ids of the written objects that have vertices: what clothing can collide with
     entries.forEach(function (e) {
         idOf[nodeKey(e.node)] = e.id;
+        if (!e.reference && !isStrands(e.node) && !e.node.inherits("DzGeometryShellNode")) {
+            solid[nodeKey(e.node)] = e.id;
+        }
         // dForce hair and Strand-Based Hair: written as render strands on a prop (dForce hair: not as a figure of
         // guides; FORMAT.md "Strands")
         if (isStrands(e.node)) {
@@ -3626,6 +3680,10 @@ function exportPackageNow(opts) {
                 record.mesh = emptyMesh();
                 record.source.vertex_count = 0;
             }
+            if (!update && !e.strands && !node.inherits("DzGeometryShellNode")) {
+                record.smoothing = smoothingRecord(node, record.conform_target || toRef ? e.conform : null, solid,
+                    warnings);
+            }
             if (e.type === "figure") {
                 tp = Date.now();
                 const fd = exportFigureData(node, nv, warnings, slidersOf[rootKeyOf(e)] || {}, !!update);
@@ -3636,6 +3694,7 @@ function exportPackageNow(opts) {
                 const graft = update ? null : exportGraft(node);
                 if (graft && record.conform_target) {
                     record.graft = graft;
+                    record.smoothing = null; // drawn as part of its figure
                 } else if (graft) {
                     warnings.push(node.getLabel() + ": geograft exported without its target figure; not welded");
                 }
@@ -3740,6 +3799,9 @@ module.exports = {
     asciiJson: asciiJson,
     writeText: writeText,
     readText: readText,
+    smoother: smoother, // dbb_import.js sets and reads it on the clothing it loads
+    smoothingState: smoothingState,
+    SMOOTHING_TYPES: SMOOTHING_TYPES,
     folderOf: folderOf,
     settle: settle,
     setRestChannels: setRestChannels,

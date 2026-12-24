@@ -295,6 +295,7 @@ MESSAGES = {
         "没有带上模拟出来的形状：它是 DAZ 那个姿势的，而这次没有套用 DAZ 姿势",
     "{}: still in the simulated shape sent before, which does not follow the figure: {}":
         "{0}：下面这些还是之前发来的模拟形状，不跟着人物动：{1}",
+    "{}: not kept out of {}, which is kept out of it": "{0}：没有让它避开 {1}，因为 {1} 已经在避开它",
     "{}: animated slider parts not worked out: {*}": "{0}：动画滑块带动的部分算不出来：{1}",
     "{}: {} does not inherit its parent's scale, which is not the same on every axis: approximated":
         "{0}：{1} 不继承上级骨骼的缩放，而上级各轴缩放不同：按近似处理",

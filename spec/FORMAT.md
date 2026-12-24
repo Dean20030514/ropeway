@@ -90,7 +90,9 @@ A package is a folder:
   (the ScaleChannel record) and `DrivenPivot.point` (see "Sliders"), rules 13, 14 and 26; the figure's
   `Object.world_matrix` applies after the scale rule of "Space and units" (it was inside it, which dropped a figure's
   scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
-  (rule 32; see "Sliders" and "DSON assets written by Blender to Daz").
+  (rule 32; see "Sliders" and "DSON assets written by Blender to Daz"). Added as an optional field after 0.12 was
+  released (root plan item 85): `Object.smoothing` and `Smoothing.collision_item` (rule 33; see "Mesh smoothing"); a
+  0.12 reader that does not know them ignores them.
 - Mailbox messages are not part of this format: they have a specification and a version of their own (see
   "Mailbox").
 
@@ -495,7 +497,8 @@ An AssetEntry of `type` `clothing` lists it.
   Influence 0.5, Collision Smoothing Interval 1). Genesis 9's G9 Base Shirt and G9 Base Shorts carry exactly these
   with 2 iterations, the figure and 3 collision iterations, the Blender side's defaults. Iray renders the smoothing
   while Interactive Update is off, but the geometry a script reads (`getCachedGeom`) is smoothed only while it is on
-  (DS 6.26, `tests/daz/probe_smoothing.dsa`): a "Daz to Blender" export never carries Daz's smoothing.
+  (DS 6.26, `tests/daz/probe_smoothing.dsa`): the mesh of a "Daz to Blender" export is never smoothed; the package
+  says what Daz would do instead (see "Mesh smoothing").
 - `face_groups`: `figure` (or absent) lets the Transfer Utility replace the item's face groups with the figure's
   regions, as Daz's own clothing has (selecting the item in the viewport selects the figure's bone); `blender` keeps
   the face groups written in the prop (Blender's face maps), so a click on the item no longer selects a bone.
@@ -895,6 +898,24 @@ item 84): a pose with the clothing as dForce left it.
   frame of the scene, whose frame rate, frames and actions stay as they are; it belongs to the pose of the package, so
   an import without that pose leaves it out with a warning.
 
+## Mesh smoothing
+
+Root plan item 85. Daz's own clothing has a mesh smoothing modifier that evens it out and keeps it out of the body when
+Daz Studio renders; the exported mesh does not have it (see "Clothing"). A `daz_to_blender` package names it, so that
+Blender can do what it has a match for.
+
+- Daz Studio writes `Object.smoothing` for an object whose `DzMeshSmoothModifier` is on (Enable Smoothing, at least one
+  iteration): the Smoothing record. Geografts, shells and strands have none.
+- The item it collides with is the figure it is fitted to (`conform_target`, or `fitted_to` for one not in the package)
+  unless `collision_item` says otherwise. When that item is not exported, `collision_item` is null and the export
+  warns: nothing in Blender can keep the clothing out of it.
+- Importers may keep the item out of what it collides with. Blender adds a Shrinkwrap modifier right after the item's
+  Armature modifier (nearest surface point, "Outside", 0.05 cm), which moves only the points inside the other object's
+  surface; on in renders, as Daz's smoothing is, and off in the viewport, where it makes playback 2.3 to 3.5 times
+  slower. It is an approximation: Daz alternates smoothing and collision with an algorithm Blender does not have, and
+  Corrective Smooth beside it came no closer to Daz's shape (`tests/blender/check_smooth_g9.py`). An item whose
+  vertex cache is played gets none: the simulation had its own collision.
+
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
@@ -990,6 +1011,7 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `animation` | Animation\|null | no | | What changes over `Manifest.timeline` (see "Animation"); absent or null when not exported. |
 | `node` | Node\|null | no | | How the node's own translation, rotation and scale channels are measured (see "Animation"); absent or null in packages written before it. |
 | `cache` | VertexCache\|null | no | | The shape Daz shows at every frame of `Manifest.timeline` (see "Vertex caches"); absent or null when not exported. |
+| `smoothing` | Smoothing\|null | no | | The mesh smoothing Daz Studio gives it when rendering (see "Mesh smoothing"); absent or null for none. |
 
 ### Node
 
@@ -1360,8 +1382,9 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 |---|---|---|---|---|
 | `type` | string | yes | `base_shape_matching`, `generic` | Smoothing Type: item 0 or 1 of Daz's mesh smoothing modifier. |
 | `iterations` | integer | yes | | Smoothing Iterations, 1 to 100 (Daz's clothing: 2). |
-| `collide` | boolean | yes | | Collision Item: the figure the item is fitted to, or none. |
+| `collide` | boolean | yes | | Whether it has a Collision Item: the figure the item is fitted to, unless `collision_item` names another. |
 | `collision_iterations` | integer | yes | | Collision Iterations, 0 to 100, at least 1 when `collide` (Daz's clothing: 3). |
+| `collision_item` | string\|null | no | | Objects only: the Collision Item when it is not the figure the item is fitted to: the id of that Object, null when it is not in the package. |
 
 ## Rules across fields
 
@@ -1471,6 +1494,10 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     not negative; the tone mapper's `shutter_speed`, `f_stop`, `cm2_factor` and `gamma` are positive, `film_iso` not
     negative.
 32. Shape presets: a `shape` asset has `target_geometry_url` and `value` null, and its `path` ends in `.duf`.
+33. Mesh smoothing of an Object: only an Object with vertices has `smoothing` (no shell, strands or update), with the
+    numbers of rule 21. Its `collision_item` is there only with `collide`: null, or the id of another Object with
+    vertices; an Object that is not fitted (neither `conform_target` nor `fitted_to`) and collides has it. The
+    `smoothing` of a `clothing` asset has no `collision_item`.
 
 ## DSON assets written by "Blender to Daz"
 

@@ -123,6 +123,12 @@ TRANSLATIONS = {
         "两端版本不同：请用同一个 Ropeway 发布包重装两端",
     "Import Daz Package...": "导入 DAZ 交换包...",
     "Import Sent Package": "导入发来的包",
+    "Keep Clothing Out of the Body": "衣服不穿进身体",
+    ("Where Daz's mesh smoothing keeps clothing out of the body, add a Shrinkwrap modifier that pushes out the points "
+     "inside it when rendering, in any pose (an approximation). In the viewport it is off, as it slows playback: turn "
+     "it on in the modifier's header"):
+        "DAZ 用网格平滑让衣服不穿进身体的，在 Blender 里加一个缩裹修改器，渲染时把陷进身体的点推出来，什么姿势都管用（近似的效果）。"
+        "视口里默认关着，因为会拖慢播放：要看就在修改器标题栏里打开",
     "Update Figures in the Scene": "更新场景里已有的人物",
     ("Give the figures already in the scene the shape they have in this package and keep what was done to them in "
      "Blender, instead of importing them again (the options above do not matter then)"):
@@ -407,6 +413,11 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
         name="Set World and Exposure", default=True,
         description="Light the scene with the package's Iray environment as its world, and give it the exposure of "
                     "Iray's tone mapping")
+    collision: BoolProperty(
+        name="Keep Clothing Out of the Body", default=True,
+        description="Where Daz's mesh smoothing keeps clothing out of the body, add a Shrinkwrap modifier that pushes "
+                    "out the points inside it when rendering, in any pose (an approximation). In the viewport it is off, "
+                    "as it slows playback: turn it on in the modifier's header")
     update_figure: BoolProperty(
         name="Update Figures in the Scene", default=False, options={"SKIP_SAVE"},
         description="Give the figures already in the scene the shape they have in this package and keep what was done "
@@ -420,7 +431,7 @@ class DBB_OT_import_package(bpy.types.Operator, ImportHelper):
                                              apply_daz_pose=self.apply_daz_pose, subdivision=self.subdivision,
                                              animation=self.animation, set_timeline=self.set_timeline,
                                              set_camera=self.set_camera, set_world=self.set_world,
-                                             update_figure=self.update_figure)
+                                             collision=self.collision, update_figure=self.update_figure)
         except rollback.Failed as e:  # said in the UI instead of a traceback
             link.note_unsure(os.path.join(folder, "manifest.json"), e)
             _say(self, "ERROR", str(e))

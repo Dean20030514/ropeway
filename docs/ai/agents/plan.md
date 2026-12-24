@@ -33,7 +33,6 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 7 | 69 | 一套信箱 | 插件重编 |
 | 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
 | 12 | 74 | 真实环境换成合并后的产品 | 每一步在对话里问，UAC 由用户点 |
@@ -90,8 +89,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   |---|---|---|
   | DAZ 插件 | `dsp_DazBlenderMCP.dll`：C++ 1,198 行，工具脚本 2,986 行编进 DLL | `dsp_DazBlenderBridge.dll`：C++ 536 行（另有 CMake 88 行）；脚本（`daz/Scripts`，5,833 行）装成第一个内容目录里 `Scripts\DazBlenderBridge` 的 5 个文件 |
   | Blender 扩展 | `dazblender_mcp`，4,511 行 | `dbb_bridge`，9,220 行（只算 `blender\`） |
-  | 信箱 | `mailbox/` 2,611 行加 `pyd/` 345 行；文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`，变量 `DBMCP_MAILBOX` | `daz/plugin/mailbox` 1,096 行；文件夹 `<GetTempPath>\DazBlenderBridge\mailbox`（先看 TMP），变量 `DBB_MAILBOX`；插件另按 `DBB_SCRIPTS` 找 `Load from Blender.dsa` |
-  | 规格 | `protocol/SPEC.md` | `format/SPEC.md`（其中 “Mailbox” 一节） |
   | 安装程序 | `dbmcp.exe install`（在 `rust/src` 的 5,986 行里），加三个 `.cmd` | `ferry-install.exe`（`packaging/` 3,134 行），加两个 `.cmd` |
   | 实测驱动 | `cargo xtask accept`（Rust，`xtask/src/accept`） | 同一个 `accept`（`xtask/src/accept/bridge`，68.3 起；换掉了 4,881 行 Python） |
   | 测试 | `rust/tests` 6,994 行，`tests` 9,180 行 | `tests/blender` 17,552 行 Python，在 Blender 里用 bpy 跑（宿主语言，留 Python）；`tests/daz` 15,074 行 `.dsa`/`.js`，留着 |
@@ -99,15 +96,15 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   | CI | 没有（只在 Windows 上编和测） | 根目录 `.github/workflows/ci.yml`（68.2 挪过来）：Linux 上测 Ferry 这一侧 |
   | 真实环境 | 开发版 `cd7af55`：服务器、Blender 5.2 和 5.3 里各一份扩展、插件 `CAE1FCAD`；五个 AI 客户端已登记 | Ferry 0.4.0：5 个脚本、DLL `29DED2AC`、扩展 `dbb_bridge` 0.4.0（在 Blender 5.2、5.3 两个配置里启用）；安装记录 `%LOCALAPPDATA%\Ferry\install.json`（版本、安装时间、DLL 路径、脚本文件夹和 5 个文件的 SHA-256、两个 `blender.exe` 的路径；扩展没记哈希和配置路径） |
 
-  只有一份、但第 66 项的目录要给它位置的：交换格式，`crates/dbb-format` 25,556 行、`crates/dbb-format-py` 5,968 行、`format/SPEC.md` 1,467 行（其中 “Mailbox” 一节）。
+  只有一份、但第 66 项的目录要给它位置的：交换格式，`crates/dbb-format` 25,556 行、`crates/dbb-format-py` 5,968 行、`format/SPEC.md`。
 
   表里 bridge 一列，以及“测试”“CI”两行和交换格式这一段，12-18 由 bridge 的会话照代码核对、补充（bridge 补）。
 
-  已经是一份的：仓库和历史（第 55 项）、Cargo 工作区（第 56 项）、根目录 `crates\` 里的 sha256、zip、win、daz-run（第 57 项）、规划和规则（第 67 项）、开发工具 `xtask\`（68.2）。
+  已经是一份的：仓库和历史（第 55 项）、Cargo 工作区（第 56 项）、根目录 `crates\` 里的 sha256、zip、win、daz-run（第 57 项）、规划和规则（第 67 项）、开发工具 `xtask\`（68.2）、信箱（第 69 项：规格 `spec\MAILBOX.md`，核心 `crates\mailbox`、`crates\mailbox-c`，一个文件夹）。
 - 要改的裁决（各项开工时逐条问，原文在各自 AGENTS.md 的 “Human decisions” 里；和名字、标识、信箱位置有关的几条第 66 项已经问过并改掉，见 `history.md` 的 AT，下面照旧列着）：
   - Ferry 2026-12-07：公开名 Ferry；扩展 id `dbb_bridge`、`dsp_DazBlenderBridge.dll`、`DBB_*` 变量和公共接口都不改名；发布包带 `install.cmd`/`uninstall.cmd`。
   - Ferry 2026-12-08：GitHub 仓库名 `ferry-3d`。
-  - mcp 2026-12-05：`protocol/SPEC.md` 各自一份（同日再确认“继续各自一份”）；信箱文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`。
+  - mcp 2026-12-05：`protocol/SPEC.md` 各自一份（同日再确认“继续各自一份”）；信箱文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`。第 69 项已经改掉。
   - mcp 2026-12-07：发布包带三个 `.cmd`；服务器装到 `%USERPROFILE%\.dazblendermcp\server`。
   - 根目录 2026-12-17（AJ、AL）：两个子目录并列，两边各留规划，两个会话并行。
   - bridge AGENTS.md 里给 mcp 用的公共接口，合并后变成内部接口，那一节要改写。
@@ -122,7 +119,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 重任务两边合起来一次只跑一组。动真实环境的每一步都在对话里问（第 74 项）。
   - DAZ汉化（12-18 bridge 更正、补充）：
     - 它的扫描器（`tools/scan_daz.py`）读的是 DAZ 自己的资源。Ferry 的字符串靠运行时检查发现（`tools/test_runtime.ps1` 找没有译文就画出来的字），不读 `bridge/daz/Scripts`；它的译文里还没有 Ferry 的条目。
-    - 真正连着的：它给自己启动的每个 DAZ 设 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBB_SCRIPTS`（一个空文件夹）和 `DBMCP_LISTEN=0`（它的 AGENTS.md 第 23 行）。第 66、70 项改名或去掉这些变量时，它启动 DAZ 的办法要在同一步跟着改，先告诉它。它的 `Zh*` 实例也载入这两个 DLL。
+    - 真正连着的：它给自己启动的每个 DAZ 设 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBB_SCRIPTS`（一个空文件夹）和 `DBMCP_LISTEN=0`（它的 AGENTS.md 第 23 行）。第 69 项改了名，旧名照认，它不用跟着改；第 70 项或以后不再认旧名时，它启动 DAZ 的办法要在同一步跟着改，先告诉它。它的 `Zh*` 实例也载入这两个 DLL。
     - 它的运行时插件从真实的 `StartupScript.dsa` 载入：合并后的安装程序不能改这个文件（Ferry 现在也不改）。
     - 菜单标题、菜单路径和动作名存在用户的 `menus.dsx` 里。改脚本文件夹、动作类或菜单之前，先写成文字发给它的会话。动作名尽量不改：一改，用户的菜单位置和快捷键就丢了。
     - 它的文档还写着合并前的路径（如 `live-testing.md` 第 37 行让 `DBB_SCRIPTS` 指向 `..\DazBlenderBridge\daz\Scripts\DazBlenderBridge`），已记在第 55 项留给用户的几步里，它开会话时转给它。
@@ -137,7 +134,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 | DAZ 插件 | `dsp_DazBlenderBridge.dll`、`dsp_DazBlenderMCP.dll`；`DzPlugin` 名和日志前缀 `DazBlenderBridge`、`DazBlenderMCP` | `dsp_Ropeway.dll`；`Ropeway` | 70 |
 | DAZ 脚本文件夹 | `Scripts\DazBlenderBridge` | `Scripts\Ropeway` | 70 |
 | Blender 扩展 id 和名字 | `dbb_bridge`（Ferry）、`dazblender_mcp` | `ropeway`（Ropeway） | 71 |
-| 信箱 | `<GetTempPath>\DazBlenderBridge\mailbox`、`%USERPROFILE%\.dazblendermcp\mailbox` | `%USERPROFILE%\.ropeway\mailbox` | 69 |
+| 信箱 | `<GetTempPath>\DazBlenderBridge\mailbox`、`%USERPROFILE%\.dazblendermcp\mailbox` | `%USERPROFILE%\.ropeway\mailbox` | 69（已改） |
 | 安装位置和记录 | `%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry\install.json` | `%USERPROFILE%\.ropeway\` | 72 |
 | 程序 | `dbmcp.exe`、`ferry-install.exe`、五个 `.cmd` | `ropeway.exe` | 72 |
 | 发布包 | `Ferry-<版本>.zip`、mcp 的发布包 | `Ropeway-<版本>.zip` | 72 |
@@ -148,14 +145,14 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 | 旧 | 新 | 在哪项改 |
 |---|---|---|
-| `DBB_MAILBOX`、`DBMCP_MAILBOX` | `ROPEWAY_MAILBOX` | 69 |
-| `DBMCP_LISTEN` | `ROPEWAY_LISTEN` | 69 |
-| `DBMCP_PRESENCE_LOG` | `ROPEWAY_PRESENCE_LOG` | 69 |
+| `DBB_MAILBOX`、`DBMCP_MAILBOX` | `ROPEWAY_MAILBOX` | 69（已改，旧名还认） |
+| `DBMCP_LISTEN` | `ROPEWAY_LISTEN` | 69（已改，旧名还认） |
+| `DBMCP_PRESENCE_LOG` | `ROPEWAY_PRESENCE_LOG` | 69（已改，旧名还认） |
 | `DBB_SCRIPTS`（传送的脚本在哪） | `ROPEWAY_SCRIPTS` | 70 |
 | `DBMCP_SCRIPTS`（调试用：工具脚本的替身） | `ROPEWAY_TOOL_SCRIPTS` | 70 |
-| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2（已改；只有 `ci.yml` 里的 `DBB_BLENDER_ROOT` 还没换） |
+| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2（已改；`ci.yml` 里的 `DBB_BLENDER_ROOT` 随第 69 项换掉） |
 
-- 旧名为什么要再认：DAZ汉化 的 `Zh*` 实例靠这四个变量让我们的 DLL 避开用户的真实信箱；新 DLL 不认旧名的话，它一跑测试就会监听真实信箱。第 69、70 项动手前先告诉它的会话。
+- 旧名为什么要再认：DAZ汉化 的 `Zh*` 实例靠这四个变量让我们的 DLL 避开用户的真实信箱；新 DLL 不认旧名的话，它一跑测试就会监听真实信箱。第 70 项动手前先告诉它的会话。
 - 不改名：
   - MCP 服务器名 `daz`、`blender`；
   - 存在用户文件里的：DAZ 动作类 `Dbb…Action`、`DbmcpAllowScriptsAction` 和 `File > Send To` 菜单路径（`menus.dsx`），Blender 操作符 `*.dbb_*`（用户自己的快捷键），`.blend` 里 40 多个 `dbb_*` 属性，存进内容库的 DSON 的作者名、形变文件夹 `…/Morphs/DazBlenderBridge/` 和同名的分组（载入器靠它认出自己写的形变）；
@@ -186,12 +183,9 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 68.3：已完成（2026-12-23），Ferry 的 Python 驱动换成了 Rust（原 Ferry 38.1–38.4），记录在 `history.md`。
   - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。
 - CI 在 Linux 上从根目录跑 `cargo xtask check --require-blender` 和 `cargo xtask build-blender-ext --zip`，后面各项改完都要照常能跑。
-- `ci.yml` 里还没改的（用户 2026-12-23 只准了挪位置和改两处，已做），第一次推送之前要再问用户：
-  - `paths:` 里的 `format/SPEC.md`、`CHANGELOG.md` 是挪之前的路径，现在是 `bridge/format/SPEC.md`、`bridge/CHANGELOG.md`；不改的话只改这两个文件时 CI 不跑。
-  - 只改 `mcp\` 的提交也会触发，而 Linux 上测不到 mcp：可以用 `paths:` 排除 `mcp/**`，或者另加 mcp 的 Windows 任务（mcp 第 16 项）。
-  - 5 行里的 `DBB_BLENDER_ROOT` 换成 `ROPEWAY_BLENDER_ROOT`，换完删掉 `xtask/src/blender.rs` 里认旧名的那一处。
+- `ci.yml` 里还没改的，第一次推送之前要再问用户：只改 `mcp\` 的提交也会触发，而 Linux 上测不到 mcp。可以用 `paths:` 排除 `mcp/**`，或者另加 mcp 的 Windows 任务（mcp 第 16 项）。触发路径和 `DBB_BLENDER_ROOT` 两条随第 69 项改掉了。
 - 验收：
-  - 68.1、68.2、68.3 都已验收，见 `history.md`。本项只剩上面 `ci.yml` 的三条。
+  - 68.1、68.2、68.3 都已验收，见 `history.md`。本项只剩上面 `ci.yml` 的一条。
 
 ### Ferry 35.1. 套用动作的脚步锁定（草稿，做不做由用户定）
 
@@ -219,26 +213,18 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   3. 能绕过的话，另起草修法给用户定。候选：给 `set_modifiers` 加标记；预览里写明“用户还没有同意”；客户端支持时由服务器直接弹表单问用户。
 - 验收：每次的日志、弹窗数和结论写进本项；正式代码不改。“加规则”和“不加规则”两次互为对照。
 
-### 69. 一套信箱（原第 57 项的信箱部分）
+### 69. 一套信箱（已完成，2026-12-23）
 
-- 范围：
-  - 一个只用标准库的信箱核心 crate（`crates\mailbox`），服务器、插件和 `.pyd` 都用它；
-  - 两份规格里的信箱规则合成一份；
-  - 一个信箱文件夹，传送和 AI 调用是其中的两类请求。
-- 顺序：Ferry 第 32 项 2026-12-23 决定不做，本项不用再等它；和它有关的几条补充随它去掉（原文：`git show 36123b9:docs/ai/agents/plan.md`）。
-- 名字：信箱文件夹和变量照第 66 项的表。
-- 验收：
-  - 两边的信箱测试全过；
-  - 实测：mcp 第 2、29d 项，Ferry 的 `link_g9`、`quick_action`；
-  - 旧文件夹里留下的东西怎么处理，写进第 72 项的迁移。
-- 代价：要改两条裁决（见上）；插件要重编，装进真实 DAZ 照旧每次另问。
+- 规格 `spec\MAILBOX.md`，核心 `crates\mailbox`，两个插件经 `crates\mailbox-c`（Rust 静态库）用它；传送和 AI 调用是同一个文件夹 `%USERPROFILE%\.ropeway\mailbox` 里的两类请求。原来的范围、用户的答复和检查记录在 `history.md`。
+- 真实环境没有换：装着的仍是旧版，两边各用自己的旧文件夹，到第 74 项一起换。只换其中一样会让它和另一头互相看不见。
 
 ### 70. 一个 DAZ 插件（原第 65 项的 DAZ 部分）
 
 - 范围：
   - 两个 DLL 合成一个（`daz\plugin`）：一个信箱监听、两边的菜单动作、mcp 的工具脚本都在里面。
   - Ferry 的 DAZ 脚本挪进 `daz\scripts`，装到同一个文件夹。
-  - 去掉两边互相避让的 `DBMCP_LISTEN`、`DBB_MAILBOX`/`DBB_SCRIPTS`，换成第 66 项表里的一组。
+  - 去掉两边互相避让的变量：信箱在第 69 项合成了一个，剩 `ROPEWAY_LISTEN` 和 `DBB_SCRIPTS`、`DBMCP_SCRIPTS`，照第 66 项的表换。
+  - 两个插件现在各有一个监听，在同一个进程里写两份在场记录（`daz-<pid>.json`、`daz-<pid>-packages.json`）；合成一个监听后，去掉 `spec\MAILBOX.md` 里 M6 的 `part`。
 - 验收：
   - 两边插件的 C++ 测试和 `dumpbin`；
   - 实测：mcp 第 2、12、29d 项，Ferry 的 `menu_actions`、`link_g9`、`quick_action`；
@@ -281,8 +267,13 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 扩展：记录里没有配置路径，经记下的每个 `blender.exe` 去卸；要留偏好就先复制出来。
   - 旧 DLL：删要用户每次同意（长期许可只管把新编的 DLL 复制进去）；也告诉 DAZ汉化，它的 `Zh*` 实例载入这些 DLL。
   - 记录：新记录写好、迁移成功后才删 `%LOCALAPPDATA%\Ferry\install.json`；在那之前 `status`、`diagnose` 要报出旧的那份。
-  - `<GetTempPath>\DazBlenderBridge\mailbox` 里只有临时的请求和在场记录，没有程序监听后可以不管。
-  - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。
+  - 旧信箱文件夹有两个：`<GetTempPath>\DazBlenderBridge\mailbox` 和 `%USERPROFILE%\.dazblendermcp\mailbox`（第 69 项）。
+    - 新版不读它们。里面只有临时的请求、回复、结果图和在场记录，不搬。
+    - 装好新版后，没有旧程序在监听（在场记录都超过 20 秒没更新）才删；还有就说出是哪个程序、进程号多少，请用户关掉它再运行一次。
+    - `status`、`diagnose` 看到旧文件夹里还有新鲜的在场记录，就报“这一头还是旧版，两边互相看不见”。只更新了一头时，用户看到的只是“对方没在接收”，这条是唯一的线索。
+    - 环境变量 `DBB_MAILBOX`、`DBMCP_MAILBOX` 设着的话提醒改名：新版照认。
+  - 卸载时，新信箱 `%USERPROFILE%\.ropeway\mailbox` 没有程序监听才删。现在两个卸载程序都留着它，因为另一样可能还在用。
+  - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。第 69 项起两边的表也核对编进插件的 crate；Ferry 扩展里的 `dbb_format.pyd`（第 29 项起，带 PyO3）还没有核对，也没有列进表里，合表时补上。
 - 验收：
   - mcp 的 `accept install 6`；
   - Ferry 的 `cargo test -p ferry-install`（含 `--ignored`），以及 `cargo xtask accept release`（在 `bridge\` 里）合并后的等价验收；
@@ -311,7 +302,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66、67、68 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 69 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。
@@ -321,14 +312,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ## 并进第 68–74 项的原文（开工时当输入）
 
 还没做、已经并进上面某一项的旧项，原文一字未改。
-
-### 57. 信箱部分（并进第 69 项）
-
-- sha256、zip、Windows 辅助、daz-run 四样 2026-12-18 做完，原文和进展在 `history.md`。信箱部分照第 69 项做，下面几条是它的输入：
-  - 信箱规则不变，共用的代码按文件夹、格式版本参数化。原 mcp 第 43 项变成：mcp 的插件链进共用的信箱静态库（照 Ferry 第 28 项定下的做法）；“直接链 `dbmcp-mailbox` 还是另做只用标准库的静态库”开工时照旧问。
-  - 能共用的是只用标准库的收件核心，做成普通的 lib，另加一个很薄的 staticlib 包（cargo#4280、#3169；Firefox 的 `gkrust` 这样做）。
-  - 验收，mcp：第 2 项和第 29d 项（中止渲染）；新插件装进真实 DAZ 每次另问。
-  - 验收，Ferry（它 `acceptance-commands.md` 第 28 项的几行）：`cargo test -p dbb-mailbox`；`cargo xtask build-daz-plugin --sdk <DS6 SDK>`；编好的 DLL 复制进 plugins（用户点 UAC）；然后 `cargo xtask accept link --plugin`、`cargo xtask accept link --quick --plugin` 和 12.1 的菜单项那一行。
 
 ### 58. 安装程序和发布包（并进第 72 项）
 
@@ -361,25 +344,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 换标识最便宜的时候是 Ferry 第一次公开发布之前（0.3.0、0.4.0 编好了没发，装过的只有用户的真实环境）：除了第 57、58 项之后，第一次公开发布前（Ferry 第 16 项、本项目第 16 项）也要再看一次。
 - 用户裁决（2026-12-18，AN）：“排在第 58 项之后做”，没选推荐的“现在不做，之后再看”。第 58 项之后开工：先实测加载两个 DLL 的代价（DAZ 启动时间、内存），再起草做法和验收（含上面 Ferry 补的迁移、公共接口、DAZ汉化 几条），经用户确认后才做；要改的 2026-12-05 和 Ferry 2026-12-07 的裁决，那时一并问。
 - 验收：开工前起草。
-
-### mcp 43. DAZ 插件的信箱核心改成 Rust（并进第 69 项）
-
-- 范围：`DbmcpMailbox.cpp`/`.h`（约 480 行）和它的 C++ 测试（约 340 行）改由第 42 项那个 Rust 库编成静态库，经 C 接口链进插件；调 DS6 SDK 的 `DbmcpPlugin.cpp`、`DbmcpBusy.cpp` 留 C++。删掉 C++ 实现和测试，`cargo xtask build-daz-plugin` 先编 Rust 库。
-- 做法（调研第二十四节）：静态库只用 Rust 标准库（`windows-sys` 经 `raw-dylib` 链接，在静态库里怎么表现没定论），独占创建标记用标准库的 `create_new`；Rust 默认的动态运行库和插件、Qt 的 `/MD` 一致，不开 `+crt-static`；每个导出函数包 `catch_unwind` 返回错误码（Rust 1.81 起 `extern "C"` 里没接住的 panic 直接结束进程，DAZ 没保存的改动就丢了）；系统库清单用 `rustc --print native-static-libs` 取，不写死；跨边界传 UTF-8 指针加长度，谁分配谁释放；CMake 用 `add_custom_command` 调 cargo（不加 Corrosion）。插件本来就没签名，被智能应用控制拦的风险不变。
-- 代价：插件构建要同时跑 cargo 和 CMake；Rust 只链 release 版运行库，插件的 Debug 构建要另外处理；和 Ferry 的 `DbbMailbox` 不再是同一份代码，AGENTS.md“照 Bridge 的 `DbbMailbox` 同步”一条改成照规格同步。
-- 验收：插件剩下的 C++ 测试和 Rust 测试全过；隔离 DAZ 里第 2 项验收和第 29d 项（中止渲染）重跑；新插件装进真实 DAZ 另问。
-- 2026-12-17 记（读 Ferry 的规划）：Ferry 第 28 项同样要把它的 `DbbMailbox`（259 行）改成 Rust 静态库，开工前定 `cxx` 还是纯 `extern "C"`、CMake 怎样调 cargo、CRT 和 panic，并说会把本项目副本怎么跟写成文字问本项目会话。两边谁先开工，就把定下的做法告诉对方；代码仍各自一份（2026-12-05 裁决“各自一份，规则相同”）。
-- 2026-12-17 加（调研第二十五节，2026-12-17 确认）：静态库里带 raw-dylib 的导入能正常链接，只是不加 `/WHOLEARCHIVE`（第二十四节“没定论”的说法更正），所以静态库也可以用 `windows-sys`，按需要定；一个 DLL 只链一个 Rust 静态库（rust-lang/rust #143931）；系统库清单用 `--print native-static-libs` 取后去掉 `msvcrt` 和 `/defaultlib:msvcrt(d)`，运行库交给 C++ 目标（Drawpile、Corrosion 的做法）；纯 Rust 的静态库链进 Debug 构建多半没问题，插件现在只编 Release。
-
-- 2026-12-17 晚记（读 Ferry 的规划和提交）：Ferry 先做完了它的第 28 项（`e075868`，没有偏离），定下的做法：
-  - 纯 `extern "C"`，不用 `cxx`；只用 Rust 标准库，JSON 只写不读、自己写，DLL 里不加第三方 crate。
-  - CMake 用 `add_custom_command`/`add_custom_target` 调 `cargo build --release`，不加 Corrosion；系统库清单配置时用 `rustc --print native-static-libs` 取，去掉 `msvcrt`；`/MD`，不开 `+crt-static`，不加 `/WHOLEARCHIVE`，一个 DLL 只链这一个 Rust 静态库。
-  - 每个导出函数包 `catch_unwind`，出错返回错误码和消息。
-  - C++ 测试的用例改写成 Rust 测试，另留一个很小的 C++ 测试经头文件把每个 C 函数调一次（含中文路径）。
-  - 结果：DLL 从 108,032 字节变成 325,632 字节，导入只多 3 个系统 DLL，没有调试版运行库。
-  - 它的规划写着把做法写成文字发给本项目会话；本会话的通知里没有，上面是读它的规划得来的。本项目开工时要另定一处：本项上面的“静态库只用 Rust 标准库”和“改由第 42 项那个 Rust 库编成静态库”对不上，第 42 项的 `dbmcp-mailbox` 依赖 `serde_json`（`preserve_order`、`float_roundtrip`）。是直接链它，还是照 Ferry 另做一个只用标准库的静态库，开工时问用户。
-- 2026-12-17 晚加（调研第二十六节）：本项目和 Ferry 的插件在同一个 DAZ 进程里各带一份 Rust 标准库，没找到冲突报告（符号按 DLL 各自绑定，panic 钩子、TLS 各自一份）；内存只在分配的那个 DLL 里释放；不 `FreeLibrary` 卸掉用过 Rust 线程的 DLL；用 unwind（`panic=abort` 时任何 panic 都结束 DAZ），另设 panic 钩子写日志（GUI 宿主没有可用的 stderr）；编完用 `dumpbin /exports` 查插件没多导出 `#[no_mangle]` 的符号（rust-lang/rust #73958）；体积用 `lto`、`codegen-units = 1`、`strip = "debuginfo"`，插件保持 `/OPT:REF,ICF`。
-- 第 42 项留下的：`DbmcpMailbox.h`、`DbmcpMailboxTest.cpp` 的注释还提着 `mailbox.py`、`test_mailbox.py`、`records.py`，随本项删改。
 
 ### mcp 44. 安装、自检、卸载的双击入口改由 exe 处理（并进第 72 项）
 

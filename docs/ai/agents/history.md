@@ -6,7 +6,7 @@
 
 | 部分 | 编号的写法 | 原来的文件 |
 |---|---|---|
-| 第一部分：合成一个仓库和一个产品（第 55–85 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
+| 第一部分：合成一个仓库和一个产品（第 55–86 项） | 规划第 N 项、root plan item N；答复按字母（AI–BA） | `docs/ai/agents/history.md` |
 | 第二部分：AI 助手 | mcp N、mcp plan item N；`spec/SERVER.md`、`crates/ropeway`、`blender/ropeway/ai` 里不带名字的 plan item N 也是它 | `mcp/docs/ai/agents/plan-history.md` |
 | 第三部分：互传 | Ferry N、Ferry plan item N；`spec/FORMAT.md`、`daz/scripts`、`blender/ropeway` 其余部分、`crates/dbb-*` 里不带名字的 plan item N 也是它；注释里的 `history.md "已答复" N` 指这一部分的“已答复”第 N 条 | `bridge/docs/ai/agents/history.md` |
 
@@ -1015,6 +1015,30 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 衣服发回 DAZ 时先关掉它，免得烤进形状；更新、重发时不重复加，用户改过的值不动。
 
 验收：姿势 3 穿帮的点两件都不超过 5 个（负向对照：关掉修改器回到 49 和 61）；静止时没有点移动超过 0.2 cm；离 DAZ 的平均距离不比现在大 0.005 cm 以上；DAZ 里没开平滑的衣服不加；发回 DAZ 的衣服和不加时逐位相同；穿两件衣服播放 60 帧，慢下来不超过 25%，超过就改成视口里关、渲染时开。
+
+### 86. 清理本机的旧输出（维护）（2026-12-24 完成）
+
+- 用户看过 `work\清理清单-2026-12-24.md` 后同意全删（“永久删除清单里的 408 份旧运行记录和 target 编译缓存，再跑一次整套检查”）。
+- 永久删掉：受版本管理的文件里没有提到的 408 份运行记录（`daz-runs` 347、`blender-runs` 46、`install-runs` 10、`release-runs` 5），和 `target\` 下的 `debug`、`release`、`mcp-release`、`x86_64-unknown-linux-musl`、`x86_64-pc-windows-msvc`。C 盘可用空间从 347.6 GB 到 386.4 GB，腾出 38.8 GB。
+- 删之前核对过：名字都在清单里，没有受版本管理的文件，没有指向别处的链接，没有程序在用。规划写明要留的都还在。
+- 从零编译 1 分 26 秒，编译后 `target\` 会重新长大。`cargo xtask check` 的各段（同样的命令，三组 Rust 测试和三个 Python 同时跑，41 秒）全部通过：Rust 977 项，Python 三个版本各 106 项。
+
+原来的范围和验收（从规划挪来）：
+
+- 全部做完后，列出 `work\` 里没有任何文件提到的运行记录（约 7 GB）和 `target\` 的编译缓存（约 25 GB），给用户看过、同意了才删。
+- 留着：`release\Ferry-0.4.0`、`work\real-install`、`work\item54`、本轮的 `work\audit-20261224`，和受版本管理的文件里提到的运行。
+
+验收：删完 `cargo xtask check` 照过；报告腾出多少。
+
+第 75–86 项共同的规则（从规划挪来，2026-12-24 起草，同日确认）：
+
+用户从候选里选了这 12 项，定了“每项做完、检查过后在本地提交一次”（答复 AW–BA 在 `history.md` 第一部分）。按编号顺序做：先修缺陷，再删、再换成 Rust，然后才在换好的代码上加功能。调研在 `docs/调研.md` 第二部分第三十节、第三部分第 21 节。
+
+每一项都要做到（下面不再重复）：
+
+- 先有会变红的测试再改；新的守护测试做负向对照；Blender 5.2 和 5.3 都跑；改了行为就同时改 `spec\`、《安装与使用》和更新日志；提交前 `cargo xtask check`。
+- 只用隔离的 DAZ 和临时的 Blender 配置。隔离的 DAZ 也会载入真实 `plugins` 里的 DLL，所以本轮的实测都用现在装着的 0.5.0 DLL 加仓库里的脚本，中途不用换 DLL、不用点 UAC。真实环境里的 Ropeway 不动，要不要更新等全部做完再问。
+- DAZ 端新加的文字写英文，列给 `DAZ汉化`。
 
 ### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
 

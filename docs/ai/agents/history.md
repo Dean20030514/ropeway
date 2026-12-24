@@ -772,6 +772,162 @@ mcp 第 53 项的原文（由本项替代，从规划挪来）：
 - 验收：包外自检“没有发现问题”；AI 客户端里两边 `get_app_info` 通；Ferry 在 DAZ 和两个 Blender 里都在。
 - 代价：开着的 Blender 要重启才用上新扩展（`mailbox.pyd`）；开着的 AI 客户端重开才用上新服务器；智能应用控制开着时 `.pyd` 载不进（本机关着）。
 
+### 第 66–74 项、Ferry 35.1、mcp 16、mcp 38、Ferry 16：规划里剩下的原文（2026-12-24 挪来）
+
+2026-12-24 整理规划时原样挪来，标题降一级。第 66–74 项都做完了；第 66 项的“旧 → 新”对照表在这里。Ferry 35.1（草稿）放回了规划的候选；mcp 16、mcp 38、Ferry 16 在规划里合成了“第一次公开发布（暂停）”一节。
+
+#### 第 66–74 项：合成一个产品（2026-12-18 起草，同日确认）
+
+- 来由：用户 2026-12-18 说“我预想的是合并完，mcp和bridge完成融合在一起，但目前看来有点偏差”，要一份以“一个产品”为终点的规划，同日确认（AQ、AR）。当时的现状表和要改的裁决都已处理完，原文在 `history.md` 第 73 项。第 74 项 2026-12-24 做完，八条都到了。
+- 终点（全部做完时）：
+  1. 一个名字：产品、发布包、安装程序和文档都用同一个名字（第 66 项定）。
+  2. 一个发布包、一个安装程序：装、卸、查状态、诊断都用一个 exe。传送（原 Ferry）和 AI 操作（原 DazBlenderMCP）是同一个包里的两部分；登记 AI 客户端那一步可以跳过。
+  3. DAZ 里一个插件 DLL、一个脚本文件夹；Blender 里一个扩展。
+  4. 一套信箱：一份规格、一个核心 crate、一个文件夹。传送和 AI 调用是其中的两类请求。
+  5. 一套开发工具：一个 xtask，一个 `check` 跑全部测试；一套 Rust 写的实测驱动。
+  6. 一套规则、一份规划：
+     - 根目录 AGENTS.md 放共同的安全规则和命令，不超过 30,000 字节；各区域的细则放在区域文件夹的 AGENTS.md 里。
+     - 规划只剩根目录这一份，两边做完的项挪进历史文件。
+  7. 目录按功能分，不按来源分（草案见第 66 项）。
+  8. 给用户看的文档各一份：README、安装与使用、CHANGELOG。
+  - 不变的：两样功能本身，包括交换包格式、MCP 的工具和两个服务器名 `daz`、`blender`。交换包的格式版本照 SPEC 的规则走，不因为合并而升级。
+- 各项共同的做法：
+  - 每项开工前照旧调研（GitHub、论坛）。做法和验收开工时可以细化，改范围要先问。
+  - 重任务一次只跑一组。动真实环境的每一步都在对话里问。
+  - DAZ汉化（12-18 bridge 更正、补充）：
+    - 它的扫描器（`tools/scan_daz.py`）读的是 DAZ 自己的资源。Ferry 的字符串靠运行时检查发现（`tools/test_runtime.ps1` 找没有译文就画出来的字），不读 Ferry 的脚本文件夹（第 70 项起是 `daz/scripts`）；它的译文里还没有 Ferry 的条目。
+    - 真正连着的：它给自己启动的每个 DAZ 设 `DBB_MAILBOX`、`DBMCP_MAILBOX`、`DBB_SCRIPTS`（一个空文件夹）和 `DBMCP_LISTEN=0`（它的 AGENTS.md 第 23 行）。第 69、70 项改了名，旧名照认，它不用跟着改；以后不再认旧名时，它启动 DAZ 的办法要在同一步跟着改，先告诉它。它的 `Zh*` 实例也载入我们的 DLL。
+    - 它的运行时插件从真实的 `StartupScript.dsa` 载入：合并后的安装程序不能改这个文件（Ferry 现在也不改）。
+    - 菜单标题、菜单路径和动作名存在用户的 `menus.dsx` 里。改脚本文件夹、动作类或菜单之前，先写成文字发给它的会话。动作名尽量不改：一改，用户的菜单位置和快捷键就丢了。
+    - 它的文档还写着合并前的路径（如 `live-testing.md` 第 37 行让 `DBB_SCRIPTS` 指向 `..\DazBlenderBridge\daz\Scripts\DazBlenderBridge`），已记在第 55 项留给用户的几步里，它开会话时转给它。
+
+#### 66. 定名字、标识和目录（已完成，2026-12-23）
+
+用户 2026-12-23 在对话里确认（`history.md` 的 AS、AT）：产品叫 **Ropeway**，对外写全“Ropeway for Daz Studio and Blender”；标识和目录照下表。本项只做决定，改名在表里写的各项做。原来的范围、目录草案和 bridge 补的清单在 `history.md`，候选名的查重在 [`docs/调研.md`](../../调研.md) 第四部分。
+
+| 是什么 | 旧 | 新 | 在哪项改 |
+|---|---|---|---|
+| 产品名 | Ferry、DazBlenderMCP | Ropeway | 73（已改） |
+| DAZ 插件 | `dsp_DazBlenderBridge.dll`、`dsp_DazBlenderMCP.dll`；`DzPlugin` 名和日志前缀 `DazBlenderBridge`、`DazBlenderMCP` | `dsp_Ropeway.dll`；`Ropeway` | 70（已改） |
+| DAZ 脚本文件夹 | `Scripts\DazBlenderBridge` | `Scripts\Ropeway` | 70（已改） |
+| Blender 扩展 id 和名字 | `dbb_bridge`（Ferry）、`dazblender_mcp` | `ropeway`（Ropeway） | 71（已改） |
+| 信箱 | `<GetTempPath>\DazBlenderBridge\mailbox`、`%USERPROFILE%\.dazblendermcp\mailbox` | `%USERPROFILE%\.ropeway\mailbox` | 69（已改） |
+| 安装位置和记录 | `%USERPROFILE%\.dazblendermcp`、`%LOCALAPPDATA%\Ferry\install.json` | `%USERPROFILE%\.ropeway\` | 72（已改） |
+| 程序 | `dbmcp.exe`、`ferry-install.exe`、五个 `.cmd` | `ropeway.exe` | 72（已改） |
+| 发布包 | `Ferry-<版本>.zip`、mcp 的发布包 | `Ropeway-<版本>.zip` | 72（已改） |
+| GitHub 仓库（还没建） | `ferry-3d` | `ropeway` | 发布时 |
+| 版权行 | “… and Ferry contributors”、“… and DazBlenderMCP contributors” | “… and Ropeway contributors” | 73（已改） |
+
+环境变量（旧名至少再认一个版本，新旧都设时用新的）：
+
+| 旧 | 新 | 在哪项改 |
+|---|---|---|
+| `DBB_MAILBOX`、`DBMCP_MAILBOX` | `ROPEWAY_MAILBOX` | 69（已改，旧名还认） |
+| `DBMCP_LISTEN` | `ROPEWAY_LISTEN` | 69（已改，旧名还认） |
+| `DBMCP_PRESENCE_LOG` | `ROPEWAY_PRESENCE_LOG` | 69（已改，旧名还认） |
+| `DBB_SCRIPTS`（传送的脚本在哪） | `ROPEWAY_SCRIPTS` | 70（已改，旧名还认） |
+| `DBMCP_SCRIPTS`（调试用：工具脚本的替身） | `ROPEWAY_TOOL_SCRIPTS` | 70（已改） |
+| 构建和测试用的（`DBB_BLENDER_ROOT`、`DBMCP_QT_DIR` 等） | 同名的 `ROPEWAY_*`，不留旧名 | 68.2（已改；`ci.yml` 里的 `DBB_BLENDER_ROOT` 随第 69 项换掉） |
+
+- 旧名为什么要再认：DAZ汉化 的 `Zh*` 实例靠这四个变量让我们的 DLL 避开用户的真实信箱；新 DLL 不认旧名的话，它一跑测试就会监听真实信箱。第 70 项动手前先告诉它的会话。
+- 不改名：
+  - MCP 服务器名 `daz`、`blender`；
+  - 存在用户文件里的：DAZ 动作类 `Dbb…Action`、`DbmcpAllowScriptsAction` 和 `File > Send To` 菜单路径（`menus.dsx`），Blender 操作符 `*.dbb_*`（用户自己的快捷键），`.blend` 里 40 多个 `dbb_*` 属性，存进内容库的 DSON 的作者名、形变文件夹 `…/Morphs/DazBlenderBridge/` 和同名的分组（载入器靠它认出自己写的形变）；
+  - 交换格式的名字和它自己的版本号；
+  - 只在代码里出现的模块名（`dbb_format` 等）和 crate 名：挪目录时顺手定，不算对外标识。
+- 版本：所有部分用一个号，从 0.5.0 起（高于装着的 Ferry 0.4.0）。扩展 id 从第一次公开发布起不再改（Blender 没有“新 id 替代旧 id”的机制）。
+- 迁移（第 72 项）：Blender 不会带过偏好，安装程序先读出旧扩展的偏好，再卸掉两个旧扩展、两个旧 DLL 和旧脚本；改登记 AI 客户端时把原来的 `env` 和参数带过去（mcp-for-blender 的 PR 422 就丢过）。
+- 目录：
+  - `crates\`：全部 Rust 代码，库（交换格式、信箱、sha256、zip、win、daz-run）、MCP 服务器和安装程序都在里面；`xtask\`；
+  - `daz\plugin`、`daz\scripts`；`blender\ropeway`；
+  - `spec\`（交换格式和信箱的规格）、`tests\`、`docs\`。
+  - 挪文件的提交只 `git mv`，改内容放在下一个提交，历史才跟得住。
+- 没核实：没查商标注册库（美国、欧盟、中国）；blender.org 的商标政策页拒绝自动访问，读到的是别处的引文。第一次公开发布前再看一次。
+
+#### 67. 一份规划、一套规则（已完成，2026-12-23）
+
+- 规划合成了本文件；两边的规则去了重，共同的在根目录 `AGENTS.md`，各区域的在 `crates/`、`daz/`、`blender/` 的 `AGENTS.md`（第 73 项）。原来的范围、逐条对照表和检查记录在 `history.md`。
+
+#### 68. 一套开发工具
+
+- 范围：
+  - 两个 xtask 合成根目录的 `xtask\`（一个包）：已完成（68.2）。
+  - 实测驱动合成一套，共用同一套 `accept`、`daz-check`；mcp 第 41 项的第三批和 Ferry 第 38 项（R5）并进来：已完成（68.1、68.3）。
+- 分批（bridge 审过后调了 68.1、68.2 的先后）：
+  - 68.1：已完成（2026-12-23），mcp 驱动里重复最多的两类合并了，记录在 `history.md`。
+  - 68.2：已完成（2026-12-23），一个 xtask，CI 挪到了根目录，记录在 `history.md`。
+  - 68.3：已完成（2026-12-23），Ferry 的 Python 驱动换成了 Rust（原 Ferry 38.1–38.4），记录在 `history.md`。
+  - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。
+- CI 在 Linux 上从根目录跑 `cargo xtask check --require-blender` 和 `cargo xtask build-blender-ext --zip`，后面各项改完都要照常能跑。
+- `ci.yml` 里还没改的，第一次推送之前要再问用户：只改 MCP 服务器（`crates/ropeway`）的提交也会触发，而 Linux 上测不到它。可以用 `paths:` 排除，或者另加 Windows 任务（mcp 第 16 项）。路径随第 73 项改成了新位置。
+- 验收：
+  - 68.1、68.2、68.3 都已验收，见 `history.md`。本项只剩上面 `ci.yml` 的一条。
+
+#### Ferry 35.1. 套用动作的脚步锁定（草稿，做不做由用户定）
+
+- 35.0 量完了（2026-12-23，数字在 `history.md` 第三部分第 35 项）：换到真实的 Genesis 9、8 身材上，全脚掌着地时脚踝滑 0.5–0.75 厘米，在 1 厘米以内；蹬地时脚尖滑 1.6–2.2 厘米，鞋底最深低于地面 0.85–1.7 厘米，超了。按原定的规则，超过 1 厘米就起草本项请用户确认。
+- 建议先不做，放回候选：一篇研究说 2.1 厘米以下多数人看不出来，这里最差的 2.16 厘米刚到边上；社区里提到过的需求约 1 处。改成按腿长缩放髋的移动（调研时想的省事办法）量过了，不划算：全脚掌着地时好一些（4 组里 3 组），蹬地时 4 组里 2 组变差（最多到 2.9 厘米）。
+- 真要做的话：`apply_motion` 加 `foot_lock`（默认关，`in_place` 时跳过并提示）；脚踝、脚趾分开检测（高度 < 约 5 cm 且水平速度 < 约 15 cm/s，中值滤波，短于 3 帧的段丢掉），锁在该段平均位置（漂移超过 10 cm 不锁），前后约 0.15 s 平滑过渡，逐帧解析两段 IK（保持原膝盖平面）加防入地；不动髋，不留辅助骨骼和约束，不拉伸腿。计算放进 `crates/dbb-format`（Rust），`motion.py` 只留调 `bpy` 的部分。
+- 验收（草拟）：35.0 的测试里打开 `foot_lock`，四组真实身材的滑步和入地都 < 0.3 厘米，膝盖角度的变化不出现跳变；关掉时结果和现在逐位相同。
+
+#### 69. 一套信箱（已完成，2026-12-23）
+
+- 规格 `spec\MAILBOX.md`，核心 `crates\mailbox`，两个插件经 `crates\mailbox-c`（Rust 静态库）用它；传送和 AI 调用是同一个文件夹 `%USERPROFILE%\.ropeway\mailbox` 里的两类请求。原来的范围、用户的答复和检查记录在 `history.md`。
+
+#### 70. 一个 DAZ 插件（已完成，2026-12-23）
+
+- `daz\plugin` 编出 `dsp_Ropeway.dll`，两边原来的两个 DLL 不再有；Ferry 的 DAZ 脚本在 `daz\scripts`，装到 `Scripts\Ropeway`；所有版本号是 0.5.0（没有发布）。原来的范围、用户的答复、检查和合并前后的启动时间、内存在 `history.md`。
+
+#### 71. 一个 Blender 扩展（已完成，2026-12-23）
+
+- `blender\ropeway`（id `ropeway`，名字 Ropeway）：两边原来的两个扩展不再有；一个监听、一个编译模块 `dbb_format`、侧栏一个标签。`blender -b --command dbmcp` 改成 `--command ropeway`。原来的范围、检查和实测在 `history.md`。
+
+#### 72. 一个安装程序和发布包（已完成，2026-12-23）
+
+- 一个发布包 `Ropeway-<版本>.zip`，一个安装程序 `ropeway.exe`（也是 MCP 服务器）：双击出菜单（安装、只装互传、检查、卸载），命令行 `ropeway install|uninstall|status`，五部分 `server`、`clients`、`scripts`、`plugin`、`blender` 都可以跳过。没有 `.cmd`。安装说明在 `docs\安装与使用.md` 第 1 章。原来的范围、检查和实测在 `history.md`。
+- 2026-12-23 用户定的三处，改了草稿：
+  - 包的形态：“zip，双击 ropeway.exe”，不带 `.cmd`（改掉两边 2026-12-07 的“发布包带 `install.cmd`/`uninstall.cmd`”）。
+  - 默认全装，菜单第二项只装互传。
+  - `diagnose` 并进 `status`，四个命令变成三个：两边原来各查一部分，合起来是同一件事；打 `diagnose` 照样认。
+- 安装实测里 DAZ 那一段随第 74 项跑过了（2026-12-24）。
+
+#### 73. 名字、文档和剩下的挪动（已完成，2026-12-23）
+
+- `mcp\`、`bridge\` 没有了：Rust 代码在 `crates\`，规格和工具定义在 `spec\`，测试在 `tests\`，开发工具在 `xtask\`，输出在 `build\`、`work\`、`release\`、`dist\`。README、安装与使用、CHANGELOG、调研、历史、许可例外文本各一份；规则是根目录一份加三个区域各一份。
+- 代码和文档里的产品名是 Ropeway；还留着旧名字的位置和原因列在 `history.md` 第 73 项。原来的范围、检查和实测也在那里。
+
+#### 74. 真实环境换成合并后的产品（已完成，2026-12-24）
+
+- 用户真实的环境从 Ferry 0.4.0 和 DazBlenderMCP 0.2.0 的开发版换成了 Ropeway 0.5.0（提交 `2fa218e` 打的包）。装了什么、备份在哪、怎么放回、验收结果和用户的答复在 `history.md` 第 74 项。
+- 以后再换真实环境里的任何一部分，照旧每次先问；`dsp_Ropeway.dll` 没有长期许可（用户 2026-12-23）。
+- 规划外的小修（用户 2026-12-24 同意：“修掉误报”）：`status` 不再把刚重开的 Claude 桌面版说成“改动之前打开的”。真实环境里装的还是没有这个修正的 `2fa218e`。经过在 `history.md` 第 74 项末尾。
+
+#### 第 66–74 项的顺序
+
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66 到 73 和 Ferry 35.0、29.4 在 2026-12-23 完成，74 在 2026-12-24 完成；mcp 64、54 只剩用户那一步。
+- 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
+- 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
+- 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。
+- 代价总估：全量重跑实测至少三轮（68 的驱动、70–71、72 的验收），69 再跑一部分，每轮两边合起来约 1.5–2 小时；真实环境迁移要用户在场点 UAC。
+- 两个会话并行时按项分工（AR）。
+
+#### mcp 16. 首次公开发布
+
+- 2026-12-16 暂停（用户在对话里说“在我要求发布之前，不考虑发布的事”，“已答复（2026-12-16，本轮选题）”）：版本号、打包、建仓库、推送日的步骤都不做，等用户要求发布时再定。原来的步骤（12-11 定的 0.3.0、推送日当天的顺序、和公开 Ferry 对齐的文档）和 12-11 Ferry 的来信 2026-12-17 原样移到了 `history.md` 第二部分。
+- 仍然成立的：和 Ferry 的会话约好，本项目动 `C:\Program Files\DAZ 3D\DAZStudio6\plugins` 前先通知它、装完再报，它动真实环境时也一样（12-11）；DAZ 和 Blender 两边要装同一版 Ferry（交换格式 0.11、0.12 互相拒绝），文档的写法已答复 AA 定了、到发布时做；重跑验收用的 Ferry 快照是 `git archive e410500`（`work/bridge-e410500`）。
+
+#### mcp 38. 公开后加 CI
+
+- 2026-12-16 暂停：要公开的仓库，随第 16 项一起等用户要求发布时再定。
+
+- 做法：`.github/workflows/ci.yml`，`windows-latest` 一个 job（公开仓库的标准 runner 不计费；`dbmcp.exe` 只能在 Windows 上编和测），`timeout-minutes: 20`，`permissions: contents: read`，`concurrency` 取消同分支的旧运行；触发：推到 main（`paths-ignore` 文档）、每月 1 日（`cron: '17 3 1 * *'`）、手动。步骤：checkout、`setup-python` 3.13（代替 Blender 自带的 Python）、Rust 缓存、`cargo xtask check --ci`（编 exe、跑 Rust 和 Python 测试；不起 Blender，不编 DAZ 插件：CI 上没有 DAZ SDK）。action 用开工时的最新版（12-11：`actions/checkout` v7.0.1、`actions/setup-python` v7.1.0、`Swatinem/rust-cache` v2.9.3）。
+- 验收：本地照同样的步骤跑一遍，一个测试故意失败时 `check --ci` 退出码非 0（负向对照）；推送日推上去后第一次运行通过。
+
+#### Ferry 16. 发布到 GitHub 的准备
+
+- 16.1–16.4 已在本机完成（2026-12-08，5e6a861、cc9bfa0、05d54da、4dd1899）：CI、仓库文件、0.3.0 发布说明和发布包、源文件许可头。
+- 剩下（不在验收内；用户要求发布时再做，“已答复”第 38 条；当天须是推送日，每步经用户确认）：建 GitHub 仓库 `ferry-3d`（不可变发布由用户在仓库设置里打开）；推送 main（提交已是 GitHub noreply 地址）和两个标签：`v0.3.0` 打在第 17 项第一处代码改动之前的提交 a12ed97，`v0.4.0` 打在发布提交 e410500（0.4.0 的发布包由它打出；之后的提交有代码改动，属于下一个版本）；各建草稿 Release（`gh release create --draft --verify-tag`）传发布包，核对附件名和摘要，先发布 v0.3.0（`--latest=false`）再发布 v0.4.0（`--latest`），用 `gh api repos/<owner>/ferry-3d/releases/latest` 核对；看第一次 CI 运行。不可变发布下标签不能重用，附件错了只能出新版本。原定 2026-12-10，用户当天选了先做第 19.3、20、21.0 项，改到 2026-12-20（“已答复”第 28 条），2026-12-16 又改为等用户要求（第 38 条）；改成两个版本是第 24 项定的（原文在 `history.md`）。到时若已有更新的版本，发哪几个版本再问。到时还要：`THIRD-PARTY-NOTICES.md` 写明插件 DLL 也编进了 Rust 标准库（第 28 项遗留）；第 29 项起发布包要带 Linux 的 `_core.abi3.so`，怎么编那时再定。
+
 ## 已答复（2026-12-23，第 74 项）
 
 - 换装的六步（备份；换 DLL，要点 UAC；用隔离的 DAZ 实测；换脚本；换 Blender 5.2、5.3 的扩展并把设置接过来；五个 AI 客户端改登记，删掉旧的安装文件夹）：“同意，全部做（推荐）”。选项里写明任何一步出错就停下，备份能放回去。

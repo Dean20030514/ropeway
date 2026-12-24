@@ -215,15 +215,15 @@ one at a time (below).
   attached, then published), commits with the GitHub noreply address; no code signing (the docs say Smart App Control
   blocks the plugin); no announcement posts for now.
 - 2026-12-16: no release work (release notes, version bumps, the GitHub repository, tags, code signing, public CI) until
-  the user asks for a release; mcp 16 and 38 are paused.
+  the user asks for a release; the plan's last section holds what is settled and what is left.
 - 2026-12-18: commits carry the global git name (no local `user.name`); sessions keep starting in
   `C:\Users\16097\Desktop\DAZ`.
 - 2026-12-18 (root plan items 66-74, answers AQ and AR): one product: one name, one package and installer, one Daz plugin
   and scripts folder, one Blender extension, one mailbox and spec, one xtask, one plan and rule set, laid out by
   function. Items 66 to 74 are done; it replaces every older decision on two projects side by side.
-- 2026-12-23 (plan item 66, answers AS and AT): the product is named Ropeway; the plan's item 66 has the table of ids,
-  folders, variables and the repository name (`ropeway`), what keeps its name, and the version rule (one number, from
-  0.5.0). Variables are named `ROPEWAY_*`.
+- 2026-12-23 (plan item 66, answers AS and AT): the product is named Ropeway; `history.md` (item 66) has the table of
+  ids, folders, variables and the repository name (`ropeway`), what keeps its name, and the version rule (one number,
+  from 0.5.0). Variables are named `ROPEWAY_*`.
 - 2026-12-23 (plan item 69): one mailbox: the specification `spec/MAILBOX.md`, one folder for AI tool calls and packages
   (`%USERPROFILE%\.ropeway\mailbox`, format `ropeway-mailbox`), one core with `serde_json` in both plugins too; the old
   folders are not read.

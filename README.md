@@ -52,7 +52,7 @@ DAZ 插件、`ropeway.exe` 和 Blender 扩展里的编译模块都没有代码�
 
 两边都有 `list_instances`（列出开着的 DAZ Studio 或 Blender）和 `use_instance`（同时开着几个时选定一个；只开一个时不用选），以及 `get_app_info`（连接和版本信息；DAZ 还列出内容目录）。
 
-超过约 50 秒还没完成的调用（比如长渲染）会先返回 `running` 和一个 `job`，再用两边都有的 `wait_for_job` 取结果，每次最多等 45 秒；这样 Codex、dsh 这些每次调用只等 60 秒的客户端也不会超时。支持 MCP Tasks 的客户端（Claude Code）改用协议自己的任务：它自己等结果，AI 不用反复来取。DAZ 的渲染任务可以用 `wait_for_job` 加 `cancel` 中止（文件里留着已经渲染出的画面）；Blender 的渲染只有用 Cycles、`max_seconds` 超过 50 时能中止，别的会渲染完。
+超过约 50 秒还没完成的调用（比如长渲染）会先返回 `running` 和一个 `job`，再用两边都有的 `wait_for_job` 取结果，每次最多等 45 秒；这样 dsh、Cursor 命令行版这些每次调用只等 60 秒的客户端也不会超时。支持 MCP Tasks 的客户端（Claude Code、Codex 0.180.0 起）改用协议自己的任务：它自己等结果，AI 不用反复来取。DAZ 的渲染任务可以用 `wait_for_job` 加 `cancel` 中止（文件里留着已经渲染出的画面）；Blender 的渲染只有用 Cycles、`max_seconds` 超过 50 时能中止，别的会渲染完。
 
 **DAZ Studio（服务器 `daz`）**
 

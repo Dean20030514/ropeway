@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask codex-lease-check`: rule S19 with the real Codex (plan item 21's live check, run again for plan items
-//! 30 and 36; it replaced tools/codex_lease_check.py). Codex shares ropeway.exe through connection leases. A temporary
+//! `cargo xtask codex-lease-check`: rules S19 and S22 with the real Codex (plan item 21's live check, run again for plan
+//! items 30 and 36; it replaced tools/codex_lease_check.py; the task since plan item 82). Codex shares ropeway.exe through connection leases. A temporary
 //! `-c` registration (no config.toml change; the real daz and blender registrations are turned off for this run)
 //! starts ropeway.exe (ROPEWAY_EXE, else the debug build) behind `xtask lease-proxy`, which logs every line; two fake Daz
 //! Studios listen on a temporary mailbox. Codex lists the instances, picks the one with the smaller pid and asks it
-//! for its info. One `codex exec` (uses Codex quota, about 45k tokens). Record in work/codex-lease-<time>/; exit 0 =
+//! for its info and for a render that takes RENDER_S: longer than the server waits, so Codex, from 0.180.0, gets a task
+//! and waits for its result itself. One `codex exec` (uses Codex quota, about 45k tokens; about two minutes). Record in work/codex-lease-<time>/; exit 0 =
 //! every check passed. Codex runs as `node <its codex.js>`, not through codex.cmd (a batch file).
 
 use crate::claude_check::server_exe;
@@ -22,8 +23,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PROMPT: &str = "Use only the lease_daz MCP server. Call its list_instances tool, then call use_instance to select \
-                      the instance with the smaller pid, then call get_app_info. Answer with one line: the pid that \
-                      get_app_info returned, and nothing else.";
+                      the instance with the smaller pid, then call get_app_info, then call render_image \
+                      once with max_seconds 120 and wait for its result. Answer with one line: the pid that get_app_info \
+                      returned, a space, the text that render_image returned, and nothing else.";
+const RENDER_S: &str = "75"; // the server answers after 50 s (S17), its task's messages say 50, 60 and 70 s
+const TASKS: &str = "io.modelcontextprotocol/tasks";
 
 /// `xtask lease-proxy <exe> <log> <args...>`: runs `exe args...` on this program's stdin and stdout and appends every
 /// line each way to `log` as {"t": seconds, "dir": ">" | "<" | "eof", "line": text}.
@@ -114,6 +118,13 @@ fn checks(log: &[Value], pids: &[u32], listening: bool, answer: Option<&str>) ->
             }
         }
     }
+    let tasks: Vec<&Value> = got.iter().map(|m| &m["result"]).filter(|r| r.get("taskId").is_some()).collect();
+    let is_task = tasks.first().is_some_and(|r| r["resultType"] == "task");
+    let read = tasks.last().is_some_and(|r| r["status"] == "completed" && r["result"]["content"][0]["text"] == "rendered");
+    let asked = |name: &str| calls.iter().any(|m| m["params"]["name"] == name);
+    let mut told: Vec<&str> = tasks.iter().filter_map(|r| r["statusMessage"].as_str()).collect();
+    told.dedup();
+    let steps = told.len() == 3 && ["50", "60", "70"].iter().zip(&told).all(|(s, t)| t.contains(s));
     let smaller = pids.first().copied();
     let found = vec![
         ("both fake Daz Studios listen", listening),
@@ -121,10 +132,16 @@ fn checks(log: &[Value], pids: &[u32], listening: bool, answer: Option<&str>) ->
         ("Codex opens a lease", lease.is_some()),
         ("every tools/call carries the lease", !calls.is_empty() && with_lease == calls.len()),
         ("get_app_info answers from the smaller pid", smaller.is_some_and(|p| info_pids == [json!(p)])),
-        ("Codex's answer is that pid", smaller.is_some_and(|p| answer == Some(p.to_string().as_str()))),
+        ("every tools/call names the Tasks extension", !calls.is_empty()
+            && calls.iter().all(|m| m["params"]["_meta"].to_string().contains(TASKS))),
+        ("the long render becomes a task and Codex reads its result, without wait_for_job",
+            is_task && read && asked("render_image") && !asked("wait_for_job")),
+        ("the task's messages say 50, 60 and 70 s", steps),
+        ("Codex's answer is that pid and the render's result",
+            smaller.is_some_and(|p| answer == Some(format!("{p} rendered").as_str()))),
     ];
     let names: Vec<Value> = calls.iter().map(|m| m["params"]["name"].clone()).collect();
-    (found, json!({"methods": methods, "calls": names, "info_pids": info_pids}))
+    (found, json!({"methods": methods, "calls": names, "info_pids": info_pids, "task_messages": told}))
 }
 
 /// A fake Daz Studio (`cargo xtask fakeapp`, which is `xtask`).
@@ -132,7 +149,7 @@ fn start_fake(xtask: &Path, root: &Path) -> std::io::Result<Child> {
     Command::new(xtask)
         .args(["fakeapp", "--app", "daz", "--root"])
         .arg(root)
-        .args(["--max-seconds", "900"])
+        .args(["--max-seconds", "900", "--render-seconds", RENDER_S])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -244,26 +261,42 @@ mod tests {
     #[test]
     fn the_log_decides_the_checks() {
         let lease = json!({"jsonrpc": "2.0", "id": 2, "method": "codex/connection/open", "params": {"leaseId": "L1"}});
-        let call = |id: u32, name: &str, meta: Value| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
-            "params": {"name": name, "arguments": {}, "_meta": meta}});
+        let call = |id: u32, name: &str, lease: &str| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": name, "arguments": {}, "_meta": {"codex/leaseId": lease, "capabilities": {TASKS: {}}}}});
+        let task = |id: u32, more: Value| {
+            let mut result = json!({"taskId": "T1"});
+            result.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        };
+        let working = |id: u32, s: u32| task(id, json!({"status": "working", "statusMessage": format!("{s} s")}));
         let info = |id: u32, pid: u32| json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text",
             "text": json!({"app": "DAZ Studio", "pid": pid}).to_string()}]}});
         let discover = json!({"jsonrpc": "2.0", "id": 1, "result": {"capabilities":
             {"extensions": {"codex/connection-lease": {}}}}});
         let good = vec![entry(">", json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"})),
             entry("<", discover.clone()), entry(">", lease.clone()),
-            entry(">", call(3, "list_instances", json!({"codex/leaseId": "L1"}))),
-            entry(">", call(4, "get_app_info", json!({"codex/leaseId": "L1"}))), entry("<", info(4, 100)),
+            entry(">", call(3, "list_instances", "L1")),
+            entry(">", call(4, "get_app_info", "L1")), entry("<", info(4, 100)),
+            entry(">", call(5, "render_image", "L1")),
+            entry("<", task(5, json!({"resultType": "task", "status": "working", "statusMessage": "50 s"}))),
+            entry("<", working(6, 50)), entry("<", working(7, 60)), entry("<", working(8, 70)),
+            entry("<", task(9, json!({"status": "completed", "result": {"content": [{"type": "text", "text": "rendered"}]}}))),
             json!({"t": 0, "dir": "eof", "line": ""})];
-        let (found, details) = checks(&good, &[100, 200], true, Some("100"));
+        let (found, details) = checks(&good, &[100, 200], true, Some("100 rendered"));
         assert!(found.iter().all(|(_, ok)| *ok), "{found:?}");
-        assert_eq!(details["calls"], json!(["list_instances", "get_app_info"]));
+        assert_eq!(details["calls"], json!(["list_instances", "get_app_info", "render_image"]));
         let mut no_lease = good.clone();
-        no_lease[3] = entry(">", call(3, "list_instances", json!({})));
-        assert!(!checks(&no_lease, &[100, 200], true, Some("100")).0[3].1);
+        no_lease[3] = entry(">", call(3, "list_instances", ""));
+        assert!(!checks(&no_lease, &[100, 200], true, Some("100 rendered")).0[3].1);
         let mut other = good.clone();
         other[5] = entry("<", info(4, 200));
-        let (found, _) = checks(&other, &[100, 200], true, Some("200"));
-        assert!(!found[4].1 && !found[5].1);
+        let (found, _) = checks(&other, &[100, 200], true, Some("200 rendered"));
+        assert!(!found[4].1 && !found[8].1);
+        let mut a_job = good.clone(); // the model waits for the job itself, as with a client without tasks
+        a_job[7] = entry(">", call(5, "wait_for_job", "L1"));
+        assert!(!checks(&a_job, &[100, 200], true, Some("100 rendered")).0[6].1);
+        let mut every_second = good;
+        every_second[10] = entry("<", working(7, 52));
+        assert!(!checks(&every_second, &[100, 200], true, Some("100 rendered")).0[7].1);
     }
 }

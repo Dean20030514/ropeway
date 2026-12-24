@@ -133,9 +133,10 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   A call that needs no confirmation (a new file) runs at once, without a token. Tokens live in the server's memory
   only (at most 100), so they end with the server; a client that shares one server process between chats (Codex) can
   confirm only with the token, which is not guessable.
-- **S17 Long calls.** Codex, dsh and Cursor's CLI give a call 60 s. A call that goes through the mailbox (app tools,
-  `search_content`) and still runs 50 s after it came is answered, not as an error, with one text block: a JSON
-  object with `status` `running`, `job` (random), `tool`, `elapsed_s` and in `next` what to do. The server keeps
+- **S17 Long calls.** dsh and Cursor's CLI give a call 60 s; Codex gives it the `tool_timeout_sec` of its entry,
+  120 s as we register it (300 s without one, 0.180.0). A call that goes through the mailbox (app tools,
+  `search_content`) and still runs 50 s after it came is answered, not as an error, with one text block: a
+  JSON object with `status` `running`, `job` (random), `tool`, `elapsed_s` and in `next` what to do. The server keeps
   waiting up to the request's deadline (M8) and keeps the result in memory, images included (M12). `wait_for_job`, a
   tool of the server on both sides, takes `job` and `wait_s` (1 to 45, default 45: it must answer within the 60 s
   itself) and answers that call's own result, exactly as the call would have, or `running` again for the same job
@@ -197,19 +198,22 @@ One program, started once per client and app: `ropeway.exe serve --app daz|blend
   give none and do not count as calls.
 - **S22 Tasks.** The MCP extension `io.modelcontextprotocol/tasks` (modelcontextprotocol/ext-tasks,
   `specification/2026-07-28/tasks.md` at `09781e8`), for clients that wait for a long call themselves instead of having
-  the model call `wait_for_job`: Claude Code does. `server/discover` declares it (an empty object); `initialize` does
-  not. A `tools/call` that names it in its own `clientCapabilities.extensions` and is still running after S17's 50 s
-  is answered with a task instead of a job: `resultType` `task`, `taskId` (random, 128 bits), `status` `working`,
-  `statusMessage`, `createdAt`, `lastUpdatedAt`, `ttlMs` and `pollIntervalMs` 2000; every other call gets S17's answer,
-  unchanged. `tasks/get` answers the same fields while the call runs, and once it has ended `status` `completed` and
-  `result`, the call's own result; a tool's error is a result with `isError` true, so no task is ever `failed`. The
-  result can be read again for an hour after the call ended (`ttlMs`, counted from `createdAt`, grows until then), and
-  the limit of 50 is S17's, jobs and tasks together. `tasks/cancel` is acknowledged with an empty result; a tool that
-  can stop (S12) is asked to, and the task then ends `completed` with what the tool says of it (`stopped`), another
-  runs to its end. `tasks/update` is acknowledged and does nothing: no task asks for input. A `taskId` that is
-  missing, unknown, expired or of another lease (S19) gets -32602, a request that does not name the extension -32021
-  with `data.requiredCapabilities`, and an older-revision request -32601. `wait_for_job` takes a task's id too and
-  leaves the result in place. The server sends no `notifications/tasks`.
+  the model call `wait_for_job`: Claude Code does, and Codex from 0.180.0. `server/discover` declares it (an empty
+  object); `initialize` does not. A `tools/call` that names it in its own `clientCapabilities.extensions` and is still
+  running after S17's 50 s is answered with a task instead of a job: `resultType` `task`, `taskId` (random, 128 bits),
+  `status` `working`, `statusMessage`, `createdAt`, `lastUpdatedAt`, `ttlMs` and `pollIntervalMs` 2000; every other call
+  gets S17's answer, unchanged. `statusMessage` says how long the call has run in steps of 10 s, rounded down: first
+  50, as no call is a task before that, then 60, 70 and so on. `codex exec` prints a line whenever the message
+  changes, so exact seconds would print one at every poll. `tasks/get` answers the same fields while the call
+  runs, and once it has ended `status` `completed` and `result`, the call's own result; a tool's error is a result with
+  `isError` true, so no task is ever `failed`. The result can be read again for an hour after the call ended (`ttlMs`,
+  counted from `createdAt`, grows until then), and the limit of 50 is S17's, jobs and tasks together. `tasks/cancel` is
+  acknowledged with an empty result; a tool that can stop (S12) is asked to, and the task then ends `completed` with
+  what the tool says of it (`stopped`), another runs to its end. `tasks/update` is acknowledged and
+  does nothing: no task asks for input. A `taskId` that is missing, unknown, expired or of another lease (S19) gets
+  -32602, a request that does not name the extension -32021 with `data.requiredCapabilities`, and an older-revision
+  request -32601. `wait_for_job` takes a task's id too and leaves the result in place. The server sends no
+  `notifications/tasks`.
 
 ## DAZ Studio side
 
@@ -708,7 +712,10 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   background mode the one B4 draws) looks through it, outside the undo step.
 - **B11 Rendering.** `render_image` renders the scene with `render.render()` in a context that holds the window alone
   (a 3D viewport in the context would render through its own local camera) and saves `Render Result` with
-  `save_render`. For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
+  `save_render`. In Blender 5.4 (Alpha, planned for 2027-05) each scene owns its render result (`scene.render_image`)
+  and `bpy.data.images` no longer lists it, but finding it by name, as `render_image` does, still works on purpose
+  (blender/blender #167202; read in the source of 2026-12-24, not run: the render tests are due once 5.4 has a test
+  build). For that render only it sets the engine (`eevee`, `cycles`, `workbench`; default: the scene's), the
   scene camera (`camera`, default: the scene's; no camera at all is `invalid_arguments`), `width` and `height` (one
   alone keeps the aspect ratio) at 100 %, `samples` (Cycles samples, EEVEE render samples; Workbench has none, said in a
   note), Cycles' time limit to `max_seconds` (5 to 3600, default 20; past about 50 s the call becomes a job, S17) and

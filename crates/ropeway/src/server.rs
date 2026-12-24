@@ -45,6 +45,7 @@ const LEASE_META: &str = "codex/connectionLease";
 pub const TASKS: &str = "io.modelcontextprotocol/tasks"; // rule S22
 const TASK_TTL_S: f64 = 3600.0; // S22: a finished task's result is kept this long
 const TASK_POLL_MS: i64 = 2000;
+const TASK_STEP_S: i64 = 10; // S22: the seconds in a task's message go up by this: Codex prints every new message
 const MAX_LEASES: usize = 200;
 const MAX_LEASE_CHARS: usize = 200;
 pub const PROGRESS_EVERY_S: f64 = 5.0; // S17
@@ -989,9 +990,9 @@ impl Server {
         }
     }
 
-    /// How long a call has run, its status and that in words.
-    fn progress(&self, call: &Call, stopping: bool) -> (i64, &'static str, String) {
-        let elapsed = (self.clock() - call.started) as i64;
+    /// How long a call has run, in whole steps of `step_s` seconds, its status and that in words.
+    fn progress(&self, call: &Call, stopping: bool, step_s: i64) -> (i64, &'static str, String) {
+        let elapsed = (self.clock() - call.started) as i64 / step_s * step_s;
         if stopping {
             // M17: Iray takes a moment to stop, Cycles in a child Blender up to about 37 s (plan item 63)
             (elapsed, "stopping", format!("已请求中止，{} 正在停止（已 {elapsed} 秒）。", self.app_name))
@@ -1005,7 +1006,7 @@ impl Server {
             let cs = lock(&call.st);
             (cs.job.clone(), cs.stopping)
         };
-        let (elapsed, status, first) = self.progress(call, stopping);
+        let (elapsed, status, first) = self.progress(call, stopping, 1);
         let out = json!({"status": status, "job": job, "tool": call.name, "elapsed_s": elapsed,
             "next": format!("{first}用 wait_for_job 加这个 job 取结果：每次最多等 {} 秒，还没完成会再回 {status}；完成后 {} 分钟内可取，只能取一次。",
                             catalog::JOB_WAIT_S, JOB_TTL_S / 60.0)});
@@ -1104,7 +1105,7 @@ impl Server {
         if cs.finished {
             out["result"] = cs.result.clone().unwrap_or_default();
         } else {
-            out["statusMessage"] = json!(self.progress(call, cs.stopping).2);
+            out["statusMessage"] = json!(self.progress(call, cs.stopping, TASK_STEP_S).2);
         }
         out
     }

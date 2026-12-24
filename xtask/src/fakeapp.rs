@@ -2,17 +2,19 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]`:
+//! `cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] [--stdin-stop]
+//! [--render-seconds N]`:
 //! a stand-in for Daz Studio or Blender, for tests and manual tries only (plan item 42; it replaces
 //! tests/fakeapp.py). It listens on the mailbox through the mailbox crate's listener and answers with the fake tools
 //! of crates/ropeway/tests/common/fake.rs, every 20 ms, until the stop file appears, N seconds pass (default 60) or, with
-//! --stdin-stop, stdin closes.
+//! --stdin-stop, stdin closes. With --render-seconds it has a render_image too, which takes that long or until it is
+//! asked to stop (rule M17) and only says which.
 
 use crate::fake::{self, TOOLS, program};
 use crate::util::{self, take_flag, take_value};
 use dazblender_mailbox::listener::{Aborted, Busy, Call, Listener, Outcome};
 use dazblender_mailbox::mailbox;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +25,19 @@ use std::time::{Duration, Instant};
 /// gets the note of rule S21.
 pub fn server_version() -> String {
     crate::release::crate_version(&util::root().join("crates").join("ropeway").join("Cargo.toml"))
+}
+
+/// A render of `seconds`, or as long as nobody asks to stop it.
+fn render(call: &Call<'_>, seconds: f64) -> Outcome {
+    let (marker, end) = (call.stop_file(), Instant::now() + Duration::from_secs_f64(seconds));
+    while Instant::now() < end {
+        if marker.exists() {
+            let _ = std::fs::remove_file(&marker);
+            return Outcome::Content(json!([fake::text("stopped")]));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Outcome::Content(json!([fake::text("rendered")]))
 }
 
 /// The fake tools (crates/ropeway/tests/common/fake.rs, shared with the black-box tests).
@@ -41,12 +56,16 @@ pub fn main(args: &[String]) -> u8 {
             Some(s) => s.parse::<f64>().map_err(|_| format!("--max-seconds {s}: not a number"))?,
             None => 60.0,
         };
+        let render_s = match take_value(&mut args, "--render-seconds")? {
+            Some(s) => Some(s.parse::<f64>().ok().filter(|s| (0.0..=3600.0).contains(s)).ok_or("--render-seconds: 0 to 3600")?),
+            None => None,
+        };
         if !args.is_empty() || !["daz", "blender"].contains(&app.as_str()) {
             return Err(String::new());
         }
-        Ok((app, PathBuf::from(root), stop_file, max_seconds))
+        Ok((app, PathBuf::from(root), stop_file, max_seconds, render_s))
     })();
-    let (app, root, stop_file, max_seconds) = match parsed {
+    let (app, root, stop_file, max_seconds, render_s) = match parsed {
         Ok(p) => p,
         Err(e) => {
             if !e.is_empty() {
@@ -54,13 +73,13 @@ pub fn main(args: &[String]) -> u8 {
             }
             println!(
                 "usage: cargo xtask fakeapp --app daz|blender --root <mailbox> [--stop-file <path>] [--max-seconds N] \
-                 [--stdin-stop]"
+                 [--stdin-stop] [--render-seconds N]"
             );
             return 2;
         }
     };
     let program = program(&app, &server_version());
-    let tools: Vec<String> = TOOLS.iter().map(|t| t.to_string()).collect();
+    let tools: Vec<String> = TOOLS.iter().copied().chain(render_s.map(|_| "render_image")).map(str::to_string).collect();
     let listener = match Listener::new(&mailbox::absolute(&root), &app, program.clone(), &tools, i64::from(std::process::id())) {
         Ok(l) => l,
         Err(e) => {
@@ -89,7 +108,10 @@ pub fn main(args: &[String]) -> u8 {
         if stop_file.as_ref().is_some_and(|f| f.exists()) {
             break;
         }
-        if let Err(e) = listener.tick(mailbox::now(), &mut || Ok(Busy::Free), &mut |call| run(&program, call)) {
+        if let Err(e) = listener.tick(mailbox::now(), &mut || Ok(Busy::Free), &mut |call| match render_s {
+            Some(s) if call.tool == "render_image" => Ok(render(call, s)),
+            _ => run(&program, call),
+        }) {
             println!("listener error: {e}");
             code = 1;
             break;
@@ -105,7 +127,6 @@ mod tests {
     use super::*;
     use crate::fake::{text, tiny_png};
     use crate::util::tests::scratch;
-    use serde_json::json;
 
     #[test]
     fn the_png_is_one_colour_and_valid() {

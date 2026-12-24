@@ -5,9 +5,9 @@
 
 //! mcp's `cargo xtask build-release [--no-blender-build]` (mcp plan item 6): release/DazBlenderMCP-<version>/ and
 //! release/DazBlenderMCP-<version>.zip.
-//! - Refuses unless daz/plugin/CMakeLists.txt and rust/Cargo.toml have the version of src/dbmcp (`__version__`),
-//!   CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates in dbmcp.exe
-//!   and in the extension's mailbox.pyd (plan item 42).
+//! - Refuses unless the plugin (the root's daz/plugin) and rust/Cargo.toml have the version of src/dbmcp
+//!   (`__version__`), CHANGELOG.md has an entry for it and the crate table of THIRD-PARTY-NOTICES.md lists the crates in
+//!   dbmcp.exe and in the extension's mailbox.pyd (plan item 42).
 //! - dbmcp.exe, the server and the installer, is built here with the workspace's profile mcp-release (plan item 30).
 //! - <name>-notes.md next to the zip is this version's CHANGELOG.md entry, for the GitHub release.
 use super::{Shipped, cargo_version, cmake_versions, make_zip, sums};
@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const EXE: &str = "dbmcp.exe";
+/// The plugin's project version, from the side's folder.
+const PLUGIN: &str = "../daz/plugin/CMakeLists.txt";
 /// dbmcp.exe and the Blender extension's mailbox.pyd (mcp plan item 42), with what their build scripts need.
 const SHIPPED: Shipped = Shipped {
     crates: &["dbmcp", "dbmcp-pyd", "dazblender-mailbox-c"],
@@ -91,7 +93,7 @@ pub fn version_problems(version: &str, cmake: &str, cargo: &str, changelog: &str
     let mut problems = Vec::new();
     let plugin = cmake_versions(cmake).into_iter().next();
     if plugin.as_deref() != Some(version) {
-        problems.push(format!("daz/plugin/CMakeLists.txt has version {}, the server {version}", shown(plugin)));
+        problems.push(format!("{PLUGIN} has version {}, the server {version}", shown(plugin)));
     }
     if cargo_version(cargo).as_deref() != Some(version) {
         problems.push(format!("rust/Cargo.toml has version {}, the server {version}", shown(cargo_version(cargo))));
@@ -124,7 +126,7 @@ pub fn assemble(root: &Path, out: &Path, version: &str, built: &Built) -> std::i
     fs::copy(built.exe, dest.join(EXE))?;
     fs::write(dest.join("THIRD-PARTY-LICENSES.txt"), built.licenses)?;
     fs::create_dir_all(dest.join("daz"))?;
-    fs::copy(built.dll, dest.join("daz").join(daz_plugin::dll(Side::Mcp)))?;
+    fs::copy(built.dll, dest.join("daz").join(daz_plugin::DLL))?;
     fs::create_dir_all(dest.join("blender"))?;
     fs::copy(built.ext_zip, dest.join("blender").join(built.ext_zip.file_name().expect("a zip file name")))?;
     let (files, _) = walk(&dest)?;
@@ -140,15 +142,14 @@ pub fn build(no_blender_build: bool) -> Result<(), u8> {
         return Err(2);
     };
     let changelog = read_repo("CHANGELOG.md");
-    let mut problems =
-        version_problems(&version, &read_repo("daz/plugin/CMakeLists.txt"), &read_repo("rust/Cargo.toml"), &changelog);
+    let mut problems = version_problems(&version, &read_repo(PLUGIN), &read_repo("rust/Cargo.toml"), &changelog);
     let rows = SHIPPED.rows()?;
     problems.extend(SHIPPED.notice_problems(&read_repo("THIRD-PARTY-NOTICES.md"), &rows));
     if !problems.is_empty() {
         println!("{}", problems.join("\n"));
         return Err(2);
     }
-    let dll = super::built_plugin(Side::Mcp)?;
+    let dll = super::built_plugin()?;
     let licenses = SHIPPED.licenses(&rows)?;
     let build = ["build", "--profile", "mcp-release", "--package", "dbmcp"];
     let status = Command::new(util::cargo()).args(build).current_dir(&root).status();
@@ -204,7 +205,7 @@ odd
 
     #[test]
     fn versions_agree() {
-        let (cmake, cargo, log) = (read_repo("daz/plugin/CMakeLists.txt"), read_repo("rust/Cargo.toml"), read_repo("CHANGELOG.md"));
+        let (cmake, cargo, log) = (read_repo(PLUGIN), read_repo("rust/Cargo.toml"), read_repo("CHANGELOG.md"));
         assert_eq!(cmake_versions(&cmake), [version()]);
         assert_eq!(cargo_version(&cargo), Some(version()));
         assert_eq!(version_problems(&version(), &cmake, &cargo, &log), Vec::<String>::new());
@@ -222,12 +223,13 @@ odd
 
     #[test]
     fn what_keeps_a_version_from_release() {
-        let cmake = "cmake_minimum_required(VERSION 3.28)\nproject(DazBlenderMCPPlugin VERSION 0.1.0 LANGUAGES CXX)\n";
+        let cmake = "cmake_minimum_required(VERSION 3.28)\nproject(RopewayPlugin VERSION 0.1.0 LANGUAGES CXX)\n";
         let cargo = "[package]\nname = \"dbmcp\"\nversion = \"0.1.0\"\n\n[dependencies]\nflate2 = { version = \"1.1.11\" }\n";
         assert_eq!(version_problems("0.1.0", cmake, cargo, LOG), Vec::<String>::new());
         assert_eq!(
             version_problems("0.2.0", cmake, cargo, LOG),
-            ["daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0", "rust/Cargo.toml has version 0.1.0, the server 0.2.0"]
+            ["../daz/plugin/CMakeLists.txt has version 0.1.0, the server 0.2.0",
+             "rust/Cargo.toml has version 0.1.0, the server 0.2.0"]
         );
         assert_eq!(version_problems("0.1.0", cmake, cargo, "# 更新日志\n"), ["CHANGELOG.md has no entry for 0.1.0"]);
         assert_eq!(version_problems("0.4.0", "project(X)\n", "[x]\n", LOG).len(), 3);
@@ -308,7 +310,7 @@ odd
     fn the_release_zip_holds_the_folder() {
         let tmp = scratch("release");
         let dir = tmp.path().join("DazBlenderMCP-0.1.0");
-        for (rel, data) in [("安装与使用.md", "guide"), ("daz/dsp_DazBlenderMCP.dll", "dll"), ("SHA256SUMS.txt", "x")] {
+        for (rel, data) in [("安装与使用.md", "guide"), ("daz/dsp_Ropeway.dll", "dll"), ("SHA256SUMS.txt", "x")] {
             fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
             fs::write(dir.join(rel), data).unwrap();
         }
@@ -316,7 +318,7 @@ odd
         let data = fs::read(&path).unwrap();
         let found = zip::entries(&data).unwrap();
         let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["DazBlenderMCP-0.1.0/SHA256SUMS.txt", "DazBlenderMCP-0.1.0/daz/dsp_DazBlenderMCP.dll",
+        assert_eq!(names, ["DazBlenderMCP-0.1.0/SHA256SUMS.txt", "DazBlenderMCP-0.1.0/daz/dsp_Ropeway.dll",
             "DazBlenderMCP-0.1.0/安装与使用.md"]);
         assert_eq!(zip::read(&data, &found[2]).unwrap(), "guide".as_bytes());
         let side = fs::read_to_string(dir.with_file_name("DazBlenderMCP-0.1.0.zip.sha256")).unwrap();

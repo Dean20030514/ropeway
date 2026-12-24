@@ -7,11 +7,12 @@
 //! install.py (0.3.0, 0.4.0) is read and removed alike.
 //!
 //! Steps, each changing only what it owns:
-//! - scripts: Content/Scripts/DazBlenderBridge of the package into Daz Studio's first content directory (ContentDir0 in
+//! - scripts: Content/Scripts/Ropeway of the package into Daz Studio's first content directory (ContentDir0 in
 //!   HKCU\Software\DAZ\Studio6). Uninstall removes only the files it installed, and only while they are unchanged;
 //!   anything else in that folder stays. An upgrade in the same folder also removes, while unchanged, the files only
 //!   the earlier release had (plan candidate 14; install.py left them behind, unrecorded).
-//! - plugin: daz/dsp_DazBlenderBridge.dll into Daz Studio's plugins folder (Program Files: the user answers UAC).
+//! - plugin: daz/dsp_Ropeway.dll into Daz Studio's plugins folder (Program Files: the user answers UAC). DazBlenderMCP
+//!   installs the same DLL (root plan item 70). It is refused while one of the two DLLs it replaced is there.
 //! - blender: the extension dbb_bridge into every Blender 5.2 or newer under Program Files, enabled. Uninstall removes
 //!   that extension only.
 //!
@@ -34,7 +35,11 @@ use std::time::{Duration, Instant};
 
 pub const NAME: &str = "Ferry";
 pub const EXT_ID: &str = "dbb_bridge";
-pub const DLL: &str = "dsp_DazBlenderBridge.dll";
+pub const DLL: &str = "dsp_Ropeway.dll";
+/// The two plugins it replaced (Ferry's and DazBlenderMCP's, 0.4.0 and 0.2.0): Daz Studio cannot have them beside it,
+/// they register the same actions and answer the same requests. Until root plan item 72 their own uninstallers go
+/// first.
+pub const OLD_DLLS: [&str; 2] = ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"];
 const MIN_BLENDER: (u32, u32) = (5, 2);
 pub const STEPS: [&str; 3] = ["scripts", "plugin", "blender"];
 /// Daz Studio's settings (the user's real ones), read only.
@@ -45,9 +50,9 @@ pub const REMOVE_PLUGIN: &str = "__remove-plugin";
 /// The environment variables the installer reads.
 pub const VARS: [&str; 6] = ["APPDATA", "BLENDER_USER_RESOURCES", "LOCALAPPDATA", "ProgramFiles", "PUBLIC", "USERPROFILE"];
 
-/// Where the scripts go under a content directory: Scripts/DazBlenderBridge.
+/// Where the scripts go under a content directory: Scripts/Ropeway.
 fn scripts_rel() -> PathBuf {
-    Path::new("Scripts").join("DazBlenderBridge")
+    Path::new("Scripts").join("Ropeway")
 }
 
 fn show(path: &Path) -> String {
@@ -657,7 +662,7 @@ fn content_dir(env: &Env) -> Step<PathBuf> {
     skipped("没有找到 DAZ Studio 的内容目录（先运行一次 DAZ Studio）；也可以把发布包的 Content 文件夹手动复制进一个内容目录")
 }
 
-/// (file name, sha256) of each file of the package's Content/Scripts/DazBlenderBridge, by name.
+/// (file name, sha256) of each file of the package's Content/Scripts/Ropeway, by name.
 fn package_scripts(package: &Path) -> Step<Vec<(String, String)>> {
     let folder = package.join("Content").join(scripts_rel());
     if !folder.is_dir() {
@@ -820,6 +825,17 @@ fn daz_plugins(env: &Env) -> Step<PathBuf> {
     Ok(root.join("plugins"))
 }
 
+/// What to say about the old plugins in `plugins`, when there is one, and what to do.
+fn old_plugins(plugins: &Path) -> Option<(String, &'static str)> {
+    let there: Vec<&str> = OLD_DLLS.into_iter().filter(|name| plugins.join(name).is_file()).collect();
+    (!there.is_empty()).then(|| {
+        (
+            format!("{} 里还有旧插件 {}，不能和 {DLL} 同时装着", show(plugins), there.join("、")),
+            "用当初装它的那个发布包的 uninstall.cmd 卸掉旧插件，再运行这个发布包的 install.cmd",
+        )
+    })
+}
+
 /// Runs a hidden command as administrator; `what` names the outcome in the refusal ("装上", "删掉"). Its exit code
 /// (the result itself is checked on disk).
 fn elevate(env: &Env, args: &[String], what: &str) -> Step<u32> {
@@ -838,7 +854,11 @@ fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>) ->
     if !src.is_file() {
         return refused(format!("发布包里没有 {}", show(&Path::new("daz").join(DLL))));
     }
-    let dst = daz_plugins(env)?.join(DLL);
+    let plugins = daz_plugins(env)?;
+    if let Some((what, next)) = old_plugins(&plugins) {
+        return refused(format!("{what}：{next}"));
+    }
+    let dst = plugins.join(DLL);
     record.insert("plugin".into(), Value::from(show(&dst)));
     if dst.is_file() && sha256(&dst)? == sha256(&src)? {
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
@@ -863,10 +883,12 @@ fn install_plugin(env: &Env, package: &Path, record: &mut Map<String, Value>) ->
 }
 
 fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<String>> {
-    let dst = daz_plugins(env)?.join(DLL);
+    let plugins = daz_plugins(env)?;
+    let dst = plugins.join(DLL);
+    let old = old_plugins(&plugins).map(|(what, _)| format!("{what}；它要用当初装它的那个发布包的 uninstall.cmd 卸掉"));
     if !dst.is_file() {
         record.shift_remove("plugin");
-        return Ok(Vec::new());
+        return Ok(old.into_iter().collect());
     }
     guard_daz_closed(env)?;
     let child = match fs::remove_file(&dst) {
@@ -880,7 +902,8 @@ fn uninstall_plugin(env: &Env, record: &mut Map<String, Value>) -> Step<Vec<Stri
         return refused(format!("{} 没有删掉{why}", show(&dst)));
     }
     record.shift_remove("plugin");
-    Ok(vec![show(&dst)])
+    let shared = "DazBlenderMCP 用的也是这个插件：还要用它时，重新运行它的 install.cmd".to_string();
+    Ok([show(&dst), shared].into_iter().chain(old).collect())
 }
 
 // ---- Blender --------------------------------------------------------------------------------------------------------
@@ -1168,7 +1191,7 @@ pub fn install(env: &Env, args: &Args, package: &Path, out: &mut dyn Write) -> R
     let blenders = if has("blender") { find_blenders(env, &args.blender) } else { Vec::new() };
     let _ = writeln!(out, "{NAME} {version} 安装");
     if has("scripts") {
-        let _ = writeln!(out, "  DAZ 脚本：复制进 DAZ Studio 的第一个内容目录的 Scripts\\DazBlenderBridge");
+        let _ = writeln!(out, "  DAZ 脚本：复制进 DAZ Studio 的第一个内容目录的 Scripts\\Ropeway");
     }
     if has("plugin") {
         let _ = writeln!(out, "  DAZ 插件：复制进 DAZ Studio 的 plugins 文件夹（需要时会弹出 UAC）");
@@ -1297,6 +1320,9 @@ pub fn status(env: &Env, args: &Args, package: &Path, out: &mut dyn Write) -> u8
                 show(&dst),
                 if same { "，与发布包里的相同" } else { "" }
             );
+            if let Some((what, next)) = old_plugins(&plugins) {
+                let _ = writeln!(out, "DAZ 插件：{what}：{next}");
+            }
         }
         Err(Stop::Refused(why) | Stop::Skipped(why)) => {
             let _ = writeln!(out, "DAZ 插件：{why}");

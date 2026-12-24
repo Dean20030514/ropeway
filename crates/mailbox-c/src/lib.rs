@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! The Daz Studio plugins' end of the mailbox (spec/MAILBOX.md): a listener of `crates/mailbox` behind the C interface
+//! The Daz Studio plugin's end of the mailbox (spec/MAILBOX.md): a listener of `crates/mailbox` behind the C interface
 //! declared in `include/ropeway_mailbox.h`; `qt/RopewayMailbox.h` wraps it for Qt.
 //!
 //! Strings in are UTF-8 (`RwStr`, not NUL-terminated; invalid UTF-8 is replaced), strings out are the library's
@@ -170,9 +170,8 @@ pub unsafe extern "C" fn rw_take_panic(out: *mut RwString) -> i32 {
 
 /// Listen on the mailbox folder `root` (empty: the default one, M1) as this Daz Studio, process `pid`: from now on a
 /// thread of the library's own keeps the presence fresh. `options` is a JSON object: `program` (Program record),
-/// `tools` (the names of the tools it runs; left out: it takes no tool calls), `packages` (true: it takes packages)
-/// and `part` (for a second listener in one process, M6). 1 and `*out` the handle, which `rw_listener_stop` frees;
-/// 0 and `*error` when that cannot be.
+/// `tools` (the names of the tools it runs; left out: it takes no tool calls) and `packages` (true: it takes packages).
+/// 1 and `*out` the handle, which `rw_listener_stop` frees; 0 and `*error` when that cannot be.
 ///
 /// # Safety
 /// `root` and `options` as text() takes them; `out` and `error` are null or point to a writable value.
@@ -211,7 +210,7 @@ fn start(root: &str, options: &str, pid: i64) -> Result<RwListener, String> {
     let serves = Serves {
         tools: options["tools"].as_array().map(names),
         packages: options["packages"] == true,
-        part: options["part"].as_str().map(str::to_string),
+        part: None,
     };
     let root = if root.is_empty() { mailbox::default_root() } else { mailbox::absolute(Path::new(root)) };
     let listener = Listener::serving(&root, "daz", options["program"].clone(), serves, pid)?;
@@ -483,14 +482,14 @@ mod tests {
         let folder = mailbox::slashed(&mailbox::absolute(&root));
         let at = |path: &str| Path::new(&folder).join(path);
         let json = |path: &str| -> Value { serde_json::from_str(&fs::read_to_string(at(path)).unwrap()).unwrap() };
-        let options = format!(r#"{{"program": {PROGRAM}, "tools": ["snap"], "packages": true, "part": "test"}}"#);
+        let options = format!(r#"{{"program": {PROGRAM}, "tools": ["snap"], "packages": true}}"#);
         let handle = started(&root.to_string_lossy(), &options);
         // SAFETY: valid strings, a live handle and writable values, as for every call below
         unsafe {
             let mut out = empty();
             assert_eq!(rw_listener_root(handle, &mut out), 1);
             assert_eq!(take(out), folder);
-            let presence = json("presence/daz-77-test.json");
+            let presence = json("presence/daz-77.json");
             assert_eq!(presence["actions"], json!(["run_tool", "import_package"]));
             assert_eq!((&presence["tools"], &presence["program"]["plugin_version"]), (&json!(["snap"]), &json!("0.4.0")));
 
@@ -509,7 +508,7 @@ mod tests {
             assert_eq!(request["results_dir"], format!("{folder}/results/{id}"));
             let outcome = r#"{"ok": true, "content": [{"type": "text", "text": "done"}]}"#;
             assert_eq!(rw_listener_finish(handle, s(outcome), s(r#"{"kind": "render"}"#)), 1);
-            assert_eq!(json("presence/daz-77-test.json")["busy_reason"], json!({"kind": "render"}));
+            assert_eq!(json("presence/daz-77.json")["busy_reason"], json!({"kind": "render"}));
             assert_eq!(json(&format!("replies/{id}.json"))["content"][0]["text"], "done");
             assert!(!at(&format!("inbox/daz-77/{id}.json")).exists());
             assert_eq!(rw_listener_set_busy(handle, s("")), 1);
@@ -524,7 +523,7 @@ mod tests {
             assert_eq!(rw_listener_next(handle, &mut empty()), 0);
             assert_eq!(json(&format!("replies/{id}.json"))["error"]["message"], "the plugin stopped while running it");
             assert_eq!(rw_listener_stop(handle), 1);
-            assert!(!at("presence/daz-77-test.json").exists());
+            assert!(!at("presence/daz-77.json").exists());
 
             // null handles and outputs are refused, not followed, and options that make no sense say so
             assert_eq!(rw_listener_is_written(ptr::null()), 0);
@@ -534,9 +533,6 @@ mod tests {
             assert_eq!(rw_string_free(empty()), 1);
             assert_eq!(rw_listener_start(s(""), s("{}"), 1, ptr::null_mut(), ptr::null_mut()), 0);
             let (mut handle, mut error) = (ptr::null_mut(), empty());
-            assert_eq!(rw_listener_start(s(&folder), s(r#"{"part": "no/part"}"#), 1, &mut handle, &mut error), 0);
-            assert_eq!(take(error), "part must be 1 to 20 lower-case letters, not \"no/part\"");
-            let mut error = empty();
             assert_eq!(rw_listener_start(s(&folder), s("{"), 1, &mut handle, &mut error), 0);
             assert!(take(error).starts_with("the listener's options: "));
             assert!(handle.is_null());

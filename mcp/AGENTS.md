@@ -31,10 +31,10 @@ and what the Blender extension ships, uses the standard library only; run it wit
 | Run the server by hand | `..\target\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]` |
 | Claude Code end to end (plan item 1 acceptance) | `cargo xtask claude-code-check [--app daz\|blender]` (one `claude -p`: uses Claude quota; temporary config only) |
-| Build the Daz plugin and run its C++ tests (heavy) | `cargo xtask build-daz-plugin` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `build\daz-plugin\Release`; builds only, never installs) |
-| One run in an isolated Daz (heavy) | `cargo xtask daz-run --script <file.dsa> --instance <Name> [--then <check.py>] [--no-listen] [--repo-scripts] [--bridge-scripts <folder>]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
+| Build the Daz plugin and run its C++ tests (heavy) | `cargo xtask build-daz-plugin` (DS6 SDK from `DAZ_SDK_DIR` or its known path, Qt from `ROPEWAY_QT_DIR` or `%USERPROFILE%\Qt`/`Dev\Qt`, VS 2026; output `..\build\daz-plugin\Release`; builds only, never installs) |
+| One run in an isolated Daz (heavy) | `cargo xtask daz-run --script <file.dsa> --instance <Name> [--then <check.py>] [--no-listen] [--repo-scripts] [--bridge-scripts ..\daz\scripts]` (instance `Mc<Name>`, output in `work\daz-runs\`; exit 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>] [--zip] [--debug]` (into `build\dazblender_mcp`, with the release `mailbox.pyd` and its build id `mailbox.build`, `--debug` the debug one; `--zip` validates and builds `dist\dazblender_mcp-<version>.zip` with Blender 5.3 in a throwaway profile; never installs) |
-| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `daz/plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe and in `mailbox.pyd` (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
+| Build the release package (heavy: Blender 5.3 rebuilds the extension zip) | `cargo xtask build-release [--no-blender-build]` (needs the built DLL and refuses one older than `..\daz\plugin`; builds the release `dbmcp.exe`; refuses unless `CMakeLists.txt` and `rust/Cargo.toml` have the server's version, `CHANGELOG.md` an entry for it and the crate table of `THIRD-PARTY-NOTICES.md` the crates in the exe and in `mailbox.pyd` (its unit tests check it: update it with a crate); into `release\`, with `<name>-notes.md` for the GitHub release; installs nothing) |
 | The installer, from the repository | `..\target\debug\dbmcp.exe install\|uninstall\|status --package <release folder> [--skip clients,blender,daz] [--clients claude,claude-desktop,codex,cursor,dsh]` (real configs: ask first. Tests add `--home <temp>` and set `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`, `BLENDER_USER_RESOURCES` and `--daz-plugins <temp>`; a step whose location is not redirected is refused. Claude desktop's folders are then looked for under `<home>\AppData`. With `--home` only: `--test-running`, `--test-blender-state`, `--test-sac`, `--test-desktop`, `--test-ci-events`) |
 | Changing a tool or a server's instructions | edit `protocol/tools-<app>.json`, the source the exe embeds (keep the layout serde_json's pretty printer writes; `rust/tests/tool_definitions.rs` checks it, the form and the budget); a changed argument also needs `$env:ROPEWAY_UPDATE_SCHEMAS=1; cargo test --package dbmcp --test tool_definitions` |
 
@@ -60,7 +60,7 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   numbered rule of both needs a test that names it (`rule M7`); `xtask/src/spec_sync.rs` (a test of `cargo test -p
   xtask`) checks that.
 
-- The Daz tool script `daz/plugin/scripts/dbmcp_tools.dsa` is compiled into the DLL; `DBMCP_SCRIPTS=<folder>`
+- The Daz tool script `..\daz\plugin\scripts\dbmcp_tools.dsa` is compiled into the DLL; `ROPEWAY_TOOL_SCRIPTS=<folder>`
   (`daz-run --repo-scripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
   writes Latin-1, so non-ASCII goes out as `\uXXXX` escapes built with `String.fromCharCode` or `\x` (an editor tool
   may turn a written `\uXXXX` into the character itself).
@@ -97,10 +97,10 @@ specifications and MCP tool names and descriptions are English.
   properties by `getName()` and enum values by index, never by label or UI text, and return the name next to the label
   so the model can pass the name back.
 - This project's Daz-side UI is the plugin and its DAZ Script: the raw-script switch, its messages, any menu.
-- `dsp_DazBlenderMCP.dll` (plan item 2) loads into DAZ汉化's `Zh*` and DazBlenderBridge's `Bx*` test instances
-  too. `ROPEWAY_MAILBOX` (older names `DBMCP_MAILBOX`, `DBB_MAILBOX`) moves its mailbox (`..\spec\MAILBOX.md` M1, as for
-  the server) and `ROPEWAY_LISTEN=0` (older name `DBMCP_LISTEN`) keeps it from listening at all. Sibling test instances
-  set both, ours only the mailbox.
+- The plugin `dsp_Ropeway.dll` (plan item 2, one with Ferry's since root plan item 70) loads into DAZ汉化's `Zh*` and
+  DazBlenderBridge's `Bx*` test instances too. `ROPEWAY_MAILBOX` (older names `DBMCP_MAILBOX`, `DBB_MAILBOX`) moves its
+  mailbox (`..\spec\MAILBOX.md` M1, as for the server) and `ROPEWAY_LISTEN=0` (older name `DBMCP_LISTEN`) keeps it from
+  listening at all, for Ferry's packages too. Sibling test instances set both, ours only the mailbox.
 
 ## Human decisions
 
@@ -112,9 +112,9 @@ specifications and MCP tool names and descriptions are English.
   - The MCP server uses no MCP SDK, runs on stdio and speaks both protocol revisions 2025-11-25 (`initialize`) and
     2026-07-28 (`_meta`, `server/discover`). Its language: 2026-12-10 below.
   - One program, registered as two MCP servers (Daz and Blender) selected by a start argument.
-  - The Daz side listens through our own C++ plugin `dsp_DazBlenderMCP.dll` (DS6 SDK), reusing DazBlenderBridge's
-    `DbbMailbox` core with a header naming its source; the tools themselves are DAZ Script, with no resident DAZ
-    Script loop (changed the same day, plan-history.md "已答复" 1).
+  - The Daz side listens through our own C++ plugin (DS6 SDK; `dsp_Ropeway.dll` and the root's mailbox core since root
+    plan items 69 and 70); the tools themselves are DAZ Script, with no resident DAZ Script loop (changed the same day,
+    plan-history.md "已答复" 1).
   - Raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in the Daz or Blender
     side's settings for the session, and the client's own per-call approval still applies.
 - 2026-12-05, replaced 2026-12-23 (root plan item 69): the mailbox had a specification and a folder of its own here

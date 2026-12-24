@@ -14,15 +14,15 @@
 //!   - the package lists the two content directories of the run the test gave (plan item 12.2), and Blender, with its
 //!     content directory preference empty, saved the morph and pose into the first that exists;
 //!   - Blender's Send to Daz left one request for Daz; Load from Blender (menu script, no dialog) claimed it, loaded it
-//!     and replied ok; with job "plugin" the DazBlenderBridge plugin did that and the test script ran no Load from
+//!     and replied ok; with job "plugin" the Ropeway plugin did that and the test script ran no Load from
 //!     Blender;
 //!   - what Daz shows, as in plan item 4 (`load-g9`): the morph's deltas, slider and one modifier, every bone of the
 //!     pose, every preset channel reached, the only warning the "not a Daz content directory" one.
 //!
 //! Once: the instance's default mailbox is the test mailbox (ROPEWAY_MAILBOX from daz-run), its two old names say the
-//! same and ROPEWAY_LISTEN is 0 (the sibling DazBlenderMCP plugin stays off), and without those the default would be
-//! in the user's folder, found with and without USERPROFILE; the plugin is listed by Daz and has exactly one valid
-//! presence (job "plugin"), or none at all (otherwise); with nobody listening or only a stale
+//! same and ROPEWAY_LISTEN is 0 unless the plugin is to listen, and without those the default would be in the user's
+//! folder, found with and without USERPROFILE; the plugin is listed by Daz and has exactly one valid presence, which
+//! offers packages and tool calls (job "plugin"), or none at all (otherwise); with nobody listening or only a stale
 //! presence nothing is written ("not_listening"); a presence that never claims gets its request withdrawn; nothing
 //! pending loads nothing; DAZ Script's claim marker is exclusive (a second claim and a withdrawal of a claimed request
 //! fail, a withdrawn request cannot be claimed, nothing is left behind); a request older than a day and a file with
@@ -41,7 +41,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// daz/plugin/CMakeLists.txt project(VERSION); build-release checks that every place agrees.
-pub const PLUGIN_VERSION: &str = "0.4.0";
+pub const PLUGIN_VERSION: &str = "0.5.0";
 
 fn is_true(v: &Value) -> bool {
     *v == true
@@ -189,7 +189,8 @@ pub fn main(args: Vec<String>) -> u8 {
         c.check("plugin_presence", matches!(presence, [one] if records::validate(one, "Presence", true).is_empty()
             && py_eq(&one["program"], &json!({"app": "DAZ Studio", "app_version": one["program"]["app_version"],
                 "plugin_version": PLUGIN_VERSION}))
-            && one["actions"] == json!(["import_package"]) && one["busy"] == false && one["tools"] == json!([])));
+            && one["actions"] == json!(["run_tool", "import_package"]) && one["busy"] == false
+            && !items(&one["tools"]).is_empty()));
     } else {
         c.check("plugin_silent", presence.is_empty());
     }
@@ -201,11 +202,12 @@ pub fn main(args: Vec<String>) -> u8 {
     let mailbox = norm(text(at(&job, "mailbox")));
     c.check("default_is_test_mailbox", truthy(&paths["envMailbox"])
         && ["envMailbox", "defaultRoot", "root"].iter().all(|name| path(name) == mailbox));
-    // and keeps the sibling DazBlenderMCP's plugin (if installed) off the user's mailbox, by its old names too, and from
-    // listening
-    c.check("sibling_mcp_plugin_off", paths["envListen"] == "0" && paths["envDbmcpListen"] == "0"
-        && items(&paths["envOldMailboxes"]).len() == 2
+    // and keeps every plugin that is installed off the user's mailbox, by the old names too
+    c.check("old_names_are_test_mailbox", items(&paths["envOldMailboxes"]).len() == 2
         && items(&paths["envOldMailboxes"]).iter().all(|m| norm(text(m)) == mailbox));
+    // the plugin listens only when the job wants it
+    let listen = if plugin { Value::Null } else { json!("0") };
+    c.check("listens_as_asked", [&paths["envListen"], &paths["envDbmcpListen"]].iter().all(|v| **v == listen));
     // without them the default is in the user's folder (spec/MAILBOX.md M1), which Daz also knows without USERPROFILE
     c.check("fallback_in_home", truthy(&paths["envHome"]) && path("homePath") == path("envHome")
         && path("homeRoot") == norm(&format!("{}/.ropeway/mailbox", text(&paths["envHome"]))));
@@ -236,7 +238,7 @@ pub fn main(args: Vec<String>) -> u8 {
     let replies = py_sorted(requests.map(|r| json!(file_of(r))));
     // while Daz still runs, only the plugin's own presence may be there (`accept link` checks it goes on exit)
     let own = match presence {
-        [one] if plugin => json!([format!("daz-{}-packages.json", at(one, "pid"))]),
+        [one] if plugin => json!([format!("daz-{}.json", at(one, "pid"))]),
         _ => json!([]),
     };
     c.check("mailbox_clean", after["toBlender"] == json!([]) && after["presence"] == own && after["replies"] == replies);
@@ -279,7 +281,7 @@ mod tests {
         let good = json!({"format": "ropeway-mailbox", "format_version": "0.1",
             "pid": 4711, "started": "2026-12-23T10:00:00.000Z", "updated": "2026-12-23T10:00:05.000Z",
             "program": {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": PLUGIN_VERSION},
-            "actions": ["import_package"], "busy": false, "busy_reason": null, "tools": []});
+            "actions": ["run_tool", "import_package"], "busy": false, "busy_reason": null, "tools": []});
         let problems = |message: &Value| records::validate(message, "Presence", true);
         assert_eq!(problems(&good), Vec::<String>::new());
         let mut bad = good.clone();

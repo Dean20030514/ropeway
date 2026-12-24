@@ -5,7 +5,7 @@
 
 // Plan item 8.2 acceptance (strands), Daz side: loads, read only, Genesis 9 with G9 Base dForce Pixie Hair (job
 // "case" "pixie", the default) or the G8F Strand-Based Hair Mohawk, which brings Genesis 8 Female ("sbh"); exports
-// packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three random poses, and records the render
+// packages with daz/scripts/dbb_export.js at rest and in three random poses, and records the render
 // strands Daz draws in each state ("Preview PR Hairs" on; Strand-Based Hair as polylines): truth-rest.bin in the strand
 // file layout (SPEC.md "Strands": point counts, material groups, every point) and truth-<pose>.bin with the counts, the
 // groups and each strand's root only. tests/blender/check_strands.py compares Blender's hair curves with these.
@@ -27,7 +27,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const CASE = CASES[job.case || "pixie"];
     out.info.case = job.case || "pixie";
 

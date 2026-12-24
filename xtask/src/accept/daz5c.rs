@@ -8,12 +8,12 @@
 //! (plan item 37).
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. The run (instance McItem5c) goes through
-//! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; DBB_SCRIPTS is DazBlenderBridge's Daz
+//! daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5c`; ROPEWAY_SCRIPTS is DazBlenderBridge's Daz
 //! scripts (--bridge, default ..\bridge, which must write exchange format 0.10 or later). export_to_blender
 //! writes <run>/pkg-anim (with animation) and <run>/pkg-still, which `cargo xtask accept blender 5c` imports next.
 //! Content is read from the user's content library, never written there. Afterwards, with Daz closed: the scene script
 //! cleared the scene, the real profile and DazScriptServer's settings and token file are unchanged, and the instance
-//! folder and key are gone. --repo-scripts runs the repository's tool script (DBMCP_SCRIPTS) instead of the DLL's
+//! folder and key are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's
 //! built-in copy (not for the final acceptance). Writes work/daz-runs/item5c-<time>.json; exit 0 = everything passed,
 //! 3 = a Daz is open (never closed here).
 //!
@@ -70,7 +70,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
 
 /// The exchange format version DazBlenderBridge's Daz exporter writes (its dbb_export.js), not one pinned here.
 fn bridge_format(repo: &str) -> String {
-    let path = Path::new(repo).join("daz").join("Scripts").join("DazBlenderBridge").join("dbb_export.js");
+    let path = Bridge::scripts_of(Path::new(repo)).join("dbb_export.js");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     text.lines()
         .find_map(|l| l.strip_prefix("const FORMAT_VERSION = \"").and_then(|r| r.strip_suffix("\";")))

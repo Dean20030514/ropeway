@@ -16,9 +16,9 @@
     const out = { ok: false, info: {}, errors: {}, timings: {}, checks: {} };
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const util = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_util.js");
+    const util = require(job.dazScripts + "/dbb_util.js");
     const step = h.stepper(out);
-    const from = job.scripts || job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const from = job.scripts || job.dazScripts;
     const alone = dir + "/alone";
     const box = dir + "/mailbox";
 

@@ -12,7 +12,7 @@
 //!   While `run` runs, a thread of ours rewrites the presence, marked busy with the reason `tool`, whenever
 //!   `heartbeat_s` passed since the last write (B2): a tool that holds the host's main thread longer than a presence
 //!   lives (a render) does not look like a program that ended.
-//! - `keep`, `set_busy`, `next` and `finish` (both Daz Studio plugins, through `crates/mailbox-c`): one thread of ours
+//! - `keep`, `set_busy`, `next` and `finish` (Daz Studio's plugin, through `crates/mailbox-c`): one thread of ours
 //!   writes the presence from start to stop, so the host's main thread never waits for the disk; it only says why it
 //!   is busy, takes the next request, runs it as it likes and hands back the outcome.
 //!
@@ -115,7 +115,8 @@ pub struct Serves {
     pub tools: Option<Vec<String>>,
     /// `import_package` requests from the inbox all instances of the program share
     pub packages: bool,
-    /// the `<part>` of its presence's name: for the second listener in one process
+    /// the `<part>` of its presence's name: for the second listener in one process (Ferry's extension in Blender, until
+    /// root plan item 71)
     pub part: Option<String>,
 }
 

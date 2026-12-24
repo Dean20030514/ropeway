@@ -13,7 +13,7 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
     const CONTROLS = ["head_ctrl_ProportionHeadSize_scl", "body_ctrl_ProportionHandSize", "body_ctrl_ProportionFootSize",
         "body_ctrl_ProportionChestSize_scl", "body_ctrl_ProportionPalmSize_scl"];

@@ -3,21 +3,19 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! `cargo xtask build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]`: build a side's Daz Studio plugin
-//! (daz/plugin: dsp_DazBlenderMCP.dll or dsp_DazBlenderBridge.dll) and run its tests, on Qt's offscreen platform, so no
-//! window shows.
+//! `cargo xtask build-daz-plugin [--qt <dir>] [--sdk <dir>] [--out <dir>]`: build the Daz Studio plugin (daz/plugin:
+//! dsp_Ropeway.dll, for both sides, root plan item 70) and run its tests, on Qt's offscreen platform, so no window shows.
 //!   --qt   Qt 6.10 msvc2022_64 devkit (default: $ROPEWAY_QT_DIR, else the first of
 //!          %USERPROFILE%/Qt/6.10.3/msvc2022_64 and %USERPROFILE%/Dev/Qt/6.10.3/msvc2022_64 that exists)
-//!   --sdk  Daz Studio 6 SDK folder (default: $DAZ_SDK_DIR; for mcp's else the DS 6.26 SDK where Daz Install Manager
-//!          puts it). Without one only what needs no SDK is built and tested: the mailbox library, mcp's dialog reader
-//!   --out  build folder (default: the side's build/daz-plugin)
+//!   --sdk  Daz Studio 6 SDK folder (default: $DAZ_SDK_DIR, else the DS 6.26 SDK where Daz Install Manager puts it).
+//!          Without one only what needs no SDK is built and tested: the mailbox library and the dialog reader
+//!   --out  build folder (default: build/daz-plugin at the repository root)
 //! Needs Visual Studio 2026 with C++ (its bundled CMake is used when none is on PATH) and cargo, which CMake runs for
-//! both plugins' Rust mailbox library (crates/mailbox-c, root plan item 69), whose Qt side each build tests in its own
-//! process. Heavy: a native build, 4 workers. A build with the SDK whose tests passed leaves `STAMP` (the DLL's SHA-256)
-//! in the build folder for `cargo xtask build-release`. Builds only, never installs. Exit code 0 = built and tested,
-//! 1 = a step failed, 2 = a tool or folder is missing.
+//! the plugin's Rust mailbox library (crates/mailbox-c, root plan item 69). Heavy: a native build, 4 workers. A build
+//! with the SDK whose tests passed leaves `STAMP` (the DLL's SHA-256) in the build folder for
+//! `cargo xtask build-release`. Builds only, never installs. Exit code 0 = built and tested, 1 = a step failed, 2 = a
+//! tool or folder is missing.
 
-use crate::side::{self, Side};
 use crate::util::{self, TempDir, take_value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,20 +28,24 @@ const JOBS: &str = "4"; // global rule: build tools use at most 4 workers
 /// `cargo xtask build-release` takes this file's time instead when it names the DLL there.
 pub const STAMP: &str = "built-from-sources.txt";
 
-/// The file name of the side's plugin.
-pub fn dll(side: Side) -> &'static str {
-    match side {
-        Side::Mcp => "dsp_DazBlenderMCP.dll",
-        Side::Bridge => "dsp_DazBlenderBridge.dll",
-    }
+/// The plugin's file name.
+pub const DLL: &str = "dsp_Ropeway.dll";
+/// Its test programs.
+const TESTS: [&str; 2] = ["ropeway_mailbox_test", "dbmcp_busy_test"];
+
+/// The plugin's sources.
+pub fn source() -> PathBuf {
+    util::root().join("daz").join("plugin")
 }
 
-/// The side's test programs.
-fn tests_of(side: Side) -> &'static [&'static str] {
-    match side {
-        Side::Mcp => &["ropeway_mailbox_test", "dbmcp_busy_test"],
-        Side::Bridge => &["ropeway_mailbox_test"],
-    }
+/// Where it is built without --out.
+pub fn build_folder() -> PathBuf {
+    util::root().join("build").join("daz-plugin")
+}
+
+/// The plugin in the build folder `out`.
+pub fn built_in(out: &Path) -> PathBuf {
+    out.join("Release").join(DLL)
 }
 
 fn find_cmake() -> Option<PathBuf> {
@@ -76,9 +78,9 @@ fn qt_dir(given: Option<&str>) -> PathBuf {
     candidates.iter().find(|q| q.is_dir()).unwrap_or(&candidates[0]).clone()
 }
 
-/// The SDK: --sdk, $DAZ_SDK_DIR, else for mcp where Daz Install Manager puts the DS 6.26 SDK when it is there. Read
-/// only: the SDK is Daz's licensed code and stays outside this repository.
-fn sdk_dir(side: Side, given: Option<&str>) -> Option<PathBuf> {
+/// The SDK: --sdk, $DAZ_SDK_DIR, else where Daz Install Manager puts the DS 6.26 SDK when it is there. Read only: the
+/// SDK is Daz's licensed code and stays outside this repository.
+fn sdk_dir(given: Option<&str>) -> Option<PathBuf> {
     if let Some(s) = given {
         return Some(absolute(s));
     }
@@ -87,7 +89,7 @@ fn sdk_dir(side: Side, given: Option<&str>) -> Option<PathBuf> {
     }
     let public = env::var_os("PUBLIC").map_or_else(|| PathBuf::from(r"C:\Users\Public"), PathBuf::from);
     let default = public.join("Documents").join("My DAZ 3D Library").join("Daz Studio 6.26+ BETA SDK Latest");
-    (side == Side::Mcp && default.is_dir()).then_some(default)
+    default.is_dir().then_some(default)
 }
 
 pub fn main(args: &[String]) -> u8 {
@@ -103,17 +105,8 @@ pub fn main(args: &[String]) -> u8 {
         println!("build-daz-plugin needs Windows (Visual Studio 2026)");
         return 2;
     }
-    if out.is_some() && side::sides().is_ok_and(|sides| sides.len() > 1) {
-        println!("--out is one side's build folder: run it in mcp\\ or bridge\\");
-        return 2;
-    }
-    side::each(|side| build(side, qt.as_deref(), sdk.as_deref(), out.as_deref()))
-}
-
-fn build(side: Side, qt: Option<&str>, sdk: Option<&str>, out: Option<&str>) -> u8 {
-    let root = side.root();
-    let (qt, sdk) = (qt_dir(qt), sdk_dir(side, sdk));
-    let out = out.map_or_else(|| root.join("build").join("daz-plugin"), absolute);
+    let (qt, sdk) = (qt_dir(qt.as_deref()), sdk_dir(sdk.as_deref()));
+    let out = out.as_deref().map_or_else(build_folder, absolute);
     let generator = env::var("ROPEWAY_CMAKE_GENERATOR").unwrap_or_else(|_| "Visual Studio 18 2026".into());
     let Some(cmake) = find_cmake() else {
         println!("CMake not found: install Visual Studio 2026 with C++ or put cmake on PATH");
@@ -129,13 +122,10 @@ fn build(side: Side, qt: Option<&str>, sdk: Option<&str>, out: Option<&str>) -> 
         println!("Daz Studio SDK not found at {}", s.display());
         return 2;
     }
-    let source = root.join("daz").join("plugin");
-    let mut configure: Vec<String> = vec!["-S".into(), source.display().to_string(), "-B".into(), out.display().to_string(),
-        "-G".into(), generator, "-A".into(), "x64".into(), format!("-DCMAKE_PREFIX_PATH={}", qt.display())];
-    // Ferry's without one keeps the SDK of the build folder's last configure; mcp's then builds without any
-    if side == Side::Mcp || sdk.is_some() {
-        configure.push(format!("-DDAZ_SDK_DIR={}", sdk.as_ref().map(|s| s.display().to_string()).unwrap_or_default()));
-    }
+    // CMake keeps the SDK of the build folder's last configure, so it is always said, also when there is none
+    let configure: Vec<String> = vec!["-S".into(), source().display().to_string(), "-B".into(), out.display().to_string(),
+        "-G".into(), generator, "-A".into(), "x64".into(), format!("-DCMAKE_PREFIX_PATH={}", qt.display()),
+        format!("-DDAZ_SDK_DIR={}", sdk.as_ref().map(|s| s.display().to_string()).unwrap_or_default())];
     let build: Vec<String> =
         ["--build", &out.display().to_string(), "--config", "Release", "--parallel", JOBS].map(String::from).to_vec();
     for step in [configure, build] {
@@ -144,9 +134,8 @@ fn build(side: Side, qt: Option<&str>, sdk: Option<&str>, out: Option<&str>) -> 
             return 1;
         }
     }
-    let plugin = out.join("Release").join(dll(side));
-    let whole = with_sdk(&out);
-    if !whole {
+    let plugin = built_in(&out);
+    if sdk.is_none() {
         println!("no SDK: the plugin itself is not built");
     } else if !plugin.is_file() {
         println!("not built: {}", plugin.display());
@@ -165,7 +154,7 @@ fn build(side: Side, qt: Option<&str>, sdk: Option<&str>, out: Option<&str>) -> 
     let mailbox = tmp.path().join("mailbox"); // the default folder while they run: they must not use it
     let path = env::join_paths(std::iter::once(qt.join("bin")).chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())))
         .unwrap_or_default();
-    for name in tests_of(side) {
+    for name in TESTS {
         let test = out.join("Release").join(format!("{name}.exe"));
         let log = tmp.path().join(format!("{name}.txt")); // QtTest's own output to a pipe gets lost: log to a file
         println!("> {}", test.display());
@@ -188,30 +177,21 @@ fn build(side: Side, qt: Option<&str>, sdk: Option<&str>, out: Option<&str>) -> 
         println!("FAIL: a test wrote into ${}", dazblender_mailbox::mailbox::ENV);
         return 1;
     }
-    if whole && let Err(e) = write_stamp(&out, dll(side)) {
+    if sdk.is_some() && let Err(e) = write_stamp(&out) {
         println!("writing {STAMP}: {e}");
         return 1;
     }
     0
 }
 
-/// Whether the build in `out` builds the plugin: CMake keeps DAZ_SDK_DIR in its cache, so one of Ferry's without --sdk
-/// still builds it after one with.
-fn with_sdk(out: &Path) -> bool {
-    fs::read_to_string(out.join("CMakeCache.txt")).is_ok_and(|cache| {
-        cache.lines().any(|l| l.strip_prefix("DAZ_SDK_DIR:PATH=").is_some_and(|v| !v.trim().is_empty()))
-    })
-}
-
-fn write_stamp(out: &Path, dll: &str) -> std::io::Result<()> {
-    let digest = sha256::file(&out.join("Release").join(dll))?;
+fn write_stamp(out: &Path) -> std::io::Result<()> {
+    let digest = sha256::file(&built_in(out))?;
     fs::write(out.join(STAMP), format!("{digest}\n"))
 }
 
-/// When the plugin `dll` in `out` was last built from its sources: the stamp's time if it names this DLL, else the
-/// DLL's own.
-pub fn built_at(out: &Path, dll: &str) -> std::io::Result<std::time::SystemTime> {
-    let dll = out.join("Release").join(dll);
+/// When the plugin in `out` was last built from its sources: the stamp's time if it names this DLL, else the DLL's own.
+pub fn built_at(out: &Path) -> std::io::Result<std::time::SystemTime> {
+    let dll = built_in(out);
     let own = fs::metadata(&dll)?.modified()?;
     let stamp = out.join(STAMP);
     let names_it = fs::read_to_string(&stamp).ok().is_some_and(|s| sha256::file(&dll).is_ok_and(|d| s.trim() == d));
@@ -231,29 +211,19 @@ mod tests {
     fn the_stamp_dates_the_build_only_for_its_dll() {
         use std::time::{Duration, SystemTime};
         let tmp = scratch("stamp");
-        let (out, name) = (tmp.path(), dll(Side::Bridge));
+        let out = tmp.path();
         fs::create_dir_all(out.join("Release")).unwrap();
-        let dll = out.join("Release").join(name);
+        let dll = built_in(out);
         fs::write(&dll, b"dll").unwrap();
         let old = SystemTime::now() - Duration::from_secs(5 * 86400);
         fs::File::options().write(true).open(&dll).unwrap().set_modified(old).unwrap();
-        assert_eq!(built_at(out, name).unwrap(), old);
-        write_stamp(out, name).unwrap();
+        assert_eq!(built_at(out).unwrap(), old);
+        write_stamp(out).unwrap();
         let stamped = fs::metadata(out.join(STAMP)).unwrap().modified().unwrap();
         assert!(stamped > old);
-        assert_eq!(built_at(out, name).unwrap(), stamped);
+        assert_eq!(built_at(out).unwrap(), stamped);
         fs::write(&dll, b"another dll").unwrap();
         fs::File::options().write(true).open(&dll).unwrap().set_modified(old).unwrap();
-        assert_eq!(built_at(out, name).unwrap(), old);
-    }
-
-    #[test]
-    fn the_sdk_is_read_from_cmakes_cache() {
-        let tmp = scratch("cache");
-        assert!(!with_sdk(tmp.path()));
-        fs::write(tmp.path().join("CMakeCache.txt"), "X:BOOL=ON\nDAZ_SDK_DIR:PATH=\n").unwrap();
-        assert!(!with_sdk(tmp.path()));
-        fs::write(tmp.path().join("CMakeCache.txt"), "DAZ_SDK_DIR:PATH=C:/sdk\n").unwrap();
-        assert!(with_sdk(tmp.path()));
+        assert_eq!(built_at(out).unwrap(), old);
     }
 }

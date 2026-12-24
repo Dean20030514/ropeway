@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 8.3 acceptance (HD shapes), Daz side: loads, read only, Genesis 9 (it loads with two HD morphs on, up to
-// level 3) and exports packages with daz/Scripts/DazBlenderBridge/dbb_export.js and { hd: true }:
+// level 3) and exports packages with daz/scripts/dbb_export.js and { hd: true }:
 //   pkg-hd      in a random pose (the HD shape is read at rest whatever the pose);
 //   pkg-moved   the same with the figure node moved and turned (the cached mesh is in world space: the exporter takes
 //               it back to the space of Mesh.vertices, so the HD file must equal pkg-hd's);
@@ -20,7 +20,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out);
     function finish() {

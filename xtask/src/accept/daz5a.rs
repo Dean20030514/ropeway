@@ -9,18 +9,18 @@
 //!
 //! Needs the built plugin installed: it refuses to run against another copy. Each run goes through daz-run with
 //! tests/daz/item5a_scene.dsa and the check `accept daz-check 5a`:
-//!   main (instance McItem5a): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge,
-//!       daz/Scripts/DazBlenderBridge); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
+//!   main (instance McItem5a): ROPEWAY_SCRIPTS is DazBlenderBridge's Daz scripts (the repository's daz/scripts, or a
+//!       --bridge snapshot's from before root plan item 70); export_to_blender writes <run>/pkg-mcp, which `cargo xtask accept blender 5a`
 //!       imports next. Content is read from the user's content library, never written there.
-//!   missing (instance McItem5aNone): DBB_SCRIPTS is a folder without them; export_to_blender says so. Then the same
+//!   missing (instance McItem5aNone): ROPEWAY_SCRIPTS is a folder without them; export_to_blender says so. Then the same
 //!       scene goes through DazBlenderBridge's exportPackage directly: what that adds to the scene is what the main
 //!       run's export may add.
-//!   cameras (instance McItem5aCams): DBB_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given
+//!   cameras (instance McItem5aCams): ROPEWAY_SCRIPTS as in main; two cameras, no content: all_cameras and cameras given
 //!       as nodes (DazBlenderBridge 0.4.0, its plan item 19.1). Skipped, saying so, when --bridge's dbb_export.js has no
 //!       sceneCameras (it came with allCameras). With sceneLights (its plan item 19.2) a point light and all_lights too.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 //! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
-//! (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
+//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
 //! work/daz-runs/item5a-<time>.json; exit 0 = everything passed, 3 = a Daz is open (never closed here).
 //!
 //! The check, with the run's job.json:
@@ -79,8 +79,15 @@ impl Bridge {
                 return Err(2);
             }
         };
-        let scripts = repo.join("daz").join("Scripts").join("DazBlenderBridge");
+        let scripts = Bridge::scripts_of(&repo);
         Ok(Bridge { repo, scripts })
+    }
+
+    /// The Daz scripts that belong to its folder `repo`: `daz\scripts` beside it (root plan item 70), or its own in a
+    /// `--bridge` snapshot from before.
+    pub fn scripts_of(repo: &Path) -> PathBuf {
+        let own = repo.join("daz").join("Scripts").join("DazBlenderBridge");
+        if own.is_dir() { own } else { repo.with_file_name("daz").join("scripts") }
     }
 
     /// Its `cargo xtask build-blender-ext` is there (its plan item 25.2), which tests/blender/item5a_scene.py
@@ -107,7 +114,7 @@ pub fn record5(repo_scripts: bool, digest: &str, bridge: &Bridge) -> Map<String,
 }
 
 /// One Daz run of tests/daz/item5a_scene.dsa as instance Mc<instance> with the check `accept daz-check <item>`:
-/// record[mode] gets the run, record["checks"] its checks as "<mode>: <check>". `with_bridge`: DBB_SCRIPTS is
+/// record[mode] gets the run, record["checks"] its checks as "<mode>: <check>". `with_bridge`: ROPEWAY_SCRIPTS is
 /// DazBlenderBridge's Daz scripts, else a folder without them; `extra`: more for the check's job.json (the check runs
 /// outside the MSIX package and does not see this process's environment). Err(3): a Daz Studio is open.
 #[allow(clippy::too_many_arguments)]
@@ -142,8 +149,8 @@ pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, 
         }
     };
     let dbb = get(&d.summary, "dbbScripts");
-    let wanted = if with_bridge { "DazBlenderBridge" } else { "no-dbb-scripts" };
-    d.check("DBB_SCRIPTS was what this run is about", py_str(&dbb).ends_with(wanted), dbb);
+    let wanted = if with_bridge { scripts.as_str() } else { "no-dbb-scripts" };
+    d.check("ROPEWAY_SCRIPTS was what this run is about", py_str(&dbb).ends_with(wanted), dbb);
     d.served_checks();
     d.cleanup_checks("real profile and DazScriptServer settings and token unchanged");
     let checks = d.record.shift_remove("checks").and_then(|c| c.as_array().cloned()).unwrap_or_default();

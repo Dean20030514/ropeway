@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 3 acceptance, Daz side: loads Genesis 9 and the G9 Base Shirt (read only), exports packages with
-// daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses, and records what Daz itself computes
+// daz/scripts/dbb_export.js at rest and in three poses, and records what Daz itself computes
 // (cached geometry at base resolution, posed bone positions) in truth.json for tests/blender/check_g9.py.
 // Everything is written into the run folder (work/, not committed).
 // Run: cargo xtask daz-run --script tests\daz\export_g9.dsa --instance Export --timeout 900
@@ -18,7 +18,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out);
     function vec(v) { return [v.x, v.y, v.z]; }
@@ -248,7 +248,7 @@
         fig.select(true);
         Scene.setPrimarySelection(fig);
         const s = new DzScript();
-        if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+        if (!s.loadFromFile(job.dazScripts + "/Send to Blender.dsa")) {
             throw new Error("could not load Send to Blender.dsa");
         }
         out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-action", morphs: picked.exported }]));

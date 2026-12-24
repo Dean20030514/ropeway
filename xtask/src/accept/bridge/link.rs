@@ -12,7 +12,7 @@
 //! tests/daz/link_g9.dsa and the check `daz-check link-g9`. When the Daz run ends it writes <run>/stop, so a Blender
 //! still waiting gives up. Output: Daz's in the console, Blender's in <run>/blender.txt.
 //!
-//! --plugin: the DazBlenderBridge plugin (installed in Daz's plugins folder, the same file as build/daz-plugin's) loads
+//! --plugin: the Ropeway plugin (installed in Daz's plugins folder, the same file as build/daz-plugin's) loads
 //! what Blender sends, with no step of the test; after Daz closed, its log must show it started, listened on the test
 //! mailbox, loaded each request and stopped listening, and its presence must be gone.
 //!
@@ -24,7 +24,7 @@
 //!
 //! --installed <content dir> --profiles <folder> (plan item 11 acceptance 4, the release acceptance): only what the
 //! release installer put in place. Daz uses the scripts in that content directory (mapped for the session, no
-//! DBB_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
+//! ROPEWAY_SCRIPTS) and the plugin loads what Blender sends (implies --plugin); Blender uses the extension installed in
 //! <folder>/<version> (blender-run's ROPEWAY_BLENDER_PROFILES).
 //!
 //! Exit code 0 = the Daz run, its check and both Blender runs passed; 1 = something failed; 2 = a Daz is already open
@@ -70,7 +70,9 @@ fn plugin_after(log: &Log, ids: &[String], mailbox: &Path) -> Checks {
     let said = |start: &str| lines.iter().any(|l| l.starts_with(start));
     let mut c = Checks::default();
     c.check("plugin_started", lines.contains(&format!("plugin {PLUGIN_VERSION} started").as_str()));
-    c.check("plugin_listened_on_test_mailbox", said(&format!("listening on {} (script ", slashes(mailbox))));
+    let listening = format!("listening on {} (tools: ", slashes(mailbox));
+    c.check("plugin_listened_on_test_mailbox", lines.iter().any(|l| l.starts_with(&listening)
+        && l.ends_with("/Load from Blender.dsa)")));
     c.check("plugin_loaded_each_request", ids.len() == 2
         && ids.iter().all(|id| lines.contains(&format!("loading request {id}").as_str())
             && said(&format!("request {id} done in "))));
@@ -145,7 +147,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
     if plugin && let Err(problem) = plugin_is_this_build() {
         return refuse(&format!("--plugin: {problem}"));
     }
-    // without --installed, DBB_SCRIPTS comes first
+    // without --installed, ROPEWAY_SCRIPTS comes first
     let real = if installed.is_some() { real_daz::ferry_scripts() } else { Vec::new() };
     if !real.is_empty() {
         return refuse(&real_daz::refusal(&real));
@@ -231,9 +233,10 @@ mod tests {
         let mailbox = dir.path().join("mailbox");
         fs::create_dir_all(mailbox.join("presence")).unwrap();
         let ids = ["a".to_string(), "b".to_string()];
-        let said = |text: String| format!("[INFO] DazBlenderBridge: {text}");
+        let said = |text: String| format!("[INFO] Ropeway: {text}");
         let good = vec![said(format!("plugin {PLUGIN_VERSION} started")),
-            said(format!("listening on {} (script C:/s)", slashes(&mailbox))), said("loading request a".into()),
+            said(format!("listening on {} (tools: built in; packages: C:/s/Load from Blender.dsa)", slashes(&mailbox))),
+            said("loading request a".into()),
             said("request a done in 2 s".into()), said("loading request b".into()), said("request b done in 1 s".into()),
             said("stopped listening: Daz Studio is closing".into())];
         let failed = |lines: &[String], ids: &[String]| -> Vec<String> {
@@ -248,6 +251,10 @@ mod tests {
             less.remove(i);
             assert_eq!(failed(&less, &ids), [name], "without line {i}");
         }
+        let mut alone = good.clone();
+        alone[1] = said(format!("listening on {} (tools: built in; packages: none, Scripts/Ropeway/Load from Blender.dsa \
+                                 not found)", slashes(&mailbox)));
+        assert_eq!(failed(&alone, &ids), ["plugin_listened_on_test_mailbox"]);
         let mut more = good.clone();
         more.push(said("error: nothing to load".into()));
         assert_eq!(failed(&more, &ids), ["plugin_no_errors"]);

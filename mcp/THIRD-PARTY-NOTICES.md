@@ -6,7 +6,7 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 
 | 组件 | 许可 | 怎么用到 |
 |---|---|---|
-| DAZ Studio 6（含 DzCore 库） | DAZ 3D 的最终用户许可协议 | DAZ 端插件 `dsp_DazBlenderMCP.dll` 运行时链接 DAZ Studio 的库，由用户自己安装的 DAZ Studio 提供。 |
+| DAZ Studio 6（含 DzCore 库） | DAZ 3D 的最终用户许可协议 | DAZ 端插件 `dsp_Ropeway.dll` 运行时链接 DAZ Studio 的库，由用户自己安装的 DAZ Studio 提供。 |
 | DAZ Studio SDK（DS6 SDK 6.26） | DAZ 3D 的 SDK 许可 | 编译插件时只用到 SDK 的头文件和宏，SDK 本身不放进仓库、不随包分发。 |
 | Qt 6（Core、Gui、Widgets 等） | LGPL-3.0 | 插件运行时链接 DAZ Studio 自带的 Qt 库，发布包不含 Qt。 |
 | Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dazblender_mcp` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
@@ -15,7 +15,7 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 
 ## 编进 dbmcp.exe、mailbox.pyd 和 DAZ 插件的组件
 
-MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的信箱模块 `mailbox.pyd`，以及 DAZ 插件 `dsp_DazBlenderMCP.dll` 里的信箱库，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `mailbox.pyd` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
+MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的信箱模块 `mailbox.pyd`，以及 DAZ 插件 `dsp_Ropeway.dll` 里的信箱库，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `mailbox.pyd` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
 
 | crate | 版本 | 许可 |
 |---|---|---|

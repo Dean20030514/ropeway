@@ -23,7 +23,7 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
     const GARMENTS = {

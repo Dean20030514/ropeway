@@ -4,7 +4,7 @@
 
 [package]
 name = "ferry-install"
-version = "0.4.0" # Ferry's version: `cargo xtask build-release` checks it with the others
+version = "0.5.0" # Ferry's version: `cargo xtask build-release` checks it with the others
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"

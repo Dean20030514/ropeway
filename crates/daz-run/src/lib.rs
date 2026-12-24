@@ -12,12 +12,13 @@
 //! [--then-check <item>] [--then-timeout <side's>] [--then-at-start] [--prompts] [--keep] [<side's options>]`
 //! (--then-check and --prompts only on a side that allows them; anything else is refused)
 //!
-//! The script is copied to `<side>\work\daz-runs\<time>-<Name>\job.dsa` (with job.json next to it: `repoRoot` plus
-//! the --job file's fields, and the side's other files) and opened by Daz with -instanceName <prefix><Name>
-//! -noPrompt -noCMSWarning. It finds its folder with getScriptFileName(), writes result.json ({"ok": true|false,
-//! ...}) and then done.json. With --then, `python -I <check.py> <run folder>` runs next while Daz is still open (at
-//! most --then-timeout seconds); with --then-check (a side that has its own checks) `<this program> <side's
-//! command> <item> <run folder>`. Its output goes to then.txt and a non-zero exit code fails the run. Daz is then
+//! The script is copied to `<side>\work\daz-runs\<time>-<Name>\job.dsa` (with job.json next to it: `repoRoot`, the
+//! side's folder, and `dazScripts`, the transfer's Daz scripts in the repository, plus the --job file's fields; and the
+//! side's other files) and opened by Daz with -instanceName <prefix><Name> -noPrompt -noCMSWarning. It finds its folder
+//! with getScriptFileName(), writes result.json ({"ok": true|false, ...}) and then done.json. With --then, `python -I
+//! <check.py> <run folder>` runs next while Daz is still open (at most --then-timeout seconds); with --then-check (a
+//! side that has its own checks) `<this program> <side's command> <item> <run folder>`. Its output goes to then.txt and
+//! a non-zero exit code fails the run. Daz is then
 //! closed. --then-at-start starts the check right after Daz instead (it waits for what it needs itself). The check
 //! runs in a job object: one killed at its time limit takes the programs it started with it. --prompts leaves out
 //! -noPrompt, so dialogs can open; a fresh instance may then show the Improvement Program consent prompt, which is
@@ -126,7 +127,7 @@ impl Extras {
 
 /// What [`Side::environment`] decides from.
 pub struct Run<'a> {
-    /// job.json as Daz reads it: `repoRoot` and the --job file's fields.
+    /// job.json as Daz reads it: `repoRoot`, `dazScripts` and the --job file's fields.
     pub job: &'a Value,
     pub extras: &'a Extras,
     pub run_dir: &'a Path,
@@ -661,7 +662,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
             let from = root.join(from);
             fs::copy(&from, run_dir.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
         }
-        // job.json: { repoRoot } plus the --job file's fields (ASCII JSON, as DzFile reads text as Latin-1)
+        // job.json: { repoRoot, dazScripts } plus the --job file's fields (ASCII JSON, as DzFile reads text as Latin-1)
         let mut data = match &job {
             Some(path) => {
                 let text = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
@@ -674,6 +675,7 @@ fn outer(side: &Side, root: &Path, mut args: Vec<String>) -> u8 {
             None => Map::new(),
         };
         data.insert("repoRoot".into(), json!(util::slashes(root)));
+        data.insert("dazScripts".into(), json!(util::slashes(&root.with_file_name("daz").join("scripts"))));
         fs::write(run_dir.join("job.json"), util::ascii_json(&Value::Object(data))).map_err(|e| e.to_string())
     })();
     if let Err(e) = prepared {

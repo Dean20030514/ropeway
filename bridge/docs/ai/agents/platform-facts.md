@@ -802,34 +802,36 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   gives the same folder: `accept link`'s `fallback_in_home`). The Claude app's package virtualization covers `AppData`,
   `%TEMP%` with it, not the home folder.
 
-### The DazBlenderBridge plugin (`daz/plugin`, DS6 SDK)
+### The Daz plugin (`..\daz\plugin`, DS6 SDK)
 
+- One plugin for both sides since root plan item 70, `dsp_Ropeway.dll`; before it `dsp_DazBlenderBridge.dll` here and
+  `dsp_DazBlenderMCP.dll` in `mcp\`. Neither old DLL may be in `plugins` with it: they register the same action
+  classes (both installers refuse).
 - Build: `cargo xtask build-daz-plugin --sdk "<SDK>"` (VS 2026, Qt 6.10.3 devkit; writes
-  `build\daz-plugin\Release\dsp_DazBlenderBridge.dll` and runs the mailbox library's Qt test). The user installed the SDK
+  `..\build\daz-plugin\Release\dsp_Ropeway.dll` and runs the C++ tests). The user installed the SDK
   with DAZ Install Manager into the Public content library: `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio
   6.26+ BETA SDK Latest` (SDK 6.26.2026.27900; `docs\DAZScript\` there is the DAZ Script API reference). Read only,
   never copied into the repository. The SDK's own CMakeLists wants Qt WebEngine, 3D, Multimedia and more; ours uses
   only `include\`, `x64\lib\dzcore.lib`, `dzsdkmemory.lib` and `include\dzsdkmemorydefines.cpp`.
-- Its mailbox is the Rust static library `..\crates\mailbox-c` (root plan item 69, both plugins' since; plan item 28
-  made the first one here): the crate `mailbox` with `serde_json` behind a plain C interface, `catch_unwind` in every
+- Its mailbox is the Rust static library `..\crates\mailbox-c` (root plan item 69; plan item 28 made the first one
+  here): the crate `mailbox` with `serde_json` behind a plain C interface, `catch_unwind` in every
   export (since Rust 1.81 a panic crossing `extern "C"` ends the process, Daz with it), wrapped for Qt by
   `qt/RopewayMailbox.h`. `mailbox-c.cmake` has cargo build it into the build folder and links the system libraries rustc
-  lists for the standard library, without its `msvcrt`. The DLL grew from 108,032 bytes (0.4.0) to 665,600, mcp's from
-  177,152 to 709,120; both export the same three functions as before and besides import `bcryptprimitives.dll`,
-  `ntdll.dll`, `USERENV.dll`, `api-ms-win-core-synch-l1-2-0.dll` and `api-ms-win-crt-math-l1-1-0.dll`. One MSVC binary cannot link two Rust static libraries (rust-lang/rust#143931, open
-  2026-12-17): the DLL links only this one.
-- Install (approved standing, AGENTS.md): an elevated copy into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (the user
-  clicks UAC), with no Daz running; then compare hashes with the build. Every Daz instance, the user's real one
-  included, loads it.
-- It listens only while it finds `Load from Blender.dsa`: `DBB_SCRIPTS` (a folder) when set, else
-  `Scripts/DazBlenderBridge/Load from Blender.dsa` in the content directories. The user's real Daz has no such script
-  installed (2026-12-05), so there it only logs "plugin ... started". `daz-run` sets `DBB_SCRIPTS` to the
-  repository's scripts for a job with `"plugin": true`, else to a missing folder, so other tests are not raced.
-- The sibling DazBlenderMCP's plugin (`dsp_DazBlenderMCP.dll`) loads in every instance too: `daz-run` sets
-  `ROPEWAY_LISTEN` and `DBMCP_LISTEN` to 0 (no presence, no claims), and `accept daz-check link-g9` checks Daz saw them.
-  When both listen (`cargo xtask accept daz 12` in `mcp\`) they share the mailbox: Ferry's takes the packages in
-  `inbox/daz` and has the presence `daz-<pid>-packages.json`, mcp's the tool calls in `inbox/daz-<pid>`.
-- Its log lines start with `DazBlenderBridge: ` (started, listening on, loading request, request ... done, stopped
+  lists for the standard library, without its `msvcrt`. The DLL is 738,304 bytes (the last two separate ones 665,600 and
+  709,120; 108,032 and 177,152 before the Rust mailbox); it exports the same three functions as they did and besides Daz's,
+  Qt's and the C runtime's imports `bcryptprimitives.dll`, `ntdll.dll`, `USERENV.dll` and
+  `api-ms-win-core-synch-l1-2-0.dll`. One MSVC binary cannot link two Rust static libraries (rust-lang/rust#143931,
+  open 2026-12-17): the DLL links only this one.
+- Install (asked in chat every time, root AGENTS.md): an elevated copy into `C:\Program Files\DAZ 3D\DAZStudio6\plugins`
+  (the user clicks UAC), with no Daz running; then compare hashes with the build. Every Daz instance, the user's real
+  one included, loads it.
+- It always listens for AI tool calls; for packages (`inbox/daz`) only while it finds `Load from Blender.dsa`:
+  `ROPEWAY_SCRIPTS` (a folder; older name `DBB_SCRIPTS`) when set, else `Scripts/Ropeway/Load from Blender.dsa` in the
+  content directories. Its one presence `daz-<pid>.json` lists `import_package` only then. `ROPEWAY_LISTEN=0` (older
+  name `DBMCP_LISTEN`) stops both.
+- `daz-run` here sets the scripts variables to the repository's scripts for a job with `"plugin": true`, else to a
+  missing folder with `ROPEWAY_LISTEN` 0, so other tests are not raced; `accept daz-check link-g9` checks Daz saw them.
+- Its log lines start with `Ropeway: ` (plugin ... started, listening on, loading request, request ... done, stopped
   listening). It skips a tick while a modal dialog or popup is open, the busy cursor shows, or a render runs.
 - Live test with the plugin: `cargo xtask accept link --plugin` (refuses to start unless the installed DLL is the
   build); after Daz closed it checks the copied `daz-log.txt` and that the plugin's presence is gone.
@@ -838,7 +840,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   opens, so with prompts off they only log ("... was not found ...", "prompts are off (-noPrompt), so ... was not
   run"): `accept menu` triggers them before and after mapping a content directory for the session and reads
   those lines. Clicking them with prompts on (the dialogs) is not covered by a test.
-- A job with `"scripts": "content"` makes `daz-run` leave `DBB_SCRIPTS` unset, so the plugin and the menu items
+- A job with `"scripts": "content"` makes `daz-run` leave the scripts variables unset, so the plugin and the menu items
   look in the content directories (the menu check and the release acceptance map their own temporary one).
 - Those runs need the real content directories free of Ferry's scripts: an isolated instance lists the real ones and
   `findFile` returns the first copy, so a real install shadows the mapped one. Since 2026-12-07 Ferry is installed in
@@ -847,14 +849,14 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   0.1.0 scripts were checked unchanged against the record first, since install overwrites them; the DLL was already
   the release's, so no UAC). `xtask/src/accept/bridge/real_daz.rs` looks in the `ContentDir<n>` registry values and the
   record; `accept menu`, `accept link --installed` and `accept release` (without `--no-daz`)
-  exit 2 with that message before starting anything. Runs with `DBB_SCRIPTS` (`accept link` without
-  `--installed`, `daz-run` by default) are not affected: the plugin takes `DBB_SCRIPTS` first.
+  exit 2 with that message before starting anything. Runs with `ROPEWAY_SCRIPTS` (`accept link` without
+  `--installed`, `daz-run` by default) are not affected: the plugin takes the variable first. Scripts installed by 0.4.0
+  and older are in `Scripts/DazBlenderBridge`, where `dsp_Ropeway.dll` does not look, so they stop nothing.
 - `App.getContentMgr().addContentDirectory(dir, false)` returned `false` in DS 6.26 (run 20261207-072034-MenuActions)
   although the folder was mapped: `findFile()` found the script in it and both menu items ran from there. Judge a
   mapping by `findFile()`, not by the return value.
 - The elevated copy into `plugins` from Claude Code (`Start-Process ... -Verb RunAs`) was refused by the auto mode
-  permission check on 2026-12-07, before any UAC prompt; the standing approval stands, but then the user runs the copy
-  themselves.
+  permission check on 2026-12-07, before any UAC prompt; when that happens the user runs the copy themselves.
 - The one-click item (plan item 12.1) `DbbQuickSendToBlenderAction` runs `Send to Blender.dsa` with `{quick: true}`;
   `accept menu` does not trigger it (under `-noPrompt` it only logs, like the other two). Its quiet path is
   proven by `accept link --quick` (Daz did not exit, no `MessageBox::` line) and the detectors by
@@ -884,7 +886,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   `ROPEWAY_TEST_INSTALLED=1`: `tests/blender/_ext.py` then enables the installed copy instead of assembling the
   repository's, and every test refuses an extension loaded from anywhere but the profile.
 - Daz with the installed scripts: `accept link --installed <content dir> --profiles <run>\blender` maps the
-  content directory for the session (no `DBB_SCRIPTS`), so the plugin listens with the installed
+  content directory for the session (no `ROPEWAY_SCRIPTS`), so the plugin listens with the installed
   `Load from Blender.dsa`; the Daz instance still loads the DLL from Program Files, so that one must be the release's.
   That mapped folder is under `work/`, so `accept daz-check link-g9`'s "no content directory under work/" check exempts
   the job's `content` folder only (any other folder under `work/` still fails it).

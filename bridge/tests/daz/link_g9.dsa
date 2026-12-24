@@ -9,7 +9,7 @@
 // module in the first round, the menu script without its dialog in the second); Blender imports it, sculpts and poses
 // it like plan item 4 and presses Send to Daz. Without job.plugin no Daz plugin listens (daz-run keeps it
 // silent), so the request waits and Load from Blender (menu script, no dialog) loads it; with job.plugin the
-// DazBlenderBridge plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
+// Ropeway plugin claims and loads it by itself and this script only waits for its reply. Then what Daz shows
 // is recorded like tests/daz/load_g9.dsa does, and the negative cases run: nobody listening, a stale presence, a
 // presence that never claims, nothing pending, claims and withdrawals by marker in DAZ Script.
 // With job.quick (plan item 12.1) both rounds send the way the plugin's one-click "Send to Blender" item does: the
@@ -25,8 +25,8 @@
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
     // job.content (`accept link --installed`): the scripts the release installer put into that content directory,
-    // mapped for this session only so the plugin (no DBB_SCRIPTS) finds Load from Blender.dsa there too
-    const scripts = job.content ? job.content + "/Scripts/DazBlenderBridge" : job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    // mapped for this session only so the plugin (no ROPEWAY_SCRIPTS) finds Load from Blender.dsa there too
+    const scripts = job.content ? job.content + "/Scripts/Ropeway" : job.dazScripts;
     if (job.content) {
         App.getContentMgr().addContentDirectory(job.content, false);
     }
@@ -80,16 +80,21 @@
         const info = { wanted: !!job.plugin, appRunning: App.isRunning ? App.isRunning() : null };
         out.info.plugin = info;
         const mgr = App.getPluginMgr();
-        const p = mgr && mgr.findPlugin ? mgr.findPlugin("DazBlenderBridge") : null;
+        const p = mgr && mgr.findPlugin ? mgr.findPlugin("Ropeway") : null;
         if (p) {
             info.version = String(p.getVersionString());
             info.status = String(p.getStatusString());
         }
-        const daz = function () { return files(job.mailbox + "/presence").filter(function (n) { return n.indexOf("daz-") === 0; }); };
-        if (job.plugin) {
-            waitFor(function () { return daz().length ? true : null; }, 30000, "no Daz presence from the plugin");
+        const daz = function () {
+            return files(job.mailbox + "/presence").filter(function (n) { return n.indexOf("daz-") === 0; })
+                .map(function (n) { return JSON.parse(dbb.readText(job.mailbox + "/presence/" + n)); });
+        };
+        if (job.plugin) { // it offers packages as soon as it found Load from Blender.dsa, tool calls before that
+            waitFor(function () {
+                return daz().some(function (p) { return p.actions.indexOf("import_package") >= 0; }) ? true : null;
+            }, 30000, "no Daz presence from the plugin that offers packages");
         }
-        info.presence = daz().map(function (n) { return JSON.parse(dbb.readText(job.mailbox + "/presence/" + n)); });
+        info.presence = daz();
     });
 
     const dbbIn = step("requireImport", function () { return require(scripts + "/dbb_import.js"); });

@@ -13,8 +13,8 @@
 //! DazBlenderBridge (Ferry), as its top comment says with one of the phrases of `adapted_markers`, carries Ferry's
 //! copyright line after ours, as Ferry's own files do (Ferry commit 4dd1899).
 //!
-//! What both sides share, the repository root's `crates\` (root plan item 57) and `xtask\` (item 68.2), is checked
-//! here too (Ferry has no header check): every file carries both copyright lines and names both sides'
+//! What both sides share, the repository root's `crates\` (root plan item 57), `xtask\` (item 68.2) and `daz\` (item
+//! 70), is checked here too (Ferry has no header check): every file carries both copyright lines and names both sides'
 //! LICENSE-EXCEPTION.txt.
 
 use crate::util::{self, walk};
@@ -47,7 +47,11 @@ const PREFIXES: [(&str, &str); 9] = [
     (".cmd", "rem "),
     (".def", "; "),
 ];
-const FIRST: [(&str, &str); 2] = [(".dsa", "// DAZ Studio version 6 filetype DAZ Script"), (".cmd", "@echo off")];
+const FIRST: [(&str, &str); 3] = [
+    (".dsa", "// DAZ Studio version 6 filetype DAZ Script"),
+    (".js", "// DAZ Studio version 6 filetype DAZ Script"), // the modules in daz\scripts
+    (".cmd", "@echo off"),
+];
 const OUTPUT_DIRS: [&str; 6] = [".git", "build", "dist", "release", "work", "__pycache__"];
 
 fn extension(path: &str) -> String {
@@ -88,14 +92,14 @@ fn header(prefix: &str, from_ferry: bool) -> Vec<String> {
     lines.iter().map(|l| format!("{prefix}{l}")).collect()
 }
 
-/// The line that stays above the header (a .dsa's filetype line, a .cmd's '@echo off'), or None.
+/// The line that stays above the header (a DAZ Script's filetype line, a .cmd's '@echo off'), or None.
 fn first_line(path: &str, text: &str) -> Option<&'static str> {
     let ext = extension(path);
     let first = FIRST.iter().find(|(e, _)| *e == ext).map(|(_, f)| *f)?;
     (text.lines().next() == Some(first)).then_some(first)
 }
 
-/// The header of a file in the root's crates\ and xtask\: both copyright lines, both sides' exception files.
+/// The header of a file in the root's crates\, xtask\ and daz\: both copyright lines, both sides' exception files.
 fn shared_header(prefix: &str) -> Vec<String> {
     [SPDX, OURS, FERRY, SHARED_EXCEPTION].iter().map(|l| format!("{prefix}{l}")).collect()
 }
@@ -105,7 +109,7 @@ fn problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, header(prefix_of(path)?, adapted(text)))
 }
 
-/// As `problem`, for a file of the root's crates\ or xtask\.
+/// As `problem`, for a file of the root's crates\, xtask\ or daz\.
 fn shared_problem(path: &str, text: &str) -> Option<String> {
     differs(path, text, shared_header(prefix_of(path)?))
 }
@@ -155,8 +159,6 @@ fn every_source_file_starts_with_the_header() {
     let kept = [
         "blender/dazblender_mcp/__init__.py",
         "src/dbmcp/__init__.py",
-        "daz/plugin/scripts/dbmcp_tools.dsa",
-        "daz/plugin/src/DbmcpPlugin.cpp",
         "rust/src/main.rs",
     ];
     let missing: Vec<&str> = kept.into_iter().filter(|k| !files.iter().any(|f| f == k)).collect();
@@ -168,7 +170,8 @@ fn every_source_file_starts_with_the_header() {
 #[test]
 fn every_shared_file_starts_with_both_headers() {
     // git lists the files under each folder, relative to it
-    for (name, kept) in [("crates", "sha256/src/lib.rs"), ("xtask", "src/license_headers.rs")] {
+    for (name, kept) in [("crates", "sha256/src/lib.rs"), ("daz", "plugin/src/RopewayPlugin.cpp"),
+        ("daz", "scripts/dbb_link.js"), ("xtask", "src/license_headers.rs")] {
         let folder = util::root().join(name);
         let files = source_files(&folder);
         assert!(files.iter().any(|f| f == kept), "{} files listed under {}", files.len(), folder.display());

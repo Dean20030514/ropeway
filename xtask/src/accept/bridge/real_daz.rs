@@ -3,14 +3,15 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! Whether Ferry's Daz scripts are installed in the user's real content directories. (was tests/_real_daz.py)
+//! Whether the transfer's Daz scripts are installed in the user's real content directories. (was tests/_real_daz.py)
 //!
 //! An isolated Daz instance lists the real content directories, and Daz finds a script in the first one that holds it,
 //! so a real install shadows the copy a test maps for its session: `accept menu`, `accept link --installed` and the Daz
-//! part of the release acceptance refuse to run while one is there (exit 2) instead of failing their checks. Reads the
-//! registry and the folders only; changes nothing.
+//! part of the release acceptance refuse to run while one is there (exit 2) instead of failing their checks. An install
+//! from before root plan item 70 does not count: its folder is Scripts/DazBlenderBridge, where the plugin no longer
+//! looks. Reads the registry and the folders only; changes nothing.
 
-use super::norm;
+use super::{SCRIPTS_FOLDER, norm};
 use crate::live::read_json;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -34,14 +35,14 @@ pub fn real_content_dirs() -> Vec<PathBuf> {
         public.join("Documents").join("My DAZ 3D Library")]
 }
 
-/// The script folders in the installer's record (<local app data>\Ferry\install.json), if any.
+/// The folders at Scripts/Ropeway in the installer's record (<local app data>\Ferry\install.json), if any.
 fn recorded_script_folders(local_appdata: &Path) -> Vec<PathBuf> {
     let Some(record) = read_json(&local_appdata.join("Ferry").join("install.json")) else { return Vec::new() };
     std::iter::once(&record["scripts"])
         .chain(super::items(&record["old_scripts"]))
         .filter_map(|e| e["folder"].as_str())
-        .filter(|f| !f.is_empty())
         .map(PathBuf::from)
+        .filter(|f| norm(&f.to_string_lossy()).ends_with(r"\scripts\ropeway"))
         .collect()
 }
 
@@ -50,7 +51,7 @@ fn scripts_in(content_dirs: &[PathBuf], local_appdata: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     content_dirs
         .iter()
-        .map(|dir| dir.join("Scripts").join("DazBlenderBridge"))
+        .map(|dir| dir.join(SCRIPTS_FOLDER))
         .chain(recorded_script_folders(local_appdata))
         .filter(|folder| seen.insert(norm(&folder.to_string_lossy())))
         .flat_map(|folder| SCRIPTS.map(|name| folder.join(name)))
@@ -100,7 +101,7 @@ mod tests {
 
         /// The scripts folder of the library `i`, with `names` in it.
         fn library(&self, i: usize, names: &[&str]) -> PathBuf {
-            self.put(self.libs[i].join("Scripts").join("DazBlenderBridge"), names)
+            self.put(self.libs[i].join("Scripts").join("Ropeway"), names)
         }
 
         fn local(&self) -> PathBuf {
@@ -121,6 +122,15 @@ mod tests {
     fn nothing_installed() {
         let s = Setup::new();
         s.put(s.libs[0].join("Scripts").join("Other"), &["Load from Blender.dsa"]);
+        assert!(s.found().is_empty());
+    }
+
+    #[test]
+    fn an_install_from_before_the_scripts_moved_does_not_count() {
+        let s = Setup::new();
+        let old = s.libs[0].join("Scripts").join("DazBlenderBridge");
+        let folder = s.put(old, &["Load from Blender.dsa", "Send to Blender.dsa"]);
+        s.record(&json!({"scripts": {"folder": folder, "files": {}}}).to_string());
         assert!(s.found().is_empty());
     }
 
@@ -148,7 +158,7 @@ mod tests {
     #[test]
     fn a_recorded_folder_outside_the_listed_directories() {
         let s = Setup::new();
-        let elsewhere = s.dir.path().join("elsewhere").join("Scripts").join("DazBlenderBridge");
+        let elsewhere = s.dir.path().join("elsewhere").join("Scripts").join("Ropeway");
         let folder = s.put(elsewhere, &["Load from Blender.dsa"]);
         s.record(&json!({"scripts": {"folder": s.dir.path().join("gone"), "files": {}},
             "old_scripts": [{"folder": folder, "files": {}}]}).to_string());
@@ -176,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_refusal_names_the_scripts_and_the_way_out() {
-        let script = r"C:\lib\Scripts\DazBlenderBridge\Load from Blender.dsa";
+        let script = r"C:\lib\Scripts\Ropeway\Load from Blender.dsa";
         let said = refusal(&[PathBuf::from(script)]);
         for part in [script, "uninstall.cmd", "--no-daz"] {
             assert!(said.contains(part), "{part}: {said}");

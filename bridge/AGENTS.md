@@ -10,10 +10,12 @@ and when.
 ## Sibling repositories
 
 - `..\mcp` (DazBlenderMCP, MCP server) uses the same mailbox: one specification, `..\spec\MAILBOX.md`, one core,
-  `..\crates\mailbox`, and one folder (root plan item 69). `..\..\DAZ汉化` translates Daz's UI; its runtime check reports painted strings without
-  a translation, and its isolated instances point `DBB_SCRIPTS` at our `daz/Scripts/DazBlenderBridge/` when they test our dialogs.
+  `..\crates\mailbox`, one folder (root plan item 69) and one Daz plugin (item 70). `..\..\DAZ汉化` translates Daz's UI;
+  its runtime check reports painted strings without a translation, and its isolated instances point `DBB_SCRIPTS` (still
+  read) at our `..\daz\scripts` when they test our dialogs.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
-  Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
+  Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (`Scripts\Ropeway` in the content
+  directories, or the folder `ROPEWAY_SCRIPTS`, older name `DBB_SCRIPTS`, names):
   `exportPackage({folder, nodes, morphs, activeMorphs, hd, sliders, animation, simulation, poseOnly, slidersOnly, allCameras, allLights, contentDirs})` and its result (`ok`, `folder`,
   `objects[]` with `id`, `type`, `label`, `vertices`, `morphs`, `hd`, `update`; `warnings`, `timings.total`, `animation`, `cameras[]` with `id`, `label`, `animated`, `lights[]` with `id`, `label`), `FORMAT_VERSION`, `PLUGIN_VERSION`,
   `sliderGroups(nodes)` (`[{key, count}]`), `shapeGroups(nodes)` (`[{key, count, morphs, bytes, helpers}]`; its keys go
@@ -60,7 +62,7 @@ tools from this folder: it is what makes a command both sides have work on Ferry
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then-check <check>] [--then-timeout 120]` (`cargo xtask accept` lists the checks; heavy; 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
 | Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3; into `dist/`) |
-| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`; without either only the mailbox library and its Qt test are built; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `build/daz-plugin`) |
+| Build the Daz plugin (both sides') and run its C++ tests | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`, else where Daz Install Manager puts it; without an SDK only what needs none is built and tested; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `..\build\daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `cargo xtask accept menu [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
 | Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `cargo xtask accept release [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |
@@ -79,7 +81,7 @@ tools from this folder: it is what makes a command both sides have work on Ferry
   SPEC.md "Versions".
 - The DSON shapes in `crates/dbb-format/tests/dson.rs` come from files Daz Studio ships; change them only after
   looking at such files again (read only, never copied into the repository).
-- DAZ Script code under `daz/` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
+- DAZ Script code under `..\daz\scripts` is CommonJS loaded with `require()` (`include()` is broken in DS 6.26). Before a Daz
   run, `node --check` on a `.js` copy catches syntax errors.
 - `blender/dbb_bridge` gets the compiled module when built (`cargo xtask build-blender-ext`): import it relatively
   (`from .dbb_format import ...`), never from `src/` by path. An `ImportError` raised while the extension loads needs a
@@ -121,8 +123,8 @@ tools from this folder: it is what makes a command both sides have work on Ferry
   shape (`/Actor`) controls stay baked at export (history.md "已答复" 12). The user keeps posing the original bones:
   slider parts are added by hidden helper bones, never by drivers on the posable channels.
 - 2026-12-07 (plan item 11, history.md "已答复" 15): the public name is "Ferry" (replaced by Ropeway, root plan item 66); the
-  repository folder (`bridge\` since the 2026-12-18 merge), extension id `dbb_bridge`, `dsp_DazBlenderBridge.dll`,
-  the `DBB_*` variables and the public interfaces keep their names. A release zip with `install.cmd`/`uninstall.cmd`
+  repository folder (`bridge\` since the 2026-12-18 merge), extension id `dbb_bridge` and the public interfaces keep
+  their names (the DLL and the variables too until root plan item 70). A release zip with `install.cmd`/`uninstall.cmd`
   (scripts into Daz's first content directory, the DLL into `plugins`, the extension into every Blender 5.2+); the
   plugin adds the menu items under `&File/Send To`; no DIM package; Blender extension through GitHub Releases only;
   GPLv3 section 7 linking exception for Daz Studio and its SDK, the release ships the prebuilt DLL.

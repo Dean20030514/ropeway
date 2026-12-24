@@ -22,7 +22,7 @@
 //      from Blender (no dialog, { pending: true, mailbox }); its reply, timeline and keys, then every frame as
 //      mailbox-f<frame> (ds-mailbox);
 //   4. the limits back on, each limits package: Daz's limits of the head's Y rotation, the blocked list, every frame.
-// job.plugin (daz_run with "plugin": true; job.mailbox: the mailbox the DazBlenderBridge plugin listens on; job.request:
+// job.plugin (daz_run with "plugin": true; job.mailbox: the mailbox the Ropeway plugin listens on; job.request:
 // a request file Blender left in another mailbox; job.scenario: its scenario in job.combos[0]): waits for the plugin's
 // presence, loads Genesis 9, puts the request into the plugin's inbox, waits for the plugin's reply and records every
 // frame as plugin-f<frame> (ds-plugin). Nothing else.
@@ -38,7 +38,7 @@
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
     const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
     const dbbIn = require(scripts + "/dbb_import.js");
     const link = require(scripts + "/dbb_link.js");

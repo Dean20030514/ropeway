@@ -4,8 +4,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 34: Ferry's Daz scripts before and after a change that must not change what they do give the same
-// packages and leave the same scene. job.oldScripts: a folder with the scripts before (git archive of
-// daz/Scripts/DazBlenderBridge); the repository's are the scripts after.
+// packages and leave the same scene. job.oldScripts: a folder with the scripts before (git archive of daz/scripts);
+// the repository's are the scripts after.
 // - Export: Genesis 9 with Toon Base Shorts (read only), an arm keyed over frames 0-10, a camera on the head bone with
 //   its focal length keyed, a spot light on the left hand, a point light, a distant light on the camera (a parent that
 //   is not exported). Exported with the old exporter, the new one and the new one again (what differs between the two
@@ -17,10 +17,11 @@
 //   keys) must be the same.
 // - Smoothing: smoothClothing on the shorts with each loader: the same modifier settings.
 // Self-checking: result.json's ok is the verdict, its failed lists the checks that failed; info.* lists the first
-// differences. Run (the old scripts first):
-//   git archive <commit> daz/Scripts/DazBlenderBridge | tar -x -C work/old-<sha>
+// differences. Run (the old scripts first; in a commit from before root plan item 70 they are at
+// <commit>:bridge/daz/Scripts/DazBlenderBridge):
+//   git archive --output work/old.tar <commit>:daz/scripts    then    tar -xf work/old.tar -C work/old-<sha>
 //   cargo xtask daz-run --script tests\daz\same_scripts.dsa --instance SameScripts --job <job.json> --timeout 1200
-//   job {"oldScripts": "<that folder>/daz/Scripts/DazBlenderBridge", "packages": ["<package>/manifest.json", ...]}
+//   job {"oldScripts": "<that folder>", "packages": ["<package>/manifest.json", ...]}
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const PEOPLE = "C:/Users/Public/Documents/My DAZ 3D Library/People/";
@@ -31,7 +32,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const repo = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const repo = job.dazScripts;
     const util = require(repo + "/dbb_util.js");
     const step = h.stepper(out);
     function finish() {

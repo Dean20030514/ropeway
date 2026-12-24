@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-// The mailbox library for the Daz Studio plugins (crates/mailbox-c, Rust): Daz Studio's end of the mailbox
+// The mailbox library for the Daz Studio plugin (crates/mailbox-c, Rust): Daz Studio's end of the mailbox
 // (spec/MAILBOX.md). src/lib.rs describes each function; qt/RopewayMailbox.h wraps them for Qt.
 // Every function returns 1 (done, yes), 0 (failed, no) or -1 (the library failed: a listener's note or rw_take_panic
 // says why). Call them from Daz Studio's main thread.

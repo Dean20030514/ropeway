@@ -5,9 +5,9 @@
 
 //! `cargo xtask build-release [--no-blender-build]`: a side's release package and its zip, in the side's release/. What
 //! each package holds and its own checks are in `mcp.rs` and `bridge.rs`; here is what both do:
-//! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin or
-//!   the mailbox crates changed is refused (built: the time of build-daz-plugin's stamp when it names this DLL, else the
-//!   DLL's own).
+//! - The Daz plugin (one for both, root plan item 70) must be built first (`cargo xtask build-daz-plugin`); a DLL built
+//!   before a file under daz/plugin or the mailbox crates changed is refused (built: the time of build-daz-plugin's
+//!   stamp when it names this DLL, else the DLL's own).
 //! - The crate table of the side's THIRD-PARTY-NOTICES.md must list exactly the crates compiled into what it ships
 //!   (`Shipped`), and THIRD-PARTY-LICENSES.txt is written from them: Rust's standard library and each crate, with the
 //!   text of its license.
@@ -99,26 +99,25 @@ fn cargo_version(text: &str) -> Option<String> {
     toml_version(text, Some("[package]"))
 }
 
-/// The side's built plugin DLL; Err(2), said, when it is not there or older than its sources.
-fn built_plugin(side: Side) -> Result<PathBuf, u8> {
-    let root = side.root();
-    let (out, name) = (root.join("build").join("daz-plugin"), daz_plugin::dll(side));
-    let dll = out.join("Release").join(name);
-    let Ok(built) = daz_plugin::built_at(&out, name) else {
+/// The built plugin DLL; Err(2), said, when it is not there or older than its sources.
+fn built_plugin() -> Result<PathBuf, u8> {
+    let out = daz_plugin::build_folder();
+    let dll = daz_plugin::built_in(&out);
+    let Ok(built) = daz_plugin::built_at(&out) else {
         println!("no Daz plugin at {}: run cargo xtask build-daz-plugin first", dll.display());
         return Err(2);
     };
-    if plugin_sources(side).iter().filter_map(|folder| newest_mtime(folder)).any(|newest| built < newest) {
+    if plugin_sources().iter().filter_map(|folder| newest_mtime(folder)).any(|newest| built < newest) {
         println!("the Daz plugin is older than its sources: run cargo xtask build-daz-plugin first");
         return Err(2);
     }
     Ok(dll)
 }
 
-/// The folders the side's plugin is built from: its own and the mailbox library's two crates.
-fn plugin_sources(side: Side) -> [PathBuf; 3] {
+/// The folders the plugin is built from: its own and the mailbox library's two crates.
+fn plugin_sources() -> [PathBuf; 3] {
     let crates = util::root().join("crates");
-    [side.root().join("daz").join("plugin"), crates.join("mailbox"), crates.join("mailbox-c")]
+    [daz_plugin::source(), crates.join("mailbox"), crates.join("mailbox-c")]
 }
 
 fn newest_mtime(folder: &Path) -> Option<SystemTime> {
@@ -371,10 +370,8 @@ mod tests {
 
     #[test]
     fn the_plugin_sources_are_there() {
-        for side in [Side::Mcp, Side::Bridge] {
-            for folder in plugin_sources(side) {
-                assert!(newest_mtime(&folder).is_some(), "{}", folder.display());
-            }
+        for folder in plugin_sources() {
+            assert!(newest_mtime(&folder).is_some(), "{}", folder.display());
         }
     }
 

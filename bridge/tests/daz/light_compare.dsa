@@ -16,7 +16,7 @@
     const out = { ok: false, timings: {}, info: { renders: {}, items: {} }, errors: {}, settings: {} };
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const iray = require(job.repoRoot + "/tests/daz/iray_lib.js");
     const step = h.stepper(out);
     const truth = { files: job.files, shots: [], items: out.info.items };

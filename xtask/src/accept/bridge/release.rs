@@ -10,7 +10,9 @@
 //! trip. (was tests/accept_release.py)
 //!
 //! --zip <release zip>: else the newest in release/. --g9 <package folder>: else the newest live G9 package, pkg-sim
-//! else pkg-anim, in the repository's format version. --upgrade-from <older release zip>, --no-daz: below.
+//! else pkg-anim, in the repository's format version. --upgrade-from <older release zip>, --no-daz: below. An older
+//! release must be 0.5.0 or later until root plan item 72: the installer refuses to work beside the DLL of an earlier
+//! one (dsp_DazBlenderBridge.dll).
 //!
 //! 1. The zip matches its .sha256 and is unzipped into <run>/pkg.
 //!    With --upgrade-from (plan item 24 acceptance 3): the older release is unzipped into <run>/old and installed the
@@ -26,15 +28,16 @@
 //!    content directory, then `accept link --installed` (Daz scripts from that content directory, the plugin loading what
 //!    Blender sends, Blender with the installed extension).
 //! 5. uninstall.cmd: the scripts, the DLL in <run>/plugins, each profile's extension and its user data, and the record
-//!    are gone. The user's real locations (first content directory's Scripts/DazBlenderBridge, %LOCALAPPDATA%\Ferry, the
-//!    real Blender profiles' extension folders) are compared before and after.
+//!    are gone. The user's real locations (first content directory's Scripts/Ropeway, %LOCALAPPDATA%\Ferry, the real
+//!    Blender profiles' extension folders) are compared before and after.
 //!
 //! Exit code 0 = all passed; 1 = a check failed; 2 = Daz Studio or Blender is open (never closed here), a part is
 //! missing, or (without --no-daz) Ferry's scripts are installed in the real content directories (`real_daz`), checked
 //! before anything is installed.
 
-use super::{Checks, PLUGIN_NAME, blender_run, installed_plugin, new_run, norm, real_daz, refuse, text, usage};
+use super::{Checks, SCRIPTS_FOLDER as SCRIPTS, blender_run, installed_plugin, new_run, norm, real_daz, refuse, text, usage};
 use crate::accept::daz::run_json;
+use crate::daz_plugin::DLL as PLUGIN_NAME;
 use crate::live::{normcase, tail, truthy, write_json};
 use crate::util::{self, take_flag, take_value};
 use dbb_format::schema::FORMAT_VERSION;
@@ -46,8 +49,6 @@ use std::time::Duration;
 
 const VERSIONS: [&str; 2] = ["5.2", "5.3"];
 const EXTENSION: &str = "dbb_bridge";
-/// The folder of Ferry's scripts in a content directory.
-const SCRIPTS: &str = r"Scripts\DazBlenderBridge";
 
 /// "52" of "5.2".
 fn tag(version: &str) -> String {

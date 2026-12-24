@@ -14,7 +14,7 @@
     const out = { ok: false, timings: {}, info: {}, errors: {} };
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.exporter || job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.exporter || job.dazScripts + "/dbb_export.js");
     const step = h.stepper(out);
 
     function nodesOf(cls) {

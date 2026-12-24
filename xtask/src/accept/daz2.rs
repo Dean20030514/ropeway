@@ -7,7 +7,7 @@
 //! isolated Daz Studio instances (heavy: starts Daz five times, one after another). Ported from
 //! tests/daz/accept_item2.py and check_item2.py (plan item 37).
 //!
-//! Needs the built plugin installed (build/daz-plugin/Release/dsp_DazBlenderMCP.dll copied into
+//! Needs the built plugin installed (the root's build/daz-plugin/Release/dsp_Ropeway.dll copied into
 //! C:\Program Files\DAZ 3D\DAZStudio6\plugins, with the user's approval each time): it refuses to run against another
 //! copy. Each run goes through daz-run (instance Mc<Item2...>, removed afterwards) with tests/daz/item2_scene.dsa and
 //! the check `accept daz-check 2`:
@@ -19,7 +19,7 @@
 //!   cursor another script pumps events, then holds the busy cursor: a call comes back, then busy, nothing claimed
 //! After each run, with Daz closed: its presence and inbox are gone (rule D2) and an MCP call fails clearly within
 //! seconds; the real profile and DazScriptServer's settings and token file are unchanged; the instance folder and key
-//! are gone. --repo-scripts runs the repository's tool script (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not
+//! are gone. --repo-scripts runs the repository's tool script (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not
 //! for the final acceptance). Writes work/daz-runs/item2-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 //!
 //! The check reads job.json (its mode), daz.pid and truth.json (written by the scene script), starts this
@@ -57,12 +57,11 @@ fn spec(mode: &str) -> (&'static [&'static str], u32, u32) {
 
 /// The plugin's lines each mode's Daz log must have.
 fn log_lines(mode: &str, version: &str) -> Vec<String> {
-    let listening = "DazBlenderMCP: listening on".to_string();
+    let listening = "Ropeway: listening on".to_string();
     match mode {
-        "tools" => vec![format!("DazBlenderMCP: plugin {version} started"), listening,
-            "DazBlenderMCP: stopped listening".into()],
+        "tools" => vec![format!("Ropeway: plugin {version} started"), listening, "Ropeway: stopped listening".into()],
         "raw" => vec![listening, "raw DAZ Script for AI clients turned on".into()],
-        "off" => vec![format!("DazBlenderMCP: plugin {version} started, not listening (ROPEWAY_LISTEN=0)")],
+        "off" => vec![format!("Ropeway: plugin {version} started, not listening (ROPEWAY_LISTEN=0)")],
         _ => vec![listening],
     }
 }

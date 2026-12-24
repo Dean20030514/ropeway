@@ -14,7 +14,7 @@
 //! (nothing to save), the real profile and DazScriptServer's settings and token file are unchanged, and the instance
 //! folder and key are gone. Daz's own welcome (sign-in) wizard, shown when the startup script ends, is left
 //! unanswered: daz-run then kills this instance after 90 s. --repo-scripts runs the repository's tool script
-//! (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
+//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
 //! work/daz-runs/item4a-<time>.json; exit 0 = everything passed, 3 = a Daz is open.
 //!
 //! The check uses the tools of plan item 4a on the user's content library (read only) and compares what they say with

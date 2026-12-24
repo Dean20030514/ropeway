@@ -9,7 +9,8 @@
 //! Integrity's log, and asks each Blender the state `status` asks for.
 //!
 //! The checks: the scripts in Daz Studio's first content directory against the package's; the plugin DLL in
-//! `plugins` against the package's; what Daz Studio's last start wrote about it in its `log.txt`; each Blender 5.2+:
+//! `plugins` against the package's, and no old one beside it; what Daz Studio's last start wrote about it in its
+//! `log.txt`; each Blender 5.2+:
 //! the extension installed, enabled and loaded; Smart App Control's state; block events (3077) of Code Integrity
 //! naming the plugin or the extension's compiled module. The idea follows daz-script-server PR #91's `verify.py`
 //! (AGPL: the idea only, no code); the event parsing (`ci_block`, `event_data`, `xml_text`, `utc_time`) is adapted
@@ -138,6 +139,9 @@ fn check_plugin(env: &Env, package: &Path) -> (Finding, Option<PathBuf>) {
         Err(stop) => return (finding(Mark::Unchecked, format!("DAZ 插件：{}", why(stop))), None),
     };
     let (dst, src) = (plugins.join(DLL), package.join("daz").join(DLL));
+    if let Some((what, next)) = old_plugins(&plugins) {
+        return (problem(format!("DAZ 插件：{what}"), format!("关掉 DAZ Studio，{next}")), dst.is_file().then_some(dst));
+    }
     if !dst.is_file() {
         return (problem(format!("DAZ 插件：没有安装（{}）", show(&dst)), format!("{RUN_INSTALL}，弹出 UAC 时点“是”")), None);
     }
@@ -193,15 +197,19 @@ fn check_daz_log(env: &Env, dll: Option<&Path>) -> Finding {
     let after = matches!((dll.and_then(written), fs::metadata(&path).and_then(|m| m.modified()).ok()), (Some(d), Some(l)) if d > l);
     match lines.iter().find(|l| l.to_lowercase().contains(&name)) {
         Some(line) if line.contains("successfully loaded") => {
-            let started = lines
-                .iter()
-                .find_map(|l| l.split_once("DazBlenderBridge: plugin ").and_then(|(_, r)| r.strip_suffix(" started")))
-                .map(|v| format!("，插件 {v} 已启动"))
-                .unwrap_or_default();
+            // "Ropeway: plugin 0.5.0 started", and with ROPEWAY_LISTEN=0 "…, not listening (ROPEWAY_LISTEN=0)"
+            let said = lines.iter().find_map(|l| l.split_once("Ropeway: plugin ")?.1.split_once(" started"));
+            let deaf = said.and_then(|(_, rest)| rest.split_once('(')?.1.strip_suffix(')'));
+            let started = said.map(|(v, _)| format!("，插件 {v} 已启动")).unwrap_or_default();
             if after {
                 finding(
                     Mark::Note,
                     format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}；现在的插件是之后装上的，重开 DAZ Studio 才会载入"),
+                )
+            } else if let Some(variable) = deaf {
+                finding(
+                    Mark::Note,
+                    format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}，但环境变量 {variable} 让它不接收 Blender 发来的内容"),
                 )
             } else {
                 finding(Mark::Fine, format!("DAZ 日志：DAZ Studio 最近一次启动{when}载入了插件{started}"))
@@ -210,7 +218,7 @@ fn check_daz_log(env: &Env, dll: Option<&Path>) -> Finding {
         Some(line) => {
             let said = message(line);
             let next = if said.contains("manually disabled") {
-                "在 DAZ Studio 的 Help > About Installed Plugins 里勾上 dsp_DazBlenderBridge，重开 DAZ Studio".to_string()
+                "在 DAZ Studio 的 Help > About Installed Plugins 里勾上 dsp_Ropeway，重开 DAZ Studio".to_string()
             } else if said.contains("unsupported version") {
                 "插件和 DAZ Studio 版本不配：Ferry 要 DAZ Studio 6.26 或更新，DAZ Studio 升级后也要装同版本的 Ferry".to_string()
             } else {

@@ -96,7 +96,7 @@ const DSH_WITHOUT_DAZ: &str = "# Cordis patch rows
 
 ";
 
-const DLL: &str = "dsp_DazBlenderMCP.dll";
+const DLL: &str = crate::daz_plugin::DLL;
 const EXT_ID: &str = "dazblender_mcp";
 const NAMES: [&str; 2] = ["daz", "blender"];
 const SANDBOX_REFUSAL: &str = "测试模式（--home）下要同时";

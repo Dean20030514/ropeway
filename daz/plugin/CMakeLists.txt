@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
-# Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-# The DazBlenderMCP plugin for Daz Studio 6: listens on the mailbox (spec/MAILBOX.md) for tool calls.
-# Build with cargo xtask build-daz-plugin. Without DAZ_SDK_DIR only the mailbox library, the dialog reader and their
-# tests are built.
-# Adapted from DazBlenderBridge daz/plugin/CMakeLists.txt (same author, GPL-3.0-or-later).
+# The Ropeway plugin for Daz Studio 6, dsp_Ropeway.dll: listens on the mailbox (spec/MAILBOX.md) for tool calls and
+# packages, and adds the menu items of both.
+# Build with cargo xtask build-daz-plugin (Release only). Without DAZ_SDK_DIR only the mailbox library, the dialog reader
+# and their tests are built.
 cmake_minimum_required(VERSION 3.28)
-project(DazBlenderMCPPlugin VERSION 0.2.0 LANGUAGES CXX)
+project(RopewayPlugin VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ if(NOT Qt6_VERSION VERSION_GREATER_EQUAL 6.10 OR Qt6_VERSION VERSION_GREATER_EQU
 endif()
 
 # the mailbox library, as the target ropeway_mailbox, and its test
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../../crates/mailbox-c/mailbox-c.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../crates/mailbox-c/mailbox-c.cmake")
 
 # what a modal dialog says, for the presence's busy_reason (D2, M13): Qt Widgets only, tested on real widgets
 add_library(dbmcp_busy STATIC src/DbmcpBusy.cpp src/DbmcpBusy.h)
@@ -53,17 +53,19 @@ if(DAZ_SDK_DIR)
     add_library(dzsdkmemory SHARED IMPORTED)
     set_target_properties(dzsdkmemory PROPERTIES IMPORTED_IMPLIB "${DAZ_SDK_DIR}/x64/lib/dzsdkmemory.lib")
 
-    # the tool script is built into the DLL (src/dbmcp.qrc), so installing the plugin is one file
-    add_library(dbmcp_plugin SHARED src/DbmcpPlugin.cpp src/DbmcpScriptsAction.cpp src/DbmcpScriptsAction.h
-        src/dbmcp.qrc src/DazBlenderMCP.def "${DAZ_SDK_DIR}/include/dzsdkmemorydefines.cpp")
-    set_target_properties(dbmcp_plugin PROPERTIES AUTOMOC ON AUTORCC ON OUTPUT_NAME dsp_DazBlenderMCP)
+    # the tool script is built into the DLL (src/dbmcp.qrc); the transfer's scripts (daz/scripts) are files in a content
+    # directory: other scripts and the user run them too
+    add_library(ropeway_plugin SHARED src/RopewayPlugin.cpp src/RopewayCommon.h src/DbbActions.cpp src/DbbActions.h
+        src/DbmcpScriptsAction.cpp src/DbmcpScriptsAction.h src/dbmcp.qrc src/Ropeway.def
+        "${DAZ_SDK_DIR}/include/dzsdkmemorydefines.cpp")
+    set_target_properties(ropeway_plugin PROPERTIES AUTOMOC ON AUTORCC ON OUTPUT_NAME dsp_Ropeway)
     set_property(SOURCE src/dbmcp.qrc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/dbmcp_tools.dsa")
-    target_link_libraries(dbmcp_plugin PRIVATE ropeway_mailbox dbmcp_busy dzcore dzsdkmemory
+    target_link_libraries(ropeway_plugin PRIVATE ropeway_mailbox dbmcp_busy dzcore dzsdkmemory
         Qt6::Core Qt6::Core5Compat Qt6::Gui Qt6::Widgets Qt6::Qml)
     # the SDK's own build settings: its headers still carry Qt 5 migration code (DZ_QT_MIGRATION), and a std::mutex
     # built by a newer compiler crashes on the older MSVC runtime Daz Studio may load (_DISABLE_CONSTEXPR_...)
-    target_compile_definitions(dbmcp_plugin PRIVATE DZ_QT_MIGRATION _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR
-        DBMCP_PLUGIN_VERSION="${PROJECT_VERSION}" DBMCP_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-        DBMCP_VERSION_MINOR=${PROJECT_VERSION_MINOR} DBMCP_VERSION_PATCH=${PROJECT_VERSION_PATCH})
-    target_compile_options(dbmcp_plugin PRIVATE /U_DEBUG /utf-8)
+    target_compile_definitions(ropeway_plugin PRIVATE DZ_QT_MIGRATION _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR
+        ROPEWAY_PLUGIN_VERSION="${PROJECT_VERSION}" ROPEWAY_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+        ROPEWAY_VERSION_MINOR=${PROJECT_VERSION_MINOR} ROPEWAY_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+    target_compile_options(ropeway_plugin PRIVATE /U_DEBUG /utf-8)
 endif()

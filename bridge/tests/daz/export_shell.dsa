@@ -5,7 +5,7 @@
 
 // Plan item 8.2 acceptance (shells), Daz side: loads Genesis 9 with BJ Shaved Hair V3 (a shell on the body that shows
 // only the Head surface) and Genesis 9 Toon Base Anime Hair (its outline is a shell on the hair), read only. Exports
-// packages with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses and records in truth.json each
+// packages with daz/scripts/dbb_export.js at rest and in three poses and records in truth.json each
 // shell's target, surface visibility and cached base-resolution vertices in every state.
 // tests/blender/check_shell.py compares Blender's shells with these. Everything is written into the run folder
 // (work/, not committed).
@@ -22,7 +22,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out);
     function finish() {

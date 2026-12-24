@@ -43,7 +43,7 @@ pub fn tools(app: &str) -> Vec<Value> {
     data["tools"].as_array().expect("tools").clone()
 }
 
-/// The repository's root folder.
+/// This side's folder, mcp\.
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("rust/ has a parent").to_path_buf()
 }

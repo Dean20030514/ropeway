@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-// Daz Studio's end of the mailbox (spec/MAILBOX.md) for the plugins: a Qt wrapper of the Rust static library
+// Daz Studio's end of the mailbox (spec/MAILBOX.md) for the plugin: a Qt wrapper of the Rust static library
 // crates/mailbox-c, whose rules and tests are in crates/mailbox. Qt Core only. For Daz Studio's main thread.
 #pragma once
 
@@ -70,7 +70,6 @@ public:
         QJsonObject program;  // Program record: app, app_version, plugin_version
         std::optional<QStringList> tools;  // the tools it runs; nullopt: it takes no tool calls
         bool packages = false;             // whether it takes packages
-        QString part;                      // for a second listener in one process (M6)
     };
 
     // Null and `error` set when it cannot listen
@@ -80,9 +79,7 @@ public:
         if (options.tools) {
             o.insert(QStringLiteral("tools"), QJsonArray::fromStringList(*options.tools));
         }
-        if (!options.part.isEmpty()) {
-            o.insert(QStringLiteral("part"), options.part);
-        }
+
         const QByteArray root = options.root.toUtf8();
         const QByteArray json = detail::json(o);
         RwListener *handle = nullptr;

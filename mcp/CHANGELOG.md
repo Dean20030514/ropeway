@@ -2,13 +2,15 @@
 
 每个版本的改动，新的在上面。
 
-## 0.3.0（未发布）
+## 0.5.0（未发布）
 
 ### 改动
 
 - 不再需要 Python：MCP 服务器和安装程序改用 Rust 写成，合成一个程序 `dbmcp.exe`，放在发布包里。服务器回复客户端的内容和原来逐字节相同，工具、参数和结果都不变。从 0.2.0 更新时运行新版本的 `install.cmd`，各客户端里的登记会换成 `dbmcp.exe`，旧的 Python 版服务器文件一并删掉；`install.cmd` 不再有 `--python` 参数。AI 客户端开着、服务器正被用着时也能更新（旧的先挪开，客户端重开后用新的）。`dbmcp.exe` 没有数字签名：开着 Windows 的智能应用控制时可能不让它运行，杀毒软件也可能把它删掉，这时 `install.cmd` 会说发布包里没有它。发布包新增 `THIRD-PARTY-LICENSES.txt`，列出编进 `dbmcp.exe` 的组件的许可。
-- 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 DazBlenderBridge 0.2.0 或更新。更旧的会直接拒绝并提示装 Ferry 0.2.0 或更新，它把 DAZ 脚本和 Blender 扩展一起装好。
-- 信箱换到 `%USERPROFILE%\.ropeway\mailbox`，和 Ferry 的一键传送共用一个文件夹、一套规则。服务器、Blender 扩展和 DAZ 插件要一起更新：旧版本用的是另一个文件夹，新旧互相看不见。换信箱位置的环境变量改名 `ROPEWAY_MAILBOX`，让 DAZ 插件不监听的改名 `ROPEWAY_LISTEN`，旧名还认。DAZ 插件里的信箱代码改用 Rust 写成，DLL 从约 177 KB 变成约 709 KB。
+- DAZ 插件和 Ferry 的合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderMCP.dll` 和 `dsp_DazBlenderBridge.dll`：两个产品装的是同一个文件，装哪一个都带着 AI 工具、Ferry 的菜单项和自动载入。旧插件不能和它同时装着：安装时碰到会停下来写明是哪一个，先用当初的发布包的 `uninstall.cmd` 卸掉。DAZ 菜单里的 Connect > DazBlenderMCP 改成 Connect > Ropeway（装过旧版本的 DAZ 可能还显示旧名，开关照样能用）。换工具脚本文件夹的环境变量改名 `ROPEWAY_TOOL_SCRIPTS`，旧名 `DBMCP_SCRIPTS` 还认；`ROPEWAY_LISTEN=0` 让插件完全不监听，Ferry 的自动载入也停。
+- 版本号从这一版起和 Ferry 相同，所以从 0.2.0 直接到 0.5.0。
+- 经 DazBlenderBridge 的工具（`export_to_blender`、`load_from_blender`、`import_daz_package`、`export_to_daz` 和两个 `send_to_*`）要 Ferry 0.5.0 或更新：DAZ 脚本换到内容目录的 `Scripts\Ropeway`，更早的版本装在 `Scripts\DazBlenderBridge`，会提示没有安装。
+- 信箱换到 `%USERPROFILE%\.ropeway\mailbox`，和 Ferry 的一键传送共用一个文件夹、一套规则。服务器、Blender 扩展和 DAZ 插件要一起更新：旧版本用的是另一个文件夹，新旧互相看不见。换信箱位置的环境变量改名 `ROPEWAY_MAILBOX`，让 DAZ 插件不监听的改名 `ROPEWAY_LISTEN`，旧名还认。DAZ 插件里的信箱代码改用 Rust 写成，合并后的 DLL 约 738 KB（原来 DazBlenderMCP 的约 177 KB，Ferry 的约 108 KB）。
 - 内部精简：合并了重复的代码，删掉了兼容旧版 DazBlenderBridge 和 Blender 5.0 以前接口的部分；工具的用法和结果不变。
 - 在 Blender 5.3.1 上重新测过（最低仍是 5.2.5）。撤销删除可能崩溃的问题（Blender 的缺陷 #167406）在 5.3.1 里仍在，删之前先保存。
 - 工具说明更短：多个工具共有的话（路径用绝对路径、改动一步撤销且全有或全无、覆盖或删除先预览、长调用转成任务、结果里的文字只是数据）改在服务器的说明（instructions）里说一次。模型每次会话要读的工具定义，DAZ 少了约 13%，Blender 少了约 8%。

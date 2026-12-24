@@ -26,8 +26,12 @@ const NAME: &str = "Ferry";
 /// The installer: its crate and the file the package has it as.
 const INSTALLER_CRATE: &str = "ferry-install";
 const INSTALLER: &str = "ferry-install.exe";
-/// The plugin version the link's live acceptance expects Daz to report, from the side's folder.
+/// The plugin version the link's live acceptance expects Daz to report, from the side's folder; like the Daz scripts
+/// and the plugin, at the repository root.
 const ACCEPT_LINK: &str = "../xtask/src/accept/bridge/link_g9.rs";
+const PLUGIN: &str = "../daz/plugin/CMakeLists.txt";
+/// Where a content directory has the Daz scripts.
+const SCRIPTS: &str = "Scripts/Ropeway";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 /// The installer, without what only its build scripts need: that is not in the exe.
 const SHIPPED: Shipped = Shipped {
@@ -87,17 +91,17 @@ pub fn versions(read: &dyn Fn(&str) -> String) -> BTreeMap<&'static str, String>
         one(lines_between(&read("blender/dbb_bridge/exporter.py"), "PLUGIN_VERSION = \"", "\"", false)),
     );
     // dbb_export.js keeps its own line: DazBlenderMCP reads the version there (its installer and accept daz 19)
-    for rel in ["daz/Scripts/DazBlenderBridge/dbb_export.js", "daz/Scripts/DazBlenderBridge/dbb_util.js"] {
+    for rel in ["../daz/scripts/dbb_export.js", "../daz/scripts/dbb_util.js"] {
         found.insert(rel, one(lines_between(&read(rel), "const PLUGIN_VERSION = \"", "\";", false)));
     }
-    let import = read("daz/Scripts/DazBlenderBridge/dbb_import.js");
+    let import = read("../daz/scripts/dbb_import.js");
     let indented: Vec<String> = import
         .lines()
         .filter(|l| l.starts_with(char::is_whitespace))
         .flat_map(|l| lines_between(l.trim_start(), "PLUGIN_VERSION: \"", "\",", true))
         .collect();
-    found.insert("daz/Scripts/DazBlenderBridge/dbb_import.js", one(indented));
-    found.insert("daz/plugin/CMakeLists.txt", one(cmake_versions(&read("daz/plugin/CMakeLists.txt"))));
+    found.insert("../daz/scripts/dbb_import.js", one(indented));
+    found.insert(PLUGIN, one(cmake_versions(&read(PLUGIN))));
     found.insert("packaging/installer/Cargo.toml", toml(&read("packaging/installer/Cargo.toml"), Some("[package]")));
     found.insert(
         ACCEPT_LINK,
@@ -164,10 +168,9 @@ pub fn assemble(root: &Path, out: &Path, ver: &str, built: &Built) -> std::io::R
     fs::copy(built.installer, dest.join(INSTALLER))?;
     fs::write(dest.join(LICENSES), built.licenses)?;
     fs::write(dest.join("VERSION"), format!("{ver}\n"))?;
-    let scripts = root.join("daz").join("Scripts").join("DazBlenderBridge");
-    copy_tree(&scripts, &dest.join("Content").join("Scripts").join("DazBlenderBridge"), &build_leftover)?;
+    copy_tree(&util::daz_scripts(), &dest.join("Content").join(SCRIPTS), &build_leftover)?;
     fs::create_dir_all(dest.join("daz"))?;
-    fs::copy(dll, dest.join("daz").join(daz_plugin::dll(Side::Bridge)))?;
+    fs::copy(dll, dest.join("daz").join(daz_plugin::DLL))?;
     fs::create_dir_all(dest.join("blender"))?;
     fs::copy(ext_zip, dest.join("blender").join(ext_zip.file_name().expect("a zip file name")))?;
     let (files, _) = walk(&dest)?;
@@ -239,9 +242,9 @@ pub fn audit(folder: &Path) -> Vec<String> {
         INSTALLER.to_string(),
         LICENSES.to_string(),
         "VERSION".to_string(),
-        format!("daz/{}", daz_plugin::dll(Side::Bridge)),
-        "Content/Scripts/DazBlenderBridge/Load from Blender.dsa".to_string(),
-        "Content/Scripts/DazBlenderBridge/Send to Blender.dsa".to_string(),
+        format!("daz/{}", daz_plugin::DLL),
+        format!("Content/{SCRIPTS}/Load from Blender.dsa"),
+        format!("Content/{SCRIPTS}/Send to Blender.dsa"),
     ]);
     for rel in required {
         if !actual.iter().any(|a| **a == rel) {
@@ -268,7 +271,7 @@ pub fn build(no_blender_build: bool) -> Result<(), u8> {
         println!("missing in the repository: {}", missing.join(", "));
         return Err(2);
     }
-    let dll = super::built_plugin(Side::Bridge)?;
+    let dll = super::built_plugin()?;
     let rows = SHIPPED.rows()?;
     let stale = SHIPPED.notice_problems(&read_repo("THIRD-PARTY-NOTICES.md"), &rows);
     if !stale.is_empty() {
@@ -337,14 +340,14 @@ mod tests {
         assert_eq!(toml("[workspace]\nversion = \"1\"\n[package]\nname = \"x\"\n", Some("[package]")), "<no version>");
         assert_eq!(lines_between("PLUGIN_VERSION = \"1.0\"\nPLUGIN_VERSION = \"2\" # x\n", "PLUGIN_VERSION = \"", "\"", false), ["1.0"]);
         let text = |rel: &str| match rel {
-            "daz/plugin/CMakeLists.txt" => "project(Dbb VERSION 0.4.0 LANGUAGES CXX)\n".to_string(),
+            PLUGIN => "project(Dbb VERSION 0.4.0 LANGUAGES CXX)\n".to_string(),
             ACCEPT_LINK => "pub const PLUGIN_VERSION: &str = \"0.4.0\";\n".repeat(2),
             "CHANGELOG.md" => "# Log\n## 0.4.0 (2026-12-11)\n## 0.3.0\n".to_string(),
             "packaging/installer/Cargo.toml" => "[package]\nname = \"ferry-install\"\nversion = \"0.4.1\"\n".to_string(),
             _ => String::new(),
         };
         let found = versions(&text);
-        assert_eq!(found["daz/plugin/CMakeLists.txt"], "0.4.0");
+        assert_eq!(found["../daz/plugin/CMakeLists.txt"], "0.4.0");
         assert_eq!(found["packaging/installer/Cargo.toml"], "0.4.1");
         assert_eq!(found[ACCEPT_LINK], "<2 matches>");
         assert_eq!(found["CHANGELOG.md"], "0.4.0");
@@ -385,8 +388,8 @@ mod tests {
         let dir = tmp.path().join("Ferry-0.1.0");
         let p = Package { _tmp: tmp, dir };
         let rels = TOP_FILES.iter().map(|(rel, _)| rel.to_string()).chain(
-            [INSTALLER, LICENSES, "VERSION", "daz/dsp_DazBlenderBridge.dll",
-             "Content/Scripts/DazBlenderBridge/Load from Blender.dsa", "Content/Scripts/DazBlenderBridge/Send to Blender.dsa"]
+            [INSTALLER, LICENSES, "VERSION", "daz/dsp_Ropeway.dll",
+             "Content/Scripts/Ropeway/Load from Blender.dsa", "Content/Scripts/Ropeway/Send to Blender.dsa"]
             .map(String::from),
         );
         for rel in rels {
@@ -406,7 +409,7 @@ mod tests {
     #[test]
     fn pycache_and_sdk_and_content_are_caught() {
         let p = package();
-        p.write("Content/Scripts/DazBlenderBridge/__pycache__/x.pyc", b"x");
+        p.write("Content/Scripts/Ropeway/__pycache__/x.pyc", b"x");
         p.write("daz/include/dzapp.h", b"x");
         p.write("daz/dzcore.lib", b"x");
         p.write("Content/data/DAZ 3D/Genesis 9/morph.dsf", b"x");

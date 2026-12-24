@@ -1,7 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 // One-click send, Daz Studio's end of the mailbox (spec/MAILBOX.md at the repository root; every other program uses
 // the crate crates/mailbox, which DAZ Script cannot call: this file follows the same rules in its own code).
@@ -11,7 +12,7 @@
 // A claim (and a withdrawal) creates the marker <id>.claim next to the request with exclusive creation, which exactly
 // one program wins; a rename or a delete is not exclusive on Windows.
 // A DAZ Script cannot listen (a DzTimer stops when its script returns, measured in Daz Studio 6.26): Daz Studio's
-// presence and the automatic loading come from the DazBlenderBridge plugin, which runs Load from Blender with a
+// presence and the automatic loading come from the Ropeway plugin (daz/plugin), which runs Load from Blender with a
 // claimed request. Without it, Load from Blender loads the newest pending request when the user runs it.
 "use strict";
 
@@ -32,7 +33,6 @@ const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <
 const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
 const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const RETRY_MS = 800; // Windows: another program (a virus scanner, the other end) may hold a file for a moment (M2)
-const SETTINGS = "DazBlenderBridge/Link";
 
 function sender() {
     return { app: "DAZ Studio", app_version: String(App.longVersionString), plugin_version: util.PLUGIN_VERSION };
@@ -75,13 +75,9 @@ function defaultRoot() {
     return slashes(ENVS.map(env).filter(function (v) { return v !== ""; })[0] || homeRoot());
 }
 
-// The mailbox folder: `custom` (tests), else the setting "DazBlenderBridge/Link" mailbox, else the default.
+// The mailbox folder: `custom` (tests), else the default.
 function root(custom) {
-    if (custom) {
-        return slashes(custom);
-    }
-    const set = String(new DzAppSettings(SETTINGS).getStringValue("mailbox", ""));
-    return set ? slashes(set) : defaultRoot();
+    return custom ? slashes(custom) : defaultRoot();
 }
 
 // ---------------------------------------------------------------- messages

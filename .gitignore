@@ -1,2 +1,4 @@
 # cargo's build output for both sides (root plan item 56, .cargo/config.toml)
 /target/
+# cargo xtask build-daz-plugin's build folder (root plan item 70)
+/build/

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 #include "DbmcpScriptsAction.h"
 
-#include <dzapp.h>
+#include "RopewayCommon.h"
 
 namespace {
 bool g_allowed = false;  // raw DAZ Script for AI clients, this session only
@@ -57,9 +58,6 @@ void DbmcpAllowScriptsAction::apply(bool onOff)
         return;
     }
     g_allowed = onOff;
-    if (dzApp) {
-        dzApp->log(QStringLiteral("DazBlenderMCP: raw DAZ Script for AI clients turned %1 for this session")
-                       .arg(onOff ? QStringLiteral("on") : QStringLiteral("off")));
-        dzApp->flushLogBuffer();
-    }
+    ropeway::note(QStringLiteral("raw DAZ Script for AI clients turned %1 for this session")
+                      .arg(onOff ? QStringLiteral("on") : QStringLiteral("off")));
 }

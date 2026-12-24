@@ -27,14 +27,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BEGIN: &str = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd";
 const END: &str = "# <<< DazBlenderMCP";
-const DLL: &str = "dsp_DazBlenderMCP.dll";
+const DLL: &str = "dsp_Ropeway.dll";
 const NAMES: [&str; 2] = ["daz", "blender"];
 const HOME_PREFIX: &str = "dbmcp 安装 ";
 /// What claude.cmd sets for `stub_claude`: the folder of claude.cmd, where it logs the calls.
 const STUB: &str = "ROPEWAY_STUB_CLAUDE";
 
 fn ferry_script() -> PathBuf {
-    Path::new("Scripts").join("DazBlenderBridge").join("dbb_export.js")
+    Path::new("Scripts").join("Ropeway").join("dbb_export.js")
 }
 
 fn read(path: &Path) -> String {
@@ -554,6 +554,16 @@ fn skips_while_blender_or_daz_runs() {
     assert!(out.contains("– DAZ Studio 插件：跳过。DAZ Studio 正开着"), "{out}");
     assert!(out.contains("安装完成，有 1 步跳过"), "{out}");
     assert!(!plugins.join(DLL).exists());
+    // root plan item 70: one plugin took the place of two, and Daz Studio cannot have an old one beside it
+    for old in ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"] {
+        write(&plugins.join(old), "old plugin");
+        let (code, out, _) = run(&with("install", ""), &env);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("✗ DAZ Studio 插件"), "{out}");
+        assert!(out.contains(&format!("还有旧插件 {old}，不能和 dsp_Ropeway.dll 同时装着")), "{out}");
+        assert_eq!(names_in(&plugins), [old]);
+        fs::remove_file(plugins.join(old)).unwrap();
+    }
     let (code, out, err) = run(&with("install", ""), &env);
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(read(&plugins.join(DLL)), "new plugin");
@@ -1101,6 +1111,8 @@ fn problems() -> Vec<(&'static str, Change, &'static str, &'static str)> {
             "Blender 5.3：Ferry 0.1.5 太旧，互传要 0.2.0 起", "在这个 Blender 里装 Ferry 0.3.0"),
         ("the Daz plugin is not there", change(|s| fs::remove_file(s.plugins.join(DLL)).unwrap()),
             "DAZ Studio 插件：没有安装", "关掉 DAZ Studio 后运行 install.cmd"),
+        ("an old Daz plugin is there too", change(|s| write(&s.plugins.join("dsp_DazBlenderBridge.dll"), "old")),
+            "DAZ Studio 插件：", "用当初装它的那个发布包的 uninstall.cmd 卸掉旧插件"),
         ("the Daz plugin differs", change(|s| s.replace(&s.plugins.join(DLL), "the", "an old")),
             "DAZ Studio 插件：和这个发布包里的不同", "关掉 DAZ Studio 后运行这个发布包的 install.cmd"),
         ("Ferry's Daz scripts are too old", change(|s| s.ferry_daz("0.1.0")), "Ferry 0.1.0 太旧",

@@ -6,12 +6,12 @@
 // Plan item 8.4 acceptance, step 3 of 4: for each Blender version's output of tests/blender/make_clothing_g9.py
 // (job.json: root, tags) loads Genesis 9 (read only), maps that output's temporary content directory for this session
 // only (addContentDirectory(dir, false)), and
-//   - loads each clothing package with daz/Scripts/DazBlenderBridge/dbb_import.js (fit with the Transfer Utility and
+//   - loads each clothing package with daz/scripts/dbb_import.js (fit with the Transfer Utility and
 //     save as an asset into that content directory);
 //   - as the baseline, imports the same mesh from its OBJ and runs Daz's Transfer Utility on it with the same settings
 //     (dbb_import.js transfer(), the same projection template), named <Name>Obj;
 //   - at rest, in three poses (the generator of tests/daz/export_graft.dsa) and with the body shape
-//     BaseMasculine_body_bs_Body at 1, exports a package with daz/Scripts/DazBlenderBridge/dbb_export.js and records
+//     BaseMasculine_body_bs_Body at 1, exports a package with daz/scripts/dbb_export.js and records
 //     the cached base-resolution vertices of Genesis 9 and of every garment (truth.json);
 //   - in a new scene loads each saved asset onto Genesis 9 and compares it with the fitted item at rest, in pose 1 and
 //     with the body shape.
@@ -33,7 +33,7 @@
         return j;
     }
     const job = readJson(dir + "/job.json");
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
     let dbbIn = null;
     let tag = "";

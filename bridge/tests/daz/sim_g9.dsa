@@ -17,7 +17,7 @@
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const SHIRT = LIB + "/People/Genesis 9/Clothing/Daz Originals/dForce Leather Viking Armor for Genesis 9/LVA Shirt.duf";
     const LAST = 59, CURRENT = 20, STEP = 160; // 30 fps
@@ -211,7 +211,7 @@
         fig.select(true);
         Scene.setPrimarySelection(fig);
         const s = new DzScript();
-        if (!s.loadFromFile(job.repoRoot + "/daz/Scripts/DazBlenderBridge/Send to Blender.dsa")) {
+        if (!s.loadFromFile(job.dazScripts + "/Send to Blender.dsa")) {
             throw new Error("could not load Send to Blender.dsa");
         }
         out.info.actionScript = String(s.execute([{ folder: dir + "/pkg-action", animation: true, simulation: true }]));

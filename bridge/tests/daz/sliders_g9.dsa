@@ -35,7 +35,7 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const out = { ok: false, mode: job.mode, errors: {}, timings: {}, info: {} };
@@ -183,7 +183,7 @@
     if (job.mode === "roundtrip") {
         // plan item 9.2: Load from Blender's loader sets each combination's package on the figure, one after the
         // other as a user would (no reset in between)
-        const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+        const dbbIn = require(job.dazScripts + "/dbb_import.js");
         (job.combos || []).forEach(function (path) {
             const base = String(new DzFileInfo(path).fileName()).replace(/\.json$/, "");
             const folder = dir + "/ds-" + base;

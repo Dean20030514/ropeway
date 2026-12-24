@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-// The mailbox library through its Qt wrapper, built as the plugins build it: every function once, texts beyond ASCII
+// The mailbox library through its Qt wrapper, built as the plugin builds it: every function once, texts beyond ASCII
 // both ways. The rules themselves are tested in crates/mailbox. Run by cargo xtask build-daz-plugin.
 #include "RopewayMailbox.h"
 
@@ -109,10 +109,10 @@ private slots:
     {
         QTemporaryDir dir;
         QString error;
-        auto listener = Listener::start({dir.path(), kProgram, std::nullopt, true, QStringLiteral("packages")}, 77, &error);
+        auto listener = Listener::start({dir.path(), kProgram, std::nullopt, true}, 77, &error);
         QVERIFY2(listener, qPrintable(error));
         QTRY_VERIFY(listener->isWritten());
-        const QString presence = dir.path() + "/presence/daz-77-packages.json";
+        const QString presence = dir.path() + "/presence/daz-77.json";
         QCOMPARE(readJson(presence).value("actions").toArray(), QJsonArray{"import_package"});
         const QString id = QStringLiteral("20261205T000001-blender-aaaa");
         const QString path = listener->root() + "/inbox/daz/" + id + ".json";
@@ -125,13 +125,6 @@ private slots:
         listener->finish({}, {});  // the script answered it
         QVERIFY(!QFile::exists(path) && !QFile::exists(path.chopped(5) + ".claim"));
         QVERIFY(!QFile::exists(dir.path() + "/replies/" + id + ".json"));
-    }
-
-    void whatCannotListen()
-    {
-        QString error;
-        QVERIFY(!Listener::start({QDir::tempPath(), kProgram, QStringList(), false, QStringLiteral("NO")}, 77, &error));
-        QCOMPARE(error, QStringLiteral("part must be 1 to 20 lower-case letters, not \"NO\""));
     }
 };
 

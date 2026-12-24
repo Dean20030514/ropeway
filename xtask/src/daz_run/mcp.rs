@@ -6,7 +6,7 @@
 //! `cargo xtask daz-run --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
 //! [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts]
 //! [--scripts-folder <folder>] [--bridge-scripts <folder>] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
-//! instance (Mc<Name>) with the DazBlenderMCP plugin listening on a scratch mailbox, optionally check it from outside
+//! instance (Mc<Name>) with the Ropeway plugin listening on a scratch mailbox, optionally check it from outside
 //! while it runs, and clean up after it. The driver is the DazBlender root's `crates/daz-run`, shared with Ferry's
 //! (root plan item 57; it replaced tools/daz_run.ps1 in plan item 36); this is what is this side's, adapted from
 //! Ferry's (DazBlenderBridge's) `cargo xtask daz-run` (same author, GPL-3.0-or-later).
@@ -14,16 +14,15 @@
 //! --then-check `<item>` runs `<this program> accept daz-check <item> <run folder>` (plan item 37: the Rust checks
 //! replacing tests/daz/check_*.py). leftAfterCleanup lists only this run's instance (Mc<Name>).
 //!
-//! The DazBlenderMCP plugin (the installed dsp_DazBlenderMCP.dll) listens on <run folder>\dazblender-mailbox
-//! (ROPEWAY_MAILBOX and its two old names), never the user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 (and its old
-//! name) besides (protocol/SPEC.md D1).
-//! --repo-scripts sets DBMCP_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the DLL's
-//! built-in copy; --scripts-folder sets it to that folder instead (a check that swaps the script between calls:
-//! `cargo xtask accept daz 24`). The DazBlenderBridge plugin gets the same mailbox and a missing DBB_SCRIPTS, so it
-//! stays silent; --bridge-scripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for
-//! export_to_blender). The check gets the same variables.
+//! The plugin (the installed dsp_Ropeway.dll) listens on <run folder>\dazblender-mailbox (ROPEWAY_MAILBOX and its two
+//! old names), never the user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 besides (protocol/SPEC.md D1).
+//! --repo-scripts sets ROPEWAY_TOOL_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the
+//! DLL's built-in copy; --scripts-folder sets it to that folder instead (a check that swaps the script between calls:
+//! `cargo xtask accept daz 24`). ROPEWAY_SCRIPTS names a missing folder, so the plugin takes no packages;
+//! --bridge-scripts sets it to that folder instead (the transfer's Daz scripts, for export_to_blender). Each variable
+//! is set under its old name too, and the check gets the same ones.
 
-use crate::util;
+use crate::{daz_plugin, util};
 use daz_run::{Cleanup, Extra, Kind, Run, Side};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
@@ -51,7 +50,7 @@ pub const SIDE: Side = Side {
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {
     let (mut set, mut unset): (Vec<(String, OsString)>, Vec<String>) = (Vec::new(), Vec::new());
     let no_listen = run.extras.flag("--no-listen");
-    // both plugins: a scratch mailbox of this run, never the user's (%USERPROFILE%\.ropeway\mailbox)
+    // a scratch mailbox of this run, never the user's (%USERPROFILE%\.ropeway\mailbox)
     let mailbox = run.run_dir.join("dazblender-mailbox");
     set.extend(util::mailbox_env(&mailbox));
     for name in util::LISTEN.map(String::from) {
@@ -62,14 +61,16 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
         }
     }
     let scripts = run.extras.path("--scripts-folder").map(|p| p.to_path_buf())
-        .or_else(|| run.extras.flag("--repo-scripts").then(|| run.root.join(r"daz\plugin\scripts")));
-    match &scripts {
-        Some(s) => set.push(("DBMCP_SCRIPTS".into(), s.into())),
-        None => unset.push("DBMCP_SCRIPTS".into()),
+        .or_else(|| run.extras.flag("--repo-scripts").then(|| daz_plugin::source().join("scripts")));
+    for name in util::TOOL_SCRIPTS.map(String::from) {
+        match &scripts {
+            Some(s) => set.push((name, s.into())),
+            None => unset.push(name),
+        }
     }
-    // the sibling DazBlenderBridge's plugin (installed): silent unless --bridge-scripts gives it its scripts
+    // the transfer's scripts: none, so no packages, unless --bridge-scripts gives them
     let bridge = run.extras.path("--bridge-scripts").map_or_else(|| run.run_dir.join("no-dbb-scripts"), |p| p.to_path_buf());
-    set.push(("DBB_SCRIPTS".into(), bridge.clone().into()));
+    set.extend(util::SCRIPTS.map(|name| (name.to_string(), bridge.clone().into())));
     summary.insert("dbbScripts".into(), json!(bridge.to_string_lossy()));
     summary.insert("mailbox".into(), json!(mailbox.to_string_lossy()));
     summary.insert("dbmcpListen".into(), json!(if no_listen { "0" } else { "unset" }));
@@ -102,20 +103,30 @@ mod tests {
         for name in ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"] {
             assert_eq!(get(&set, name), Some(run_dir.join("dazblender-mailbox").into()), "{name}");
         }
-        assert_eq!(get(&set, "DBB_SCRIPTS"), Some(run_dir.join("no-dbb-scripts").into()));
-        assert_eq!(unset, ["ROPEWAY_LISTEN", "DBMCP_LISTEN", "DBMCP_SCRIPTS"]);
+        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
+            assert_eq!(get(&set, name), Some(run_dir.join("no-dbb-scripts").into()), "{name}");
+        }
+        assert_eq!(unset, ["ROPEWAY_LISTEN", "DBMCP_LISTEN", "ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"]);
         assert_eq!((&s["dbmcpListen"], &s["dbmcpScripts"]), (&json!("unset"), &json!("built in")));
         let o = options(&["--no-listen", "--repo-scripts", "--bridge-scripts", r"C:\bridge\scripts"]);
         let (set, unset) = env(&o, &mut s);
         assert_eq!(get(&set, "ROPEWAY_LISTEN"), Some("0".into()));
         assert_eq!(get(&set, "DBMCP_LISTEN"), Some("0".into()));
-        assert_eq!(get(&set, "DBMCP_SCRIPTS"), Some(r"C:\repo\daz\plugin\scripts".into()));
-        assert_eq!(get(&set, "DBB_SCRIPTS"), Some(r"C:\bridge\scripts".into()));
+        let repo_scripts = util::root().join(r"daz\plugin\scripts");
+        assert!(repo_scripts.join("dbmcp_tools.dsa").is_file());
+        for name in ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"] {
+            assert_eq!(get(&set, name), Some(repo_scripts.clone().into()), "{name}");
+        }
+        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
+            assert_eq!(get(&set, name), Some(r"C:\bridge\scripts".into()), "{name}");
+        }
         assert!(unset.is_empty());
-        assert_eq!(s["dbmcpScripts"], r"C:\repo\daz\plugin\scripts");
+        assert_eq!(s["dbmcpScripts"], json!(repo_scripts.to_string_lossy()));
         let o = options(&["--repo-scripts", "--scripts-folder", r"C:\swap"]);
         let (set, _) = env(&o, &mut s);
-        assert_eq!(get(&set, "DBMCP_SCRIPTS"), Some(r"C:\swap".into()), "--scripts-folder wins over --repo-scripts");
+        for name in ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"] {
+            assert_eq!(get(&set, name), Some(r"C:\swap".into()), "{name}: --scripts-folder wins over --repo-scripts");
+        }
     }
 
     /// Every option the acceptance drivers (accept/daz*.rs) pass is this side's.

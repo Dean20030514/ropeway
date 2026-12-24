@@ -6,7 +6,7 @@
 // Plan item 31 acceptance: a geograft's morph follows its target's. Loads what tests/daz/load_graft.dsa loads (Genesis 9
 // with the Toon Eye Socket, Toon Base Shorts with its graft; read only) and, for each package that
 // tests/blender/export_graft_to_daz.py wrote (a morph of the same name on the target and on the graft), loads it with
-// daz/Scripts/DazBlenderBridge/dbb_import.js at the values 1, 0.5, 0.25 and 0. Daz adds the target's value to the
+// daz/scripts/dbb_import.js at the values 1, 0.5, 0.25 and 0. Daz adds the target's value to the
 // graft's (auto-follow), so each time the graft must show the package's value and move by that much of its own morph,
 // not twice as much. Then: the graft follows when the target's value changes after loading; negative controls (the
 // graft's own value set as the loader before plan item 31 did; auto-follow off) fail those checks; and a scene saved
@@ -30,7 +30,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
     const step = h.stepper(out);
     function finish() {

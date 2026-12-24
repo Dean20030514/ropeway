@@ -32,7 +32,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const scripts = job.scripts || job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.scripts || job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
     const dbbIn = require(scripts + "/dbb_import.js");
     const step = h.stepper(out);

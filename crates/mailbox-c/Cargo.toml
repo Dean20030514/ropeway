@@ -5,11 +5,11 @@
 
 [package]
 name = "dazblender-mailbox-c"
-version = "0.0.0" # part of the plugins, versioned with them (their CMakeLists.txt)
+version = "0.0.0" # part of the plugin, versioned with it (daz/plugin/CMakeLists.txt)
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"
-description = "The mailbox (crates/mailbox) for the Daz Studio plugins: a static library behind a C interface"
+description = "The mailbox (crates/mailbox) for the Daz Studio plugin: a static library behind a C interface"
 publish = false
 
 # A static library both plugin DLLs link (mailbox-c.cmake builds it with cargo). A crate of its own: the exported

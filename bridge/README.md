@@ -38,8 +38,8 @@ Blender → DAZ（Blender 里“发送到 Daz”，DAZ 里 `File > Send To > Loa
 
 从 GitHub Releases 下载 `Ferry-<版本>.zip`，解压后双击 `install.cmd`（它运行包里的安装程序 `ferry-install.exe`，不用另装 Python）。它把：
 
-- DAZ 脚本复制进 DAZ Studio 的第一个内容目录的 `Scripts/DazBlenderBridge`；
-- DAZ 插件 `dsp_DazBlenderBridge.dll` 复制进 DAZ Studio 的 `plugins` 文件夹（会弹出 UAC，点“是”）；
+- DAZ 脚本复制进 DAZ Studio 的第一个内容目录的 `Scripts/Ropeway`；
+- DAZ 插件 `dsp_Ropeway.dll` 复制进 DAZ Studio 的 `plugins` 文件夹（会弹出 UAC，点“是”）；DazBlenderMCP 装的是同一个插件；
 - Blender 扩展装进本机每个 5.2 以上的 Blender 并启用。
 
 DAZ Studio 或 Blender 开着时对应的一步会跳过，关掉后再运行一次即可。`uninstall.cmd` 只删安装时放进去的东西；`install.cmd status` 查看装到了哪里。

@@ -5,7 +5,7 @@
 
 // Plan item 5 acceptance, Daz side: for each character in job.json (read only from the user's library) renders Iray
 // images under a uniform white dome through square cameras, then exports a package with
-// daz/Scripts/DazBlenderBridge/dbb_export.js for tests/blender/render_compare.py.
+// daz/scripts/dbb_export.js for tests/blender/render_compare.py.
 // Tone mapping is made linear (Film ISO 0 = cm^2 Factor as a plain multiplier, no highlight burn, no black crush, no
 // vignetting) with gamma 2.2, so the PNGs decode to linear radiance; the visible dome calibrates the exposure.
 // Figures render at base resolution, as the package carries the base mesh, unless the case says `keepResolution`
@@ -30,7 +30,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     truth.size = job.size;
     truth.environment = job.environment;
 
@@ -305,7 +305,7 @@
         });
         if (loaded && c.blenderPackage) {
             step(c.name + "_load_blender", function () {
-                const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+                const dbbIn = require(job.dazScripts + "/dbb_import.js");
                 info.blender = dbbIn.loadPackage({ manifest: c.blenderPackage, figure: loaded });
                 processEvents();
                 info.displacement = displacementOf(loaded);

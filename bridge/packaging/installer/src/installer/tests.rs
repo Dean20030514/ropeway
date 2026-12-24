@@ -39,7 +39,7 @@ fn write(path: &Path, data: &[u8]) {
 }
 
 fn scripts_in(root: &Path) -> PathBuf {
-    root.join("Content").join("Scripts").join("DazBlenderBridge")
+    root.join("Content").join("Scripts").join("Ropeway")
 }
 
 fn make_package(root: &Path) -> PathBuf {
@@ -326,7 +326,7 @@ impl Case {
     }
 
     fn scripts(&self, env: &Env) -> PathBuf {
-        env.content_dir.as_ref().unwrap().join("Scripts").join("DazBlenderBridge")
+        env.content_dir.as_ref().unwrap().join("Scripts").join("Ropeway")
     }
 
     fn profile(&self, env: &Env, version: &str) -> PathBuf {
@@ -563,7 +563,7 @@ fn uninstall_removes_the_folder_it_emptied_and_the_extension_user_data() {
 fn uninstall_refuses_a_record_outside_the_content_dir() {
     let c = Case::new();
     let env = c.env(&ALL);
-    let elsewhere = c.root().join("elsewhere").join("Scripts").join("DazBlenderBridge");
+    let elsewhere = c.root().join("elsewhere").join("Scripts").join("Ropeway");
     let file = elsewhere.join("Send to Blender.dsa");
     write(&file, b"// send\n");
     let digest = sha256::file(&file).unwrap();
@@ -665,6 +665,40 @@ fn an_install_elsewhere_is_kept_for_the_uninstall() {
     assert!(!c.scripts(&env).exists());
 }
 
+/// Root plan item 70: one plugin took the place of two, and Daz Studio cannot have an old one beside it.
+#[test]
+fn an_old_plugin_keeps_the_new_one_out() {
+    for old in ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"] {
+        let c = Case::new();
+        let env = c.env(&DIAG);
+        let plugins = env.daz_plugins.clone().unwrap();
+        write(&plugins.join(old), b"MZ old");
+        let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("✗ DAZ 插件") && out.contains(&format!("还有旧插件 {old}，不能和 dsp_Ropeway.dll 同时装着")), "{out}");
+        assert_eq!(files_under(&plugins), [old]);
+        let (_, out) = run(&env, "status", Some(&c.pkg), &[]);
+        assert!(out.contains(&format!("还有旧插件 {old}")), "{out}");
+        // beside an installed new one it is still the problem, though that DLL is the package's
+        write(&plugins.join(DLL), b"MZ plugin");
+        let (code, out) = diagnose_run(&c, &env);
+        assert_eq!(code, 1, "{out}");
+        let (line, next) = report_line(&out, "✗ DAZ 插件：");
+        assert!(line.contains(&format!("还有旧插件 {old}")) && next.contains("uninstall.cmd"), "{out}");
+        // the uninstall leaves the old one to the package it came from, and says so
+        let (code, out) = run(&env, "uninstall", None, &["--skip", "scripts,blender"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(files_under(&plugins), [old]);
+        assert!(out.contains(&format!("还有旧插件 {old}")) && out.contains("DazBlenderMCP 用的也是这个插件"), "{out}");
+        // without it the same install goes through
+        fs::remove_file(plugins.join(old)).unwrap();
+        let (code, out) = run(&env, "install", Some(&c.pkg), &["--skip", "scripts,blender"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(files_under(&plugins), [DLL]);
+        c.assert_real_untouched();
+    }
+}
+
 #[test]
 fn the_record_is_written_as_install_py_wrote_it() {
     // json.dump(record, ensure_ascii=False, indent=1), printed by Python 3.15
@@ -688,10 +722,10 @@ fn a_record_install_py_wrote_is_read_and_removed() {
     // a 0.3.0 install made by install.py: its record's text, the scripts and the plugin it put in place
     let c = Case::new();
     let env = c.env(&["content", "plugins", "blender"]);
-    let scripts = c.scripts(&env);
+    let scripts = env.content_dir.as_ref().unwrap().join("Scripts").join("DazBlenderBridge");
     write(&scripts.join("Send to Blender.dsa"), b"// send 0.3.0\n");
     write(&scripts.join("dbb_only_in_030.js"), b"// gone in 0.4.0\n");
-    let plugin = env.daz_plugins.as_ref().unwrap().join(DLL);
+    let plugin = env.daz_plugins.as_ref().unwrap().join("dsp_DazBlenderBridge.dll");
     write(&plugin, b"MZ 0.3.0");
     let digest = |name: &str| sha256::file(&scripts.join(name)).unwrap();
     let text = format!(
@@ -709,7 +743,8 @@ fn a_record_install_py_wrote_is_read_and_removed() {
     let (code, out) = run(&env, "uninstall", None, &["--skip", "blender"]);
     assert_eq!(code, 0, "{out}");
     assert!(!scripts.exists(), "{out}");
-    assert!(!plugin.exists(), "{out}");
+    // its plugin has another name since root plan item 70: said, not removed (until item 72)
+    assert!(plugin.is_file() && out.contains("还有旧插件 dsp_DazBlenderBridge.dll"), "{out}");
     assert!(!env.data.exists(), "{out}");
 }
 
@@ -810,7 +845,7 @@ fn inside_means_the_folder_or_under_it() {
 
 /// The parts diagnose reads, all redirected.
 const DIAG: [&str; 4] = ["content", "plugins", "blender", "appdata"];
-const LOADED: &str = "[VERBOSE] :: \tdsp_DazBlenderBridge.dll successfully loaded";
+const LOADED: &str = "[VERBOSE] :: \tdsp_Ropeway.dll successfully loaded";
 
 /// (file, sha256) of every file under `folder`.
 fn digests(folder: &Path) -> Vec<(String, String)> {
@@ -848,7 +883,7 @@ fn write_daz_log(env: &Env, starts: &[Option<&str>]) -> PathBuf {
         if let Some(line) = line {
             text.push_str(&format!("{day} 16:05:02.930 {line}\n"));
         }
-        text.push_str(&format!("{day} 16:05:04.238 [INFO] :: DazBlenderBridge: plugin 0.1.0 started\n"));
+        text.push_str(&format!("{day} 16:05:04.238 [INFO] :: Ropeway: plugin 0.1.0 started\n"));
         text.push_str(&format!("{day} 16:05:04.261 [INFO] :: DAZ Studio started\n"));
     }
     let path = env.appdata.as_ref().unwrap().join("DAZ 3D").join("Studio6").join("log.txt");
@@ -946,7 +981,7 @@ fn diagnose_scripts() {
     assert!(report_line(&out, "✗ DAZ 脚本：").0.ends_with("缺 1 个文件：dbb_export.js"), "{out}");
     // all missing from the first content directory, but in another one: Daz Studio finds them there
     let other = c.root().join("other library");
-    copy_tree(&scripts_in(&c.pkg), &other.join("Scripts").join("DazBlenderBridge"));
+    copy_tree(&scripts_in(&c.pkg), &other.join("Scripts").join("Ropeway"));
     fs::remove_dir_all(&folder).unwrap();
     c.world.more_settings.borrow_mut().insert("ContentDir1".into(), show(&other));
     let (code, out) = diagnose_run(&c, &env);
@@ -983,14 +1018,21 @@ fn diagnose_daz_log() {
     let c = installed();
     let env = c.env(&DIAG);
     // the last start disabled it (an earlier one had loaded it)
-    let log = write_daz_log(&env, &[Some(LOADED), Some("[WARNING] :: \tdsp_DazBlenderBridge.dll is manually disabled")]);
+    let log = write_daz_log(&env, &[Some(LOADED), Some("[WARNING] :: \tdsp_Ropeway.dll is manually disabled")]);
     let (code, out) = diagnose_run(&c, &env);
     assert_eq!(code, 1, "{out}");
     let (line, next) = report_line(&out, "✗ DAZ 日志：");
-    assert_eq!(line, "✗ DAZ 日志：DAZ Studio 最近一次启动（2026-12-11 16:04:59）没有载入插件：dsp_DazBlenderBridge.dll is manually disabled");
+    assert_eq!(line, "✗ DAZ 日志：DAZ Studio 最近一次启动（2026-12-11 16:04:59）没有载入插件：dsp_Ropeway.dll is manually disabled");
     assert!(next.contains("About Installed Plugins"), "{out}");
-    write_daz_log(&env, &[Some("[WARNING] :: \tdsp_DazBlenderBridge.dll cannot be loaded - it was made for an unsupported version of Daz Studio")]);
+    write_daz_log(&env, &[Some("[WARNING] :: \tdsp_Ropeway.dll cannot be loaded - it was made for an unsupported version of Daz Studio")]);
     assert!(report_line(&diagnose_run(&c, &env).1, "✗ DAZ 日志：").1.contains("6.26"));
+    // loaded, but an environment variable keeps it from listening
+    write_daz_log(&env, &[Some(LOADED)]);
+    let text = fs::read_to_string(&log).unwrap();
+    write(&log, text.replace("0.1.0 started\n", "0.1.0 started, not listening (ROPEWAY_LISTEN=0)\n").as_bytes());
+    let (code, out) = diagnose_run(&c, &env);
+    assert!(report_line(&out, "! DAZ 日志：").0.contains("插件 0.1.0 已启动，但环境变量 ROPEWAY_LISTEN=0 让它不接收"), "{out}");
+    assert_eq!(code, 0, "{out}");
     // no line for an installed plugin: Windows did not let it load
     write_daz_log(&env, &[None]);
     let out = diagnose_run(&c, &env).1;

@@ -1,17 +1,18 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 // "Blender to Daz": loads the morphs, the pose, the clothing and the cameras that the DazBlenderBridge Blender add-on
 // wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
 // When Blender's Send to Daz left a package in the mailbox (spec/MAILBOX.md), it offers that one first;
 // otherwise, or on request, pick the package's manifest.json.
-// Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
+// Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
 //   { manifest, morphs, pose }   load that package;
 //   { pending: true, mailbox }   load the newest package Blender sent, and reply to Blender;
-//   { claimed, mailbox }         load a request the DazBlenderBridge plugin claimed (the request's path; the plugin
+//   { claimed, mailbox }         load a request the Ropeway plugin claimed (the request's path; the plugin
 //                                holds its marker), reply to Blender, and remove the request and its marker.
 // DzScript.result() gives null in Daz Studio 6.26: callers that need the report use dbb_import.js / dbb_link.js.
 (function () {

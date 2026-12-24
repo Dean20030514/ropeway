@@ -26,7 +26,7 @@ fn format_version(text: &str) -> (Option<&str>, bool) {
 
 #[test]
 fn scripts_export_the_format_version() {
-    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../daz/Scripts/DazBlenderBridge");
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../daz/scripts");
     for name in ["dbb_export.js", "dbb_import.js"] {
         let text = std::fs::read_to_string(scripts.join(name)).unwrap();
         assert_eq!(format_version(&text), (Some(schema::FORMAT_VERSION), true), "{name}");

@@ -5,7 +5,7 @@
 
 // Plan item 8.1 acceptance, Daz side: loads Genesis 9 with the Genesis 9 Toon Eye Socket (a geograft on the body
 // that hides faces) and Toon Base Shorts (G9 Base Shorts with a geograft on the shorts), read only. Exports packages
-// with daz/Scripts/DazBlenderBridge/dbb_export.js at rest and in three poses and records what Daz computes in
+// with daz/scripts/dbb_export.js at rest and in three poses and records what Daz computes in
 // truth.json: each graft host's dropped faces and facet order (weld mesh), and the cached base-resolution meshes of
 // both hosts and both grafts in every state. tests/blender/check_graft.py builds Daz's welded mesh from these.
 // Everything is written into the run folder (work/, not committed).
@@ -22,7 +22,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out);
     function finish() {

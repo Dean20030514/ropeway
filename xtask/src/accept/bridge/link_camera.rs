@@ -14,7 +14,7 @@
 //! 5.2, 5.3, each serving one request), then `daz-run` with tests/daz/link_camera.dsa. When the Daz run ends it writes
 //! <run>/stop, so a Blender still waiting gives up. After Daz closed, its log must hold the status line of each quiet
 //! send and no message box or dialog window (`accept link --quick` checks the same way). Needs no content directory and
-//! no plugin, so it runs while Ferry is installed for real (Daz uses this repository's scripts through DBB_SCRIPTS).
+//! no plugin, so it runs whatever is installed for real (its Daz job loads this repository's scripts by path).
 //!
 //! Exit code 0 = the Daz run, all four Blender runs and the log check passed; 1 = something failed; 2 = a Daz is
 //! already open (never closed by this test).

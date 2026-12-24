@@ -143,14 +143,11 @@ fn run_folder(args: Vec<String>) -> Result<PathBuf, u8> {
 
 // ---------------------------------------------------------------- the installed plugin
 
-const PLUGIN_NAME: &str = "dsp_DazBlenderBridge.dll";
+/// The folder of the transfer's scripts in a content directory.
+const SCRIPTS_FOLDER: &str = "Scripts/Ropeway";
 
 fn installed_plugin() -> PathBuf {
-    Path::new(r"C:\Program Files\DAZ 3D\DAZStudio6\plugins").join(PLUGIN_NAME)
-}
-
-fn built_plugin() -> PathBuf {
-    util::bridge().join("build").join("daz-plugin").join("Release").join(PLUGIN_NAME)
+    PathBuf::from(super::daz::INSTALLED)
 }
 
 /// Both files there with the same bytes.
@@ -158,9 +155,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::read(a), fs::read(b)), (Ok(x), Ok(y)) if x == y)
 }
 
-/// Err with what to say unless Daz Studio's plugin is the build in build\daz-plugin.
+/// Err with what to say unless Daz Studio's plugin is the build in the root's build\daz-plugin.
 fn plugin_is_this_build() -> Result<(), String> {
-    let (installed, built) = (installed_plugin(), built_plugin());
+    let (installed, built) = (installed_plugin(), super::daz::built());
     if same_file(&installed, &built) {
         return Ok(());
     }
@@ -355,9 +352,9 @@ impl Log {
         self.with(&["displayed while -noPrompt is used"])
     }
 
-    /// What the DazBlenderBridge plugin logged.
+    /// What the Ropeway plugin logged.
     fn plugin_lines(&self) -> Vec<&str> {
-        self.lines.iter().filter_map(|l| l.split_once("DazBlenderBridge: ")).map(|(_, said)| said.trim()).collect()
+        self.lines.iter().filter_map(|l| l.split_once("Ropeway: ")).map(|(_, said)| said.trim()).collect()
     }
 }
 
@@ -396,7 +393,7 @@ mod tests {
         fs::write(dir.path().join("daz-log.txt"), "2026 [INFO] :: MessageBox::information :: Send to Blender : Exported\r\n\
             MessageBox::warning :: Something else : no\r\n\
             WARNING: dialog displayed while -noPrompt is used\r\n\
-            [INFO] DazBlenderBridge: plugin 9.9.9 started \r\nplain\r\n").unwrap();
+            [INFO] Ropeway: plugin 9.9.9 started \r\nplain\r\n").unwrap();
         let log = Log::of(Some(dir.path()));
         assert_eq!((log.lines.len(), log.boxes().len(), log.windows().len()), (5, 1, 1));
         assert_eq!(log.plugin_lines(), ["plugin 9.9.9 started"]);

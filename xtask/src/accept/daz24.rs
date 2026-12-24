@@ -11,7 +11,7 @@
 //! --before names the commit whose server, Daz tool script and Blender extension answer "before" (default BEFORE: the
 //! last one before the results part); it is extracted with git archive into work/item24-before. The run goes through
 //! daz-run --scripts-folder work/item24-scripts (instance McItem24, removed afterwards) with tests/daz/item5a_scene.dsa,
-//! DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge), and the check
+//! ROPEWAY_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge), and the check
 //! `accept daz-check 24`, which swaps the tool script in that folder between the calls. No install check: the
 //! installed plugin only has to list the tools (find_properties: plan item 22 or later); the tool scripts come from the
 //! folder. Content is read from the user's content library, never written there.
@@ -44,7 +44,7 @@ use super::daz5b::py_dumps;
 use crate::live::blender::blender_exe;
 use crate::live::client::Client;
 use crate::live::{USUALLY_FALSE, USUALLY_TRUE, at, clip, get, is_error, py_eq, py_str, round, truthy};
-use crate::util;
+use crate::{daz_plugin, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
@@ -135,8 +135,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
     }
     let scripts = root.join("work").join("item24-scripts");
     fs::create_dir_all(&scripts).unwrap_or_else(|e| panic!("{}: {e}", scripts.display()));
-    let dsa = Path::new("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa");
-    fs::copy(root.join(&dsa), scripts.join("dbmcp_tools.dsa")).unwrap_or_else(|e| panic!("{}: {e}", dsa.display()));
+    let dsa = daz_plugin::source().join("scripts").join("dbmcp_tools.dsa");
+    fs::copy(&dsa, scripts.join("dbmcp_tools.dsa")).unwrap_or_else(|e| panic!("{}: {e}", dsa.display()));
     let mut record = Map::new();
     record.insert("started".into(), json!(win::local_compact()));
     record.insert("before".into(), json!(commit));
@@ -170,11 +170,20 @@ fn extract(commit: &str, folder: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(folder);
     fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let (top, tree) = archive_source(commit)?;
+    archive(&top, &tree, &["src", "blender"], folder)?;
+    // the tool script: with this side's files, or at the repository's root since root plan item 70
+    let script = ["daz/plugin/scripts"];
+    archive(&top, &tree, &script, folder).or_else(|_| archive(&top, commit, &script, folder))
+}
+
+/// The `paths` of `tree`, a commit or a folder of one, into `folder`.
+fn archive(top: &Path, tree: &str, paths: &[&str], folder: &Path) -> Result<(), String> {
     let tar = folder.with_extension("tar");
-    let out = Command::new("git").arg("-C").arg(top).args(["archive", "--format=tar", "-o"]).arg(&tar)
-        .args([tree.as_str(), "src", "blender", "daz/plugin/scripts"]).output().map_err(|e| format!("git: {e}"))?;
+    let out = Command::new("git").arg("-C").arg(top).args(["archive", "--format=tar", "-o"]).arg(&tar).arg(tree)
+        .args(paths).output().map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
-        return Err(format!("git archive {commit}: {}", String::from_utf8_lossy(&out.stderr)));
+        let _ = fs::remove_file(&tar);
+        return Err(format!("git archive {tree}: {}", String::from_utf8_lossy(&out.stderr)));
     }
     // Windows' own bsdtar: a GNU tar from Git would read C: as a remote host
     let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
@@ -367,7 +376,7 @@ pub fn check_main(args: Vec<String>) -> u8 {
         cmd.arg("-I").arg(&server).args(["--app", "daz", "--mailbox"]).arg(&c.root);
         let old = Client::command(&mut cmd, &c.run.join("server-before-stderr.txt"), "before");
         let mut s = State { old, script: scripts.join("dbmcp_tools.dsa"), old_dsa: read(&Path::new(&before_tree).join(&dsa)),
-            new_dsa: read(&util::mcp().join(&dsa)), before_tree, sizes: Vec::new() };
+            new_dsa: read(&daz_plugin::source().join("scripts").join("dbmcp_tools.dsa")), before_tree, sizes: Vec::new() };
         let names = tool_names(&s.old);
         c.check("the server before plan item 24 runs on the same mailbox", names.contains(&json!("find_properties")),
             json!(""));

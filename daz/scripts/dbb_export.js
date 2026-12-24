@@ -1,7 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 // "Daz to Blender" exporter: writes an exchange package (format/SPEC.md, format 0.12) for figures, props, cameras,
 // lights, Iray's environment and its tone mapper.
@@ -32,7 +33,7 @@
 "use strict";
 
 // the same as dbb_util.js's (xtask release versions() checks): DazBlenderMCP reads the version from this line
-const PLUGIN_VERSION = "0.4.0";
+const PLUGIN_VERSION = "0.5.0";
 const FORMAT = "dazblender-exchange";
 const FORMAT_VERSION = "0.12";
 

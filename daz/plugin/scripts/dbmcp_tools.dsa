@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Copyright (C) 2026 Dean20030514 and Ferry contributors
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-// DazBlenderMCP tools for Daz Studio (plan item 2; protocol/SPEC.md "DAZ Studio tools"). dsp_DazBlenderMCP.dll runs
+// DazBlenderMCP tools for Daz Studio (plan item 2; protocol/SPEC.md "DAZ Studio tools"). dsp_Ropeway.dll runs
 // this script on the main thread for each request it claimed, one at a time, with getArguments()[0] as the job:
 //   {tool, argumentsJson, resultsDir, outFile, appVersion, pluginVersion, pid, mailbox, rawScripts}
 // It writes {"ok": true, "content": [...]} or {"ok": false, "error": {"code", "message"}} to job.outFile as ASCII
@@ -1571,18 +1572,20 @@
         return true;
     }
 
-    // A DazBlenderBridge script module (dbb_export.js, dbb_import.js), found as its own plugin finds its scripts: in
-    // $DBB_SCRIPTS when that is set (its and our live tests), else in a mapped content directory. One older than
-    // BRIDGE_LEAST (or without PLUGIN_VERSION) is refused.
+    // A DazBlenderBridge script module (dbb_export.js, dbb_import.js), found as the plugin finds Load from Blender.dsa:
+    // in $ROPEWAY_SCRIPTS (else its old name $DBB_SCRIPTS) when that is set (live tests), else in a mapped content
+    // directory. One older than BRIDGE_LEAST (or without PLUGIN_VERSION) is refused.
     function bridgeScript(name) {
-        var wanted = "Scripts/DazBlenderBridge/" + name;
-        var env = environment("DBB_SCRIPTS");
+        var wanted = "Scripts/Ropeway/" + name;
+        var variable = environment("ROPEWAY_SCRIPTS") ? "ROPEWAY_SCRIPTS" : "DBB_SCRIPTS";
+        var env = environment(variable);
         var file = env ? slashes(env).replace(/\/+$/, "") + "/" + name
                        : slashes(App.getContentMgr().findFile("/" + wanted, NATIVE_AND_BUILT_IN_DIRS) || "");
         if (!file || !exists(file)) {
             fail("failed", "DazBlenderBridge is not installed in Daz Studio: no " + wanted + " in the mapped " +
-                 "content directories" + (env ? " or in DBB_SCRIPTS (" + clip(env, 300) + ")" : "") +
-                 ". The user can install DazBlenderBridge's Daz scripts and try again.");
+                 "content directories" + (env ? " or in " + variable + " (" + clip(env, 300) + ")" : "") +
+                 ". The user can install Ferry 0.5.0 or later (earlier ones put them in another folder), which " +
+                 "installs DazBlenderBridge's Daz scripts and Blender extension together, and try again.");
         }
         var loaded = require(file);
         var version = loaded.PLUGIN_VERSION === undefined || loaded.PLUGIN_VERSION === null ? null
@@ -1766,7 +1769,7 @@
         }
         var started = Date.now();
         var r;
-        // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the exporter lets
+        // the busy cursor keeps the plugin from starting another script while the exporter lets
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
         try {
@@ -2096,7 +2099,7 @@
         var before = animated ? timelineNow() : null;
         var showing = cameras.length > 0 && args.set_camera !== false;
         var shown = showing ? renderState() : null;
-        // the busy cursor keeps DazBlenderBridge's plugin from starting a script of its own while the loader lets
+        // the busy cursor keeps the plugin from starting another script while the loader lets
         // events through (it claims nothing while the cursor shows)
         setBusyCursor();
         try {
@@ -3073,7 +3076,7 @@
     tools.run_daz_script = function (args) {
         if (!job.rawScripts) {
             fail("disabled", "Running DAZ Script is off. The user can turn it on in Daz Studio: " +
-                 "Connect > DazBlenderMCP > Allow AI Scripts (This Session).");
+                 "Connect > Ropeway > Allow AI Scripts (This Session).");
         }
         var printed = [];
         var value;

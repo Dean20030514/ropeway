@@ -17,7 +17,7 @@
     const out = { ok: false, info: { renders: {}, settings: {} }, timings: {}, errors: {} };
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
     const dbbIn = require(scripts + "/dbb_import.js");
     const link = require(scripts + "/dbb_link.js");

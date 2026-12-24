@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-# The mailbox for a Daz Studio plugin: the Rust static library of this folder (Ferry plan item 28, root plan item 69) as
-# the target ropeway_mailbox, behind qt/RopewayMailbox.h, and its test ropeway_mailbox_test. A plugin's CMakeLists.txt
-# includes this after it found Qt6 (Core, Test) and chose the release C runtime.
+# The mailbox for the Daz Studio plugin: the Rust static library of this folder (Ferry plan item 28, root plan item 69)
+# as the target ropeway_mailbox, behind qt/RopewayMailbox.h, and its test ropeway_mailbox_test. The plugin's
+# CMakeLists.txt includes this after it found Qt6 (Core, Test) and chose the release C runtime.
 # cargo builds the library on every build (it decides what is stale) into the plugin's build folder, apart from the
 # Cargo workspace's target/ (its Cargo.lock is the one --locked checks); release only, with the release C runtime the C++
 # targets bring (/MD). It is the only Rust library in the DLL: two in one MSVC binary clash (rust-lang/rust#143931).

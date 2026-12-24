@@ -13,7 +13,7 @@
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const f0 = new DzFile(dir + "/job.json"); f0.open(DzFile.ReadOnly); const job = JSON.parse(f0.read()); f0.close();
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const out = { ok: false, errors: {}, skeleton: [], poses: {} };
     function finish() {

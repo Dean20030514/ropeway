@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "dbb_bridge"
-version = "0.4.0"
+version = "0.5.0"
 name = "Ferry"
 tagline = "Exchange figures, morphs and poses with Daz Studio"
 maintainer = "Dean20030514"

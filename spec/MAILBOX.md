@@ -11,10 +11,9 @@ request (their `action`) go through it:
 Format `ropeway-mailbox`, version `0.1` (root plan item 69). It replaces `dazblender-mcp-mailbox` 0.1 and
 `dazblender-mailbox` 0.2, whose folders it neither reads nor removes. The implementation is the Rust crate
 `crates/mailbox`: `mailbox.rs` (the files, both ends), `listener.rs` (the listening side) and `records.rs` (the tables
-below; its test `records_match_the_spec` keeps them equal). `dbmcp.exe`, both Daz Studio plugins (through the C
-interface `crates/mailbox-c`) and both Blender extensions are built with it. DAZ Script cannot call it:
-`bridge/daz/Scripts/DazBlenderBridge/dbb_link.js` has the sending side and the claim of a package request in its own
-code, and follows the same rules.
+below; its test `records_match_the_spec` keeps them equal). `dbmcp.exe`, Daz Studio's plugin (through the C interface
+`crates/mailbox-c`) and both Blender extensions are built with it. DAZ Script cannot call it: `daz/scripts/dbb_link.js`
+has the sending side and the claim of a package request in its own code, and follows the same rules.
 
 Rules are numbered `M`; every rule is covered by a test that names it, in the crate, in `mcp/tests/`,
 `mcp/rust/tests/` or in a live check (`xtask/src/accept/`); `xtask/src/spec_sync.rs` checks that.
@@ -41,7 +40,6 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   desktop apps may redirect what the servers they start write there, and Daz Studio and Blender would not see it.
   Clients start their servers with few of the user's environment variables: a folder set for the whole of Windows
   also has to be in the client's own configuration (`--mailbox`, or its `env`), or the two ends use different folders.
-  Daz Studio's setting `DazBlenderBridge/Link` `mailbox` moves its end of the package transfer only.
 - **M2 Writing.** A message is written as `<name>.tmp` and renamed over `<name>`; readers take only names ending in
   `.json`. On Windows a rename, read or delete that fails with a sharing violation (a virus scanner or the other end
   holding the file) is retried for about 0.8 s.
@@ -59,7 +57,7 @@ Rules are numbered `M`; every rule is covered by a test that names it, in the cr
   and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its own inbox, when empty) when it stops. A
   presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and
   presences whose file name does not match their `pid` and `program.app`, and may remove stale ones. A process with
-  two listeners (one per plugin, until root plan items 70 and 71 make them one) names the second one's presence
+  two listeners (Blender with both extensions, until root plan item 71 makes them one) names the second one's presence
   `<app>-<pid>-<part>.json`, `<part>` being 1 to 20 lower-case letters (`packages`); each listener writes and removes
   only its own. A sender looks for a presence whose `actions` list what it wants done, not for a plugin's name.
 - **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with

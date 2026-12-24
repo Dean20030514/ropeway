@@ -213,22 +213,24 @@ One program, started once per client and app: `dbmcp.exe serve --app daz|blender
 
 ## DAZ Studio side
 
-The plugin `dsp_DazBlenderMCP.dll` (`daz/plugin`, Daz Studio 6.26 and later) is the listener (M4 to M15, and M17 in
-its `render_image`) in every Daz Studio that loads it. Its tools are DAZ Script (`daz/plugin/scripts/dbmcp_tools.dsa`, built into the DLL); the
-plugin runs that script once per request with the request as its argument and reads the result from a file the script
-writes (DAZ Script in 6.26 cannot hand a value back to C++). Rules D1 and D2 are checked live
+The plugin `dsp_Ropeway.dll` (`..\daz\plugin`, Daz Studio 6.26 and later; Ferry's packages and menu items are in it too
+since root plan item 70) is the listener (M4 to M15, and M17 in its `render_image`) in every Daz Studio that loads it.
+Its tools are DAZ Script (`..\daz\plugin\scripts\dbmcp_tools.dsa`, built into the DLL); the plugin runs that script once
+per request with the request as its argument and reads the result from a file the script writes (DAZ Script in 6.26
+cannot hand a value back to C++). Rules D1 and D2 are checked live
 (`cargo xtask accept daz 2`), D6 to D10 too (`cargo xtask accept daz 4a`), D11 with B13
 (`cargo xtask accept daz 5a`), D12 with B14 (`cargo xtask accept daz 5b`), D13 to D16 with S16
 (`cargo xtask accept daz 9b`), D17 with B19 (`cargo xtask accept daz 13`, `cargo xtask accept blender 13`), D11's
 clothing sent alone and simulation with B13's attaching (`cargo xtask accept daz 19`), D18 and D19 with D8's and
 D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialog (item 2's `--only modal`); D3
 to D19 also by `rust/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
-by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
+by `..\daz\plugin\tests\DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
 - **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` (or, while it is not set, its old
   name `DBMCP_LISTEN=0`) keeps the plugin from listening at all: no presence, no claims, nothing written into the
-  mailbox. `DBMCP_SCRIPTS=<folder>` runs `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the
-  repository's script). Test instances of DazBlenderBridge and DAZ汉化 set one of the two `LISTEN` names to 0 and the
+  mailbox, for Ferry's packages too. `ROPEWAY_TOOL_SCRIPTS=<folder>` (older name `DBMCP_SCRIPTS`) runs
+  `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the repository's script). Test instances of
+  DazBlenderBridge that test neither end of the transfer and DAZ汉化's set one of the two `LISTEN` names to 0 and the
   mailbox to a scratch folder; this side's own set only the mailbox.
 - **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
   It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
@@ -273,7 +275,7 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
   sizes, camera and draw style. A capture that is null or all black (25 sampled pixels at most 8 in every channel)
   gives `failed` instead of a black picture.
 - **D5 Raw DAZ Script.** `run_daz_script` is off at every start of Daz Studio. The user turns it on for the session
-  with the checkable menu item Connect > DazBlenderMCP > Allow AI Scripts (This Session); the setting lives in memory
+  with the checkable menu item Connect > Ropeway > Allow AI Scripts (This Session); the setting lives in memory
   only, and the item cannot turn on before the plugin has started. While off, the plugin answers `disabled` without
   running anything, and the server tells the user that only they can turn it on. When on, the code runs with a
   `print` that collects its output, inside one undo step named `DazBlenderMCP script` (kept when the code fails, so
@@ -354,8 +356,9 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
   `file` null, `seconds` 0). The settings are put back and the marker removed either way. Only Iray: `render_image`
   needs Iray's `Max Time` anyway.
 - **D11 Sending to Blender.** `export_to_blender` writes a DazBlenderBridge exchange package with DazBlenderBridge's own
-  exporter: `dbb_export.js` in the folder `DBB_SCRIPTS` names when it is set (as DazBlenderBridge's plugin finds it),
-  else `Scripts/DazBlenderBridge/dbb_export.js` in the native and built-in content directories; without it the call is
+  exporter: `dbb_export.js` in the folder `ROPEWAY_SCRIPTS` (older name `DBB_SCRIPTS`) names when it is set (as the
+  plugin finds the transfer's scripts), else `Scripts/Ropeway/dbb_export.js` in the native and built-in content
+  directories (`Scripts/DazBlenderBridge`, where Ferry before 0.5.0 put it, is not looked at); without it the call is
   `failed`, saying DazBlenderBridge is not installed, and so is it with Daz scripts older than DazBlenderBridge 0.2.0
   (the module's `PLUGIN_VERSION`, compared as dotted numbers; none counts as older), telling the user to install Ferry
   0.2.0 or later, which installs DazBlenderBridge's Daz scripts and Blender extension together; both before anything is

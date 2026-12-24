@@ -17,7 +17,7 @@
 use crate::live::client::Client;
 use crate::live::{Record, clip, get, is_error, normcase, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
     wait_until};
-use crate::{catalog, util};
+use crate::{catalog, daz_plugin, util};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
@@ -27,14 +27,15 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime};
 
-pub const INSTALLED: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_DazBlenderMCP.dll";
+/// Daz Studio's plugin (`daz_plugin::DLL`), one for both sides since root plan item 70.
+pub const INSTALLED: &str = r"C:\Program Files\DAZ 3D\DAZStudio6\plugins\dsp_Ropeway.dll";
 /// What the checks send through the mailbox themselves (rules M10, M13, M15, D1).
 pub fn sender() -> Value {
     json!({"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "check"})
 }
 
 pub fn built() -> PathBuf {
-    util::mcp().join("build").join("daz-plugin").join("Release").join("dsp_DazBlenderMCP.dll")
+    daz_plugin::built_in(&daz_plugin::build_folder())
 }
 
 /// The SHA-256 of the built plugin when the installed one is that build; else the exit code 2, said (installing it

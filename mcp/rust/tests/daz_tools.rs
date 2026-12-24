@@ -291,7 +291,7 @@ const SHOW: &str = "DSONCharacterShowLoadDlg";
 const PRESET: &str = "DSONCharacterLoadAsPreset";
 
 fn script() -> PathBuf {
-    common::repo().join("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa")
+    common::repo().with_file_name("daz").join("plugin").join("scripts").join("dbmcp_tools.dsa")
 }
 
 fn stub() -> PathBuf {
@@ -1431,17 +1431,17 @@ fn exists(path: &str) -> bool {
 #[test]
 fn test_export_to_blender() {
     let Some(t) = dsa() else { return };
-    // rule D11: DazBlenderBridge's own exporter writes the package, found through DBB_SCRIPTS or else in a content
+    // rule D11: DazBlenderBridge's own exporter writes the package, found through ROPEWAY_SCRIPTS or else in a content
     // directory; the folder is new or empty and outside the content directories; slider groups are matched by key;
     // the export runs under a busy cursor, cleared also when it fails; nothing goes into the undo history;
     // animation is passed on (false unless asked for)
     let tmp = t.folder();
     let (lib, scripts, out) = (format!("{tmp}/lib"), format!("{tmp}/scripts"), format!("{tmp}/out"));
-    for d in [format!("{lib}/Scripts/DazBlenderBridge"), scripts.clone(), out.clone(), format!("{tmp}/nolib"),
+    for d in [format!("{lib}/Scripts/Ropeway"), scripts.clone(), out.clone(), format!("{tmp}/nolib"),
               format!("{tmp}/noscripts")] {
         makedirs(&d);
     }
-    for d in [format!("{lib}/Scripts/DazBlenderBridge"), scripts.clone()] {
+    for d in [format!("{lib}/Scripts/Ropeway"), scripts.clone()] {
         touch(&format!("{d}/dbb_export.js"));
     }
     let objects = json!([{"id": "genesis9", "type": "figure", "label": "Genesis 9", "vertices": 25182, "morphs": 2, "hd": 0,
@@ -1465,8 +1465,8 @@ fn test_export_to_blender() {
     is_in!("import_daz_package", r.k("next"));
     let calls = got.k("bridge");
     same!(pluck(calls, "call"), ["require", "sliderGroups", "exportPackage"]);
-    same!(calls.i(0).k("file"), format!("{lib}/Scripts/DazBlenderBridge/dbb_export.js"));
-    same!(got.k("finds"), [{"path": "/Scripts/DazBlenderBridge/dbb_export.js", "dirTypes": 9}]);
+    same!(calls.i(0).k("file"), format!("{lib}/Scripts/Ropeway/dbb_export.js"));
+    same!(got.k("finds"), [{"path": "/Scripts/Ropeway/dbb_export.js", "dirTypes": 9}]);
     let export = calls.i(2);
     same!(json!([export.k("folder"), export.k("nodes"), export.k("morphs"), export.k("activeMorphs"), export.k("hd"),
                  export.k("sliders"), export.k("busyCursor")]),
@@ -1507,8 +1507,8 @@ fn test_export_to_blender() {
     is_in!("already imported", r.k("next"));
     same!(got.k("bridge").last_item().k("nodes"), ["Shirt"]);
 
-    // defaults: the selected nodes, a new folder in Daz Studio's documents folder; DBB_SCRIPTS comes first
-    let env = json!({"DBB_SCRIPTS": format!("{}\\", scripts.replace('/', "\\"))});
+    // defaults: the selected nodes, a new folder in Daz Studio's documents folder; ROPEWAY_SCRIPTS comes first
+    let env = json!({"ROPEWAY_SCRIPTS": format!("{}\\", scripts.replace('/', "\\"))});
     let got = t.ok("export_to_blender", json!({"active_morphs": true, "hd": true, "sliders": ["all"]}),
                    kw().x("env", env).with(&base));
     let r = parse(got.k("out").k("content").i(0).k("text"));
@@ -1519,6 +1519,12 @@ fn test_export_to_blender() {
     let export = got.k("bridge").i(2);
     same!(json!([export.k("nodes"), export.k("morphs"), export.k("activeMorphs"), export.k("hd"), export.k("sliders")]),
           [["Genesis9"], [], true, true, ["/Pose Controls/Head/Expressions", "/Pose Controls/Hands"]]);
+    // its old name DBB_SCRIPTS counts while the new one is not set
+    for (name, env) in [("old", json!({"DBB_SCRIPTS": scripts})),
+                        ("both", json!({"DBB_SCRIPTS": format!("{tmp}/noscripts"), "ROPEWAY_SCRIPTS": scripts}))] {
+        let got = t.ok("export_to_blender", json!({"folder": format!("{out}/{name}")}), kw().x("env", env).with(&base));
+        same_msg!(name; json!([got.k("bridge").i(0).k("file"), got.k("finds")]), [format!("{scripts}/dbb_export.js"), []]);
+    }
     mkdir(&format!("{out}/empty"));
     same!(t.text("export_to_blender", json!({"folder": format!("{out}/empty")}), kw().with(&base)).k("folder"),
           format!("{out}/empty"));
@@ -1548,12 +1554,18 @@ fn test_export_to_blender() {
     is_in!(concat!("nothing to export: give nodes, select a figure, prop, camera or light in Daz Studio, or set ",
                    "all_cameras or all_lights"), e.k("message"));
 
-    // DazBlenderBridge missing: from the content directories, and from a DBB_SCRIPTS without it
-    for extra in [json!({"content": {"dirs": [format!("{tmp}/nolib")], "loads": {}}}),
-                  json!({"env": {"DBB_SCRIPTS": format!("{tmp}/noscripts")}})] {
+    // DazBlenderBridge missing: from the content directories (Scripts/DazBlenderBridge there, from before root plan
+    // item 70, is not looked at), and from a folder a variable names without it
+    makedirs(&format!("{tmp}/nolib/Scripts/DazBlenderBridge"));
+    touch(&format!("{tmp}/nolib/Scripts/DazBlenderBridge/dbb_export.js"));
+    for (extra, words) in [
+            (json!({"content": {"dirs": [format!("{tmp}/nolib")], "loads": {}}}), "in the mapped content directories."),
+            (json!({"env": {"ROPEWAY_SCRIPTS": format!("{tmp}/noscripts")}}), "or in ROPEWAY_SCRIPTS ("),
+            (json!({"env": {"DBB_SCRIPTS": format!("{tmp}/noscripts")}}), "or in DBB_SCRIPTS (")] {
         let got = t.run_tool("export_to_blender", json!({"folder": format!("{out}/none")}), kw().with(&dict(&base, extra.clone())));
         same_msg!(extra; got.k("out").k("error").k("code"), "failed");
         is_in!("DazBlenderBridge is not installed", got.k("out").k("error").k("message"));
+        is_in!(words, got.k("out").k("error").k("message"));
         same!(json!([got.k("bridge"), got.k("cursor")]), [[], []]);
     }
     assert!(!exists(&format!("{out}/none")));
@@ -1574,10 +1586,10 @@ fn test_export_to_blender() {
 /// The folders and the exporter of the export tests that follow test_export_to_blender: lib, out.
 fn export_library(tmp: &str) -> (String, String) {
     let (lib, out) = (format!("{tmp}/lib"), format!("{tmp}/out"));
-    for d in [format!("{lib}/Scripts/DazBlenderBridge"), out.clone()] {
+    for d in [format!("{lib}/Scripts/Ropeway"), out.clone()] {
         makedirs(&d);
     }
-    touch(&format!("{lib}/Scripts/DazBlenderBridge/dbb_export.js"));
+    touch(&format!("{lib}/Scripts/Ropeway/dbb_export.js"));
     (lib, out)
 }
 
@@ -1798,11 +1810,11 @@ fn write_json(path: &str, value: &Value) {
 fn import_library(tmp: &str, more: &[&str]) -> (String, Vec<String>) {
     let lib = format!("{tmp}/lib");
     let more: Vec<String> = more.iter().map(|m| format!("{tmp}/{m}")).collect();
-    makedirs(&format!("{lib}/Scripts/DazBlenderBridge"));
+    makedirs(&format!("{lib}/Scripts/Ropeway"));
     for d in &more {
         makedirs(d);
     }
-    touch(&format!("{lib}/Scripts/DazBlenderBridge/dbb_import.js"));
+    touch(&format!("{lib}/Scripts/Ropeway/dbb_import.js"));
     (lib, more)
 }
 
@@ -1876,15 +1888,15 @@ fn test_load_from_blender() {
           [[format!("{}...[cut]", "w".repeat(300))], 1, []]);
     let calls = got.k("bridge");
     same!(pluck(calls, "call"), ["require", "readManifest", "loadPackage"]);
-    same!(got.k("finds"), [{"path": "/Scripts/DazBlenderBridge/dbb_import.js", "dirTypes": 9}]);
+    same!(got.k("finds"), [{"path": "/Scripts/Ropeway/dbb_import.js", "dirTypes": 9}]);
     let load = calls.i(2);
     same!(json!([load.k("manifest"), load.k("figure"), load.k("morphs"), load.k("pose"), load.k("maps"),
                  load.k("clothing"), load.k("busyCursor"), load.k("undo")]),
           [format!("{pkg}/manifest.json"), null, true, true, true, true, true, ["hold"]]);
     same!(json!([got.k("cursor"), got.k("undo")]), [["set", "clear"], ["hold", "DazBlenderMCP load_from_blender"]]);
 
-    // the figure and what to load are passed on; DBB_SCRIPTS comes first
-    let env = json!({"DBB_SCRIPTS": format!("{tmp}/lib/Scripts/DazBlenderBridge")});
+    // the figure and what to load are passed on; ROPEWAY_SCRIPTS comes first
+    let env = json!({"ROPEWAY_SCRIPTS": format!("{tmp}/lib/Scripts/Ropeway")});
     let got = t.ok("load_from_blender", json!({"manifest": format!("{pkg}/manifest.json"), "figure": "Genesis 9", "pose": false,
                                                "clothing": false}), kw().x("env", env).with(&base));
     let load = got.k("bridge").i(2);
@@ -1922,7 +1934,7 @@ fn test_load_from_blender() {
     let got = t.run_tool("load_from_blender", json!({"manifest": pkg}),
                          kw().with(&dict(&base, json!({"content": {"dirs": [format!("{tmp}/nolib")]}}))));
     same!(got.k("out").k("error").k("code"), "failed");
-    is_in!("no Scripts/DazBlenderBridge/dbb_import.js", got.k("out").k("error").k("message"));
+    is_in!("no Scripts/Ropeway/dbb_import.js", got.k("out").k("error").k("message"));
     same!(json!([got.k("bridge"), got.k("cursor"), got.k("undo")]), [[], [], []]);
 
     // the loader fails (an asset, or all of it): the undo hold is cancelled, the cursor cleared, the files Daz
@@ -2190,11 +2202,11 @@ fn test_bridge_version() {
     // install Ferry 0.2.0 or later
     let tmp = t.folder();
     let (lib, out, pkg) = (format!("{tmp}/lib"), format!("{tmp}/out"), format!("{tmp}/pkg"));
-    for d in [format!("{lib}/Scripts/DazBlenderBridge"), out.clone(), pkg.clone()] {
+    for d in [format!("{lib}/Scripts/Ropeway"), out.clone(), pkg.clone()] {
         makedirs(&d);
     }
     for name in ["dbb_export.js", "dbb_import.js"] {
-        touch(&format!("{lib}/Scripts/DazBlenderBridge/{name}"));
+        touch(&format!("{lib}/Scripts/Ropeway/{name}"));
     }
     write_json(&format!("{pkg}/manifest.json"),
                &json!({"format": "dazblender-exchange", "format_version": "0.11", "direction": "blender_to_daz",
@@ -2202,7 +2214,7 @@ fn test_bridge_version() {
     let calls = json!({"export_to_blender": "exportPackage", "load_from_blender": "readManifest"});
     for (tool, args) in [("export_to_blender", json!({"folder": format!("{out}/new")})),
                          ("load_from_blender", json!({"manifest": pkg}))] {
-        let module = format!("{lib}/Scripts/DazBlenderBridge/{}",
+        let module = format!("{lib}/Scripts/Ropeway/{}",
                              if tool == "export_to_blender" { "dbb_export.js" } else { "dbb_import.js" });
         for (version, words) in [(json!("0.1.9"), "are version 0.1.9;"), (json!("0.1.10"), "are version 0.1.10;"),
                                  (Value::Null, "have no version;"), (json!("dev"), "are version dev;")] {
@@ -3070,12 +3082,12 @@ fn literal_names(body: &str) -> Vec<String> {
 #[test]
 fn test_plugin_tool_names() {
     // rule M15: the plugin's presence lists exactly the tools the server sends to Daz Studio
-    let path = common::repo().join("daz").join("plugin").join("src").join("DbmcpPlugin.cpp");
+    let path = common::repo().with_file_name("daz").join("plugin").join("src").join("RopewayPlugin.cpp");
     // read as Python's text mode did, with universal newlines
-    let source = fs::read_to_string(&path).expect("reading DbmcpPlugin.cpp").replace("\r\n", "\n").replace('\r', "\n");
+    let source = fs::read_to_string(&path).expect("reading RopewayPlugin.cpp").replace("\r\n", "\n").replace('\r', "\n");
     let found = tool_names_body(&source);
     let raw_name = raw_tool_name(&source);
-    assert!(found.is_some() && raw_name.is_some(), "toolNames() or kRawTool not found in DbmcpPlugin.cpp");
+    assert!(found.is_some() && raw_name.is_some(), "toolNames() or kRawTool not found in RopewayPlugin.cpp");
     let (Some(body), Some(raw)) = (found, raw_name) else { unreachable!() };
     let names = literal_names(body);
     is_in!("kRawTool", body);

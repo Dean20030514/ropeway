@@ -11,13 +11,13 @@
 //! work/blender-runs/item5b-*), naming the packages Blender sent and their temporary content directory (inside that
 //! run's folder; no Daz maps it). Needs the built plugin installed: it refuses to run against another copy. Each run
 //! goes through daz-run with tests/daz/item5a_scene.dsa and the check `accept daz-check 5b`:
-//!   main (instance McItem5b): DBB_SCRIPTS is DazBlenderBridge's Daz scripts (--bridge, default ..\bridge,
-//!       daz/Scripts/DazBlenderBridge); Genesis 9 is read from the user's content library, never written there; the
+//!   main (instance McItem5b): ROPEWAY_SCRIPTS is DazBlenderBridge's Daz scripts (the repository's daz/scripts, or a
+//!       --bridge snapshot's from before root plan item 70); Genesis 9 is read from the user's content library, never written there; the
 //!       clothing is saved into the handoff's content directory (what an earlier Daz run saved there is removed first).
-//!   missing (instance McItem5bNone): DBB_SCRIPTS is a folder without them; load_from_blender says so.
+//!   missing (instance McItem5bNone): ROPEWAY_SCRIPTS is a folder without them; load_from_blender says so.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real profile and DazScriptServer's settings and
 //! token file are unchanged, and the instance folder and key are gone. --repo-scripts runs the repository's tool script
-//! (DBMCP_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
+//! (ROPEWAY_TOOL_SCRIPTS) instead of the DLL's built-in copy (not for the final acceptance). Writes
 //! work/daz-runs/item5b-<time>.json; exit 0 = everything passed, 3 = a Daz is open (never closed here).
 //!
 //! The check, with the run's job.json (its handoff: the packages Blender sent, their content directory and the Daz

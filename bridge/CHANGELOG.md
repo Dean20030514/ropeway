@@ -2,10 +2,13 @@
 
 版本号同时适用于 DAZ 端脚本、DAZ 端插件和 Blender 扩展：两边请用同一个发布包安装。交换包格式有自己的版本号（`format/SPEC.md`“Versions”）。
 
-## 未发布
+## 0.5.0（未发布）
 
+- DAZ 插件和 DazBlenderMCP 的合成一个 `dsp_Ropeway.dll`，取代 `dsp_DazBlenderBridge.dll` 和 `dsp_DazBlenderMCP.dll`：两个产品装的是同一个文件，菜单项和自动载入不变，另带 DazBlenderMCP 的 AI 工具（要装了它才用得上）。旧插件不能和它同时装着：安装时碰到会停下来写明是哪一个，先用当初的发布包的 `uninstall.cmd` 卸掉。
+- DAZ 脚本换到内容目录的 `Scripts\Ropeway`（以前是 `Scripts\DazBlenderBridge`），内容库里也在 Scripts > Ropeway 下。换脚本文件夹的环境变量改名 `ROPEWAY_SCRIPTS`，旧名 `DBB_SCRIPTS` 还认。
+- 去掉 DAZ 端一个没有界面的设置（`DazBlenderBridge/Link` 里的 `mailbox`）：换信箱位置只用两边都认的环境变量 `ROPEWAY_MAILBOX`。
 - 一键互传的信箱换到用户文件夹下的 `.ropeway\mailbox`（以前在系统临时文件夹下的 `DazBlenderBridge\mailbox`），和 DazBlenderMCP 共用一个文件夹、一套规则。DAZ 和 Blender 两边要一起更新：新旧版本互相看不见，会提示对方没在接收。换信箱位置的环境变量改名 `ROPEWAY_MAILBOX`，旧名 `DBB_MAILBOX` 还认。
-- DAZ 插件里的信箱代码改用 Rust 写成，DLL 从约 108 KB 变成约 666 KB。
+- DAZ 插件里的信箱代码改用 Rust 写成，合并后的 DLL 约 738 KB（原来 Ferry 的约 108 KB，DazBlenderMCP 的约 177 KB）。
 
 ## 0.4.0
 

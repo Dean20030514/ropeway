@@ -5,16 +5,16 @@
 
 // The plugin's menu items (plan item 11.1): File > Send To > "Send to Blender..." and "Load from Blender...".
 // Records the two actions (text, group, default menu), where they sit in the main menu, and what triggering them does
-// before and after the job's content directory (a copy of Scripts/DazBlenderBridge, as install.cmd leaves it) is
-// mapped for this session only. Daz runs with -noPrompt, so a found script is logged, not run (DbbActions.cpp); the
+// before and after the job's content directory (with Scripts/Ropeway, as install.cmd leaves it) is mapped for this
+// session only. Daz runs with -noPrompt, so a found script is logged, not run (DbbActions.cpp); the
 // plugin's own lines go to the log, which `accept menu` reads after Daz closed.
-// The job runs without DBB_SCRIPTS ("scripts": "content"), so the plugin looks in the content directories.
+// The job runs without ROPEWAY_SCRIPTS ("scripts": "content"), so the plugin looks in the content directories.
 // Run: cargo xtask accept menu   (prepares the content directory and the job, runs this, checks the result)
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
     const out = { ok: false, cases: {}, errors: {} };
     const NAMES = ["DbbSendToBlenderAction", "DbbLoadFromBlenderAction"];
-    const SCRIPT = "/Scripts/DazBlenderBridge/Load from Blender.dsa";
+    const SCRIPT = "/Scripts/Ropeway/Load from Blender.dsa";
 
     function readJob() {
         const f = new DzFile(dir + "/job.json");
@@ -24,7 +24,7 @@
         return j;
     }
     const job = readJob();
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     function step(name, fn) {
         try {
@@ -94,11 +94,13 @@
         return r;
     });
 
-    // the plugin refreshes every 5 s: once it finds Load from Blender.dsa it listens on the run's mailbox
+    // the plugin looks every 5 s: once it finds Load from Blender.dsa, its presence in the run's mailbox offers packages
     step("listening", function () {
         settle(7000);
         const presence = new DzDir(job.mailbox + "/presence");
-        return { presence: presence.exists() ? presence.entryList(["daz-*.json"], DzDir.Files).map(String) : [] };
+        const files = presence.exists() ? presence.entryList(["daz-*.json"], DzDir.Files).map(String) : [];
+        const said = files.length === 1 ? JSON.parse(dbb.readText(job.mailbox + "/presence/" + files[0])) : {};
+        return { presence: files, actions: said.actions || [] };
     });
 
     out.ok = Object.keys(out.errors).length === 0;

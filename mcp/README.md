@@ -6,7 +6,7 @@
 
 ## 状态
 
-0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过，Blender 5.3.1、5.2.6 出来后又分别在 5.3.1、5.2.6 上重跑了主要的验收。还没公开发布。正在做的 0.3.0 两边各加两个工具（表里标着 0.3.0），还在实测。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
+0.2.0：DAZ 端 22 个工具、Blender 端 23 个，每个都在独立的 DAZ Studio 6.26 实例和 Blender 5.2.5、5.3.0 的临时配置里实测验收过，Blender 5.3.1、5.2.6 出来后又分别在 5.3.1、5.2.6 上重跑了主要的验收。还没公开发布。正在做的 0.5.0 两边各加两个工具（表里标着 0.5.0），还在实测。各版本的改动见 [`CHANGELOG.md`](CHANGELOG.md)，规划和每项的验收记录见 [`docs/ai/agents/plan.md`](docs/ai/agents/plan.md)。
 
 ## 工具
 
@@ -21,13 +21,13 @@
 | `get_scene_summary` | 按树的顺序列出场景里的节点：人物、道具、相机、灯光、组，骨骼只计数。 |
 | `get_node_details` | 一个节点的父子、变换、对象和属性（默认只列改过的）。 |
 | `capture_viewport` | 截视口画面，按 `max_size` 缩小后返回图片。 |
-| `run_daz_script` | 执行一段 DAZ Script，整段一步撤销。默认关，要你在 DAZ 菜单 Connect > DazBlenderMCP 里自己打开，只管本次运行。 |
+| `run_daz_script` | 执行一段 DAZ Script，整段一步撤销。默认关，要你在 DAZ 菜单 Connect > Ropeway 里自己打开，只管本次运行。 |
 | `search_content` | 在内容库里按路径里的词搜 `.duf` 素材，可按种类筛；在服务器里跑，不占 DAZ。 |
 | `load_content` | 合并载入素材，或把姿势、表情、角色预设套到指定节点。 |
 | `set_properties` | 一次改多个属性，按内部名找，超出限位的值夹到限位。 |
 | `set_keyframes` | 给数字属性（形变、骨骼旋转、位移等）在指定帧打关键帧，或删掉一段帧里的关键帧；可一起设帧率、动画范围和当前帧，插值默认 TCB，可选线性、常量。 |
-| `find_properties` | 按词找属性（标签、内部名、分组、形变所在的修改器名），给出能交给 `set_properties`、`set_keyframes` 的写法。（0.3.0） |
-| `set_surface` | 查看、修改材质表面的数值、颜色和贴图，一步撤销。（0.3.0） |
+| `find_properties` | 按词找属性（标签、内部名、分组、形变所在的修改器名），给出能交给 `set_properties`、`set_keyframes` 的写法。（0.5.0） |
+| `set_surface` | 查看、修改材质表面的数值、颜色和贴图，一步撤销。（0.5.0） |
 | `create_node` | 加相机、聚光灯、点光源、平行光或空节点；聚光灯和点光源开好光度模式。 |
 | `frame_camera` | 让相机对准、框住指定节点，可让视口透过它看；灯光只转向。 |
 | `render_image` | 用 Iray 渲染到新的 PNG 或 JPEG，默认限时 20 秒，最多 1 小时，用户的渲染设置不变。 |
@@ -52,8 +52,8 @@
 | `set_keyframes` | 按 RNA 路径在指定帧打关键帧（变换、骨骼、形态键、灯光相机等），或删掉一段帧里的关键帧；可一起设帧率、帧范围和当前帧，插值可选贝塞尔、线性、常量。 |
 | `rename_items` | 成对批量改名（物体、数据、材质、集合），可先预览。 |
 | `set_material` | 新建或复用一个 Principled BSDF 材质并指定给物体。 |
-| `edit_shader` | 查看或补丁式修改材质的着色节点，先在副本上试，全部成功才改。（0.3.0） |
-| `set_modifiers` | 加、改、删、排序修改器，或应用一个修改器（先预览，再确认）。（0.3.0） |
+| `edit_shader` | 查看或补丁式修改材质的着色节点，先在副本上试，全部成功才改。（0.5.0） |
+| `set_modifiers` | 加、改、删、排序修改器，或应用一个修改器（先预览，再确认）。（0.5.0） |
 | `frame_camera` | 让相机对准、框住指定物体，可设成场景相机；灯光只转向。 |
 | `render_image` | 用 EEVEE、Cycles 或 Workbench 渲染到新的 PNG 或 JPEG，Cycles 默认限时 20 秒，最多 1 小时，场景的渲染设置不变。 |
 | `check_scene` | 只读检查：没人用的数据、缺材质、缺失或绝对路径的文件、没应用的缩放、重名、非流形网格。 |
@@ -72,7 +72,7 @@
 
 下载发布包 `DazBlenderMCP-<版本>.zip`，解压后关掉 DAZ Studio 和 Blender，双击 `install.cmd`。它把服务器装到 `%USERPROFILE%\.dazblendermcp`，登记到本机的 Claude Code、Claude 桌面版、Codex、Cursor（Grok Build）和 dsh（名字 `daz` 和 `blender`），给 Blender 5.2 起的各版本装上扩展，把插件复制进 DAZ Studio（会弹一次 UAC）。连不上时双击 `status.cmd` 自检，它只读，逐项说哪里不对、怎么修。卸载运行 `uninstall.cmd`。详细说明、参数和手动登记见 [`docs/安装与使用.md`](docs/安装与使用.md)（发布包里也有一份）。
 
-在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.3.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。套动作的 `apply_motion` 还要 Ferry 的动作模块（它的第 27 项，0.4.0 里还没有）。
+在 DAZ 和 Blender 之间送人物、姿势和动画的工具（`export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender`、两个 `send_to_*`）另外要装 Ferry 0.5.0 或更新（GitHub 上的 ferry-3d 仓库，即 DazBlenderBridge），用它的发布包把 DAZ 和 Blender 两边一起装好。套动作的 `apply_motion` 用的是 Ferry 的动作模块（它的第 27 项，0.5.0 起有）。
 
 - 规划：[`docs/ai/agents/plan.md`](../docs/ai/agents/plan.md)（仓库根目录，两边一份）
 - 通道规格（英文）：[`protocol/SPEC.md`](protocol/SPEC.md)

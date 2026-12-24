@@ -15,9 +15,10 @@
 //! there, any run's: one fails the run.
 //!
 //! Daz starts with ROPEWAY_MAILBOX and its two old names set to the job's "mailbox" or <run folder>\mailbox, never the
-//! user's, and DBB_SCRIPTS so that the DazBlenderBridge plugin listens only for a job with "plugin": true (unset for a
-//! job with "scripts": "content": the plugin then looks in the content directories); and with ROPEWAY_LISTEN=0 (and its
-//! old name), so the sibling DazBlenderMCP plugin stays off.
+//! user's. The Ropeway plugin listens there only for a job with "plugin": true (ROPEWAY_SCRIPTS is then the
+//! repository's Daz scripts) or "scripts": "content" (ROPEWAY_SCRIPTS is not set: it looks in the content directories,
+//! as for a user); for every other job ROPEWAY_LISTEN is 0 and ROPEWAY_SCRIPTS names a missing folder. Each variable is
+//! set under its old name too.
 
 use crate::util;
 use daz_run::{Cleanup, Run, Side};
@@ -41,7 +42,7 @@ pub const SIDE: Side = Side {
 };
 
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {
-    job_environment(run.job, run.run_dir, run.root, summary)
+    job_environment(run.job, run.run_dir, summary)
 }
 
 /// A JSON value's truth as PowerShell's `if ($x)` reads it.
@@ -57,11 +58,11 @@ fn truthy(v: Option<&Value>) -> bool {
 }
 
 /// The environment Daz and the --then check get, from the job; notes go into `summary`.
-pub fn job_environment(job: &Value, run_dir: &Path, repo: &Path, summary: &mut Map<String, Value>)
+fn job_environment(job: &Value, run_dir: &Path, summary: &mut Map<String, Value>)
     -> (Vec<(String, OsString)>, Vec<String>) {
     let mut set: Vec<(String, OsString)> = Vec::new();
     let mut unset: Vec<String> = Vec::new();
-    // A test Daz never listens on, or takes requests from, the user's mailbox: the plugins and dbb_link.js get the job's
+    // A test Daz never listens on, or takes requests from, the user's mailbox: the plugin and dbb_link.js get the job's
     // "mailbox" when it names one, else <run folder>\mailbox.
     let mailbox: OsString = match job.get("mailbox") {
         Some(Value::String(m)) if !m.is_empty() => m.into(),
@@ -69,25 +70,25 @@ pub fn job_environment(job: &Value, run_dir: &Path, repo: &Path, summary: &mut M
     };
     summary.insert("mailbox".into(), json!(mailbox.to_string_lossy()));
     set.extend(util::mailbox_env(Path::new(&mailbox)));
-    // The plugin (when installed) listens only while it finds Load from Blender.dsa, and DBB_SCRIPTS overrides where
-    // it looks: the repository's scripts for a job with "plugin": true, else a folder that does not exist, so it stays
-    // silent and the job's own steps take every request. A job with "scripts": "content" leaves DBB_SCRIPTS unset: the
-    // plugin and its menu items then look in the content directories, as for a user (plan item 11).
-    if job.get("scripts").and_then(Value::as_str) == Some("content") {
-        unset.push("DBB_SCRIPTS".into());
+    // Where the plugin (when installed) and its menu items find the scripts: the repository's for a job with "plugin":
+    // true, else a folder that does not exist. A job with "scripts": "content" leaves the variables unset: they then
+    // look in the content directories, as for a user (plan item 11). In every other job the plugin does not listen, so
+    // the job's own steps take every request.
+    let content = job.get("scripts").and_then(Value::as_str) == Some("content");
+    let plugin = truthy(job.get("plugin"));
+    if content {
+        unset.extend(util::SCRIPTS.map(String::from));
         summary.insert("pluginScripts".into(), json!("content directories"));
     } else {
-        let scripts = if truthy(job.get("plugin")) {
-            repo.join("daz").join("Scripts").join("DazBlenderBridge")
-        } else {
-            run_dir.join("no-plugin")
-        };
+        let scripts = if plugin { util::daz_scripts() } else { run_dir.join("no-plugin") };
         summary.insert("pluginScripts".into(), json!(scripts.to_string_lossy()));
-        set.push(("DBB_SCRIPTS".into(), scripts.into()));
+        set.extend(util::SCRIPTS.map(|name| (name.to_string(), scripts.clone().into())));
     }
-    // The sibling DazBlenderMCP's plugin (dsp_DazBlenderMCP.dll, when installed) does not listen at all: no presence,
-    // no claims.
-    set.extend(util::LISTEN.map(|name| (name.to_string(), "0".into())));
+    if content || plugin {
+        unset.extend(util::LISTEN.map(String::from));
+    } else {
+        set.extend(util::LISTEN.map(|name| (name.to_string(), "0".into())));
+    }
     (set, unset)
 }
 
@@ -97,24 +98,33 @@ mod tests {
 
     #[test]
     fn the_job_decides_mailbox_and_scripts() {
-        let (run, repo) = (Path::new("R"), Path::new("Repo"));
+        let run = Path::new("R");
         let get = |set: &[(String, OsString)], k: &str| set.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let mut s = Map::new();
-        let (set, unset) = job_environment(&json!({}), run, repo, &mut s);
+        let (set, unset) = job_environment(&json!({}), run, &mut s);
         let mailboxes = |set: &[(String, OsString)]| {
             ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"].map(|name| get(set, name).unwrap_or_default())
         };
         assert_eq!(mailboxes(&set), ["mailbox"; 3].map(|m| OsString::from(run.join(m))));
-        assert_eq!(get(&set, "DBB_SCRIPTS"), Some(run.join("no-plugin").into()));
-        assert_eq!(get(&set, "ROPEWAY_LISTEN"), Some("0".into()));
-        assert_eq!(get(&set, "DBMCP_LISTEN"), Some("0".into()));
+        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
+            assert_eq!(get(&set, name), Some(run.join("no-plugin").into()), "{name}");
+        }
+        for name in ["ROPEWAY_LISTEN", "DBMCP_LISTEN"] {
+            assert_eq!(get(&set, name), Some("0".into()), "{name}");
+        }
         assert!(unset.is_empty());
-        let (set, _) = job_environment(&json!({"plugin": true, "mailbox": "C:/m"}), run, repo, &mut s);
+        // a job with the plugin: it listens (a value inherited from the caller's environment must not stop it)
+        let (set, unset) = job_environment(&json!({"plugin": true, "mailbox": "C:/m"}), run, &mut s);
         assert_eq!(mailboxes(&set), ["C:/m"; 3].map(OsString::from));
-        assert_eq!(get(&set, "DBB_SCRIPTS"), Some(repo.join("daz").join("Scripts").join("DazBlenderBridge").into()));
-        let (set, unset) = job_environment(&json!({"scripts": "content", "mailbox": ""}), run, repo, &mut s);
-        assert_eq!(get(&set, "DBB_SCRIPTS"), None);
-        assert_eq!(unset, ["DBB_SCRIPTS"]);
+        for name in ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"] {
+            let scripts = get(&set, name).unwrap();
+            assert!(Path::new(&scripts).join("Load from Blender.dsa").is_file(), "{name}: {scripts:?}");
+        }
+        assert_eq!((get(&set, "ROPEWAY_LISTEN"), get(&set, "DBMCP_LISTEN")), (None, None));
+        assert_eq!(unset, ["ROPEWAY_LISTEN", "DBMCP_LISTEN"]);
+        let (set, unset) = job_environment(&json!({"scripts": "content", "mailbox": ""}), run, &mut s);
+        assert_eq!((get(&set, "ROPEWAY_SCRIPTS"), get(&set, "DBB_SCRIPTS")), (None, None));
+        assert_eq!(unset, ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS", "ROPEWAY_LISTEN", "DBMCP_LISTEN"]);
         assert_eq!(mailboxes(&set), ["mailbox"; 3].map(|m| OsString::from(run.join(m))));
         assert_eq!(s["pluginScripts"], "content directories");
     }

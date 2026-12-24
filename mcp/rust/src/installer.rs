@@ -9,7 +9,8 @@
 //! Each step changes only what it owns:
 //! - the registrations named `daz` and `blender`. An older registration under the same name, such as DazScriptServer's
 //!   daz-mcp-server or this project's Python server, is replaced (user decision 2026-12-07).
-//! - the extension `dazblender_mcp`, the plugin `dsp_DazBlenderMCP.dll`, and `~/.dazblendermcp`.
+//! - the extension `dazblender_mcp`, the plugin `dsp_Ropeway.dll`, and `~/.dazblendermcp`. Ferry installs the same
+//!   plugin (root plan item 70); it is refused while one of the two DLLs it replaced is there.
 //!
 //! Configuration files:
 //! - A file is backed up before its first change of the day.
@@ -37,14 +38,17 @@ pub const NAMES: [&str; 2] = ["daz", "blender"]; // the registered server names,
 const EXE: &str = "dbmcp.exe";
 const OLD_SERVER_SCRIPT: &str = "dbmcp_server.py"; // the Python server, 0.2.0 and earlier
 const EXT_ID: &str = "dazblender_mcp";
-pub const DLL: &str = "dsp_DazBlenderMCP.dll";
+pub const DLL: &str = "dsp_Ropeway.dll";
+/// The two plugins it replaced (Ferry's and ours, 0.4.0 and 0.2.0): Daz Studio cannot have them beside it, they
+/// register the same actions and answer the same requests. Until root plan item 72 their own uninstallers go first.
+const OLD_DLLS: [&str; 2] = ["dsp_DazBlenderBridge.dll", "dsp_DazBlenderMCP.dll"];
 const MIN_BLENDER: (u32, u32) = (5, 2);
 const TOOL_TIMEOUT_S: i128 = 120; // the server answers a call within about 50 s; longer ones become jobs (SPEC.md S17)
 pub const BEGIN: &str = "# >>> DazBlenderMCP: written by its installer, removed by uninstall.cmd";
 pub const END: &str = "# <<< DazBlenderMCP";
 const FERRY_LEAST: [u128; 3] = [0, 2, 0]; // Ferry for the link tools
 const FERRY_UPDATES: [u128; 3] = [0, 3, 0]; // for send_to_blender's `update`
-pub const FERRY_SCRIPT: &str = r"Scripts\DazBlenderBridge\dbb_export.js"; // in a Daz content directory
+pub const FERRY_SCRIPT: &str = r"Scripts\Ropeway\dbb_export.js"; // in a Daz content directory
 const SAC_KEY: &str = r"SYSTEM\CurrentControlSet\Control\CI\Policy"; // Smart App Control's state (HKLM)
 const CI_LOG: &str = "Microsoft-Windows-CodeIntegrity/Operational"; // Windows' Code Integrity events (plan item 29b)
 const CI_BLOCKED: u32 = 3077; // "did not meet the signing level requirements or violated code integrity policy"
@@ -1631,6 +1635,17 @@ fn daz_guard(env: &Env) -> Step<()> {
     Ok(())
 }
 
+/// What to say about the old plugins in `plugins`, when there is one, and what to do.
+fn old_plugins(plugins: &Path) -> Option<(String, &'static str)> {
+    let there: Vec<&str> = OLD_DLLS.into_iter().filter(|name| plugins.join(name).is_file()).collect();
+    (!there.is_empty()).then(|| {
+        (
+            format!("{} 里还有旧插件 {}，不能和 {DLL} 同时装着", show(plugins), there.join("、")),
+            "用当初装它的那个发布包的 uninstall.cmd 卸掉旧插件，再运行这个发布包的 install.cmd",
+        )
+    })
+}
+
 type Elevate<'a> = &'a dyn Fn(&str) -> Result<Option<u32>, u32>;
 
 /// What `done` says, unless Windows refused it: then the same through `cmd.exe <parameters>` with administrator
@@ -1667,6 +1682,9 @@ pub fn install_daz_with(
     if !src.is_file() {
         return refused(format!("发布包里没有 daz\\{DLL}"));
     }
+    if let Some((what, next)) = old_plugins(plugins) {
+        return refused(format!("{what}：{next}"));
+    }
     let dst = plugins.join(DLL);
     if dst.is_file() && same_bytes(&dst, &src) {
         return Ok(vec![format!("{} 已是这个版本", show(&dst))]);
@@ -1691,8 +1709,9 @@ pub fn uninstall_daz_with(
     elevate: Elevate,
 ) -> Step<Vec<String>> {
     let dst = plugins.join(DLL);
+    let old = old_plugins(plugins).map(|(what, _)| format!("{what}；它要用当初装它的那个发布包的 uninstall.cmd 卸掉"));
     if !dst.is_file() {
-        return Ok(Vec::new());
+        return Ok(old.into_iter().collect());
     }
     daz_guard(env)?;
     let parameters = format!("/c del /f /q \"{}\"", show(&dst));
@@ -1700,7 +1719,8 @@ pub fn uninstall_daz_with(
     if dst.is_file() {
         return refused(format!("{} 没有删掉", show(&dst)));
     }
-    Ok(vec![show(&dst)])
+    let shared = "Ferry 用的也是这个插件：还要用它时，重新运行它的 install.cmd".to_string();
+    Ok([show(&dst), shared].into_iter().chain(old).collect())
 }
 
 // ---- the server and the record ---------------------------------------------------------------------------------------
@@ -2193,15 +2213,19 @@ fn ferry_in_daz(env: &Env) -> Option<(String, PathBuf)> {
 }
 
 fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Option<&str>) {
-    let dst = match daz_plugins(env, daz_dir) {
-        Ok(p) => p.join(DLL),
+    let plugins = match daz_plugins(env, daz_dir) {
+        Ok(p) => p,
         Err(Refused(e) | Skipped(e)) => {
             report.add(Kind::Skip, format!("DAZ Studio：{e}"), &[]);
             return;
         }
     };
+    let dst = plugins.join(DLL);
+    let old = old_plugins(&plugins);
     let src = package.map(|p| p.join("daz").join(DLL)).filter(|s| s.is_file());
-    if !dst.is_file() {
+    if let Some((what, next)) = old {
+        report.fail(format!("DAZ Studio 插件：{what}"), format!("关掉 DAZ Studio，{next}"));
+    } else if !dst.is_file() {
         report.fail(format!("DAZ Studio 插件：没有安装（{}）", show(&dst)), "关掉 DAZ Studio 后运行 install.cmd");
     } else if src.as_ref().is_some_and(|s| !same_bytes(s, &dst)) {
         report.fail(
@@ -2224,7 +2248,7 @@ fn check_daz(env: &Env, report: &mut Report, package: Option<&Path>, daz_dir: Op
         report,
         &where_,
         found.as_ref().map(|(v, _)| v.as_str()),
-        "装 Ferry 0.3.0 或更新的版本（它把 DAZ 脚本和 Blender 扩展一起装好）",
+        "装 Ferry 0.5.0 或更新的版本（它把 DAZ 脚本和 Blender 扩展一起装好）",
     );
 }
 
@@ -2911,7 +2935,9 @@ model = \"gpt-6-mini\"
         env.running = Some(BTreeSet::new());
         assert!(install_daz(&env, &package, &home).is_ok());
         assert!(home.join(DLL).is_file());
-        assert_eq!(uninstall_daz(&env, &home).unwrap(), vec![show(&home.join(DLL))]);
+        let notes = uninstall_daz(&env, &home).unwrap();
+        assert_eq!(notes, [show(&home.join(DLL)), "Ferry 用的也是这个插件：还要用它时，重新运行它的 install.cmd".into()]);
+        assert!(!home.join(DLL).exists());
         for d in [home, package] {
             fs::remove_dir_all(d).unwrap();
         }
@@ -3019,7 +3045,7 @@ model = \"gpt-6-mini\"
     #[test]
     fn code_integrity_blocks_are_read_from_their_xml() {
         // plan item 29b
-        let file = r"\Device\HarddiskVolume3\Program Files\DAZ 3D &amp; co\plugins\dsp_DazBlenderMCP.dll";
+        let file = r"\Device\HarddiskVolume3\Program Files\DAZ 3D &amp; co\plugins\dsp_Ropeway.dll";
         let at = UNIX_EPOCH + Duration::new(1_796_963_702, 123_456_700); // 2026-12-11 is day 20798
         for q in ['\'', '"'] {
             let block =
@@ -3028,7 +3054,7 @@ model = \"gpt-6-mini\"
                 block,
                 Some(CiBlock {
                     time: Some(at),
-                    file: r"\Device\HarddiskVolume3\Program Files\DAZ 3D & co\plugins\dsp_DazBlenderMCP.dll".into(),
+                    file: r"\Device\HarddiskVolume3\Program Files\DAZ 3D & co\plugins\dsp_Ropeway.dll".into(),
                     policy: "VerifiedAndReputableDesktop".into()
                 })
             );

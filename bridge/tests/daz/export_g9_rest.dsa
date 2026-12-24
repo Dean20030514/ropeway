@@ -4,7 +4,7 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Plan item 8.4 acceptance, step 1 of 4: loads Genesis 9 (read only), sets every bone channel to 0 and exports it with
-// daz/Scripts/DazBlenderBridge/dbb_export.js into <run folder>/pkg-rest, for tests/blender/make_clothing_g9.py to make
+// daz/scripts/dbb_export.js into <run folder>/pkg-rest, for tests/blender/make_clothing_g9.py to make
 // clothing around. Everything is written into the run folder (work/, not committed).
 // Run: cargo xtask daz-run --script tests\daz\export_g9_rest.dsa --instance ClothFig --timeout 600
 (function () {
@@ -14,7 +14,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out);
 

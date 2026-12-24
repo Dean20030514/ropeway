@@ -1,7 +1,8 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 // "Blender to Daz" loader: brings the morphs, shape presets, pose presets, displacement maps, clothing and cameras of
 // a blender_to_daz package (format/SPEC.md, format 0.12) into the current scene.
@@ -1418,6 +1419,6 @@ module.exports = {
     smoother: smoother, // for tests: a node's mesh smoothing modifier
     smoothingOf: smoothingOf, // and what it holds
     smoothClothing: smoothClothing, // for tests: the smoothing a fitted item gets
-    PLUGIN_VERSION: "0.4.0",
+    PLUGIN_VERSION: "0.5.0",
     FORMAT_VERSION: FORMAT_VERSION, // the exchange format version this loader reads (DazBlenderMCP checks it)
 };

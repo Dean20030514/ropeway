@@ -6,23 +6,24 @@
 //! `accept menu` (plan item 11.1), live: the plugin's menu items File > Send To > Send to Blender... / Load from
 //! Blender... in one isolated Daz instance. (was tests/menu_actions.py)
 //!
-//! Without --content, copies the repository's Daz scripts into work/menu-actions/<time>/content/Scripts/DazBlenderBridge
-//! (the layout install.cmd leaves in a content directory). Runs tests/daz/menu_actions.dsa through daz-run with
-//! "scripts": "content" (no DBB_SCRIPTS: the plugin and its menu items look in the content directories, as for a user)
-//! and a test mailbox, then checks result.json and, after Daz closed, the plugin's lines in the copied log:
+//! Without --content, copies the repository's Daz scripts into work/menu-actions/<time>/content/Scripts/Ropeway (the
+//! layout install.cmd leaves in a content directory). Runs tests/daz/menu_actions.dsa through daz-run with "scripts":
+//! "content" (no ROPEWAY_SCRIPTS: the plugin and its menu items look in the content directories, as for a user) and a
+//! test mailbox, then checks result.json and, after Daz closed, the plugin's lines in the copied log:
 //!   - both actions exist with their text, the group "Bridges" and the default menu "&File/Send To", and sit in the one
 //!     File > Send To submenu;
 //!   - before the content directory is mapped, the scripts are not found (the user's real content directories must not
 //!     hold them) and each item logs that it was not found;
 //!   - once it is mapped (this session only), each item finds its script there and, with -noPrompt, logs instead of
-//!     running it; the plugin then listens on the test mailbox with the script from there.
+//!     running it; the plugin, which listened for tool calls alone, then listens for packages too, with the script from
+//!     there, on the test mailbox.
 //!
 //! Exit code 0 = all passed; 1 = a check failed; 2 = a Daz is already open (never closed by this test), the installed
 //! plugin is not the build in build/daz-plugin, or Ferry's scripts are installed in the real content directories
 //! (`real_daz`: Daz would find those first).
 
-use super::{DAZ_IS_OPEN, Log, daz_run, items, new_run, plugin_is_this_build, read, real_daz, refuse, slashes, text, usage,
-    write_job};
+use super::{DAZ_IS_OPEN, Log, SCRIPTS_FOLDER, daz_run, items, new_run, plugin_is_this_build, read, real_daz, refuse,
+    slashes, text, usage, write_job};
 use crate::live::{indented, py_eq, truthy, write_json};
 use crate::util::{self, take_value};
 use serde_json::{Map, Value, json};
@@ -34,7 +35,7 @@ const ACTIONS: [(&str, &str, &str); 2] = [("DbbSendToBlenderAction", "Send to Bl
 
 /// (label, passed, what to show when it did not) of a finished run.
 fn check(result: &Value, lines: &[&str], content: &Path, mailbox: &Path) -> Vec<(String, bool, Value)> {
-    let folder = slashes(&content.join("Scripts").join("DazBlenderBridge"));
+    let folder = slashes(&content.join(SCRIPTS_FOLDER));
     let cases = &result["cases"];
     let mut out = vec![("script ran without errors".to_string(), truthy(&result["ok"]) && !truthy(&result["errors"]),
         result["errors"].clone())];
@@ -59,7 +60,7 @@ fn check(result: &Value, lines: &[&str], content: &Path, mailbox: &Path) -> Vec<
     for (_, label, script) in ACTIONS {
         let title = label.replace("...", "");
         let missing =
-            format!("{title}: Scripts/DazBlenderBridge/{script} was not found in Daz Studio's content directories.");
+            format!("{title}: {SCRIPTS_FOLDER}/{script} was not found in Daz Studio's content directories.");
         out.push((format!("{title}: before mapping, logged not found"), lines.iter().any(|l| l.starts_with(&missing)),
             json!(missing)));
         let found = format!("{title}: prompts are off (-noPrompt), so {folder}/{script} was not run");
@@ -67,11 +68,14 @@ fn check(result: &Value, lines: &[&str], content: &Path, mailbox: &Path) -> Vec<
             json!(found)));
     }
     let root = slashes(mailbox);
-    let listening = format!("listening on {root} (script {folder}/Load from Blender.dsa)");
-    out.push(("plugin listened on the test mailbox with the mapped script".into(), lines.contains(&listening.as_str()),
-        json!(root)));
-    out.push(("plugin presence was written while listening".into(), truthy(&cases["listening"]["presence"]),
-        cases["listening"].clone()));
+    let listening = |packages: &str| format!("listening on {root} (tools: built in; packages: {packages})");
+    let (alone, both) = (listening(&format!("none, {SCRIPTS_FOLDER}/Load from Blender.dsa not found")),
+        listening(&format!("{folder}/Load from Blender.dsa")));
+    out.push(("plugin listened on the test mailbox for tool calls alone, then with the mapped script too".into(),
+        matches!((lines.iter().position(|l| *l == alone), lines.iter().position(|l| *l == both)), (Some(a), Some(b)) if a < b),
+        json!([alone, both])));
+    out.push(("plugin presence offered packages while listening".into(),
+        items(&cases["listening"]["actions"]).contains(&json!("import_package")), cases["listening"].clone()));
     out.push(("plugin logged no errors".into(),
         !lines.iter().any(|l| l.starts_with("error") || l.starts_with("unknown error")), Value::Null));
     out
@@ -94,9 +98,8 @@ pub fn main(mut args: Vec<String>) -> u8 {
     }
     let run = new_run("menu-actions");
     let content = given.unwrap_or_else(|| {
-        let (content, scripts) = (run.join("content"), Path::new("Scripts").join("DazBlenderBridge"));
-        util::copy_tree(&util::bridge().join("daz").join(&scripts), &content.join(&scripts), &|_| false)
-            .expect("copying the Daz scripts");
+        let content = run.join("content");
+        util::copy_tree(&util::daz_scripts(), &content.join(SCRIPTS_FOLDER), &|_| false).expect("copying the Daz scripts");
         content
     });
     let mailbox = run.join("mailbox");
@@ -141,15 +144,16 @@ mod tests {
                 "DbbLoadFromBlenderAction": action("DbbLoadFromBlenderAction", "Load from Blender...")},
             "menu": {"fileMenus": 1, "sendTo": [{"items": [{"action": "DbbSendToBlenderAction"}, {"action": "Other"},
                 {"action": "DbbLoadFromBlenderAction"}]}]},
-            "before": {"found": ""}, "mapped": {"found": "C:/c/Scripts/DazBlenderBridge/Load from Blender.dsa"},
-            "listening": {"presence": ["daz-1.json"]}}});
+            "before": {"found": ""}, "mapped": {"found": "C:/c/Scripts/Ropeway/Load from Blender.dsa"},
+            "listening": {"presence": ["daz-1.json"], "actions": ["run_tool", "import_package"]}}});
         let mut lines = Vec::new();
         for title in ["Send to Blender", "Load from Blender"] {
-            lines.push(format!("{title}: Scripts/DazBlenderBridge/{title}.dsa was not found in Daz Studio's content \
+            lines.push(format!("{title}: Scripts/Ropeway/{title}.dsa was not found in Daz Studio's content \
                                 directories. Install it."));
-            lines.push(format!("{title}: prompts are off (-noPrompt), so C:/c/Scripts/DazBlenderBridge/{title}.dsa was not run"));
+            lines.push(format!("{title}: prompts are off (-noPrompt), so C:/c/Scripts/Ropeway/{title}.dsa was not run"));
         }
-        lines.push("listening on C:/m (script C:/c/Scripts/DazBlenderBridge/Load from Blender.dsa)".into());
+        lines.push("listening on C:/m (tools: built in; packages: none, Scripts/Ropeway/Load from Blender.dsa not found)".into());
+        lines.push("listening on C:/m (tools: built in; packages: C:/c/Scripts/Ropeway/Load from Blender.dsa)".into());
         (result, lines)
     }
 
@@ -180,6 +184,13 @@ mod tests {
             less.remove(i);
             assert_eq!(failed(&result, &less).len(), 1, "without {:?}", lines[i]);
         }
+        // the listener that offers packages first, then the one that does not
+        let mut swapped = lines.clone();
+        swapped.swap(lines.len() - 2, lines.len() - 1);
+        assert_eq!(failed(&result, &swapped),
+            ["plugin listened on the test mailbox for tool calls alone, then with the mapped script too"]);
+        assert_eq!(fault("/cases/listening/actions", json!(["run_tool"])),
+            ["plugin presence offered packages while listening"]);
         let mut more = lines.clone();
         more.push("error: x".into());
         assert_eq!(failed(&result, &more), ["plugin logged no errors"]);

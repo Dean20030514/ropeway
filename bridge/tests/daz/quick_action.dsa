@@ -8,9 +8,9 @@
 // so does "Send Pose to Blender" (DbbQuickSendPoseToBlenderAction). Records the four actions (text, group, default
 // menu, class) and a name no action has (negative control: findAction returns null), the items of every File > Send To
 // submenu, then triggers each one-click item once. With a job {"plugin": true} daz-run points
-// DBB_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
+// ROPEWAY_SCRIPTS at the repository's scripts, so the plugin finds Send to Blender.dsa there and, under -noPrompt, logs
 // "Send to Blender: prompts are off (-noPrompt), so <path> was not run" instead of running it (DbbActions.cpp); without
-// that job DBB_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
+// that job ROPEWAY_SCRIPTS names a folder that does not exist and the plugin logs "... was not found" (negative control).
 // Needs no content directory, so a real Ferry install does not matter (`accept menu` covers the
 // content-directory search and refuses while Ferry is installed).
 // Run: cargo xtask daz-run --script tests\daz\quick_action.dsa --instance QuickAction --job <job.json>
@@ -23,7 +23,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
 
     const step = h.stepper(out, "cases");
     function plain(label) { return String(label).replace(/&/g, ""); }

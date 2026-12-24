@@ -18,7 +18,7 @@ Standard library only, Python 3.13 (Blender 5.2/5.3): relative imports only, no 
 
 import os
 
-__version__ = "0.2.0"
+__version__ = "0.5.0"
 
 BUILD_FILE = "mailbox.build"  # written by `cargo xtask build-blender-ext`: the build of the mailbox.pyd next to it
 RESTART = "Restart Blender to finish updating DazBlenderMCP"

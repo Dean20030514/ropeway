@@ -43,7 +43,7 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const g9 = require(job.repoRoot + "/tests/daz/g9_lib.js");
     const LIB = "C:/Users/Public/Documents/My DAZ 3D Library";
     const G9 = LIB + "/People/Genesis 9/Genesis 9.duf";
@@ -252,7 +252,7 @@
             });
             out.info.unclampedChannels = n;
         });
-        const dbbIn = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_import.js");
+        const dbbIn = require(job.dazScripts + "/dbb_import.js");
         const start = {};
         (job.combos || []).forEach(function (path) {
             readJson(path).combos.forEach(function (c) {

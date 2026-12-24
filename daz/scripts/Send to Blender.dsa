@@ -1,12 +1,13 @@
 // DAZ Studio version 6 filetype DAZ Script
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 // "Daz to Blender": exports the selected figures, props (with everything fitted to them), cameras and lights, with
 // Iray's environment and tone mapper, as an exchange
 // package that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
-// Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
+// Run it from the Content Library (Scripts/Ropeway) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
 // (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],

@@ -6,6 +6,8 @@ the way to one product (plan items 66-74):
 
 - `mcp\`: DazBlenderMCP, an MCP server that lets AI assistants operate Daz Studio and Blender.
 - `bridge\`: DazBlenderBridge (public name Ferry), two plugins that move content between Daz Studio and Blender.
+- `daz\`: the Daz Studio end of both (plan item 70): the one plugin `dsp_Ropeway.dll` (`daz\plugin`: the listener, both
+  sides' menu actions, mcp's tool script) and Ferry's DAZ Scripts (`daz\scripts`, installed into `Scripts\Ropeway`).
 
 This file has the rules for both. Before you touch a file under `mcp\` or `bridge\`, and again after a compaction, read
 that folder's `AGENTS.md`: Codex loads it only when started there, Claude Code and Cursor drop it on compaction. It has
@@ -19,10 +21,11 @@ the commands, conventions and decisions of that side and applies, with this file
   without asking in chat first, every time. Real Daz profile: `%APPDATA%\DAZ 3D\Studio6\`, `HKCU\Software\DAZ\Studio6`.
   Real Blender profile: `%APPDATA%\Blender Foundation\Blender\<version>\`.
 - Daz plugins go into `C:\Program Files\DAZ 3D\DAZStudio6\plugins` (admin rights; other plugin folders not checked yet),
-  which the user's real Daz loads too. Copying `dsp_DazBlenderMCP.dll` there needs approval in chat every time. Copying
-  a freshly built `dsp_DazBlenderBridge.dll` there (new or replacing the installed one) is approved standing (user
-  decision 2026-12-05); removing it or touching any other file there still needs approval in chat every time. The user
-  clicks the UAC prompt, never you.
+  which the user's real Daz loads too. Copying, replacing or removing any file there, our `dsp_Ropeway.dll` included,
+  needs approval in chat every time. (The standing approval of 2026-12-05 is for `dsp_DazBlenderBridge.dll`, which is no
+  longer built; whether it goes over to the merged DLL is asked in plan item 74.) `dsp_Ropeway.dll` and the two DLLs it
+  replaced, `dsp_DazBlenderBridge.dll` and `dsp_DazBlenderMCP.dll`, are never there together: they register the same
+  actions. The user clicks the UAC prompt, never you.
 - The DS6 SDK is Daz's licensed code: keep it outside the repository (never committed, never uploaded). Downloading it
   is the user's own step (their Daz account); downloading a Qt devkit needs approval, and Qt 6.10.3 msvc2022_64 is here
   twice already: `%USERPROFILE%\Qt\6.10.3\msvc2022_64` (bridge's build) and `%USERPROFILE%\Dev\Qt\6.10.3\msvc2022_64`
@@ -50,15 +53,16 @@ the commands, conventions and decisions of that side and applies, with this file
   remove every `Studio6 [<prefix>*]` folder and `Studio6[<prefix>*]` registry key you created (the driver removes its
   own and reports what is left) and say what was removed. A folder, key or running Daz (exit 3) that is not yours,
   `daz-run`'s `newItems` included, may be the user's or another session's: leave it and ask.
-- Every Daz instance loads every plugin in that `plugins` folder, both of ours included, and an installed Ferry plugin
-  that finds its script listens on the user's mailbox `%USERPROFILE%\.ropeway\mailbox` (the installed builds from
-  before plan item 69 on `%TEMP%\DazBlenderBridge\mailbox` and `%USERPROFILE%\.dazblendermcp\mailbox`). Every test
-  instance therefore sets `ROPEWAY_MAILBOX` and both older names, `DBB_MAILBOX` and `DBMCP_MAILBOX`, to scratch folders
-  (never the defaults) and `DBB_SCRIPTS` to an empty folder unless it tests Ferry's scripts; bridge's also set
-  `ROPEWAY_LISTEN` and `DBMCP_LISTEN` to 0 (no AI tool calls: no presence, no claims). `daz-run` does this; DAZ汉化's set
-  the four old names, which our plugins therefore keep recognising with their meaning (user decisions 2026-12-05,
-  2026-12-07 and 2026-12-23: for at least one more version, a new name wins). A Blender test, or a server started by
-  hand (`--mailbox`), never uses the default mailbox either.
+- Every Daz instance loads every plugin in that `plugins` folder, ours included, and ours listens on the user's mailbox
+  `%USERPROFILE%\.ropeway\mailbox` (the installed builds from before plan item 69 on `%TEMP%\DazBlenderBridge\mailbox`
+  and `%USERPROFILE%\.dazblendermcp\mailbox`). Every test instance therefore sets `ROPEWAY_MAILBOX` and both older
+  names, `DBB_MAILBOX` and `DBMCP_MAILBOX`, to scratch folders (never the defaults) and `ROPEWAY_SCRIPTS` with its older
+  name `DBB_SCRIPTS` to an empty folder unless it tests Ferry's scripts; bridge's that do not test the plugin also set
+  `ROPEWAY_LISTEN` and `DBMCP_LISTEN` to 0 (no presence, no claims, neither tool calls nor packages). `daz-run` does
+  this, old names too while the user's real Daz has the old DLLs (until plan item 74); DAZ汉化's set the four old names,
+  which our plugin therefore keeps recognising with their meaning (user decisions 2026-12-05, 2026-12-07 and
+  2026-12-23: for at least one more version, a new name wins). A Blender test, or a server started by hand
+  (`--mailbox`), never uses the default mailbox either.
 - Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only),
   never the user's profile. Create that folder before starting Blender: 5.2.5 and 5.3.0 ignore one that does not exist
   and read the user's real preferences and add-ons instead (measured 2026-12-07). mcp's runs also set their own
@@ -79,13 +83,16 @@ the commands, conventions and decisions of that side and applies, with this file
   folder it is run in, at the root on both (`daz-run` only inside a side). mcp's part and both sides' live
   acceptances (`accept`) are compiled on Windows only.
 - Before every commit: `cargo xtask check` (starts no Blender), in the side you changed, or at the root (both sides)
-  after a change to `xtask\`, `crates\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs it at the
-  root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`. Exit code
-  0 = pass.
-- Variables are named `ROPEWAY_*` (item 66's table); `DBB_SCRIPTS` and `DBMCP_SCRIPTS` keep their names until item 70.
+  after a change to `xtask\`, `crates\`, `daz\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs
+  it at the root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`.
+  Exit code 0 = pass.
+- Variables are named `ROPEWAY_*` (item 66's table).
+- The Daz plugin is built with `cargo xtask build-daz-plugin`, the same from any folder, into `build\daz-plugin`; both
+  sides' `build-release` and live checks take that DLL.
+- The version number is one for everything (0.5.0 since plan item 70; `build-release` refuses files that differ).
 - The mailbox is one: rules and records in `spec/MAILBOX.md`, code in `crates/mailbox` (server, both Blender extensions'
-  modules, `xtask`) and, for the two Daz plugins, `crates/mailbox-c` (a static library with a C interface and a Qt
-  wrapper). A change to it changes the specification with it, rebuilds both plugins and runs both sides' checks. Claims
+  modules, `xtask`) and, for the Daz plugin, `crates/mailbox-c` (a static library with a C interface and a Qt
+  wrapper). A change to it changes the specification with it, rebuilds the plugin and runs both sides' checks. Claims
   and withdrawals go through the exclusively created `<id>.claim` marker (M7, M9), never a rename or a delete: those
   were measured not to be exclusive on Windows.
 - Commit with `git commit -F <message file> -- <paths>`: only those paths go in, not what another session staged. It
@@ -105,15 +112,15 @@ the commands, conventions and decisions of that side and applies, with this file
 - It translates Daz's UI into Chinese and is installed in the user's real Daz: a `.qm` in the real profile plus a
   runtime plugin loaded from the real `StartupScript.dsa`. A change it needs goes to its session as text when it has
   one (user decision 2026-12-05), else into the report.
-- Daz-side UI text of both sides (DAZ Script dialogs, captions, buttons, messages, the plugins' own) stays English in
+- Daz-side UI text of both sides (DAZ Script dialogs, captions, buttons, messages, the plugin's own) stays English in
   code, never Chinese: DAZ汉化 translates it at paint time (user decision 2026-12-05, its plan item 6). Menu titles, menu
   paths and action names stay English too: Daz saves them into `menus.dsx`, and a translated segment makes Daz add
   duplicate menus. The MCP server's messages to clients are not Daz UI.
 - Its isolated instances rely on `DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS` and `DBMCP_LISTEN` (Safety above; its
   `live-testing.md` sends its agents to these files for them), and its runtime check on the painted strings of
-  `bridge/daz/Scripts/DazBlenderBridge/`: tell its session before one stops working or that folder moves, and say so in
-  the report.
-- A new Daz Studio release (it tracks them in its plan item 3) means rebuilding and re-testing both plugins.
+  `daz/scripts/` (`bridge/daz/Scripts/DazBlenderBridge/` until plan item 70): tell its session before one stops working
+  or that folder moves, and say so in the report.
+- A new Daz Studio release (it tracks them in its plan item 3) means rebuilding and re-testing the plugin.
 
 ## History from before the merge
 
@@ -170,16 +177,19 @@ the commands, conventions and decisions of that side and applies, with this file
 - 2026-12-23 (plan item 69): one mailbox: the specification `spec/MAILBOX.md`, one folder for AI tool calls and Ferry's
   packages (`%USERPROFILE%\.ropeway\mailbox`, format `ropeway-mailbox`), one core with `serde_json` in both plugins too;
   the old folders are not read. Replaces 2026-12-05 "各自一份，规则相同" and the plan's "standard library only".
+- 2026-12-23 (plan item 70): one Daz plugin, `dsp_Ropeway.dll`, and one scripts folder, `Scripts\Ropeway`; the AI
+  scripts switch is under `Connect > Ropeway` (`File > Send To` and all action names stay); everything's version is
+  0.5.0, which publishes nothing.
 
 ## Read on demand
 
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 69 were done or measured, and the user's answers AI-AV and item 69's (Chinese). |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 70 were done or measured, and the user's answers AI-AV and items 69's and 70's (Chinese). |
 | `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens on either side. |
 | `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
-| `mcp/AGENTS.md` | Before working in `mcp\`. |
-| `bridge/AGENTS.md` | Before working in `bridge\`. |
+| `mcp/AGENTS.md` | Before working in `mcp\`, or on `daz\plugin\scripts`. |
+| `bridge/AGENTS.md` | Before working in `bridge\`, or on `daz\scripts`. |
 | `bridge/docs/ai/agents/live-testing.md` | Before starting Daz or Blender, installing anything outside a test root, or reading the real profiles: drivers, isolated instances, side effects on the real setup. |
 | `bridge/docs/ai/agents/platform-facts.md` | Before writing DAZ Script (DS 6.26 findings) or changing code for another area it has a section on (list in `bridge/AGENTS.md`'s index): what Daz Studio and Blender were measured to do. |

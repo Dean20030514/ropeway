@@ -242,7 +242,7 @@
     {
       "name": "run_daz_script",
       "title": "Run DAZ Script in Daz Studio",
-      "description": "Run DAZ Script in Daz Studio; returns the last expression's value and what it print()ed. Off until the user turns on Connect > DazBlenderMCP > Allow AI Scripts (This Session). It can change anything in the scene and on disk: prefer the other tools. Some keys of a plain object (obj.selected = ...) cannot be assigned: build objects as literals.",
+      "description": "Run DAZ Script in Daz Studio; returns the last expression's value and what it print()ed. Off until the user turns on Connect > Ropeway > Allow AI Scripts (This Session). It can change anything in the scene and on disk: prefer the other tools. Some keys of a plain object (obj.selected = ...) cannot be assigned: build objects as literals.",
       "inputSchema": {
         "type": "object",
         "properties": {

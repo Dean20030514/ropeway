@@ -6,7 +6,7 @@
 // Plan item 8.1 acceptance, Daz side of "a morph across the seam goes back to Daz": loads what
 // tests/daz/export_graft.dsa loads (Genesis 9 with the Toon Eye Socket, Toon Base Shorts with its graft; read only)
 // with every rotation channel at 0, then for each package that tests/blender/export_graft_to_daz.py wrote loads its
-// morphs with daz/Scripts/DazBlenderBridge/dbb_import.js and records what Daz shows: each morph's value and label on
+// morphs with daz/scripts/dbb_import.js and records what Daz shows: each morph's value and label on
 // the target and on the graft, whether the graft's value follows the target's, and the cached base-resolution
 // vertices of both with the morphs as loaded against both at 0 (measured.json). `accept daz-check load-graft` builds
 // the welded movement from these and compares it with expected.json. No content directory is added to Daz.
@@ -24,7 +24,7 @@
 
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const scripts = job.repoRoot + "/daz/Scripts/DazBlenderBridge";
+    const scripts = job.dazScripts;
     const dbb = require(scripts + "/dbb_export.js");
 
     const step = h.stepper(out);

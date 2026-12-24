@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
-// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+// Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
 #include "DbbActions.h"
+
+#include "RopewayCommon.h"
 
 #include <dzapp.h>
 #include <dzcontentmgr.h>
@@ -16,8 +19,7 @@
 
 namespace {
 
-const char kScriptsFolder[] = "Scripts/DazBlenderBridge/";
-const char kScriptsEnv[] = "DBB_SCRIPTS";  // tests: the folder with the scripts (the repository's, or none)
+const char kScriptsFolder[] = "Scripts/Ropeway/";
 
 // With -noPrompt Daz Studio closes as soon as a dialog opens, and the scripts open theirs: log instead.
 bool canPrompt()
@@ -27,7 +29,7 @@ bool canPrompt()
 
 void tell(const QString &title, const QString &text)
 {
-    dbb::note(QStringLiteral("%1: %2").arg(title, QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '))), true);
+    ropeway::note(QStringLiteral("%1: %2").arg(title, QString(text).replace(QLatin1Char('\n'), QLatin1Char(' '))), true);
     if (canPrompt()) {
         QMessageBox::warning(QApplication::activeWindow(), title, text);
     }
@@ -44,27 +46,13 @@ QString scriptPath(const QString &fileName)
 
 QString findScript(const QString &fileName)
 {
-    const QString env = qEnvironmentVariable(kScriptsEnv);
-    if (!env.isEmpty()) {
-        const QString path = QDir::cleanPath(QDir::fromNativeSeparators(env) + QStringLiteral("/") + fileName);
+    QString folder;  // tests: the repository's scripts, or none
+    if (ropeway::firstSet({"ROPEWAY_SCRIPTS", "DBB_SCRIPTS"}, &folder)) {
+        const QString path = QDir::cleanPath(QDir::fromNativeSeparators(folder) + QStringLiteral("/") + fileName);
         return QFileInfo::exists(path) ? path : QString();
     }
     DzContentMgr *content = dzApp ? dzApp->getContentMgr() : nullptr;
     return content ? content->findFile(scriptPath(fileName), DzContentMgr::NativeAndBuiltInDirs) : QString();
-}
-
-void note(const QString &text, bool warning)
-{
-    if (!dzApp) {
-        return;
-    }
-    const QString line = QStringLiteral("DazBlenderBridge: ") + text;
-    if (warning) {
-        dzApp->warning(line);
-    } else {
-        dzApp->log(line);
-    }
-    dzApp->flushLogBuffer();
 }
 
 }  // namespace dbb
@@ -88,10 +76,10 @@ void DbbScriptAction::executeAction()
         return;
     }
     if (!canPrompt()) {
-        dbb::note(QStringLiteral("%1: prompts are off (-noPrompt), so %2 was not run").arg(title, path));
+        ropeway::note(QStringLiteral("%1: prompts are off (-noPrompt), so %2 was not run").arg(title, path));
         return;
     }
-    dbb::note(QStringLiteral("%1: running %2").arg(title, path));
+    ropeway::note(QStringLiteral("%1: running %2").arg(title, path));
     QString error;
     DzScript *script = new DzScript();
     script->ref();

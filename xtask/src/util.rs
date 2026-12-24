@@ -45,9 +45,20 @@ pub fn mailbox_env(folder: &Path) -> [(String, OsString); 3] {
     dazblender_mailbox::mailbox::ENVS.map(|name| (name.to_string(), folder.into()))
 }
 
-/// The variables whose value 0 keeps DazBlenderMCP's Daz plugin from listening (mcp's protocol/SPEC.md D1): the name
-/// since root plan item 69, and the one before it.
+/// The variables whose value 0 keeps the Daz plugin from listening (mcp's protocol/SPEC.md D1): the name since root
+/// plan item 69, and the one before it. This and the two below are always set under both names: an installed plugin
+/// from before item 70 reads only the old ones.
 pub const LISTEN: [&str; 2] = ["ROPEWAY_LISTEN", "DBMCP_LISTEN"];
+/// The variables that name the folder of the transfer's Daz scripts (`daz_scripts`).
+pub const SCRIPTS: [&str; 2] = ["ROPEWAY_SCRIPTS", "DBB_SCRIPTS"];
+/// The variables that name a folder whose dbmcp_tools.dsa runs in place of the plugin's built-in one.
+#[cfg(windows)]
+pub const TOOL_SCRIPTS: [&str; 2] = ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"];
+
+/// The transfer's Daz scripts, installed as Scripts\Ropeway in a content directory (root plan item 70).
+pub fn daz_scripts() -> PathBuf {
+    root().join("daz").join("scripts")
+}
 
 /// Where cargo puts what it builds: CARGO_TARGET_DIR when set, else the workspace's `target` folder (the
 /// `target-dir` of its .cargo\config.toml).

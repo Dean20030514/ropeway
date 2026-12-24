@@ -14,7 +14,7 @@
     const dir = new DzFileInfo(getScriptFileName()).path();
     const h = require(dir + "/harness.js");
     const job = h.readJob(dir);
-    const dbb = require(job.repoRoot + "/daz/Scripts/DazBlenderBridge/dbb_export.js");
+    const dbb = require(job.dazScripts + "/dbb_export.js");
     const G9 = "C:/Users/Public/Documents/My DAZ 3D Library/People/Genesis 9/Genesis 9.duf";
     const EPS = 1e-4; // cm, degrees, scale
     const out = { ok: false, errors: {}, timings: {}, controls: [], summary: {} };

@@ -288,6 +288,40 @@
   - 同一文件的 `test_a_stop_saves_what_was_rendered`：要求停下后 1 秒内结束，那次用了 1.18 秒。
   - `mcp/rust/tests/stdio.rs` 的 `stdin_close_withdraws_calls_in_flight`：之后单独跑 30 次、8 个并行跑 240 次都没有再现，原因没有查实。客户端断开后服务器最多等 0.2 秒撤回请求（`CLOSE_WAIT_S`；Claude Code 0.3 秒后结束整个进程树），机器忙的时候可能来不及。
 
+### 68.3. Ferry 的 Python 实测驱动改成 Rust（原 Ferry 第 38 项，2026-12-23 完成）
+
+- 用户原话：“执行第 1 步，然后停止：Ferry 的 Python 实测驱动改成 Rust（4,881 行），分四批；验收还是草稿，开工前确认”。开工前在对话里定了三条：对照用“同一份输入各跑一遍”；没有 Ferry 才能跑的两条用“临时卸载 Ferry 再装回”；`tests\` 里“留 3 个，多改 1 个”。
+- 结果：`bridge\tests\daz` 不再有 Python，`bridge\tests` 顶层只剩 `_support.py`、`_synth.py`、`test_core.py`。`bridge\` 里的 `cargo xtask accept` 有 `menu`、`link`、`link-camera`、`quick-dialog`、`release` 五个自己起 DAZ 的驱动，`daz-check` 20 个核对（`daz-run --then-check <名字>` 也能起），`make-job` 6 种任务。代码在 `xtask/src/accept/bridge/`，29 个文件、非空 7,588 行（含 86 个测试），比换掉的 Python 长。四次提交：`7c7461d`、`387f51d`、`af412c4` 和第四批。
+- 对照（同一份输入各跑一遍）：
+  - 核对脚本：35 组（一个核对加它的运行文件夹和选项），34 组两版的检查名、顺序、结果、数值、退出码和写出的文件相同。剩下的一组是 `erc --negative`：Python 版从 29.1 起就跑不了（它要的公式模块已经是 Rust），Rust 版恢复了，两条错误的规则都如预期不通过。
+  - 生成任务：18 种写法，生成的文件相同（去掉写着生成者的那行注释和时间）。
+  - 自己起 DAZ 的驱动：7 种用法两版各实测一次，检查和记录相同，退出码都是 0。
+  - `tests/blender/camera_back.py` 原来导入 `make_camera_job.py`，现在读 `accept make-job camera` 写的 `markers.obj`。Blender 5.2、5.3 里改前改后的包相同（时间除外），渲染图每张 36 万像素里最多 2 个差超过 0.001（坐标在 OBJ 里是 6 位小数）。
+- 负向对照：每个核对、驱动和任务各改坏一处判断或一个值，都变红；`light-fit` 只量数值，没有判断，改坏后数值变了。
+- 没有 Ferry 的环境：用户点了一次 UAC，16:09:37 到 16:16:53，约 7 分钟。没有真的卸载：把编好的测试版 DLL 临时换进 `plugins`，把真实内容库里 Ferry 的脚本文件夹挪开，跑完换回；Blender 的配置和安装记录没有碰。事后核对 DLL（`29DED2AC`）、5 个脚本、两个 Blender 的设置和扩展、`plugins` 的文件，都和之前相同。
+- 今天的数据上两版都红、和这次改动无关的：`arkit-g9` 的检查组（`rigify-20-amp30-posed`，已知局限）、`retarget-to-daz` 的一组、三个旧的 LinkG9 运行，还有 `export-uvsets`（它要的旧导出器得先把 `FORMAT_VERSION` 改成今天的，而且 G9 的 6 个文件因后来的规划项已经不同；写在 `acceptance-commands.md` 那一行）。
+- 和 Python 版不同的地方（不影响判断）：出错退出时退出码是 101，不是 1；失败的运行里，无穷大在 JSON 里写成 null。
+- 检查：每批提交前在根目录跑 `cargo xtask check`，退出码 0；第四批加 `--require-blender`，退出码 0。
+- 顺带发现（没改）：`daz-run --then <check.py>` 现在没有人用，留着给临时脚本；`bridge/tests/_support.py` 里 `sample_d2b`、`validate_root`、`get_path`、`strip_type`、`iter_records` 在这次之前就没有人用了。
+
+原来的范围、分批和验收（从规划挪来）：
+
+- 2026-12-18：并进根目录第 68.3 项（根目录规划“已答复（2026-12-18，合成一个产品）”）。范围和分批照本项。
+- 来源：候选 R5（全局约定：能用 Rust 的都换）；调研第 19 节。用户 2026-12-18 定了顺序和分批（“已答复”第 54 条）；验收按全局约定的替换规则起草，用户 2026-12-23 开工前确认，改动写在下面各条里。
+- 范围：`tests/daz/*.py`、顶层实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`）和 `tests/test_real_daz.py`、`test_render_job.py`、`test_live_scripts.py`、`test_daz_versions.py`（最后一个 2026-12-23 用户确认时加进来，45 行，改成 `dbb-format` 的测试），共约 4900 行 Python，改成 `xtask/src/accept/` 里的命令，照 DazBlenderMCP 的做法：`cargo xtask accept …`，DAZ 跑完后的核对用 `daz-check <名字>`，由 `daz-run --then-check` 启动；直接链 `dbb-format` crate，不另建测试 crate。`_support.py` 留 Python（`tests/blender` 里五个脚本导入它）。互相导入的脚本一起换（`check_sliders_g9` 被另外四个导入，`make_render_job` 被相机和灯光的任务脚本导入）。
+- 分批（每批一次改动，同一次删掉换下的 Python 和它们在文档里的用法）：
+  - 38.1：`accept` 分派、`daz-check`、`daz-run --then-check`（现在 `--then` 要 Python），`menu_actions`、`link_g9`、`link_camera`、`quick_send_dialog`、`_real_daz`（连同 `test_real_daz`），`check_load_g9` 和 `check_link_g9`。完成（2026-12-23）；`accept_release` 从 38.2 提前到这批（它导入 `_real_daz` 并启动其中两个驱动，互相导入的一起换），`test_daz_versions` 也在这批。
+  - 38.2：不用 `dbb_format` 的核对 `check_jcm`、`check_load_graft`、`check_undo_clothing`、`check_undo_timeline`、`light_fit`；只用已是 Rust 的模块的 `check_shape_g9` 和 `check_apply_g9`、`check_erc`（恢复 `--negative`）、`check_hd_order`、`check_probe`。完成（2026-12-23）。
+  - 38.3（29.3 之后）：`check_sliders_g9` 一组（`check_arkit_g9`、`check_arkit_bake_g9`、`check_anim_to_daz_g9`、`check_retarget_to_daz`）、`check_uvsets` 和 `check_export_uvsets`、`make_clothing_probe` 和 `make_undo_job`、`check_scale`、`make_load_probe`。完成（2026-12-23）。
+  - 38.4：（29.4 已完成）`make_render_job`、`make_camera_job`、`make_light_job`、`test_render_job`，最后删掉 `test_live_scripts.py`。完成（2026-12-23）；`tests/blender/camera_back.py` 原来导入 `make_camera_job`，改成读 `accept make-job camera` 写的 markers.obj。
+- 顺序：根目录第 57 项（daz-run、Windows 辅助、zip 合成一份）之后，免得多出第三份同样的辅助函数。开工前和 DazBlenderMCP 对一下：它的 `live/mod.rs`（`py_eq`、`py_cmp`、`wait_until`、`read_json`）和 `accept/daz.rs`（`daz_run`、`DazCheck`/`run_steps`、`finish_record`）是否挪进共用的 crate。
+- 验收（用户 2026-12-23 在对话里确认）：
+  1. 每批 `cargo xtask check` 通过。对照用同一份输入各跑一遍（原草稿是和最后一次 Python 版的记录比）：核对脚本对同一个 DAZ 运行文件夹先跑 Python 版再跑 Rust 版，检查名、顺序、结果、数值、退出码和写出的文件相同；生成任务的脚本比生成的文件；自己起 DAZ 的驱动两版各实测一次。
+  2. 负向对照：每个换过来的核对改坏一处判断时变红。
+  3. 换下的 Python 文件、AGENTS.md 命令表和 `acceptance-commands.md` 里的旧用法在同一批删掉。`tests/` 下留下的 Python 是 `_support.py`、`_synth.py`、`test_core.py` 和 `tests/blender`（原草稿只留 `_support.py`；`_synth.py`、`test_core.py` 测的是 Blender 载入的扩展模块，给 `tests/blender` 用）。
+  4. 菜单项（11.1）和发布包验收的 DAZ 部分要在没有装 Ferry 的真实环境里跑：用户同意为此临时卸载 Ferry，跑完装回同一版（0.4.0），UAC 由用户点；只限这一次。
+- 代价：每批都要独立 DAZ 实例的实测（重任务）。
+
 ### 逆6. 形态键整块读写（2026-12-23 完成）
 
 - 改了什么（`bridge/blender/dbb_bridge` 的 `importer`、`shapes`、`update`、`exporter`、`arkit_bake`）：形态键一律用 `.points`，不再用 `.data`；`arkit_bake` 读求值后的顶点改用 float32 缓冲区。两份 `_key_points`（“没有 `.points` 就用 `.data`”）删了一份半：5.2 起一直有 `.points`，兜底永远走不到；`exporter` 那份只剩读取。比候选里写的“只剩两处”多，因为兜底也一起删了。

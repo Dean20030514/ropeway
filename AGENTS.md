@@ -73,7 +73,8 @@ the commands, conventions and decisions of that side and applies, with this file
   `--profile mcp-release` (into `target\mcp-release`), Ferry's `release`.
 - The development tools are one program, the package `xtask` in `xtask\` (plan item 68.2; paths `xtask/src/...` in
   either side's files mean this one). `cargo xtask` lists its commands. One both sides have works on the side whose
-  folder it is run in, at the root on both (`daz-run` only inside a side). mcp's part is compiled on Windows only.
+  folder it is run in, at the root on both (`daz-run` only inside a side). mcp's part and both sides' live
+  acceptances (`accept`) are compiled on Windows only.
 - Before every commit: `cargo xtask check` (starts no Blender), in the side you changed, or at the root (both sides)
   after a change to `xtask\`, `crates\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs it at the
   root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`. Exit code
@@ -166,7 +167,7 @@ the commands, conventions and decisions of that side and applies, with this file
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 and 67 were done or measured, and the user's answers AI-AV (Chinese). |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 68 were done or measured, and the user's answers AI-AV (Chinese). |
 | `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
 | `mcp/AGENTS.md` | Before working in `mcp\`. |
 | `bridge/AGENTS.md` | Before working in `bridge\`. |

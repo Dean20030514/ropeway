@@ -33,7 +33,6 @@ AI 操作（原 DazBlenderMCP）：
 | 4 | Ferry 35.1（草稿） | 脚步锁定：35.0 量出蹬地时脚尖滑 1.6–2.2 cm，建议不做、放回候选 | 等用户定；做的话是中等改动 |
 | 4 | mcp 64 | MCP Tasks：代码、测试和 `claude -p` 实测做完了（2026-12-23） | 只剩用户在自己的终端或桌面版里试一次 |
 | 4 | mcp 54 | 实测 Code Mode 能不能绕过预览 | 要用户在自己的终端里跑 |
-| 6 | 68.3 | Ferry 的 Python 实测驱动改成 Rust（4,881 行） | 分四批，每批隔离 DAZ 实测；验收 2026-12-23 已确认，进行中 |
 | 7 | 69 | 一套信箱 | 插件重编 |
 | 8–10 | 70、71、72 | 一个 DAZ 插件、一个 Blender 扩展、一个安装程序和发布包 | 名字照 66 的表；全量实测 |
 | 11 | 73 | 名字、文档和剩下的挪动 | 全仓库改路径 |
@@ -64,7 +63,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 剩下的非 Rust 代码（全局约定每轮列出；非空行，2026-12-23 数）
 
-- 已排进规划：Ferry 的 Python 实测驱动 4,881 行（68.3）；mcp 插件的 C++ 信箱核心和测试约 820 行（69）；五个 `.cmd` 68 行（72）。
+- 已排进规划：mcp 插件的 C++ 信箱核心和测试约 820 行（69）；五个 `.cmd` 68 行（72）。
 - 调宿主 API，留原语言：两个 Blender 扩展 13,704 行 Python（加随扩展发的 `src/dbmcp` 220 行）；DAZ 端脚本 8,819 行；两个插件其余的 C++/Qt 约 1,580 行；在 Blender 或 DAZ 里跑的测试（Ferry `tests/blender` 17,552 行 Python，两边 `.dsa` 16,596 行）；mcp 的 `daz_stub.js` 和要在 Blender 自带 Python 上跑的测试。
 - 参照只能是 Python：mcp `test_toml_cases.py` 158 行。
 
@@ -94,8 +93,8 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   | 信箱 | `mailbox/` 2,611 行加 `pyd/` 345 行；文件夹 `%USERPROFILE%\.dazblendermcp\mailbox`，变量 `DBMCP_MAILBOX` | `daz/plugin/mailbox` 1,096 行；文件夹 `<GetTempPath>\DazBlenderBridge\mailbox`（先看 TMP），变量 `DBB_MAILBOX`；插件另按 `DBB_SCRIPTS` 找 `Load from Blender.dsa` |
   | 规格 | `protocol/SPEC.md` | `format/SPEC.md`（其中 “Mailbox” 一节） |
   | 安装程序 | `dbmcp.exe install`（在 `rust/src` 的 5,986 行里），加三个 `.cmd` | `ferry-install.exe`（`packaging/` 3,134 行），加两个 `.cmd` |
-  | 实测驱动 | `cargo xtask accept`（Rust，`xtask/src/accept`） | 4,881 行 Python（Ferry 第 38 项要换掉：顶层 9 个文件 1,069 行，`tests/daz` 里 26 个 `.py` 3,812 行） |
-  | 测试 | `rust/tests` 6,994 行，`tests` 9,180 行 | `tests/blender` 17,552 行 Python，在 Blender 里用 bpy 跑（宿主语言，留 Python）；`tests/daz` 18,886 行，其中 `.dsa`/`.js` 留着，`.py` 见上一行 |
+  | 实测驱动 | `cargo xtask accept`（Rust，`xtask/src/accept`） | 同一个 `accept`（`xtask/src/accept/bridge`，68.3 起；换掉了 4,881 行 Python） |
+  | 测试 | `rust/tests` 6,994 行，`tests` 9,180 行 | `tests/blender` 17,552 行 Python，在 Blender 里用 bpy 跑（宿主语言，留 Python）；`tests/daz` 15,074 行 `.dsa`/`.js`，留着 |
   | 规则和规划 | AGENTS.md 22,759 字节，规划 80,153 字节 | AGENTS.md 22,657 字节，规划 75,148 字节 |
   | CI | 没有（只在 Windows 上编和测） | 根目录 `.github/workflows/ci.yml`（68.2 挪过来）：Linux 上测 Ferry 这一侧 |
   | 真实环境 | 开发版 `cd7af55`：服务器、Blender 5.2 和 5.3 里各一份扩展、插件 `CAE1FCAD`；五个 AI 客户端已登记 | Ferry 0.4.0：5 个脚本、DLL `29DED2AC`、扩展 `dbb_bridge` 0.4.0（在 Blender 5.2、5.3 两个配置里启用）；安装记录 `%LOCALAPPDATA%\Ferry\install.json`（版本、安装时间、DLL 路径、脚本文件夹和 5 个文件的 SHA-256、两个 `blender.exe` 的路径；扩展没记哈希和配置路径） |
@@ -180,11 +179,11 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 - 范围：
   - 两个 xtask 合成根目录的 `xtask\`（一个包）：已完成（68.2）。
-  - 实测驱动合成一套，共用同一套 `accept`、`daz-check`；mcp 第 41 项的第三批和 Ferry 第 38 项（R5）并进来。
+  - 实测驱动合成一套，共用同一套 `accept`、`daz-check`；mcp 第 41 项的第三批和 Ferry 第 38 项（R5）并进来：已完成（68.1、68.3）。
 - 分批（bridge 审过后调了 68.1、68.2 的先后）：
   - 68.1：已完成（2026-12-23），mcp 驱动里重复最多的两类合并了，记录在 `history.md`。
   - 68.2：已完成（2026-12-23），一个 xtask，CI 挪到了根目录，记录在 `history.md`。
-  - 68.3：Ferry 的 Python 驱动换成 Rust（原 Ferry 38.1–38.4）。范围、分批和验收照文末的 Ferry 38；验收用户 2026-12-23 在对话里确认了。
+  - 68.3：已完成（2026-12-23），Ferry 的 Python 驱动换成了 Rust（原 Ferry 38.1–38.4），记录在 `history.md`。
   - 不换的：`tests/blender` 的 Python 和 `tests/daz` 的 `.dsa`/`.js` 在宿主里跑，留着。
 - CI 在 Linux 上从根目录跑 `cargo xtask check --require-blender` 和 `cargo xtask build-blender-ext --zip`，后面各项改完都要照常能跑。
 - `ci.yml` 里还没改的（用户 2026-12-23 只准了挪位置和改两处，已做），第一次推送之前要再问用户：
@@ -192,9 +191,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 只改 `mcp\` 的提交也会触发，而 Linux 上测不到 mcp：可以用 `paths:` 排除 `mcp/**`，或者另加 mcp 的 Windows 任务（mcp 第 16 项）。
   - 5 行里的 `DBB_BLENDER_ROOT` 换成 `ROPEWAY_BLENDER_ROOT`，换完删掉 `xtask/src/blender.rs` 里认旧名的那一处。
 - 验收：
-  - 68.2 的两条（命令都在、测试数对得上）已验收，见 `history.md`。
-  - 68.1、68.3 改过的每个驱动在隔离环境里重跑一次，检查名、顺序和结果和改前的记录逐条相同（原第 41 项、Ferry 第 38 项的验收）。
-- 代价：68.1、68.3 要把两边大部分实测各重跑一次。mcp 的约 30 项，按 12-17、12-18 的记录约 1 小时；Ferry 的照它第 38 项。
+  - 68.1、68.2、68.3 都已验收，见 `history.md`。本项只剩上面 `ci.yml` 的三条。
 
 ### Ferry 35.1. 套用动作的脚步锁定（草稿，做不做由用户定）
 
@@ -288,7 +285,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 第三方声明：Ferry 的发布审核检查它的 crate 表等于编进 `ferry-install.exe` 的 crate，一个安装程序就只有一张表；只作参考的说明（DazToBlender、Diffeomorphic、ARKit 的名字）留着。
 - 验收：
   - mcp 的 `accept install 6`；
-  - Ferry 的 `cargo test -p ferry-install`（含 `--ignored`），以及 `tests/accept_release.py` 合并后的等价验收；
+  - Ferry 的 `cargo test -p ferry-install`（含 `--ignored`），以及 `cargo xtask accept release`（在 `bridge\` 里）合并后的等价验收；
   - 在测试环境里，从 Ferry 0.4.0 和 mcp 开发版各迁移一次，迁移后不留旧文件。
 - 代价：重任务；验收要先在测试环境里装好旧版。
 
@@ -314,7 +311,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 
 ### 第 66–74 项的顺序
 
-- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66、67、68.1、68.2 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
+- 66 → 67 → 68.1 → 68.2 → 68.3 → 69 → 70 → 71 → 72 → 73 → 74（2026-12-18 确认）。66、67、68 和 Ferry 35.0、29.4 已完成（2026-12-23）；mcp 64、54 只剩用户那一步，不挡后面的项。
 - 驱动（68.1、68.3）放在插件、扩展、安装程序（70–72）前面：之后只改一套驱动里的标识，70–72 的实测也只用这一套。
 - 去向：mcp 第 41 项第三批 → 68.1；Ferry 第 38 项 → 68.3；第 57 项的信箱部分 → 69；第 65 项 → 70、71；第 58 项 → 72；mcp 第 53 项 → 74。
 - 两边的发布（各自的第 16 项）照旧等用户要求；第一次公开发布用新名字。
@@ -331,7 +328,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
   - 信箱规则不变，共用的代码按文件夹、格式版本参数化。原 mcp 第 43 项变成：mcp 的插件链进共用的信箱静态库（照 Ferry 第 28 项定下的做法）；“直接链 `dbmcp-mailbox` 还是另做只用标准库的静态库”开工时照旧问。
   - 能共用的是只用标准库的收件核心，做成普通的 lib，另加一个很薄的 staticlib 包（cargo#4280、#3169；Firefox 的 `gkrust` 这样做）。
   - 验收，mcp：第 2 项和第 29d 项（中止渲染）；新插件装进真实 DAZ 每次另问。
-  - 验收，Ferry（它 `acceptance-commands.md` 第 28 项的几行）：`cargo test -p dbb-mailbox`；`cargo xtask build-daz-plugin --sdk <DS6 SDK>`；编好的 DLL 复制进 plugins（用户点 UAC）；然后 `python -I tests/link_g9.py --plugin`、`python -I tests/link_g9.py --quick --plugin` 和 12.1 的菜单项那一行。
+  - 验收，Ferry（它 `acceptance-commands.md` 第 28 项的几行）：`cargo test -p dbb-mailbox`；`cargo xtask build-daz-plugin --sdk <DS6 SDK>`；编好的 DLL 复制进 plugins（用户点 UAC）；然后 `cargo xtask accept link --plugin`、`cargo xtask accept link --quick --plugin` 和 12.1 的菜单项那一行。
 
 ### 58. 安装程序和发布包（并进第 72 项）
 
@@ -340,7 +337,7 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - 开工时先问用户产品形态：两个发布包，各自的安装程序共用代码；还是一个包、一个安装程序、两样可选。现在是 Ferry 的 `ferry-install.exe` 和本项目的 `dbmcp.exe install` 两套，加上本项目的三个 `.cmd`（原第 44 项）。
 - 公开名字 “Ferry”（Ferry 2026-12-07 的裁决）留不留，同时问：用户 2026-12-18 在 mcp 的会话里问合成一个仓库后是不是就不用叫 Ferry 了，听了现状（仓库里 557 个文件有 428 个带这个名字，多是版权行；还有 `ferry-install.exe`、发布包名、定下的 GitHub 仓库名 `ferry-3d`、真实环境装着的 0.4.0）后答“第 58 项时一起定”。在那之前产品名、代码和文件照旧；会话对用户说话时把这一边叫“bridge 那边”。
 - 不是发布：只改安装程序和包的构建，发布照旧等用户要求。
-- 验收：本项目 `cargo xtask accept install 6`；Ferry 补：`cargo test -p ferry-install`（含 `--ignored` 的真实 Blender 测试）和它第 22 项的发布验收 `python -I tests/accept_release.py`（重任务；要编好的 DLL 和 `cargo xtask build-release` 的发布包）。真实环境装不装另问（第 53 项）。
+- 验收：本项目 `cargo xtask accept install 6`；Ferry 补：`cargo test -p ferry-install`（含 `--ignored` 的真实 Blender 测试）和它第 22 项的发布验收 `cargo xtask accept release`（重任务；要编好的 DLL 和 `cargo xtask build-release` 的发布包）。真实环境装不装另问（第 53 项）。
 - 2026-12-18 加（mcp 的调研第二十七节，随 mcp 规划的待答问题 AM 同日确认）：
   - 要换掉的 `.cmd` 是五个：本项目的三个，加 Ferry 的 `install.cmd`、`uninstall.cmd`。
   - 双击 exe：别的 Rust、Go 工具多用 `GetConsoleProcessList == 1` 判断；从浏览器的下载列表或 SmartScreen 启动时父进程不是资源管理器，所以只看进程数；rustup-init 不判断，一律等回车。Windows Terminal 当默认终端时这个值是多少没找到第一手证据，开工时在本机实测。成功和失败都等回车。
@@ -400,24 +397,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 - 验收：包外自检“没有发现问题”；AI 客户端里两边 `get_app_info` 通；Ferry 在 DAZ 和两个 Blender 里都在。
 - 代价：开着的 Blender 要重启才用上新扩展（`mailbox.pyd`）；开着的 AI 客户端重开才用上新服务器；智能应用控制开着时 `.pyd` 载不进（本机关着）。
 
-### Ferry 38. 测试驱动改用 Rust（R5，并进第 68.3 项）
-
-- 2026-12-18：并进根目录第 68.3 项（根目录规划“已答复（2026-12-18，合成一个产品）”）。范围和分批照本项。
-- 来源：候选 R5（全局约定：能用 Rust 的都换）；调研第 19 节。用户 2026-12-18 定了顺序和分批（“已答复”第 54 条）；验收按全局约定的替换规则起草，用户 2026-12-23 开工前确认，改动写在下面各条里。
-- 范围：`tests/daz/*.py`、顶层实测驱动（`accept_release.py`、`menu_actions.py`、`link_g9.py`、`link_camera.py`、`quick_send_dialog.py`、`_real_daz.py`）和 `tests/test_real_daz.py`、`test_render_job.py`、`test_live_scripts.py`、`test_daz_versions.py`（最后一个 2026-12-23 用户确认时加进来，45 行，改成 `dbb-format` 的测试），共约 4900 行 Python，改成 `xtask/src/accept/` 里的命令，照 DazBlenderMCP 的做法：`cargo xtask accept …`，DAZ 跑完后的核对用 `daz-check <名字>`，由 `daz-run --then-check` 启动；直接链 `dbb-format` crate，不另建测试 crate。`_support.py` 留 Python（`tests/blender` 里五个脚本导入它）。互相导入的脚本一起换（`check_sliders_g9` 被另外四个导入，`make_render_job` 被相机和灯光的任务脚本导入）。
-- 分批（每批一次改动，同一次删掉换下的 Python 和它们在文档里的用法）：
-  - 38.1：`accept` 分派、`daz-check`、`daz-run --then-check`（现在 `--then` 要 Python），`menu_actions`、`link_g9`、`link_camera`、`quick_send_dialog`、`_real_daz`（连同 `test_real_daz`），`check_load_g9` 和 `check_link_g9`。完成（2026-12-23）；`accept_release` 从 38.2 提前到这批（它导入 `_real_daz` 并启动其中两个驱动，互相导入的一起换），`test_daz_versions` 也在这批。
-  - 38.2：不用 `dbb_format` 的核对 `check_jcm`、`check_load_graft`、`check_undo_clothing`、`check_undo_timeline`、`light_fit`；只用已是 Rust 的模块的 `check_shape_g9` 和 `check_apply_g9`、`check_erc`（恢复 `--negative`）、`check_hd_order`、`check_probe`。完成（2026-12-23）。
-  - 38.3（29.3 之后）：`check_sliders_g9` 一组（`check_arkit_g9`、`check_arkit_bake_g9`、`check_anim_to_daz_g9`、`check_retarget_to_daz`）、`check_uvsets` 和 `check_export_uvsets`、`make_clothing_probe` 和 `make_undo_job`、`check_scale`、`make_load_probe`。完成（2026-12-23）。
-  - 38.4：（29.4 已完成）`make_render_job`、`make_camera_job`、`make_light_job`、`test_render_job`，最后删掉 `test_live_scripts.py`。
-- 顺序：根目录第 57 项（daz-run、Windows 辅助、zip 合成一份）之后，免得多出第三份同样的辅助函数。开工前和 DazBlenderMCP 对一下：它的 `live/mod.rs`（`py_eq`、`py_cmp`、`wait_until`、`read_json`）和 `accept/daz.rs`（`daz_run`、`DazCheck`/`run_steps`、`finish_record`）是否挪进共用的 crate。
-- 验收（用户 2026-12-23 在对话里确认）：
-  1. 每批 `cargo xtask check` 通过。对照用同一份输入各跑一遍（原草稿是和最后一次 Python 版的记录比）：核对脚本对同一个 DAZ 运行文件夹先跑 Python 版再跑 Rust 版，检查名、顺序、结果、数值、退出码和写出的文件相同；生成任务的脚本比生成的文件；自己起 DAZ 的驱动两版各实测一次。
-  2. 负向对照：每个换过来的核对改坏一处判断时变红。
-  3. 换下的 Python 文件、AGENTS.md 命令表和 `acceptance-commands.md` 里的旧用法在同一批删掉。`tests/` 下留下的 Python 是 `_support.py`、`_synth.py`、`test_core.py` 和 `tests/blender`（原草稿只留 `_support.py`；`_synth.py`、`test_core.py` 测的是 Blender 载入的扩展模块，给 `tests/blender` 用）。
-  4. 菜单项（11.1）和发布包验收的 DAZ 部分要在没有装 Ferry 的真实环境里跑：用户同意为此临时卸载 Ferry，跑完装回同一版（0.4.0），UAC 由用户点；只限这一次。
-- 代价：每批都要独立 DAZ 实例的实测（重任务）。
-
 ## 暂停：等用户要求发布
 
 用户 2026-12-16：“在我要求发布之前，不考虑发布的事”。
@@ -442,6 +421,6 @@ B 开头的是 Ferry 规划原来的功能候选第 2–4、6–8 条。逆2–�
 ## 待答问题
 
 - mcp 16 的旧问题 B（GitHub 仓库公开还是私有、建在哪个账号下）：2026-12-10 答过“公开”，建在 Dean20030514 名下；要发布时再确认一次。
-- 第 72 项的包：开工时问。（68.3 的验收 2026-12-23 答复了，写在 Ferry 38 里。）
+- 第 72 项的包：开工时问。
 
 AI–AV 的原文和答复在 `history.md`；两边以前的答复在各自的历史文件里。

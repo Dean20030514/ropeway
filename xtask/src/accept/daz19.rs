@@ -51,7 +51,6 @@ use super::blender5;
 use super::daz::{Called, DazCheck, INSTALLED, Step, Stop, app_tools, built, daz_pids, drive, finish_record,
     run_steps_with};
 use super::daz12::{FIGURE_NODE, after_undo_on, folder, has, keys, long_on, pick, py_on, state_on, tool_names};
-use super::daz24::py_repr;
 use super::daz4a::FIGURE;
 use super::daz5a::{Transfer, list};
 use super::daz5b::same_path;
@@ -59,7 +58,7 @@ use super::scene::{diff, first};
 use crate::live::blender::{Instance, Proc, Run, blender_exe, blender_pids, changed, profile_snapshot, stat_or_none,
     system_quit};
 use crate::live::client::Client;
-use crate::live::{at, clip, get, is_error, nth, panic_text, py_eq, py_str, read_json, round, text_of, truthy,
+use crate::live::{at, clip, get, is_error, nth, panic_text, py_eq, py_repr, py_str, read_json, round, text_of, truthy,
     wait_until};
 use crate::{daz_plugin, util};
 use serde_json::{Map, Value, json};

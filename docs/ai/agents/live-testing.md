@@ -21,7 +21,7 @@ The commands for each plan item's acceptance, the probes and the tests on genera
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
   requests in the user's shared mailbox (then `%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the
   same day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
-- `daz-run` (options of `ai` only: `--prompts`, `--no-listen`, `--repo-scripts`, `--scripts-folder`,
+- `daz-run` (options of `ai` only: `--prompts`, `--no-listen`, `--repo-scripts`,
   `--transfer-scripts`) copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `--job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see

@@ -32,7 +32,6 @@ mod daz12;
 mod daz13;
 mod daz19;
 mod daz22;
-mod daz24;
 mod daz25;
 mod daz29d;
 mod daz2;
@@ -107,8 +106,6 @@ pub const USAGE: &str = "usage: cargo xtask accept blender|daz <item> [options]:
       plan item 19: clothing sent alone attaches in Blender, dForce caches go out, two Blenders at once (D11, B13)
   daz 22 [--repo-scripts]
       plan item 22, Daz side: find_properties, its addresses in set_properties and set_keyframes, set_surface (D18, D19)
-  daz 24 [--before <commit>] [--transfer <repo>] [--blender 5.2|5.3]
-      plan item 24: the read tools' answers before and after it on one scene, 25% shorter, nothing lost (S20)
   daz 25 [--transfer <repo>] [--blender 5.2|5.3] [--repo-scripts]
       plan item 25: pose and slider updates through send_to_blender, each undone in Blender (rules D11, B13, S18)
   daz 29d [--repo-scripts]
@@ -183,8 +180,6 @@ fn ai(program: &str, item: &str) -> Option<fn(Vec<String>) -> u8> {
         ("daz-check", "19") => daz19::check_main,
         ("daz", "22") => daz22::main,
         ("daz-check", "22") => daz22::check_main,
-        ("daz", "24") => daz24::main,
-        ("daz-check", "24") => daz24::check_main,
         ("daz", "25") => daz25::main,
         ("daz-check", "25") => daz25::check_main,
         ("daz", "29d") => daz29d::main,
@@ -252,7 +247,7 @@ mod tests {
     #[test]
     fn a_daz_check_goes_to_the_side_that_has_it() {
         // both kinds of Daz run start their checks as `accept daz-check <name>`: no name may be both's
-        for item in ["2", "4a", "5a", "11", "24", "51", "install"] {
+        for item in ["2", "4a", "5a", "11", "25", "51", "install"] {
             assert!(ai("daz-check", item).is_some() && !transfer::has_check(item), "{item}");
         }
         for name in ["load-g9", "link-g9", "undo-clothing", "scale"] {

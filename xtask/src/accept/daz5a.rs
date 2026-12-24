@@ -117,7 +117,7 @@ pub fn drive_mode(record: &mut Map<String, Value>, item: &str, mode: &str, insta
     drive_mode_with(record, item, mode, instance, transfer, flags, with_transfer, extra)
 }
 
-/// drive_mode with `flags` for daz-run (`--repo-scripts`, `--scripts-folder <folder>`).
+/// drive_mode with `flags` for daz-run (`--repo-scripts`).
 #[allow(clippy::too_many_arguments)]
 pub fn drive_mode_with(record: &mut Map<String, Value>, item: &str, mode: &str, instance: &str, transfer: &Transfer,
     flags: &[&str], with_transfer: bool, extra: Map<String, Value>) -> Result<(), u8> {

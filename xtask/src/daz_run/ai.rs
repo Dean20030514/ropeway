@@ -4,7 +4,7 @@
 
 //! `cargo xtask daz-run ai --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py>]
 //! [--then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] [--repo-scripts]
-//! [--scripts-folder <folder>] [--transfer-scripts <folder>] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
+//! [--transfer-scripts <folder>] [--keep]`: run one DAZ Script in an isolated Daz Studio 6
 //! instance (Mc<Name>) with the Ropeway plugin listening on a scratch mailbox, optionally check it from outside
 //! while it runs, and clean up after it.
 //!
@@ -14,8 +14,7 @@
 //! The plugin (the installed dsp_Ropeway.dll) listens on <run folder>\dazblender-mailbox (ROPEWAY_MAILBOX and its two
 //! old names), never the user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 besides (spec/SERVER.md D1).
 //! --repo-scripts sets ROPEWAY_TOOL_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the
-//! DLL's built-in copy; --scripts-folder sets it to that folder instead (a check that swaps the script between calls:
-//! `cargo xtask accept daz 24`). ROPEWAY_SCRIPTS names a missing folder, so the plugin takes no packages;
+//! DLL's built-in copy. ROPEWAY_SCRIPTS names a missing folder, so the plugin takes no packages;
 //! --transfer-scripts sets it to that folder instead (the transfer's Daz scripts, for export_to_blender). Each variable
 //! is set under its old name too, and the check gets the same ones.
 
@@ -34,14 +33,13 @@ pub const KIND: RunKind = RunKind {
     extras: &[
         Extra { name: "--no-listen", takes: Takes::Flag },
         Extra { name: "--repo-scripts", takes: Takes::Flag },
-        Extra { name: "--scripts-folder", takes: Takes::Path },
         Extra { name: "--transfer-scripts", takes: Takes::Folder },
     ],
     copies: &[],
     environment,
     usage: "usage: cargo xtask daz-run ai --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] \
             [--then <check.py> | --then-check <item>] [--then-timeout 300] [--then-at-start] [--prompts] [--no-listen] \
-            [--repo-scripts] [--scripts-folder <folder>] [--transfer-scripts <folder>] [--keep]",
+            [--repo-scripts] [--transfer-scripts <folder>] [--keep]",
 };
 
 /// The environment Daz and the check get: (variables to set, variables to remove); notes go into `summary`.
@@ -58,8 +56,7 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
             unset.push(name);
         }
     }
-    let scripts = run.extras.path("--scripts-folder").map(|p| p.to_path_buf())
-        .or_else(|| run.extras.flag("--repo-scripts").then(|| daz_plugin::source().join("scripts")));
+    let scripts = run.extras.flag("--repo-scripts").then(|| daz_plugin::source().join("scripts"));
     for name in util::TOOL_SCRIPTS.map(String::from) {
         match &scripts {
             Some(s) => set.push((name, s.into())),
@@ -79,7 +76,7 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     fn options(args: &[&str]) -> daz_run::Options {
         let mut args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -120,21 +117,15 @@ mod tests {
         }
         assert!(unset.is_empty());
         assert_eq!(s["dbmcpScripts"], json!(repo_scripts.to_string_lossy()));
-        let o = options(&["--repo-scripts", "--scripts-folder", r"C:\swap"]);
-        let (set, _) = env(&o, &mut s);
-        for name in ["ROPEWAY_TOOL_SCRIPTS", "DBMCP_SCRIPTS"] {
-            assert_eq!(get(&set, name), Some(r"C:\swap".into()), "{name}: --scripts-folder wins over --repo-scripts");
-        }
     }
 
     /// Every option the acceptance drivers (accept/daz*.rs) pass is this kind's.
     #[test]
     fn the_drivers_options_are_this_kinds() {
         let o = options(&["--instance", "Item2Modal", "--then-check", "2", "--then-timeout", "420", "--then-at-start",
-            "--prompts", "--no-listen", "--repo-scripts", "--scripts-folder", r"C:\s", "--transfer-scripts", r"C:\b s",
-            "--keep", "--timeout", "600"]);
+            "--prompts", "--no-listen", "--repo-scripts", "--transfer-scripts", r"C:\b s", "--keep", "--timeout", "600"]);
         assert_eq!((o.then_check.as_deref(), o.then_timeout, o.timeout), (Some("2"), 420, 600));
-        assert_eq!(o.extras.path("--scripts-folder"), Some(PathBuf::from(r"C:\s").as_path()));
+        assert_eq!(o.extras.path("--transfer-scripts"), Some(Path::new(r"C:\b s")));
         assert_eq!(options(&[]).then_timeout, 300);
     }
 }

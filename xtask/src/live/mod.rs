@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 /// Python's truth value (dazblender_mailbox::text, shared with the server).
 pub use dazblender_mailbox::text::truthy;
 /// A read tool's result as rule S20 leaves it, and the flags it leaves out at their usual value: the server's own.
-pub use dazblender_mailbox::text::{USUALLY_FALSE, USUALLY_TRUE, lean};
+pub use dazblender_mailbox::text::lean;
 
 /// A number as Python reads it (True is 1).
 fn number(v: &Value) -> Option<f64> {
@@ -116,6 +116,38 @@ pub fn tail(text: &str, n: usize) -> String {
 /// A Python bool as Python prints it, for details kept as Python's drivers wrote them.
 pub fn py_bool(b: bool) -> &'static str {
     if b { "True" } else { "False" }
+}
+
+/// Python's repr() of a value read from JSON, for the record and for Python code.
+pub fn py_repr(v: &Value) -> String {
+    match v {
+        Value::Null => "None".into(),
+        Value::Bool(b) => py_bool(*b).into(),
+        Value::String(s) => {
+            let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+            let mut out = String::from(quote);
+            for ch in s.chars() {
+                match ch {
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    c if c == quote => {
+                        out.push('\\');
+                        out.push(c);
+                    }
+                    c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+                    c => out.push(c),
+                }
+            }
+            out.push(quote);
+            out
+        }
+        Value::Array(items) => format!("[{}]", items.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
+        Value::Object(m) => format!("{{{}}}",
+            m.iter().map(|(k, v)| format!("{}: {}", py_repr(&json!(k)), py_repr(v))).collect::<Vec<_>>().join(", ")),
+        Value::Number(n) => n.to_string(),
+    }
 }
 
 /// os.path.normcase on Windows: lower case, backslashes.
@@ -552,5 +584,12 @@ mod tests {
         assert_eq!(same_pixels(&here, &[0xFF, 0xD8, 0xFF, 0xE0]), None);
         assert_eq!(same_pixels(b"garbage", &here), None);
         assert!(png_text(b"garbage").is_empty());
+    }
+
+    #[test]
+    fn python_reprs_as_python_writes_them() {
+        assert_eq!(py_repr(&json!({"object": "it's"})), r#"{'object': "it's"}"#);
+        assert_eq!(py_repr(&json!("C:/a\\b\n")), r"'C:/a\\b\n'");
+        assert_eq!(py_repr(&json!([true, null, 2])), "[True, None, 2]");
     }
 }

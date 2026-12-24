@@ -68,7 +68,7 @@ from any folder of the repository:
       release/Ropeway-<version>/ and its zip (heavy)
   daz-run ai|transfer --script <file.dsa> [--instance Name] [--job job.json] [--timeout 300] [--then <check.py> |
           --then-check <check>] [--then-timeout N] [--then-at-start] [--keep]
-          and with ai [--prompts] [--no-listen] [--repo-scripts] [--scripts-folder <folder>] [--transfer-scripts <folder>]
+          and with ai [--prompts] [--no-listen] [--repo-scripts] [--transfer-scripts <folder>]
       one DAZ Script in an isolated Daz Studio instance, Mc<Name> (ai: the AI assistants' tools) or Bx<Name> (transfer:
       content between the programs), cleaned up afterwards, output in work/daz-runs/ (heavy; exit 3: a Daz is open: ask,
       never close it)

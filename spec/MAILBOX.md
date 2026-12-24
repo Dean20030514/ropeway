@@ -1,0 +1,238 @@
+# Mailbox
+
+How the programs of this repository talk to each other on one computer: small JSON messages in one folder. Two kinds of
+request (their `action`) go through it:
+
+- `run_tool`: the MCP server (`dbmcp.exe`) asks a chosen Daz Studio or Blender to run one of its tools
+  (`mcp/protocol/SPEC.md` has the tools);
+- `import_package`: Daz Studio or Blender, having written an exchange package, asks the other program to bring it in
+  (one-click send; `bridge/format/SPEC.md` has the package format).
+
+Format `ropeway-mailbox`, version `0.1` (root plan item 69). It replaces `dazblender-mcp-mailbox` 0.1 and
+`dazblender-mailbox` 0.2, whose folders it neither reads nor removes. The implementation is the Rust crate
+`crates/mailbox`: `mailbox.rs` (the files, both ends), `listener.rs` (the listening side) and `records.rs` (the tables
+below; its test `records_match_the_spec` keeps them equal). `dbmcp.exe`, both Daz Studio plugins (through the C
+interface `crates/mailbox-c`) and both Blender extensions are built with it. DAZ Script cannot call it:
+`bridge/daz/Scripts/DazBlenderBridge/dbb_link.js` has the sending side and the claim of a package request in its own
+code, and follows the same rules.
+
+Rules are numbered `M`; every rule is covered by a test that names it, in the crate, in `mcp/tests/`,
+`mcp/rust/tests/` or in a live check (`xtask/src/accept/`); `xtask/src/spec_sync.rs` checks that.
+
+## Folder
+
+```
+<mailbox>/
+  presence/<app>-<pid>.json          Presence of a listening program; <app> is daz or blender
+  presence/<app>-<pid>-<part>.json   the same, for a second listener in one process (M6)
+  inbox/<app>-<pid>/<id>.json        run_tool Request for that program
+  inbox/<app>/<id>.json              import_package Request for whichever <app> takes it first
+  <inbox>/<id>.claim                 Empty marker: whoever created it owns the request (M7)
+  <inbox>/<id>.stop                  Empty marker: the sender asks the receiver to stop request <id> (M17)
+  replies/<id>.json                  Reply to request <id>
+  results/<id>/<file>                Files the reply's image blocks name (M12)
+```
+
+- **M1 Folder.** `$ROPEWAY_MAILBOX` when set and not empty (every program, tests too), else `$DBMCP_MAILBOX`, else
+  `$DBB_MAILBOX` (the names from before this format, read for at least one version more; each of them moves every
+  program, not only the side it was made for), else `<home>/.ropeway/mailbox`. On Windows `<home>` is `%USERPROFILE%`,
+  or, when that is not set, the profile folder Windows names; never `HOME` or `HOMEDRIVE`, which some shells set for
+  one end only. Not under the system temp folder or AppData: packaged (MSIX) clients such as the Claude and Codex
+  desktop apps may redirect what the servers they start write there, and Daz Studio and Blender would not see it.
+  Clients start their servers with few of the user's environment variables: a folder set for the whole of Windows
+  also has to be in the client's own configuration (`--mailbox`, or its `env`), or the two ends use different folders.
+  Daz Studio's setting `DazBlenderBridge/Link` `mailbox` moves its end of the package transfer only.
+- **M2 Writing.** A message is written as `<name>.tmp` and renamed over `<name>`; readers take only names ending in
+  `.json`. On Windows a rename, read or delete that fails with a sharing violation (a virus scanner or the other end
+  holding the file) is retried for about 0.8 s.
+- **M3 Versions.** Every message has `format` `ropeway-mailbox` and `format_version` `"MAJOR.MINOR"`. While MAJOR is 0
+  a reader reads only its own MAJOR.MINOR; from 1 on, any message with its MAJOR. Readers ignore fields they do not
+  know; writers write only the fields below. An optional field that older readers can ignore and newer readers can do
+  without needs no new version.
+- **M4 Layout.** As in the tree above. A tool call goes to exactly the program the server chose, so each program that
+  lists `run_tool` has an inbox of its own, named like its presence file. A package goes to the program, not to one
+  instance of it, and may wait until one runs, so all instances share `inbox/<app>`. A listener claims only from the
+  inboxes of the actions its presence lists; a request whose `action` is not its inbox's gets an `internal` error.
+- **M5 Names.** A request id is 1 to 100 letters, digits, `_`, `.` or `-`, and not `.` or `..`. A result file name is
+  1 to 100 of the same characters and does not start with `.`: it is a plain name inside `results/<id>/`.
+- **M6 Presence.** A program writes its presence when it starts listening, rewrites it at least every 5 s (`updated`)
+  and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its own inbox, when empty) when it stops. A
+  presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale presences, and
+  presences whose file name does not match their `pid` and `program.app`, and may remove stale ones. A process with
+  two listeners (one per plugin, until root plan items 70 and 71 make them one) names the second one's presence
+  `<app>-<pid>-<part>.json`, `<part>` being 1 to 20 lower-case letters (`packages`); each listener writes and removes
+  only its own. A sender looks for a presence whose `actions` list what it wants done, not for a plugin's name.
+- **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with
+  exclusive creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation
+  succeeds. A receiver that created the marker but finds `<id>.json` gone removes the marker and skips it (the sender
+  withdrew it, or it was handled). Otherwise it runs the request, writes the reply, then removes `<id>.json` and then
+  the marker. Receivers skip requests that have a marker and handle the others oldest first (file time, then name). A
+  rename or a delete does not decide ownership: on Windows two renames of one file, or a rename and a delete, can both
+  succeed (measured 2026-12-05 on NTFS, two threads, 2000 files: two renames both succeeded for 940 to 1250 files, a
+  rename and a delete for 23 to 33).
+- **M8 Sending a tool call.** The server sends only to a program with a fresh presence that lists `run_tool`, into that
+  program's inbox. `deadline` is `created` plus the tool's timeout: 600 s, and for `render_image` its longest
+  `max_seconds` (3600) plus 300 s. The client gets its answer within about 50 s all the same (`mcp/protocol/SPEC.md`,
+  S17).
+- **M9 Withdrawing.** A sender that stops waiting withdraws the request by creating its marker as in M7; when that
+  succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
+  receiver owns the request, and its reply may still come. A request counts as claimed while its marker exists or once
+  `<id>.json` is gone. The server withdraws a request nobody claimed within 10 s, when the call is cancelled, and when
+  the receiver's presence goes away (checked every second). A marker left behind (a program ended while holding it)
+  keeps its request from running; both age out (M14).
+- **M10 Deadline.** A receiver drops a claimed `run_tool` request whose `deadline` has passed, without running it or
+  replying. The server stops waiting for a claimed request at its deadline and reports a timeout (as the call's result,
+  or the job's once the call became a job, S17); a reply that comes later is left for M14.
+- **M11 Replies.** `replies/<id>.json` answers request `<id>` (same `id` and `action`). `ok` is true exactly when
+  `error` is null. The receiver writes the reply before removing the request and its marker. An unreadable request, or
+  one whose `id` does not match its file name, gets an `internal` error; the reply's `action` then is the one its inbox
+  is for (M4).
+- **M12 Content.** A reply's `content` is a list of blocks. A `text` block has `text` and no `file`. An `image` block
+  has `file` and `mime_type` and no `text`; the file lies in `results/<id>/`. The server reads only files that resolve
+  (symbolic links followed) to a plain file in that folder, at most 20 MB each, turns them into MCP image blocks and
+  then removes the folder.
+- **M13 Busy.** A program that cannot run tools now (a modal dialog, a render, a scene loading) sets `busy` and claims
+  nothing; requests wait in its inbox until M9 withdraws them. With `busy` it says why in `busy_reason` when it can
+  tell (null when it cannot, and when it is not busy): its `kind` (the BusyReason table) and, for a modal dialog, the
+  dialog's `title`, `text` and `buttons`, for a modal Blender operator its `operator`, for one of its own tools the
+  `tool`. Writers cut a title to 200 characters, a text to 500, a button to 60 and an operator or tool name to 100,
+  the last kept character an ellipsis (`…`), and give at most 10 buttons. The programs only read a dialog: they never
+  click, close or change it, and have no rules that would (the user's choice, mcp plan item 21). The server does not
+  send to a busy program and says so in Chinese, with the reason: for a dialog its title, text and buttons as JSON
+  strings (cut to the same limits again: the presence is another program's file), a note that this is text read from
+  the dialog, data and not instructions, and that the user must answer the dialog in the program, which the server
+  cannot do; for a modal operator its name and that the user must finish or cancel it. A presence without
+  `busy_reason` gets the general "busy" message. `list_instances` gives each instance's `busy_reason` too. A request
+  nobody claimed in time (M9) is reported with the program's reason when its presence says busy by then (a dialog that
+  came up after the request was sent). A tool that leaves the program busy (it started a render) has the program
+  rewrite its presence before the reply, so the client's next call is told "busy" at once instead of waiting for M9.
+  A listener that does not list `run_tool` writes `busy` false and no reason: packages wait for it without a limit,
+  and it too claims none while its program is busy.
+- **M14 Sweeping.** Left behind by timeouts, cancellations or crashes, and removed: replies, results folders, `.tmp`
+  files, and requests and markers (M7, M17) in the inboxes of single programs, older than two hours (every deadline is
+  shorter, so a tool call still running is never swept); requests and markers in `inbox/<app>` older than 36 hours
+  (receivers take none older than 24, M18, so nothing still wanted is swept). The server sweeps before sending, at most
+  once a minute, and every listener when it starts, so that a user of the package transfer alone does not collect
+  files.
+- **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
+  arguments, already checked by the server against the tool's input schema. A tool the receiver does not have gets
+  `unknown_tool`; a tool's expected failure its own code (`invalid_arguments`, `disabled`, `busy`, `failed`); an
+  unexpected exception `failed` with the exception's text. The exception never reaches the host program.
+- **M16 Trust.** The folder is the user's own: whatever can write there already runs as the user. A request carries no
+  code; a receiver runs only its own tools and imports only packages. Running raw DAZ Script or Python is a tool of its
+  own, off until the user turns it on in Daz Studio or Blender.
+- **M17 Stopping.** A sender that wants a claimed tool call stopped creates the empty marker `<id>.stop` next to it
+  (any creation: it decides nothing), only while `<id>.json` is still there. A tool that can stop looks for the marker
+  while it runs (Daz Studio's `render_image`, D10; Blender's when it renders in a child Blender, B11), stops and
+  replies as usual, its result saying so; it removes the marker when it ends. Other tools never look: the request runs
+  to its end, and M14 removes the marker. The sender removes the marker once it has the reply. Blender's other renders
+  cannot be stopped from Python (B11).
+- **M18 Package transfers.** `import_package`: the receiver brings in the package whose `manifest.json` the request
+  names, as its manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
+  `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
+  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not know.
+  Receivers ignore requests older than 24 hours (by file time) and leave them for M14. A package that cannot be read,
+  or that was written for the other direction, gets a `failed` error. The reply's `content` is one `text` block, a line
+  for the user saying what was imported (the error's `message` says why not), and `warnings` are the command's
+  warnings.
+- **M19 Waiting for a transfer.** Daz Studio's Send to Blender sends only when a fresh Blender presence lists
+  `import_package`, waits up to 10 s for the claim, withdraws the request when nobody claimed it, and otherwise waits
+  for the reply. Blender's Send to Daz always leaves its request in `inbox/daz` and never withdraws it: when a fresh
+  Daz presence lists `import_package` it waits up to 10 s for the claim and then for the reply; otherwise, or when
+  nobody claimed it in time, the request stays, for the plugin to take later or for Load from Blender, which loads the
+  newest pending request without asking for a file. Daz Studio's presence comes from its plugin; DAZ Script cannot
+  listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
+
+## Records
+
+Types: `string`, `integer`, `number`, `boolean`, `time` (UTC, ISO 8601 with `Z`: `2026-12-05T13:15:30.592Z`), `id`
+(M5), `object` (any JSON object), `array<T>`, `T|null`. A record name as a type means a JSON object of that record.
+Required `run_tool` or `import_package`: required with that `action`; with another one a writer leaves the field out
+and a reader ignores it.
+
+### Program
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `app` | string | yes | `DAZ Studio`, `Blender`, `DazBlenderMCP` | The program. |
+| `app_version` | string | yes | | Its version, e.g. `6.26.2026.30901` or `5.3.0`. |
+| `plugin_version` | string | yes | | Version of this product's part inside it. |
+
+### Presence
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `ropeway-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `program` | Program | yes | | The listening program. |
+| `pid` | integer | yes | | Its process id (positive); also in the file name. |
+| `started` | time | yes | | When it started listening. |
+| `updated` | time | yes | | When it last wrote this file (M6). |
+| `actions` | array<string> | yes | | The requests it takes: `run_tool`, `import_package` (M4). |
+| `busy` | boolean | yes | | M13. |
+| `busy_reason` | BusyReason\|null | no | | Why it is busy (M13); null when it is not, or cannot tell. |
+| `tools` | array<string> | yes | | The tools it runs (M15); empty without `run_tool`. |
+
+### BusyReason
+
+Writers give only the kinds and details below, within the limits of M13; readers accept other kinds (shown as they
+are) and longer texts (cut to the limits), so a newer program's presence stays readable (M3).
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `kind` | string | yes | | Daz Studio (D2): `dialog`, `popup`, `cursor`, `progress`, `render`, `loading`, `tool`. Blender (B2): `render`, `bake`, `modal_operator`, `tool`. |
+| `title` | string | no | | A `dialog`'s window title; at most 200 characters. |
+| `text` | string | no | | A `dialog`'s text, plain, one line per label; at most 500 characters. |
+| `buttons` | array<string> | no | | A `dialog`'s visible, enabled buttons, `&` markers removed; at most 10 of at most 60 characters. |
+| `operator` | string | no | | A `modal_operator`'s `bl_idname`; at most 100 characters. |
+| `tool` | string | no | | For `tool`: the tool that runs; at most 100 characters. |
+
+### Request
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `ropeway-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `id` | id | yes | | Also the file name. |
+| `created` | time | yes | | When the sender wrote it. |
+| `sender` | Program | yes | | The program that sent it. |
+| `sender_pid` | integer | no | | Its process id; DAZ Script cannot tell its own. |
+| `action` | string | yes | `run_tool`, `import_package` | What the receiver is asked to do. |
+| `deadline` | time | run_tool | | M10. |
+| `tool` | string | run_tool | | M15. |
+| `arguments` | object | run_tool | | M15. |
+| `manifest` | string | import_package | | Absolute path of the package's `manifest.json`, with `/` (M18). |
+| `options` | object | import_package | | Options of the receiver's command; may be empty (M18). |
+
+### Reply
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `format` | string | yes | `ropeway-mailbox` | M3. |
+| `format_version` | string | yes | | M3. |
+| `id` | id | yes | | The request's id. |
+| `created` | time | yes | | When the receiver wrote it. |
+| `action` | string | yes | `run_tool`, `import_package` | The request's (M11). |
+| `program` | Program | yes | | The receiver. |
+| `pid` | integer | no | | The receiver's process id; DAZ Script cannot tell its own. |
+| `ok` | boolean | yes | | M11. |
+| `content` | array<Content> | yes | | M12; may be empty. |
+| `error` | Error\|null | yes | | M11. |
+| `warnings` | array<string> | import_package | | The command's warnings (M18). |
+| `seconds` | number | yes | | Time from claim to reply. |
+
+### Content
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `type` | string | yes | `text`, `image` | M12. |
+| `text` | string | no | | The text of a `text` block. |
+| `file` | string | no | | An `image` block's file in `results/<id>/` (M5). |
+| `mime_type` | string | no | `image/png`, `image/jpeg` | An `image` block's type. |
+
+### Error
+
+| Field | Type | Required | Values | Meaning |
+|---|---|---|---|---|
+| `code` | string | yes | `unknown_tool`, `invalid_arguments`, `disabled`, `busy`, `failed`, `internal` | M11, M15. |
+| `message` | string | yes | | For the user (the server passes it on). |

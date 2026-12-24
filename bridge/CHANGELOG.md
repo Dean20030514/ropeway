@@ -2,6 +2,11 @@
 
 版本号同时适用于 DAZ 端脚本、DAZ 端插件和 Blender 扩展：两边请用同一个发布包安装。交换包格式有自己的版本号（`format/SPEC.md`“Versions”）。
 
+## 未发布
+
+- 一键互传的信箱换到用户文件夹下的 `.ropeway\mailbox`（以前在系统临时文件夹下的 `DazBlenderBridge\mailbox`），和 DazBlenderMCP 共用一个文件夹、一套规则。DAZ 和 Blender 两边要一起更新：新旧版本互相看不见，会提示对方没在接收。换信箱位置的环境变量改名 `ROPEWAY_MAILBOX`，旧名 `DBB_MAILBOX` 还认。
+- DAZ 插件里的信箱代码改用 Rust 写成，DLL 从约 108 KB 变成约 666 KB。
+
 ## 0.4.0
 
 与 0.3.0 同日发布，取代 0.3.0：新装直接装 0.4.0，装过 0.3.0 的用 0.4.0 的 `install.cmd` 升级即可。交换包格式升到 0.12：DAZ 和 Blender 两端都要是 0.4.0，0.3.0 的一端会提示版本不同。

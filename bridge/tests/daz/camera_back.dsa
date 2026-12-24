@@ -148,7 +148,7 @@
                 if (!handled) { throw new Error("nothing pending in " + set.one_click.mailbox); }
                 const res = handled.result;
                 back.one_click.push({ version: v, ok: !!handled.reply && !!handled.reply.ok,
-                    message: handled.reply ? handled.reply.message : null,
+                    message: handled.reply ? link.replyText(handled.reply) : null,
                     cameras: res ? res.cameras.map(function (c) { return c.label; }) : [],
                     warnings: res ? res.warnings : [] });
                 set.one_click.cameras.forEach(function (entry) { renderCam(v, entry, false); });

@@ -8,8 +8,8 @@ mod common;
 
 use common::harness::{AppOpts, Handler, Harness, WAIT, b64decode, blocks, empty_dir, handler, is_error, names_in, ok, parsed, text, text_of, wait_for};
 use common::{fake, modern, tools};
-use dbmcp_mailbox::listener::{Busy, Call, Outcome};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{Busy, Call, Outcome};
+use dazblender_mailbox::mailbox;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;

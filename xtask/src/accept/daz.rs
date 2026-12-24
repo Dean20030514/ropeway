@@ -132,7 +132,7 @@ impl DazCheck {
         let job = read_json(&run.join("job.json")).unwrap_or(Value::Null);
         let pid = fs::read_to_string(run.join("daz.pid")).expect("daz.pid").trim().parse().expect("daz.pid");
         DazCheck { run: run.to_path_buf(), record: Record::default(), data: Map::new(), job, pid,
-            root: run.join("dbmcp-mailbox"), client: None, n: 0, notes: None }
+            root: run.join("dazblender-mailbox"), client: None, n: 0, notes: None }
     }
 
     pub fn check(&mut self, name: &str, ok: bool, detail: Value) -> bool {

@@ -4,8 +4,6 @@
 
 #include "DbmcpBusy.h"
 
-#include "DbmcpMailbox.h"
-
 #include <QAbstractButton>
 #include <QApplication>
 #include <QJsonArray>
@@ -20,9 +18,11 @@ namespace dbmcp {
 
 namespace {
 
-// more raw text than this is never read: what is shown is cut at kReasonTextMax anyway, and parsing a long rich text
-// every tick would cost Daz Studio's main thread
-constexpr qsizetype kRawTextMax = 20 * kReasonTextMax;
+// Enough to read: the presence keeps 500 characters of the text and 10 buttons (M13), and parsing a long rich text every
+// tick would cost Daz Studio's main thread
+constexpr qsizetype kEnoughText = 500;
+constexpr qsizetype kEnoughButtons = 10;
+constexpr qsizetype kRawTextMax = 20 * kEnoughText;  // of one label
 
 bool isRichText(const QString &text, Qt::TextFormat format)
 {
@@ -34,6 +34,34 @@ bool isRichText(const QString &text, Qt::TextFormat format)
 QString plainText(const QString &text, Qt::TextFormat format)
 {
     return isRichText(text, format) ? QTextDocumentFragment::fromHtml(text).toPlainText() : text;
+}
+
+QString withoutMnemonics(const QString &text)
+{
+    // as QPlatformTheme::removeMnemonics: "&&" is a literal "&", another "&" marks the next letter, and the "(&S)"
+    // after a translated label (Chinese UI texts put the letter there) goes with the spaces before it
+    QString out;
+    out.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (c == QLatin1Char('(') && i + 3 < text.size() && text.at(i + 1) == QLatin1Char('&')
+            && text.at(i + 2) != QLatin1Char('&') && text.at(i + 3) == QLatin1Char(')')) {
+            while (!out.isEmpty() && out.back().isSpace()) {
+                out.chop(1);
+            }
+            i += 3;
+            continue;
+        }
+        if (c == QLatin1Char('&')) {
+            if (i + 1 < text.size() && text.at(i + 1) == QLatin1Char('&')) {
+                out.append(c);
+                ++i;
+            }
+            continue;
+        }
+        out.append(c);
+    }
+    return out;
 }
 
 bool isProgressWindow(const QWidget *window)
@@ -72,7 +100,7 @@ QJsonObject dialogReason(const QWidget *dialog)
         add(box->informativeText(), box->textFormat(), false);
     } else {
         for (const QLabel *label : dialog->findChildren<QLabel *>()) {
-            if (length > kReasonTextMax) {
+            if (length > kEnoughText) {
                 break;  // enough: the rest would be cut
             }
             if (label->isVisible()) {
@@ -84,7 +112,7 @@ QJsonObject dialogReason(const QWidget *dialog)
 
     QJsonArray buttons;
     for (const QAbstractButton *button : dialog->findChildren<QAbstractButton *>()) {
-        if (buttons.size() >= kReasonButtonsMax) {
+        if (buttons.size() >= kEnoughButtons) {
             break;
         }
         if (button->isVisible() && button->isEnabled()) {
@@ -95,7 +123,7 @@ QJsonObject dialogReason(const QWidget *dialog)
         }
     }
     reason.insert(QStringLiteral("buttons"), buttons);
-    return clipReason(reason);
+    return reason;
 }
 
 QJsonObject modalDialogReason(bool progressShowing)

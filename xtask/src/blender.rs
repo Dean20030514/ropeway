@@ -22,11 +22,9 @@ pub struct Blenders {
 }
 
 impl Blenders {
-    /// This machine's, with `ROPEWAY_BLENDER_ROOT` from the environment, else `DBB_BLENDER_ROOT`: its name before root
-    /// plan item 68.2, which .github/workflows/ci.yml still sets.
+    /// This machine's, with `ROPEWAY_BLENDER_ROOT` from the environment.
     pub fn here() -> Blenders {
-        let names = ["ROPEWAY_BLENDER_ROOT", "DBB_BLENDER_ROOT"];
-        Blenders::new(cfg!(windows), names.into_iter().find_map(crate::util::env_nonempty))
+        Blenders::new(cfg!(windows), crate::util::env_nonempty("ROPEWAY_BLENDER_ROOT"))
     }
 
     /// A platform's (`windows` or Linux) with `env_root` as `ROPEWAY_BLENDER_ROOT` (unset or empty: the default root).

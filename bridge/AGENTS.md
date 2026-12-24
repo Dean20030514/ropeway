@@ -9,9 +9,8 @@ and when.
 
 ## Sibling repositories
 
-- `..\mcp` (DazBlenderMCP, MCP server) shares the "Mailbox" format and copied the plugin's mailbox core when it was C++
-  (root plan item 69 moves its copy to Rust, as our item 28 did: `daz/plugin/mailbox`, behind
-  `daz/plugin/src/DbbMailbox.h`). `..\..\DAZ汉化` translates Daz's UI; its runtime check reports painted strings without
+- `..\mcp` (DazBlenderMCP, MCP server) uses the same mailbox: one specification, `..\spec\MAILBOX.md`, one core,
+  `..\crates\mailbox`, and one folder (root plan item 69). `..\..\DAZ汉化` translates Daz's UI; its runtime check reports painted strings without
   a translation, and its isolated instances point `DBB_SCRIPTS` at our `daz/Scripts/DazBlenderBridge/` when they test our dialogs.
 - DazBlenderMCP calls these directly (its plan items 5a/5b; user decision 2026-12-06), so they are public interfaces.
   Daz side, `dbb_export.js` found as the plugin finds `Load from Blender.dsa` (content directories, or `DBB_SCRIPTS`):
@@ -43,9 +42,7 @@ and when.
   `frames`, `first`, `last`, `bones`, `twist_bones`, `keys`, `in_place`, `seconds` (`rigify` only when the Rigify
   transfer ran), `figure_of(obj)`, `MotionError`. Renaming one, changing its parameters or its result's structure, or bumping the
   exchange format version: name DazBlenderMCP in the commit body and the report.
-- A change to SPEC.md "Mailbox" or the plugin's mailbox core (`daz/plugin/mailbox`, `daz/plugin/src/DbbMailbox.h`)
-  affects DazBlenderMCP (copied core, a spec of its own until root plan item 69): say
-  so in the commit body and the report.
+- A change to the mailbox changes both sides' programs: the root AGENTS.md says where it is and what to run.
 
 ## Commands
 
@@ -63,7 +60,7 @@ tools from this folder: it is what makes a command both sides have work on Ferry
 | A DAZ Script in an isolated Daz | `cargo xtask daz-run --script <file.dsa> [--instance Name] [--then-check <check>] [--then-timeout 120]` (`cargo xtask accept` lists the checks; heavy; 3 = a Daz is open: ask, never close it) |
 | Assemble the Blender extension | `cargo xtask build-blender-ext [--out <folder>]` (the compiled module built first; into `<folder>/dbb_bridge`, default `build/`; `blender-run` does this itself for the tests) |
 | Validate and zip the Blender extension | `cargo xtask build-blender-ext --zip` (heavy: Blender 5.3; into `dist/`) |
-| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`; without either only the mailbox core and its test are built; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `daz/plugin/mailbox` first; into `build/daz-plugin`) |
+| Build the Daz plugin and run its C++ test | `cargo xtask build-daz-plugin [--sdk <DS6 SDK>]` (or `DAZ_SDK_DIR`; without either only the mailbox library and its Qt test are built; heavy; VS 2026, Qt 6.10 devkit; CMake has cargo build the Rust mailbox library `..\crates\mailbox-c` first; into `build/daz-plugin`) |
 | The plugin's File > Send To items in an isolated Daz | `cargo xtask accept menu [--content <content dir>]` (heavy; refuses unless the installed DLL is the build, and while Ferry's scripts are in a real content directory) |
 | Build the release package | `cargo xtask build-release [--no-blender-build]` (heavy: Blender 5.3 rebuilds the extension zip; needs the built DLL; builds `ferry-install.exe` and THIRD-PARTY-LICENSES.txt; checks versions agree and that THIRD-PARTY-NOTICES.md lists the installer's crates, after a dependency change update its table; audits the package; into `release/`; installs nothing) |
 | Plan item 11 acceptances 3-5 (the release zip installed, used, removed) | `cargo xtask accept release [--zip <zip>] [--g9 <package>] [--no-daz] [--upgrade-from <older zip>]` (heavy: Blender 5.2/5.3 several times, two isolated Daz runs; everything redirected into `work/release-runs/`; the Daz part needs the release's DLL installed and refuses while Ferry's scripts are in a real content directory) |

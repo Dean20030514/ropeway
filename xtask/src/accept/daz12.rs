@@ -12,7 +12,7 @@
 //! installed plugin is what it checks. The run goes through daz-run (instance Mc<Item>, removed afterwards) with
 //! tests/daz/item5a_scene.dsa, DBB_SCRIPTS = DazBlenderBridge's Daz scripts (--bridge, default ..\bridge)
 //! and the check `accept daz-check <item>`, which starts that Blender in a throwaway profile on the run's mailbox
-//! (tests/blender/item5a_scene.py, with crate::live::blender's isolation and DBB_MAILBOX inside the run folder). Content
+//! (tests/blender/item5a_scene.py, with crate::live::blender's isolation). Content
 //! is read from the user's content library, never written there; packages and the content directory the morph goes to
 //! are in the run folder. Afterwards, with Daz closed: the scene script cleared the scene, the real profile and
 //! DazScriptServer's settings and token file are unchanged, and the instance folder and key are gone. --repo-scripts
@@ -124,10 +124,7 @@ pub struct Side {
 impl Side {
     pub fn new(c: &mut DazCheck) -> Side {
         let mut run = Run::at(&c.run.join("blender"), &blender5::scene());
-        run.env = vec![
-            ("DBB_MAILBOX".into(), run.dir.join("window").join("dbb-mailbox").into()),
-            ("ROPEWAY_BRIDGE_REPO".into(), OsString::from(py_str(&get(&c.job, "bridgeRepo")))),
-        ];
+        run.env = vec![("ROPEWAY_BRIDGE_REPO".into(), OsString::from(py_str(&get(&c.job, "bridgeRepo"))))];
         let version = get(&c.job, "blender").as_str().unwrap_or("5.3").to_string();
         Side { run, inst: None, client: None, version, profile: profile_snapshot(), quit: stat_or_none(&system_quit()),
             blenders: blender_pids() }

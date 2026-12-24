@@ -24,4 +24,4 @@ doctest = false
 [dependencies]
 pyo3 = { version = "0.30.1", features = ["abi3-py313"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-dbmcp-mailbox = { path = "../../crates/mailbox" }
+dazblender-mailbox = { path = "../../crates/mailbox" }

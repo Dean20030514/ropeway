@@ -39,6 +39,16 @@ pub fn cargo() -> OsString {
     env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
 }
 
+/// The variables that move the mailbox (spec/MAILBOX.md M1), all to `folder`, for a program a check starts: a build
+/// from before root plan item 69 reads only one of the two old names.
+pub fn mailbox_env(folder: &Path) -> [(String, OsString); 3] {
+    dazblender_mailbox::mailbox::ENVS.map(|name| (name.to_string(), folder.into()))
+}
+
+/// The variables whose value 0 keeps DazBlenderMCP's Daz plugin from listening (mcp's protocol/SPEC.md D1): the name
+/// since root plan item 69, and the one before it.
+pub const LISTEN: [&str; 2] = ["ROPEWAY_LISTEN", "DBMCP_LISTEN"];
+
 /// Where cargo puts what it builds: CARGO_TARGET_DIR when set, else the workspace's `target` folder (the
 /// `target-dir` of its .cargo\config.toml).
 pub fn target_dir() -> PathBuf {

@@ -11,9 +11,9 @@ Ferry 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv3 第 7 
 | Qt 6（Core、Gui、Widgets） | LGPL-3.0 | 插件运行时动态链接 DAZ Studio 自带的 Qt 6 库，发布包不含 Qt，也没有改动 Qt。编译时用的是 Qt 6.10.3 开发包的头文件和工具（moc）。按 LGPL-3.0，你可以换用自己编译的兼容 Qt 库；Qt 的源代码和许可见 https://www.qt.io/licensing 和 https://code.qt.io 。 |
 | Blender 5.2 及以上 | GPL-2.0-or-later（Blender 的 Python API 以 GPL 发布） | Blender 扩展 `dbb_bridge` 在用户安装的 Blender 里运行，发布包不含 Blender。 |
 
-## 编进安装程序的组件
+## 编进安装程序和 DAZ 插件的组件
 
-安装程序 `ferry-install.exe` 用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下表的 crate。每一项的许可全文在发布包的 `THIRD-PARTY-LICENSES.txt` 里（可选 MIT 的按 MIT 分发）。`cargo xtask build-release` 核对这张表和实际编进去的 crate 一致。
+安装程序 `ferry-install.exe` 和 DAZ 插件 `dsp_DazBlenderBridge.dll` 里的信箱库用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下表的 crate（插件里没有 `windows-link` 和 `windows-sys`）。每一项的许可全文在发布包的 `THIRD-PARTY-LICENSES.txt` 里（可选 MIT 的按 MIT 分发）。`cargo xtask build-release` 核对这张表和实际编进去的 crate 一致。
 
 | crate | 版本 | 许可 |
 |---|---|---|

@@ -25,9 +25,10 @@ use std::process::Command;
 /// A side's packages, and those of neither side. Each group is tested by a cargo run of its own, never --workspace: that
 /// would unify the dependency features of one group into another's (root plan item 56). dbb-format-py is the Python
 /// module: `pymodule` builds it as one, and the Python tests test it.
-const MCP: [&str; 3] = ["dbmcp", "dbmcp-mailbox", "dbmcp-pyd"];
-const BRIDGE: [&str; 4] = ["ferry-install", "dbb-mailbox", "dbb-format", "dbb-synth"];
-const SHARED: [&str; 5] = ["xtask", "dazblender-sha256", "dazblender-zip", "dazblender-win", "dazblender-daz-run"];
+const MCP: [&str; 2] = ["dbmcp", "dbmcp-pyd"];
+const BRIDGE: [&str; 3] = ["ferry-install", "dbb-format", "dbb-synth"];
+const SHARED: [&str; 7] = ["xtask", "dazblender-sha256", "dazblender-zip", "dazblender-win", "dazblender-daz-run",
+    "dazblender-mailbox", "dazblender-mailbox-c"];
 
 fn cargo(args: &[&str]) -> bool {
     println!("== cargo {}", args.join(" "));
@@ -60,8 +61,7 @@ fn build(side: Side) -> Result<(), String> {
         }
         #[cfg(not(windows))]
         Side::Mcp => Err("mcp's tests need Windows".into()),
-        // the Python tests and one Rust test (daz_plugin checks its mailbox samples with dbb_format's schema) need the
-        // module as this tree builds it: a fresh checkout has none, an old one is stale
+        // the Python tests need the module as this tree builds it: a fresh checkout has none, an old one is stale
         Side::Bridge => {
             println!("== pymodule");
             let path = pymodule::build(&side.root()).map_err(|e| format!("pymodule (the Python tests need it): {e}"))?;

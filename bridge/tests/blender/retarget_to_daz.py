@@ -132,7 +132,7 @@ def main():
     mailbox = os.path.join(out_dir, "mailbox")
     os.makedirs(content)
     os.makedirs(mailbox)
-    os.environ["DBB_MAILBOX"] = mailbox  # link.mailbox_root()
+    os.environ["ROPEWAY_MAILBOX"] = mailbox  # link.mailbox_root()
     all_checks, all_info = {}, {"blender": bpy.app.version_string, "written": []}
     rng = random.Random(SEED)
     skeleton = synth.mixamo_skeleton("mixamorig:")

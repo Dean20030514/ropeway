@@ -3,23 +3,16 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! The mailbox between the MCP server and Daz Studio or Blender (protocol/SPEC.md "Mailbox"): its files, the
-//! server's side, and the claims and releases the listening side (`listener.rs`) makes. Ported from the Python
-//! `src/dbmcp/mailbox.py` (plan items 30 and 42), itself adapted from DazBlenderBridge's mailbox (same author,
-//! GPL-3.0-or-later).
-//!
-//! ```text
-//! <root>/presence/<app>-<pid>.json     Presence of a listening program; <app> is daz or blender
-//! <root>/inbox/<app>-<pid>/<id>.json   Request for that program
-//! <root>/inbox/<app>-<pid>/<id>.claim  Marker: whoever creates it first owns the request (M7)
-//! <root>/inbox/<app>-<pid>/<id>.stop   Marker: the sender asks the receiver to stop request <id> (M17)
-//! <root>/replies/<id>.json             Reply to request <id>
-//! <root>/results/<id>/<file>           Files that the reply's image blocks name
-//! ```
+//! The mailbox's files (spec/MAILBOX.md, whose tree shows the folder), for both ends: the sender's side of a tool call
+//! (`send`, `wait`) and of a package transfer (`send_package`), and the claims, replies and removals a receiver makes,
+//! whether through a `Listener` (`listener.rs`) or by itself (Ferry's Blender extension, through its Python binding).
 
 use crate::text;
 use crate::records;
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, ErrorKind};
@@ -32,11 +25,16 @@ pub const REFRESH_S: f64 = 5.0; // M6: a listener rewrites its presence at least
 pub const STALE_S: f64 = 20.0; // M6: a presence older than this belongs to a program that ended
 pub const CLAIM_WAIT_S: f64 = 10.0; // M9: a sender withdraws a request nobody claimed in this time
 pub const SWEEP_AGE_S: f64 = 7200.0; // M14: leftovers older than this are removed
+pub const MAX_AGE_S: f64 = 24.0 * 3600.0; // M18: receivers ignore older package requests (by file time)
+pub const SHARED_SWEEP_AGE_S: f64 = 36.0 * 3600.0; // M14: package requests older than this are removed
 pub const GONE_CHECK_S: f64 = 1.0; // how often a waiting sender looks at the receiver's presence
 pub const MAX_RESULT_BYTES: u64 = 20 * 1024 * 1024;
 pub const CLAIM: &str = ".claim";
 pub const STOP: &str = ".stop"; // M17
-pub const ENV: &str = "DBMCP_MAILBOX";
+/// M1: the variables that move the mailbox, the first one set winning; the two old names are the ones each side had
+/// before the mailboxes became one.
+pub const ENVS: [&str; 3] = [ENV, "DBMCP_MAILBOX", "DBB_MAILBOX"];
+pub const ENV: &str = "ROPEWAY_MAILBOX";
 const RETRY_DELAYS: [f64; 6] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.4]; // M2: sharing violations on Windows are retried
 
 /// The programs a server talks to: its short name and the name written into presences (M6).
@@ -56,38 +54,38 @@ impl std::fmt::Display for MailboxError {
     }
 }
 
-/// `$DBMCP_MAILBOX`, else `<home>/.dazblendermcp/mailbox` (M1): not under the system temp folder, which packaged
-/// (MSIX) clients may redirect.
+/// The folder one of `ENVS` names, else `<home>/.ropeway/mailbox` (M1).
 pub fn default_root() -> PathBuf {
-    root_from(std::env::var_os(ENV))
+    root_from(|name| std::env::var_os(name))
 }
 
-/// `default_root()` for a given value of DBMCP_MAILBOX.
-pub fn root_from(env: Option<std::ffi::OsString>) -> PathBuf {
-    if let Some(env) = env.filter(|v| !v.is_empty()) {
-        return absolute(Path::new(&env));
+/// `default_root()` with the environment `get` looks a variable up in.
+pub fn root_from(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    root_in(&home(), get)
+}
+
+/// `root_from()` for the user whose folder is `home`.
+pub fn root_in(home: &Path, get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    match ENVS.iter().find_map(|name| get(name).filter(|v| !v.is_empty())) {
+        Some(folder) => absolute(Path::new(&folder)),
+        None => home.join(".ropeway").join("mailbox"),
     }
-    home().join(".dazblendermcp").join("mailbox")
 }
 
-/// `os.path.expanduser("~")` on Windows: USERPROFILE, else HOMEDRIVE and HOMEPATH.
+/// The user's folder (M1): on Windows `%USERPROFILE%`, else the profile folder Windows names; elsewhere `$HOME`.
 pub fn home() -> PathBuf {
-    if let Some(p) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
-        return PathBuf::from(p);
-    }
-    match (std::env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
-        (Some(d), Some(p)) => {
-            let mut s = d;
-            s.push(p);
-            PathBuf::from(s)
-        }
-        _ => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")),
-    }
+    std::env::home_dir().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// `os.path.abspath`: absolute and normalised, without resolving links.
+/// `path` as DAZ Script, Qt and the package manifests write paths: with "/".
+pub fn slashed(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) { text.replace('\\', "/") } else { text.into_owned() }
+}
+
+/// `os.path.abspath`: absolute and normalised (no separator at its end), without resolving links.
 pub fn absolute(path: &Path) -> PathBuf {
-    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).components().collect()
 }
 
 // ---------------------------------------------------------------- time and ids
@@ -278,12 +276,25 @@ pub(crate) fn remove(path: &Path) -> bool {
 
 // ---------------------------------------------------------------- paths
 
+/// The presence of the process's only listener, or of the one that runs its tools.
 pub fn presence_path(root: &Path, app: &str, pid: i64) -> PathBuf {
-    root.join("presence").join(format!("{app}-{pid}.json"))
+    part_presence_path(root, app, pid, None)
 }
 
+/// The presence of the process's listener `part` (M6: a second listener in one process).
+pub fn part_presence_path(root: &Path, app: &str, pid: i64, part: Option<&str>) -> PathBuf {
+    let part = part.map_or(Cow::Borrowed(""), |p| Cow::Owned(format!("-{p}")));
+    root.join("presence").join(format!("{app}-{pid}{part}.json"))
+}
+
+/// Where the program `app`-`pid` gets its tool calls (M4).
 pub fn inbox_path(root: &Path, app: &str, pid: i64) -> PathBuf {
     root.join("inbox").join(format!("{app}-{pid}"))
+}
+
+/// Where every instance of `app` gets packages (M4).
+pub fn package_inbox(root: &Path, app: &str) -> PathBuf {
+    root.join("inbox").join(app)
 }
 
 pub fn request_path(root: &Path, app: &str, pid: i64, request_id: &str) -> PathBuf {
@@ -345,15 +356,81 @@ pub fn release(path: &Path) {
     remove(&marker_path(path));
 }
 
-// ---------------------------------------------------------------- server side
-
-/// Fresh presences of `app`, oldest first. Stale or unreadable ones are removed when `clean` (M6).
-pub fn listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
-    listeners_at(root, app, now(), clean)
+/// The requests in the folder `inbox` that have no marker, oldest first (file time, then name; M7), not older than
+/// `max_age_s` when that is given (M18). Only plain files that are not hidden and are named `<id>.json`.
+pub fn unclaimed(inbox: &Path, max_age_s: Option<f64>) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(inbox) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    let claimed: HashSet<&str> = names.iter().filter_map(|n| n.strip_suffix(CLAIM)).collect();
+    let now = SystemTime::now();
+    let mut found = Vec::new();
+    for name in &names {
+        let Some(id) = name.strip_suffix(".json") else {
+            continue;
+        };
+        if !records::is_id(id) || claimed.contains(id) {
+            continue;
+        }
+        let path = inbox.join(name);
+        let Ok(meta) = fs::metadata(&path) else {
+            continue; // handled or withdrawn meanwhile
+        };
+        let Ok(time) = meta.modified() else {
+            continue;
+        };
+        // a time in the future (a clock set back) counts as new
+        let age = now.duration_since(time).map_or(0.0, |d| d.as_secs_f64());
+        if meta.is_file() && !is_hidden(&meta) && max_age_s.is_none_or(|max| age <= max) {
+            found.push((time, name.clone(), path));
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, _, p)| p).collect()
 }
 
-/// `listeners` as seen at time `now` (seconds since the epoch).
-pub fn listeners_at(root: &Path, app: &str, now: f64, clean: bool) -> Vec<Value> {
+/// DAZ Script's folder listing leaves hidden files out, so this one does too.
+fn is_hidden(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 2 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+// ---------------------------------------------------------------- the sender's side
+
+/// Fresh presences of `app` that run tools, oldest first. Stale or unreadable ones are removed when `clean` (M6).
+pub fn listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
+    listeners_at(root, app, records::RUN_TOOL, now(), clean)
+}
+
+/// `listeners` for the program's instances that take packages.
+pub fn package_listeners(root: &Path, app: &str, clean: bool) -> Vec<Value> {
+    listeners_at(root, app, records::IMPORT_PACKAGE, now(), clean)
+}
+
+/// Whether `name` is a presence file of process `pid` of `app`, with or without a part (M6).
+fn names_presence(name: &str, app: &str, pid: &Value) -> bool {
+    let Some(rest) = name.strip_prefix(&format!("{app}-{pid}")).and_then(|r| r.strip_suffix(".json")) else {
+        return false;
+    };
+    rest.is_empty() || rest.strip_prefix('-').is_some_and(is_part)
+}
+
+/// M6: `<part>` is 1 to 20 lower-case letters.
+pub fn is_part(text: &str) -> bool {
+    (1..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// The presences of `app` that list `action`, as seen at time `now` (seconds since the epoch).
+pub fn listeners_at(root: &Path, app: &str, action: &str, now: f64, clean: bool) -> Vec<Value> {
     let folder = root.join("presence");
     let Ok(entries) = fs::read_dir(&folder) else {
         return Vec::new();
@@ -378,16 +455,17 @@ pub fn listeners_at(root: &Path, app: &str, now: f64, clean: bool) -> Vec<Value>
             },
             Err(_) => (None, STALE_S + 1.0),
         };
-        let matches = message.as_ref().is_some_and(|m| {
-            name == format!("{app}-{}.json", m["pid"]) && m["program"]["app"] == app_name(app)
-        });
-        if message.is_none() || !matches || age > STALE_S {
-            if clean && age > STALE_S {
+        if age > STALE_S {
+            if clean {
                 remove(&path);
             }
             continue;
         }
-        found.push(message.unwrap());
+        found.extend(message.filter(|m| {
+            names_presence(&name, app, &m["pid"])
+                && m["program"]["app"] == app_name(app)
+                && m["actions"].as_array().is_some_and(|a| a.iter().any(|a| a == action))
+        }));
     }
     found.sort_by(|a, b| {
         let key = |m: &Value| (m["started"].as_str().unwrap_or_default().to_string(), m["pid"].as_i64().unwrap_or(0));
@@ -396,6 +474,14 @@ pub fn listeners_at(root: &Path, app: &str, now: f64, clean: bool) -> Vec<Value>
     found
 }
 
+/// The plugin versions of the presences `found` that differ from `mine`, sorted: anything here means the two ends of a
+/// package transfer come from different releases.
+pub fn other_versions(found: &[Value], mine: &str) -> Vec<String> {
+    let versions = found.iter().filter_map(|p| p["program"]["plugin_version"].as_str()).filter(|v| *v != mine);
+    versions.map(str::to_string).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// Whether the program `app`-`pid` takes tool calls now (M6).
 pub fn is_listening(root: &Path, app: &str, pid: i64) -> bool {
     listeners(root, app, false).iter().any(|p| p["pid"].as_i64() == Some(pid))
 }
@@ -413,23 +499,44 @@ pub fn send(
     let t = now();
     let request = json!({
         "format": records::FORMAT, "format_version": records::VERSION, "id": new_id(), "created": utc(t),
-        "deadline": utc(t + timeout_s), "sender": sender, "sender_pid": std::process::id(), "tool": tool,
-        "arguments": arguments,
+        "sender": sender, "sender_pid": std::process::id(), "action": records::RUN_TOOL,
+        "deadline": utc(t + timeout_s), "tool": tool, "arguments": arguments,
     });
     let id = request["id"].as_str().unwrap_or_default().to_string();
     write_message(&request_path(root, app, pid, &id), "Request", &request)?;
     Ok(request)
 }
 
-/// Remove an unclaimed request (M9). False when the receiver had claimed it already: the sender takes the same
-/// marker a receiver claims with, so exactly one of them wins (M7).
+/// Write a request to bring in the package whose manifest (or folder) is `manifest`, for whichever instance of `app`
+/// takes it first (M4, M18). Returns it.
+pub fn send_package(root: &Path, app: &str, manifest: &Path, options: &Value, sender: &Value) -> Result<Value, MailboxError> {
+    let mut manifest = slashed(&absolute(manifest));
+    if !manifest.ends_with("/manifest.json") {
+        manifest = format!("{}/manifest.json", manifest.trim_end_matches('/'));
+    }
+    let request = json!({
+        "format": records::FORMAT, "format_version": records::VERSION, "id": new_id(), "created": utc(now()),
+        "sender": sender, "sender_pid": std::process::id(), "action": records::IMPORT_PACKAGE, "manifest": manifest,
+        "options": options,
+    });
+    let id = request["id"].as_str().unwrap_or_default().to_string();
+    write_message(&package_inbox(root, app).join(format!("{id}.json")), "Request", &request)?;
+    Ok(request)
+}
+
+/// `withdraw_file` for a tool call.
 pub fn withdraw(root: &Path, app: &str, pid: i64, request_id: &str) -> bool {
-    let path = request_path(root, app, pid, request_id);
-    let marker = marker_path(&path);
+    withdraw_file(&request_path(root, app, pid, request_id))
+}
+
+/// Remove the unclaimed request `<inbox>/<id>.json` (M9). False when a receiver had claimed it already: the sender
+/// takes the same marker a receiver claims with, so exactly one of them wins (M7).
+pub fn withdraw_file(path: &Path) -> bool {
+    let marker = marker_path(path);
     if !take_marker(&marker) {
         return false;
     }
-    let removed = remove(&path);
+    let removed = remove(path);
     remove(&marker);
     removed
 }
@@ -452,19 +559,32 @@ pub fn clear_stop(root: &Path, app: &str, pid: i64, request_id: &str) {
     }
 }
 
+/// `is_claimed_file` for a tool call.
 pub fn is_claimed(root: &Path, app: &str, pid: i64, request_id: &str) -> bool {
-    let path = request_path(root, app, pid, request_id);
-    marker_path(&path).exists() || !path.exists()
+    is_claimed_file(&request_path(root, app, pid, request_id))
+}
+
+/// Whether the request `<inbox>/<id>.json` has a marker or is gone (M9).
+pub fn is_claimed_file(path: &Path) -> bool {
+    marker_path(path).exists() || !path.exists()
 }
 
 /// The reply to `request_id`, removed from the mailbox, or None when there is none yet.
 pub fn take_reply(root: &Path, request_id: &str) -> Result<Option<Value>, MailboxError> {
+    let reply = read_reply(root, request_id)?;
+    if reply.is_some() {
+        remove(&reply_path(root, request_id));
+    }
+    Ok(reply)
+}
+
+/// The reply to `request_id`, left in the mailbox, or None when there is none yet.
+pub fn read_reply(root: &Path, request_id: &str) -> Result<Option<Value>, MailboxError> {
     let path = reply_path(root, request_id);
     if !path.exists() {
         return Ok(None);
     }
     let reply = read_message(&path, "Reply")?;
-    remove(&path);
     if reply["id"] != request_id {
         return Err(MailboxError(format!(
             "{}: reply id {} does not match",
@@ -473,6 +593,62 @@ pub fn take_reply(root: &Path, request_id: &str) -> Result<Option<Value>, Mailbo
         )));
     }
     Ok(Some(reply))
+}
+
+/// What a receiver answers (M11, M15).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// the reply's content blocks (an array; anything else is an invalid result)
+    Content(Value),
+    /// an Error code and its message
+    Error(String, String),
+}
+
+impl Outcome {
+    /// One line for the user: what a package transfer says (M18).
+    pub fn line(ok: bool, message: &str) -> Outcome {
+        if ok {
+            Outcome::Content(json!([{"type": "text", "text": message}]))
+        } else {
+            Outcome::Error("failed".into(), message.into())
+        }
+    }
+}
+
+/// The Reply to request `id` (M11). `warnings` go only into the reply to a package request.
+#[allow(clippy::too_many_arguments)]
+pub fn reply(id: &str, action: &str, program: &Value, pid: i64, outcome: &Outcome, warnings: &[String], seconds: f64) -> Value {
+    let (ok, content, error) = match outcome {
+        Outcome::Content(content) => (true, content.clone(), Value::Null),
+        Outcome::Error(code, message) => (false, json!([]), json!({"code": code, "message": message})),
+    };
+    let mut reply = json!({
+        "format": records::FORMAT, "format_version": records::VERSION, "id": id, "created": utc(now()),
+        "action": action, "program": program, "pid": pid, "ok": ok, "content": content, "error": error,
+    });
+    if action == records::IMPORT_PACKAGE {
+        reply["warnings"] = json!(warnings);
+    }
+    reply["seconds"] = json!((seconds * 1000.0).round() / 1000.0);
+    reply
+}
+
+/// The line for the user in the reply to a package request (M18): its text block, or its error's message.
+pub fn reply_text(reply: &Value) -> String {
+    let texts = reply["content"].as_array().into_iter().flatten().filter_map(|block| block["text"].as_str());
+    match reply["error"]["message"].as_str() {
+        Some(message) => message.to_string(),
+        None => texts.collect::<Vec<_>>().join("\n"),
+    }
+}
+
+/// Write `reply` where the sender looks for it.
+pub fn write_reply(root: &Path, reply: &Value) -> Result<(), MailboxError> {
+    let id = reply["id"].as_str().unwrap_or_default();
+    if !records::is_id(id) {
+        return Err(MailboxError(format!("not a request id: {id}")));
+    }
+    write_message(&reply_path(root, id), "Reply", reply)
 }
 
 /// What became of a request sent with `send` (M9 and M10).
@@ -598,10 +774,15 @@ pub fn remove_results(root: &Path, request_id: &str) {
     let _ = fs::remove_dir_all(results_dir(root, request_id));
 }
 
-/// Remove replies, results folders and temporary files older than `age_s` (M14). Returns the count.
-pub fn sweep(root: &Path, age_s: f64) -> usize {
+/// Remove what timeouts, cancellations and crashes left behind (M14). Returns the count.
+pub fn sweep(root: &Path) -> usize {
+    sweep_older(root, SWEEP_AGE_S, SHARED_SWEEP_AGE_S)
+}
+
+/// `sweep` with the given ages: `shared_age_s` for the inboxes all instances of a program share, `age_s` for the rest.
+pub(crate) fn sweep_older(root: &Path, age_s: f64, shared_age_s: f64) -> usize {
     let now = SystemTime::now();
-    let old = |path: &Path| {
+    let old = |path: &Path, age_s: f64| {
         fs::metadata(path)
             .and_then(|m| m.modified())
             .ok()
@@ -621,7 +802,7 @@ pub fn sweep(root: &Path, age_s: f64) -> usize {
             if kind == "tmp" && !name.ends_with(".tmp") {
                 continue;
             }
-            if !old(&path) {
+            if !old(&path, age_s) {
                 continue;
             }
             if kind == "dir" {
@@ -635,10 +816,11 @@ pub fn sweep(root: &Path, age_s: f64) -> usize {
     let inbox = root.join("inbox");
     for bx in names(&inbox) {
         let folder = inbox.join(&bx);
+        let age_s = if APPS.iter().any(|(app, _)| *app == bx) { shared_age_s } else { age_s };
         for name in names(&folder) {
             let path = folder.join(&name);
             if (name.ends_with(".tmp") || name.ends_with(".json") || name.ends_with(CLAIM) || name.ends_with(STOP))
-                && old(&path)
+                && old(&path, age_s)
                 && remove(&path)
             {
                 removed += 1;
@@ -677,6 +859,42 @@ mod tests {
         assert_ne!(random_hex(8), random_hex(8));
         assert_eq!(clip("abcdef", 4), "abc…");
         assert_eq!(marker_path(Path::new("a/b.json")), PathBuf::from("a/b.claim"));
+        assert_eq!(request_id_of(Path::new("C:/m/inbox/daz/20261205T000000-0a.json")), "20261205T000000-0a");
+        assert_eq!(request_id_of(Path::new("C:/m/inbox/daz/x.y.claim")), "x.y");
+        assert_eq!(request_id_of(Path::new("x")), "x");
+        // characters, never half of one: an emoji is one
+        assert_eq!(clip("ab\u{1F600}cd", 4), "ab\u{1F600}…");
+        assert_eq!(clip("ab\u{1F600}cd", 3), "ab…");
+        assert_eq!(clip("ab\u{1F600}cd", 5), "ab\u{1F600}cd");
+        assert!(is_part("packages") && !is_part("") && !is_part("Packages") && !is_part("a1") && !is_part(&"a".repeat(21)));
+    }
+
+    #[test]
+    fn the_folder_of_the_environment() {
+        // rule M1: the new name wins over the old ones, an empty value counts as not set, and without any it is one
+        // folder under the user's own
+        let from = |set: &[(&str, &str)]| {
+            root_from(|name| set.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v)))
+        };
+        let shown = |p: PathBuf| slashed(&p);
+        let at = |p: &str| shown(absolute(Path::new(p)));
+        let all = [("DBB_MAILBOX", "/b"), ("DBMCP_MAILBOX", "/m"), ("ROPEWAY_MAILBOX", "/r")];
+        assert_eq!(shown(from(&all)), at("/r"));
+        assert_eq!(shown(from(&all[..2])), at("/m"));
+        assert_eq!(shown(from(&all[..1])), at("/b"));
+        assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", ""), ("DBB_MAILBOX", "/b")])), at("/b"));
+        assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", "/r/")])), at("/r")); // one folder, one text
+        assert_eq!(shown(root_in(Path::new("/u"), |_| None)), "/u/.ropeway/mailbox");
+        assert_eq!(shown(from(&[("ROPEWAY_MAILBOX", "/a/../b/./c")])), at(if cfg!(windows) { "/b/c" } else { "/a/../b/c" }));
+        let default = shown(from(&[]));
+        assert!(default.ends_with("/.ropeway/mailbox"), "{default}");
+        assert_eq!(default, shown(from(&[("ROPEWAY_MAILBOX", "")])));
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var(home).expect("the tests' home folder").replace('\\', "/");
+        assert_eq!(default, format!("{home}/.ropeway/mailbox"));
+        // not where packaged (MSIX) clients may redirect
+        let temp = slashed(&std::env::temp_dir()).to_lowercase();
+        assert!(!default.to_lowercase().starts_with(&temp) && !default.to_lowercase().contains("appdata"));
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -701,7 +919,7 @@ mod tests {
         assert!(!stop_path(&root, "daz", 7, "r1").exists());
         // rule M14: a marker left behind (an old receiver never removes it) is swept with the request
         assert!(request_stop(&root, "daz", 7, "r1"));
-        assert_eq!(sweep(&root, -1.0), 2);
+        assert_eq!(sweep_older(&root, -1.0, -1.0), 2);
         assert!(!stop_path(&root, "daz", 7, "r1").exists());
         let _ = fs::remove_dir_all(&root);
     }

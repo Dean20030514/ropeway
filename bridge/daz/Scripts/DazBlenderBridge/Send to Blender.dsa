@@ -8,7 +8,7 @@
 // package that the DazBlenderBridge Blender extension imports (File > Import > Daz Exchange Package).
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // When Blender listens (its 3D View sidebar > Daz > Listen for Daz Studio), Blender imports the package right away
-// (one-click send through the mailbox, format/SPEC.md "Mailbox"); otherwise import it with File > Import.
+// (one-click send through the mailbox, spec/MAILBOX.md); otherwise import it with File > Import.
 // Other scripts can skip the dialog: pass one argument { folder, morphs: [...], activeMorphs, hd, sliders: [...],
 // animation, simulation, poseOnly, allCameras, allLights, send, mailbox, contentDirs } to DzScript.execute(); nothing
 // is shown
@@ -298,7 +298,7 @@
                 + ", Daz Studio " + dbb.PLUGIN_VERSION + ")."
             : "";
         if (l.state === "replied") {
-            return l.reply.message + (l.reply.ok ? "" : "\n" + manual) + versions;
+            return link.replyText(l.reply) + (l.reply.ok ? "" : "\n" + manual) + versions;
         }
         if (l.state === "not_listening") {
             return "Blender is not listening (3D View sidebar > Daz > Listen for Daz Studio).\n" + manual;
@@ -393,7 +393,7 @@
         return result;
     }
     if (link.quietSend(result)) {
-        App.statusLine("Send to Blender: " + result.link.reply.message + " (" + (result.timings.total / 1000).toFixed(1)
+        App.statusLine("Send to Blender: " + link.replyText(result.link.reply) + " (" + (result.timings.total / 1000).toFixed(1)
             + " s, " + result.folder + ")", true);
         return;
     }

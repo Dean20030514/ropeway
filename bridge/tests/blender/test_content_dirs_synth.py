@@ -65,7 +65,7 @@ def main():
         lib_a, lib_b, missing = (os.path.join(work, n) for n in ("Library A", "Library B", "missing"))
         os.makedirs(lib_a)
         os.makedirs(lib_b)
-        os.environ["DBB_MAILBOX"] = os.path.join(work, "mailbox")
+        os.environ["ROPEWAY_MAILBOX"] = os.path.join(work, "mailbox")
         bpy.ops.wm.read_factory_settings(use_empty=True)
         importer = _ext.install()
         addon = sys.modules[_ext.MODULE]
@@ -105,7 +105,7 @@ def main():
             == os.path.normcase(lib_a.replace("\\", "/"))
         r = bpy.ops.export_scene.dbb_send_to_daz()
         sent = mb.pending(root, "daz")
-        req = mb.read_message(sent[0], "MailboxRequest") if sent else None
+        req = mb.read_message(sent[0], "Request") if sent else None
         written = files_under(lib_a)
         info["send"] = {"result": sorted(r), "library_a": written, "library_b": files_under(lib_b),
                         "request": req and req["manifest"], "remembered": prefs.content_dir}

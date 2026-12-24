@@ -14,7 +14,7 @@ mod installer;
 mod server;
 mod toml;
 
-use dbmcp_mailbox::{mailbox, text};
+use dazblender_mailbox::{mailbox, text};
 
 use serde_json::Value;
 use std::path::PathBuf;

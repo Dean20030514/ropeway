@@ -136,27 +136,18 @@ fn validate_package_data(py: Python<'_>, manifest: &Bound<'_, PyAny>, objects: &
     ok(py, S::validate_package_data(&to_value(manifest)?, &to_dict(objects)?, strict))
 }
 
-/// Table checks plus rule 15 for a MailboxPresence, MailboxRequest or MailboxReply. Returns error strings.
-#[pyfunction]
-#[pyo3(signature = (message, record, strict = true))]
-fn validate_mailbox_message(py: Python<'_>, message: &Bound<'_, PyAny>, record: &str, strict: bool) -> PyResult<Vec<String>> {
-    ok(py, S::validate_mailbox_message(&to_value(message)?, record, strict))
-}
-
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "schema")?;
     m.add("__doc__", "Records of the exchange package format and their validator (format/SPEC.md).")?;
     for (name, value) in [
         ("FORMAT", S::FORMAT),
         ("FORMAT_VERSION", S::FORMAT_VERSION),
-        ("MAILBOX_FORMAT", S::MAILBOX_FORMAT),
-        ("MAILBOX_VERSION", S::MAILBOX_VERSION),
         ("TEXTURE_DIR", S::TEXTURE_DIR),
         ("CONTENT_TYPE_ROOT", S::CONTENT_TYPE_ROOT),
     ] {
         m.add(name, value)?;
     }
-    let tuples: [(&str, &[&str]); 14] = [
+    let tuples: [(&str, &[&str]); 13] = [
         ("PROJECTIONS", &S::PROJECTIONS),
         ("SMOOTHING_TYPES", &S::SMOOTHING_TYPES),
         ("FACE_GROUPS", &S::FACE_GROUPS),
@@ -169,7 +160,6 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
         ("DISPLACEMENT_FIELDS", &S::DISPLACEMENT_FIELDS),
         ("CLOTHING_FIELDS", &S::CLOTHING_FIELDS),
         ("CLOTHING_OPTIONAL", &S::CLOTHING_OPTIONAL),
-        ("MAILBOX_RECORDS", &S::MAILBOX_RECORDS),
         ("BASE_TYPES", &S::BASE_TYPES),
     ];
     for (name, values) in tuples {
@@ -179,7 +169,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add("RECORDS", records(py)?)?;
     m.add("Field", py.get_type::<Field>())?;
     m.add("F", py.get_type::<Field>())?;
-    // the two patterns callers match against (mailbox ids and times), as the Python module had them
+    // the two patterns callers match against (ids and times), as the Python module had them
     let re = py.import("re")?;
     m.add("ID_PATTERN", re.call_method1("compile", (r"^[A-Za-z0-9_.-]+$",))?)?;
     m.add("CREATED_PATTERN", re.call_method1("compile", (r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$",))?)?;
@@ -190,6 +180,5 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(validate_object, &m)?)?;
     m.add_function(wrap_pyfunction!(validate_manifest, &m)?)?;
     m.add_function(wrap_pyfunction!(validate_package_data, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_mailbox_message, &m)?)?;
     Ok(m)
 }

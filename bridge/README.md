@@ -52,7 +52,7 @@ DAZ Studio 或 Blender 开着时对应的一步会跳过，关掉后再运行一
 
 ## 数据和隐私
 
-两个程序之间只经本机的一个文件夹（系统临时目录下的 `DazBlenderBridge\mailbox`）传递，不联网。唯一的网络功能是 iFacialMocap 实时接收：只在你点“开始接收”后监听你填的 UDP 端口。
+两个程序之间只经本机的一个文件夹（你的用户文件夹下的 `.ropeway\mailbox`）传递，不联网。唯一的网络功能是 iFacialMocap 实时接收：只在你点“开始接收”后监听你填的 UDP 端口。
 
 ## 许可
 

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
+# Copyright (C) 2026 Dean20030514 and Ferry contributors
+# Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
+
+[package]
+name = "dazblender-mailbox-c"
+version = "0.0.0" # part of the plugins, versioned with them (their CMakeLists.txt)
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+description = "The mailbox (crates/mailbox) for the Daz Studio plugins: a static library behind a C interface"
+publish = false
+
+# A static library both plugin DLLs link (mailbox-c.cmake builds it with cargo). A crate of its own: the exported
+# functions must not end up in the other programs built with the mailbox (mailbox.pyd, dbb_format.pyd), and a crate
+# that is also a Rust library is built without link-time optimisation.
+[lib]
+name = "ropeway_mailbox"
+crate-type = ["staticlib"]
+
+[dependencies]
+dazblender-mailbox = { path = "../mailbox" }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

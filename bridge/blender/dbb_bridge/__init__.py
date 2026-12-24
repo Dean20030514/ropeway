@@ -332,7 +332,7 @@ class DBB_Preferences(bpy.types.AddonPreferences):
     listen_for_daz: BoolProperty(
         name="Listen for Daz Studio", default=True, update=_listen_changed,
         description="Import what Daz Studio's Send to Blender sends, without File > Import")
-    # no mailbox folder (plan item 12.3): Daz Studio's side never saw a folder set here; DBB_MAILBOX still moves both
+    # no mailbox folder (plan item 12.3): Daz Studio's side never saw a folder set here; ROPEWAY_MAILBOX moves both
 
     def draw(self, context):
         self.layout.label(text="Content directory and package folder for exports to Daz")
@@ -376,7 +376,7 @@ def export_defaults(context, obj, prefs):
     if mesh.get("dbb_package"):
         out["package_dir"] = os.path.join(mesh["dbb_package"], "to-daz")
     else:
-        out["package_dir"] = os.path.join(os.path.dirname(link.mailbox_root()), "to-daz",
+        out["package_dir"] = os.path.join(link.package_root(),
                                           exporter.safe_folder(mesh.get("dbb_label") or mesh.name))
     keys = mesh.data.shape_keys
     active = mesh.active_shape_key
@@ -702,8 +702,8 @@ class DBB_OT_export_clothing(bpy.types.Operator):
 
 
 def cameras_package_dir():
-    """Where a package of cameras goes by default: next to the mailbox, as the figures' packages without one."""
-    return os.path.join(os.path.dirname(link.mailbox_root()), "to-daz", "cameras")
+    """Where a package of cameras goes by default: where the figures without a package of their own go."""
+    return os.path.join(link.package_root(), "cameras")
 
 
 class DBB_OT_cameras_to_daz(bpy.types.Operator):

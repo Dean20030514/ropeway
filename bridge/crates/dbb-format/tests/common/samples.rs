@@ -7,7 +7,7 @@
 
 use super::{get, list, set};
 use dbb_format::value::Value;
-use dbb_format::{Result, animation, arkit, mailbox, schema};
+use dbb_format::{Result, animation, arkit};
 use dbb_synth::capture::{self, Curves};
 use dbb_synth::cube::{self, Cube};
 use dbb_synth::person;
@@ -271,15 +271,8 @@ fn b2d(displacement: bool, clothing: bool, shape: bool) -> Value {
     scene::blender_to_daz_manifest(scene::CONTENT_DIR, displacement, clothing, shape)
 }
 
-/// tests/schema.rs: the roots the validator tests walk and the records they copy fields from; one message of each
-/// mailbox record, every optional part filled in
+/// tests/schema.rs: the roots the validator tests walk and the records they copy fields from
 fn schema() -> Result<Value> {
-    let sender = dict! { "app" => "Blender", "app_version" => "5.2.3", "plugin_version" => "0.1.0" };
-    let now = mailbox::utc(Some(1796476530.592))?;
-    let options = dict! { "apply_daz_pose" => true };
-    let action = Value::str("import_package");
-    let request = mailbox::new_request("C:/pkg/manifest.json", sender.clone(), options, action, "blender")?;
-    let (format, version) = (schema::MAILBOX_FORMAT, schema::MAILBOX_VERSION);
     Ok(dict! {
         "d2b" => sample_d2b()?,
         // a pose update (plan item 14.2, rule 26), the animated cube figure and its shirt
@@ -293,16 +286,6 @@ fn schema() -> Result<Value> {
         "b2d" => b2d(false, false, false),
         "cube_figure" => cube::cube_figure(false, None)?,
         "box_prop" => cube::box_prop(),
-        "MailboxPresence" => dict! {
-            "format" => format, "format_version" => version, "program" => sender.clone(), "pid" => 1234,
-            "started" => now.as_str(), "updated" => now.as_str(), "actions" => ["import_package"],
-        },
-        "MailboxRequest" => &request,
-        "MailboxReply" => dict! {
-            "format" => format, "format_version" => version, "id" => get(&request, "id"), "created" => now,
-            "sender" => sender, "ok" => true, "message" => "Blender imported 2 objects", "warnings" => ["a warning"],
-            "seconds" => 1.5,
-        },
     })
 }
 

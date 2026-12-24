@@ -44,6 +44,7 @@ use super::evaluated::{Skeleton, all_hold, compare, skeletons};
 use super::sliders::{NEGATIVE, TOL, TOL_OWN};
 use super::{file_name, file_stem, items, num, nums, read, text, usage};
 use crate::live::{at, indented, truthy, write_json};
+use dazblender_mailbox::mailbox;
 use dbb_format::dson;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -311,13 +312,13 @@ impl Animated {
         let native = file.scenarios().iter().find(|sc| sc["label"] == *wanted).expect("the mailbox's scenario");
         let (tl, reply) = (at(native, "timeline"), &rec["reply"]);
         let rows = rows_for(file, text(at(native, "label")), folder, prefix, 0);
-        let message = text(&reply["message"]);
+        let message = mailbox::reply_text(reply);
         self.r.check(format!("{name}_reply"), truthy(&reply["ok"]) && !truthy(&reply["warnings"])
             && message.contains(&format!("{} frames", tl["frame_count"])) && rec["stillPending"] == 0);
         self.r.check(format!("{name}_timeline_and_keys"), timeline_ok(rec, tl) && keys_ok(rec, &Value::Null));
         self.r.check(format!("{name}_frames_match"), match_all(&rows));
         let summary = summary(&rows);
-        println!("{name}: {summary} reply: {}", if message.is_empty() { "none" } else { message });
+        println!("{name}: {summary} reply: {}", if message.is_empty() { "none" } else { &message });
         json!({"reply": if reply.is_null() { json!({}) } else { reply.clone() }, "summary": summary, "keys": rec["keys"],
             "rows": not_passing(&rows, 5)})
     }

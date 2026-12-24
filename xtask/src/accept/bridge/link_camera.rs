@@ -9,7 +9,7 @@
 //! (no light); to 5.2 one light selected and "every light" on, to 5.3 nothing selected and "every light" on: both
 //! lights each time. An isolated Daz instance plus headless Blender, about two minutes. (was tests/link_camera.py)
 //!
-//! Makes work/link-camera/<time>/ with a test mailbox (never the shared one in the system temp folder). Starts
+//! Makes work/link-camera/<time>/ with a test mailbox (never the user's own). Starts
 //! `blender-run --version all tests/blender/link_camera.py` twice, one after the other, in the background (5.2, 5.3,
 //! 5.2, 5.3, each serving one request), then `daz-run` with tests/daz/link_camera.dsa. When the Daz run ends it writes
 //! <run>/stop, so a Blender still waiting gives up. After Daz closed, its log must hold the status line of each quiet

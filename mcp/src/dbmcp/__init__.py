@@ -6,9 +6,9 @@
 The server and the installer are dbmcp.exe (rust/, plan item 30), whose tool definitions are
 protocol/tools-<app>.json (plan item 30.4).
 
-- `mailbox`: the mailbox (protocol/SPEC.md), `mailbox.pyd`, built from the Rust mailbox crate (pyd/ and mailbox/,
-  plan item 42): `cargo xtask check` puts a debug build here for the tests, `cargo xtask build-blender-ext` one into
-  the extension. Load it with `load_mailbox()`, not at import time: background Blender must not load it unless it
+- `mailbox`: the mailbox (spec/MAILBOX.md), `mailbox.pyd`, built from the Rust mailbox crate (pyd/, plan
+  item 42): `cargo xtask check` puts a debug build here for the tests, `cargo xtask build-blender-ext` one into the
+  extension. Load it with `load_mailbox()`, not at import time: background Blender must not load it unless it
   listens (`--command dbmcp`), and a failure to load is reported, not raised from the extension's registration.
 - `pyrun`: running the user's Python (rule B5).
 - Here: what the tools answer with, `ToolError`, `text()` and `image()`, which need no mailbox.

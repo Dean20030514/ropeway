@@ -79,13 +79,6 @@ pub(crate) fn err(py: Python<'_>, e: Error) -> PyErr {
         Error::Zlib(m) => module_error(py, "zlib", "error", m),
         Error::Csv(m) => module_error(py, "_csv", "Error", m),
         Error::Io { error, path } => os_error(py, &error, &path),
-        Error::Mailbox(m) => MailboxError::new_err(m),
-        Error::MailboxRead { path, cause } => {
-            // "cannot read <path>: " and the error as Python prints it ("[Errno 2] No such file or directory: ...")
-            let cause = err(py, *cause);
-            let text = cause.value(py).str().map(|s| s.to_string()).unwrap_or_default();
-            MailboxError::new_err(format!("cannot read {path}: {text}"))
-        }
     }
 }
 

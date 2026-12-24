@@ -4,7 +4,7 @@
 
 """DazBlenderMCP for Blender: lets AI assistants work in Blender through the DazBlenderMCP server (plan item 3).
 
-The server and this extension talk through a mailbox folder (protocol/SPEC.md); this extension listens while
+The server and this extension talk through a mailbox folder (spec/MAILBOX.md); this extension listens while
 Blender runs (listen.py) and answers with its tools (tools.py). 3D View sidebar > MCP shows whether it listens and
 holds the switch for running AI-written Python, off at every start (rule B5).
 `blender -b [file.blend] --command dbmcp` listens in background Blender (rule B1).

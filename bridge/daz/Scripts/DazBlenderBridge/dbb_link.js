@@ -3,8 +3,8 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// One-click send, Daz Studio's end of the mailbox (format/SPEC.md "Mailbox"; Blender's end, dbb_format.mailbox in
-// crates/dbb-format/src/mailbox.rs, follows the same rules).
+// One-click send, Daz Studio's end of the mailbox (spec/MAILBOX.md at the repository root; every other program uses
+// the crate crates/mailbox, which DAZ Script cannot call: this file follows the same rules in its own code).
 // CommonJS module: const link = require("./dbb_link.js");
 // - Send to Blender: link.listeners(root, "blender"), link.sendRequest(root, "blender", manifest), link.wait(...)
 // - Load from Blender: link.pending(root, "daz", true), link.claim(path), link.handleClaimed(root, claimed)
@@ -18,16 +18,20 @@
 // not dbb_export.js: polling for requests (Load from Blender, the plugin) need not load the whole exporter (plan item 34)
 const util = require("./dbb_util.js");
 
-const FORMAT = "dazblender-mailbox";
-const VERSION = "0.2";
-const INBOX = { blender: "to-blender", daz: "to-daz" };
+const FORMAT = "ropeway-mailbox";
+const VERSION = "0.1";
+const ENVS = ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"]; // the old names count while the new one is not set (M1)
+const ACTION = "import_package";
+const INBOX = { blender: "inbox/blender", daz: "inbox/daz" };
+const APP_NAMES = { blender: "Blender", daz: "DAZ Studio" };
 const STALE_MS = 20000;
 const CLAIM_WAIT_MS = 10000;
 const MAX_AGE_MS = 24 * 3600 * 1000;
 const CLAIM = ".claim"; // <inbox>/<id>.claim: whoever created it owns request <id>
 // QIODevice::NewOnly: open fails when the file exists, and the operating system lets exactly one creator succeed
 const NEW_ONLY = typeof DzFile.NewOnly === "number" ? DzFile.NewOnly : 0x0040;
-const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const ID_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
+const RETRY_MS = 800; // Windows: another program (a virus scanner, the other end) may hold a file for a moment (M2)
 const SETTINGS = "DazBlenderBridge/Link";
 
 function sender() {
@@ -44,15 +48,16 @@ function nameOf(path) {
 
 // ---------------------------------------------------------------- where the mailbox is
 
-function envMailbox() {
+// The environment variable `name`, "" when it is not set.
+function env(name) {
     try {
         const p = new DzProcess();
-        const env = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
-        const list = env ? Array.prototype.slice.call(env) : [];
+        const all = typeof p.systemEnvironment === "function" ? p.systemEnvironment() : p.systemEnvironment;
+        const list = all ? Array.prototype.slice.call(all) : [];
         for (let i = 0; i < list.length; i++) {
             const s = String(list[i]);
-            if (s.toUpperCase().indexOf("DBB_MAILBOX=") === 0) {
-                return s.slice("DBB_MAILBOX=".length);
+            if (s.toUpperCase().indexOf(name + "=") === 0) {
+                return s.slice(name.length + 1);
             }
         }
     } catch (e) {
@@ -61,13 +66,13 @@ function envMailbox() {
     return "";
 }
 
-function systemTemp() {
-    // the system temp folder (QDir::tempPath); App.getTempPath() is a folder of this Daz instance
-    return slashes(new DzDir(App.getHomePath()).tempPath());
+// The mailbox when no variable names one: in the user's home folder (App.getHomePath() is Daz Studio's own folder).
+function homeRoot() {
+    return slashes(env("USERPROFILE") || new DzDir(App.getHomePath()).homePath()) + "/.ropeway/mailbox";
 }
 
 function defaultRoot() {
-    return slashes(envMailbox() || systemTemp() + "/DazBlenderBridge/mailbox");
+    return slashes(ENVS.map(env).filter(function (v) { return v !== ""; })[0] || homeRoot());
 }
 
 // The mailbox folder: `custom` (tests), else the setting "DazBlenderBridge/Link" mailbox, else the default.
@@ -95,6 +100,28 @@ function ensureDir(path) {
     }
 }
 
+// Call `done` until it returns true, for RETRY_MS at most; whether it did.
+function retry(done) {
+    const t0 = Date.now();
+    while (!done()) {
+        if (Date.now() - t0 > RETRY_MS) {
+            return false;
+        }
+        sleep(20);
+    }
+    return true;
+}
+
+// Remove the file `path`: true when this call removed it, false when it was gone already or stays held.
+function removeFile(path) {
+    let removed = false;
+    retry(function () {
+        removed = new DzFile(path).remove();
+        return removed || !new DzFile(path).exists();
+    });
+    return removed;
+}
+
 // written as <name>.tmp, then renamed: readers only take *.json
 function writeMessage(path, message) {
     const folder = util.folderOf(path);
@@ -103,21 +130,25 @@ function writeMessage(path, message) {
     util.writeText(path + ".tmp", util.asciiJson(message, true));
     const dir = new DzDir(folder);
     if (!dir.rename(name + ".tmp", name)) {
-        new DzFile(path).remove(); // a stale file of the same name
-        if (!dir.rename(name + ".tmp", name)) {
+        removeFile(path); // a stale file of the same name
+        if (!retry(function () { return dir.rename(name + ".tmp", name); })) {
             throw new Error("cannot write " + path);
         }
     }
 }
 
 function readMessage(path) {
-    const text = util.readText(path);
+    let text = null;
+    retry(function () {
+        text = util.readText(path);
+        return text !== null || !new DzFile(path).exists();
+    });
     if (text === null) {
         return null;
     }
     const m = JSON.parse(text);
     if (!m || m.format !== FORMAT) {
-        throw new Error(path + " is not a DazBlenderBridge mailbox message");
+        throw new Error(path + " is not a mailbox message");
     }
     if (m.format_version !== VERSION) {
         throw new Error(path + " has mailbox version " + m.format_version + "; this script reads " + VERSION
@@ -159,7 +190,7 @@ function takeMarker(marker) {
 
 // ---------------------------------------------------------------- presence
 
-// Fresh presences of `app` ("blender" or "daz") that import packages.
+// Fresh presences of `app` ("blender" or "daz") that import packages (M6).
 function listeners(rootPath, app) {
     const folder = rootPath + "/presence";
     const dir = new DzDir(folder);
@@ -168,11 +199,14 @@ function listeners(rootPath, app) {
     }
     const now = Date.now();
     const out = [];
+    const pattern = new RegExp("^" + app + "-([0-9]+)(-[a-z]{1,20})?\\.json$"); // <app>-<pid>[-<part>].json
     dir.entryList([app + "-*.json"], DzDir.Files).forEach(function (n) {
         try {
             const m = readMessage(folder + "/" + n);
+            const named = pattern.exec(String(n));
             const age = now - Date.parse(m.updated);
-            if (m && age <= STALE_MS && m.actions.indexOf("import_package") >= 0) {
+            if (named && Number(named[1]) === m.pid && m.program.app === APP_NAMES[app] && age <= STALE_MS
+                    && m.actions.indexOf(ACTION) >= 0) {
                 out.push(m);
             }
         } catch (e) {
@@ -187,7 +221,7 @@ function listeners(rootPath, app) {
 function sendRequest(rootPath, to, manifest, options) {
     const request = {
         format: FORMAT, format_version: VERSION, id: newId(), created: new Date().toISOString(), sender: sender(),
-        action: "import_package", manifest: slashes(manifest), options: options || {},
+        action: ACTION, manifest: slashes(manifest), options: options || {},
     };
     writeMessage(requestPath(rootPath, to, request.id), request);
     return request;
@@ -200,9 +234,18 @@ function readReply(rootPath, id, keep) {
     }
     const reply = readMessage(path);
     if (!keep) {
-        new DzFile(path).remove();
+        removeFile(path);
     }
     return reply;
+}
+
+// The line for the user in a reply: what was imported, or why not (M11, M18).
+function replyText(reply) {
+    if (!reply.ok) {
+        return String(reply.error ? reply.error.message : "no reason given");
+    }
+    return (reply.content || []).filter(function (b) { return b.type === "text"; })
+        .map(function (b) { return String(b.text); }).join("\n");
 }
 
 // Remove an unclaimed request: true when removed, false when a receiver had claimed it (its reply may still come).
@@ -213,8 +256,8 @@ function withdraw(rootPath, to, id) {
     if (!takeMarker(marker)) {
         return false;
     }
-    const removed = new DzFile(path).remove();
-    new DzFile(marker).remove();
+    const removed = removeFile(path);
+    removeFile(marker);
     return removed;
 }
 
@@ -329,7 +372,7 @@ function claim(path) {
         return null;
     }
     if (!new DzFile(path).exists()) {
-        new DzFile(marker).remove(); // withdrawn (or handled) before our marker existed: not ours
+        removeFile(marker); // withdrawn (or handled) before our marker existed: not ours
         return null;
     }
     return path;
@@ -337,14 +380,17 @@ function claim(path) {
 
 // After the reply: remove the claimed request, then its marker (in this order, so nobody can claim it again).
 function finish(path) {
-    new DzFile(path).remove();
-    new DzFile(markerPath(path)).remove();
+    removeFile(path);
+    removeFile(markerPath(path));
 }
 
-function writeReply(rootPath, id, ok, message, warnings, seconds) {
+// `message`: what was imported; with `code` ("failed", or "internal" for a request that cannot be read), why not.
+function writeReply(rootPath, id, code, message, warnings, seconds) {
     const reply = {
-        format: FORMAT, format_version: VERSION, id: id, created: new Date().toISOString(), sender: sender(),
-        ok: !!ok, message: String(message), warnings: (warnings || []).map(String), seconds: Number(seconds) || 0,
+        format: FORMAT, format_version: VERSION, id: id, created: new Date().toISOString(), action: ACTION,
+        program: sender(), ok: !code, content: code ? [] : [{ type: "text", text: String(message) }],
+        error: code ? { code: code, message: String(message) } : null,
+        warnings: (warnings || []).map(String), seconds: Number(seconds) || 0,
     };
     writeMessage(replyPath(rootPath, id), reply);
     return reply;
@@ -373,7 +419,7 @@ function summary(r) {
 // Returns { reply, result } (result: loadPackage's report, or null when the request could not be read).
 function handleClaimed(rootPath, claimedPath) {
     const t0 = Date.now();
-    let ok = false;
+    let code = "internal";
     let message = "";
     let warnings = [];
     let result = null;
@@ -382,21 +428,27 @@ function handleClaimed(rootPath, claimedPath) {
         if (!request) {
             throw new Error("the request is gone");
         }
-        if (request.action !== "import_package") {
+        if (request.id !== requestIdOf(claimedPath)) {
+            throw new Error("the request's id " + request.id + " is not its file's");
+        }
+        if (request.action !== ACTION) {
             throw new Error("unknown action " + request.action);
         }
+        code = "failed";
         const opts = request.options || {};
         const dbbIn = require("./dbb_import.js");
         result = dbbIn.loadPackage({ manifest: request.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
-        ok = result.ok;
         warnings = result.warnings;
         message = summary(result);
+        if (result.ok) {
+            code = null;
+        }
     } catch (e) {
         message = "Daz Studio could not load it: " + (e && e.message ? e.message : e);
     }
     let reply = null;
     try {
-        reply = writeReply(rootPath, requestIdOf(claimedPath), ok, message, warnings, (Date.now() - t0) / 1000);
+        reply = writeReply(rootPath, requestIdOf(claimedPath), code, message, warnings, (Date.now() - t0) / 1000);
     } finally {
         finish(claimedPath);
     }
@@ -437,10 +489,11 @@ module.exports = {
     CLAIM_WAIT_MS: CLAIM_WAIT_MS,
     root: root,
     defaultRoot: defaultRoot,
-    systemTemp: systemTemp,
+    homeRoot: homeRoot,
     listeners: listeners,
     sendRequest: sendRequest,
     readReply: readReply,
+    replyText: replyText,
     withdraw: withdraw,
     isClaimed: isClaimed,
     wait: wait,

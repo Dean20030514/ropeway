@@ -76,7 +76,6 @@ SIGNATURES = {
     "schema": {"check_record": "(value, record, path, errors, strict)",
                "check_type": "(value, type_, path, errors, strict)", "image_path_problem": "(image)",
                "is_compatible": f"(version, own={schema.FORMAT_VERSION!r})",
-               "validate_mailbox_message": "(message, record, strict=True)",
                "validate_manifest": "(manifest, strict=True)", "validate_object": "(obj, strict=True, path='object')",
                "validate_package_data": "(manifest, objects, strict=True)"},
     "arrays": {"decode": "(rec, data, path, errors, strict=False)", "encode": "(obj)", "file_name": "(object_id)",
@@ -158,26 +157,14 @@ SIGNATURES = {
                  "interior_reflectance": "(vol)", "ior_from_f0": "(f0)", "ior_from_reflectivity": "(r)",
                  "nominal": "(ch)", "recipe": "(material, resolve=None)",
                  "root_to_tip_mean": "(bias, gain, samples=256)", "textures": "(ch)"},
-    # plan item 29.3's fourth commit; wait's clock and sleep were time.monotonic and time.sleep (None now: the same,
-    # with the GIL released while sleeping); the old private helpers (_check_app, _write, _take_marker, _remove) and
-    # the modules it imported (datetime, os, secrets, tempfile, time, package, schema) had no user outside the module
-    # and its tests, here or in DazBlenderMCP, and are gone
-    "mailbox": {"claim": "(path)", "default_root": "(environ=None)", "finish": "(path)",
-                "inbox_path": "(root, to)", "is_claimed": "(root, to, request_id)",
-                "listeners": "(root, app, now=None, stale_s=20.0, clean=True)", "marker_path": "(request_file)",
-                "new_id": "(app)", "new_request": "(manifest, sender, options=None, action='import_package', app=None)",
-                "other_versions": "(found, mine)", "parse_utc": "(text)",
-                "pending": "(root, inbox, now=None, max_age_s=86400.0, newest_first=False)",
-                "presence_path": "(root, app, pid)", "read_claimed": "(path)", "read_message": "(path, record)",
-                "read_reply": "(root, request_id, remove=True)", "remove_presence": "(root, app, pid=None)",
-                "reply_path": "(root, request_id)", "request_id_of": "(path)",
-                "request_path": "(root, to, request_id)", "send_request": "(root, to, manifest, sender, options=None)",
-                "utc": "(t=None)",
-                "wait": "(root, to, request_id, claim_timeout=10.0, reply_timeout=300.0, poll=0.1, clock=None, "
-                        "sleep=None)",
-                "withdraw": "(root, to, request_id)",
-                "write_presence": "(root, app, program, pid=None, started=None, actions=('import_package',))",
-                "write_reply": "(root, request_id, sender, ok, message, warnings=(), seconds=0.0)"},
+    # the package transfers of the shared mailbox crate (root plan item 69); what a claim, a reply or a presence takes is
+    # PackageListener's now, and the functions for them had no user outside the extension's link.py and the tests
+    "mailbox": {"default_root": "(environ=None)", "inbox_path": "(root, app)",
+                "is_claimed": "(root, app, request_id)", "listeners": "(root, app, clean=True)",
+                "other_versions": "(found, mine)", "pending": "(root, app)", "read_message": "(path, record)",
+                "read_reply": "(root, request_id, remove=True)", "reply_text": "(reply)",
+                "request_path": "(root, app, request_id)",
+                "send_request": "(root, app, manifest, sender, options=None)"},
 }
 CONSTANTS = {
     "axes": {"BLENDER_TO_DAZ_SCALE": float, "DAZ_TO_BLENDER_SCALE": float, "_C": tuple, "_CT": tuple},
@@ -195,10 +182,8 @@ CONSTANTS = {
     "subd": {"CORNERS": tuple, "HALVES_FROM_MID": bool, "INTERIOR_FROM_FACE": bool, "MAX_LEVEL": int},
     "schema": {n: tuple for n in ("ANIMATED_BONE_CHANNELS", "BASE_TYPES", "CLOTHING_FIELDS", "CLOTHING_OPTIONAL",
                                   "DISPLACEMENT_FIELDS", "ENVIRONMENT_MODES", "FACE_GROUPS", "LIGHT_KINDS",
-                                  "LIGHT_SHAPES", "MAILBOX_RECORDS", "PROJECTIONS", "ROTATION_ORDERS",
-                                  "SMOOTHING_TYPES", "UPDATES")}
-    | {n: str for n in ("CONTENT_TYPE_ROOT", "FORMAT", "FORMAT_VERSION", "MAILBOX_FORMAT", "MAILBOX_VERSION",
-                        "TEXTURE_DIR")}
+                                  "LIGHT_SHAPES", "PROJECTIONS", "ROTATION_ORDERS", "SMOOTHING_TYPES", "UPDATES")}
+    | {n: str for n in ("CONTENT_TYPE_ROOT", "FORMAT", "FORMAT_VERSION", "TEXTURE_DIR")}
     | {"CREATED_PATTERN": re.Pattern, "ID_PATTERN": re.Pattern, "MAX_DETAIL_LEVEL": int, "RECORDS": dict, "F": type,
        "Field": type},
     "arrays": {"ALIGN": int, "Buffer": type, "FIELDS": tuple, "SUFFIX": str},
@@ -222,9 +207,8 @@ CONSTANTS = {
     | {n: str for n in ("FAMILY_GENERIC", "FAMILY_HAIR", "FAMILY_PBRSKIN", "FAMILY_UBER")}
     | {n: type for n in ("Value", "Texture", "Product", "OneMinus", "Mix", "Sum", "Mono", "Quotient")}
     | {"DEFAULT_RADIUS": tuple, "RECIPE_VERSION": int},
-    "mailbox": {n: str for n in ("CLAIM", "ENV", "FORMAT", "VERSION")}
-    | {n: float for n in ("CLAIM_WAIT_S", "MAX_AGE_S", "REFRESH_S", "STALE_S")}
-    | {"ACTIONS": tuple, "APPS": tuple, "INBOXES": dict},
+    "mailbox": {n: str for n in ("ENV", "FORMAT", "VERSION")}
+    | {n: float for n in ("CLAIM_WAIT_S", "REFRESH_S", "STALE_S")} | {"ENVS": tuple, "PackageListener": type},
 }
 ERRORS = {("formula", "FormulaError"): ValueError, ("png", "PNGError"): Exception,
           ("strands", "StrandsError"): Exception, ("subd", "SubdError"): Exception,
@@ -765,83 +749,74 @@ class ModulesTest(unittest.TestCase):
             M.recipe({"shader": "PBRSkin", "properties": {"Diffuse Enable": "on"}})
 
     def test_mailbox(self):
-        # what the Python layer adds to crates/dbb-format/tests/mailbox.rs: the arguments as the Python module took
-        # them, its errors (link.py catches OSError and MailboxError), and wait's Python clock and sleep
+        # what the Python layer adds to crates/mailbox/tests/packages.rs: the arguments and results as Python values,
+        # and the errors link.py catches
         M = mailbox
         blender = {"app": "Blender", "app_version": "5.3.0", "plugin_version": "0.0.0-test"}
+        daz = {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": "0.0.1-test"}
         root = tempfile.mkdtemp(prefix="dbb-core-mailbox-")
         self.addCleanup(shutil.rmtree, root, True)
-        self.assertEqual(M.default_root({"DBB_MAILBOX": root}), root.replace("\\", "/"))  # the plugin's form
-        self.assertEqual(M.default_root({}), M.default_root({"DBB_MAILBOX": ""}))
-        self.assertEqual(M.INBOXES, {"blender": "to-blender", "daz": "to-daz"})
-        with self.assertRaisesRegex(ValueError, r"app must be one of \('blender', 'daz'\), not 'maya'"):
+        self.assertEqual(M.ENVS, ("ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"))
+        for name in M.ENVS:
+            self.assertEqual(os.path.normcase(M.default_root({name: root})), os.path.normcase(root))
+        self.assertEqual(os.path.normcase(M.default_root({"ROPEWAY_MAILBOX": root, "DBB_MAILBOX": "elsewhere"})),
+                         os.path.normcase(root))
+        home = os.environ["USERPROFILE" if sys.platform == "win32" else "HOME"]
+        self.assertEqual(M.default_root({"ROPEWAY_MAILBOX": ""}), os.path.join(home, ".ropeway", "mailbox"))
+        with self.assertRaisesRegex(ValueError, r"app must be one of \('daz', 'blender'\), not \"maya\""):
             M.inbox_path(root, "maya")
-        with self.assertRaisesRegex(TypeError, r"unsupported operand type\(s\) for \+: 'int' and 'str'"):
-            M.request_path(root, "daz", 5)
-        with self.assertRaisesRegex(AttributeError, "'int' object has no attribute 'endswith'"):
-            M.marker_path(5)
-        with self.assertRaisesRegex(TypeError, "'str' object cannot be interpreted as an integer"):
-            M.utc("1")
-        self.assertEqual(M.utc(1796476530), "2026-12-05T13:15:30.000Z")
+        with self.assertRaisesRegex(ValueError, "not a request id: "):
+            M.request_path(root, "daz", "../x")
 
-        req = M.send_request(root, "daz", root, blender, [("subdivision", False)])
-        self.assertIn("-blender-", req["id"])
-        self.assertEqual(req["options"], {"subdivision": False})
+        self.assertEqual(M.listeners(root, "daz"), [])
+        end = M.PackageListener(root, "daz", daz, pid=4242)
+        self.assertIsNone(end.start())
+        found = M.listeners(root, "daz")
+        self.assertEqual([(p["pid"], p["program"], p["actions"]) for p in found], [(4242, daz, ["import_package"])])
+        self.assertEqual((M.other_versions(found, "0.0.0-test"), M.other_versions(found, "0.0.1-test")),
+                         (["0.0.1-test"], []))
+        self.assertIsNone(end.refresh())
+        self.assertIsNone(end.next())
+        with self.assertRaisesRegex(ValueError, "no request to finish"):
+            end.finish(True, "nothing")
+
+        req = M.send_request(root, "daz", root, blender, {"subdivision": False, "name": "é中"})
+        self.assertRegex(req["id"], r"^\d{8}T\d{6}-[0-9a-f]{12}$")
+        self.assertEqual(req["options"], {"subdivision": False, "name": "é中"})
         self.assertEqual(req["manifest"], root.replace("\\", "/") + "/manifest.json")
-        path = M.pending(root, "daz")[0]
-        self.assertIs(type(path), str)
-        self.assertIs(M.claim(path), path)  # the same object back
-        self.assertIsNone(M.claim(path))
-        self.assertEqual(M.read_claimed(path), req)
-        reply = M.write_reply(root, req["id"], blender, 0, 5, [1, "w"], "1.5")
-        self.assertEqual((reply["ok"], reply["message"], reply["warnings"], reply["seconds"]),
-                         (False, "5", ["1", "w"], 1.5))
-        M.finish(path)
+        self.assertEqual(M.pending(root, "daz"), [M.request_path(root, "daz", req["id"])])
+        self.assertEqual(M.read_message(M.pending(root, "daz")[0], "Request"), req)
+        self.assertFalse(M.is_claimed(root, "daz", req["id"]))
+        self.assertEqual(end.next(), req)
+        self.assertTrue(M.is_claimed(root, "daz", req["id"]))
+        self.assertEqual(M.pending(root, "daz"), [])
+        with self.assertRaisesRegex(ValueError, "the last request is not finished"):
+            end.next()
+        self.assertIsNone(M.read_reply(root, req["id"]))
+        self.assertIsNone(end.finish(True, "加载了 é", ["w 1"]))
+        self.assertEqual(os.listdir(M.inbox_path(root, "daz")), [])
+        reply = M.read_reply(root, req["id"], remove=False)
+        self.assertEqual((reply["id"], reply["ok"], reply["warnings"], reply["program"], M.reply_text(reply)),
+                         (req["id"], True, ["w 1"], daz, "加载了 é"))
+        self.assertEqual(M.read_reply(root, req["id"]), reply)
+        self.assertIsNone(M.read_reply(root, req["id"]))
+        req = M.send_request(root, "daz", root, blender)
+        self.assertEqual((req["options"], end.next()["id"]), ({}, req["id"]))
+        end.finish(False, "why not")
+        reply = M.read_reply(root, req["id"])
+        self.assertEqual((reply["ok"], reply["warnings"], M.reply_text(reply)), (False, [], "why not"))
+        end.stop()
+        self.assertEqual(M.listeners(root, "daz", clean=False), [])
 
-        presence = M.write_presence(root, "blender", blender)
-        self.assertEqual(presence["pid"], os.getpid())
-        self.assertEqual(presence["actions"], ["import_package"])
-        self.assertEqual([p["pid"] for p in M.listeners(root, "blender")], [os.getpid()])
-        self.assertTrue(M.remove_presence(root, "blender"))
         afile = os.path.join(root, "a file")
         with open(afile, "w"):
             pass
-        with self.assertRaises(OSError):  # link.py's refresh_presence catches OSError
-            M.write_presence(afile, "blender", blender)
-        with self.assertRaisesRegex(M.MailboxError, "refusing to write an invalid MailboxPresence"):
-            M.write_presence(root, "blender", {"app": 1})
-        gone = os.path.join(root, "gone.json")
-        with self.assertRaisesRegex(M.MailboxError, r"^cannot read .*gone\.json: \[Errno 2\] "):
-            M.read_message(gone, "MailboxReply")
-
-        # wait: the default clock and sleep are real (a short wait), a given sleep gets the poll object itself,
-        # and errors from either come out as they were raised
-        req = M.send_request(root, "blender", root, blender)
-        self.assertEqual(M.wait(root, "blender", req["id"], claim_timeout=0.05, poll=0.01), ("withdrawn", None))
-        req = M.send_request(root, "blender", root, blender)
-        poll, seen, t = 0.25, [], [0.0]
-
-        def sleep(s):
-            seen.append(s)
-            t[0] += s
-
-        self.assertEqual(M.wait(root, "blender", req["id"], claim_timeout=1, poll=poll, clock=lambda: t[0],
-                                sleep=sleep), ("withdrawn", None))
-        self.assertIs(seen[0], poll)
-
-        class Stop(Exception):
-            pass
-
-        def stop():
-            raise Stop
-
-        req = M.send_request(root, "blender", root, blender)
-        with self.assertRaises(Stop):
-            M.wait(root, "blender", req["id"], clock=stop)
-        with self.assertRaises(Stop):
-            M.wait(root, "blender", req["id"], clock=lambda: 0.0, sleep=lambda s: stop())
-        with self.assertRaisesRegex(ValueError, "sleep length must be non-negative"):
-            M.wait(root, "blender", req["id"], poll=-1)
+        with self.assertRaises(M.MailboxError):  # link.py's start and refresh catch MailboxError
+            M.PackageListener(afile, "blender", blender).start()
+        with self.assertRaisesRegex(M.MailboxError, "program"):  # a presence that is not one is never written
+            M.PackageListener(root, "blender", {"app": 1}).start()
+        with self.assertRaisesRegex(M.MailboxError, r"gone\.json"):
+            M.read_message(os.path.join(root, "gone.json"), "Reply")
 
 
 if __name__ == "__main__":

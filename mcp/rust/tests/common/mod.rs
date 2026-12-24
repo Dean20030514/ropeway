@@ -12,8 +12,8 @@
 pub mod fake;
 pub mod harness;
 
-use dbmcp_mailbox::listener::{Busy, Call, Listener, Outcome};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{Busy, Call, Listener, Outcome};
+use dazblender_mailbox::mailbox;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ pub fn modern() -> Value {
 }
 
 /// Python's truth of a JSON value (what the Python tests' `x or {}` meant).
-pub use dbmcp_mailbox::text::truthy;
+pub use dazblender_mailbox::text::truthy;
 
 /// The tool definitions of the server for `app` in protocol/tools-<app>.json, in their order, with our "_" keys.
 pub fn tools(app: &str) -> Vec<Value> {

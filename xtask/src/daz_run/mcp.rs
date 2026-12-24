@@ -14,14 +14,16 @@
 //! --then-check `<item>` runs `<this program> accept daz-check <item> <run folder>` (plan item 37: the Rust checks
 //! replacing tests/daz/check_*.py). leftAfterCleanup lists only this run's instance (Mc<Name>).
 //!
-//! The DazBlenderMCP plugin (the installed dsp_DazBlenderMCP.dll) listens on <run folder>\dbmcp-mailbox
-//! (DBMCP_MAILBOX), never the user's mailbox; --no-listen sets DBMCP_LISTEN=0 instead (protocol/SPEC.md D1).
+//! The DazBlenderMCP plugin (the installed dsp_DazBlenderMCP.dll) listens on <run folder>\dazblender-mailbox
+//! (ROPEWAY_MAILBOX and its two old names), never the user's mailbox; --no-listen sets ROPEWAY_LISTEN=0 (and its old
+//! name) besides (protocol/SPEC.md D1).
 //! --repo-scripts sets DBMCP_SCRIPTS to daz\plugin\scripts, so the repository's tool script runs instead of the DLL's
 //! built-in copy; --scripts-folder sets it to that folder instead (a check that swaps the script between calls:
-//! `cargo xtask accept daz 24`). The DazBlenderBridge plugin gets a scratch DBB_MAILBOX and a missing DBB_SCRIPTS, so
-//! it stays silent; --bridge-scripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for
+//! `cargo xtask accept daz 24`). The DazBlenderBridge plugin gets the same mailbox and a missing DBB_SCRIPTS, so it
+//! stays silent; --bridge-scripts sets DBB_SCRIPTS to that folder instead (DazBlenderBridge's Daz scripts, for
 //! export_to_blender). The check gets the same variables.
 
+use crate::util;
 use daz_run::{Cleanup, Extra, Kind, Run, Side};
 use serde_json::{Map, Value, json};
 use std::ffi::OsString;
@@ -49,13 +51,15 @@ pub const SIDE: Side = Side {
 fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsString)>, Vec<String>) {
     let (mut set, mut unset): (Vec<(String, OsString)>, Vec<String>) = (Vec::new(), Vec::new());
     let no_listen = run.extras.flag("--no-listen");
-    // this repository's plugin: a scratch mailbox of this run, never the user's (%USERPROFILE%\.dazblendermcp\mailbox)
-    let mailbox = run.run_dir.join("dbmcp-mailbox");
-    set.push(("DBMCP_MAILBOX".into(), mailbox.clone().into()));
-    if no_listen {
-        set.push(("DBMCP_LISTEN".into(), "0".into()));
-    } else {
-        unset.push("DBMCP_LISTEN".into());
+    // both plugins: a scratch mailbox of this run, never the user's (%USERPROFILE%\.ropeway\mailbox)
+    let mailbox = run.run_dir.join("dazblender-mailbox");
+    set.extend(util::mailbox_env(&mailbox));
+    for name in util::LISTEN.map(String::from) {
+        if no_listen {
+            set.push((name, "0".into()));
+        } else {
+            unset.push(name);
+        }
     }
     let scripts = run.extras.path("--scripts-folder").map(|p| p.to_path_buf())
         .or_else(|| run.extras.flag("--repo-scripts").then(|| run.root.join(r"daz\plugin\scripts")));
@@ -63,13 +67,11 @@ fn environment(run: &Run, summary: &mut Map<String, Value>) -> (Vec<(String, OsS
         Some(s) => set.push(("DBMCP_SCRIPTS".into(), s.into())),
         None => unset.push("DBMCP_SCRIPTS".into()),
     }
-    // the sibling DazBlenderBridge's plugin (installed): off the user's one-click-send mailbox, and silent unless
-    // --bridge-scripts gives it its scripts
+    // the sibling DazBlenderBridge's plugin (installed): silent unless --bridge-scripts gives it its scripts
     let bridge = run.extras.path("--bridge-scripts").map_or_else(|| run.run_dir.join("no-dbb-scripts"), |p| p.to_path_buf());
-    set.push(("DBB_MAILBOX".into(), run.run_dir.join("dbb-mailbox").into()));
     set.push(("DBB_SCRIPTS".into(), bridge.clone().into()));
     summary.insert("dbbScripts".into(), json!(bridge.to_string_lossy()));
-    summary.insert("dbmcpMailbox".into(), json!(mailbox.to_string_lossy()));
+    summary.insert("mailbox".into(), json!(mailbox.to_string_lossy()));
     summary.insert("dbmcpListen".into(), json!(if no_listen { "0" } else { "unset" }));
     summary.insert("dbmcpScripts".into(), scripts.map_or(json!("built in"), |s| json!(s.to_string_lossy())));
     (set, unset)
@@ -97,13 +99,15 @@ mod tests {
         let get = |set: &[(String, OsString)], k: &str| set.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         let mut s = Map::new();
         let (set, unset) = env(&options(&[]), &mut s);
-        assert_eq!(get(&set, "DBMCP_MAILBOX"), Some(run_dir.join("dbmcp-mailbox").into()));
-        assert_eq!(get(&set, "DBB_MAILBOX"), Some(run_dir.join("dbb-mailbox").into()));
+        for name in ["ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"] {
+            assert_eq!(get(&set, name), Some(run_dir.join("dazblender-mailbox").into()), "{name}");
+        }
         assert_eq!(get(&set, "DBB_SCRIPTS"), Some(run_dir.join("no-dbb-scripts").into()));
-        assert_eq!(unset, ["DBMCP_LISTEN", "DBMCP_SCRIPTS"]);
+        assert_eq!(unset, ["ROPEWAY_LISTEN", "DBMCP_LISTEN", "DBMCP_SCRIPTS"]);
         assert_eq!((&s["dbmcpListen"], &s["dbmcpScripts"]), (&json!("unset"), &json!("built in")));
         let o = options(&["--no-listen", "--repo-scripts", "--bridge-scripts", r"C:\bridge\scripts"]);
         let (set, unset) = env(&o, &mut s);
+        assert_eq!(get(&set, "ROPEWAY_LISTEN"), Some("0".into()));
         assert_eq!(get(&set, "DBMCP_LISTEN"), Some("0".into()));
         assert_eq!(get(&set, "DBMCP_SCRIPTS"), Some(r"C:\repo\daz\plugin\scripts".into()));
         assert_eq!(get(&set, "DBB_SCRIPTS"), Some(r"C:\bridge\scripts".into()));

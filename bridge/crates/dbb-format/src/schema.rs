@@ -20,8 +20,6 @@ use std::rc::Rc;
 
 pub const FORMAT: &str = "dazblender-exchange";
 pub const FORMAT_VERSION: &str = "0.12";
-pub const MAILBOX_FORMAT: &str = "dazblender-mailbox";
-pub const MAILBOX_VERSION: &str = "0.2";
 
 pub const TEXTURE_DIR: &str = "textures";
 /// AssetEntry.projection of clothing: the figure itself or a kind of projection template (format/SPEC.md "Clothing")
@@ -47,7 +45,6 @@ pub const DISPLACEMENT_FIELDS: [&str; 4] = ["material", "displacement_min", "dis
 pub const MAX_DETAIL_LEVEL: i64 = 12;
 pub const CLOTHING_FIELDS: [&str; 2] = ["projection", "saved_path"];
 pub const CLOTHING_OPTIONAL: [&str; 3] = ["smoothing", "face_groups", "content_type"];
-pub const MAILBOX_RECORDS: [&str; 3] = ["MailboxPresence", "MailboxRequest", "MailboxReply"];
 pub const BASE_TYPES: [&str; 12] =
     ["string", "integer", "number", "boolean", "vec2", "vec3", "quat", "mat4", "polygon", "delta", "weight", "value"];
 
@@ -355,36 +352,6 @@ pub static RECORDS: &[(&str, &[Field])] = &[
     ]),
     ("Smoothing", &[yv("type", "string", &SMOOTHING_TYPES), y("iterations", "integer"), y("collide", "boolean"),
         y("collision_iterations", "integer")]),
-    ("MailboxPresence", &[
-        yv("format", "string", &[MAILBOX_FORMAT]),
-        y("format_version", "string"),
-        y("program", "Generator"),
-        y("pid", "integer"),
-        y("started", "string"),
-        y("updated", "string"),
-        y("actions", "array<string>"),
-    ]),
-    ("MailboxRequest", &[
-        yv("format", "string", &[MAILBOX_FORMAT]),
-        y("format_version", "string"),
-        y("id", "string"),
-        y("created", "string"),
-        y("sender", "Generator"),
-        yv("action", "string", &["import_package"]),
-        y("manifest", "string"),
-        y("options", "map<value>"),
-    ]),
-    ("MailboxReply", &[
-        yv("format", "string", &[MAILBOX_FORMAT]),
-        y("format_version", "string"),
-        y("id", "string"),
-        y("created", "string"),
-        y("sender", "Generator"),
-        y("ok", "boolean"),
-        y("message", "string"),
-        y("warnings", "array<string>"),
-        y("seconds", "number"),
-    ]),
 ];
 
 pub fn record(name: &str) -> Option<&'static [Field]> {
@@ -2223,42 +2190,6 @@ pub fn validate_package_data(manifest: &Value, objects: &Dict, strict: bool) -> 
     }
     Ok(errors)
 }
-
-/// Table checks plus rule 15 for a MailboxPresence, MailboxRequest or MailboxReply. Returns error strings.
-pub fn validate_mailbox_message(message: &Value, record_name: &str, strict: bool) -> Result<Vec<String>> {
-    if !MAILBOX_RECORDS.contains(&record_name) {
-        return Err(Error::Value(format!("not a mailbox record: {record_name}")));
-    }
-    let mut errors = Vec::new();
-    check_record(message, record_name, "", &mut errors, strict)?;
-    if !errors.is_empty() {
-        return Ok(errors);
-    }
-    let d = message.as_dict().expect("a record");
-    let version = s(message, "format_version");
-    if !is_compatible(Some(version), MAILBOX_VERSION) {
-        errors.push(format!("format_version: {} is not readable by {MAILBOX_VERSION}", text::repr_str(version)));
-    }
-    for key in ["created", "started", "updated"] {
-        if d.contains(key) && !created_ok(s(message, key)) {
-            errors.push(format!("{key}: expected UTC ISO 8601 time ending in Z"));
-        }
-    }
-    if d.contains("id") && bad_id(s(message, "id")) {
-        errors.push(format!("id: {} may use only letters, digits, '_', '-', '.'", repr(message, "id")));
-    }
-    if d.contains("pid") && int(message, "pid") <= 0 {
-        errors.push("pid: must be positive".into());
-    }
-    if record_name == "MailboxRequest" {
-        let m = s(message, "manifest");
-        if m.contains('\\') || !absolute(m) || !m.ends_with("/manifest.json") {
-            errors.push("manifest: expected an absolute path with '/' ending in /manifest.json".into());
-        }
-    }
-    Ok(errors)
-}
-
 
 #[cfg(test)]
 mod tests {

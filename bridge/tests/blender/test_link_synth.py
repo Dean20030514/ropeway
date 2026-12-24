@@ -2,12 +2,13 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""One-click send, Blender's end, on the generated cube figure (format/SPEC.md "Mailbox", blender/dbb_bridge/link.py).
+"""One-click send, Blender's end, on the generated cube figure (spec/MAILBOX.md, blender/dbb_bridge/link.py).
 
 Run: cargo xtask blender-run --version all tests/blender/test_link_synth.py
 No Daz content and no Daz Studio: a fake Daz side writes and answers the mailbox messages. The mailbox is a temporary
-folder, never the shared one in the system temp folder (checked: cargo xtask blender-run sets DBB_MAILBOX).
-Plan item 12.3: no mailbox preference (DBB_MAILBOX moves both sides), and the Export operator's send returns at once
+folder, never the user's in their home folder (checked: cargo xtask blender-run sets ROPEWAY_MAILBOX). What Blender does
+with a request is rule M18, how its Send to Daz waits rule M19.
+Plan item 12.3: no mailbox preference (ROPEWAY_MAILBOX moves both sides), and the Export operator's send returns at once
 (within 0.5 s) while a listening Daz has not answered; the timer function, called here as Blender's timer would (timers
 do not run in background Blender), shows Daz's answer in the sidebar status and the last message once it comes, 3 s
 later.
@@ -48,9 +49,11 @@ def main():
         mb = importlib.import_module(_ext.MODULE + ".dbb_format.mailbox")
         checks["background_does_not_listen"] = not link.is_listening()
         # cargo xtask blender-run keeps every test away from the user's shared mailbox
-        shared = os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "mailbox")
+        shared = mb.default_root({k: v for k, v in os.environ.items() if k not in mb.ENVS})
+        info["shared_mailbox"] = shared
         info["default_mailbox"] = mb.default_root()
-        checks["shared_mailbox_out_of_reach"] = os.path.normcase(mb.default_root()) != os.path.normcase(shared) \
+        checks["shared_mailbox_out_of_reach"] = shared.replace("\\", "/").endswith("/.ropeway/mailbox") \
+            and os.path.normcase(mb.default_root()) != os.path.normcase(shared) \
             and os.path.normcase(link.mailbox_root()) != os.path.normcase(shared)
 
         # listening: presence written, removed on stop
@@ -75,21 +78,24 @@ def main():
         r1 = link.handle_next()
         broken = os.path.join(mb.inbox_path(root, "blender"), "20261205T000000-daz-0bad.json")
         with open(broken, "w", encoding="ascii") as f:
-            f.write('{"format": "dazblender-mailbox", "format_version": "%s"}' % mb.VERSION)
-        r2 = link.handle_next()
-        info["refusals"] = [r1 and r1["message"], r2 and r2["message"]]
+            f.write('{"format": "%s", "format_version": "%s"}' % (mb.FORMAT, mb.VERSION))
+        nothing = link.handle_next()  # the listener answers it itself
+        r2 = mb.read_reply(root, "20261205T000000-daz-0bad")
+        info["refusals"] = [r1 and r1["message"], r2 and mb.reply_text(r2)]
         checks["wrong_direction_refused"] = r1 is not None and not r1["ok"] and r1["id"] == bad["id"] \
             and "daz_to_blender" in r1["message"]
-        checks["broken_request_refused"] = r2 is not None and not r2["ok"] and r2["id"] == "20261205T000000-daz-0bad"
+        checks["broken_request_refused"] = nothing is None and r2 is not None and not r2["ok"] \
+            and mb.pending(root, "blender") == [] and not os.listdir(mb.inbox_path(root, "blender"))
 
-        # Blender sends to Daz: nobody listens -> the request waits for Load from Blender
+        # rule M19: Blender sends to Daz: nobody listens -> the request waits for Load from Blender
         state, text = link.send_to_daz(root, b2d)
         info["no_daz"] = [state, text]
         waiting = mb.pending(root, "daz")
         checks["no_daz_pending"] = state == "pending" and len(waiting) == 1 and "Load from Blender" in text
 
         # a Daz presence that never claims: still pending after the claim wait, the request stays
-        mb.write_presence(root, "daz", DAZ, pid=424242)
+        daz = mb.PackageListener(root, "daz", DAZ, pid=424242)
+        daz.start()
         t0 = time.monotonic()
         state, text = link.send_to_daz(root, b2d, claim_wait_s=0.5)
         blocked_s = time.monotonic() - t0
@@ -103,18 +109,15 @@ def main():
             os.remove(p)
 
         def fake_daz(_s):
-            for p in mb.pending(root, "daz"):
-                claimed = mb.claim(p)
-                if claimed:
-                    mb.write_reply(root, mb.request_id_of(claimed), DAZ, True, "Daz Studio loaded morph Bulge", [], 0.3)
-                    mb.finish(claimed)
+            if daz.next():
+                daz.finish(True, "Daz Studio loaded morph Bulge")
 
         state, text = link.send_to_daz(root, b2d, sleep=fake_daz)
         info["answering_daz"] = [state, text]
         checks["answering_daz_loaded"] = state == "loaded" and "loaded morph" in text and mb.pending(root, "daz") == []
 
         # the operator: export, then send (no Daz listening in this mailbox after the presence is removed)
-        mb.remove_presence(root, "daz", 424242)
+        daz.stop()
         prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
         checks["no_mailbox_preference"] = "mailbox_dir" not in prefs.bl_rna.properties.keys()
         os.environ[mb.ENV] = root  # the only way to move the mailbox (link.mailbox_root())
@@ -130,7 +133,7 @@ def main():
         r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="Lift", export_pose=True,
                                             pose_name="Cube pose", send=True)
         paths = mb.pending(root, "daz")
-        req = mb.read_message(paths[0], "MailboxRequest") if paths else None
+        req = mb.read_message(paths[0], "Request") if paths else None
         info["operator"] = {"result": list(r), "request": req}
         checks["operator_sent"] = r == {"FINISHED"} and req is not None \
             and req["manifest"] == os.path.join(out, "manifest.json").replace("\\", "/")
@@ -139,7 +142,8 @@ def main():
         # takes the request after 1 s and answers after 3 s, and only the timer function settles the send
         for p in mb.pending(root, "daz"):
             os.remove(p)
-        mb.write_presence(root, "daz", DAZ, pid=434343)
+        daz = mb.PackageListener(root, "daz", DAZ, pid=434343)
+        daz.start()
         t0 = time.monotonic()
         r = bpy.ops.export_scene.dbb_to_daz(content_dir=content, package_dir=out, shape_key="Lift", export_pose=True,
                                             pose_name="Cube pose", send=True)
@@ -149,23 +153,23 @@ def main():
         checks["send_returns_at_once"] = r == {"FINISHED"} and returned_s < 0.5 and first.get("state") == "waiting" \
             and waiting_status == (link.WAITING_TEXT, "TIME") and len(mb.pending(root, "daz")) == 1
         answer = "Daz Studio loaded morph Lift and pose Cube pose"
-        rid, held, answered, polls, settled_s = first["request"]["id"], None, False, 0, None
+        held, answered, polls, settled_s = None, False, 0, None
         checks["still_waiting_after_claim"] = False
         t0 = time.monotonic()
         while time.monotonic() - t0 < 10.0:
             elapsed = time.monotonic() - t0
             if held is None and elapsed >= 1.0:
-                held = mb.claim(mb.request_path(root, "daz", rid))
+                held = daz.next()
             if held and not answered and elapsed >= 3.0:
-                mb.write_reply(root, rid, DAZ, True, answer, [], 0.4)
-                mb.finish(held)
+                daz.finish(True, answer)
                 answered = True
             if link._poll_tick() is None:  # the timer stops once the send is settled
                 settled_s = time.monotonic() - t0
                 break
             polls += 1
             if polls == 15:  # 1.5 s in: taken by Daz, still waiting, the sidebar still says so
-                checks["still_waiting_after_claim"] = held is not None and link.sent_status() == waiting_status
+                checks["still_waiting_after_claim"] = held is not None and held["id"] == first["request"]["id"] \
+                    and link.sent_status() == waiting_status
             time.sleep(0.1)
         info["no_wait"] = {"returned_s": round(returned_s, 3), "waiting_status": waiting_status, "polls": polls,
                            "settled_s": settled_s and round(settled_s, 2), "status": link.sent_status(),
@@ -173,7 +177,7 @@ def main():
         checks["answer_shown_when_daz_replies"] = answered and settled_s is not None and 3.0 <= settled_s < 3.6 \
             and link.last_sent()["state"] == "loaded" and link.sent_status() == (answer, "CHECKMARK") \
             and link.last_message() == "Send to Daz: " + answer and not link._poll_tick()
-        mb.remove_presence(root, "daz", 434343)
+        daz.stop()
 
         link.stop()
         checks["presence_removed"] = mb.listeners(root, "blender") == [] and not link.is_listening()

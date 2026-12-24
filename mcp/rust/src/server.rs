@@ -1277,7 +1277,7 @@ impl Server {
         if s.last_sweep.is_none_or(|t| t.elapsed().as_secs_f64() > SWEEP_EVERY_S) {
             s.last_sweep = Some(Instant::now());
             drop(s);
-            mailbox::sweep(&self.root, mailbox::SWEEP_AGE_S);
+            mailbox::sweep(&self.root);
         }
     }
 

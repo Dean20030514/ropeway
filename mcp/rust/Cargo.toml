@@ -22,7 +22,7 @@ flate2 = "1.1.11"
 # comes in.
 win = { package = "dazblender-win", path = "../../crates/win" }
 # the mailbox and its records, this repository's own (mailbox/, plan item 42)
-dbmcp-mailbox = { path = "../../crates/mailbox" }
+dazblender-mailbox = { path = "../../crates/mailbox" }
 
 # The black-box tests read the local clock from Windows themselves (tests/installer.rs), apart from the code they test.
 [dev-dependencies]

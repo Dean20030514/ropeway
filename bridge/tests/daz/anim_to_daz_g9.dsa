@@ -249,7 +249,7 @@
             const tl = readJson(req.manifest).timeline;
             selectFig();
             const before = timelineNow();
-            const inbox = mkdir(rootPath + "/to-daz");
+            const inbox = mkdir(rootPath + "/inbox/daz");
             const name = req.id + ".json";
             dbb.writeText(inbox + "/" + name + ".tmp", dbb.asciiJson(req, true));
             if (!new DzDir(inbox).rename(name + ".tmp", name)) { throw new Error("cannot put the request into " + inbox); }

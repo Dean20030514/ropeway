@@ -2,22 +2,22 @@
 // Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! `mailbox.pyd`, the Blender extension's mailbox module (plan item 42): the mailbox crate (`mailbox/`, which
-//! dbmcp.exe uses too) for Python 3.13 and later. Replaces the Python `src/dbmcp/mailbox.py` and `records.py` with
-//! the same names for what the extension calls: `Listener` for a program's end and `default_root()`. The server's
-//! side is dbmcp.exe's only: the tests write requests and read replies as protocol/SPEC.md has them (plan item 61).
+//! `mailbox.pyd`, the Blender extension's mailbox module (plan item 42): the mailbox crate (`../crates/mailbox`, which
+//! dbmcp.exe uses too) for Python 3.13 and later: `Listener` for a program's end and `default_root()`. The server's
+//! side is dbmcp.exe's only: the tests write requests and read replies as spec/MAILBOX.md has them (plan item 61).
 //!
 //! Only `str`, `bytes`, numbers, `None`, `bool`, `list`, `tuple` and `dict` cross into Rust (as JSON values); a tool's
 //! `call` and the results come back as plain Python objects. `ToolError`, `text()` and `image()` stay in
 //! `dbmcp/__init__.py`, so that the extension's tool modules import without this module.
 
-use dbmcp_mailbox::listener::{self, Aborted, Busy, Outcome, Stop};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{self, Aborted, Busy, Outcome, Stop};
+use dazblender_mailbox::mailbox;
 use pyo3::exceptions::{PyException, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -39,7 +39,7 @@ fn check_app(app: &str) -> PyResult<()> {
     if mailbox::APPS.iter().any(|(a, _)| *a == app) {
         Ok(())
     } else {
-        Err(PyValueError::new_err(format!("app must be one of ('daz', 'blender'), not {}", dbmcp_mailbox::text::quote(app))))
+        Err(PyValueError::new_err(format!("app must be one of ('daz', 'blender'), not {}", dazblender_mailbox::text::quote(app))))
     }
 }
 
@@ -284,7 +284,7 @@ impl PyListener {
     /// (KeyboardInterrupt) stops the tick: no reply, the request is released, and `tick` raises it.
     fn run(&self, py: Python<'_>, call: &listener::Call<'_>) -> PyResult<Outcome> {
         let Some(handler) = self.tools.bind(py).get_item(call.tool)? else {
-            return Ok(Outcome::Error("unknown_tool".into(), format!("unknown tool {}", dbmcp_mailbox::text::quote(call.tool))));
+            return Ok(Outcome::Error("unknown_tool".into(), format!("unknown tool {}", dazblender_mailbox::text::quote(call.tool))));
         };
         let py_call = PyCall {
             root: self.root.clone(),
@@ -318,14 +318,19 @@ impl PyListener {
 
 // ---------------------------------------------------------------- the module
 
-/// `$DBMCP_MAILBOX` (from `environ`, default `os.environ`), else `<home>/.dazblendermcp/mailbox` (M1).
+/// The mailbox folder (M1): the first of `ENVS` that `environ` (default `os.environ`) has and that is not empty, else
+/// `<home>/.ropeway/mailbox`.
 #[pyfunction]
 #[pyo3(signature = (environ=None))]
 fn default_root(environ: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let root = match environ {
         Some(env) => {
-            let value: Option<String> = env.call_method1("get", (mailbox::ENV,))?.extract()?;
-            mailbox::root_from(value.map(Into::into))
+            let mut found = Vec::new();
+            for name in mailbox::ENVS {
+                let value: Option<OsString> = env.call_method1("get", (name,))?.extract()?;
+                found.push((name, value));
+            }
+            mailbox::root_from(|name| found.iter().find(|(n, _)| *n == name).and_then(|(_, v)| v.clone()))
         }
         None => mailbox::default_root(),
     };

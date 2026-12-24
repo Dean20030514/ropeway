@@ -3,24 +3,32 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! A program's end of the mailbox (protocol/SPEC.md "Mailbox"): keeps its presence fresh and answers the requests in
-//! its inbox. The Blender extension runs it through its Rust module (`pyd/`), the tests' fake programs directly.
-//! Ported from the `Listener` of the Python `src/dbmcp/mailbox.py` (plan item 42), adapted from DazBlenderBridge's
-//! mailbox (same author, GPL-3.0-or-later).
+//! A program's end of the mailbox (spec/MAILBOX.md): keeps its presence fresh, claims the requests in its inboxes and
+//! answers them. A host uses it in one of two ways:
 //!
-//! The host gives two functions to `tick`: `busy`, which says whether the program can run tools now (M13), and
-//! `run`, which runs one tool. Neither is called with a lock held. While `run` runs, a thread of ours rewrites the
-//! presence, marked busy with the reason `tool`, whenever `heartbeat_s` passed since the last write (B2): a tool that
-//! holds the host's main thread longer than a presence lives (a render) does not look like a program that ended. The
-//! thread only writes the presence file; it never calls into the host.
+//! - `start` and `tick` (the MCP extension in Blender, through `mcp/pyd`; the tests' fake programs): the host's main
+//!   loop calls `tick`, which refreshes the presence and runs tools through two functions of the host: `busy`, which
+//!   says whether the program can run tools now (M13), and `run`, which runs one. Neither is called with a lock held.
+//!   While `run` runs, a thread of ours rewrites the presence, marked busy with the reason `tool`, whenever
+//!   `heartbeat_s` passed since the last write (B2): a tool that holds the host's main thread longer than a presence
+//!   lives (a render) does not look like a program that ended.
+//! - `keep`, `set_busy`, `next` and `finish` (both Daz Studio plugins, through `crates/mailbox-c`): one thread of ours
+//!   writes the presence from start to stop, so the host's main thread never waits for the disk; it only says why it
+//!   is busy, takes the next request, runs it as it likes and hands back the outcome.
 //!
-//! For the live checks only, `DBMCP_PRESENCE_LOG=<file>` makes a listener append one JSON line to that file for every
+//! The threads only write the presence file; they never call into the host. What the host should put into its log
+//! (`take_note`) waits until its own thread asks for it.
+//!
+//! For the live checks only, `ROPEWAY_PRESENCE_LOG=<file>` makes a listener append one JSON line to that file for every
 //! presence it writes (who wrote it, when, how long it took, the error if it failed), every tool run's start and end,
-//! and every heartbeat that woke late or waited for the lock (plan item 50). Unset, nothing is logged.
+//! and every heartbeat that woke late or waited for the lock (mcp plan item 50). Unset, nothing is logged.
 
+pub use crate::mailbox::Outcome;
 use crate::mailbox::{self, MailboxError};
-use crate::{records, text};
+use crate::records::{self, IMPORT_PACKAGE, RUN_TOOL};
+use crate::text;
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -29,7 +37,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// What the host says about the program before a tick (M13).
+/// What the host says about the program (M13).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Busy {
     /// it can run tools
@@ -40,13 +48,14 @@ pub enum Busy {
     Reason(Value),
 }
 
-/// A tool's answer (M15).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Outcome {
-    /// the reply's content blocks (an array; anything else is an invalid result)
-    Content(Value),
-    /// an Error code and its message
-    Error(String, String),
+impl Busy {
+    fn parts(self) -> (bool, Option<Value>) {
+        match self {
+            Busy::Free => (false, None),
+            Busy::Plain => (true, None),
+            Busy::Reason(value) => (true, mailbox::busy_reason(Some(&value))),
+        }
+    }
 }
 
 /// The host stopped the tick (a Python exception that is not an Exception, such as KeyboardInterrupt): no reply is
@@ -99,11 +108,64 @@ impl Call<'_> {
     }
 }
 
+/// What a listener takes (M4, M6).
+#[derive(Debug, Clone, Default)]
+pub struct Serves {
+    /// the tools it runs: `run_tool` requests from an inbox of its own; None: none
+    pub tools: Option<Vec<String>>,
+    /// `import_package` requests from the inbox all instances of the program share
+    pub packages: bool,
+    /// the `<part>` of its presence's name: for the second listener in one process
+    pub part: Option<String>,
+}
+
+/// A request this listener claimed and checked, for the host to run and `finish`.
+#[derive(Debug)]
+pub struct Taken {
+    pub id: String,
+    /// `<inbox>/<id>.json`: stays in place until `finish`
+    pub path: PathBuf,
+    /// RUN_TOOL or IMPORT_PACKAGE
+    pub action: &'static str,
+    /// the Request, valid for its action
+    pub request: Value,
+    claimed: Instant,
+}
+
+/// What became of one request in the inbox.
+enum Step {
+    /// another receiver or a withdrawing sender was first
+    NotOurs,
+    /// refused or dropped, and removed
+    Answered(Result<(), MailboxError>),
+    Run(Box<Taken>),
+}
+
+/// A line for the host's log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub warning: bool,
+    pub text: String,
+}
+
+/// The Error codes a tool may give (M15); the others are the mailbox's own.
+const TOOL_ERRORS: [&str; 4] = ["invalid_arguments", "disabled", "busy", "failed"];
+const MAX_NOTES: usize = 20; // a host that never asks for them collects no more than this
+const KEEP_S: f64 = mailbox::REFRESH_S - 0.1; // the keeping thread rewrites the presence this often (M6)
+const KEEP_RETRY_S: f64 = 0.1; // and tries a failed write again after this
+const SETTLE_S: f64 = 1.0; // a reply waits at most this long for the presence to say what it should
+
 struct State {
     started: Option<String>,
     written: f64,
     busy: bool,
     reason: Option<Value>, // M13: the presence's busy_reason while busy
+    // the keeping thread's: which state of `busy` and `reason` is asked for, and which one the file on disk has
+    asked: u64,
+    shown: u64,
+    stopped: bool,
+    last_error: String,
+    notes: VecDeque<Note>,
 }
 
 struct Inner {
@@ -111,23 +173,27 @@ struct Inner {
     app: String,
     pid: i64,
     program: Value,
-    tools: Vec<String>,
-    // the presence is written by the host's thread and by the heartbeat thread
+    serves: Serves,
+    tools: Vec<String>, // serves.tools, sorted, or none
+    // the presence is written by the host's thread and by the heartbeat thread, or by the keeping thread alone
     state: Mutex<State>,
-    log: Mutex<Option<fs::File>>, // DBMCP_PRESENCE_LOG
+    wake: Condvar,  // for the keeping thread: `asked` or `stopped` changed
+    shown: Condvar, // for `settle`: `shown` or `stopped` changed
+    log: Mutex<Option<fs::File>>, // ROPEWAY_PRESENCE_LOG
     #[cfg(test)]
     trace: Mutex<Vec<String>>,
 }
 
-/// The environment variable naming the live checks' presence log (plan item 50).
-pub const PRESENCE_LOG: &str = "DBMCP_PRESENCE_LOG";
+/// The environment variables naming the live checks' presence log (mcp plan item 50): the new name, then the old one.
+pub const PRESENCE_LOGS: [&str; 2] = [PRESENCE_LOG, "DBMCP_PRESENCE_LOG"];
+pub const PRESENCE_LOG: &str = "ROPEWAY_PRESENCE_LOG";
 
-/// Who is writing: the heartbeat thread or the host's.
+/// Who is writing: one of our threads or the host's.
 fn writer() -> &'static str {
     if std::thread::current().name() == Some(HEARTBEAT_THREAD) { "beat" } else { "host" }
 }
 
-const HEARTBEAT_THREAD: &str = "dbmcp-heartbeat";
+const HEARTBEAT_THREAD: &str = "mailbox-heartbeat";
 
 fn seconds_since(t0: Instant) -> f64 {
     (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
@@ -147,24 +213,100 @@ impl Inner {
         }
     }
 
+    fn actions(&self) -> Vec<&'static str> {
+        let mut actions = Vec::new();
+        if self.serves.tools.is_some() {
+            actions.push(RUN_TOOL);
+        }
+        if self.serves.packages {
+            actions.push(IMPORT_PACKAGE);
+        }
+        actions
+    }
+
+    fn presence_path(&self) -> PathBuf {
+        mailbox::part_presence_path(&self.root, &self.app, self.pid, self.serves.part.as_deref())
+    }
+
+    /// Where its tool calls come in.
+    fn inbox(&self) -> PathBuf {
+        mailbox::inbox_path(&self.root, &self.app, self.pid)
+    }
+
+    fn make_inbox(&self) -> Result<(), MailboxError> {
+        if self.serves.tools.is_none() {
+            return Ok(());
+        }
+        let inbox = self.inbox();
+        fs::create_dir_all(&inbox).map_err(|e| MailboxError(format!("cannot make {}: {e}", inbox.display())))
+    }
+
     fn presence(&self, state: &State, now: f64) -> Value {
         json!({
             "format": records::FORMAT, "format_version": records::VERSION, "program": self.program, "pid": self.pid,
-            "started": state.started, "updated": mailbox::utc(now), "busy": state.busy,
+            "started": state.started, "updated": mailbox::utc(now), "actions": self.actions(), "busy": state.busy,
             "busy_reason": if state.busy { state.reason.clone() } else { None }, "tools": self.tools,
         })
     }
 
-    fn write_presence(&self, state: &mut State, now: f64) -> Result<(), MailboxError> {
-        let presence = self.presence(state, now);
-        self.note(format!("write Presence busy={}", state.busy));
+    fn put_presence(&self, presence: &Value) -> Result<(), MailboxError> {
+        self.note(format!("write Presence busy={}", presence["busy"]));
         let t0 = Instant::now();
-        let written = mailbox::write_message(&mailbox::presence_path(&self.root, &self.app, self.pid), "Presence", &presence);
+        let written = mailbox::write_message(&self.presence_path(), "Presence", presence);
         let error = written.as_ref().err().map(ToString::to_string);
-        self.log(json!({"event": "presence", "by": writer(), "busy": state.busy, "took": seconds_since(t0), "error": error}));
-        written?;
+        self.log(json!({"event": "presence", "by": writer(), "busy": presence["busy"], "took": seconds_since(t0), "error": error}));
+        written
+    }
+
+    fn write_presence(&self, state: &mut State, now: f64) -> Result<(), MailboxError> {
+        self.put_presence(&self.presence(state, now))?;
         state.written = now;
         Ok(())
+    }
+
+    fn tell(&self, warning: bool, text: String) {
+        let mut state = self.lock();
+        if state.notes.len() < MAX_NOTES {
+            state.notes.push_back(Note { warning, text });
+        }
+    }
+
+    /// The keeping thread: writes the presence at once, when what it says changed and every KEEP_S, until `stopped`.
+    fn keep(&self) {
+        mailbox::sweep(&self.root); // M14
+        let mut refreshed: Option<Instant> = None;
+        let mut state = self.lock();
+        while !state.stopped {
+            let age = refreshed.map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64());
+            if state.shown == state.asked && age < KEEP_S {
+                let rest = Duration::from_secs_f64(KEEP_S - age);
+                state = self.wake.wait_timeout(state, rest).unwrap_or_else(|e| e.into_inner()).0;
+                continue;
+            }
+            let (asked, presence) = (state.asked, self.presence(&state, mailbox::now()));
+            drop(state); // the host's main thread never waits for the disk
+            let written = self.make_inbox().and_then(|()| self.put_presence(&presence));
+            state = self.lock();
+            match written {
+                Ok(()) => {
+                    refreshed = Some(Instant::now());
+                    state.shown = asked;
+                    state.last_error.clear();
+                    self.shown.notify_all();
+                }
+                Err(MailboxError(error)) => {
+                    if error != state.last_error {
+                        drop(state);
+                        self.tell(true, error.clone());
+                        state = self.lock();
+                        state.last_error = error; // said once, not every KEEP_RETRY_S
+                    }
+                    let rest = Duration::from_secs_f64(KEEP_RETRY_S);
+                    let waited = self.wake.wait_timeout_while(state, rest, |s| !s.stopped);
+                    state = waited.unwrap_or_else(|e| e.into_inner()).0;
+                }
+            }
+        }
     }
 
     #[cfg(test)]
@@ -188,7 +330,7 @@ impl Heartbeat {
         let Some(every) = every.filter(|s| *s > 0.0) else {
             return Heartbeat { done, thread: None };
         };
-        let (inner, flag, reason) = (Arc::clone(inner), Arc::clone(&done), json!({"kind": "tool", "tool": tool}));
+        let (inner, flag, reason) = (Arc::clone(inner), Arc::clone(&done), tool_reason(tool));
         let beat = move || {
             let (lock, wake) = &*flag;
             let wait = Duration::from_secs_f64(every.min(1.0));
@@ -231,44 +373,75 @@ impl Drop for Heartbeat {
     }
 }
 
+/// M13: busy with one of the program's own tools.
+fn tool_reason(tool: &str) -> Value {
+    json!({"kind": "tool", "tool": tool})
+}
+
 /// A program's end of the mailbox. Every method takes `&self`: a host may tick from one thread and stop from another.
 pub struct Listener {
     inner: Arc<Inner>,
     max_per_tick: AtomicUsize,
     heartbeat_s: Mutex<Option<f64>>,
+    keeper: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Listener {
-    /// A listener for the program `app` (daz or blender) with process id `pid`, whose presence names `program`
-    /// (Program record) and `tools`. It writes nothing until `start`.
+    /// A listener for the program `app` (daz or blender) with process id `pid` that runs `tools`; its presence names
+    /// `program` (Program record). It writes nothing until `start` or `keep`.
     pub fn new(root: &Path, app: &str, program: Value, tools: &[String], pid: i64) -> Result<Listener, String> {
+        Listener::serving(root, app, program, Serves { tools: Some(tools.to_vec()), ..Serves::default() }, pid)
+    }
+
+    /// `new` for a listener that takes what `serves` says.
+    pub fn serving(root: &Path, app: &str, program: Value, serves: Serves, pid: i64) -> Result<Listener, String> {
         if !mailbox::APPS.iter().any(|(a, _)| *a == app) {
             return Err(format!("app must be one of daz, blender, not {}", text::quote(app)));
         }
-        let mut tools = tools.to_vec();
+        if let Some(part) = serves.part.as_deref().filter(|p| !mailbox::is_part(p)) {
+            return Err(format!("part must be 1 to 20 lower-case letters, not {}", text::quote(part)));
+        }
+        let mut tools = serves.tools.clone().unwrap_or_default();
         tools.sort();
         tools.dedup();
-        let state = State { started: None, written: 0.0, busy: false, reason: None };
+        let state = State {
+            started: None,
+            written: 0.0,
+            busy: false,
+            reason: None,
+            asked: 0,
+            shown: 0,
+            stopped: false,
+            last_error: String::new(),
+            notes: VecDeque::new(),
+        };
         let inner = Inner {
             root: root.to_path_buf(),
             app: app.to_string(),
             pid,
             program,
+            serves,
             tools,
             state: Mutex::new(state),
+            wake: Condvar::new(),
+            shown: Condvar::new(),
             log: Mutex::new(None),
             #[cfg(test)]
             trace: Mutex::new(Vec::new()),
         };
-        let listener =
-            Listener { inner: Arc::new(inner), max_per_tick: AtomicUsize::new(1), heartbeat_s: Mutex::new(Some(mailbox::REFRESH_S)) };
-        if let Some(path) = std::env::var_os(PRESENCE_LOG).filter(|p| !p.is_empty()) {
+        let listener = Listener {
+            inner: Arc::new(inner),
+            max_per_tick: AtomicUsize::new(1),
+            heartbeat_s: Mutex::new(Some(mailbox::REFRESH_S)),
+            keeper: Mutex::new(None),
+        };
+        if let Some(path) = PRESENCE_LOGS.iter().find_map(|name| std::env::var_os(name).filter(|p| !p.is_empty())) {
             let _ = listener.set_presence_log(Some(Path::new(&path))); // a diagnostic: a log that cannot open is none
         }
         Ok(listener)
     }
 
-    /// Appends the presence log to `path` from now on (None: no log); `Listener::new` opens `$DBMCP_PRESENCE_LOG`.
+    /// Appends the presence log to `path` from now on (None: no log); `Listener::new` opens `$ROPEWAY_PRESENCE_LOG`.
     pub fn set_presence_log(&self, path: Option<&Path>) -> io::Result<()> {
         let file = path.map(|p| fs::OpenOptions::new().create(true).append(true).open(p)).transpose()?;
         *self.inner.log.lock().unwrap_or_else(|e| e.into_inner()) = file;
@@ -295,8 +468,9 @@ impl Listener {
         &self.inner.tools
     }
 
+    /// Where its tool calls come in (M4).
     pub fn inbox(&self) -> PathBuf {
-        mailbox::inbox_path(&self.inner.root, &self.inner.app, self.inner.pid)
+        self.inner.inbox()
     }
 
     /// How many requests one tick answers at most (default 1).
@@ -323,54 +497,59 @@ impl Listener {
         self.inner.presence(&state, now)
     }
 
-    /// Write the presence, after making the inbox (M4, M6).
+    /// Put a warning into the host's log, through `take_note`.
+    pub fn warn(&self, text: String) {
+        self.inner.tell(true, text);
+    }
+
+    /// The oldest line for the host's log that it has not taken yet.
+    pub fn take_note(&self) -> Option<Note> {
+        self.inner.lock().notes.pop_front()
+    }
+
+    // ------------------------------------------------------------ start and tick
+
+    /// Write the presence, after making the inbox (M4, M6) and sweeping (M14).
     pub fn start(&self, now: f64) -> Result<(), MailboxError> {
+        mailbox::sweep(&self.inner.root);
         let mut state = self.inner.lock();
         state.started = Some(mailbox::utc(now));
-        let inbox = self.inbox();
-        fs::create_dir_all(&inbox).map_err(|e| MailboxError(format!("cannot make {}: {e}", inbox.display())))?;
+        self.inner.make_inbox()?;
         self.inner.write_presence(&mut state, now)
     }
 
-    /// Remove the presence and the inbox, when empty.
+    /// Stop the keeping thread, when there is one, then remove the presence and the program's own inbox, when empty.
     pub fn stop(&self) {
-        mailbox::remove(&mailbox::presence_path(&self.inner.root, &self.inner.app, self.inner.pid));
-        let _ = fs::remove_dir(self.inbox());
+        self.inner.lock().stopped = true;
+        self.inner.wake.notify_all();
+        self.inner.shown.notify_all();
+        let keeper = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(keeper) = keeper {
+            let _ = keeper.join();
+        }
+        mailbox::remove(&self.inner.presence_path());
+        if self.inner.serves.tools.is_some() {
+            let _ = fs::remove_dir(self.inbox());
+        }
     }
 
-    /// Unclaimed requests in this program's inbox, oldest first (file time, then name).
+    /// The unclaimed requests it could take, tool calls first, each kind oldest first (M7, M18).
     pub fn pending(&self) -> Vec<PathBuf> {
-        let folder = self.inbox();
-        let Ok(entries) = fs::read_dir(&folder) else {
-            return Vec::new();
-        };
-        let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
-        let claimed: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(mailbox::CLAIM)).collect();
         let mut found = Vec::new();
-        for name in &names {
-            let Some(id) = name.strip_suffix(".json") else {
-                continue;
-            };
-            if !records::is_id(id) || claimed.contains(&id) {
-                continue;
-            }
-            let path = folder.join(name);
-            if let Ok(time) = fs::metadata(&path).and_then(|m| m.modified()) {
-                found.push((time, name.clone(), path));
-            }
+        if self.inner.serves.tools.is_some() {
+            found.extend(mailbox::unclaimed(&self.inbox(), None));
         }
-        found.sort();
-        found.into_iter().map(|(_, _, p)| p).collect()
+        if self.inner.serves.packages {
+            let shared = mailbox::package_inbox(&self.inner.root, &self.inner.app);
+            found.extend(mailbox::unclaimed(&shared, Some(mailbox::MAX_AGE_S)));
+        }
+        found
     }
 
     /// Rewrite the presence when the program's busy state or reason changed, or it is due (M6, M13). Returns whether
     /// the program is busy.
     pub fn refresh(&self, now: f64, busy: Busy) -> Result<bool, MailboxError> {
-        let (is_busy, reason) = match busy {
-            Busy::Free => (false, None),
-            Busy::Plain => (true, None),
-            Busy::Reason(value) => (true, mailbox::busy_reason(Some(&value))),
-        };
+        let (is_busy, reason) = busy.parts();
         let mut state = self.inner.lock();
         if is_busy != state.busy || reason != state.reason || now - state.written >= mailbox::REFRESH_S {
             state.busy = is_busy;
@@ -380,7 +559,7 @@ impl Listener {
         Ok(is_busy)
     }
 
-    /// Refresh the presence when due and answer up to `max_per_tick` requests. Returns how many.
+    /// Refresh the presence when due and answer up to `max_per_tick` tool calls. Returns how many.
     pub fn tick(
         &self,
         now: f64,
@@ -392,53 +571,37 @@ impl Listener {
             return Ok(0);
         }
         let mut handled = 0;
-        for path in self.pending() {
+        for path in mailbox::unclaimed(&self.inbox(), None) {
             if handled >= self.max_per_tick() {
                 break;
             }
-            if !mailbox::claim(&path) {
-                continue;
+            match self.take(&path) {
+                Step::NotOurs => continue,
+                Step::Answered(result) => result?,
+                Step::Run(taken) => {
+                    let result = self.run(&taken, busy, run);
+                    self.release(&path);
+                    result?;
+                }
             }
             handled += 1;
-            let result = self.handle(&path, busy, run);
-            self.inner.note(format!("remove {}", file_name(&path)));
-            self.inner.note(format!("remove {}", file_name(&mailbox::marker_path(&path))));
-            mailbox::release(&path);
-            result?;
         }
         Ok(handled)
     }
 
-    /// Run the claimed request at `path` and reply (the caller removes the request and its marker afterwards).
-    fn handle(
+    /// Run a claimed tool call through the host and reply (the caller removes the request and its marker afterwards).
+    fn run(
         &self,
-        path: &Path,
+        taken: &Taken,
         busy: &mut dyn FnMut() -> Result<Busy, Aborted>,
         run: &mut dyn FnMut(&Call<'_>) -> Result<Outcome, Aborted>,
     ) -> Result<(), Stop> {
-        let t0 = Instant::now();
-        let id = mailbox::request_id_of(path);
-        let request = match mailbox::read_message(path, "Request") {
-            Ok(r) => r,
-            Err(e) => return self.reply(&id, t0, Outcome::Error("internal".into(), format!("unreadable request: {e}")), busy),
-        };
-        if request["id"] != id.as_str() {
-            let error = Outcome::Error("internal".into(), "the request id does not match its file name".into());
-            return self.reply(&id, t0, error, busy);
-        }
-        if request["deadline"].as_str().and_then(mailbox::parse_utc).is_some_and(|d| d < mailbox::now()) {
-            return Ok(()); // M10: the sender stopped waiting; drop it without a reply
-        }
-        let tool = request["tool"].as_str().unwrap_or_default();
-        if !self.inner.tools.iter().any(|t| t == tool) {
-            let error = Outcome::Error("unknown_tool".into(), format!("unknown tool {}", text::cut(&text::quote(tool), 80)));
-            return self.reply(&id, t0, error, busy);
-        }
+        let tool = taken.request["tool"].as_str().unwrap_or_default();
         let call = Call {
             root: &self.inner.root,
-            id: &id,
+            id: &taken.id,
             tool,
-            arguments: &request["arguments"],
+            arguments: &taken.request["arguments"],
             app: &self.inner.app,
             pid: self.inner.pid,
         };
@@ -447,42 +610,180 @@ impl Listener {
             let _heartbeat = Heartbeat::start(&self.inner, tool, self.heartbeat_s());
             run(&call)
         };
-        self.inner.log(json!({"event": "tool end", "tool": tool, "took": seconds_since(t0)}));
-        match outcome {
-            Ok(outcome) => self.reply(&id, t0, outcome, busy),
-            Err(Aborted) => Err(Stop::Aborted),
+        self.inner.log(json!({"event": "tool end", "tool": tool, "took": seconds_since(taken.claimed)}));
+        let outcome = outcome.map_err(|_| Stop::Aborted)?;
+        // M13: a tool that left the program busy shows in the presence first; the reply matters more than the
+        // presence, whose writing the next tick tries again
+        let state = busy().map_err(|_| Stop::Aborted)?;
+        let _ = self.refresh(mailbox::now(), state);
+        Ok(self.reply(&taken.id, taken.action, taken.claimed, &outcome, &[])?)
+    }
+
+    // ------------------------------------------------------------ keep, set_busy, next and finish
+
+    /// From now on a thread of ours writes the presence, until `stop`: at once, whenever `set_busy` changed what it
+    /// says, and often enough to stay fresh (M6). A failed write is tried again and told once (`take_note`).
+    pub fn keep(&self) -> Result<(), MailboxError> {
+        let mut keeper = self.keeper.lock().unwrap_or_else(|e| e.into_inner());
+        if keeper.is_some() {
+            return Ok(());
         }
+        {
+            let mut state = self.inner.lock();
+            state.started = Some(mailbox::utc(mailbox::now()));
+            state.stopped = false;
+            state.asked += 1; // nothing on disk says it yet
+        }
+        let inner = Arc::clone(&self.inner);
+        let thread = std::thread::Builder::new().name(HEARTBEAT_THREAD.into()).spawn(move || inner.keep());
+        *keeper = Some(thread.map_err(|e| MailboxError(format!("cannot start the mailbox thread: {e}")))?);
+        Ok(())
+    }
+
+    /// Whether the presence was written since `keep`: before that no sender knows this program.
+    pub fn is_written(&self) -> bool {
+        self.inner.lock().shown > 0
+    }
+
+    /// Say whether, and why, the program is busy (M13); the keeping thread writes it when it changed. Does nothing for
+    /// a listener without tools.
+    pub fn set_busy(&self, busy: Busy) {
+        if self.inner.serves.tools.is_none() {
+            return;
+        }
+        let (is_busy, reason) = busy.parts();
+        let mut state = self.inner.lock();
+        if is_busy != state.busy || reason != state.reason {
+            state.busy = is_busy;
+            state.reason = reason;
+            state.asked += 1;
+            self.inner.wake.notify_all();
+        }
+    }
+
+    /// `set_busy`, then wait (at most a second) until the presence on disk says so: a reply written after this cannot
+    /// reach a client before the presence does, so its next call is not refused because of the last one (M13).
+    pub fn settle(&self, busy: Busy) {
+        self.set_busy(busy);
+        let state = self.inner.lock();
+        let rest = Duration::from_secs_f64(SETTLE_S);
+        drop(self.inner.shown.wait_timeout_while(state, rest, |s| !s.stopped && s.shown != s.asked));
+    }
+
+    /// Claim the next request the host is to run: tool calls first, oldest first (M7). Requests that cannot run
+    /// (unreadable, for a tool it does not have) are answered here, expired ones dropped (M10). A tool call shows as
+    /// busy at once: the tool may keep the host's main thread for long.
+    pub fn next(&self) -> Option<Taken> {
+        for path in self.pending() {
+            match self.take(&path) {
+                Step::NotOurs => {}
+                Step::Answered(Ok(())) => {}
+                Step::Answered(Err(MailboxError(error))) => self.inner.tell(true, error),
+                Step::Run(taken) => {
+                    if taken.action == RUN_TOOL {
+                        self.set_busy(Busy::Reason(tool_reason(taken.request["tool"].as_str().unwrap_or_default())));
+                    }
+                    return Some(*taken);
+                }
+            }
+        }
+        None
+    }
+
+    /// Answer a request from `next`, then remove it, its marker and its results folder when that is empty. `outcome`
+    /// None: the host already answered it (DAZ Script writes the replies to packages it loaded).
+    pub fn finish(&self, taken: &Taken, outcome: Option<&Outcome>, warnings: &[String]) -> Result<(), MailboxError> {
+        let result = match outcome {
+            Some(outcome) => self.reply(&taken.id, taken.action, taken.claimed, outcome, warnings),
+            None => Ok(()),
+        };
+        let _ = fs::remove_dir(mailbox::results_dir(&self.inner.root, &taken.id));
+        self.release(&taken.path);
+        result
+    }
+
+    /// What a tool script wrote as its result, `{"ok": true, "content": [...]}` or `{"ok": false, "error": {...}}`, as
+    /// an outcome (M12, M15): the known fields of its content blocks, whose image files must exist.
+    pub fn outcome_of(&self, taken: &Taken, result: &Value) -> Outcome {
+        if result["ok"] == true {
+            return match checked_content(&result["content"], &mailbox::results_dir(&self.inner.root, &taken.id)) {
+                Ok(content) => Outcome::Content(content),
+                Err(why) => Outcome::Error("internal".into(), format!("the tool returned an invalid result: {why}")),
+            };
+        }
+        let of = |field: &str| result["error"][field].as_str().unwrap_or_default();
+        let code = if TOOL_ERRORS.contains(&of("code")) { of("code") } else { "failed" };
+        let message = if of("message").is_empty() { "the tool failed without a message" } else { of("message") };
+        Outcome::Error(code.into(), message.into())
+    }
+
+    // ------------------------------------------------------------ both ways
+
+    /// Claim the request at `path` and check it; what cannot run is answered or dropped, and removed, here.
+    fn take(&self, path: &Path) -> Step {
+        if !mailbox::claim(path) {
+            return Step::NotOurs;
+        }
+        let claimed = Instant::now();
+        let id = mailbox::request_id_of(path);
+        let shared = mailbox::package_inbox(&self.inner.root, &self.inner.app);
+        let action = if path.parent() == Some(shared.as_path()) { IMPORT_PACKAGE } else { RUN_TOOL };
+        let answered = match self.check(path, &id, action) {
+            Ok(Some(request)) => return Step::Run(Box::new(Taken { id, path: path.to_path_buf(), action, request, claimed })),
+            Ok(None) => Ok(()),
+            Err((code, message)) => self.reply(&id, action, claimed, &Outcome::Error(code.into(), message), &[]),
+        };
+        self.release(path);
+        Step::Answered(answered)
+    }
+
+    /// The claimed request at `path`, None when its deadline passed (M10), or the Error it gets (M11, M15).
+    fn check(&self, path: &Path, id: &str, action: &str) -> Result<Option<Value>, (&'static str, String)> {
+        let request = mailbox::read_message(path, "Request").map_err(|e| ("internal", format!("unreadable request: {e}")))?;
+        if request["id"] != id {
+            return Err(("internal", "the request id does not match its file name".into()));
+        }
+        if request["action"] != action {
+            return Err(("internal", format!("a request for {} in the inbox for {action}", request["action"])));
+        }
+        if action == IMPORT_PACKAGE {
+            return Ok(Some(request));
+        }
+        let tool = request["tool"].as_str().unwrap_or_default();
+        if request["deadline"].as_str().and_then(mailbox::parse_utc).is_some_and(|d| d < mailbox::now()) {
+            // M10: the sender stopped waiting; drop it without a reply
+            self.inner.tell(false, format!("request {id} ({tool}) dropped: its deadline passed"));
+            return Ok(None);
+        }
+        if !self.inner.tools.iter().any(|t| t == tool) {
+            return Err(("unknown_tool", format!("unknown tool {}", text::cut(&text::quote(tool), 80))));
+        }
+        Ok(Some(request))
+    }
+
+    fn release(&self, path: &Path) {
+        self.inner.note(format!("remove {}", file_name(path)));
+        self.inner.note(format!("remove {}", file_name(&mailbox::marker_path(path))));
+        mailbox::release(path);
     }
 
     fn reply(
         &self,
         id: &str,
-        t0: Instant,
-        outcome: Outcome,
-        busy: &mut dyn FnMut() -> Result<Busy, Aborted>,
-    ) -> Result<(), Stop> {
-        // M13: a tool that left the program busy shows in the presence first; the reply matters more than the
-        // presence, whose writing the next tick tries again
-        let state = busy().map_err(|_| Stop::Aborted)?;
-        let _ = self.refresh(mailbox::now(), state);
-        let (ok, content, error) = match &outcome {
-            Outcome::Content(content) => (true, content.clone(), Value::Null),
-            Outcome::Error(code, message) => (false, json!([]), json!({"code": code, "message": message})),
-        };
-        let seconds = (t0.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
-        let reply = json!({
-            "format": records::FORMAT, "format_version": records::VERSION, "id": id, "created": mailbox::utc(mailbox::now()),
-            "program": self.inner.program, "pid": self.inner.pid, "ok": ok, "content": content, "error": error,
-            "seconds": seconds,
-        });
+        action: &str,
+        claimed: Instant,
+        outcome: &Outcome,
+        warnings: &[String],
+    ) -> Result<(), MailboxError> {
+        let seconds = claimed.elapsed().as_secs_f64();
+        let reply = mailbox::reply(id, action, &self.inner.program, self.inner.pid, outcome, warnings, seconds);
         self.inner.note("write Reply".into());
-        match mailbox::write_message(&mailbox::reply_path(&self.inner.root, id), "Reply", &reply) {
-            Ok(()) => Ok(()),
-            Err(e) if ok => {
+        match mailbox::write_reply(&self.inner.root, &reply) {
+            Err(e) if matches!(outcome, Outcome::Content(_)) => {
                 let error = Outcome::Error("internal".into(), format!("the tool returned an invalid result: {e}"));
-                self.reply(id, t0, error, busy)
+                self.reply(id, action, claimed, &error, warnings)
             }
-            Err(e) => Err(Stop::Mailbox(e)),
+            other => other,
         }
     }
 
@@ -492,17 +793,43 @@ impl Listener {
     }
 }
 
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // a host that forgot `stop`: end the keeping thread (without one, nothing to do: as before `keep` existed)
+        if self.keeper.get_mut().unwrap_or_else(|e| e.into_inner()).is_some() {
+            self.stop();
+        }
+    }
+}
+
+/// The content blocks a tool script returned, checked against M12, with their known fields only.
+fn checked_content(content: &Value, results: &Path) -> Result<Value, String> {
+    let blocks = content.as_array().ok_or("content is not an array")?;
+    let mut out = Vec::new();
+    for (i, block) in blocks.iter().enumerate() {
+        let field = |name: &str| block[name].as_str();
+        out.push(match (field("type"), field("text"), field("file"), field("mime_type")) {
+            (Some("text"), Some(text), _, _) => json!({"type": "text", "text": text}),
+            (Some("image"), _, Some(file), Some(mime @ ("image/png" | "image/jpeg")))
+                if records::is_file_name(file) && results.join(file).is_file() =>
+            {
+                json!({"type": "image", "file": file, "mime_type": mime})
+            }
+            _ => return Err(format!("content block {i} is not a text block or an image file in the results folder")),
+        });
+    }
+    Ok(Value::Array(out))
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// The mailbox, both ends (ported from tests/test_mailbox.py, plan item 42): rules M1, M2, M4, M6 to M16, B2.
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mailbox::{Fate, read_message, write_message};
     use std::collections::{BTreeMap, BTreeSet};
-    use std::os::windows::fs::OpenOptionsExt;
     use std::sync::Barrier;
     use std::thread::{scope, sleep};
     use std::time::SystemTime;
@@ -603,39 +930,40 @@ mod tests {
 
     fn sample_reply(id: &str) -> Value {
         json!({"format": records::FORMAT, "format_version": records::VERSION, "id": id, "created": mailbox::utc(mailbox::now()),
-            "program": program(), "pid": PID, "ok": true, "content": [], "error": null, "seconds": 0.0})
+            "action": "run_tool", "program": program(), "pid": PID, "ok": true, "content": [], "error": null, "seconds": 0.0})
     }
 
     fn presence_of(root: &Path) -> Value {
         read_message(&mailbox::presence_path(root, "daz", PID), "Presence").unwrap()
     }
 
-    /// Open `path` with no sharing, as a scanner or another reader may hold it on Windows.
+    /// Open `path` with no sharing, as a scanner or another reader may hold it on Windows (elsewhere nothing does).
+    #[cfg(windows)]
     fn hold(path: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
         fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
     }
 
     #[test]
-    fn default_root() {
-        // rule M1
+    fn write_renames() {
+        // rule M2
         let root = Root::new();
-        assert_eq!(mailbox::root_from(Some(root.as_os_str().into())), mailbox::absolute(&root));
-        let default = mailbox::root_from(None);
-        assert_eq!(default, mailbox::home().join(".dazblendermcp").join("mailbox"));
-        let lower = default.to_string_lossy().to_lowercase();
-        assert!(!lower.starts_with(&std::env::temp_dir().to_string_lossy().to_lowercase()));
-        assert!(!lower.contains("appdata"));
-        assert_eq!(mailbox::root_from(Some("".into())), default);
+        let path = root.join("replies").join("x.json");
+        write_message(&path, "Reply", &sample_reply("x")).unwrap();
+        write_message(&path, "Reply", &sample_reply("x")).unwrap();
+        assert_eq!(names(path.parent().unwrap()), ["x.json"]);
+        assert!(write_message(&path, "Reply", &with(sample_reply("x"), "ok", json!("yes"))).is_err());
+        assert_eq!(names(path.parent().unwrap()), ["x.json"]);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn write_renames_and_retries() {
+    fn write_retries_while_the_file_is_held() {
         // rule M2
         let root = Root::new();
         let path = root.join("replies").join("x.json");
         let message = sample_reply("x");
         write_message(&path, "Reply", &message).unwrap();
-        assert_eq!(names(path.parent().unwrap()), ["x.json"]);
         // a reader holds the file for a moment: the rename over it is retried
         let held = hold(&path);
         scope(|s| {
@@ -652,7 +980,6 @@ mod tests {
         let held = hold(&path);
         assert!(mailbox::retry_with(&[], || fs::rename(&tmp, &path)).is_err());
         drop(held);
-        assert!(write_message(&path, "Reply", &with(message, "ok", json!("yes"))).is_err());
     }
 
     fn with(mut message: Value, field: &str, value: Value) -> Value {
@@ -695,10 +1022,10 @@ mod tests {
         let listener = listener(&root);
         listener.start(now).unwrap();
         let pids = |at: f64, clean: bool| -> Vec<i64> {
-            mailbox::listeners_at(&root, "daz", at, clean).iter().map(|p| p["pid"].as_i64().unwrap()).collect()
+            mailbox::listeners_at(&root, "daz", RUN_TOOL, at, clean).iter().map(|p| p["pid"].as_i64().unwrap()).collect()
         };
         assert_eq!(pids(now, true), [PID]);
-        assert!(mailbox::listeners_at(&root, "blender", now, true).is_empty());
+        assert!(mailbox::listeners_at(&root, "blender", RUN_TOOL, now, true).is_empty());
         assert_eq!(pids(now + mailbox::STALE_S - 1.0, false), [PID]);
         // stale: ignored and removed
         assert!(pids(now + mailbox::STALE_S + 1.0, true).is_empty());
@@ -707,7 +1034,7 @@ mod tests {
         tick_at(&listener, now + mailbox::REFRESH_S);
         assert!(mailbox::presence_path(&root, "daz", PID).exists());
         listener.tick(now + mailbox::REFRESH_S + 0.1, &mut || Ok(Busy::Plain), &mut fake).unwrap();
-        assert_eq!(mailbox::listeners_at(&root, "daz", now + 6.0, true)[0]["busy"], true);
+        assert_eq!(mailbox::listeners_at(&root, "daz", RUN_TOOL, now + 6.0, true)[0]["busy"], true);
         // a file name that does not match its pid is ignored
         write_message(&mailbox::presence_path(&root, "daz", 99), "Presence", &presence_of(&root)).unwrap();
         assert_eq!(pids(now + 6.0, false), [PID]);
@@ -975,7 +1302,11 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let outside = root.join("secret.txt");
         fs::write(&outside, "secret").unwrap();
-        if std::os::windows::fs::symlink_file(&outside, folder.join("link.png")).is_err() {
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_file as symlink;
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        if symlink(&outside, folder.join("link.png")).is_err() {
             eprintln!("skipped: no permission to create symbolic links here");
             return;
         }
@@ -1003,7 +1334,7 @@ mod tests {
         let listener = listener(&root);
         listener.start(now).unwrap();
         let read = |pid: i64| -> Value {
-            let found = mailbox::listeners_at(&root, "daz", now + 1.0, true);
+            let found = mailbox::listeners_at(&root, "daz", RUN_TOOL, now + 1.0, true);
             found.into_iter().find(|p| p["pid"] == pid).unwrap()
         };
         assert!(read(PID)["busy_reason"].is_null());
@@ -1091,7 +1422,7 @@ mod tests {
 
     #[test]
     fn presence_log_says_who_wrote_and_what_failed() {
-        // plan item 50's diagnostic: one line per presence written (host or heartbeat), per tool start and end, and a
+        // mcp plan item 50's diagnostic: one line per presence written (host or heartbeat), per tool start and end, and a
         // heartbeat whose write failed says why; without a log nothing is written
         let root = Root::new();
         let log = root.join("presence-log.jsonl");
@@ -1165,13 +1496,19 @@ mod tests {
 
     /// Set the modification time of a file or folder `seconds` back.
     fn age(path: &Path, seconds: f64) {
-        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
-        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // also opens a folder
-        let file = fs::OpenOptions::new()
-            .access_mode(FILE_WRITE_ATTRIBUTES)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-            .open(path)
-            .unwrap();
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // also opens a folder
+            fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(path)
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let file = fs::File::open(path).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs_f64(seconds)).unwrap();
     }
 
@@ -1193,10 +1530,21 @@ mod tests {
         for path in [mailbox::reply_path(&root, "old"), mailbox::results_dir(&root, "old")].iter().chain(&leftovers) {
             age(path, old);
         }
-        assert_eq!(mailbox::sweep(&root, mailbox::SWEEP_AGE_S), 5);
+        // the inbox all instances share: a package may wait a day for one of them
+        let shared = mailbox::package_inbox(&root, "daz");
+        fs::create_dir_all(&shared).unwrap();
+        for (name, age_s) in [("waits.json", 24.0 * 3600.0), ("gone.json", 37.0 * 3600.0), ("gone.claim", 37.0 * 3600.0)] {
+            fs::write(shared.join(name), b"").unwrap();
+            age(&shared.join(name), age_s);
+        }
+        // a listener sweeps when it starts (a user of the package transfer alone has no server that would)
+        listener(&root).start(mailbox::now()).unwrap();
         assert_eq!(names(&inbox), ["z.json"]);
         assert_eq!(names(&root.join("replies")), ["new.json"]);
         assert_eq!(names(&root.join("results")), Vec::<String>::new());
+        assert_eq!(names(&shared), ["waits.json"]);
+        assert_eq!(mailbox::sweep(&root), 0);
+        const { assert!(mailbox::SHARED_SWEEP_AGE_S > mailbox::MAX_AGE_S) };
         // every deadline is shorter than the sweep age, so a request still running (a long render) is never swept
         for (app, source) in [("daz", include_str!("../../../mcp/protocol/tools-daz.json")), ("blender", include_str!("../../../mcp/protocol/tools-blender.json"))] {
             let tools: Value = serde_json::from_str(source).unwrap();
@@ -1281,7 +1629,10 @@ mod tests {
         let message = presence_of(&root);
         assert_eq!(records::validate(&message, "Presence", true), Vec::<String>::new());
         assert_eq!(message["tools"], json!(["get_app_info", "snapshot"]));
+        assert_eq!(message["actions"], json!(["run_tool"]));
         assert!(Listener::new(&root, "maya", program(), &[], PID).is_err());
+        let part = Serves { part: Some("a/b".into()), ..Serves::default() };
+        assert!(Listener::serving(&root, "daz", program(), part, PID).is_err());
     }
 
     #[test]
@@ -1301,7 +1652,7 @@ mod tests {
         let keys: Vec<&String> = reason.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["kind", "title", "text", "buttons"]);
         let presence = json!({"format": records::FORMAT, "format_version": records::VERSION, "program": program(),
-            "pid": PID, "started": "2026-12-05T10:00:00.000Z", "updated": "2026-12-05T10:00:05.123Z", "busy": true,
+            "pid": PID, "started": "2026-12-05T10:00:00.000Z", "updated": "2026-12-05T10:00:05.123Z", "actions": ["run_tool"], "busy": true,
             "busy_reason": reason, "tools": []});
         assert_eq!(records::validate(&presence, "Presence", true), Vec::<String>::new());
         assert_eq!(mailbox::busy_reason(Some(&json!({"kind": "cursor"}))), Some(json!({"kind": "cursor"})));

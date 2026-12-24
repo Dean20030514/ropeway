@@ -91,11 +91,8 @@ A package is a folder:
   `Object.world_matrix` applies after the scale rule of "Space and units" (it was inside it, which dropped a figure's
   scale from bones that do not inherit scale). And (plan item 21.2c) shape presets: `AssetEntry.type` `shape`
   (rule 32; see "Sliders" and "DSON assets written by Blender to Daz").
-- Mailbox messages have their own `format_version` (see "Mailbox"). Changes in mailbox 0.2: a claim, and a sender's
-  withdrawal, is decided by the marker `<id>.claim` created with exclusive creation, and the request stays in place
-  until it is answered; 0.1 renamed the request to claim it and deleted it to withdraw it, which is not exclusive on
-  Windows. The messages are unchanged, but 0.1 and 0.2 programs must not share an inbox, so they do not read each
-  other's messages.
+- Mailbox messages are not part of this format: they have a specification and a version of their own (see
+  "Mailbox").
 
 ## Array files
 
@@ -867,57 +864,9 @@ and morphs, so a `daz_to_blender` package with a timeline can carry the shape Da
 ## Mailbox
 
 One-click send (plan item 7): a program that has written a package tells the other one, if it is running and
-listening, to bring the package in. The package stays the only carrier of data; the mailbox carries small JSON
-messages (`MailboxPresence`, `MailboxRequest`, `MailboxReply`) with `format` `dazblender-mailbox` and their own
-`format_version` (`0.2`), read by the same rules as packages ("Versions"). Blender's end `dbb_format.mailbox`
-(`crates/dbb-format/src/mailbox.rs`, which takes the shared rules from the plugin's library) implements it, and so do
-Daz Studio's two ends: the plugin's Rust library `daz/plugin/mailbox` and `daz/Scripts/DazBlenderBridge/dbb_link.js`.
-
-```
-<mailbox>/
-  presence/<app>-<pid>.json   MailboxPresence of a listening program; <app> is blender or daz
-  to-blender/<id>.json        MailboxRequest for Blender
-  to-daz/<id>.json            MailboxRequest for Daz Studio
-  to-<app>/<id>.claim         Empty marker: whoever created it owns request <id>
-  replies/<id>.json           MailboxReply to request <id>
-```
-
-- Folder: `<system temp>/DazBlenderBridge/mailbox`, where the system temp folder is what Python's
-  `tempfile.gettempdir()` and Qt's `QDir::tempPath()` give (on Windows `%TEMP%`; in DAZ Script
-  `new DzDir(path).tempPath()`, not `App.getTempPath()`, which is a folder of the Daz instance). The environment
-  variable `DBB_MAILBOX` replaces it for every program (tests use it); a plugin setting may replace it too.
-- Files are written as `<name>.tmp` and then renamed; readers ignore every name that does not end in `.json`.
-- Claiming: ownership of request `<id>` is decided by creating the empty marker `<inbox>/<id>.claim` with exclusive
-  creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation succeeds.
-  A receiver that created the marker but finds `<id>.json` gone removes the marker and skips the request (it was
-  withdrawn or already handled). Otherwise it handles the request in place, writes `replies/<id>.json`, then removes
-  `<id>.json` and then the marker. Receivers skip requests that have a marker. A rename or a delete does not decide
-  ownership: on Windows two renames of one file, or a rename and a delete, can both succeed (measured 2026-12-05 on
-  NTFS with two threads: two renames both succeeded in 47-100 % of the trials, a rename and a delete in 1-6 %; see
-  `docs/ai/agents/history.md` item 7).
-- Withdrawing: a sender that stops waiting creates the request's marker as a receiver would; when that succeeds it
-  removes `<id>.json` and then the marker, and the request never runs. When the marker exists a receiver owns the
-  request, and the reply will still come. A request counts as claimed while its marker exists or once `<id>.json` is
-  gone. A marker left behind (a program ended while holding it) keeps its request from running; such requests age out
-  like any other.
-- Presence: a listening program writes `presence/<app>-<pid>.json` when it starts listening, rewrites it at least
-  every 5 s (`updated`) and removes it when it stops. A presence not updated for 20 s is stale (the program ended
-  without removing it): readers ignore it and may remove it. Daz Studio's presence comes from its plugin; DAZ
-  Script cannot listen (a `DzTimer` stops when its script returns, measured in Daz Studio 6.26).
-- `action` `import_package`: the receiver brings in the package whose `manifest.json` the request names, as its
-  manual command does: Blender imports a `daz_to_blender` package (File > Import), Daz Studio loads a
-  `blender_to_daz` package (Load from Blender). `options` are that command's options (Blender: `apply_daz_pose`,
-  `subdivision`, `animation`, `set_timeline`; Daz Studio: `morphs`, `pose`); receivers ignore options they do not
-  know. A package that cannot be
-  read, or that was written for the other direction, gets a reply with `ok` false.
-- Waiting (what the plugins do): Daz Studio's Send to Blender sends only when a fresh Blender presence exists, waits
-  up to 10 s for the claim, withdraws the request when nobody claimed it, and otherwise waits for the reply.
-  Blender's Send to Daz always leaves its request in `to-daz` and never withdraws it: when a fresh Daz presence exists
-  it waits up to 10 s for the claim and then for the reply; otherwise, or when nobody claimed it in time, the request
-  stays, for the plugin to take later or for Load from Blender, which loads the newest pending request without asking
-  for a file. Receivers ignore requests older than 24 hours (by file time) and leave them where they are.
-- Trust: the folder is the user's own; whatever can write there already runs as the user. Receivers only import
-  packages: no request runs code it carries.
+listening, to bring the package in. The package stays the only carrier of data; the small JSON messages between the
+programs are specified in `../../spec/MAILBOX.md` (root plan item 69; until then here, format `dazblender-mailbox`):
+the request `import_package` (its rules M18 and M19) and the presence of a program that takes it.
 
 ## Records
 
@@ -1380,45 +1329,6 @@ Required: `yes`, `no`, or `figure` (required when the Object's `type` is `figure
 | `collide` | boolean | yes | | Collision Item: the figure the item is fitted to, or none. |
 | `collision_iterations` | integer | yes | | Collision Iterations, 0 to 100, at least 1 when `collide` (Daz's clothing: 3). |
 
-### MailboxPresence
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mailbox` | Identifies a mailbox message. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"` of the mailbox messages; this document is `0.2`. |
-| `program` | Generator | yes | | The listening program. |
-| `pid` | integer | yes | | Its process id (also in the file name). |
-| `started` | string | yes | | UTC time it started listening, ISO 8601 with `Z`. |
-| `updated` | string | yes | | UTC time of the last rewrite; stale after 20 s. |
-| `actions` | array<string> | yes | | Request actions it handles, e.g. `["import_package"]`. |
-
-### MailboxRequest
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mailbox` | Identifies a mailbox message. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"` of the mailbox messages. |
-| `id` | string | yes | | Unique; letters, digits, `_`, `-`, `.`; the file name without `.json`. |
-| `created` | string | yes | | UTC time, ISO 8601 with `Z`. |
-| `sender` | Generator | yes | | The program that sent it. |
-| `action` | string | yes | `import_package` | What the receiver is asked to do. |
-| `manifest` | string | yes | | Absolute path of the package's `manifest.json`, with `/`. |
-| `options` | map<value> | yes | | Options of the receiver's command; may be empty. |
-
-### MailboxReply
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mailbox` | Identifies a mailbox message. |
-| `format_version` | string | yes | | `"MAJOR.MINOR"` of the mailbox messages. |
-| `id` | string | yes | | The request's `id`. |
-| `created` | string | yes | | UTC time, ISO 8601 with `Z`. |
-| `sender` | Generator | yes | | The program that handled the request. |
-| `ok` | boolean | yes | | True when the package was brought in. |
-| `message` | string | yes | | One line for the user, e.g. what was imported or why not. |
-| `warnings` | array<string> | yes | | The command's warnings. |
-| `seconds` | number | yes | | Time the receiver took. |
-
 ## Rules across fields
 
 The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks these besides the tables:
@@ -1457,9 +1367,7 @@ The validator (`crates/dbb-format/src/schema.rs`, `dbb_format.schema`) checks th
     together, no bone (or null) twice in `scale_channels`, and no bone, axis and point twice in `driven_pivots`; the
     controls of offset and scale channels read no bone (directly or through others), those of scale channels and of
     ends read a slider.
-15. Mailbox messages: `format_version` is compatible with the mailbox version `0.2`; `id` matches the id pattern;
-    `created`, `started` and `updated` are UTC times with `Z`; a request's `manifest` is an absolute path with `/`
-    ending in `/manifest.json`; `pid` is positive.
+15. (Mailbox messages: `../../spec/MAILBOX.md` since root plan item 69.)
 16. Grafts: an object with a `graft` has a `conform_target`; every pair has two indices, a vertex of the object and
     a vertex of the target, and no vertex appears twice on either side; `hidden_faces` are distinct faces of the
     target.

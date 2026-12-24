@@ -404,8 +404,7 @@ impl Env {
     fn mailbox_root(&self) -> PathBuf {
         self.mailbox
             .clone()
-            .or_else(|| var(mailbox::ENV).map(PathBuf::from))
-            .unwrap_or_else(|| self.data().join("mailbox"))
+            .unwrap_or_else(|| mailbox::root_in(&self.home, |name| std::env::var_os(name)))
     }
 
     /// Daz Studio's content directories as Ferry's installer finds them: ContentDir0, 1, ... in

@@ -41,7 +41,7 @@ use super::daz5a::list;
 use crate::live::client::Client;
 use crate::live::{at, clip, data_of, get, is_error, panic_text, py_eq, py_str, tail, text_of, wait_until, write_json};
 use crate::util;
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::mailbox;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -394,7 +394,7 @@ impl Paths {
             ("BLENDER_USER_RESOURCES", &self.blender), ("TEMP", &self.temp), ("TMP", &self.temp)]
             .iter().map(|(n, p)| (n.to_string(), Some(p.as_os_str().to_owned()))).collect();
         env.push(("DBMCP_NO_PAUSE".into(), Some("1".into())));
-        env.extend(["DBMCP_ACTION", "DBMCP_MAILBOX"].iter().map(|n| (n.to_string(), None)));
+        env.extend(["DBMCP_ACTION"].into_iter().chain(mailbox::ENVS).map(|n| (n.to_string(), None)));
         env.extend(changes.iter().map(|(n, v)| (n.to_string(), v.clone())));
         env
     }
@@ -740,7 +740,7 @@ impl Run {
             let log = fs::File::create(self.p.base.join(format!("blender {name}.txt"))).expect("the Blender log");
             let mut cmd = Command::new(exe);
             cmd.args(["-b", "--command", "dbmcp", "--max-seconds", "300"])
-                .env("BLENDER_USER_RESOURCES", self.p.blender.join(&name)).env("DBMCP_MAILBOX", &root)
+                .env("BLENDER_USER_RESOURCES", self.p.blender.join(&name)).envs(util::mailbox_env(&root))
                 .env("TEMP", &self.p.temp).env("TMP", &self.p.temp).env_remove("BLENDER_USER_SCRIPTS")
                 .stdin(Stdio::null()).stdout(log.try_clone().expect("the log")).stderr(log);
             let mut proc = Killed(cmd.spawn().unwrap_or_else(|e| panic!("starting Blender {name}: {e}")));
@@ -858,7 +858,7 @@ impl Run {
 fn reach(reg: &Value, root: &Path, log: &Path, name: &str) -> Result<(Value, Value, f64), String> {
     catch_unwind(AssertUnwindSafe(|| {
         let mut cmd = Command::new(py_str(at(reg, "command")));
-        cmd.args(list(at(reg, "args")).iter().map(py_str)).env("DBMCP_MAILBOX", root);
+        cmd.args(list(at(reg, "args")).iter().map(py_str)).envs(util::mailbox_env(root));
         let client = Client::command(&mut cmd, log, name);
         let asked = catch_unwind(AssertUnwindSafe(|| client.tool_with("get_app_info", json!({}), 60.0, None)));
         client.close();
@@ -964,7 +964,7 @@ pub fn main(mut args: Vec<String>) -> u8 {
 
 /// `accept daz-check 6 <run folder>` (daz-run --then-check, outside the MSIX package): job.json lists the `daz`
 /// command each client got from the installer ({"registered": [{"client", "command", "args"}]}). Each command is
-/// started as the client would start it, with DBMCP_MAILBOX set to the run's mailbox (<run>/dbmcp-mailbox, where the
+/// started as the client would start it, with ROPEWAY_MAILBOX set to the run's mailbox (<run>/dazblender-mailbox, where the
 /// instance's plugin listens), and asked for get_app_info: the answer must come from this Daz Studio (daz.pid). Then,
 /// with job.json's "negative" folders, the package's installer runs once more while this Daz Studio is open and must
 /// skip the Daz step. Writes check.json into the run folder; exit code 0 = every check passed.
@@ -975,7 +975,7 @@ pub fn check_main(args: Vec<String>) -> u8 {
     };
     let job = run_json(&run.join("job.json")).expect("job.json");
     let pid: i64 = fs::read_to_string(run.join("daz.pid")).expect("daz.pid").trim().parse().expect("daz.pid");
-    let root = run.join("dbmcp-mailbox");
+    let root = run.join("dazblender-mailbox");
     let mut checks = Vec::new();
     for reg in list(&get(&job, "registered")) {
         let client = py_str(at(&reg, "client"));

@@ -5,8 +5,9 @@
 
 //! `cargo xtask build-release [--no-blender-build]`: a side's release package and its zip, in the side's release/. What
 //! each package holds and its own checks are in `mcp.rs` and `bridge.rs`; here is what both do:
-//! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin
-//!   changed is refused (built: the time of build-daz-plugin's stamp when it names this DLL, else the DLL's own).
+//! - The Daz plugin must be built first (`cargo xtask build-daz-plugin`); a DLL built before a file under daz/plugin or
+//!   the mailbox crates changed is refused (built: the time of build-daz-plugin's stamp when it names this DLL, else the
+//!   DLL's own).
 //! - The crate table of the side's THIRD-PARTY-NOTICES.md must list exactly the crates compiled into what it ships
 //!   (`Shipped`), and THIRD-PARTY-LICENSES.txt is written from them: Rust's standard library and each crate, with the
 //!   text of its license.
@@ -107,11 +108,17 @@ fn built_plugin(side: Side) -> Result<PathBuf, u8> {
         println!("no Daz plugin at {}: run cargo xtask build-daz-plugin first", dll.display());
         return Err(2);
     };
-    if newest_mtime(&root.join("daz").join("plugin")).is_some_and(|newest| built < newest) {
+    if plugin_sources(side).iter().filter_map(|folder| newest_mtime(folder)).any(|newest| built < newest) {
         println!("the Daz plugin is older than its sources: run cargo xtask build-daz-plugin first");
         return Err(2);
     }
     Ok(dll)
+}
+
+/// The folders the side's plugin is built from: its own and the mailbox library's two crates.
+fn plugin_sources(side: Side) -> [PathBuf; 3] {
+    let crates = util::root().join("crates");
+    [side.root().join("daz").join("plugin"), crates.join("mailbox"), crates.join("mailbox-c")]
 }
 
 fn newest_mtime(folder: &Path) -> Option<SystemTime> {
@@ -361,6 +368,15 @@ fn make_zip(folder: &Path) -> std::io::Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::util::tests::scratch;
+
+    #[test]
+    fn the_plugin_sources_are_there() {
+        for side in [Side::Mcp, Side::Bridge] {
+            for folder in plugin_sources(side) {
+                assert!(newest_mtime(&folder).is_some(), "{}", folder.display());
+            }
+        }
+    }
 
     #[test]
     fn the_mit_license_is_chosen() {

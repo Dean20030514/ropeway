@@ -25,7 +25,6 @@ pub mod hd;
 pub mod ifacialmocap;
 pub mod json;
 pub mod lights;
-pub mod mailbox;
 pub mod material;
 pub mod num;
 pub mod package;
@@ -75,10 +74,6 @@ pub enum Error {
     Csv(String),
     /// a file that could not be read or written (OSError, FileNotFoundError, ...)
     Io { error: IoError, path: String },
-    /// mailbox.MailboxError: a message that cannot be written or read
-    Mailbox(String),
-    /// mailbox.MailboxError for a message file that could not be read: "cannot read <path>: <the error>"
-    MailboxRead { path: String, cause: Box<Error> },
 }
 
 /// What an `std::io::Error` says, kept so that errors can be copied (formula keeps some to raise later)
@@ -133,8 +128,7 @@ impl fmt::Display for Error {
             | Error::MorphMismatch(m)
             | Error::Struct(m)
             | Error::Zlib(m)
-            | Error::Csv(m)
-            | Error::Mailbox(m) => f.write_str(m),
+            | Error::Csv(m) => f.write_str(m),
             Error::Key(k) => write!(f, "{k:?}"),
             Error::Package { message, errors } => {
                 f.write_str(message)?;
@@ -147,7 +141,6 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Error::Io { error, path } => write!(f, "{path}: {error}"),
-            Error::MailboxRead { path, cause } => write!(f, "cannot read {path}: {cause}"),
         }
     }
 }

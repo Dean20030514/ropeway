@@ -32,6 +32,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dazblender-mailbox"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "dazblender-mailbox-c"
+version = "0.0.0"
+dependencies = [
+ "dazblender-mailbox",
+ "serde_json",
+]
+
+[[package]]
 name = "dazblender-sha256"
 version = "0.0.0"
 
@@ -55,7 +70,6 @@ name = "dbb-format"
 version = "0.0.0"
 dependencies = [
  "dazblender-sha256",
- "dbb-mailbox",
  "dbb-synth",
  "flate2",
  "serde_json",
@@ -65,15 +79,9 @@ dependencies = [
 name = "dbb-format-py"
 version = "0.0.0"
 dependencies = [
+ "dazblender-mailbox",
  "dbb-format",
  "pyo3",
- "serde_json",
-]
-
-[[package]]
-name = "dbb-mailbox"
-version = "0.0.0"
-dependencies = [
  "serde_json",
 ]
 
@@ -88,25 +96,18 @@ dependencies = [
 name = "dbmcp"
 version = "0.2.0"
 dependencies = [
+ "dazblender-mailbox",
  "dazblender-win",
- "dbmcp-mailbox",
  "flate2",
  "serde_json",
  "windows-sys",
 ]
 
 [[package]]
-name = "dbmcp-mailbox"
-version = "0.2.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
 name = "dbmcp-pyd"
 version = "0.2.0"
 dependencies = [
- "dbmcp-mailbox",
+ "dazblender-mailbox",
  "pyo3",
  "serde_json",
 ]
@@ -373,12 +374,12 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "dazblender-daz-run",
+ "dazblender-mailbox",
  "dazblender-sha256",
  "dazblender-win",
  "dazblender-zip",
  "dbb-format",
  "dbb-synth",
- "dbmcp-mailbox",
  "flate2",
  "serde_json",
  "windows-sys",

@@ -8,7 +8,7 @@
 mod common;
 
 use common::{Fake, Proc, TempDir, fake, modern, tool, write_tools};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::mailbox;
 use serde_json::{Value, json};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

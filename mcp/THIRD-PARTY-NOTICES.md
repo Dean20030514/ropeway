@@ -13,9 +13,9 @@ DazBlenderMCP 以 GPL-3.0-or-later 发布（见 `LICENSE`），另加一条 GPLv
 
 | DazBlenderBridge | GPL-3.0-or-later | `export_to_blender`、`import_daz_package`、`export_to_daz`、`load_from_blender` 四个工具调用用户另装的 DazBlenderBridge，发布包不含它。 |
 
-## 编进 dbmcp.exe 和 mailbox.pyd 的组件
+## 编进 dbmcp.exe、mailbox.pyd 和 DAZ 插件的组件
 
-MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模块 `mailbox.pyd`，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `mailbox.pyd` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
+MCP 服务器和安装程序 `dbmcp.exe`、Blender 扩展里的信箱模块 `mailbox.pyd`，以及 DAZ 插件 `dsp_DazBlenderMCP.dll` 里的信箱库，都用 Rust 写成，编进了 Rust 标准库（MIT OR Apache-2.0）和下列 crate（构建 `mailbox.pyd` 时用到的宏和构建脚本 crate 也列在内）。每个的许可文本在发布包的 `THIRD-PARTY-LICENSES.txt` 里（由 `cargo xtask build-release` 从各 crate 的源码生成；提供 MIT 的按 MIT 分发，许可里用 AND 另加的许可一并附上）。
 
 | crate | 版本 | 许可 |
 |---|---|---|
@@ -55,8 +55,7 @@ MCP 服务器和安装程序 `dbmcp.exe`，以及 Blender 扩展里的邮箱模�
 
 以下文件改写自同一作者的 DazBlenderBridge（GPL-3.0-or-later，发布名 Ferry），各文件开头注明了来源，许可声明里另带 Ferry 的版权行：
 
-- `mailbox/src/mailbox.rs` 和 `listener.rs`（编进 `dbmcp.exe` 和随 Blender 扩展分发的 `mailbox.pyd`）：信箱的写入、在线和认领规则（来自它当时的 `src/dbb_format/mailbox.py`，2026-12-18 起它也改成了 Rust，提交 `d49eb15`）。
-- DAZ 端插件的信箱核心 `DbmcpMailbox`（来自 `daz/plugin/src/DbbMailbox.*`，提交 `029c519`）。
+- DazBlender 根目录的 `crates/mailbox`（编进 `dbmcp.exe`、随 Blender 扩展分发的 `mailbox.pyd`，经 `crates/mailbox-c` 编进 DAZ 插件）：信箱的写入、在线和认领规则，来自它当时的 `src/dbb_format/mailbox.py`。2026-12-23 起两边共用这一份（根目录规划第 69 项）。
 - DazBlender 根目录的 `crates/win`（编进 `dbmcp.exe`）：Windows 调用（注册表、进程、UAC、事件日志等）。2026-12-18 起两边共用这一份（根目录规划第 57 项），由本项目的 `rust/src/win.rs` 和 Ferry 安装程序、两边 xtask 里的几份合成。
 
 仓库里另有几个构建和测试脚本改写自 DazBlenderBridge，不随发布包分发。

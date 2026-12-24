@@ -11,8 +11,8 @@
 mod common;
 
 use common::harness::{AppOpts, BusyState, Handler, Harness, handler, is_error, names_in, ok, parsed, text, text_of, wait_for};
-use dbmcp_mailbox::listener::{Busy, Outcome};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{Busy, Outcome};
+use dazblender_mailbox::mailbox;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

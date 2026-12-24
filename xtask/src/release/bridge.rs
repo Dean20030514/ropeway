@@ -31,12 +31,12 @@ const ACCEPT_LINK: &str = "../xtask/src/accept/bridge/link_g9.rs";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 /// The installer, without what only its build scripts need: that is not in the exe.
 const SHIPPED: Shipped = Shipped {
-    crates: &[INSTALLER_CRATE],
+    crates: &[INSTALLER_CRATE, "dazblender-mailbox-c"],
     build_dependencies: false,
-    without: "ferry-install.exe does not have",
-    intro: "ferry-install.exe is built from Ferry's source (GPL-3.0-or-later, see LICENSE) with Rust's standard library and\n\
-            the crates below compiled into it. Each is listed with its license expression and the text of the license\n\
-            it is distributed under here (MIT where it offers MIT).\n",
+    without: "neither ferry-install.exe nor the Daz plugin has",
+    intro: "ferry-install.exe and the Daz plugin's mailbox library are built from Ferry's source (GPL-3.0-or-later, see\n\
+            LICENSE) with Rust's standard library and the crates below compiled into them. Each is listed with its\n\
+            license expression and the text of the license it is distributed under here (MIT where it offers MIT).\n",
 };
 
 /// package path: repository path
@@ -485,7 +485,7 @@ mod tests {
     }
 
     /// cargo metadata's shape for: the installer -> serde_json (normal) -> itoa; -> dazblender-sha256 (a member); a
-    /// dev-dependency; a build script's dependency.
+    /// dev-dependency; a build script's dependency. The plugin's mailbox library -> serde_json and memchr.
     fn metadata() -> Value {
         let pkg = |id: &str, name: &str| {
             serde_json::json!({"id": id, "name": name, "version": "1.0.0", "license": "MIT",
@@ -493,12 +493,14 @@ mod tests {
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         serde_json::json!({
-            "workspace_members": ["inst", "sha"],
+            "workspace_members": ["inst", "sha", "box"],
             "packages": [pkg("inst", INSTALLER_CRATE), pkg("sha", "dazblender-sha256"), pkg("json", "serde_json"),
-                         pkg("itoa", "itoa"), pkg("dev", "devonly"), pkg("cc", "cc")],
+                         pkg("itoa", "itoa"), pkg("dev", "devonly"), pkg("cc", "cc"),
+                         pkg("box", "dazblender-mailbox-c"), pkg("mem", "memchr")],
             "resolve": {"nodes": [
                 {"id": "inst", "deps": [dep("json", Value::Null), dep("sha", Value::Null),
                                         dep("dev", "dev".into()), dep("cc", "build".into())]},
+                {"id": "box", "deps": [dep("json", Value::Null), dep("mem", Value::Null)]}, {"id": "mem", "deps": []},
                 {"id": "json", "deps": [dep("itoa", Value::Null)]},
                 {"id": "sha", "deps": []}, {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []},
             ]},
@@ -506,32 +508,32 @@ mod tests {
     }
 
     #[test]
-    fn the_crates_are_what_the_installer_is_built_from() {
+    fn the_crates_are_what_the_installer_and_the_plugin_are_built_from() {
         let rows = crates_from(&metadata(), &SHIPPED).unwrap();
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["itoa", "serde_json"]);
+        assert_eq!(names, ["itoa", "memchr", "serde_json"]);
         assert_eq!(rows[0].folder, Path::new("/src/itoa"));
     }
 
     #[test]
     fn the_notice_table_must_match() {
         let rows = crates_from(&metadata(), &SHIPPED).unwrap();
-        let good = "| crate | 版本 | 许可 |\n|---|---|---|\n| itoa | 1.0.0 | MIT |\n| serde_json | 1.0.0 | MIT |\n\
-                    | Blender 5.2 及以上 | GPL-2.0-or-later | x |\n";
+        let good = "| crate | 版本 | 许可 |\n|---|---|---|\n| itoa | 1.0.0 | MIT |\n| memchr | 1.0.0 | MIT |\n\
+                    | serde_json | 1.0.0 | MIT |\n| Blender 5.2 及以上 | GPL-2.0-or-later | x |\n";
         assert_eq!(SHIPPED.notice_problems(good, &rows), Vec::<String>::new());
-        let stale = "| itoa | 0.9.0 | MIT |\n| serde_json | 1.0.0 | MIT |\n| zlib | 1.0.0 | Zlib |\n";
+        let stale = "| itoa | 0.9.0 | MIT |\n| memchr | 1.0.0 | MIT |\n| serde_json | 1.0.0 | MIT |\n| zlib | 1.0.0 | Zlib |\n";
         assert_eq!(
             SHIPPED.notice_problems(stale, &rows),
             [
                 "THIRD-PARTY-NOTICES.md lacks the crate itoa 1.0.0 (MIT)",
-                "THIRD-PARTY-NOTICES.md lists the crate itoa 0.9.0, which ferry-install.exe does not have",
-                "THIRD-PARTY-NOTICES.md lists the crate zlib 1.0.0, which ferry-install.exe does not have",
+                "THIRD-PARTY-NOTICES.md lists the crate itoa 0.9.0, which neither ferry-install.exe nor the Daz plugin has",
+                "THIRD-PARTY-NOTICES.md lists the crate zlib 1.0.0, which neither ferry-install.exe nor the Daz plugin has",
             ]
         );
     }
 
     #[test]
-    fn the_notices_list_the_installer_crates() {
+    fn the_notices_list_the_crates_in_what_ships() {
         // the repository's table against cargo metadata: a dependency changed without its row fails here
         let rows = SHIPPED.crates().unwrap();
         assert!(rows.iter().any(|c| c.name == "serde_json"), "{rows:?}");

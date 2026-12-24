@@ -48,15 +48,15 @@ mod util;
 mod validate;
 
 // The MCP server's own code where a check must agree with it: its tool definitions and argument checks
-// (tool-choice-check). The mailbox crate (mcp plan item 42) gives the record checks for the samples the plugin's test
-// writes (build-daz-plugin) and the presence reading (the client checks wait for their fake apps).
+// (tool-choice-check). The mailbox crate (mcp plan item 42) reads presences and replies and writes requests (the live
+// checks, and the client checks, which wait for their fake apps).
 #[cfg(windows)]
 #[allow(dead_code)]
 #[path = "../../mcp/rust/src/catalog.rs"]
 mod catalog;
 
 #[cfg(windows)]
-use dbmcp_mailbox::{mailbox, records, text};
+use dazblender_mailbox::{mailbox, text};
 
 const USAGE: &str = "usage: cargo xtask <command> [options]
 

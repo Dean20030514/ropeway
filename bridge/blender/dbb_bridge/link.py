@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and Ferry contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""One-click send through the mailbox (format/SPEC.md "Mailbox", dbb_format.mailbox: crates/dbb-format/src/mailbox.rs).
+"""One-click send through the mailbox (spec/MAILBOX.md, dbb_format.mailbox: root plan item 69).
 
 Listening: a persistent timer keeps Blender's presence fresh and imports every package Daz Studio's "Send to Blender"
 asks for, the way File > Import does, then replies. Sending: after "Export to Daz" has written a package, a request in
@@ -14,6 +14,7 @@ poll_sent() directly.
 
 import atexit
 import os
+import tempfile
 import time
 
 import bpy
@@ -25,7 +26,7 @@ TICK_S = 0.5
 POLL_S = 0.2
 REPLY_WAIT_S = 60.0
 
-_state = {"root": None, "started": None, "presence_at": 0.0, "last": "", "handled": 0}
+_state = {"root": None, "listener": None, "last": "", "handled": 0}
 # the last send_to_daz: {"request", "state", "text", "reply"}; the reply file is gone once read, so it is kept here
 _sent = {}
 # while send_to_daz waits for Daz: {"root", "id", "started", "claimed", "claim_wait_s", "reply_wait_s"}
@@ -37,9 +38,18 @@ def sender():
 
 
 def mailbox_root():
-    """The mailbox folder: `$DBB_MAILBOX`, else the system temp one, the folder Daz Studio's side finds too (no
-    preference: a folder set only in Blender left the two programs unable to see each other)."""
+    """The mailbox folder: `$ROPEWAY_MAILBOX` (or its old name `$DBB_MAILBOX`), else %USERPROFILE%\\.ropeway\\mailbox,
+    the folder Daz Studio's side finds too (no preference: a folder set only in Blender left the two programs unable to
+    see each other)."""
     return mailbox.default_root()
+
+
+def package_root():
+    """Where a package for Daz Studio goes that belongs to no imported one: the system temp folder, or beside a mailbox
+    that the environment moved (tests)."""
+    if any(os.environ.get(name) for name in mailbox.ENVS):
+        return os.path.join(os.path.dirname(mailbox_root()), "to-daz")
+    return os.path.join(tempfile.gettempdir(), "DazBlenderBridge", "to-daz")
 
 
 def is_listening():
@@ -67,9 +77,8 @@ def start(root):
     if _state["root"] == root:
         return
     stop()
-    os.makedirs(root, exist_ok=True)
-    _state.update(root=root, started=mailbox.utc(), presence_at=0.0)
-    refresh_presence(force=True)
+    _state.update(root=root, listener=mailbox.PackageListener(root, "blender", sender()))
+    _written(_state["listener"].start)
     if not bpy.app.background and not bpy.app.timers.is_registered(_tick):
         bpy.app.timers.register(_tick, first_interval=TICK_S, persistent=True)
 
@@ -77,19 +86,21 @@ def start(root):
 def stop():
     if bpy.app.timers.is_registered(_tick):
         bpy.app.timers.unregister(_tick)
-    if _state["root"] is not None:
-        mailbox.remove_presence(_state["root"], "blender")
-    _state.update(root=None, started=None)
+    if _state["listener"] is not None:
+        _state["listener"].stop()
+    _state.update(root=None, listener=None)
 
 
-def refresh_presence(force=False):
-    now = time.monotonic()
-    if _state["root"] is None or (not force and now - _state["presence_at"] < mailbox.REFRESH_S - 1.0):
-        return
+def refresh_presence():
+    """Write the presence again when it is due."""
+    if _state["listener"] is not None:
+        _written(_state["listener"].refresh)
+
+
+def _written(write):
     try:
-        mailbox.write_presence(_state["root"], "blender", sender(), started=_state["started"])
-        _state["presence_at"] = now
-    except OSError as e:  # a full or vanished temp folder: keep Blender working
+        write()
+    except mailbox.MailboxError as e:  # a full or vanished folder: keep Blender working
         _note(f"cannot write the mailbox presence: {e}")
 
 
@@ -114,57 +125,46 @@ def _window_override():
     return {}
 
 
-def handle_next(root=None):
-    """Claim and import the oldest pending request for Blender. Returns its reply, or None when there was none."""
-    root = root or _state["root"]
-    if root is None:
+def handle_next():
+    """Claim and import the oldest pending request for Blender. Returns what the reply said, {"id", "ok", "message",
+    "warnings"}, or None when there was none (a request that cannot be read is answered by the listener itself)."""
+    listener = _state["listener"]
+    request = listener.next() if listener is not None else None
+    if request is None:
         return None
-    for path in mailbox.pending(root, "blender"):
-        claimed = mailbox.claim(path)
-        if claimed is None:
-            continue  # another Blender took it
-        request_id = mailbox.request_id_of(claimed)
-        t0 = time.monotonic()
-        warnings = []
-        try:
-            request = mailbox.read_claimed(claimed)
-            if request["action"] != "import_package":
-                raise mailbox.MailboxError(f"unknown action {request['action']!r}")
-            folder = os.path.dirname(request["manifest"])
-            opts = request["options"]
-            override = _window_override()
-            with bpy.context.temp_override(**override):
-                result = importer.import_package(
-                    folder, bpy.context, apply_daz_pose=bool(opts.get("apply_daz_pose", True)),
-                    subdivision=bool(opts.get("subdivision", True)), animation=bool(opts.get("animation", True)),
-                    set_timeline=bool(opts.get("set_timeline", True)))
-                if override:
-                    bpy.ops.ed.undo_push(message="Import from Daz Studio")
-            made = [o["object"] for o in result["objects"].values()] + \
-                [c["object"] for c in (result.get("cameras") or {}).values()] + \
-                [x["objects"][0] for x in (result.get("lights") or {}).values()]
-            labels = ", ".join(made[:3])
-            more = len(made) - 3
-            ok = True
-            done = {"pose": "posed", "sliders": "added sliders to"}.get(result.get("update"), "imported")
-            message = f"Blender {done} {importer.what_imported(result)}: {labels}" + (f" and {more} more" if more > 0 else "")
-            warnings = list(result["warnings"])
-        except Exception as e:  # the reply says why; the listener goes on
-            ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
-        try:
-            reply = mailbox.write_reply(root, request_id, sender(), ok, message, warnings, time.monotonic() - t0)
-        finally:
-            mailbox.finish(claimed)
-        _state["handled"] += 1
-        _note(message)
-        return reply
-    return None
+    warnings = []
+    try:
+        folder = os.path.dirname(request["manifest"])
+        opts = request["options"]
+        override = _window_override()
+        with bpy.context.temp_override(**override):
+            result = importer.import_package(
+                folder, bpy.context, apply_daz_pose=bool(opts.get("apply_daz_pose", True)),
+                subdivision=bool(opts.get("subdivision", True)), animation=bool(opts.get("animation", True)),
+                set_timeline=bool(opts.get("set_timeline", True)))
+            if override:
+                bpy.ops.ed.undo_push(message="Import from Daz Studio")
+        made = [o["object"] for o in result["objects"].values()] + \
+            [c["object"] for c in (result.get("cameras") or {}).values()] + \
+            [x["objects"][0] for x in (result.get("lights") or {}).values()]
+        labels = ", ".join(made[:3])
+        more = len(made) - 3
+        ok = True
+        done = {"pose": "posed", "sliders": "added sliders to"}.get(result.get("update"), "imported")
+        message = f"Blender {done} {importer.what_imported(result)}: {labels}" + (f" and {more} more" if more > 0 else "")
+        warnings = [str(w) for w in result["warnings"]]
+    except Exception as e:  # the reply says why; the listener goes on
+        ok, message = False, f"Blender could not import it: {type(e).__name__}: {e}"
+    listener.finish(ok, message, warnings)
+    _state["handled"] += 1
+    _note(message)
+    return {"id": request["id"], "ok": ok, "message": message, "warnings": warnings}
 
 
 @atexit.register
 def _remove_presence_at_exit():
-    if _state["root"] is not None:
-        mailbox.remove_presence(_state["root"], "blender")
+    if _state["listener"] is not None:
+        _state["listener"].stop()
 
 
 # ---------------------------------------------------------------- sending
@@ -211,7 +211,7 @@ def poll_sent():
     root, rid = _wait["root"], _wait["id"]
     reply = mailbox.read_reply(root, rid)
     if reply is not None:
-        return _settle("loaded" if reply["ok"] else "failed", reply["message"] + (
+        return _settle("loaded" if reply["ok"] else "failed", mailbox.reply_text(reply) + (
             f" ({len(reply['warnings'])} warnings: " + "; ".join(reply["warnings"][:3]) + ")"
             if reply["warnings"] else ""), reply)
     now = time.monotonic()

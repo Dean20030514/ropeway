@@ -7,9 +7,8 @@
 //! Blender (5.2 and 5.3 by default) with a throwaway user profile.
 //!
 //! Each run uses `--factory-startup` and a temporary BLENDER_USER_RESOURCES (set for that process only), so the user's
-//! Blender profile is never read or written, and DBB_MAILBOX points at a temporary folder too, so nothing reaches the
-//! shared one-click mailbox in the system temp folder (tests that need a mailbox set the add-on preference to one under
-//! work/). The script gets `--result <file>` after `--` and should write a JSON object with `"ok": true|false` there.
+//! Blender profile is never read or written, and ROPEWAY_MAILBOX (with its two old names) points at a temporary folder
+//! too, so nothing reaches the user's mailbox (tests that need one set the add-on preference to a folder under work/). The script gets `--result <file>` after `--` and should write a JSON object with `"ok": true|false` there.
 //! Exit code 0 = every version ran and reported ok; 1 = a script failed or reported not ok; 2 = usage error, Blender
 //! not found or the extension not assembled. Timeout: ROPEWAY_BLENDER_TIMEOUT seconds (default 600). Heavy: run one at a
 //! time, never in subagents.
@@ -89,7 +88,7 @@ fn run_one(blenders: &Blenders, version: &str, script: &Path, script_args: &[Str
     };
     let _ = fs::create_dir_all(&user); // missing, Blender loads the real preferences
     let mut cmd = Command::new(&exe);
-    cmd.env("BLENDER_USER_RESOURCES", &user).env("DBB_MAILBOX", tmp.path().join("mailbox")); // never the shared one
+    cmd.env("BLENDER_USER_RESOURCES", &user).envs(util::mailbox_env(&tmp.path().join("mailbox"))); // never the user's
     if let Some(ext) = ext {
         cmd.env("ROPEWAY_EXTENSION", ext);
     }

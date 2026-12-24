@@ -22,6 +22,8 @@ serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtr
 sha256 = { package = "dazblender-sha256", path = "../crates/sha256" }
 zip = { package = "dazblender-zip", path = "../crates/zip" }
 daz_run = { package = "dazblender-daz-run", path = "../crates/daz-run" }
+# the mailbox and its records (mcp plan item 42, root plan item 69)
+dazblender-mailbox = { path = "../crates/mailbox" }
 # validate: the exchange format library's package reader (Ferry plan item 29.2)
 dbb-format = { path = "../bridge/crates/dbb-format" }
 # synth: the generated test data (Ferry plan item 29.4)
@@ -31,8 +33,6 @@ dbb-synth = { path = "../bridge/crates/dbb-synth" }
 [target.'cfg(windows)'.dependencies]
 # PNG pixels: the pictures the tools return
 flate2 = "1.1.11"
-# the mailbox and its records (mcp plan item 42)
-dbmcp-mailbox = { path = "../crates/mailbox" }
 # the live checks: processes and their trees (a job object), the registry, closing Daz's window, local time (root plan
 # item 57)
 win = { package = "dazblender-win", path = "../crates/win" }

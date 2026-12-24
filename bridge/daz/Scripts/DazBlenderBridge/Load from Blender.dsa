@@ -5,7 +5,7 @@
 
 // "Blender to Daz": loads the morphs, the pose, the clothing and the cameras that the DazBlenderBridge Blender add-on
 // wrote (File > Export > Daz Morph and Pose, Daz Clothing or Daz Cameras, or Send to Daz) into the current scene.
-// When Blender's Send to Daz left a package in the mailbox (format/SPEC.md "Mailbox"), it offers that one first;
+// When Blender's Send to Daz left a package in the mailbox (spec/MAILBOX.md), it offers that one first;
 // otherwise, or on request, pick the package's manifest.json.
 // Run it from the Content Library (Scripts/DazBlenderBridge) or a custom action.
 // Other scripts can skip the dialogs: pass one argument to DzScript.execute(), and nothing is shown:
@@ -129,7 +129,7 @@
             result = dbbIn.loadPackage({ manifest: opts.manifest, morphs: opts.morphs !== false, pose: opts.pose !== false });
         }
         if (handled) {
-            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [handled.reply.message], timings: { total: 0 } };
+            result = handled.result || { ok: false, manifest: "", morphs: [], poses: [], warnings: [link.replyText(handled.reply)], timings: { total: 0 } };
         }
     } catch (e) {
         result = { ok: false, manifest: opts.manifest, morphs: [], poses: [], warnings: ["loading failed: " + e.message], timings: { total: 0 } };

@@ -13,8 +13,9 @@ on:
       - "**"
       - "!**/*.md"
       - "!docs/**"
-      - "format/SPEC.md" # crates/dbb-format/tests/spec_sync.rs reads it
-      - "CHANGELOG.md" # xtask's release tests read its version
+      - "bridge/format/SPEC.md" # bridge/crates/dbb-format/tests/spec_sync.rs reads it
+      - "spec/MAILBOX.md" # crates/mailbox/src/records.rs reads it
+      - "bridge/CHANGELOG.md" # xtask's release tests read its version
   schedule:
     - cron: "17 3 1 * *" # monthly: a new Python 3.15 patch release, or a pinned Blender build gone, shows up early
   workflow_dispatch:
@@ -56,7 +57,7 @@ jobs:
           key: cargo-linux-${{ hashFiles('Cargo.lock') }}
 
       - name: Where Blender goes
-        run: echo "DBB_BLENDER_ROOT=$HOME/blender" >> "$GITHUB_ENV"
+        run: echo "ROPEWAY_BLENDER_ROOT=$HOME/blender" >> "$GITHUB_ENV"
 
       - name: Cached Blender
         id: blender-cache
@@ -77,16 +78,16 @@ jobs:
           }
           get "$BLENDER_52" "$BLENDER_52_SHA256"
           tar -xJf "blender-$BLENDER_52-linux-x64.tar.xz" "blender-$BLENDER_52-linux-x64/5.2/python"
-          mkdir -p "$DBB_BLENDER_ROOT/Blender 5.2"
-          mv "blender-$BLENDER_52-linux-x64/5.2" "$DBB_BLENDER_ROOT/Blender 5.2/"
+          mkdir -p "$ROPEWAY_BLENDER_ROOT/Blender 5.2"
+          mv "blender-$BLENDER_52-linux-x64/5.2" "$ROPEWAY_BLENDER_ROOT/Blender 5.2/"
           get "$BLENDER_53" "$BLENDER_53_SHA256"
           tar -xJf "blender-$BLENDER_53-linux-x64.tar.xz"
-          mv "blender-$BLENDER_53-linux-x64" "$DBB_BLENDER_ROOT/Blender 5.3"
+          mv "blender-$BLENDER_53-linux-x64" "$ROPEWAY_BLENDER_ROOT/Blender 5.3"
           rm -f blender-*.tar.xz
 
       - name: Libraries Blender needs
         run: |
-          missing=$(ldd "$DBB_BLENDER_ROOT/Blender 5.3/blender" | grep "not found" || true)
+          missing=$(ldd "$ROPEWAY_BLENDER_ROOT/Blender 5.3/blender" | grep "not found" || true)
           if [ -n "$missing" ]; then
             echo "$missing"
             sudo apt-get update -q
@@ -99,7 +100,7 @@ jobs:
 
       # dbb-format-py is left out: a Python module for Windows is built on Windows (cargo xtask pymodule)
       - name: The installer's Windows code compiles
-        run: cargo check --locked -p xtask -p ferry-install -p dbb-mailbox -p dbb-format -p dbb-synth -p dazblender-sha256 -p dazblender-zip -p dazblender-win -p dazblender-daz-run --all-targets --target x86_64-pc-windows-msvc
+        run: cargo check --locked -p xtask -p ferry-install -p dazblender-mailbox -p dazblender-mailbox-c -p dbb-format -p dbb-synth -p dazblender-sha256 -p dazblender-zip -p dazblender-win -p dazblender-daz-run --all-targets --target x86_64-pc-windows-msvc
 
       - name: Blender's check of the extension
         run: cargo xtask build-blender-ext --zip

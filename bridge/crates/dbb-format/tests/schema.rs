@@ -24,8 +24,6 @@ enum Validate {
     Package,
     /// `schema.validate_manifest(root["manifest"], strict)`
     Manifest,
-    /// `schema.validate_mailbox_message(root["message"], record, strict)`
-    Mailbox(&'static str),
 }
 
 impl Validate {
@@ -36,7 +34,6 @@ impl Validate {
                 schema::validate_package_data(get(root, "manifest"), objects, strict)
             }
             Validate::Manifest => schema::validate_manifest(get(root, "manifest"), strict),
-            Validate::Mailbox(record) => schema::validate_mailbox_message(get(root, "message"), record, strict),
         }
     }
 
@@ -55,12 +52,10 @@ struct Root {
     top_record: &'static str,
 }
 
-/// `_roots()`: (label, root, validate, key, record) for both package directions, a pose update and the mailbox
-/// messages. The pose update (plan item 14.2, rule 26) is the animated cube figure and the shirt that follows it, the
+/// `_roots()`: (label, root, validate, key, record) for both package directions and a pose update. The pose update (plan item 14.2, rule 26) is the animated cube figure and the shirt that follows it, the
 /// slider update (plan item 14.3, rule 26) the Face sliders of the cube figure and the shirt's Grin, the shape sliders
 /// (plan item 21.1) the shape figure and its sleeve; blender_to_daz has the displacement map first (its fields get
-/// checked) and then the clothing; `_mailbox_samples()` is one message of each mailbox record, every optional part
-/// filled in.
+/// checked) and then the clothing.
 fn roots() -> Vec<Root> {
     let package = |label, name| Root {
         label,
@@ -76,26 +71,14 @@ fn roots() -> Vec<Root> {
         top: "manifest",
         top_record: "Manifest",
     };
-    let mut out = vec![
+    vec![
         package("daz_to_blender", "d2b"),
         package("daz_to_blender pose update", "pose_update"),
         package("daz_to_blender slider update", "slider_update"),
         package("daz_to_blender shape sliders", "shape_sliders"),
         manifest("blender_to_daz", "b2d_displacement"),
         manifest("blender_to_daz clothing", "b2d_clothing"),
-    ];
-    for record in ["MailboxPresence", "MailboxRequest", "MailboxReply"] {
-        let mut root = Dict::new();
-        root.insert("message", sample(G, record));
-        out.push(Root {
-            label: record,
-            root: Value::Dict(root),
-            validate: Validate::Mailbox(record),
-            top: "message",
-            top_record: record,
-        });
-    }
-    out
+    ]
 }
 
 /// A step of a key path (`_support.get_path`'s keys): a dict key or a list index

@@ -26,7 +26,7 @@ and what the Blender extension ships, uses the standard library only; run it wit
 | When | Command |
 |---|---|
 | Before every commit | `cargo xtask check` (builds `dbmcp.exe` and the mailbox module `src\dbmcp\mailbox.pyd` and runs the unit tests, then all tests against them with this Python and with the Python inside Blender 5.2 and 5.3; starts no Blender) |
-| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `..\target\debug\dbmcp.exe`), `cargo test -p dbmcp -p dbmcp-mailbox -p dbmcp-pyd`; the tools' own: `cargo test -p xtask` |
+| Build `dbmcp.exe`, the unit tests | `cargo build --package dbmcp` (into `..\target\debug\dbmcp.exe`), `cargo test -p dbmcp -p dazblender-mailbox -p dbmcp-pyd`; the tools' own: `cargo test -p xtask` |
 | One test file | `python -I -m unittest discover -s tests -p test_pyd.py` (the tests import `src\dbmcp\mailbox.pyd`: run `cargo xtask check` once first) |
 | Run the server by hand | `..\target\debug\dbmcp.exe serve --app daz\|blender [--mailbox <folder>]` (MCP on stdio) |
 | A fake Daz Studio or Blender for manual tries | `cargo xtask fakeapp --app daz --root <mailbox> [--max-seconds N]` |
@@ -46,8 +46,8 @@ Studio or Blender in `rust/tests/common/` (plan item 37); `tests/test_*.py` test
 
 Re-running a finished plan item's live acceptance (items 2 and later): the command and its isolation are in `docs/ai/agents/acceptance.md`.
 
-- The mailbox is the Rust crate `mailbox/` (records, files, the listening side), built into `dbmcp.exe` and, through
-  PyO3 (`pyd/`, abi3 for Python 3.13 and later), into the Blender extension's `mailbox.pyd`. PyO3 is used in `pyd/`
+- The mailbox is the root's crate `..\crates\mailbox` (records, files, the listening side), built into `dbmcp.exe` and,
+  through PyO3 (`pyd/`, abi3 for Python 3.13 and later), into the Blender extension's `mailbox.pyd`. PyO3 is used in `pyd/`
   only: `cargo tree -p dbmcp` must not show it. `src/dbmcp/__init__.py` (`ToolError`, `text`, `image`, the loader
   `load_mailbox()`) and `pyrun.py` go into the extension's `dbmcp/` with the module: Python 3.13 (Blender 5.2/5.3 ship
   3.13.13), relative imports only, no `bpy`. `cargo xtask check` runs every test on that Python.
@@ -55,11 +55,10 @@ Re-running a finished plan item's live acceptance (items 2 and later): the comma
   loaded `src\dbmcp\mailbox.pyd` aside (`mailbox.pyd.oldN`), and an extension updated in a running Blender (measured
   2026-12-17 on 5.2.6 and 5.3.1: the new files are installed, the old module stays loaded) compares the loaded build
   with `mailbox.build` and asks for a restart instead of listening.
-- A change to the mailbox or the server's behaviour changes `protocol/SPEC.md` with it: the record tables must match
-  `RECORDS` in `mailbox/src/records.rs` (its test `records_match_the_spec`), and every numbered rule needs a test that
-  names it (`rule M7`); `xtask/src/spec_sync.rs` (a test of `cargo test -p xtask`) checks that.
-- Claims and withdrawals go through the exclusively created `<id>.claim` marker (SPEC.md M7, M9), never a rename or a
-  delete: those were measured not to be exclusive on Windows.
+- A change to the server's behaviour changes `protocol/SPEC.md` with it, one to the mailbox `..\spec\MAILBOX.md`: its
+  record tables must match `RECORDS` in `..\crates\mailbox\src\records.rs` (its test `records_match_the_spec`), and every
+  numbered rule of both needs a test that names it (`rule M7`); `xtask/src/spec_sync.rs` (a test of `cargo test -p
+  xtask`) checks that.
 
 - The Daz tool script `daz/plugin/scripts/dbmcp_tools.dsa` is compiled into the DLL; `DBMCP_SCRIPTS=<folder>`
   (`daz-run --repo-scripts`) runs that folder's copy instead, for debugging only. Keep `.dsa` files ASCII: `DzFile`
@@ -99,13 +98,9 @@ specifications and MCP tool names and descriptions are English.
   so the model can pass the name back.
 - This project's Daz-side UI is the plugin and its DAZ Script: the raw-script switch, its messages, any menu.
 - `dsp_DazBlenderMCP.dll` (plan item 2) loads into DAZ汉化's `Zh*` and DazBlenderBridge's `Bx*` test instances
-  too. It honours these two (names fixed by user decision, 2026-12-05, until root plan item 68.2): `DBMCP_MAILBOX` moves its mailbox (SPEC.md M1, as
-  for the server) and `DBMCP_LISTEN=0` keeps it from listening at all. Sibling test instances set both, ours only
-  `DBMCP_MAILBOX`.
-- DazBlenderBridge flags changes to its `format/SPEC.md` "Mailbox" and its plugin's mailbox core (Rust since its item 28:
-  `daz/plugin/mailbox`, behind `DbbMailbox.h`) in its commit messages: carry a change to the shared writing, presence
-  or claim rules into `protocol/SPEC.md` ("Relation to DazBlenderBridge") and into our `DbmcpMailbox` (plan item 2,
-  copied from its C++ `DbbMailbox` at `029c519`; the root plan's item 69 replaces it).
+  too. `ROPEWAY_MAILBOX` (older names `DBMCP_MAILBOX`, `DBB_MAILBOX`) moves its mailbox (`..\spec\MAILBOX.md` M1, as for
+  the server) and `ROPEWAY_LISTEN=0` (older name `DBMCP_LISTEN`) keeps it from listening at all. Sibling test instances
+  set both, ours only the mailbox.
 
 ## Human decisions
 
@@ -122,11 +117,8 @@ specifications and MCP tool names and descriptions are English.
     Script loop (changed the same day, plan-history.md "已答复" 1).
   - Raw script execution (DAZ Script, Blender Python) is off by default; the user turns it on in the Daz or Blender
     side's settings for the session, and the client's own per-call approval still applies.
-- 2026-12-05: this repository's `protocol/SPEC.md` stands alone ("各自一份，规则相同"): it shares DazBlenderBridge's
-  writing and presence rules, which are kept in step by hand; its own mailbox folder is
-  `%USERPROFILE%\.dazblendermcp\mailbox` (not `%TEMP%`: MSIX clients may redirect AppData). Plan item 1.
-  Re-confirmed the same day after DazBlenderBridge's mailbox 0.2 adopted our claim marker ("继续各自一份"): the
-  folders, inbox layout, messages and versions still differ.
+- 2026-12-05, replaced 2026-12-23 (root plan item 69): the mailbox had a specification and a folder of its own here
+  ("各自一份，规则相同"). What stays of it: the folder is not under `%TEMP%`, because MSIX clients may redirect AppData.
 
 - 2026-12-06: `export_to_blender` may leave Daz Studio's auto-follow corrective morphs, at value 0, on fitted items
   (DazBlenderBridge's exporter poses the figure; its own export adds the same ones). Accepted and recorded (SPEC.md
@@ -166,7 +158,7 @@ specifications and MCP tool names and descriptions are English.
 |---|---|
 | `docs/ai/agents/plan-history.md` | How a finished plan item (1-37, 39-42, 45-52, 59-64, and item 16's steps from before its pause) was done, measured or decided, and the user's answers up to 2026-12-18, with a table of one row per item near the end (Chinese). |
 | `docs/ai/agents/acceptance.md` | Before re-running a finished plan item's live acceptance. |
-| `protocol/SPEC.md` | Before changing the mailbox, the MCP server, its tools, or writing either program's listening side. |
+| `protocol/SPEC.md` | Before changing the MCP server, its tools, or either program's listening side. |
 | `docs/调研-要点.md`, then the section of `docs/调研-2026-12.md` it names | Choosing an approach, a channel, a tool set or a security measure; comparing with existing Daz/Blender MCP servers; MCP client support and Daz plugin script execution (Chinese). |
-| `..\bridge\format\SPEC.md`, section "Mailbox" | Before designing or changing the channel between the server and Daz Studio or Blender. |
+| `..\spec\MAILBOX.md` | Before changing the channel between the server and Daz Studio or Blender: its rules M1-M19 and records. |
 | `C:\Users\Public\Documents\My DAZ 3D Library\Daz Studio 6.26+ BETA SDK Latest\docs\DAZScript\class_*.html` | Before using a DAZ Script class or method in the tool script: confirm it exists in DS6 (read only; never copy the SDK into the repository). |

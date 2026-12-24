@@ -19,10 +19,10 @@
 //!   - what Daz shows, as in plan item 4 (`load-g9`): the morph's deltas, slider and one modifier, every bone of the
 //!     pose, every preset channel reached, the only warning the "not a Daz content directory" one.
 //!
-//! Once: the instance's default mailbox is the test mailbox (DBB_MAILBOX from daz-run), DBMCP_MAILBOX is the run's
-//! scratch folder and DBMCP_LISTEN is 0 (the sibling DazBlenderMCP plugin stays off), and without DBB_MAILBOX the
-//! default would be in the system temp folder (Daz's TEMP), not the instance's; the plugin is listed by Daz and has
-//! exactly one valid presence (job "plugin"), or none at all (otherwise); with nobody listening or only a stale
+//! Once: the instance's default mailbox is the test mailbox (ROPEWAY_MAILBOX from daz-run), its two old names say the
+//! same and ROPEWAY_LISTEN is 0 (the sibling DazBlenderMCP plugin stays off), and without those the default would be
+//! in the user's folder, found with and without USERPROFILE; the plugin is listed by Daz and has exactly one valid
+//! presence (job "plugin"), or none at all (otherwise); with nobody listening or only a stale
 //! presence nothing is written ("not_listening"); a presence that never claims gets its request withdrawn; nothing
 //! pending loads nothing; DAZ Script's claim marker is exclusive (a second claim and a withdrawal of a claimed request
 //! fail, a withdrawn request cannot be claimed, nothing is left behind); a request older than a day and a file with
@@ -35,7 +35,7 @@
 use super::load_g9::{libraries_untouched, morph_checks, one_modifier, only_the_content_directory_warning, pose_checks};
 use super::{Checks, file_name, items, norm, read, run_folder, text, work};
 use crate::live::{at, py_eq, py_sorted, truthy};
-use dbb_format::{json as records, schema};
+use dazblender_mailbox::{mailbox::reply_text, records};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -45,14 +45,6 @@ pub const PLUGIN_VERSION: &str = "0.4.0";
 
 fn is_true(v: &Value) -> bool {
     *v == true
-}
-
-/// The problems the format library finds in a mailbox message.
-fn problems(message: &Value, record: &str) -> Vec<String> {
-    match records::loads_any(&message.to_string()) {
-        Ok(value) => schema::validate_mailbox_message(&value, record, true).unwrap_or_else(|e| vec![format!("{e:?}")]),
-        Err(e) => vec![e],
-    }
 }
 
 /// The file a request or its reply has in the mailbox.
@@ -82,9 +74,9 @@ fn check_round(c: &mut Checks, k: usize, rounds: &[Value], meas: &Value, out: &P
         c.check(format!("{p}quick_send"), rec["quickSend"] == "true");
     } else if k == 0 {
         let (send, reply) = (&rec["send"], &rec["send"]["reply"]);
-        c.info(format!("{p}send"), json!({"state": send["state"], "message": reply["message"], "ms": rec["sendMs"]}));
+        c.info(format!("{p}send"), json!({"state": send["state"], "message": reply_text(reply), "ms": rec["sendMs"]}));
         c.check(format!("{p}send_replied"), send["state"] == "replied" && is_true(&reply["ok"])
-            && text(&reply["message"]).contains("imported"));
+            && reply_text(reply).contains("imported"));
     } else {
         c.info(format!("{p}menu_send"), json!({"execute": rec["menuSend"], "ms": rec["sendMs"]}));
         c.check(format!("{p}menu_send"), rec["menuSend"] == "true");
@@ -109,7 +101,7 @@ fn check_round(c: &mut Checks, k: usize, rounds: &[Value], meas: &Value, out: &P
     c.check(format!("{p}request_from_blender"), text(&request["id"]) == request_id
         && norm(text(&request["manifest"])) == norm(text(at(&expected, "manifest"))));
     let reply = &rec["reply"];
-    c.info(format!("{p}daz_reply"), json!({"ok": reply["ok"], "message": reply["message"], "seconds": reply["seconds"]}));
+    c.info(format!("{p}daz_reply"), json!({"ok": reply["ok"], "message": reply_text(reply), "seconds": reply["seconds"]}));
     c.info(format!("{p}load_ms"), rec["loadMs"].clone());
     // Blender's Send to Daz: answered at once by the plugin ("loaded"), or left waiting for Load from Blender
     c.info(format!("{p}send_state"), expected["send_state"].clone());
@@ -122,7 +114,7 @@ fn check_round(c: &mut Checks, k: usize, rounds: &[Value], meas: &Value, out: &P
     }
     let key = at(&expected, "morph");
     c.check(format!("{p}daz_replied"), is_true(&reply["ok"]) && text(&reply["id"]) == request_id
-        && text(&reply["message"]).contains(text(at(key, "label"))));
+        && reply_text(reply).contains(text(at(key, "label"))));
     c.check(format!("{p}daz_inbox_cleared"), rec["toDazLeft"].is_array()
         && !items(&rec["toDazLeft"]).iter().any(|n| text(n).starts_with(request_id)));
 
@@ -194,27 +186,29 @@ pub fn main(args: Vec<String>) -> u8 {
     let presence = items(&listed["presence"]);
     if plugin {
         c.check("plugin_loaded", text(&listed["version"]).starts_with(PLUGIN_VERSION));
-        c.check("plugin_presence", matches!(presence, [one] if problems(one, "MailboxPresence").is_empty()
+        c.check("plugin_presence", matches!(presence, [one] if records::validate(one, "Presence", true).is_empty()
             && py_eq(&one["program"], &json!({"app": "DAZ Studio", "app_version": one["program"]["app_version"],
                 "plugin_version": PLUGIN_VERSION}))
-            && one["actions"] == json!(["import_package"])));
+            && one["actions"] == json!(["import_package"]) && one["busy"] == false && one["tools"] == json!([])));
     } else {
         c.check("plugin_silent", presence.is_empty());
     }
     c.info("plugin", listed.clone());
 
-    // daz-run points DBB_MAILBOX at the test mailbox, so the instance's default is never the shared one
+    // daz-run points ROPEWAY_MAILBOX at the test mailbox, so the instance's default is never the user's
     let paths = dict(&info["paths"]);
     let path = |name: &str| norm(text(&paths[name]));
     let mailbox = norm(text(at(&job, "mailbox")));
     c.check("default_is_test_mailbox", truthy(&paths["envMailbox"])
         && ["envMailbox", "defaultRoot", "root"].iter().all(|name| path(name) == mailbox));
-    // and keeps the sibling DazBlenderMCP's plugin (if installed) off the user's MCP mailbox and from listening
-    c.check("sibling_mcp_plugin_off", paths["envDbmcpListen"] == "0"
-        && path("envDbmcpMailbox") == norm(&run.join("dbmcp-mailbox").to_string_lossy()));
-    // without DBB_MAILBOX the default is under the system temp folder (Blender's too), not this instance's temp folder
-    c.check("fallback_in_system_temp", truthy(&paths["envTemp"]) && path("systemTemp") == path("envTemp")
-        && path("appTemp") != path("systemTemp"));
+    // and keeps the sibling DazBlenderMCP's plugin (if installed) off the user's mailbox, by its old names too, and from
+    // listening
+    c.check("sibling_mcp_plugin_off", paths["envListen"] == "0" && paths["envDbmcpListen"] == "0"
+        && items(&paths["envOldMailboxes"]).len() == 2
+        && items(&paths["envOldMailboxes"]).iter().all(|m| norm(text(m)) == mailbox));
+    // without them the default is in the user's folder (spec/MAILBOX.md M1), which Daz also knows without USERPROFILE
+    c.check("fallback_in_home", truthy(&paths["envHome"]) && path("homePath") == path("envHome")
+        && path("homeRoot") == norm(&format!("{}/.ropeway/mailbox", text(&paths["envHome"]))));
     c.info("paths", paths);
 
     // refusals and edge cases
@@ -224,6 +218,7 @@ pub fn main(args: Vec<String>) -> u8 {
     }
     let silent = &info["silentListener"];
     c.info("silentListener", dict(silent));
+    // rule M19: Daz Studio withdraws a request nobody claimed
     c.check("silent_listener_withdrawn", silent["state"] == "withdrawn" && silent["left"] == json!([])
         && silent["ms"].as_f64().is_some_and(|ms| (3000.0..10000.0).contains(&ms)));
     c.check("nothing_pending", is_true(&info["nothingPending"]));
@@ -233,6 +228,7 @@ pub fn main(args: Vec<String>) -> u8 {
     c.info("mailbox_after", dict(after));
     let seeded = items(&job["seeded"]);
     let names = seeded.iter().map(|s| json!(file_name(text(s))));
+    // rule M18: a request older than a day is not taken
     c.check("old_and_foreign_untouched", !seeded.is_empty() && after["toDaz"] == py_sorted(names)
         && seeded.iter().all(|s| Path::new(text(s)).is_file()));
     // Daz's replies stay for the check, unless Blender's Send to Daz read (and removed) them as the plugin answered
@@ -240,7 +236,7 @@ pub fn main(args: Vec<String>) -> u8 {
     let replies = py_sorted(requests.map(|r| json!(file_of(r))));
     // while Daz still runs, only the plugin's own presence may be there (`accept link` checks it goes on exit)
     let own = match presence {
-        [one] if plugin => json!([format!("daz-{}.json", at(one, "pid"))]),
+        [one] if plugin => json!([format!("daz-{}-packages.json", at(one, "pid"))]),
         _ => json!([]),
     };
     c.check("mailbox_clean", after["toBlender"] == json!([]) && after["presence"] == own && after["replies"] == replies);
@@ -278,16 +274,17 @@ mod tests {
     }
 
     #[test]
-    fn a_presence_is_checked_by_the_format_library() {
-        // format/SPEC.md's MailboxPresence, as the plugin writes one
-        let good = json!({"format": schema::MAILBOX_FORMAT, "format_version": schema::MAILBOX_VERSION,
+    fn a_presence_is_checked_by_the_mailbox_crate() {
+        // spec/MAILBOX.md's Presence, as the plugin writes one
+        let good = json!({"format": "ropeway-mailbox", "format_version": "0.1",
             "pid": 4711, "started": "2026-12-23T10:00:00.000Z", "updated": "2026-12-23T10:00:05.000Z",
             "program": {"app": "DAZ Studio", "app_version": "6.26", "plugin_version": PLUGIN_VERSION},
-            "actions": ["import_package"]});
-        assert_eq!(problems(&good, "MailboxPresence"), Vec::<String>::new());
+            "actions": ["import_package"], "busy": false, "busy_reason": null, "tools": []});
+        let problems = |message: &Value| records::validate(message, "Presence", true);
+        assert_eq!(problems(&good), Vec::<String>::new());
         let mut bad = good.clone();
         bad["pid"] = json!("4711");
-        assert!(!problems(&bad, "MailboxPresence").is_empty());
-        assert!(!problems(&Value::Null, "MailboxPresence").is_empty());
+        assert!(!problems(&bad).is_empty());
+        assert!(!problems(&Value::Null).is_empty());
     }
 }

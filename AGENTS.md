@@ -51,11 +51,14 @@ the commands, conventions and decisions of that side and applies, with this file
   own and reports what is left) and say what was removed. A folder, key or running Daz (exit 3) that is not yours,
   `daz-run`'s `newItems` included, may be the user's or another session's: leave it and ask.
 - Every Daz instance loads every plugin in that `plugins` folder, both of ours included, and an installed Ferry plugin
-  that finds its script listens on the user's one-click-send mailbox `%TEMP%\DazBlenderBridge\mailbox`. Every test
-  instance, DAZ汉化's too, therefore sets `DBB_MAILBOX` and `DBMCP_MAILBOX` to scratch folders (never the defaults) and
-  `DBB_SCRIPTS` to an empty folder unless it tests Ferry's scripts; bridge's and DAZ汉化's also set `DBMCP_LISTEN=0`
-  (no presence, no claims). `daz-run` does this. A Blender test, or a server started by hand (`--mailbox`), never uses
-  the default mailboxes either. Keep the four names and their meaning (user decisions 2026-12-05 and 2026-12-07).
+  that finds its script listens on the user's mailbox `%USERPROFILE%\.ropeway\mailbox` (the installed builds from
+  before plan item 69 on `%TEMP%\DazBlenderBridge\mailbox` and `%USERPROFILE%\.dazblendermcp\mailbox`). Every test
+  instance therefore sets `ROPEWAY_MAILBOX` and both older names, `DBB_MAILBOX` and `DBMCP_MAILBOX`, to scratch folders
+  (never the defaults) and `DBB_SCRIPTS` to an empty folder unless it tests Ferry's scripts; bridge's also set
+  `ROPEWAY_LISTEN` and `DBMCP_LISTEN` to 0 (no AI tool calls: no presence, no claims). `daz-run` does this; DAZ汉化's set
+  the four old names, which our plugins therefore keep recognising with their meaning (user decisions 2026-12-05,
+  2026-12-07 and 2026-12-23: for at least one more version, a new name wins). A Blender test, or a server started by
+  hand (`--mailbox`), never uses the default mailbox either.
 - Blender test runs use `--factory-startup` and a temporary `BLENDER_USER_RESOURCES` (set for that one process only),
   never the user's profile. Create that folder before starting Blender: 5.2.5 and 5.3.0 ignore one that does not exist
   and read the user's real preferences and add-ons instead (measured 2026-12-07). mcp's runs also set their own
@@ -79,9 +82,12 @@ the commands, conventions and decisions of that side and applies, with this file
   after a change to `xtask\`, `crates\`, `Cargo.*` or `.cargo\`. CI (`.github\workflows\ci.yml`, Linux) runs it at the
   root, which there is Ferry's side. Python tools use the standard library only; run them with `python -I`. Exit code
   0 = pass.
-- Variables for building and testing are named `ROPEWAY_*` (item 66's table); the ones that reach the plugins and
-  servers (`DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS`, `DBMCP_LISTEN`, `DBMCP_SCRIPTS`) keep their names until items
-  69 and 70. `ci.yml` still sets `DBB_BLENDER_ROOT`, which `xtask` reads after `ROPEWAY_BLENDER_ROOT`.
+- Variables are named `ROPEWAY_*` (item 66's table); `DBB_SCRIPTS` and `DBMCP_SCRIPTS` keep their names until item 70.
+- The mailbox is one: rules and records in `spec/MAILBOX.md`, code in `crates/mailbox` (server, both Blender extensions'
+  modules, `xtask`) and, for the two Daz plugins, `crates/mailbox-c` (a static library with a C interface and a Qt
+  wrapper). A change to it changes the specification with it, rebuilds both plugins and runs both sides' checks. Claims
+  and withdrawals go through the exclusively created `<id>.claim` marker (M7, M9), never a rename or a delete: those
+  were measured not to be exclusive on Windows.
 - Commit with `git commit -F <message file> -- <paths>`: only those paths go in, not what another session staged. It
   takes each path's whole working-tree file, unstaged changes included; to commit part of a file, stage those hunks with
   `git apply --cached` and commit without paths.
@@ -105,8 +111,8 @@ the commands, conventions and decisions of that side and applies, with this file
   duplicate menus. The MCP server's messages to clients are not Daz UI.
 - Its isolated instances rely on `DBB_MAILBOX`, `DBMCP_MAILBOX`, `DBB_SCRIPTS` and `DBMCP_LISTEN` (Safety above; its
   `live-testing.md` sends its agents to these files for them), and its runtime check on the painted strings of
-  `bridge/daz/Scripts/DazBlenderBridge/`: tell its session before renaming one or moving that folder, and say so in the
-  report.
+  `bridge/daz/Scripts/DazBlenderBridge/`: tell its session before one stops working or that folder moves, and say so in
+  the report.
 - A new Daz Studio release (it tracks them in its plan item 3) means rebuilding and re-testing both plugins.
 
 ## History from before the merge
@@ -161,13 +167,17 @@ the commands, conventions and decisions of that side and applies, with this file
   exchange format, whatever is stored in users' files) and the version rule (one number, from 0.5.0). It replaces the
   older decisions on names and first versions; the items in the table do the renaming, and until then the old names in
   the rules and the code stand.
+- 2026-12-23 (plan item 69): one mailbox: the specification `spec/MAILBOX.md`, one folder for AI tool calls and Ferry's
+  packages (`%USERPROFILE%\.ropeway\mailbox`, format `ropeway-mailbox`), one core with `serde_json` in both plugins too;
+  the old folders are not read. Replaces 2026-12-05 "各自一份，规则相同" and the plan's "standard library only".
 
 ## Read on demand
 
 | File | Read when |
 |---|---|
 | `docs/ai/agents/plan.md` | Before starting any work: what is left to do and every candidate for both sides, then the items themselves (`mcp N`, `Ferry N` and the shared 66-74). A draft is not followed until the user confirms it in chat. |
-| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 68 were done or measured, and the user's answers AI-AV (Chinese). |
+| `docs/ai/agents/history.md` | How the merge (items 55-57) and items 66 to 69 were done or measured, and the user's answers AI-AV and item 69's (Chinese). |
+| `spec/MAILBOX.md` | Before changing the mailbox, or anything that sends, receives or listens on either side. |
 | `docs/调研-2026-12-23.md` | Changing the product's name, ids or folders, or where rule files live (Chinese). |
 | `mcp/AGENTS.md` | Before working in `mcp\`. |
 | `bridge/AGENTS.md` | Before working in `bridge\`. |

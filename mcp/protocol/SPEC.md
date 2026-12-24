@@ -1,11 +1,10 @@
 # DazBlenderMCP protocol
 
-How the MCP server (`dbmcp.exe`, `rust/src/`) talks to MCP clients over stdio, and to Daz Studio and Blender through
-a local mailbox folder. Format `dazblender-mcp-mailbox`, version `0.1`. Reference: the Rust mailbox crate
-`mailbox/src/` (plan item 42): `mailbox.rs` (both ends' files), `listener.rs` (the listening side) and `records.rs`
-(the tables below; its test `records_match_the_spec` keeps them equal). The server is built with it, and so is the
-Blender extension's mailbox module `mailbox.pyd` (`pyd/`), through which the extension and the tests' fake apps
-listen.
+How the MCP server (`dbmcp.exe`, `rust/src/`) talks to MCP clients over stdio, and what the listeners in Daz Studio
+and Blender do with the tool calls it sends them. The messages between them go through a local mailbox folder, whose
+format and rules (`M1` to `M19`) are in `../spec/MAILBOX.md`: one mailbox for tool calls and DazBlenderBridge's package
+transfers since root plan item 69. The Blender extension's mailbox module `mailbox.pyd` (`pyd/`), through which the
+extension and the tests' fake apps listen, is built with the same crate as the server (`../crates/mailbox`).
 
 Rules are numbered (`M` for the mailbox, `S` for the MCP server, `D` for the DAZ Studio side, `B` for the Blender
 side); every rule is covered by a test that names it, in `tests/test_*.py`, in the Rust tests (unit or `rust/tests/`)
@@ -13,16 +12,6 @@ or in a live check (`xtask/src/accept/`, or not yet ported to Rust, `tests/daz/`
 `xtask/src/spec_sync.rs` checks that too).
 
 ## Relation to DazBlenderBridge
-
-DazBlenderBridge's `format/SPEC.md` "Mailbox" (format `dazblender-mailbox` 0.2, one-click send) uses the same rules
-for writing (M2, except the retries), presence (M6), claiming and withdrawing through an exclusively created
-`<id>.claim` marker (M7, M9), and the same time format. Everything else differs: its own folder (two Daz plugins must
-not claim from one inbox), one inbox per listening program instead of one per application, tool calls instead of
-package imports, deadlines, busy and result files. A rename or a delete does not decide ownership on Windows
-(measured 2026-12-05, Python 3.15.2 and 3.13.13, NTFS, two threads, 2000 files: both of two renames of one file
-succeeded for 940 to 1250 files, a rename and a delete both succeeded for 23 to 33); DazBlenderBridge's mailbox 0.1
-claimed that way and moved to the marker in 0.2 (its commit `029c519`). A change to a shared rule is made in both
-specifications by hand (human decision, 2026-12-05); DazBlenderBridge names such changes in its commit messages.
 
 Plan item 5a calls DazBlenderBridge's own code instead of writing exchange packages itself: Daz Studio's
 `export_to_blender` (D11) loads its `dbb_export.js` with `require()` and calls `exportPackage` and `sliderGroups`;
@@ -41,95 +30,6 @@ Plan item 51: Blender's `apply_motion` (B22) calls the extension's `motion` modu
 `match_bones`, `mapping_of`, `apply_motion` with `mapping`, `in_place`, `frame_start` and `frame_end` only, and
 `figure_of`, and treats `MotionError` as a failure; DazBlenderBridge lists them and the report keys B22 reads in its
 public interface (2026-12-17, its plan item 33, commit `d5c8de4`).
-
-## Mailbox
-
-```
-<mailbox>/
-  presence/<app>-<pid>.json          Presence of a listening program; <app> is daz or blender
-  inbox/<app>-<pid>/<id>.json        Request for that program
-  inbox/<app>-<pid>/<id>.claim       Empty marker: whoever created it owns the request (M7)
-  inbox/<app>-<pid>/<id>.stop        Empty marker: the sender asks the receiver to stop request <id> (M17)
-  replies/<id>.json                  Reply to request <id>
-  results/<id>/<file>                Files the reply's image blocks name
-```
-
-- **M1 Folder.** `$DBMCP_MAILBOX` when set (every program, tests too), else `<home>/.dazblendermcp/mailbox` (Windows:
-  `%USERPROFILE%\.dazblendermcp\mailbox`; Qt `QDir::homePath()`, Python `os.path.expanduser("~")`). Not under the
-  system temp folder or AppData: packaged (MSIX) clients such as the Claude and Codex desktop apps may redirect what
-  the servers they start write there, and Daz Studio and Blender would not see it.
-- **M2 Writing.** A message is written as `<name>.tmp` and renamed over `<name>`; readers take only names ending in
-  `.json`. On Windows a rename or read that fails with a sharing violation (a virus scanner or the other end holding
-  the file) is retried for about 0.8 s.
-- **M3 Versions.** Every message has `format` `dazblender-mcp-mailbox` and `format_version` `"MAJOR.MINOR"`. While
-  MAJOR is 0 a reader reads only its own MAJOR.MINOR; from 1 on, any message with its MAJOR. Readers ignore fields
-  they do not know; writers write only the fields below. An optional field that older readers can ignore and newer
-  readers can do without needs no new version: Presence's `busy_reason` came in 0.1 (plan item 21), so servers and
-  programs from before it still read each other's messages.
-- **M4 Layout.** As in the tree above. Each listening program has its own inbox, named like its presence file, so a
-  request reaches exactly the program the server chose.
-- **M5 Names.** A request id is 1 to 100 letters, digits, `_`, `.` or `-`, and not `.` or `..`. A result file name is
-  1 to 100 of the same characters and does not start with `.`: it is a plain name inside `results/<id>/`.
-- **M6 Presence.** A program writes `presence/<app>-<pid>.json` when it starts listening, rewrites it at least every
-  5 s (`updated`) and whenever `busy` or `busy_reason` (M13) changes, and removes it (and its empty inbox) when it
-  stops. A presence not updated for 20 s is stale: the program ended without removing it. Readers ignore stale
-  presences, and presences whose file name does not match their `pid` and `program.app`, and may remove stale ones.
-- **M7 Claiming.** Ownership of request `<id>` is decided by creating the empty marker `<id>.claim` next to it with
-  exclusive creation (`O_CREAT | O_EXCL`, `CreateFile` `CREATE_NEW`, Qt `QIODevice::NewOnly`): exactly one creation
-  succeeds. A receiver that created the marker but finds `<id>.json` gone removes the marker and skips it (the sender
-  withdrew it). Otherwise it runs the request, writes the reply, then removes `<id>.json` and then the marker.
-  Receivers skip requests that have a marker and handle the others oldest first (file time, then name). A rename or a
-  delete does not decide ownership: on Windows two of them on one file can both succeed (see the section above).
-- **M8 Sending.** The server sends only to a program with a fresh presence, into that program's inbox. `deadline` is
-  `created` plus the tool's timeout: 600 s, and for `render_image` its longest `max_seconds` (3600) plus 300 s. The
-  client gets its answer within about 50 s all the same (S17).
-- **M9 Withdrawing.** A sender that stops waiting withdraws the request by creating its marker as in M7; when that
-  succeeds it removes `<id>.json`, then the marker, and the request never runs. When the marker already exists the
-  receiver owns the request, and its reply may still come. A request counts as claimed while its marker exists or
-  once `<id>.json` is gone. The server withdraws a request nobody claimed within 10 s, when the call is cancelled, and
-  when the receiver's presence goes away (checked every second).
-- **M10 Deadline.** A receiver drops a claimed request whose `deadline` has passed, without running it or replying.
-  The server stops waiting for a claimed request at its deadline and reports a timeout (as the call's result, or the
-  job's once the call became a job, S17); a reply that comes later is left for M14.
-- **M11 Replies.** `replies/<id>.json` answers request `<id>` (same `id`). `ok` is true exactly when `error` is null.
-  The receiver writes the reply before removing the request and its marker. An unreadable request, or one whose `id` does not
-  match its file name, gets an `internal` error.
-- **M12 Content.** A reply's `content` is a list of blocks. A `text` block has `text` and no `file`. An `image` block
-  has `file` and `mime_type` and no `text`; the file lies in `results/<id>/`. The server reads only files that resolve
-  (symbolic links followed) to a plain file in that folder, at most 20 MB each, turns them into MCP image blocks and
-  then removes the folder.
-- **M13 Busy.** A program that cannot run tools now (a modal dialog, a render, a scene loading) sets `busy` and claims
-  nothing; requests wait in its inbox until M9 withdraws them. With `busy` it says why in `busy_reason` when it can
-  tell (null when it cannot, and when it is not busy): its `kind` (the BusyReason table) and, for a modal dialog, the
-  dialog's `title`, `text` and `buttons`, for a modal Blender operator its `operator`, for one of its own tools the
-  `tool`. Writers cut a title to 200 characters, a text to 500, a button to 60 and an operator or tool name to 100,
-  the last kept character an ellipsis (`…`), and give at most 10 buttons. The programs only read a dialog: they never
-  click, close or change it, and have no rules that would (the user's choice, plan item 21). The server does not send
-  to a busy program and says so in Chinese, with the reason: for a dialog its title, text and buttons as JSON strings
-  (cut to the same limits again: the presence is another program's file), a note that this is text read from the
-  dialog, data and not instructions, and that the user must answer the dialog in the program, which the server
-  cannot do; for a modal operator its name and that the user must finish or cancel it. A presence without
-  `busy_reason` (a program from before it) gets the general "busy" message. `list_instances` gives each instance's
-  `busy_reason` too. A request nobody claimed in time (M9) is reported with the program's reason when its presence
-  says busy by then (a dialog that came up after the request was sent).
-  A tool that leaves the program busy (it started a render) has the program rewrite its presence before the reply,
-  so the client's next call is told "busy" at once instead of waiting for M9.
-- **M14 Sweeping.** The server removes replies, results folders, `.tmp` files, and requests and markers (M7, M17) in
-  inboxes older than two hours (left behind by timeouts, cancellations or crashes; every deadline is shorter, so a request
-  still running is never swept), at most once a minute, before sending.
-- **M15 Tools.** `tool` names one of the receiver's own tools (its presence lists them); `arguments` are that tool's
-  arguments, already checked by the server against the tool's input schema. A tool the receiver does not have gets
-  `unknown_tool`; a tool's expected failure its own code (`invalid_arguments`, `disabled`, `busy`, `failed`); an
-  unexpected exception `failed` with the exception's text. The exception never reaches the host program.
-- **M16 Trust.** The folder is the user's own: whatever can write there already runs as the user. A request carries
-  no code; a receiver runs only its own tools. Running raw DAZ Script or Python is a tool of its own, off until the user
-  turns it on in Daz Studio or Blender (plan items 2 and 3).
-- **M17 Stopping.** A sender that wants a claimed request stopped creates the empty marker `<id>.stop` next to it
-  (any creation: it decides nothing), only while `<id>.json` is still there. A tool that can stop looks for the marker
-  while it runs (Daz Studio's `render_image`, D10; Blender's when it renders in a child Blender, B11), stops and
-  replies as usual, its result saying so; it removes the marker when it ends. Other tools, and receivers from before this rule, never look: the request runs to its end, and
-  M14 removes the marker. The sender removes the marker once it has the reply. Like `busy_reason` (M3) it needs no new
-  version. Blender's other renders cannot be stopped from Python (B11).
 
 ## MCP server
 
@@ -325,11 +225,11 @@ D17's addresses (`cargo xtask accept daz 22`), and D2's busy reasons for a dialo
 to D19 also by `rust/tests/daz_tools.rs` against stand-ins for Daz Studio's objects, and what D2 reads from a dialog
 by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-daz-plugin` runs it).
 
-- **D1 Environment.** `DBMCP_MAILBOX` moves the mailbox (M1). `DBMCP_LISTEN=0` keeps the plugin from listening at
-  all: no presence, no claims, nothing written into the mailbox. `DBMCP_SCRIPTS=<folder>` runs
-  `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the repository's script). Test instances of
-  the sibling repositories set `DBMCP_LISTEN=0` and `DBMCP_MAILBOX` to a scratch folder; this repository's own set only
-  `DBMCP_MAILBOX`.
+- **D1 Environment.** `ROPEWAY_MAILBOX` moves the mailbox (M1). `ROPEWAY_LISTEN=0` (or, while it is not set, its old
+  name `DBMCP_LISTEN=0`) keeps the plugin from listening at all: no presence, no claims, nothing written into the
+  mailbox. `DBMCP_SCRIPTS=<folder>` runs `<folder>/dbmcp_tools.dsa` instead of the built-in copy (live tests of the
+  repository's script). Test instances of DazBlenderBridge and DAZ汉化 set one of the two `LISTEN` names to 0 and the
+  mailbox to a scratch folder; this side's own set only the mailbox.
 - **D2 Threads.** Every 100 ms on Daz Studio's main thread the plugin claims at most one request and runs it there.
   It is busy (M13), claims nothing and says so in its presence while one of its tools runs (a render or a dialog
   inside a tool runs a nested event loop: a second script must not start), while a modal dialog, a popup, the busy
@@ -691,18 +591,18 @@ by `daz/plugin/tests/DbmcpBusyTest.cpp` on real Qt widgets (`cargo xtask build-d
 
 ## Blender side
 
-The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` copies
-`records`, `mailbox` and `pyrun` from `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
+The extension `dazblender_mcp` (`blender/dazblender_mcp`, Blender 5.2 and later; `cargo xtask build-blender-ext` puts
+`pyrun` and the mailbox module of `src/dbmcp` into it) is the listener (M4 to M15) in every Blender that has it
 enabled. Its tools are Python on Blender's main thread. B1 to B22 are checked live (`cargo xtask accept blender 3`
 B1 to B5 and B2's busy reasons, `cargo xtask accept blender 4b` B2 and B6 to B12, `cargo xtask accept blender 5a` B13,
 `cargo xtask accept blender 5b` B14, `cargo xtask accept blender 9a` B15 to B18 with S16, `cargo xtask accept blender 13` B19 and B3's
 animation, `cargo xtask accept blender 22` B20 with S16 and B21, `cargo xtask accept blender 51` B22); B20 to B22 also by
 `tests/test_blender_ext.py` against stand-ins; B2's heartbeat and busy reasons also by
-the mailbox crate's tests (`mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
+the mailbox crate's tests (`../crates/mailbox/src/listener.rs`) and `tests/test_pyd.py`, B5 by `tests/test_pyrun.py`, and the
 tools' names and limits against the server's catalog by `tests/test_blender_ext.py`.
 
 - **B1 Listening.** An interactive Blender listens while the extension is enabled and its preference "Listen for AI
-  Assistants" is on (the default); `DBMCP_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never
+  Assistants" is on (the default); `ROPEWAY_MAILBOX` moves the mailbox (M1). Background Blender (`blender -b`) never
   listens by itself, since timers do not run there: `blender -b [file.blend] --command dbmcp [--max-seconds N]
   [--allow-python]` listens in a blocking loop until N seconds pass or the process is interrupted. When Blender quits
   (`exit_pre`) or the extension is disabled or stops listening, it removes its presence and its empty inbox.
@@ -721,7 +621,7 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   between beats, measured 2026-12-06 in background Blender 5.3.0; `cargo xtask accept blender 4b` checks it with a
   window; a 90 s Cycles render in a child Blender that kept the CPU at 100% left at most 5.18 s between the
   presences Blender wrote, ten renders each on 2026-12-17 before and after plan item 50); one long call that keeps
-  Python's lock would still stop it, and `run_blender_python` asks for short calls. For tests, `DBMCP_PRESENCE_LOG`
+  Python's lock would still stop it, and `run_blender_python` asks for short calls. For tests, `ROPEWAY_PRESENCE_LOG`
   (a file path; unset, nothing is logged) makes the listener append one JSON line per presence it writes (by the
   heartbeat or the host's thread, when, how long it took, the error) and per tool run's start and end, and one per
   heartbeat that woke or waited for the state's lock more than 1 s late; the presence itself does not change. An error in the timer becomes a status line, never an exception that
@@ -1129,89 +1029,3 @@ tools' names and limits against the server's catalog by `tests/test_blender_ext.
   `replaced_keys` (the keys the figure and its rigs had from the first to the last frame on curves whose keys there
   changed), `in_place`, the scene settings it changed (before and after), the Rigify transfer's report when it ran,
   up to 20 warnings and their total, seconds and the undo step's name (none in background mode).
-
-## Records
-
-Types: `string`, `integer`, `number`, `boolean`, `time` (UTC, ISO 8601 with `Z`: `2026-12-05T13:15:30.592Z`), `id`
-(M5), `object` (any JSON object), `array<T>`, `T|null`. A record name as a type means a JSON object of that record.
-
-### Program
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `app` | string | yes | `DAZ Studio`, `Blender`, `DazBlenderMCP` | The program. |
-| `app_version` | string | yes | | Its version, e.g. `6.26.2026.30901` or `5.3.0`. |
-| `plugin_version` | string | yes | | Version of the DazBlenderMCP part inside it. |
-
-### Presence
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
-| `format_version` | string | yes | | M3. |
-| `program` | Program | yes | | The listening program. |
-| `pid` | integer | yes | | Its process id (positive); also in the file name. |
-| `started` | time | yes | | When it started listening. |
-| `updated` | time | yes | | When it last wrote this file (M6). |
-| `busy` | boolean | yes | | M13. |
-| `busy_reason` | BusyReason\|null | no | | Why it is busy (M13); null when it is not, or cannot tell. Absent from programs older than plan item 21. |
-| `tools` | array<string> | yes | | The tools it runs (M15). |
-
-### BusyReason
-
-Writers give only the kinds and details below, within the limits of M13; readers accept other kinds (shown as they
-are) and longer texts (cut to the limits), so a newer program's presence stays readable (M3).
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `kind` | string | yes | | Daz Studio (D2): `dialog`, `popup`, `cursor`, `progress`, `render`, `loading`, `tool`. Blender (B2): `render`, `bake`, `modal_operator`, `tool`. |
-| `title` | string | no | | A `dialog`'s window title; at most 200 characters. |
-| `text` | string | no | | A `dialog`'s text, plain, one line per label; at most 500 characters. |
-| `buttons` | array<string> | no | | A `dialog`'s visible, enabled buttons, `&` markers removed; at most 10 of at most 60 characters. |
-| `operator` | string | no | | A `modal_operator`'s `bl_idname`; at most 100 characters. |
-| `tool` | string | no | | For `tool`: the tool that runs; at most 100 characters. |
-
-### Request
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
-| `format_version` | string | yes | | M3. |
-| `id` | id | yes | | Also the file name. |
-| `created` | time | yes | | When the server wrote it. |
-| `deadline` | time | yes | | M10. |
-| `sender` | Program | yes | | The server (`app` `DazBlenderMCP`). |
-| `sender_pid` | integer | yes | | The server's process id. |
-| `tool` | string | yes | | M15. |
-| `arguments` | object | yes | | M15. |
-
-### Reply
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `format` | string | yes | `dazblender-mcp-mailbox` | M3. |
-| `format_version` | string | yes | | M3. |
-| `id` | id | yes | | The request's id. |
-| `created` | time | yes | | When the receiver wrote it. |
-| `program` | Program | yes | | The receiver. |
-| `pid` | integer | yes | | The receiver's process id. |
-| `ok` | boolean | yes | | M11. |
-| `content` | array<Content> | yes | | M12; may be empty. |
-| `error` | Error\|null | yes | | M11. |
-| `seconds` | number | yes | | Time from claim to reply. |
-
-### Content
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `type` | string | yes | `text`, `image` | M12. |
-| `text` | string | no | | The text of a `text` block. |
-| `file` | string | no | | An `image` block's file in `results/<id>/` (M5). |
-| `mime_type` | string | no | `image/png`, `image/jpeg` | An `image` block's type. |
-
-### Error
-
-| Field | Type | Required | Values | Meaning |
-|---|---|---|---|---|
-| `code` | string | yes | `unknown_tool`, `invalid_arguments`, `disabled`, `busy`, `failed`, `internal` | M11, M15. |
-| `message` | string | yes | | For the user (the server passes it on). |

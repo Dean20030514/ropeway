@@ -18,7 +18,7 @@
 mod common;
 
 use common::{Fake, Proc, Run, TempDir, ToolOpts, fake, modern, tool, tool_with, write_tools};
-use dbmcp_mailbox::listener::{Busy, Outcome};
+use dazblender_mailbox::listener::{Busy, Outcome};
 use serde_json::{Map, Value, json};
 use std::io::Write;
 use std::path::Path;

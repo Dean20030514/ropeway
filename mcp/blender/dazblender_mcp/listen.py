@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Dean20030514 and DazBlenderMCP contributors
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-"""Blender's end of the mailbox (protocol/SPEC.md rules B1 and B2).
+"""Blender's end of the mailbox (spec/MAILBOX.md; protocol/SPEC.md rules B1 and B2).
 
 An interactive Blender listens through a persistent timer on its main thread; background Blender (`blender -b`)
 never listens by itself, since timers do not run there: `blender -b --command dbmcp` runs `serve()`, a blocking loop.

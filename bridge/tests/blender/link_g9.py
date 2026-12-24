@@ -183,7 +183,7 @@ def main():
         daz_reply, waited = wait_for(lambda: mb.read_reply(root, request["id"], remove=False), WAIT_S, stop_file)
     info["daz_reply"] = daz_reply
     info["waited_for_load_s"] = round(waited, 1)
-    checks["daz_loaded"] = daz_reply is not None and daz_reply["ok"] and key_name in daz_reply["message"]
+    checks["daz_loaded"] = daz_reply is not None and daz_reply["ok"] and key_name in mb.reply_text(daz_reply)
     return result()
 
 

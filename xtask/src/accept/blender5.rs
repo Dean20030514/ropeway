@@ -8,7 +8,7 @@
 //! Each version in turn, never two at once, with a window opened behind other windows, running
 //! tests/blender/item5a_scene.py, which installs this repository's extension and DazBlenderBridge's (assembled from
 //! --bridge by its `cargo xtask build-blender-ext`, default ..\bridge) into the throwaway profile. Besides
-//! crate::live::blender's isolation every Blender gets DBB_MAILBOX inside its run folder. The Tester reads the scene
+//! crate::live::blender's isolation every Blender's mailbox is the run's. The Tester reads the scene
 //! back with run_blender_python (switched on by the scene script's test timer, as the user would), each driver with
 //! its own scene state. What a driver keeps besides its checks goes into <run>/record.json.
 
@@ -329,13 +329,10 @@ pub fn catalog_order(tools: &[(String, Value)]) -> bool {
     names == tool_names()
 }
 
-/// window_session with DazBlenderBridge's mailbox and repository for the scene script, its truth kept in the record.
+/// window_session with DazBlenderBridge's repository for the scene script, its truth kept in the record.
 pub fn window_run(run: &mut Run, opts: &Options, record: &mut Map<String, Value>, version: &str, client_name: &str,
                   body: impl FnOnce(&mut Run, &Client, &Instance, &str, &mut Map<String, Value>) -> bool) {
-    run.env = vec![
-        ("DBB_MAILBOX".into(), run.dir.join(format!("window-{version}")).join("dbb-mailbox").into()),
-        ("ROPEWAY_BRIDGE_REPO".into(), opts.bridge.clone().into()),
-    ];
+    run.env = vec![("ROPEWAY_BRIDGE_REPO".into(), opts.bridge.clone().into())];
     window_session(run, version, client_name, |run, s| {
         record.insert(format!("{} truth", s.label), s.truth.clone());
         body(run, s.client, s.inst, s.label, record)

@@ -61,7 +61,7 @@
                 const reply = link.readReply(box, request.id, true);
                 out.info.reply = reply;
                 out.checks.reply_written = !!handled.reply && !!reply && reply.ok === false && reply.id === request.id
-                    && /could not load/.test(reply.message);
+                    && reply.error.code === "failed" && /could not load/.test(link.replyText(reply));
                 out.checks.request_finished = !new DzFile(claimed).exists();
             }
         });

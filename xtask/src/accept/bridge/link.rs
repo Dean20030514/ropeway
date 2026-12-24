@@ -6,7 +6,7 @@
 //! `accept link` (plan item 7), live: one-click send between Daz Studio and Blender 5.2 and 5.3: an isolated Daz
 //! instance and headless Blender together, one heavy group, about two minutes. (was tests/link_g9.py)
 //!
-//! Makes work/link-g9/<time>/ with a test mailbox (never the shared one in the system temp folder) and seeds it with a
+//! Makes work/link-g9/<time>/ with a test mailbox (never the user's own) and seeds it with a
 //! request older than a day and a file with another name, which nothing may take. Starts `blender-run --version all
 //! tests/blender/link_g9.py` in the background (5.2, then 5.3, each serving one round), then `daz-run` with
 //! tests/daz/link_g9.dsa and the check `daz-check link-g9`. When the Daz run ends it writes <run>/stop, so a Blender
@@ -85,20 +85,21 @@ fn plugin_after(log: &Log, ids: &[String], mailbox: &Path) -> Checks {
     c
 }
 
-/// A request older than a day and a file whose name is no request id, both for Daz.
+/// A request older than a day (rule M18), not yet old enough to be swept (rule M14: 36 hours), and a file whose name is
+/// no request id, both for Daz.
 fn seed(mailbox: &Path) -> Vec<String> {
     let put = |path: &Path, data: &str| fs::write(path, data).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let inbox = mailbox.join("to-daz");
+    let inbox = mailbox.join("inbox").join("daz");
     fs::create_dir_all(&inbox).unwrap_or_else(|e| panic!("{}: {e}", inbox.display()));
     let old_id = "20261101T000000-blender-0e0e0e0e";
     let old = inbox.join(format!("{old_id}.json"));
-    put(&old, &json!({"format": "dazblender-mailbox", "format_version": "0.2", "id": old_id,
+    put(&old, &json!({"format": "ropeway-mailbox", "format_version": "0.1", "id": old_id,
         "created": "2026-11-01T00:00:00.000Z",
         "sender": {"app": "Blender", "app_version": "5.2.3", "plugin_version": "0.0.0-test"},
         "action": "import_package", "manifest": slashes(&mailbox.join("gone").join("manifest.json")),
         "options": {}}).to_string());
-    let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 86400);
-    fs::File::options().write(true).open(&old).and_then(|f| f.set_modified(two_days_ago)).expect("the old request's time");
+    let a_day_ago = SystemTime::now() - Duration::from_secs(30 * 3600);
+    fs::File::options().write(true).open(&old).and_then(|f| f.set_modified(a_day_ago)).expect("the old request's time");
     let foreign = inbox.join("not a request!.json");
     put(&foreign, "{}");
     vec![slashes(&old), slashes(&foreign)]
@@ -202,14 +203,14 @@ mod tests {
     }
 
     #[test]
-    fn the_seeded_request_is_two_days_old() {
+    fn the_seeded_request_is_30_hours_old() {
         let dir = TempDir::new("xtask-link-").unwrap();
         let seeded = seed(dir.path());
         assert_eq!(seeded.len(), 2);
         let age = SystemTime::now().duration_since(fs::metadata(&seeded[0]).unwrap().modified().unwrap()).unwrap();
-        assert!((172_800..172_900).contains(&age.as_secs()), "{age:?}");
+        assert!((108_000..108_100).contains(&age.as_secs()), "{age:?}");
         let old = read(&seeded[0]);
-        assert!(seeded[0].ends_with(&format!("/to-daz/{}.json", text(&old["id"]))), "{}", seeded[0]);
+        assert!(seeded[0].ends_with(&format!("/inbox/daz/{}.json", text(&old["id"]))), "{}", seeded[0]);
         assert_eq!(old["action"], "import_package");
     }
 

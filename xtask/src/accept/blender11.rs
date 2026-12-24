@@ -42,7 +42,7 @@ fn long(t: &mut Tester, seconds: u64, records: &mut Map<String, Value>) {
     let cpu: Mutex<Vec<Value>> = Mutex::new(Vec::new());
     let ages: Mutex<Vec<(f64, f64)>> = Mutex::new(Vec::new());
     let base = Instant::now();
-    let unix_base = dbmcp_mailbox::mailbox::now();
+    let unix_base = dazblender_mailbox::mailbox::now();
     let (inst, client) = (t.inst, t.client);
     let (result, record, t0, t1) = std::thread::scope(|s| {
         s.spawn(|| watch_presence(inst, &stop, &seen, base));
@@ -167,8 +167,8 @@ fn stayed_fresh(ages: &[f64], written_gap: Option<f64>, limit: f64) -> bool {
 /// taking the time reads a newer presence, never an older one.
 fn watch_ages(inst: &Instance, stop: &AtomicBool, ages: &Mutex<Vec<(f64, f64)>>, base: Instant) {
     while !stop.load(Ordering::Relaxed) {
-        let (t, now) = (base.elapsed().as_secs_f64(), dbmcp_mailbox::mailbox::now());
-        let updated = inst.presence().and_then(|p| p["updated"].as_str().and_then(dbmcp_mailbox::mailbox::parse_utc));
+        let (t, now) = (base.elapsed().as_secs_f64(), dazblender_mailbox::mailbox::now());
+        let updated = inst.presence().and_then(|p| p["updated"].as_str().and_then(dazblender_mailbox::mailbox::parse_utc));
         if let Some(updated) = updated {
             ages.lock().unwrap().push((t, now - updated));
         }
@@ -214,7 +214,7 @@ fn cpu_summary(samples: &[Value]) -> Value {
     json!({"samples": samples.len(), "machine": stat("machine"), "blender": stat("blender"), "child": stat("child")})
 }
 
-/// From a Blender's presence log (DBMCP_PRESENCE_LOG, plan item 50), between unix times `from` and `to`: the longest
+/// From a Blender's presence log (ROPEWAY_PRESENCE_LOG, plan item 50), between unix times `from` and `to`: the longest
 /// time between two presences it wrote and when that gap began (seconds after `from`), how many it wrote by whom,
 /// the writes that failed and the heartbeats that woke late or waited for the lock (the first five of each).
 fn presence_log(path: &Path, from: f64, to: f64) -> Value {

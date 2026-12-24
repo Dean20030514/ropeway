@@ -5,8 +5,8 @@
 """The mailbox module mailbox.pyd (plan item 42) as Python sees it: what crosses between Python and Rust (tool
 outcomes, arguments, results, busy states), the extension's check of its build, and listen.busy(). The module only
 listens (plan item 61): these tests play the server by writing requests and reading replies and presences as
-protocol/SPEC.md has them (_support.send, take_reply, listeners). The mailbox rules themselves are the mailbox crate's
-tests (mailbox/src/listener.rs, records.rs); `cargo xtask check` runs these on this Python and on Blender's."""
+spec/MAILBOX.md has them (_support.send, take_reply, listeners). The mailbox rules themselves are the mailbox crate's
+tests (crates/mailbox); `cargo xtask check` runs these on this Python and on Blender's."""
 
 import ast
 import json
@@ -139,28 +139,37 @@ class PydTest(unittest.TestCase):
             mailbox.Listener(self.root, "daz", _support.DAZ, {})  # tool_error is required
         self.assertEqual(mailbox.APPS, {"daz": "DAZ Studio", "blender": "Blender"})
         self.assertEqual(mailbox.__version__, dbmcp.__version__)
-        self.assertEqual(mailbox.default_root({"DBMCP_MAILBOX": self.root}), os.path.abspath(self.root))
+        for name in ("ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX"):  # rule M1, the old names too
+            self.assertEqual(mailbox.default_root({name: self.root}), os.path.abspath(self.root))
+        self.assertEqual(mailbox.default_root({"DBB_MAILBOX": "elsewhere", "ROPEWAY_MAILBOX": self.root}),
+                         os.path.abspath(self.root))
+        self.assertTrue(mailbox.default_root({}).endswith(os.path.join(".ropeway", "mailbox")))
 
     def test_requests_as_the_spec_has_them(self):
-        # rule M11: a request as _support.send writes it runs; without any one of its required fields (the Request
-        # table) it is unreadable and gets an internal error, so the other tests' requests are the spec's
+        # rule M11: a request as _support.send writes it runs, and without `sender_pid`, its only optional field; without
+        # any one of the others (the Request table) it is unreadable and gets an internal error, so the other tests'
+        # requests are the spec's
         listener = _support.listener(self.root, max_per_tick=20)
         listener.start()
         rid = send(self.root)
         listener.tick()
         self.assertTrue(_support.take_reply(self.root, rid)["ok"])
         inbox = _support.inbox_path(self.root, "daz", 4242)
-        for field in ("format", "format_version", "id", "created", "deadline", "sender", "sender_pid", "tool",
-                      "arguments"):
+
+        def reply_without(field):
+            rid = send(self.root)
+            path = os.path.join(inbox, rid + ".json")
+            with open(path, encoding="utf-8") as f:
+                request = json.load(f)
+            del request[field]
+            _support.write_json(path, request)
+            listener.tick()
+            return _support.take_reply(self.root, rid)
+
+        self.assertTrue(reply_without("sender_pid")["ok"])
+        for field in ("format", "format_version", "id", "created", "sender", "action", "deadline", "tool", "arguments"):
             with self.subTest(field=field):
-                rid = send(self.root)
-                path = os.path.join(inbox, rid + ".json")
-                with open(path, encoding="utf-8") as f:
-                    request = json.load(f)
-                del request[field]
-                _support.write_json(path, request)
-                listener.tick()
-                error = _support.take_reply(self.root, rid)["error"]
+                error = reply_without(field)["error"]
                 self.assertEqual(error["code"], "internal")
                 self.assertIn(field, error["message"])
 

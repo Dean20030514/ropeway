@@ -15,10 +15,11 @@ Daz Studio and Blender were measured to do (the probes' findings) is in `platfor
 The commands for each plan item's acceptance, the probes and the tests on generated data are in `acceptance-commands.md`.
 
 - `blender-run` passes `--result <tmp>/result.json` after `--`; the script writes `{"ok": true|false, ...}` there.
-  Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets `DBB_MAILBOX` to a temporary folder: Export to
+  Timeout: `ROPEWAY_BLENDER_TIMEOUT` seconds (default 600). It also sets the mailbox to a temporary folder
+  (`ROPEWAY_MAILBOX` and both older names): Export to
   Daz sends by default, and on 2026-12-05 a test that called it without `send=False`, before this was set, left two
-  requests in the user's shared mailbox (`%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the same
-  day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
+  requests in the user's shared mailbox (then `%TEMP%\DazBlenderBridge\mailbox`, created by that run and removed the
+  same day). `tests/blender/test_link_synth.py` fails when the default mailbox is the shared one.
 - `daz-run` copies the script to `work\daz-runs\<yyyyMMdd-HHmmss>-<Name>\job.dsa` next to `job.json`
   (`{"repoRoot": ...}` plus the `--job` file's fields). The script finds that folder with
   `new DzFileInfo(getScriptFileName()).path()`, writes `result.json` (`{"ok": true|false, ...}`, ASCII only, see

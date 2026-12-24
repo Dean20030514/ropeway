@@ -7,7 +7,7 @@
 //! Every Blender gets --factory-startup, a temporary BLENDER_USER_RESOURCES inside the run folder (made before it
 //! starts: Blender ignores one that does not exist), its own TEMP and TMP (Blender saves quit.blend and autosaves
 //! there, where they would replace the user's own), the run's mailbox and a presence log in its folder
-//! (presence-log.jsonl through DBMCP_PRESENCE_LOG: who wrote each presence, when, the errors; plan item 50). Each one
+//! (presence-log.jsonl through ROPEWAY_PRESENCE_LOG: who wrote each presence, when, the errors; plan item 50). Each one
 //! runs in a job object, so a run that ends early leaves none of them, nor what they started, behind. Blenders this
 //! run did not start are never touched; those that come or go meanwhile (other sessions) are a note, not a failure.
 
@@ -251,8 +251,8 @@ impl Run {
         let mut cmd = Command::new(blender_exe(version));
         cmd.args(args)
             .env("BLENDER_USER_RESOURCES", folder.join("user"))
-            .env("DBMCP_MAILBOX", root)
-            .env(dbmcp_mailbox::listener::PRESENCE_LOG, folder.join("presence-log.jsonl")) // plan item 50
+            .envs(util::mailbox_env(root))
+            .env(dazblender_mailbox::listener::PRESENCE_LOG, folder.join("presence-log.jsonl")) // plan item 50
             .env("ROPEWAY_TEST_DIR", &folder)
             .env("TEMP", &temp)
             .env("TMP", &temp)

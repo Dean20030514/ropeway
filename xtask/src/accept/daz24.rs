@@ -32,6 +32,9 @@
 //!       cut, and one it then gives only in a few words left out);
 //!   all after answers together are at least 25% shorter than before (the target the user set, 2026-12-08).
 //! Afterwards Blender quits as in item 12's check.
+//!
+//! Since root plan item 69 a commit from before it, the default one too, is refused: its server speaks the old mailbox
+//! format. The comparison was made and recorded on 2026-12-08 (mcp's plan-history.md, item 24).
 
 use super::daz::{DazCheck, INSTALLED, Step, finish_record};
 use super::daz12::{FIGURE_NODE, Side, blender_long, daz_long, long_on, quit_blender, run_check, shown, tool_names};
@@ -114,6 +117,11 @@ pub fn main(mut args: Vec<String>) -> u8 {
         println!("DazBlenderBridge not found at {}: give --bridge <repository>", bridge.repo.display());
         return 2;
     }
+    if !has_this_mailbox(&commit) {
+        println!("the server of {commit} is from before root plan item 69: it speaks the old mailbox format, so it and \
+                  this repository's server cannot both reach one plugin");
+        return 2;
+    }
     let blender = blender_exe(&version);
     if !blender.is_file() {
         println!("Blender {version} not found: {}", blender.display());
@@ -148,6 +156,13 @@ pub fn main(mut args: Vec<String>) -> u8 {
     }
     let sums = record.get("main").map_or(Value::Null, |m| get(&get(m, "record"), "sums"));
     finish_record(record, "item24", "item 24 acceptance", &[format!("lengths before and after: {}", py_dumps(&sums))])
+}
+
+/// Whether `commit` has the mailbox of root plan item 69 (spec/MAILBOX.md), the only one the plugin reads.
+fn has_this_mailbox(commit: &str) -> bool {
+    let spec = format!("{commit}:spec/MAILBOX.md");
+    let out = Command::new("git").arg("-C").arg(util::root()).args(["cat-file", "-e", &spec]).output();
+    out.is_ok_and(|o| o.status.success())
 }
 
 /// The commit's server, Daz tool script and Blender extension, into `folder` (made afresh).

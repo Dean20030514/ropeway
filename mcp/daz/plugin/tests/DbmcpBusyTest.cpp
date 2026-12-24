@@ -3,9 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 // Unit test of what the plugin reads from a modal dialog for the presence's busy_reason (daz/plugin/src/DbmcpBusy.*,
-// protocol/SPEC.md rules D2 and M13), on real Qt widgets. Run by cargo xtask build-daz-plugin on the offscreen platform.
+// protocol/SPEC.md rule D2, spec/MAILBOX.md rule M13), on real Qt widgets. Run by cargo xtask build-daz-plugin on the offscreen platform.
 #include "DbmcpBusy.h"
-#include "DbmcpMailbox.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -110,8 +109,9 @@ private slots:
         QCOMPARE(dlg.result(), 0);
     }
 
-    // rule M13: title 200, text 500, at most 10 buttons of 60 characters; longer ones end with an ellipsis
-    void limits()
+    // rule M13: a dialog with more than the presence keeps (500 characters of text, 10 buttons) is read that far, and
+    // not much further; the mailbox library cuts it and marks that (crates/mailbox)
+    void enoughIsRead()
     {
         QDialog dlg;
         dlg.setWindowTitle(QString(300, QLatin1Char('t')));
@@ -125,16 +125,14 @@ private slots:
         }
         dlg.show();
         const QJsonObject r = dialogReason(&dlg);
-        const QString title = r.value("title").toString();
-        const QString text = r.value("text").toString();
+        QCOMPARE(r.value("title").toString(), QString(300, QLatin1Char('t')));
+        const QStringList lines = r.value("text").toString().split(QLatin1Char('\n'));
+        QCOMPARE(lines.size(), 10);  // 10 labels of 50 characters and a line end: 510
+        QCOMPARE(lines[0], QString(50, QLatin1Char('a')));
+        QCOMPARE(lines[9], QString(50, QLatin1Char('j')));
         const QStringList buttons = strings(r.value("buttons"));
-        QCOMPARE(title.size(), kReasonTitleMax);
-        QVERIFY(title.endsWith(QChar(0x2026)));
-        QCOMPARE(text.size(), kReasonTextMax);
-        QVERIFY(text.endsWith(QChar(0x2026)));
-        QVERIFY(text.startsWith(QString(50, QLatin1Char('a')) + QLatin1Char('\n')));
-        QCOMPARE(buttons.size(), kReasonButtonsMax);
-        QCOMPARE(buttons[0], QString(kReasonButtonMax - 1, QLatin1Char('b')) + QChar(0x2026));
+        QCOMPARE(buttons.size(), 10);
+        QCOMPARE(buttons[0], QString(100, QLatin1Char('b')));
         QCOMPARE(buttons[1], QStringLiteral("Button 0"));
     }
 
@@ -178,6 +176,16 @@ private slots:
         QVERIFY(!isProgressWindow(&dlg));
         dlg.hide();
         QCOMPARE(modalDialogReason(false), QJsonObject());
+    }
+
+    void mnemonics()
+    {
+        QCOMPARE(withoutMnemonics("&Save"), QStringLiteral("Save"));
+        QCOMPARE(withoutMnemonics("Fish && Chips"), QStringLiteral("Fish & Chips"));
+        QCOMPARE(withoutMnemonics("Save (&S)"), QStringLiteral("Save"));
+        QCOMPARE(withoutMnemonics("Yes to &All"), QStringLiteral("Yes to All"));
+        QCOMPARE(withoutMnemonics("Tom (&&Jerry)"), QStringLiteral("Tom (&Jerry)"));
+        QCOMPARE(withoutMnemonics("end&"), QStringLiteral("end"));
     }
 
     void plainTextOfRichText()

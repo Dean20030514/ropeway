@@ -60,16 +60,18 @@
         dbb.writeText(root + "/presence/blender-" + pid + ".json", dbb.asciiJson({
             format: link.FORMAT, format_version: link.VERSION,
             program: { app: "Blender", app_version: "5.2.3", plugin_version: "0.0.0-test" },
-            pid: pid, started: t, updated: t, actions: ["import_package"],
+            pid: pid, started: t, updated: t, actions: ["import_package"], busy: false, tools: [],
         }, true));
     }
 
-    // where the real default mailbox is: the system temp folder, not this instance's temp folder
+    // where the real default mailbox is: in the user's home folder; homePath: the way the script finds that folder
+    // when USERPROFILE is not set
     step("paths", function () {
         out.info.paths = {
-            systemTemp: link.systemTemp(), defaultRoot: link.defaultRoot(), root: link.root(""),
-            appTemp: String(App.getTempPath()), envTemp: env("TEMP"), envMailbox: env("DBB_MAILBOX"),
-            envDbmcpMailbox: env("DBMCP_MAILBOX"), envDbmcpListen: env("DBMCP_LISTEN"),
+            homeRoot: link.homeRoot(), defaultRoot: link.defaultRoot(), root: link.root(""),
+            homePath: String(new DzDir(App.getHomePath()).homePath()), envHome: env("USERPROFILE"),
+            envMailbox: env("ROPEWAY_MAILBOX"), envOldMailboxes: [env("DBMCP_MAILBOX"), env("DBB_MAILBOX")],
+            envListen: env("ROPEWAY_LISTEN"), envDbmcpListen: env("DBMCP_LISTEN"),
         };
     });
 
@@ -221,7 +223,7 @@
                 rec.exported = new DzFile(folder + "/manifest.json").exists();
             }
             rec.sendMs = Date.now() - t;
-            rec.toBlenderLeft = files(job.mailbox + "/to-blender");
+            rec.toBlenderLeft = files(job.mailbox + "/inbox/blender");
             rec.repliesLeft = files(job.mailbox + "/replies");
             const m = JSON.parse(dbb.readText((rec.folder || folder) + "/manifest.json"));
             rec.listedDirs = m.content_dirs === undefined ? null : m.content_dirs;
@@ -266,7 +268,7 @@
                 rec.loadMs = Date.now() - t;
                 rec.reply = link.readReply(job.mailbox, waiting.request.id, true); // kept for Blender and the check
             }
-            rec.toDazLeft = files(job.mailbox + "/to-daz");
+            rec.toDazLeft = files(job.mailbox + "/inbox/daz");
             rec.afterMenu = morphNames.map(function (name) {
                 let count = 0;
                 for (let i = 0; i < obj.getNumModifiers(); i++) { if (String(obj.getModifier(i).getName()) === name) { count++; } }
@@ -347,20 +349,20 @@
     step("notListening", function () {
         const root = dir + "/mailbox-empty";
         const r = link.sendPackage(root, "blender", pkg, {});
-        out.info.notListening = { state: r.state, written: files(root + "/to-blender") };
+        out.info.notListening = { state: r.state, written: files(root + "/inbox/blender") };
     });
     step("stalePresence", function () {
         const root = dir + "/mailbox-stale";
         presence(root, 424242, 60000);
         const r = link.sendPackage(root, "blender", pkg, {});
-        out.info.stalePresence = { state: r.state, written: files(root + "/to-blender") };
+        out.info.stalePresence = { state: r.state, written: files(root + "/inbox/blender") };
     });
     step("silentListener", function () {
         const root = dir + "/mailbox-silent";
         presence(root, 434343, 0);
         const t = Date.now();
         const r = link.sendPackage(root, "blender", pkg, {}, 3000);
-        out.info.silentListener = { state: r.state, ms: Date.now() - t, left: files(root + "/to-blender") };
+        out.info.silentListener = { state: r.state, ms: Date.now() - t, left: files(root + "/inbox/blender") };
     });
     step("nothingPending", function () {
         out.info.nothingPending = link.loadNewestPending(dir + "/mailbox-empty") === null;
@@ -372,17 +374,17 @@
         const pa = link.requestPath(root, "daz", a.id);
         const r = { first: link.claim(pa) === pa };
         r.second = link.claim(pa);
-        r.whileClaimed = files(root + "/to-daz");
+        r.whileClaimed = files(root + "/inbox/daz");
         r.hidden = link.pending(root, "daz").length === 0;
         r.claimedCounts = link.isClaimed(root, "daz", a.id);
         r.withdrawClaimed = link.withdraw(root, "daz", a.id);
         link.finish(pa);
-        r.afterFinish = files(root + "/to-daz");
+        r.afterFinish = files(root + "/inbox/daz");
         const b = link.sendRequest(root, "daz", pkg, {});
         r.unclaimedCounts = link.isClaimed(root, "daz", b.id);
         r.withdrawUnclaimed = link.withdraw(root, "daz", b.id);
         r.claimWithdrawn = link.claim(link.requestPath(root, "daz", b.id));
-        r.left = files(root + "/to-daz");
+        r.left = files(root + "/inbox/daz");
         r.ids = [a.id, b.id];
         out.info.claimMarker = r;
     });
@@ -395,7 +397,7 @@
         out.info.packageContentDirs = dbb.contentDirs();
     });
     out.info.mailboxAfter = {
-        toDaz: files(job.mailbox + "/to-daz"), toBlender: files(job.mailbox + "/to-blender"),
+        toDaz: files(job.mailbox + "/inbox/daz"), toBlender: files(job.mailbox + "/inbox/blender"),
         replies: files(job.mailbox + "/replies"), presence: files(job.mailbox + "/presence"),
     };
     finish();

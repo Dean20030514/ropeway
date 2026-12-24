@@ -12,8 +12,8 @@
 //! but tools/call's) has been written by then.
 
 use super::{TempDir, fake, modern, tool, tool_with, ToolOpts, write_tools};
-use dbmcp_mailbox::listener::{Busy, Call, Listener, Outcome};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{Busy, Call, Listener, Outcome};
+use dazblender_mailbox::mailbox;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -429,9 +429,9 @@ impl Harness {
     /// `reason` is None (a program from before busy_reason).
     pub fn write_presence(&self, pid: i64, reason: Option<Value>) {
         let now = mailbox::utc(mailbox::now());
-        let mut presence = json!({"format": "dazblender-mcp-mailbox", "format_version": "0.1",
-            "program": fake::program("daz", super::VERSION), "pid": pid, "started": now, "updated": now, "busy": true,
-            "tools": ["get_app_info"]});
+        let mut presence = json!({"format": "ropeway-mailbox", "format_version": "0.1",
+            "program": fake::program("daz", super::VERSION), "pid": pid, "started": now, "updated": now,
+            "actions": ["run_tool"], "busy": true, "tools": ["get_app_info"]});
         if let Some(reason) = reason {
             presence["busy_reason"] = reason;
         }

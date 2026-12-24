@@ -20,7 +20,7 @@
 
 use crate::catalog;
 use crate::util::{self, TempDir, take_value};
-use dbmcp_mailbox::text::truthy;
+use dazblender_mailbox::text::truthy;
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};

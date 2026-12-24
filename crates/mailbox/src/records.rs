@@ -3,15 +3,18 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! Mailbox records (protocol/SPEC.md "Records") and their checks, for the server and the Blender extension alike
-//! (ported from the Python `src/dbmcp/records.py`, plan items 30 and 42). The record tables in SPEC.md and RECORDS
-//! say the same thing (`records_match_the_spec` below).
+//! Mailbox records (spec/MAILBOX.md "Records") and their checks, for every program that writes or reads them. The
+//! record tables in MAILBOX.md and RECORDS say the same thing (`records_match_the_spec` below).
 
 use crate::text::{cut, len};
 use serde_json::{Map, Value};
 
-pub const FORMAT: &str = "dazblender-mcp-mailbox";
+pub const FORMAT: &str = "ropeway-mailbox";
 pub const VERSION: &str = "0.1";
+/// The actions a request may ask for (M4).
+pub const RUN_TOOL: &str = "run_tool";
+pub const IMPORT_PACKAGE: &str = "import_package";
+const ACTIONS: &[&str] = &[RUN_TOOL, IMPORT_PACKAGE];
 /// M13: what a presence's busy_reason may say (writers; readers accept any kind and longer texts).
 pub const BUSY_KINDS: [&str; 9] =
     ["dialog", "popup", "cursor", "progress", "render", "loading", "tool", "modal_operator", "bake"];
@@ -20,34 +23,47 @@ pub const MAX_BUTTONS: usize = 10;
 pub const MAX_BUTTON_CHARS: usize = 60;
 pub const MESSAGES: [&str; 3] = ["Presence", "Request", "Reply"];
 
+/// When a field is required.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Need {
+    Yes,
+    No,
+    /// with this `action`; with another one a writer leaves it out and a reader ignores it
+    With(&'static str),
+}
+
 /// One field: name, type, required, allowed values (empty: any).
 pub struct Field {
     pub name: &'static str,
     pub kind: &'static str,
-    pub required: bool,
+    pub need: Need,
     pub values: &'static [&'static str],
 }
 
 const fn f(name: &'static str, kind: &'static str) -> Field {
-    Field { name, kind, required: true, values: &[] }
+    Field { name, kind, need: Need::Yes, values: &[] }
 }
 
 const fn opt(name: &'static str, kind: &'static str) -> Field {
-    Field { name, kind, required: false, values: &[] }
+    Field { name, kind, need: Need::No, values: &[] }
 }
 
-const fn one_of(name: &'static str, kind: &'static str, required: bool, values: &'static [&'static str]) -> Field {
-    Field { name, kind, required, values }
+const fn with(action: &'static str, name: &'static str, kind: &'static str) -> Field {
+    Field { name, kind, need: Need::With(action), values: &[] }
 }
 
-const HEADER_FORMAT: Field = one_of("format", "string", true, &[FORMAT]);
+const fn one_of(name: &'static str, kind: &'static str, need: Need, values: &'static [&'static str]) -> Field {
+    Field { name, kind, need, values }
+}
+
+const HEADER_FORMAT: Field = one_of("format", "string", Need::Yes, &[FORMAT]);
 const HEADER_VERSION: Field = f("format_version", "string");
 
 pub const RECORDS: [(&str, &[Field]); 7] = [
     (
         "Program",
         &[
-            one_of("app", "string", true, &["DAZ Studio", "Blender", "DazBlenderMCP"]),
+            one_of("app", "string", Need::Yes, &["DAZ Studio", "Blender", "DazBlenderMCP"]),
             f("app_version", "string"),
             f("plugin_version", "string"),
         ],
@@ -61,6 +77,7 @@ pub const RECORDS: [(&str, &[Field]); 7] = [
             f("pid", "integer"),
             f("started", "time"),
             f("updated", "time"),
+            f("actions", "array<string>"),
             f("busy", "boolean"),
             opt("busy_reason", "BusyReason|null"),
             f("tools", "array<string>"),
@@ -84,11 +101,14 @@ pub const RECORDS: [(&str, &[Field]); 7] = [
             HEADER_VERSION,
             f("id", "id"),
             f("created", "time"),
-            f("deadline", "time"),
             f("sender", "Program"),
-            f("sender_pid", "integer"),
-            f("tool", "string"),
-            f("arguments", "object"),
+            opt("sender_pid", "integer"),
+            one_of("action", "string", Need::Yes, ACTIONS),
+            with(RUN_TOOL, "deadline", "time"),
+            with(RUN_TOOL, "tool", "string"),
+            with(RUN_TOOL, "arguments", "object"),
+            with(IMPORT_PACKAGE, "manifest", "string"),
+            with(IMPORT_PACKAGE, "options", "object"),
         ],
     ),
     (
@@ -98,21 +118,23 @@ pub const RECORDS: [(&str, &[Field]); 7] = [
             HEADER_VERSION,
             f("id", "id"),
             f("created", "time"),
+            one_of("action", "string", Need::Yes, ACTIONS),
             f("program", "Program"),
-            f("pid", "integer"),
+            opt("pid", "integer"),
             f("ok", "boolean"),
             f("content", "array<Content>"),
             f("error", "Error|null"),
+            with(IMPORT_PACKAGE, "warnings", "array<string>"),
             f("seconds", "number"),
         ],
     ),
     (
         "Content",
         &[
-            one_of("type", "string", true, &["text", "image"]),
+            one_of("type", "string", Need::Yes, &["text", "image"]),
             opt("text", "string"),
             opt("file", "string"),
-            one_of("mime_type", "string", false, &["image/png", "image/jpeg"]),
+            one_of("mime_type", "string", Need::No, &["image/png", "image/jpeg"]),
         ],
     ),
     (
@@ -121,7 +143,7 @@ pub const RECORDS: [(&str, &[Field]); 7] = [
             one_of(
                 "code",
                 "string",
-                true,
+                Need::Yes,
                 &["unknown_tool", "invalid_arguments", "disabled", "busy", "failed", "internal"],
             ),
             f("message", "string"),
@@ -149,6 +171,13 @@ pub fn is_file_name(text: &str) -> bool {
         && bytes.len() <= 100
         && (bytes[0].is_ascii_alphanumeric() || bytes[0] == b'_' || bytes[0] == b'-')
         && bytes.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.' || b == b'-')
+}
+
+/// `^([A-Za-z]:)?/`, no `\` and `/manifest.json` at the end: a request's `manifest` (M18).
+pub fn is_manifest(text: &str) -> bool {
+    let b = text.as_bytes();
+    let rest = if b.len() > 1 && b[0].is_ascii_alphabetic() && b[1] == b':' { &text[2..] } else { text };
+    rest.starts_with('/') && !text.contains('\\') && rest.ends_with("/manifest.json")
 }
 
 /// `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$` (Python's `\d` also takes other Unicode digits; ours ASCII).
@@ -240,10 +269,19 @@ fn check_fields(value: &Value, record: &str, record_fields: &[Field], place: &st
         return;
     };
     let before = errors.len();
+    let action = map.get("action").and_then(Value::as_str);
     for field in record_fields {
         let path = if place.is_empty() { field.name.to_string() } else { format!("{place}.{}", field.name) };
+        if let Need::With(wanted) = field.need
+            && action != Some(wanted)
+        {
+            if strict && map.contains_key(field.name) {
+                errors.push(format!("{path}: only with action {wanted}"));
+            }
+            continue;
+        }
         let Some(item) = map.get(field.name) else {
-            if field.required {
+            if field.need != Need::No {
                 errors.push(format!("{path}: missing"));
             }
             continue;
@@ -332,8 +370,13 @@ pub fn validate(message: &Value, record: &str, strict: bool) -> Vec<String> {
             errors.push("error: required when ok is false".to_string());
         }
     }
-    if record == "Presence" && message["pid"].as_i64().is_some_and(|pid| pid <= 0) {
-        errors.push("pid: must be positive".to_string());
+    if record == "Request" && message["action"] == IMPORT_PACKAGE && !message["manifest"].as_str().is_some_and(is_manifest) {
+        errors.push("manifest: expected an absolute path with '/' ending in /manifest.json".to_string());
+    }
+    for field in ["pid", "sender_pid"] {
+        if message[field].as_i64().is_some_and(|pid| pid <= 0) {
+            errors.push(format!("{field}: must be positive"));
+        }
     }
     errors
 }
@@ -346,7 +389,7 @@ mod tests {
     /// (field, type, required, values) as SPEC.md's tables write them.
     type Row = (String, String, String, Vec<String>);
 
-    /// The `### <Record>` tables under `## Records` in protocol/SPEC.md: (record, its rows).
+    /// The `### <Record>` tables under `## Records` in spec/MAILBOX.md: (record, its rows).
     fn spec_tables(text: &str) -> Vec<(String, Vec<Row>)> {
         let mut tables: Vec<(String, Vec<_>)> = Vec::new();
         let mut in_records = false;
@@ -384,19 +427,23 @@ mod tests {
 
     #[test]
     fn records_match_the_spec() {
-        let spec = spec_tables(include_str!("../../../mcp/protocol/SPEC.md"));
+        let spec = spec_tables(include_str!("../../../spec/MAILBOX.md"));
         let code: Vec<_> = RECORDS
             .iter()
             .map(|(record, fields)| {
                 let rows = fields.iter().map(|f| {
-                    let required = if f.required { "yes" } else { "no" };
+                    let required = match f.need {
+                        Need::Yes => "yes",
+                        Need::No => "no",
+                        Need::With(action) => action,
+                    };
                     let values = f.values.iter().map(|v| v.to_string()).collect();
                     (f.name.to_string(), f.kind.to_string(), required.to_string(), values)
                 });
                 (record.to_string(), rows.collect::<Vec<_>>())
             })
             .collect();
-        assert_eq!(spec.len(), 7, "SPEC.md's record tables were not found");
+        assert_eq!(spec.len(), 7, "MAILBOX.md's record tables were not found");
         assert_eq!(code, spec);
         // negative control: a changed field shows up
         let mut changed = code.clone();
@@ -419,7 +466,7 @@ mod tests {
         assert!(!is_readable(&json!("0.2")) && !is_readable(&json!("1.0")) && !is_readable(&json!(1)));
     }
 
-    // Ported from tests/test_records.py (plan item 42): rules M3, M5, M11, M12, M13.
+    // Rules M3, M5, M11, M12, M13.
 
     fn program() -> Value {
         json!({"app": "DAZ Studio", "app_version": "6.26.0.0", "plugin_version": "0.2.0"})
@@ -427,20 +474,33 @@ mod tests {
 
     fn presence() -> Value {
         json!({"format": FORMAT, "format_version": VERSION, "program": program(), "pid": 4242,
-            "started": "2026-12-05T10:00:00.000Z", "updated": "2026-12-05T10:00:05.123Z", "busy": false,
-            "tools": ["get_app_info"]})
+            "started": "2026-12-05T10:00:00.000Z", "updated": "2026-12-05T10:00:05.123Z", "actions": ["run_tool"],
+            "busy": false, "tools": ["get_app_info"]})
     }
 
     fn request() -> Value {
         json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-0a1b2c3d4e5f",
             "created": "2026-12-05T10:00:00.000Z", "deadline": "2026-12-05T10:00:55.000Z",
             "sender": {"app": "DazBlenderMCP", "app_version": "0.1.0", "plugin_version": "0.1.0"}, "sender_pid": 77,
-            "tool": "get_app_info", "arguments": {}})
+            "action": "run_tool", "tool": "get_app_info", "arguments": {}})
+    }
+
+    fn package_request() -> Value {
+        json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-daz-0a1b2c3d",
+            "created": "2026-12-05T10:00:00.000Z", "sender": program(), "action": "import_package",
+            "manifest": "C:/x y/out/manifest.json", "options": {"subdivision": false}})
+    }
+
+    fn package_reply() -> Value {
+        json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-daz-0a1b2c3d",
+            "created": "2026-12-05T10:00:01.000Z", "action": "import_package", "program": program(), "ok": true,
+            "content": [{"type": "text", "text": "Blender imported 7 objects"}], "error": null, "warnings": ["w"],
+            "seconds": 1.5})
     }
 
     fn reply() -> Value {
         json!({"format": FORMAT, "format_version": VERSION, "id": "20261205T100000-0a1b2c3d4e5f",
-            "created": "2026-12-05T10:00:01.000Z", "program": program(), "pid": 4242, "ok": true,
+            "created": "2026-12-05T10:00:01.000Z", "action": "run_tool", "program": program(), "pid": 4242, "ok": true,
             "content": [{"type": "text", "text": "hello"}, {"type": "image", "file": "shot.png", "mime_type": "image/png"}],
             "error": null, "seconds": 0.25})
     }
@@ -450,10 +510,59 @@ mod tests {
         message
     }
 
+    fn without(mut message: Value, field: &str) -> Value {
+        message.as_object_mut().unwrap().remove(field).expect("a field of the sample");
+        message
+    }
+
     #[test]
     fn samples_are_valid() {
-        for (record, sample) in [("Presence", presence()), ("Request", request()), ("Reply", reply())] {
-            assert_eq!(validate(&sample, record, true), Vec::<String>::new(), "{record}");
+        for (record, sample) in [
+            ("Presence", presence()),
+            ("Request", request()),
+            ("Reply", reply()),
+            ("Request", package_request()),
+            ("Reply", package_reply()),
+        ] {
+            assert_eq!(validate(&sample, record, true), Vec::<String>::new(), "{sample}");
+        }
+    }
+
+    #[test]
+    fn fields_of_an_action() {
+        // rules M3 and M4: a field that belongs to one action is required with it, left out by writers of the other
+        // and ignored by their readers
+        for field in ["deadline", "tool", "arguments"] {
+            assert_eq!(validate(&without(request(), field), "Request", false), vec![format!("{field}: missing")]);
+        }
+        for field in ["manifest", "options"] {
+            assert_eq!(validate(&without(package_request(), field), "Request", false), vec![format!("{field}: missing")]);
+        }
+        let mixed = with(package_request(), "tool", json!(3));
+        assert_eq!(validate(&mixed, "Request", true), vec!["tool: only with action run_tool".to_string()]);
+        assert_eq!(validate(&mixed, "Request", false), Vec::<String>::new());
+        assert_eq!(validate(&without(package_reply(), "warnings"), "Reply", false), vec!["warnings: missing".to_string()]);
+        let mixed = with(reply(), "warnings", json!([]));
+        assert_eq!(validate(&mixed, "Reply", true), vec!["warnings: only with action import_package".to_string()]);
+        for field in ["sender_pid"] {
+            assert_eq!(validate(&without(request(), field), "Request", true), Vec::<String>::new());
+        }
+        assert_eq!(validate(&without(reply(), "pid"), "Reply", true), Vec::<String>::new());
+        assert_eq!(validate(&without(request(), "action"), "Request", false), vec!["action: missing".to_string()]);
+        let other = with(request(), "action", json!("format_disk"));
+        assert_eq!(validate(&other, "Request", false),
+            vec!["action: \"format_disk\" is not one of run_tool, import_package".to_string()]);
+    }
+
+    #[test]
+    fn manifests() {
+        // rule M18: an absolute path with "/" ending in /manifest.json
+        for good in ["C:/x/manifest.json", "/x/manifest.json", "//server/share/x/manifest.json", "c:/manifest.json"] {
+            assert_eq!(validate(&with(package_request(), "manifest", json!(good)), "Request", true), Vec::<String>::new());
+        }
+        for bad in ["x/manifest.json", "C:\\x\\manifest.json", "C:/x/", "C:/x/other.json", "C:x/manifest.json", "manifest.json", ""] {
+            let errors = validate(&with(package_request(), "manifest", json!(bad)), "Request", false);
+            assert!(errors.iter().any(|e| e.starts_with("manifest: expected an absolute path")), "{bad}: {errors:?}");
         }
     }
 
@@ -469,8 +578,9 @@ mod tests {
         let extra = with(request(), "future_field", json!(1));
         assert_eq!(validate(&extra, "Request", false), Vec::<String>::new());
         assert!(!validate(&extra, "Request", true).is_empty());
-        let wrong = with(request(), "format", json!("dazblender-mailbox"));
-        assert!(!validate(&wrong, "Request", false).is_empty());
+        for old in ["dazblender-mailbox", "dazblender-mcp-mailbox"] {
+            assert!(!validate(&with(request(), "format", json!(old)), "Request", false).is_empty(), "{old}");
+        }
     }
 
     #[test]
@@ -564,7 +674,7 @@ mod tests {
             .unwrap()
             .iter()
             .filter(|f| f.name != "busy_reason")
-            .map(|f| Field { name: f.name, kind: f.kind, required: f.required, values: f.values })
+            .map(|f| Field { name: f.name, kind: f.kind, need: f.need, values: f.values })
             .collect();
         let check = |strict| {
             let mut errors = Vec::new();
@@ -589,12 +699,12 @@ mod tests {
     #[test]
     fn errors_quote_values_as_json() {
         let reply = json!({"format": "x", "format_version": "0.1", "id": "a", "created": "2026-12-10T00:00:00Z",
-            "program": {"app": "Blender", "app_version": "5.3", "plugin_version": "0.2.0"}, "pid": 1, "ok": true,
+            "action": "run_tool", "program": {"app": "Blender", "app_version": "5.3", "plugin_version": "0.2.0"}, "pid": 1, "ok": true,
             "content": [{"type": "image", "file": "../x.png", "mime_type": "image/png"}], "error": null,
             "seconds": 0.1, "extra": 1});
         assert_eq!(
             validate(&reply, "Reply", true),
-            vec!["format: \"x\" is not one of dazblender-mcp-mailbox".to_string(), "extra: unknown field".to_string(),]
+            vec!["format: \"x\" is not one of ropeway-mailbox".to_string(), "extra: unknown field".to_string(),]
         );
     }
 }

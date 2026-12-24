@@ -7,7 +7,7 @@ throwaway profile, enable both, then listen as a user's Blender would.
 
 Started by the Blender drivers of plan items 5a to 5d (`cargo xtask accept blender 5a`, xtask/src/accept/blender5.rs) and
 the Daz checks that start a Blender (xtask/src/accept/daz12.rs, daz19.rs) only: they set a temporary
-BLENDER_USER_RESOURCES, a scratch DBB_MAILBOX and ROPEWAY_BRIDGE_REPO; this script refuses to install anywhere else:
+BLENDER_USER_RESOURCES, a scratch ROPEWAY_MAILBOX and ROPEWAY_BRIDGE_REPO; this script refuses to install anywhere else:
   blender --factory-startup --no-window-focus --python item5a_scene.py
 ROPEWAY_TEST_DIR is this Blender's folder in the run. A test timer plays the user through trigger files in that folder:
 `allow-python` clicks the sidebar switch, `stop` quits Blender.
@@ -38,9 +38,9 @@ def install():
     throwaway = os.environ.get("BLENDER_USER_RESOURCES")
     if not throwaway or not user.startswith(os.path.normcase(os.path.abspath(throwaway))):
         raise RuntimeError(f"refusing to install outside a throwaway profile: {user}")
-    mailbox = os.environ.get("DBB_MAILBOX", "")
-    if not mailbox.startswith(DIR):
-        raise RuntimeError(f"DBB_MAILBOX must be a scratch folder of this run, not {mailbox!r}")
+    mailbox = os.environ.get("ROPEWAY_MAILBOX", "")
+    if not os.path.normcase(os.path.abspath(mailbox)).startswith(os.path.normcase(os.path.join(ROOT, "work", ""))):
+        raise RuntimeError(f"ROPEWAY_MAILBOX must be a scratch folder of this run, not {mailbox!r}")
     repo = bpy.utils.user_resource("EXTENSIONS", path="user_default", create=True)
     # the repository's extension, assembled by cargo xtask (plan item 36)
     subprocess.run(["cargo", "xtask", "build-blender-ext", "--out", repo], cwd=ROOT, check=True)

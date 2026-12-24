@@ -13,7 +13,7 @@
 //! the check `accept daz-check 2`:
 //!   tools  every read tool through MCP against what Daz reads itself; raw script refused while off
 //!   raw    the switch on: value, print, errors, undo step, an Iray render with a second call meanwhile
-//!   off    DBMCP_LISTEN=0: no presence, nothing claimed
+//!   off    ROPEWAY_LISTEN=0: no presence, nothing claimed
 //!   modal  without -noPrompt, a modal dialog: busy, its title, text and buttons in the presence and the refusal (plan
 //!          item 21), nothing claimed, working again afterwards
 //!   cursor another script pumps events, then holds the busy cursor: a call comes back, then busy, nothing claimed
@@ -34,7 +34,7 @@ use crate::live::{
     truthy, wait_until, write_json,
 };
 use crate::util;
-use dbmcp_mailbox::mailbox::{self, Fate};
+use dazblender_mailbox::mailbox::{self, Fate};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -62,7 +62,7 @@ fn log_lines(mode: &str, version: &str) -> Vec<String> {
         "tools" => vec![format!("DazBlenderMCP: plugin {version} started"), listening,
             "DazBlenderMCP: stopped listening".into()],
         "raw" => vec![listening, "raw DAZ Script for AI clients turned on".into()],
-        "off" => vec![format!("DazBlenderMCP: plugin {version} started, not listening (DBMCP_LISTEN=0)")],
+        "off" => vec![format!("DazBlenderMCP: plugin {version} started, not listening (ROPEWAY_LISTEN=0)")],
         _ => vec![listening],
     }
 }
@@ -175,7 +175,7 @@ fn run_one(mode: &str, repo_scripts: bool) -> Value {
     check("Daz log lines", missing.is_empty(), json!(missing));
     let ours: Vec<&str> = log.lines().filter(|l| l.contains("DazBlenderMCP")).take(20).collect();
     out["log_lines"] = json!(ours);
-    let root = run.join("dbmcp-mailbox");
+    let root = run.join("dazblender-mailbox");
     let pid = get(&summary, "dazPid");
     let presence = root.join("presence").join(format!("daz-{}.json", py_str(&pid)));
     if mode != "off" && !killed {
@@ -677,7 +677,7 @@ fn mode_cursor(c: &mut DazCheck) {
 }
 
 fn mode_off(c: &mut DazCheck) {
-    // rule D1: DBMCP_LISTEN=0 writes no presence and claims nothing
+    // rule D1: ROPEWAY_LISTEN=0 writes no presence and claims nothing
     let done = wait_until(|| c.run.join("done.json").exists().then_some(()), 60.0, 0.1).is_some();
     sleep(5.0); // the plugin's first ticks would have written its presence by now
     let listing = match fs::read_dir(&c.root) {

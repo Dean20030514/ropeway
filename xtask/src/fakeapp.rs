@@ -11,8 +11,8 @@
 
 use crate::fake::{self, TOOLS, program};
 use crate::util::{self, take_flag, take_value};
-use dbmcp_mailbox::listener::{Aborted, Busy, Call, Listener, Outcome};
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::{Aborted, Busy, Call, Listener, Outcome};
+use dazblender_mailbox::mailbox;
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

@@ -12,7 +12,7 @@
 
 mod common;
 
-use dbmcp_mailbox::text;
+use dazblender_mailbox::text;
 
 #[allow(dead_code)]
 #[path = "../src/catalog.rs"]

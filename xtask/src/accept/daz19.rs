@@ -15,7 +15,7 @@
 //! ..\bridge; --bridge-scripts, and the check's Blenders assemble its extension into their throwaway
 //! profiles), never from the Ferry installed in the user's real setup. The run goes through daz-run (instance McItem19,
 //! removed afterwards) with tests/daz/item19_scene.dsa and the check `accept daz-check 19`, which starts the Blenders
-//! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation and its own DBB_MAILBOX).
+//! (each in a throwaway profile on the run's mailbox, with crate::live::blender's isolation).
 //! Content is read from the user's content library, never written there; every package is in the run folder.
 //! Afterwards, with Daz closed: the scene script cleared the scene, the real Daz profile and DazScriptServer's settings
 //! and token file are unchanged, the instance folder and key are gone, and nothing in a content directory Daz mapped
@@ -516,8 +516,7 @@ fn start(c: &mut DazCheck, s: &mut S19) -> Step {
     let mut insts = Vec::new();
     for (k, version) in s.versions.clone().iter().enumerate() {
         let tag = format!("window-{version}");
-        s.run.env = vec![("DBB_MAILBOX".into(), s.run.dir.join(&tag).join("dbb-mailbox").into()),
-            ("ROPEWAY_BRIDGE_REPO".into(), OsString::from(&s.bridge_repo))];
+        s.run.env = vec![("ROPEWAY_BRIDGE_REPO".into(), OsString::from(&s.bridge_repo))];
         let inst = s.run.launch(version, &tag, &root, false, &[], k as u32);
         s.procs.lock().unwrap().push(Arc::clone(&inst.proc));
         insts.push(inst);

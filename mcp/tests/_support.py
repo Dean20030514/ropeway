@@ -118,15 +118,15 @@ def listener(root, app="daz", pid=4242, tools=None, plugin_version=None, **kw):
 
 
 # ---------------------------------------------------------------- the server's side of the mailbox, for the tests
-# Written from protocol/SPEC.md (M2, M4, M6, M8, M11), not with mailbox.pyd: the extension's module only listens
+# Written from spec/MAILBOX.md (M2, M4, M6, M8, M11), not with mailbox.pyd: the extension's module only listens
 # (plan item 61), and a test that writes the files itself also checks that the listener reads what the rules say.
 
-FORMAT, FORMAT_VERSION = "dazblender-mcp-mailbox", "0.1"  # M3; the Records tables of SPEC.md
+FORMAT, FORMAT_VERSION = "ropeway-mailbox", "0.1"  # M3; the Records tables of MAILBOX.md
 STALE_S = 20.0  # M6
 
 
 def utc(t=None):
-    """UTC time `t` (default now) as SPEC.md's `time`: ISO 8601 with milliseconds and Z."""
+    """UTC time `t` (default now) as MAILBOX.md's `time`: ISO 8601 with milliseconds and Z."""
     t = time.time() if t is None else t
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % (int(t * 1000) % 1000)
 
@@ -150,8 +150,8 @@ def send(root, tool, arguments=None, app="daz", pid=4242, timeout_s=30.0):
     request_id = uuid.uuid4().hex
     write_json(os.path.join(inbox_path(root, app, pid), request_id + ".json"), {
         "format": FORMAT, "format_version": FORMAT_VERSION, "id": request_id, "created": utc(now),
-        "deadline": utc(now + timeout_s), "sender": SERVER, "sender_pid": os.getpid(), "tool": tool,
-        "arguments": arguments or {}})
+        "sender": SERVER, "sender_pid": os.getpid(), "action": "run_tool", "deadline": utc(now + timeout_s),
+        "tool": tool, "arguments": arguments or {}})
     return request_id
 
 

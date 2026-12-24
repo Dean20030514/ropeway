@@ -24,5 +24,6 @@ doctest = false
 # ship 3.13.13), so one module serves every Python from 3.13 on
 [dependencies]
 dbb-format = { path = "../dbb-format" }
+dazblender-mailbox = { path = "../../../crates/mailbox" }
 pyo3 = { version = "0.30.1", features = ["abi3-py313"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

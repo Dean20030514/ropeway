@@ -19,10 +19,10 @@ use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// Python's truth value (dbmcp_mailbox::text, shared with the server).
-pub use dbmcp_mailbox::text::truthy;
+/// Python's truth value (dazblender_mailbox::text, shared with the server).
+pub use dazblender_mailbox::text::truthy;
 /// A read tool's result as rule S20 leaves it, and the flags it leaves out at their usual value: the server's own.
-pub use dbmcp_mailbox::text::{USUALLY_FALSE, USUALLY_TRUE, lean};
+pub use dazblender_mailbox::text::{USUALLY_FALSE, USUALLY_TRUE, lean};
 
 /// A number as Python reads it (True is 1).
 fn number(v: &Value) -> Option<f64> {

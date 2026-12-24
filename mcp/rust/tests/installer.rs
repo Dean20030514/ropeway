@@ -13,8 +13,8 @@
 mod common;
 
 use common::{EXE, Fake, TempDir, VERSION, fake, repo};
-use dbmcp_mailbox::listener::Listener;
-use dbmcp_mailbox::mailbox;
+use dazblender_mailbox::listener::Listener;
+use dazblender_mailbox::mailbox;
 use serde_json::{Map, Value, json};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, FileTimes, OpenOptions};
@@ -256,7 +256,8 @@ fn stub_bin(dirs: &mut Vec<TempDir>) -> PathBuf {
 #[derive(Clone)]
 struct Env(Vec<(String, OsString)>);
 
-const DROP: [&str; 6] = ["CODEX_HOME", "DSH_HOME", "DBMCP_MAILBOX", "CLAUDE_CONFIG_DIR", "BLENDER_USER_RESOURCES", "PATH"];
+const DROP: [&str; 8] = ["CODEX_HOME", "DSH_HOME", "ROPEWAY_MAILBOX", "DBMCP_MAILBOX", "DBB_MAILBOX", "CLAUDE_CONFIG_DIR",
+    "BLENDER_USER_RESOURCES", "PATH"];
 
 impl Env {
     fn get(&self, key: &str) -> PathBuf {

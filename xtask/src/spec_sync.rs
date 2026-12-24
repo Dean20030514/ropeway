@@ -3,15 +3,16 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see mcp/LICENSE-EXCEPTION.txt and bridge/LICENSE-EXCEPTION.txt.
 
-//! mcp's protocol/SPEC.md and its tests must say the same thing: every numbered rule is covered by a test that names it
-//! (the word rule, then the number). Ported from tests/test_spec_sync.py (plan item 37). The record tables are
-//! checked against the mailbox crate's RECORDS by its own test (crates/mailbox/src/records.rs
+//! The root's spec/MAILBOX.md, mcp's protocol/SPEC.md and their tests must say the same thing: every numbered rule is
+//! covered by a test that names it (the word rule, then the number). Ported from tests/test_spec_sync.py (plan item
+//! 37). The record tables are checked against the mailbox crate's RECORDS by its own test (crates/mailbox/src/records.rs
 //! `records_match_the_spec`).
 //!
 //! The tests looked at: the Python unit tests (tests/test_*.py), the live checks in an isolated Daz Studio or Blender
-//! (tests/daz/, tests/blender/ and, ported to Rust, this crate's src/accept/: D1, D2, B1, B2, B4 need the program), and the
+//! (tests/daz/, tests/blender/ and, ported to Rust, this crate's src/accept/: D1, D2, B1, B2, B4 need the program; for the
+//! package transfers M18 and M19 also Ferry's, bridge's tests/blender/ and src/accept/bridge/), and the
 //! Rust unit tests, the part of each file under rust/src and the root's crates/mailbox/src from `#[cfg(test)]` on, with
-//! the Rust integration tests (rust/tests/) whole.
+//! the Rust integration tests (rust/tests/, crates/mailbox/tests/) whole.
 
 use crate::util;
 use std::collections::BTreeSet;
@@ -83,28 +84,33 @@ fn files_in(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<PathBuf> {
 
 /// Every rule a test names.
 fn rules_tested(root: &Path) -> BTreeSet<String> {
-    let tests = root.join("tests");
+    let (tests, mailbox) = (root.join("tests"), util::root().join("crates").join("mailbox"));
     let mut texts = Vec::new();
     let python = files_in(&tests, |n| n.starts_with("test_") && n.ends_with(".py"));
     let live = ["daz", "blender"].iter().flat_map(|d| files_in(&tests.join(d), |n| n.ends_with(".py")));
-    for path in python.into_iter().chain(live) {
+    let ferry = files_in(&util::bridge().join("tests").join("blender"), |n| n.ends_with(".py"));
+    for path in python.into_iter().chain(live).chain(ferry) {
         texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
     }
-    for dir in [root.join("rust").join("src"), util::root().join("crates").join("mailbox").join("src")] {
+    for dir in [root.join("rust").join("src"), mailbox.join("src")] {
         for path in files_in(&dir, |n| n.ends_with(".rs")) {
             let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             texts.push(text.find("#[cfg(test)]").map(|i| text[i..].to_string()).unwrap_or_default());
         }
     }
     let accept = util::root().join("xtask").join("src").join("accept");
-    for path in files_in(&root.join("rust").join("tests"), |n| n.ends_with(".rs")).into_iter().chain(files_in(&accept, |n| n.ends_with(".rs"))) {
-        texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
+    for dir in [root.join("rust").join("tests"), mailbox.join("tests"), accept.join("bridge"), accept] {
+        for path in files_in(&dir, |n| n.ends_with(".rs")) {
+            texts.push(fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())));
+        }
     }
     texts.iter().flat_map(|t| rules_named(t)).collect()
 }
 
+/// Both specifications' text: the mailbox's rules (M) and the MCP side's (S, D, B).
 fn spec(root: &Path) -> String {
-    fs::read_to_string(root.join("protocol").join("SPEC.md")).expect("protocol/SPEC.md")
+    [util::root().join("spec").join("MAILBOX.md"), root.join("protocol").join("SPEC.md")]
+        .map(|path| fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).join("\n")
 }
 
 #[test]
@@ -116,7 +122,7 @@ fn every_rule_is_tested() {
     assert!(defined.len() >= 30, "{defined:?}");
     let tested = rules_tested(&root);
     assert_eq!(unique.difference(&tested).collect::<Vec<_>>(), Vec::<&String>::new(), "rules no test names");
-    assert_eq!(tested.difference(&unique).collect::<Vec<_>>(), Vec::<&String>::new(), "tests name rules SPEC.md does not have");
+    assert_eq!(tested.difference(&unique).collect::<Vec<_>>(), Vec::<&String>::new(), "tests name rules no specification has");
 }
 
 #[test]

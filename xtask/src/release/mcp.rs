@@ -21,11 +21,12 @@ use std::process::Command;
 const EXE: &str = "dbmcp.exe";
 /// dbmcp.exe and the Blender extension's mailbox.pyd (mcp plan item 42), with what their build scripts need.
 const SHIPPED: Shipped = Shipped {
-    crates: &["dbmcp", "dbmcp-pyd"],
+    crates: &["dbmcp", "dbmcp-pyd", "dazblender-mailbox-c"],
     build_dependencies: true,
-    without: "neither dbmcp.exe nor mailbox.pyd has",
-    intro: "dbmcp.exe and the Blender extension's mailbox.pyd are built from DazBlenderMCP's source\n\
-            (GPL-3.0-or-later, see LICENSE) with Rust's standard library and the crates below compiled into them.\n\
+    without: "none of dbmcp.exe, mailbox.pyd and the Daz plugin has",
+    intro: "dbmcp.exe, the Blender extension's mailbox.pyd and the Daz plugin's mailbox library are built from\n\
+            DazBlenderMCP's source (GPL-3.0-or-later, see LICENSE) with Rust's standard library and the crates below\n\
+            compiled into them.\n\
             Each is listed with its license expression and the text of the license it is distributed under here\n\
             (MIT where it offers MIT).\n",
 };
@@ -250,7 +251,7 @@ odd
             SHIPPED.notice_problems(&format!("{table}| DazBlenderBridge | GPL-3.0-or-later | x |\n"),
                 &[row("a-b", "1.0.2", "MIT OR Apache-2.0"), row("d", "2.0.0", "MIT")]),
             ["THIRD-PARTY-NOTICES.md lacks the crate d 2.0.0 (MIT)",
-             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which neither dbmcp.exe nor mailbox.pyd has"]
+             "THIRD-PARTY-NOTICES.md lists the crate c 0.1.0, which none of dbmcp.exe, mailbox.pyd and the Daz plugin has"]
         );
     }
 
@@ -267,8 +268,8 @@ odd
     }
 
     /// cargo metadata's shape for: dbmcp -> serde_json (normal) -> itoa; -> cc (build); -> a dev-dependency; ->
-    /// the workspace's mailbox crate -> memchr; dbmcp-pyd -> pyo3 and the mailbox crate; the workspace's xtask,
-    /// which neither uses.
+    /// the workspace's mailbox crate -> memchr; dbmcp-pyd -> pyo3 and the mailbox crate; the plugin's mailbox library ->
+    /// the mailbox crate and zmij; the workspace's xtask, which none of them uses.
     #[test]
     fn the_crates_are_what_dbmcp_is_built_from() {
         let pkg = |id: &str, name: &str| {
@@ -277,11 +278,11 @@ odd
         };
         let dep = |pkg: &str, kind: Value| serde_json::json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
         let meta = serde_json::json!({
-            "workspace_members": ["dbmcp", "mailbox", "pyd", "xtask"],
+            "workspace_members": ["dbmcp", "mailbox", "pyd", "library", "xtask"],
             "packages": [pkg("dbmcp", "dbmcp"), pkg("xtask", "xtask"), pkg("json", "serde_json"), pkg("itoa", "itoa"),
                          pkg("dev", "devonly"), pkg("cc", "cc"), pkg("only", "xtask-only"),
-                         pkg("mailbox", "dbmcp-mailbox"), pkg("memchr", "memchr"), pkg("pyd", "dbmcp-pyd"),
-                         pkg("pyo3", "pyo3")],
+                         pkg("mailbox", "dazblender-mailbox"), pkg("memchr", "memchr"), pkg("pyd", "dbmcp-pyd"),
+                         pkg("pyo3", "pyo3"), pkg("library", "dazblender-mailbox-c"), pkg("zmij", "zmij")],
             "resolve": {"root": null, "nodes": [
                 {"id": "dbmcp", "deps": [dep("json", Value::Null), dep("dev", "dev".into()), dep("cc", "build".into()),
                                          dep("mailbox", Value::Null)]},
@@ -290,15 +291,16 @@ odd
                 {"id": "mailbox", "deps": [dep("memchr", Value::Null)]},
                 {"id": "pyd", "deps": [dep("pyo3", Value::Null), dep("mailbox", Value::Null)]}, {"id": "pyo3", "deps": []},
                 {"id": "itoa", "deps": []}, {"id": "dev", "deps": []}, {"id": "cc", "deps": []}, {"id": "only", "deps": []},
-                {"id": "memchr", "deps": []},
+                {"id": "memchr", "deps": []}, {"id": "zmij", "deps": []},
+                {"id": "library", "deps": [dep("mailbox", Value::Null), dep("zmij", Value::Null)]},
             ]},
         });
         let rows = crates_from(&meta, &SHIPPED).unwrap();
         let names: Vec<&str> = rows.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["cc", "itoa", "memchr", "pyo3", "serde_json"]);
+        assert_eq!(names, ["cc", "itoa", "memchr", "pyo3", "serde_json", "zmij"]);
         assert_eq!(rows[1].folder, Path::new("/src/itoa"));
         let mut no_pyd = meta.clone();
-        no_pyd["workspace_members"] = serde_json::json!(["dbmcp", "mailbox", "xtask"]);
+        no_pyd["workspace_members"] = serde_json::json!(["dbmcp", "mailbox", "library", "xtask"]);
         assert_eq!(crates_from(&no_pyd, &SHIPPED).unwrap_err(), "cargo metadata has no dbmcp-pyd");
     }
 

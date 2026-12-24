@@ -88,7 +88,7 @@ def main():
     link = importlib.import_module(_ext.MODULE + ".link")
     prefs = bpy.context.preferences.addons[_ext.MODULE].preferences
     prefs.content_dir = content
-    os.environ["DBB_MAILBOX"] = mailbox  # link.mailbox_root(): no mailbox preference since plan item 12.3
+    os.environ["ROPEWAY_MAILBOX"] = mailbox  # link.mailbox_root(): no mailbox preference since plan item 12.3
     scene = bpy.context.scene
     root = fig.root["id"] + "/"
     own_bones = [n for n in fig.slider_bones if fig.bones[n][0].startswith(root)]
@@ -224,7 +224,7 @@ def main():
                                          scene_range=True, send=True)
     last = link.last_sent()
     request = last.get("request")
-    request_file = os.path.join(mailbox, "to-daz", request["id"] + ".json") if request else None
+    request_file = os.path.join(mailbox, "inbox", "daz", request["id"] + ".json") if request else None
     with open(os.path.join(out_dir, "native-mailbox", "manifest.json"), encoding="utf-8") as f:
         sent_timeline = json.load(f).get("timeline")
     info["mailbox"] = {"operator": sorted(op), "state": last.get("state"), "text": last.get("text"),

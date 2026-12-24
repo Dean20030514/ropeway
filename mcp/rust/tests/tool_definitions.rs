@@ -18,7 +18,7 @@
 mod common;
 
 use common::truthy;
-use dbmcp_mailbox::mailbox::APPS;
+use dazblender_mailbox::mailbox::APPS;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;

@@ -3,13 +3,13 @@
 // Copyright (C) 2026 Dean20030514 and Ferry contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-// Plan item 19.2, Iray side: renders the shots of tests/daz/make_light_job.py (a grey plane lit by one light, the
+// Plan item 19.2, Iray side: renders the shots of `accept make-job light` (a grey plane lit by one light, the
 // dome, an emitting plate, the tone mapper's settings) and writes truth.json (per shot: the image, the camera's world
 // matrix, every property as Daz read it back, each light's world matrix) for tests/blender/light_compare.py. No Daz
-// content is loaded but Daz's own Iray Uber shader preset. With job.export (make_light_job.py --accept) each shot is
-// also exported as a package (pkg-<shot>: the camera, the lights, the plate when it emits, the environment and the
+// content is loaded but Daz's own Iray Uber shader preset. With job.export (`accept make-job light --accept`) each shot
+// is also exported as a package (pkg-<shot>: the camera, the lights, the plate when it emits, the environment and the
 // tone mapper), the plane left out: tests/blender/light_compare.py imports it and renders it in Cycles.
-// Run: python -I tests/daz/make_light_job.py work/light-job, then
+// Run: cargo xtask accept make-job light work/light-job, then
 // cargo xtask daz-run --script tests\daz\light_compare.dsa --instance Light --job work\light-job\job.json --timeout 3600
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();

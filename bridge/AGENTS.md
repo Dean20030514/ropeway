@@ -140,7 +140,8 @@ tools from this folder: it is what makes a command both sides have work on Ferry
 - 2026-12-17 (plan item 29, history.md "已答复" 46): `src/dbb_format` moves to Rust in four batches (29.1-29.4): a pure
   crate `crates/dbb-format` and a PyO3 module `crates/dbb-format-py` (the only crate allowed `pyo3`). The compiled
   module goes straight into the extension's package folder (Windows `.pyd` and Linux `.abi3.so` in one zip), not as a
-  wheel. Python names and module paths stay. `tests/daz/*.py` and the top-level drivers are not part of it.
+  wheel. Python names and module paths stay. `tests/daz/*.py` and the top-level drivers are not part of it (they became
+  `cargo xtask accept` on 2026-12-23, root plan item 68.3).
 
 ## Read on demand
 

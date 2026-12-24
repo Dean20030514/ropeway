@@ -543,7 +543,7 @@ pub const RECIPE_VERSION: i64 = 3;
 /// Daz's reflectivity sliders (0-1) are MDL normal reflectances up to 0.08 (pbr_skin.mdl specularlevel's hard range;
 /// Iray Uber's 0.5 is 4 %, the Principled BSDF's 0.5 at IOR 1.5)
 pub const REFLECTIVITY_F0: f64 = 0.08;
-/// Measured (plan item 18.2, swatches of tests/daz/make_render_job.py): what Iray layers under a custom-curve
+/// Measured (plan item 18.2, swatches of `accept make-job render`): what Iray layers under a custom-curve
 /// specular layer (Uber glossy layer and top coat, PBRSkin dual lobe and top coat) is darker than Blender's layering
 /// (which takes off only what the layer reflects towards the viewer) by this share x weight x F90 per pass (1 - share
 /// x passes x weight x F90): once for light the base reflects, more for light that goes into a volume and comes

@@ -446,7 +446,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   their roots, and Daz's own rotation with a barycentric origin still leaves up to 0.2 cm. Binding each strand to its
   root's triangle (what the importer does) gives roots within 0.00005 cm (median), 0.015–0.043 cm (99%),
   0.075–0.36 cm (max); plan item 8.2's pose acceptance for dForce hair was relaxed for this (history.md "已答复" 11).
-- Strands against Iray (`tests/daz/make_render_job.py --set strands`, `tests/blender/render_compare.py`, run
+- Strands against Iray (`accept make-job render --set strands`, `tests/blender/render_compare.py`, run
   20261205-113712-Render; Iray 4–23 s a shot): with a Principled Hair BSDF (colour parametrisation) fed Daz's colour,
   Cycles shows Pixie light and see-through (hair region 2.92–3.51 of Iray) and the Mohawk red (1.24–1.26); EEVEE
   shows the Mohawk flat and bright (4.47–5.41: no occlusion between strands). The colour parametrisation means the
@@ -510,7 +510,7 @@ Blender safely is in `live-testing.md`. Notes marked "sibling" come from `..\..\
   too) as a `DzImageTexture` with gamma 0 (automatic); `setGamma(1.0)` sticks; `prop.setMap(tex)` then
   `prop.setValue(1)` shows the map with strength 1. Texture methods: `getFilename`, `getGamma`, `setGamma`,
   `getOriginalImageSize`, `getTempFilename`, `getGLTextureSize`.
-- Live acceptance: `tests/daz/make_render_job.py --set bake`, then `render_compare.dsa` (Genesis 9 at High
+- Live acceptance: `accept make-job render --set bake`, then `render_compare.dsa` (Genesis 9 at High
   Resolution, torso camera, sky dome; exports with the HD shape), `tests/blender/bake_live.py -- --run <run>` (sculpt,
   bake, Cycles renders, `job2.json`), `render_compare.dsa` with that `job2.json` (loads the package, renders), and
   `bake_live.py -- --run <run> --run2 <run2> --compose 1`.
@@ -928,7 +928,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
   and its scattering SSS Amount (chromatic mode: SSS Color) / distance, anisotropy SSS Direction; PBRSkin scatters
   -ln(SSS Color) / distance with its distances times 0.01 (cm to m); Uber's diffuse weight is 1 - translucency weight
   (Scatter Only) or (1 - weight) times the base intensity (Scatter & Transmit).
-- `make_render_job.py` cases: `g9-laura` (Genesis 9 + Laura G9 All MAT) and `g3f-genevieve7` (Genesis 3 Female +
+- `accept make-job render` cases: `g9-laura` (Genesis 9 + Laura G9 All MAT) and `g3f-genevieve7` (Genesis 3 Female +
   Genevieve 7 All Maps, in place of a Genesis 8 character: history.md "已答复" 6). Every case is rendered at base
   resolution, with a uniform dome (`uniform.hdr`, radiance 0.75) and no headlamp; shots: body (50 mm), face and eyes
   (85 mm), with Daz cameras that `render_compare.py` rebuilds in Blender.
@@ -941,7 +941,7 @@ removed the fitted clothing and brought its unfitted prop back at the scene root
 
 ## Iray materials in Blender (DS 6.26, Blender 5.2.5 and 5.3.1, plan item 18, `tests/blender/render_compare.py`)
 
-- Swatches (`make_render_job.py --set swatches`) separate what the recipe gets wrong: renders with every specular
+- Swatches (`accept make-job render --set swatches`) separate what the recipe gets wrong: renders with every specular
   layer off (nospec) and with the volume made absorbing (notrans) next to the full one; each renderer's pixels over its
   own dome. Numbers are Blender over Iray, Cycles/EEVEE.
 - Iray's bump scales with the map's pixel size: two stripe maps of 128 and 512 pixels over the same plate differed

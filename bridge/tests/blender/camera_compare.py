@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 19.1 acceptance 2, Blender side: import the package of a tests/daz/camera_compare.dsa run (made with
-`make_camera_job.py --export`) and render every shot in Cycles through the imported camera, against Iray's renders.
+`accept make-job camera --export`) and render every shot in Cycles through the imported camera, against Iray's renders.
 
 Run: cargo xtask blender-run --version all tests/blender/camera_compare.py -- --run work/daz-runs/<run>
 (set ROPEWAY_BLENDER_TIMEOUT=1500). Writes camera-compare-<version>.json and the Cycles renders (EXR) into the run.

@@ -15,13 +15,13 @@
 // A case with the "skin" check (plan item 18.1) also renders a cheek in close-up under the job's sky (iray-cheek.png),
 // and after the export the same again with every bump and normal map of the figure and its followers off
 // (iray-cheek-nobump.png; truth `detail`).
-// A job with `swatches` (plan item 18.1, make_render_job.py --set swatches) imports each swatch's OBJ, applies Daz's own
+// A job with `swatches` (18.1, `accept make-job render --set swatches`) imports each swatch's OBJ, applies Daz's own
 // Iray Uber or PBRSkin shader preset, sets its properties (each read back: a value Daz clamps or rounds fails the run;
 // limits are lifted where a value lies outside them, as character presets do), and for each variant (full, nospec,
 // notrans) renders every swatch that lists it on its own camera, under the uniform dome or the sky, then exports all
 // swatches: swatches/iray-<variant>-<swatch>.png, swatches/pkg-<variant>.
 // Everything is written into the run folder (work/, not committed): <case>/iray-<shot>.png, <case>/pkg, truth.json.
-// Prepare: python -I tests/daz/make_render_job.py work/render-job
+// Prepare: cargo xtask accept make-job render work/render-job
 // Run: cargo xtask daz-run --script tests\daz\render_compare.dsa --instance Render --job work\render-job\job.json --timeout 2400
 (function () {
     const dir = new DzFileInfo(getScriptFileName()).path();
@@ -401,7 +401,7 @@
         }
     });
 
-    // ---- plan item 18.1: swatches (job.swatches, from make_render_job.py --set swatches)
+    // ---- plan item 18.1: swatches (job.swatches, from `accept make-job render --set swatches`)
 
     function selectOnly(node) {
         Scene.selectAllNodes(false);

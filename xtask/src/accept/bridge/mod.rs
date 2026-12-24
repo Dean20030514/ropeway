@@ -12,12 +12,15 @@
 
 mod anim;
 mod apply_g9;
+mod camera_job;
 mod erc;
 mod evaluated;
 mod hd_order;
 mod jcm;
+mod job_files;
 mod jobs;
 mod light_fit;
+mod light_job;
 mod link;
 mod link_camera;
 mod link_g9;
@@ -28,6 +31,7 @@ mod probe;
 mod quick_dialog;
 mod real_daz;
 mod release;
+mod render_job;
 mod scale;
 mod shape_g9;
 mod sliders;
@@ -56,7 +60,8 @@ const USAGE: &str = "usage: cargo xtask accept <name> [options]   (in bridge\\)
       the release zip installed, used and removed, every location redirected (plan item 11 acceptances 3-5)
   make-job <job> <folder> [options]
       what a Daz run is given, generated (no Daz content), and its job.json: clothing-probe | undo
-      | load-probe <package with Genesis9> <folder> [<tag>]
+      | load-probe <package with Genesis9> <folder> [<tag>] | camera [--export] [--only <shot>,...]
+      | render [--set item5|hair|strands|all|bake|swatches] | light [--only <group>,...] [--followup | --accept]
   daz-check <check> <run folder> [options]
       what a Daz run left (work\\daz-runs\\<run>), also as daz-run --then-check <check>:
       load-g9 | link-g9 | jcm | load-graft | undo-clothing [--baseline <run>] | undo-timeline | probe

@@ -10,9 +10,10 @@
 //! - undo (tests/daz/undo_clothing.dsa, tests/daz/probe_undo.dsa): blender_to_daz packages for Genesis 9, `pkg` with a
 //!   pose preset of five bones and the skirt as clothing fitted to it and not saved, `pkg-cloth` with the clothing alone;
 //! - load-probe (tests/daz/probe_load.dsa, plan item 4): morphs and a pose preset for the Genesis 9 of a package, and
-//!   the loader variants, in a content folder Daz never maps.
+//!   the loader variants, in a content folder Daz never maps;
+//! - camera, light, render: camera_job.rs, light_job.rs, render_job.rs.
 
-use super::{slashes, usage, write_job};
+use super::{camera_job, light_job, render_job, slashes, usage, write_job};
 use dbb_format::num::{cos, sin};
 use dbb_format::value::Value as Record;
 use dbb_format::{Result, dson, package};
@@ -22,6 +23,9 @@ use std::path::{Path, PathBuf};
 
 pub fn main(args: Vec<String>) -> u8 {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["camera", ..] => camera_job::main(&args[1..]),
+        ["light", ..] => light_job::main(&args[1..]),
+        ["render", ..] => render_job::main(&args[1..]),
         ["clothing-probe", out] if !out.starts_with("--") => clothing_probe(&folder(out)),
         ["undo", out] if !out.starts_with("--") => undo(&folder(out)),
         ["load-probe", pkg, out] => load_probe(&folder(pkg), &folder(out), "A"),
@@ -31,7 +35,7 @@ pub fn main(args: Vec<String>) -> u8 {
 }
 
 /// `path` made absolute.
-fn folder(path: &str) -> PathBuf {
+pub fn folder(path: &str) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 

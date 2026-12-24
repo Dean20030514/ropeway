@@ -4,7 +4,7 @@
 
 """Plan item 8.3 acceptance, Blender to Daz: sculpted detail on Genesis 9 reaches Daz as a displacement map.
 
-Two steps around tests/daz/render_compare.dsa (job: python -I tests/daz/make_render_job.py <dir> --set bake):
+Two steps around tests/daz/render_compare.dsa (job: cargo xtask accept make-job render <dir> --set bake):
 
 1. --run <first Daz run>: imports the run's Genesis 9 package (High Resolution, HD shape on a "Daz HD" Multires
    modifier), renders Cycles through Daz's torso camera under the same sky (blender-before.png), sculpts rings of

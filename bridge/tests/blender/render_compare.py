@@ -42,7 +42,7 @@ of the renderer's dome:
   - negative controls for these: every skin material's base colour halved (skin and channel checks), the skin's bump
     distances and normal map strengths x CHARACTER_BUMP_CONTROL (detail), the eye controls above (eyes, lashes); each
     check that passes must fail under its control.
-Swatches (plan item 18.1, a run of make_render_job.py --set swatches): each swatch in each of its renders (full,
+Swatches (plan item 18.1, a run of `accept make-job render --set swatches`): each swatch in each of its renders (full,
 nospec: specular layers off, notrans: the volume made absorbing), mean RGB over the swatch, Blender over Iray, each
 divided by its renderer's dome (the uniform swatches' background):
   - diffuse and Scatter & Transmit swatches (full and notrans) and the specular swatches' nospec renders within
@@ -97,7 +97,7 @@ SKIN_MIN_PIXELS = 1500
 DIFFUSE_BOUNDS = {"CYCLES": (0.95, 1.05), "BLENDER_EEVEE": (0.85, 1.15)}
 SPEC_BOUNDS = {"CYCLES": (0.90, 1.10), "BLENDER_EEVEE": (0.85, 1.15)}
 THIN_SWATCH_BOUNDS = {"CYCLES": (0.90, 1.25), "BLENDER_EEVEE": (0.85, 1.15)}
-# what each swatch of tests/daz/make_render_job.py measures
+# what each swatch of `accept make-job render` measures
 DIFFUSE_SWATCHES = ("uber-diffuse", "uber-scatter-only", "uber-scatter-transmit", "uber-scatter-transmit-intensity")
 SPECULAR_SWATCHES = ("uber-glossy", "uber-glossy-half", "uber-topcoat", "uber-dual-lobe", "uber-glossy-rough",
                      "uber-glossy-bright", "pbrskin", "pbrskin-no-occlusion", "pbrskin-no-coat", "pbrskin-opaque")
@@ -193,7 +193,7 @@ def setup_scene(environment, size, device, keep_bounces=False):
 
 
 def sky_world(hdr, strength):
-    """The sky of make_render_job.py (sky.hdr) as a world, as tests/blender/bake_live.py builds it."""
+    """The sky of `accept make-job render` (sky.hdr) as a world, as tests/blender/bake_live.py builds it."""
     world = bpy.data.worlds.new("dbbSky")
     if world.node_tree is None:
         world.use_nodes = True

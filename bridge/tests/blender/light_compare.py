@@ -3,9 +3,9 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Plan item 19.2 acceptance 2, Blender side: for every shot of a tests/daz/light_compare.dsa run made with
-`make_light_job.py --accept`, import its package (camera, lights, plate, environment, tone mapper) into a fresh scene
-with the grey plane (Diffuse, the albedo Iray's plane has), render it in Cycles and compare with Iray's render, both
-linear (Iray's PNG under gamma 2.2; Cycles' EXR times 2^exposure, the exposure the import set).
+`accept make-job light --accept`, import its package (camera, lights, plate, environment, tone mapper) into a fresh
+scene with the grey plane (Diffuse, the albedo Iray's plane has), render it in Cycles and compare with Iray's render,
+both linear (Iray's PNG under gamma 2.2; Cycles' EXR times 2^exposure, the exposure the import set).
 
 Run: cargo xtask blender-run --version all tests/blender/light_compare.py -- --run work/daz-runs/<run>
 (set ROPEWAY_BLENDER_TIMEOUT=3600). Writes light-compare-<version>.json and the Cycles renders (EXR) into the run.
@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 from dbb_format import lights as L  # noqa: E402
 
-ALBEDO = 0.4956  # Iray's plane (work/light-fit.json "albedo"; make_light_job.ALBEDO)
+ALBEDO = 0.4956  # Iray's plane (work/light-fit.json "albedo"; light_job.rs ALBEDO)
 SAMPLES = 256
 CLIP = 0.85
 BRIGHT = 0.05

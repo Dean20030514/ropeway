@@ -3,7 +3,7 @@
 # Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 """Shared test setup: puts src/ on sys.path (tests run with `python -I`, which leaves it off). The check scripts of
-tests/daz (system Python) and tests/blender (Blender's, through _ext.py) import it too."""
+tests/blender (Blender's Python, through _ext.py) import it too."""
 
 import json
 import os

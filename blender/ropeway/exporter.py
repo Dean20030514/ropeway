@@ -19,7 +19,6 @@ import re
 import time
 
 import bpy
-from mathutils import Vector
 
 from . import bake, cameras as camera_export, hdshape, importer
 from .dbb_format import arkit, axes, dson, formula, package, pose, schema, sliders
@@ -229,14 +228,7 @@ EULER_MODES = ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX")
 def daz_channel_map(bone):
     """Daz rotation channel -> (Blender Euler index, sign) of a bone imported from Daz (Daz channel = sign * Euler
     angle): the importer's `channel_map`, worked out from the Daz orientation and the Blender rest frame."""
-    o = axes.quat_to_matrix([float(v) for v in bone["dbb_orientation"]])
-    rest_t = bone.matrix_local.to_3x3().transposed()
-    out = {}
-    for a, axis in enumerate("xyz"):
-        local = rest_t @ Vector(axes.vector_to_blender((o[0][a], o[1][a], o[2][a])))
-        idx = max(range(3), key=lambda i: abs(local[i]))
-        out[axis] = (idx, 1.0 if local[idx] > 0.0 else -1.0)
-    return out
+    return pose.rest_channel_map([float(v) for v in bone["dbb_orientation"]], bone.matrix_local.to_3x3())
 
 
 def moved_centres(context, arm):

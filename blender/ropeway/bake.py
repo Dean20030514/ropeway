@@ -6,7 +6,8 @@
 
 Detail sculpted on a Multires modifier above the base resolution cannot become a Daz morph (Daz's HD morphs, .dhdm,
 are not written). bake() measures it against a reference, along the reference's normals, and rasterizes it per
-material into 16-bit greyscale PNG maps that "Load from Blender" puts on the material's displacement:
+material into 16-bit greyscale PNG maps that "Load from Blender" puts on the material's displacement (the
+calculation is dbb_format.bake's):
 
 - the reference is Daz's own subdivided shape when the mesh carries the package's HD shape (the import's "Daz HD"
   modifier), so only what was sculpted in Blender goes into the maps; otherwise Blender's subdivision of the base
@@ -17,7 +18,6 @@ material into 16-bit greyscale PNG maps that "Load from Blender" puts on the mat
   their drivers.
 """
 
-import math
 import os
 import time
 
@@ -25,13 +25,11 @@ import bpy
 import numpy as np
 
 from . import hdshape
-from .dbb_format import hd, package, png, subd
+from .dbb_format import bake as B
+from .dbb_format import hd, package, subd
 
 DEFAULT_SIZE = 2048
 SIZES = (512, 1024, 2048, 4096)
-NOTHING_CM = 0.001  # a material whose detail stays below this has none (Genesis 9's HD shape comes back within 4e-5)
-DILATE_PX = 8  # pixels the maps are grown past the UV islands, against seams under mip-mapping
-SMALL_PX, MAX_SMALL_PX = 4, 16  # pixel boxes up to this size (at least 4, at most 16) are rasterized together
 
 
 class BakeError(Exception):
@@ -155,112 +153,6 @@ def _subdivided_reference(context, obj, mod, level):
     return points
 
 
-def vertex_normals(points, quads):
-    """Area-weighted unit vertex normals of a quad mesh."""
-    p = points.astype(np.float64)
-    fn = np.cross(p[quads[:, 2]] - p[quads[:, 0]], p[quads[:, 3]] - p[quads[:, 1]])
-    n = np.zeros_like(p)
-    for k in range(4):
-        for j in range(3):
-            n[:, j] += np.bincount(quads[:, k], weights=fn[:, j], minlength=len(p))
-    length = np.linalg.norm(n, axis=1)
-    length[length == 0.0] = 1.0
-    return n / length[:, None]
-
-
-# ------------------------------------------------------------------ rasterizing
-
-def _scatter(img, mask, x, y, a, b, c, va, vb, vc):
-    """Writes the values of the pixels (x, y) that lie in triangles a b c (pixel coordinates, one triangle per
-    pixel row of the arrays) by barycentric interpolation."""
-    area = (b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0])
-    with np.errstate(divide="ignore", invalid="ignore"):
-        wa = ((c[..., 0] - b[..., 0]) * (y - b[..., 1]) - (c[..., 1] - b[..., 1]) * (x - b[..., 0])) / area
-        wb = ((a[..., 0] - c[..., 0]) * (y - c[..., 1]) - (a[..., 1] - c[..., 1]) * (x - c[..., 0])) / area
-    wc = 1.0 - wa - wb
-    eps = -1e-6
-    inside = (wa >= eps) & (wb >= eps) & (wc >= eps) & np.isfinite(wa)
-    size = img.shape[0]
-    inside &= (x >= 0) & (x < size) & (y >= 0) & (y < size)
-    xi, yi = x[inside].astype(np.int64), y[inside].astype(np.int64)
-    img[yi, xi] = (wa * va + wb * vb + wc * vc)[inside]
-    mask[yi, xi] = True
-
-
-def rasterize(uv, values, size):
-    """(image, mask): values (per triangle corner, t x 3) interpolated over triangles given by their UVs (t x 3 x 2,
-    already within the tile) on a size x size image whose top row is v = 1; pixel centres are sampled."""
-    img = np.zeros((size, size), dtype=np.float32)
-    mask = np.zeros((size, size), dtype=bool)
-    px = np.empty(uv.shape, dtype=np.float64)
-    px[..., 0] = uv[..., 0] * size - 0.5
-    px[..., 1] = (1.0 - uv[..., 1]) * size - 0.5
-    lo = np.ceil(px.min(axis=1)).astype(np.int64)
-    hi = np.floor(px.max(axis=1)).astype(np.int64)
-    span = hi - lo + 1
-    keep = (span > 0).all(axis=1)
-    widest = span.max(axis=1)
-    # most triangles of a subdivided figure cover a few pixels: those go through numpy together, the rest one by one
-    k = int(min(MAX_SMALL_PX, max(SMALL_PX, np.percentile(widest[keep], 99)))) if keep.any() else SMALL_PX
-    small = keep & (widest <= k)
-    off = np.arange(k)
-    ox, oy = np.meshgrid(off, off)
-    ox, oy = ox.ravel(), oy.ravel()
-    idx = np.nonzero(small)[0]
-    chunk = max(1, 3000000 // (k * k))
-    for s in range(0, len(idx), chunk):
-        t = idx[s:s + chunk]
-        x = (lo[t, 0][:, None] + ox[None, :]).astype(np.float64)
-        y = (lo[t, 1][:, None] + oy[None, :]).astype(np.float64)
-        a, b, c = (px[t, k][:, None, :] for k in range(3))
-        va, vb, vc = (values[t, k][:, None] for k in range(3))
-        _scatter(img, mask, x, y, a, b, c, va, vb, vc)
-    for t in np.nonzero(keep & ~small)[0]:
-        x0, y0 = max(lo[t, 0], 0), max(lo[t, 1], 0)
-        x1, y1 = min(hi[t, 0], size - 1), min(hi[t, 1], size - 1)
-        if x1 < x0 or y1 < y0:
-            continue
-        y, x = np.mgrid[y0:y1 + 1, x0:x1 + 1].astype(np.float64)
-        _scatter(img, mask, x, y, *px[t], *values[t])
-    return img, mask
-
-
-def dilate(img, mask, steps=DILATE_PX):
-    """Grows the filled pixels outwards by `steps`, each new pixel the mean of its filled neighbours."""
-    img, mask = img.copy(), mask.copy()
-    for _ in range(steps):
-        total = np.zeros(img.shape, dtype=np.float64)
-        count = np.zeros(img.shape, dtype=np.int32)
-        pi = np.pad(np.where(mask, img, 0.0), 1)
-        pm = np.pad(mask, 1)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dx or dy:
-                    sl = (slice(1 + dy, pi.shape[0] - 1 + dy), slice(1 + dx, pi.shape[1] - 1 + dx))
-                    total += pi[sl]
-                    count += pm[sl]
-        grow = ~mask & (count > 0)
-        if not grow.any():
-            break
-        img[grow] = (total[grow] / count[grow]).astype(np.float32)
-        mask |= grow
-    return img, mask
-
-
-def nice_range(m):
-    """A round-ish limit above m (3 significant digits), so the range reads well in Daz."""
-    if m <= 0.0:
-        return 0.001
-    e = math.floor(math.log10(m)) - 2
-    return math.ceil(m / 10 ** e * 1.0001) * 10 ** e
-
-
-def encode(img, limit):
-    """16-bit grey values for displacements img (cm) in [-limit, limit]."""
-    g = np.rint((0.5 + img / (2.0 * limit)) * 65535.0)
-    return np.clip(g, 0, 65535).astype(">u2")
-
-
 # ------------------------------------------------------------------ bake
 
 def daz_material_name(mat, index):
@@ -316,35 +208,14 @@ def bake(context, obj, rig, size=DEFAULT_SIZE):
     if reference.shape != points.shape:
         raise BakeError(f"{obj.name}: the reference has {reference.shape[0]} points, the sculpt {points.shape[0]}")
     t_eval = time.monotonic()
-    normals = vertex_normals(reference, quads)
-    d = (points.astype(np.float64) - reference) * 100.0  # cm
-    h = (d * normals).sum(axis=1)
-    tangential = np.linalg.norm(d - h[:, None] * normals, axis=1)
+    max_cm, tangential_cm, baked, no_area = B.displacement(points, reference, quads, uv, mats, size)
     maps = []
-    for index in np.unique(mats):
-        sel = np.nonzero(mats == index)[0]
-        q = quads[sel]
-        hq = h[q]
-        peak = float(np.abs(hq).max())  # the map's values lie between its vertices' values
-        if peak < NOTHING_CM:
-            continue
-        luv = uv[sel].astype(np.float64)
-        tile = np.floor(np.median(luv.reshape(-1, 2), axis=0))
-        luv -= tile
-        tri_uv = np.concatenate([luv[:, [0, 1, 2]], luv[:, [0, 2, 3]]])
-        tri_h = np.concatenate([hq[:, [0, 1, 2]], hq[:, [0, 2, 3]]])
-        img, mask = rasterize(tri_uv, tri_h, size)
-        if not mask.any():
-            warnings.append(f"{obj.name}: material {index} has detail but no UV area to bake it into")
-            continue
-        img, mask = dilate(img, mask)
-        limit = nice_range(peak)
+    for index, limit, peak, pixels, data in baked:
         mat = obj.data.materials[index] if index < len(obj.data.materials) else None
-        maps.append({"material": daz_material_name(mat, index), "index": int(index), "limit_cm": limit,
-                     "max_cm": peak, "pixels": int(mask.sum()),
-                     "png": png.encode_gray16_raw(size, size, encode(img, limit).tobytes())})
+        maps.append({"material": daz_material_name(mat, index), "index": index, "limit_cm": limit, "max_cm": peak,
+                     "pixels": pixels, "png": data})
+    warnings += [f"{obj.name}: material {index} has detail but no UV area to bake it into" for index in no_area]
     return {"maps": maps, "level": level, "reference": kind, "size": size,
-            "max_cm": float(np.abs(h).max()) if len(h) else 0.0,
-            "tangential_cm": float(tangential.max()) if len(h) else 0.0,
+            "max_cm": max_cm, "tangential_cm": tangential_cm,
             "seconds": round(time.monotonic() - t0, 3), "evaluate_seconds": round(t_eval - t0, 3),
             "warnings": warnings}

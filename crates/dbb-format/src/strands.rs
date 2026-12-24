@@ -2,15 +2,21 @@
 // Copyright (C) 2026 Dean20030514 and Ropeway contributors
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
-//! The binary strand file of a Strands record (spec/FORMAT.md "Strands"; plan item 8.2).
+//! The binary strand file of a Strands record (spec/FORMAT.md "Strands"; plan item 8.2), and what Blender's curves
+//! need besides: radii, and each strand's place on the surface it moves with.
 //!
 //! Layout, little-endian, no header: `strand_count` uint32 point counts, `strand_count` uint32 material indices, then
 //! `point_count` x 3 float32 coordinates (Daz cm, Y up), strand after strand, root first.
 
 use crate::num::{self, Num};
-use crate::{Error, Result, slice_bounds};
+use crate::{Error, Result, buffers, slice_bounds};
+use std::array::from_fn;
 
 const MIN_POINTS: i64 = 2;
+/// Daz line widths are in millimetres.
+const LINE_WIDTH_TO_M: f64 = 0.001;
+/// What a length or a determinant below it counts as, so that nothing is divided by 0
+const EPS: f64 = 1e-12;
 
 /// A strand file's contents: point counts and material indices per strand, coordinates flat (x, y, z, x, ...).
 #[derive(Debug, Default, PartialEq)]
@@ -131,6 +137,148 @@ pub fn read(path: &str, file: &str, strand_count: i64, point_count: i64, n_mater
         return Err(Error::Strands(format!("{file}: {}", errors.join("; "))));
     }
     Ok(s)
+}
+
+/// The radius (metres) of every point: half the line width, from its strand's material's at the root to that at the tip.
+/// `widths`: a material's (root, tip) line widths in millimetres.
+pub fn radii(counts: &[u32], materials: &[u32], widths: &[[f64; 2]]) -> Result<Vec<f32>> {
+    let mut out = Vec::with_capacity(counts.iter().map(|&c| c as usize).sum());
+    for (&count, &material) in counts.iter().zip(materials) {
+        let [root, tip] = *widths.get(material as usize).ok_or_else(|| Error::Index("list index out of range".into()))?;
+        for i in 0..count {
+            let t = f64::from(i) / f64::from(count.max(2) - 1);
+            let width = root * (1.0 - t) + tip * t;
+            out.push((0.5 * width * LINE_WIDTH_TO_M) as f32);
+        }
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ strands on their surface
+
+pub type Vec3 = [f64; 3];
+/// The first three rows of a 4 x 4 matrix
+pub type Affine = [[f64; 4]; 3];
+
+/// The surface strands move with, at rest
+pub struct Surface<'a> {
+    /// x, y, z of each vertex, in the surface's own space
+    pub vertices: &'a [f32],
+    pub triangles: &'a [[i32; 3]],
+    pub to_world: Affine,
+}
+
+/// Where strands are on a surface
+#[derive(Debug, PartialEq)]
+pub struct Bound {
+    /// per strand: the vertices of the triangle its root is nearest to, one list per corner
+    pub corners: [Vec<i32>; 3],
+    /// per strand: the barycentric coordinates in it of the spot nearest to the root
+    pub barycentric: Vec<f32>,
+    /// per point: x, y, z in the triangle's frame (origin at that spot, X along the first edge, Z the face normal)
+    pub local: Vec<f32>,
+}
+
+/// Binds strands (`points` as in the file, Daz cm in world space) to `surface`; `to_object` brings Blender's world
+/// space into that of the curves. `nearest(vertices, triangles, roots)`, all in the curves' space, finds for each root
+/// the triangle it is nearest to and the spot in it (Blender's BVH tree).
+pub fn bind(
+    counts: &[u32],
+    points: &[f32],
+    to_object: &Affine,
+    surface: &Surface,
+    nearest: impl FnOnce(&[Vec3], &[[i32; 3]], &[Vec3]) -> Result<Vec<(usize, Vec3)>>,
+) -> Result<Bound> {
+    let vertices: Vec<Vec3> = surface
+        .vertices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|v| place(to_object, place(&surface.to_world, v.map(f64::from))))
+        .collect();
+    let points: Vec<f64> = points.iter().map(|&x| f64::from(x)).collect();
+    let points: Vec<Vec3> = buffers::points_to_blender(&points).as_chunks::<3>().0.iter().map(|&p| place(to_object, p)).collect();
+    let mut strands = Vec::with_capacity(counts.len());
+    let mut rest = &points[..];
+    for &count in counts {
+        let (strand, after) = rest
+            .split_at_checked(count as usize)
+            .filter(|(strand, _)| !strand.is_empty())
+            .ok_or_else(|| Error::Strands("the points do not fit the point counts".into()))?;
+        strands.push(strand);
+        rest = after;
+    }
+    let roots: Vec<Vec3> = strands.iter().map(|s| s[0]).collect();
+    let found = nearest(&vertices, surface.triangles, &roots)?;
+    if found.len() != strands.len() {
+        return Err(Error::Value(format!("{} spots for {} strands", found.len(), strands.len())));
+    }
+
+    let mut out = Bound {
+        corners: from_fn(|_| Vec::with_capacity(strands.len())),
+        barycentric: Vec::with_capacity(3 * strands.len()),
+        local: Vec::with_capacity(3 * points.len()),
+    };
+    let outside = || Error::Index("list index out of range".into());
+    for (strand, (index, spot)) in strands.iter().zip(found) {
+        let triangle = *surface.triangles.get(index).ok_or_else(outside)?;
+        let mut at = [[0.0; 3]; 3];
+        for ((corner, list), v) in at.iter_mut().zip(&mut out.corners).zip(triangle) {
+            *corner = *usize::try_from(v).ok().and_then(|v| vertices.get(v)).ok_or_else(outside)?;
+            list.push(v);
+        }
+        let weights = barycentric(spot, at);
+        let [a, b, c] = at;
+        let origin: Vec3 = from_fn(|k| weights[0] * a[k] + weights[1] * b[k] + weights[2] * c[k]);
+        let frame = frame(at);
+        out.barycentric.extend(weights.map(|w| w as f32));
+        for p in *strand {
+            let d = minus(*p, origin);
+            out.local.extend(frame.map(|axis| dot(d, axis) as f32));
+        }
+    }
+    Ok(out)
+}
+
+fn place(m: &Affine, p: Vec3) -> Vec3 {
+    from_fn(|k| 0.0 + p[0] * m[k][0] + p[1] * m[k][1] + p[2] * m[k][2] + m[k][3])
+}
+
+fn minus(a: Vec3, b: Vec3) -> Vec3 {
+    from_fn(|k| a[k] - b[k])
+}
+
+/// From 0.0 on, so that it is never -0.0
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    0.0 + a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(a: Vec3) -> Vec3 {
+    let length = dot(a, a).sqrt().max(EPS);
+    a.map(|x| x / length)
+}
+
+/// The axes of a triangle: X along its first edge, Y, Z its normal. The nodes of blender/ropeway/hair.py work out the
+/// same from the surface as it moves.
+fn frame([a, b, c]: [Vec3; 3]) -> [Vec3; 3] {
+    let edge = minus(b, a);
+    let z = unit(cross(edge, minus(c, a)));
+    let x = unit(edge);
+    [x, cross(z, x), z]
+}
+
+fn barycentric(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let (ab, ac, ap) = (minus(b, a), minus(c, a), minus(p, a));
+    let (d00, d01, d11) = (dot(ab, ab), dot(ab, ac), dot(ac, ac));
+    let (d20, d21) = (dot(ap, ab), dot(ap, ac));
+    let area = d00 * d11 - d01 * d01;
+    let area = if area.abs() < EPS { EPS } else { area };
+    let (v, w) = ((d11 * d20 - d01 * d21) / area, (d00 * d21 - d01 * d20) / area);
+    [1.0 - v - w, v, w]
 }
 
 #[cfg(test)]

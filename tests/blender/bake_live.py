@@ -182,6 +182,16 @@ def rings(points, normals, cam):
     return h
 
 
+def vertex_normals(points, quads):
+    """Area-weighted unit normals, as dbb_format.bake's."""
+    p = points.astype(np.float64)
+    fn = np.cross(p[quads[:, 2]] - p[quads[:, 0]], p[quads[:, 3]] - p[quads[:, 1]])
+    n = np.zeros_like(p)
+    np.add.at(n, quads.ravel(), np.repeat(fn, 4, axis=0))
+    length = np.linalg.norm(n, axis=1, keepdims=True)
+    return n / np.where(length == 0.0, 1.0, length)
+
+
 def reshape_to(obj, mod, points):
     me = bpy.data.meshes.new("target")
     me.vertices.add(len(points))
@@ -242,7 +252,7 @@ def step_bake(run, args):
         m.show_viewport = m.type == "ARMATURE" or m == mod
     mod.levels = mod.total_levels
     points, quads, uv, mats = bake._evaluate(bpy.context, mesh)
-    normals = bake.vertex_normals(points, quads)
+    normals = vertex_normals(points, quads)
     world = np.array(mesh.matrix_world)  # rotation and translation only (Daz figures are not scaled)
     h = rings(points @ world[:3, :3].T + world[:3, 3], normals @ world[:3, :3].T, cam)
     reshape_to(mesh, mod, points + (h / 100.0)[:, None] * normals)

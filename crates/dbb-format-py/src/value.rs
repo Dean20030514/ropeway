@@ -182,3 +182,15 @@ pub(crate) fn to_py<'py>(
 pub(crate) fn buffer<'py>(py: Python<'py>, a: &Arr) -> PyResult<Bound<'py, PyAny>> {
     Ok(Bound::new(py, Buffer::new(a.clone()))?.into_any())
 }
+
+/// A record with only the fields a function reads (a missing one stays missing); anything but a dict whole
+pub(crate) fn record_of(o: &Bound<'_, PyAny>, keys: &[&str]) -> PyResult<Value> {
+    let Ok(d) = o.cast::<PyDict>() else { return to_value(o) };
+    let mut out = Dict::new();
+    for k in keys {
+        if let Some(v) = d.get_item(k)? {
+            out.insert(*k, to_value(&v)?);
+        }
+    }
+    Ok(Value::Dict(out))
+}

@@ -54,12 +54,6 @@ fn transform_point<'py>(py: Python<'py>, m: &Bound<'py, PyAny>, p: &Bound<'py, P
     num_tuple(py, &A::transform_point(&m, q))
 }
 
-/// Unit quaternion [w, x, y, z] to a 4x4 rotation matrix (row-major, column vectors).
-#[pyfunction]
-fn quat_to_matrix<'py>(py: Python<'py>, q: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    matrix_list(py, &A::quat_to_matrix(nums(q)?))
-}
-
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "axes")?;
     m.add("__doc__", "Daz (cm, Y up) and Blender (m, Z up) axes.")?;
@@ -71,6 +65,5 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(matrix_to_blender, &m)?)?;
     m.add_function(wrap_pyfunction!(matrix_to_daz, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_point, &m)?)?;
-    m.add_function(wrap_pyfunction!(quat_to_matrix, &m)?)?;
     Ok(m)
 }

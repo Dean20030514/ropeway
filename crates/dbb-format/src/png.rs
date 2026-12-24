@@ -39,17 +39,11 @@ pub fn encode_gray16(width: i64, height: i64, values: &[u16]) -> Result<Vec<u8>>
     encode_gray16_raw(width, height, &raw)
 }
 
-/// The size check of `encode_gray16_raw`: `n` bytes of samples
-pub fn check_raw(width: i64, height: i64, n: usize) -> Result<()> {
-    if width <= 0 || height <= 0 || n as i128 != 2 * width as i128 * height as i128 {
-        return Err(Error::Png(format!("{n} bytes of samples for {width} x {height}")));
-    }
-    Ok(())
-}
-
 /// `encode_gray16` from the samples as big-endian bytes.
 pub fn encode_gray16_raw(width: i64, height: i64, raw: &[u8]) -> Result<Vec<u8>> {
-    check_raw(width, height, raw.len())?;
+    if width <= 0 || height <= 0 || raw.len() as i128 != 2 * width as i128 * height as i128 {
+        return Err(Error::Png(format!("{} bytes of samples for {width} x {height}", raw.len())));
+    }
     let (w, h) = match (u32::try_from(width), u32::try_from(height)) {
         (Ok(w), Ok(h)) => (w, h),
         _ => return Err(Error::Struct("'I' format requires 0 <= number <= 4294967295".into())),
@@ -98,7 +92,7 @@ fn zlib_decompress(data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// (width, height, values) of the bytes of a file `encode_gray16` wrote; `name` (the path) starts each message.
-fn decode_gray16(data: &[u8], name: &str) -> Result<(u32, u32, Vec<u16>)> {
+pub(crate) fn decode_gray16(data: &[u8], name: &str) -> Result<(u32, u32, Vec<u16>)> {
     if !data.starts_with(SIGNATURE) {
         return Err(Error::Png(format!("{name}: not a PNG file")));
     }

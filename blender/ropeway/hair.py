@@ -13,13 +13,13 @@ rigidly with its frame. The surface keeps its vertex positions from before subdi
 before its Subdivision), so the vertex indices stay the base mesh's.
 """
 
-import numpy as np
+import statistics
+from array import array
 
 import bpy
 from mathutils.bvhtree import BVHTree
 
 from . import shading
-from .dbb_format import axes
 from .dbb_format import strands as S
 
 STRANDS_MODIFIER = "Daz Strands"
@@ -31,14 +31,6 @@ LOCAL = "dbb_local"  # curves, point: the point in its triangle's frame at rest
 # the labels Daz Studio 6.26 writes: Iray Uber on dForce hair has the unit in them, Strand-Based Hair's materials not
 WIDTH_LABELS = (("Line Start Width (mm)", "Line Start Width"), ("Line End Width (mm)", "Line End Width"))
 DEFAULT_WIDTH = 0.1
-LINE_WIDTH_TO_M = 0.001  # Daz line widths are in millimetres
-EPS = 1e-12
-
-
-def _np_points(points):
-    """Daz cm (flat float32 array) -> Blender metres, n x 3 float64."""
-    p = np.frombuffer(points, dtype=np.float32).astype(np.float64).reshape(-1, 3)
-    return np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1) * axes.DAZ_TO_BLENDER_SCALE
 
 
 def material_widths(material):
@@ -51,10 +43,6 @@ def material_widths(material):
     return vals
 
 
-def _widths(rec):
-    return [material_widths(m) for m in rec["materials"]]
-
-
 def _attribute(data, name, type_, domain, values, key="value"):
     attr = data.attributes.get(name) or data.attributes.new(name, type_, domain)
     attr.data.foreach_set(key, values)
@@ -62,36 +50,29 @@ def _attribute(data, name, type_, domain, values, key="value"):
 
 
 def build_strands_object(rec, folder, collection, report, images):
-    """The hair curves object of a strands record, at rest; returns (object, counts, points n x 3 in metres)."""
-    counts_a, mats_a, points_a = S.read(folder, rec)
-    counts = np.frombuffer(counts_a, dtype=np.uint32).astype(np.int64)
-    mats = np.frombuffer(mats_a, dtype=np.uint32).astype(np.int32)
-    pts = _np_points(points_a)
+    """The hair curves object of a strands record, at rest; returns (object, point counts, the file's points)."""
+    counts, mats, points = S.read(folder, rec)
+    # radius: from the material's start width at the root to its end width at the tip
+    positions, radii = S.curves(counts, mats, points, [material_widths(m) for m in rec["materials"]])
     curves = bpy.data.hair_curves.new(rec["label"])
     curves.add_curves(counts.tolist())
     # Daz's strands are polylines; the default Catmull-Rom is drawn 12 segments per span in EEVEE (Blender #159987:
     # tens of millions of points stop drawing)
     curves.set_types(type="POLY")
-    curves.attributes["position"].data.foreach_set("vector", pts.astype(np.float32).ravel())
-    # radius: from the material's start width at the root to its end width at the tip
-    widths = np.array(_widths(rec), dtype=np.float64)
-    rep = np.repeat(np.arange(len(counts)), counts)
-    starts = np.cumsum(counts) - counts
-    t = (np.arange(len(pts)) - starts[rep]) / np.maximum(1, counts[rep] - 1)
-    w = widths[mats[rep], 0] * (1.0 - t) + widths[mats[rep], 1] * t
-    _attribute(curves, "radius", "FLOAT", "POINT", (0.5 * w * LINE_WIDTH_TO_M).astype(np.float32))
+    curves.attributes["position"].data.foreach_set("vector", positions)
+    _attribute(curves, "radius", "FLOAT", "POINT", radii)
     for m in rec["materials"]:
         curves.materials.append(shading.build_material(m, rec["label"], report, images, strands=True))
-    _attribute(curves, "material_index", "INT", "CURVE", mats)
+    _attribute(curves, "material_index", "INT", "CURVE", array("i", mats))
     obj = bpy.data.objects.new(rec["label"], curves)
     collection.objects.link(obj)
-    return obj, counts, pts
+    return obj, counts, points
 
 
 # ------------------------------------------------------------------ binding
 
 def _rest_surface(surface):
-    """(vertices n x 3 in world space, triangles m x 3) of the surface as it is evaluated now, without subdivision;
+    """(vertices, vertices of the triangles, matrix_world) of the surface as it is evaluated now, without subdivision;
     None when the evaluated mesh does not have the base mesh's vertices."""
     saved = [m for m in surface.modifiers if m.type == "SUBSURF" and m.show_viewport]
     for m in saved:
@@ -105,73 +86,39 @@ def _rest_surface(surface):
             n = len(me.vertices)
             if n != len(surface.data.vertices):
                 return None
-            co = np.empty(n * 3, dtype=np.float32)
+            co = array("f", bytes(12 * n))
             me.vertices.foreach_get("co", co)
             me.calc_loop_triangles()
-            tris = np.empty(len(me.loop_triangles) * 3, dtype=np.int32)
+            tris = array("i", bytes(12 * len(me.loop_triangles)))
             me.loop_triangles.foreach_get("vertices", tris)
         finally:
             ev.to_mesh_clear()
     finally:
         for m in saved:
             m.show_viewport = True
-    mw = np.array(surface.matrix_world, dtype=np.float64)
-    co = co.astype(np.float64).reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
-    return co, tris.reshape(-1, 3)
+    return co, tris, surface.matrix_world
 
 
-def frames(a, b, c):
-    """Unit frames (x, y, n) of triangles a, b, c (k x 3 each): x along a->b, n the face normal."""
-    e1, e2 = b - a, c - a
-    n = np.cross(e1, e2)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), EPS)
-    x = e1 / np.maximum(np.linalg.norm(e1, axis=1, keepdims=True), EPS)
-    return x, np.cross(n, x), n
-
-
-def barycentric(p, a, b, c):
-    v0, v1, v2 = b - a, c - a, p - a
-    d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
-    d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
-    den = np.where(np.abs(d00 * d11 - d01 * d01) < EPS, EPS, d00 * d11 - d01 * d01)
-    v = (d11 * d20 - d01 * d21) / den
-    w = (d00 * d21 - d01 * d20) / den
-    return np.stack([1.0 - v - w, v, w], axis=1)
-
-
-def bind(obj, surface, counts, pts):
-    """Binding attributes on the curves of `obj` (points `pts`, world space at rest) to `surface` at rest. Returns the
-    distances from the roots to the surface (metres), or None when the surface cannot be read."""
+def bind(obj, surface, counts, points):
+    """Binding attributes on the curves of `obj` (`points` as build_strands_object gave them) to `surface` at rest.
+    Returns the distances from the roots to the surface (metres), or None when the surface cannot be read."""
     rest = _rest_surface(surface)
     if rest is None:
         return None
-    co, tris = rest
-    inv = np.array(obj.matrix_world.inverted(), dtype=np.float64)
-    co = co @ inv[:3, :3].T + inv[:3, 3]
-    local_pts = pts @ inv[:3, :3].T + inv[:3, 3]
-    starts = np.cumsum(counts) - counts
-    roots = local_pts[starts]
-    tree = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
-    tri_index = np.empty(len(roots), dtype=np.int64)
-    spot = np.empty_like(roots)
-    dist = np.empty(len(roots))
-    for i, r in enumerate(roots):
-        loc, _, idx, d = tree.find_nearest(r)
-        tri_index[i], spot[i], dist[i] = idx, loc, d
-    v = tris[tri_index]
-    a, b, c = co[v[:, 0]], co[v[:, 1]], co[v[:, 2]]
-    bary = barycentric(spot, a, b, c)
-    x, y, n = frames(a, b, c)
-    origin = bary[:, :1] * a + bary[:, 1:2] * b + bary[:, 2:3] * c
-    rep = np.repeat(np.arange(len(counts)), counts)
-    d = local_pts - origin[rep]
-    local = np.stack([(d * x[rep]).sum(1), (d * y[rep]).sum(1), (d * n[rep]).sum(1)], axis=1)
+    found = []
+
+    def nearest(vertices, triangles, roots):
+        tree = BVHTree.FromPolygons(vertices, triangles, all_triangles=True)
+        found.extend(tree.find_nearest(root) for root in roots)
+        return [(index, spot) for spot, _, index, _ in found]
+
+    corners, bary, local = S.bind(counts, points, obj.matrix_world.inverted(), rest, nearest)
     data = obj.data
-    for k, name in enumerate(TRIANGLE):
-        _attribute(data, name, "INT", "CURVE", v[:, k].astype(np.int32))
-    _attribute(data, BARY, "FLOAT_VECTOR", "CURVE", bary.astype(np.float32).ravel(), "vector")
-    _attribute(data, LOCAL, "FLOAT_VECTOR", "POINT", local.astype(np.float32).ravel(), "vector")
-    return dist
+    for name, vertices in zip(TRIANGLE, corners):
+        _attribute(data, name, "INT", "CURVE", vertices)
+    _attribute(data, BARY, "FLOAT_VECTOR", "CURVE", bary, "vector")
+    _attribute(data, LOCAL, "FLOAT_VECTOR", "POINT", local, "vector")
+    return [distance for *_, distance in found]
 
 
 def add_anchor(surface):
@@ -260,11 +207,11 @@ def build_follow(obj, surface):
 
 def setup_strands(objects, made, built, report):
     """Bind every imported strands object to its imported surface (called with the surfaces at rest)."""
-    for oid, (obj, counts, pts) in built.items():
+    for oid, (obj, counts, points) in built.items():
         rec = objects[oid]
         surface_id = rec["strands"]["surface"]
         entry = report.objects[oid]
-        entry["strands"] = {"strands": int(len(counts)), "points": int(len(pts)), "surface": None}
+        entry["strands"] = {"strands": len(counts), "points": len(points) // 3, "surface": None}
         if surface_id is None:
             continue
         surface = made.get(surface_id)
@@ -272,11 +219,11 @@ def setup_strands(objects, made, built, report):
             report.warn(f"{rec['label']}: surface {surface_id} not imported; the strands stay where they are")
             continue
         add_anchor(surface)
-        dist = bind(obj, surface, counts, pts)
-        if dist is None:
+        distances = bind(obj, surface, counts, points)
+        if distances is None:
             report.warn(f"{rec['label']}: surface {surface.name} has other vertices than its mesh; strands not bound")
             continue
         build_follow(obj, surface)
         obj["dbb_strand_surface"] = surface
-        entry["strands"].update(surface=surface.name, root_distance_max_cm=float(dist.max()) * 100.0,
-                                root_distance_median_cm=float(np.median(dist)) * 100.0)
+        entry["strands"].update(surface=surface.name, root_distance_max_cm=max(distances) * 100.0,
+                                root_distance_median_cm=statistics.median(distances) * 100.0)

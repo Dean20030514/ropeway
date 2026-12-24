@@ -8,9 +8,9 @@ Run: cargo xtask blender-run tests/blender/test_sliders_synth.py
 No Daz content involved (crates/dbb-synth, `sliders=True`). The cube's sliders Smile and Happy (Smile reads Happy)
 drive two expression morphs (Grin; Squint through a spline, so Smile becomes an intermediate property), an offset on
 upper's Z rotation and on tip's Y translation, and upper's centre (spec/FORMAT.md "Sliders"). Daz's result is
-modelled with dbb_format (formula.evaluate, pose.world_matrices with the moved centre) and compared with what Blender
-evaluates: as imported, with other slider values, re-posed by the user, after Reset, and with each part taken away
-(negative controls).
+modelled without Blender (synth.cube_slider_values, pose.world_matrices with the moved centre) and compared with what
+Blender evaluates: as imported, with other slider values, re-posed by the user, after Reset, and with each part taken
+away (negative controls).
 """
 
 import math

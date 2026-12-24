@@ -1403,7 +1403,6 @@ fn order_controls(records: &[(&str, &Value)]) -> std::result::Result<Vec<String>
                 None => Source::Other(j),
             };
             inputs.push(Input {
-                origin: Some(j),
                 op: Ok(Op::Add),
                 source: Ok(source),
                 scalar: Ok(I0),

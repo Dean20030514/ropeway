@@ -44,7 +44,7 @@ def main():
         schema = importlib.import_module(EXT + ".dbb_format.schema")
         back = axes.point_to_daz(axes.point_to_blender((1, 2, 3)))
         checks["works"] = (all(abs(a - b) < 1e-9 for a, b in zip(back, (1, 2, 3)))
-                           and type(formula.segments([[0, 0], [1, 1]], "linear")[0]) is tuple
+                           and formula.num(-2.5) == "(-2.5)"
                            and schema.is_compatible(schema.FORMAT_VERSION))
     result = {"ok": all(checks.values()), "checks": checks, "info": info, "blender": bpy.app.version_string}
     print(json.dumps(result, indent=1))

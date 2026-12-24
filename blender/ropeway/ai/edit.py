@@ -19,6 +19,7 @@ import bpy
 import mathutils
 
 from . import ToolError, tools
+from ..dbb_format import calls
 
 num, vec, clip, find_object, invalid = tools.num, tools.vec, tools.clip, tools.find_object, tools.invalid
 
@@ -31,8 +32,6 @@ RENAME_KINDS = {"object": "objects", "mesh": "meshes", "curve": "curves", "armat
                 "camera": "cameras", "light": "lights", "material": "materials", "collection": "collections",
                 "image": "images", "node_group": "node_groups", "action": "actions", "world": "worlds"}
 SETTABLE = {"BOOLEAN", "INT", "FLOAT", "ENUM"}
-IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
-TRAILING_INDEX = re.compile(r"(.*)\[(\d+)\]\Z", re.S)
 SOCKETS = {"base_color": "Base Color", "metallic": "Metallic", "roughness": "Roughness", "alpha": "Alpha",
            "emission_color": "Emission Color", "emission_strength": "Emission Strength"}
 MATERIAL_TYPES = {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD", "CURVES"}
@@ -230,31 +229,10 @@ def create_object(call):
 
 def split_path(path):
     """'modifiers["A.B"].levels' -> ('modifiers["A.B"]', 'levels', None); 'location[2]' -> ('', 'location', 2)."""
-    index = None
-    m = TRAILING_INDEX.match(path)
-    if m and not m.group(1).endswith(("[", '"', "'")):
-        path, index = m.group(1), int(m.group(2))
-    depth, quote, escaped, cut = 0, None, False, -1
-    for i, ch in enumerate(path):
-        if quote:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == quote:
-                quote = None
-        elif ch in "\"'":
-            quote = ch
-        elif ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-        elif ch == "." and depth == 0:
-            cut = i
-    head, name = (path[:cut], path[cut + 1:]) if cut >= 0 else ("", path)
-    if not IDENT.match(name):
-        raise invalid(f"{path!r} does not end in a property name (custom properties [\"...\"] cannot be set here)")
-    return head, name, index
+    try:
+        return calls.split_path(path)
+    except ValueError as e:
+        raise invalid(str(e)) from None
 
 
 def struct_at(where, owner, head):

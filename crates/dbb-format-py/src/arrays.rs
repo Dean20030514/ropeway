@@ -13,7 +13,8 @@ use pyo3::basic::CompareOp;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyOverflowError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyIterator, PyList, PyTuple};
+use pyo3::types::{PyDict, PyIterator, PyList, PyTuple};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// An array of an array file as it was read (`package.read_package(..., buffers=True)`). It reads as the list the
@@ -174,7 +175,7 @@ fn doubles(o: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
 
 /// A shape key's `ShapeKeyPoint.co` (array('f')): `basis` (flat Blender coordinates, doubles) plus Morph.deltas (a
 /// Buffer or a list of [vertex, dx, dy, dz], Daz cm), each `axes.vector_to_blender` in metres, summed in doubles and
-/// rounded to float32 once, as importer.key_coordinates did with numpy (a vertex given twice takes its last delta).
+/// rounded to float32 once (a vertex given twice takes its last delta).
 #[pyfunction]
 fn key_coordinates<'py>(py: Python<'py>, basis: &Bound<'py, PyAny>, deltas: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let basis = doubles(basis)?;
@@ -197,6 +198,57 @@ fn key_coordinates<'py>(py: Python<'py>, basis: &Bound<'py, PyAny>, deltas: &Bou
     typed_array(py, "f", &out)
 }
 
+/// A bone's Skin.weights (a Buffer or a list of [vertex, weight])
+fn weights(o: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, f64)>> {
+    if let Some(b) = buffer_arr(o)
+        && let Arr::Weights { indices, weights } = b.get().arr()
+    {
+        return Ok(indices.iter().zip(weights).map(|(&i, &w)| (i as usize, f64::from(w))).collect());
+    }
+    items(o)?.iter().map(|e| Ok((e.get_item(0)?.extract()?, float(&e.get_item(1)?)?))).collect()
+}
+
+/// A bone's Skin.weights as `VertexGroup.add` takes them: (weight, its vertices) for each weight, in the order met.
+#[pyfunction]
+fn weight_groups(entries: &Bound<'_, PyAny>) -> PyResult<Vec<(f64, Vec<usize>)>> {
+    Ok(B::weight_groups(&weights(entries)?))
+}
+
+/// The rest shape of `follower` (Mesh.vertices as a Buffer) with Daz's follow offsets, and bone name -> its offset (cm);
+/// None when no bone of the figure `root` it follows has another centre than the follower's own.
+#[pyfunction]
+fn follower_rest<'py>(
+    py: Python<'py>,
+    follower: &Bound<'py, PyAny>,
+    root: &Bound<'py, PyAny>,
+) -> PyResult<Option<(Buffer, Bound<'py, PyDict>)>> {
+    let center = |bone: &Bound<'py, PyAny>| -> PyResult<[f64; 3]> { Ok(nums::<3>(&bone.get_item("center")?)?.map(|n| n.f())) };
+    let mut targets: HashMap<String, [f64; 3]> = HashMap::new();
+    for b in items(&root.get_item("skeleton")?)? {
+        targets.insert(b.get_item("name")?.extract()?, center(&b)?);
+    }
+    let skin = follower.get_item("skin")?.get_item("weights")?;
+    let (mut names, mut bones) = (Vec::new(), Vec::new());
+    for b in items(&follower.get_item("skeleton")?)? {
+        let name: String = b.get_item("name")?.extract()?;
+        if let Some(&target) = targets.get(&name)
+            && skin.contains(&name)?
+        {
+            bones.push(B::Follow { center: center(&b)?, target, weights: weights(&skin.get_item(&name)?)? });
+            names.push(name);
+        }
+    }
+    let vertices = points(&follower.get_item("mesh")?.get_item("vertices")?)?;
+    let Some((moved, offsets)) = ok(py, B::follower_rest(&vertices, &bones))? else { return Ok(None) };
+    let by_bone = PyDict::new(py);
+    for (name, offset) in names.iter().zip(offsets) {
+        if let Some(offset) = offset {
+            by_bone.set_item(name, offset)?;
+        }
+    }
+    Ok(Some((Buffer::new(Arr::Vec3(moved)), by_bone)))
+}
+
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "arrays")?;
     m.add("__doc__", "The array file of an Object: its large arrays in binary (spec/FORMAT.md \"Array files\"), and those \
@@ -206,5 +258,7 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(uv_loops, &m)?)?;
     m.add_function(wrap_pyfunction!(face_values, &m)?)?;
     m.add_function(wrap_pyfunction!(key_coordinates, &m)?)?;
+    m.add_function(wrap_pyfunction!(weight_groups, &m)?)?;
+    m.add_function(wrap_pyfunction!(follower_rest, &m)?)?;
     Ok(m)
 }

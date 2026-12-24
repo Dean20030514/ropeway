@@ -126,8 +126,6 @@ pub type Key = [F<f64>; 2];
 /// An input of a control or node, as its record has it.
 #[derive(Clone, Debug)]
 pub struct Input {
-    /// the caller's index of the input record (None: made here)
-    pub origin: Option<usize>,
     pub op: F<Op>,
     pub source: F<Source>,
     pub scalar: F<Num>,
@@ -140,7 +138,6 @@ pub struct Input {
 impl Input {
     fn made(op: Op, cid: Id, scalar: f64) -> Input {
         Input {
-            origin: None,
             op: Ok(op),
             source: Ok(Source::Control(cid)),
             scalar: Ok(Float(scalar)),
@@ -161,7 +158,7 @@ pub struct Control {
     pub inputs: F<Vec<Input>>,
 }
 
-/// A node of `fold` (or of `sum_node`, `product_node`, or the caller's own copy of one): a constant (a float), or a
+/// A node of `fold` (or one made of `sum_node`'s or `product_node`'s result): a constant (a float), or a
 /// record whose value is clamp((own variable + value + added inputs) * factor * multiplied inputs / divided inputs).
 #[derive(Clone, Debug)]
 pub enum FNode {
@@ -437,13 +434,6 @@ pub fn order(controls: &mut dyn Controls, names: &dyn Names) -> FResult<Vec<Id>>
 
 // ------------------------------------------------------------------ folding
 
-/// A node as `fold` makes it: a constant, or the record (its inputs the caller's input records, by index)
-#[derive(Clone, Debug, PartialEq)]
-pub enum Folding {
-    Const(f64),
-    Node { value: f64, own: bool, factor: f64, clamped: bool, min: f64, max: f64, inputs: Vec<usize> },
-}
-
 /// Fold what depends neither on the pose nor on a slider: the node of each root and of every control they read, in
 /// the order they were found. A node is a constant (the control reads no bone and no slider, or a constant factor of
 /// 0 cancels what it reads) or own value (0 for a slider) plus constant additive inputs, whether the slider's own
@@ -451,13 +441,13 @@ pub enum Folding {
 /// and the inputs that are still live (sources: bones or non-constant controls). Its value is
 /// clamp((own variable + value + live additive inputs) * factor * live multiplicative inputs). `sliders`: the ids of
 /// the slider controls.
-pub fn fold(controls: &mut dyn Controls, roots: &[Id], sliders: &HashSet<Id>, names: &dyn Names) -> FResult<Vec<(Id, Folding)>> {
+pub fn fold(controls: &mut dyn Controls, roots: &[Id], sliders: &HashSet<Id>, names: &dyn Names) -> FResult<Vec<(Id, Rc<FNode>)>> {
     struct St {
-        memo: HashMap<Id, Folding>,
+        memo: HashMap<Id, Rc<FNode>>,
         out: Vec<Id>,
         active: HashSet<Id>,
     }
-    fn node(st: &mut St, cid: Id, controls: &mut dyn Controls, sliders: &HashSet<Id>, names: &dyn Names) -> FResult<Folding> {
+    fn node(st: &mut St, cid: Id, controls: &mut dyn Controls, sliders: &HashSet<Id>, names: &dyn Names) -> FResult<Rc<FNode>> {
         if let Some(n) = st.memo.get(&cid) {
             return Ok(n.clone());
         }
@@ -471,8 +461,8 @@ pub fn fold(controls: &mut dyn Controls, roots: &[Id], sliders: &HashSet<Id>, na
         let mut live = Vec::new();
         for inp in field(&c.inputs)? {
             if let Source::Control(sub) = field(&inp.source)? {
-                if let Folding::Const(s) = node(st, sub, controls, sliders, names)? {
-                    let v = input_value(&inp, Float(s))?.f();
+                if let FNode::Const(s) = &*node(st, sub, controls, sliders, names)? {
+                    let v = input_value(&inp, Float(*s))?.f();
                     if *op_of(&inp)? == Op::Multiply {
                         factor *= v;
                     } else {
@@ -481,7 +471,7 @@ pub fn fold(controls: &mut dyn Controls, roots: &[Id], sliders: &HashSet<Id>, na
                     continue;
                 }
             }
-            live.push(inp.origin.expect("a control's inputs are the caller's"));
+            live.push(inp);
         }
         st.active.remove(&cid);
         let n = if factor == 0.0 || !(!live.is_empty() || own) {
@@ -489,18 +479,19 @@ pub fn fold(controls: &mut dyn Controls, roots: &[Id], sliders: &HashSet<Id>, na
             if field(&c.clamped)? {
                 v = num::min_f(num::max_f(v, field(&c.min)?.f()), field(&c.max)?.f());
             }
-            Folding::Const(v)
+            FNode::Const(v)
         } else {
-            Folding::Node {
-                value: base,
-                own,
-                factor,
-                clamped: field(&c.clamped)?,
-                min: field(&c.min)?.f(),
-                max: field(&c.max)?.f(),
-                inputs: live,
-            }
+            FNode::Node(Node {
+                value: Ok(Float(base)),
+                own: Ok(own),
+                factor: Ok(Float(factor)),
+                clamped: Ok(field(&c.clamped)?),
+                min: Ok(Float(field(&c.min)?.f())),
+                max: Ok(Float(field(&c.max)?.f())),
+                inputs: Ok(live),
+            })
         };
+        let n = Rc::new(n);
         st.memo.insert(cid, n.clone());
         st.out.push(cid);
         Ok(n)
@@ -743,56 +734,58 @@ fn expression(
     Ok(expr)
 }
 
-/// `sum_node`'s result: a constant, or a node's value and its added inputs (control id, scalar)
-#[derive(Clone, Debug, PartialEq)]
-pub enum Summed {
-    Const(f64),
-    Node { value: f64, inputs: Vec<(Id, f64)> },
+impl Node {
+    /// An unclamped node: `(value + added inputs) * factor * multiplied inputs / divided inputs`
+    fn made(value: f64, factor: f64, inputs: Vec<Input>) -> FNode {
+        FNode::Node(Node {
+            value: Ok(Float(value)),
+            own: Ok(false),
+            factor: Ok(Float(factor)),
+            clamped: Ok(false),
+            min: Ok(Float(0.0)),
+            max: Ok(Float(0.0)),
+            inputs: Ok(inputs),
+        })
+    }
 }
 
 /// A node like those of `fold` for `constant + sum of scalar * control` over `terms` [(scalar, control id)]: what an
 /// importer drives from several controls (a Blender channel made of Daz channels, units converted). Constant controls
 /// are added to the constant; a constant when nothing is live.
-pub fn sum_node(folded: &mut dyn Folded, terms: &[(Num, Id)], constant: Num) -> FResult<Summed> {
+pub fn sum_node(folded: &mut dyn Folded, terms: &[(f64, Id)], constant: f64) -> FResult<FNode> {
     let mut constant = constant;
     let mut inputs = Vec::new();
     for &(scalar, cid) in terms {
         match &*folded.node(cid)? {
-            FNode::Const(n) => constant = constant + scalar * *n,
-            FNode::Node(_) if scalar != 0.0 => inputs.push((cid, scalar.f())),
+            FNode::Const(n) => constant += scalar * n,
+            FNode::Node(_) if scalar != 0.0 => inputs.push(Input::made(Op::Add, cid, scalar)),
             FNode::Node(_) => {}
         }
     }
-    Ok(if inputs.is_empty() { Summed::Const(constant.f()) } else { Summed::Node { value: constant.f(), inputs } })
-}
-
-/// `product_node`'s result: a constant, or a node's factor and its inputs (op multiply or divide, control id)
-#[derive(Clone, Debug, PartialEq)]
-pub enum Product {
-    Const(f64),
-    Node { factor: f64, inputs: Vec<(bool, Id)> },
+    Ok(if inputs.is_empty() { FNode::Const(constant) } else { Node::made(constant, 1.0, inputs) })
 }
 
 /// A node like those of `fold` for the product of the controls `factors` divided by the controls `divisors`: what an
 /// importer scales a bone by (spec/FORMAT.md "Sliders", scale channels). Constant controls are folded into a constant
-/// factor; a constant when nothing is live. Its inputs use the op "divide" (`true` here), which only such nodes have.
-pub fn product_node(folded: &mut dyn Folded, factors: &[Id], divisors: &[Id], names: &dyn Names) -> FResult<Product> {
+/// factor; a constant when nothing is live. Its inputs use the op "divide", which only such nodes have.
+pub fn product_node(folded: &mut dyn Folded, factors: &[Id], divisors: &[Id], names: &dyn Names) -> FResult<FNode> {
     let mut k = 1.0f64;
     let mut inputs = Vec::new();
-    for (divide, ids) in [(false, factors), (true, divisors)] {
+    for (op, ids) in [(Op::Multiply, factors), (Op::Divide, divisors)] {
         for &cid in ids {
             match &*folded.node(cid)? {
-                FNode::Const(n) => {
-                    if divide && *n == 0.0 {
+                FNode::Const(n) if op == Op::Divide => {
+                    if *n == 0.0 {
                         return Err(formula_err(format!("control {} is 0 and divides", names.repr(cid))));
                     }
-                    k = if divide { k / n } else { k * n };
+                    k /= n;
                 }
-                FNode::Node(_) => inputs.push((divide, cid)),
+                FNode::Const(n) => k *= n,
+                FNode::Node(_) => inputs.push(Input::made(op.clone(), cid, 1.0)),
             }
         }
     }
-    Ok(if inputs.is_empty() { Product::Const(k) } else { Product::Node { factor: k, inputs } })
+    Ok(if inputs.is_empty() { FNode::Const(k) } else { Node::made(1.0, k, inputs) })
 }
 
 pub fn variable_name(i: i64) -> Result<String> {
@@ -883,16 +876,7 @@ fn split(
     let mut ids = Vec::new();
     for (k, chunk) in adds.chunks(size).enumerate() {
         let pid = (keys.split_id)(cid, k + 1)?;
-        let part = Node {
-            value: Ok(Float(0.0)),
-            own: Ok(false),
-            factor: Ok(Float(1.0)),
-            clamped: Ok(false),
-            min: Ok(Float(0.0)),
-            max: Ok(Float(0.0)),
-            inputs: Ok(chunk.to_vec()),
-        };
-        local.insert(pid, Rc::new(FNode::Node(part)));
+        local.insert(pid, Rc::new(Node::made(0.0, 1.0, chunk.to_vec())));
         ids.push(pid);
         inputs.push(Input::made(Op::Add, pid, 1.0));
     }
@@ -1167,7 +1151,6 @@ impl Records {
                 .collect())
         });
         Input {
-            origin: None,
             op: rec_field(o, "op").map(parse_op),
             source,
             scalar: rec_field(o, "scalar").and_then(rec_num),
@@ -1240,9 +1223,8 @@ mod tests {
         }
     }
 
-    fn add(src: Source, scalar: f64, origin: usize) -> Input {
+    fn add(src: Source, scalar: f64) -> Input {
         Input {
-            origin: Some(origin),
             op: Ok(Op::Add),
             source: Ok(src),
             scalar: Ok(Float(scalar)),
@@ -1293,8 +1275,8 @@ mod tests {
             vec![0, 1, 2],
             HashMap::from([
                 (0, control(0.5, vec![])),
-                (1, control(0.0, vec![add(Source::Control(0), 2.0, 0), add(Source::Other(0), 1.0, 1)])),
-                (2, control(1.0, vec![add(Source::Control(2), 1.0, 2)])),
+                (1, control(0.0, vec![add(Source::Control(0), 2.0), add(Source::Other(0), 1.0)])),
+                (2, control(1.0, vec![add(Source::Control(2), 1.0)])),
             ]),
         );
         let mut read = |_i: usize| Ok(Int(0));
@@ -1302,8 +1284,11 @@ mod tests {
         assert_eq!(v.iter().map(|(id, n)| (*id, n.f())).collect::<Vec<_>>(), vec![(0, 0.5), (1, 1.0)]);
         assert!(matches!(evaluate(&mut c, &mut read, &HashMap::new(), Some(&[2]), &names), Err(FErr::E(Error::Formula(m))) if m == "cycle through control 'z'"));
         let f = fold(&mut c, &[1], &HashSet::new(), &names).unwrap();
-        assert_eq!(f[0], (0, Folding::Const(0.5)));
-        assert_eq!(f[1], (1, Folding::Node { value: 1.0, own: false, factor: 1.0, clamped: false, min: 0.0, max: 1.0, inputs: vec![1] }));
-        assert_eq!(order(&mut Map(vec![0, 1], HashMap::from([(0, control(0.0, vec![])), (1, control(0.0, vec![add(Source::Control(0), 1.0, 0)]))])), &names).unwrap(), vec![0, 1]);
+        assert!(matches!((f[0].0, &*f[0].1), (0, FNode::Const(0.5))));
+        let FNode::Node(n) = &*f[1].1 else { panic!("{:?}", f[1]) };
+        assert_eq!((f[1].0, n.value.clone().unwrap(), n.factor.clone().unwrap(), n.own.clone().unwrap()), (1, Float(1.0), Float(1.0), false));
+        let inputs = n.inputs.as_ref().unwrap();
+        assert_eq!((inputs.len(), inputs[0].source.clone().unwrap()), (1, Source::Other(0)));
+        assert_eq!(order(&mut Map(vec![0, 1], HashMap::from([(0, control(0.0, vec![])), (1, control(0.0, vec![add(Source::Control(0), 1.0)]))])), &names).unwrap(), vec![0, 1]);
     }
 }

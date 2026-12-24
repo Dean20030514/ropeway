@@ -73,3 +73,62 @@ fn wrong_size_and_contents() {
     assert!(S::check(&ints(&[2]), &ints(&[0]), &nan, Num::Int(1))[0].contains("not finite"));
     assert!(S::check(&ints(&[2]), &ints(&[0]), &[0.0; 9], Num::Int(1))[0].contains("add up to 2"));
 }
+
+#[test]
+fn radii_are_half_the_line_width() {
+    // 0.2 mm at the root, 0.1 mm at the tip; the second material is as wide all along
+    let radii = S::radii(&[3, 2], &[0, 1], &[[0.2, 0.1], [0.3, 0.3]]).unwrap();
+    assert_eq!(radii, [0.0001f32, 0.000075, 0.00005, 0.00015, 0.00015]);
+    assert!(matches!(S::radii(&[2], &[1], &[[0.1, 0.1]]), Err(Error::Index(_))));
+}
+
+/// Moves by (x, y, z)
+fn moved(x: f64, y: f64, z: f64) -> S::Affine {
+    [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]
+}
+
+#[test]
+fn strands_in_the_frame_of_their_triangle() {
+    // Blender metres: a triangle in the plane z = 1 (the surface stands 1 m up), edges 4 m along X and 2 m along Y,
+    // and one that is not hit. The curves' object stands at x = 1.
+    let vertices = [0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 2.0, 0.0, 9.0, 9.0, 9.0];
+    let surface = S::Surface { vertices: &vertices, triangles: &[[3, 1, 2], [1, 2, 0]], to_world: moved(0.0, 0.0, 1.0) };
+    // Daz cm, Y up: a strand from (1, 0.5, 1.25) in Blender's world, straight up, then one that leans along Y
+    let points = [100.0, 125.0, -50.0, 100.0, 225.0, -50.0, 100.0, 150.0, -50.0, 100.0, 150.0, -150.0];
+    let mut asked = Vec::new();
+    let bound = S::bind(&[2, 2], &points, &moved(-1.0, 0.0, 0.0), &surface, |vertices, triangles, roots| {
+        asked = [vertices, roots].concat();
+        assert_eq!(triangles, surface.triangles);
+        Ok(roots.iter().map(|r| (1, [r[0], r[1], 1.0])).collect())
+    })
+    .unwrap();
+    let near = |a: &[f64], b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+    // what is searched is in the curves' space
+    let places = [[-1.0, 0.0, 1.0], [3.0, 0.0, 1.0], [-1.0, 2.0, 1.0], [8.0, 9.0, 10.0], [0.0, 0.5, 1.25], [0.0, 0.5, 1.5]];
+    assert!(near(&asked.concat(), &places.concat()), "{asked:?}");
+    assert_eq!(bound.corners, [vec![1, 1], vec![2, 2], vec![0, 0]]);
+    let wide = |v: &[f32]| v.iter().map(|&x| f64::from(x)).collect::<Vec<_>>();
+    // the spot (1, 0.5) is a quarter of the way along both edges from vertex 0, which is the last corner
+    assert!(near(&wide(&bound.barycentric), &[0.25, 0.25, 0.5].repeat(2)), "{:?}", bound.barycentric);
+    // X runs from vertex 1 to 2: (-2, 1) / sqrt(5); Z is up; Y = Z x X = (-1, -2) / sqrt(5)
+    let (x, y) = (1.0 / 5f64.sqrt(), -2.0 / 5f64.sqrt());
+    let want = [0.0, 0.0, 0.25, 0.0, 0.0, 1.25, 0.0, 0.0, 0.5, x, y, 0.5];
+    assert!(near(&wide(&bound.local), &want), "{:?}", bound.local);
+}
+
+#[test]
+fn what_does_not_fit_a_surface_is_refused() {
+    let surface = S::Surface { vertices: &[0.0; 9], triangles: &[[0, 1, 2], [0, 1, 3]], to_world: moved(0.0, 0.0, 0.0) };
+    let bind = |counts: &[u32], found: &[(usize, S::Vec3)]| {
+        let found = found.to_vec();
+        S::bind(counts, &[0.0; 6], &moved(0.0, 0.0, 0.0), &surface, |_, _, _| Ok(found))
+    };
+    let spot = [0.0; 3];
+    // a triangle without an area: every frame axis is 0, no NaN
+    assert_eq!(bind(&[2], &[(0, spot)]).unwrap().local, [0.0; 6]);
+    assert!(matches!(bind(&[3], &[(0, spot)]), Err(Error::Strands(_)))); // more points than there are
+    assert!(matches!(bind(&[0, 2], &[(0, spot); 2]), Err(Error::Strands(_)))); // a strand without a root
+    assert!(matches!(bind(&[2], &[]), Err(Error::Value(_))));
+    assert!(matches!(bind(&[2], &[(2, spot)]), Err(Error::Index(_)))); // no such triangle
+    assert!(matches!(bind(&[2], &[(1, spot)]), Err(Error::Index(_)))); // a triangle without its vertex
+}

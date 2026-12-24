@@ -150,3 +150,12 @@ fn nums_value(xs: &[Num]) -> Value {
 pub fn matrix_value<const C: usize>(m: &[[Num; C]]) -> Value {
     Value::List(m.iter().map(|r| nums_value(r)).collect())
 }
+
+/// `d.get(key, [])` (or `d.get(key) or []`) as a list of records
+pub fn list_of(d: &Value, key: &str, or_empty: bool) -> Result<Vec<Value>> {
+    match d.get(key) {
+        None => Ok(vec![]),
+        Some(v) if or_empty && !v.truthy() => Ok(vec![]),
+        Some(v) => items(v),
+    }
+}

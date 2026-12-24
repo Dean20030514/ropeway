@@ -225,6 +225,94 @@ pub fn poses(v: &Value) -> Result<Vec<BonePose>> {
     items(v)?.iter().map(BonePose::from_value).collect()
 }
 
+// ------------------------------------------------------------------ Blender's rest frames
+
+/// cm; Blender removes zero-length bones
+pub const MIN_BONE_CM: f64 = 0.1;
+
+/// Blender's rest frame of a Daz bone, in armature space (metres)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub head: [f64; 3],
+    pub tail: [f64; 3],
+    /// the bone's X, Y and Z axes
+    pub axes: M3,
+}
+
+/// Blender bone axis of each Daz axis, by twist axis (the first letter of the rotation order)
+const AXIS_MAP: [[usize; 3]; 3] = [[1, 0, 2], [0, 1, 2], [0, 2, 1]];
+
+/// The bone's Daz axes in figure space, its twist axis, and whether its end point lies on that axis's positive side
+fn daz_frame(bone: &Bone) -> Result<([[Num; 3]; 3], usize, bool)> {
+    let (c, e, o) = (bone.center()?, bone.end()?, axes::quat_to_matrix(bone.orientation()?));
+    let columns: [[Num; 3]; 3] = std::array::from_fn(|k| std::array::from_fn(|i| o[i][k]));
+    let twist = bone.order()?.0[0];
+    let along = num::sum((0..3).map(|i| (e[i] - c[i]) * columns[twist][i]));
+    Ok((columns, twist, along >= 0.0))
+}
+
+/// Blender rest frame of a Daz bone: the Daz orientation with its twist axis turned onto Blender's bone Y. With it a
+/// Blender Euler rotation in [`rotation_mode`] holds the Daz rotation channels (relabelled axes, some negated:
+/// [`channel_map`]). The tail lies on the twist axis at the length of the Daz bone (centre to end point).
+pub fn bone_frame(bone: &Bone) -> Result<Frame> {
+    let ([x, y, z], twist, positive) = daz_frame(bone)?;
+    let neg = |v: [Num; 3]| v.map(|n| -n);
+    let signed = |v, keep: bool| if keep { v } else { neg(v) };
+    let frame = match twist {
+        0 => [signed(y, !positive), signed(x, positive), z],
+        1 => [signed(x, positive), signed(y, positive), z],
+        _ => [x, signed(z, positive), signed(y, !positive)],
+    }
+    .map(axes::vector_to_blender);
+    let (c, e) = (bone.center()?, bone.end()?);
+    let long = num::sqrt(num::sum((0..3).map(|i| (e[i] - c[i]) * (e[i] - c[i]))).f())?;
+    let length = num::max_f(long, MIN_BONE_CM);
+    let head = axes::point_to_blender(c);
+    let tail: [Num; 3] = std::array::from_fn(|i| head[i] + frame[1][i] * length * axes::DAZ_TO_BLENDER_SCALE);
+    Ok(Frame { head: head.map(Num::f), tail: tail.map(Num::f), axes: frame.map(|a| a.map(Num::f)) })
+}
+
+/// Blender's Euler order of a Daz bone's rotation order in its [`bone_frame`]
+pub fn rotation_mode(bone: &Bone) -> Result<String> {
+    let Order(order) = bone.order()?;
+    Ok(order.iter().map(|&a| ["X", "Y", "Z"][AXIS_MAP[order[0]][a]]).collect())
+}
+
+/// Daz rotation channel x, y, z -> (Blender Euler index, sign): Daz channel = sign * Blender Euler angle (same unit).
+/// Follows [`bone_frame`]: with twist sign s, twist X maps X->+-Y (s), Y->X (-s), Z->Z; twist Y maps X->X (s), Y->Y (s),
+/// Z->Z; twist Z maps X->X, Y->Z (-s), Z->Y (s).
+pub fn channel_map(bone: &Bone) -> Result<[(usize, f64); 3]> {
+    let (_, twist, positive) = daz_frame(bone)?;
+    let s = if positive { 1.0 } else { -1.0 };
+    let signs = [[s, -s, 1.0], [s, s, 1.0], [1.0, -s, s]][twist];
+    Ok(std::array::from_fn(|a| (AXIS_MAP[twist][a], signs[a])))
+}
+
+/// [`channel_map`] of a bone that is in Blender already, from its Daz orientation and its rest frame (rows of the
+/// matrix whose columns are its axes in armature space): the end point the twist sign comes from is not kept there.
+pub fn rest_channel_map(orientation: Quat, rest: &M3) -> [(usize, f64); 3] {
+    let o = axes::quat_to_matrix(orientation);
+    std::array::from_fn(|a| {
+        let axis = axes::vector_to_blender([o[0][a], o[1][a], o[2][a]]).map(Num::f);
+        let local: [f64; 3] = std::array::from_fn(|i| (0..3).map(|k| rest[k][i] * axis[k]).sum());
+        let mut largest = 0;
+        for i in 1..3 {
+            if local[i].abs() > local[largest].abs() {
+                largest = i;
+            }
+        }
+        (largest, if local[largest] > 0.0 { 1.0 } else { -1.0 })
+    })
+}
+
+/// 3x3 rows: Blender pose location component i (metres, bone rest frame) = sum over Daz axes a of row[i][a] * Daz
+/// translation channel a (cm, the parent's rest axes, spec/FORMAT.md "Space and units").
+pub fn translation_map(bone: &Bone) -> Result<M3> {
+    let frame = bone_frame(bone)?;
+    let daz = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| axes::vector_to_blender(e.map(Float)).map(Num::f));
+    Ok(frame.axes.map(|row| daz.map(|d| axes::DAZ_TO_BLENDER_SCALE * num::sum_f((0..3).map(|k| row[k] * d[k])))))
+}
+
 // ------------------------------------------------------------------ matrices
 
 pub fn mat_mul(a: &M4, b: &M4) -> M4 {

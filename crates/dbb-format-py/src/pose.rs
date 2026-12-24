@@ -9,7 +9,7 @@
 
 use crate::rotation::indexed3;
 use crate::value::{to_py, to_value};
-use crate::{float, items, matrix_list, ok, py_num, rows, Raised};
+use crate::{float, items, matrix_list, nums, ok, py_num, rows, Raised};
 use dbb_format::num::Num;
 use dbb_format::pose::{self as P, Bone, BonePose, ByName, Channels, M4};
 use dbb_format::value::Value;
@@ -247,6 +247,50 @@ fn deviation<'py>(
     Ok(d)
 }
 
+/// Blender rest frame of a Daz bone: (head, tail, x_axis, y_axis, z_axis) in armature space (metres). With this frame a
+/// Blender Euler rotation in `rotation_mode(bone)` holds the Daz rotation channels (`channel_map(bone)`).
+#[pyfunction]
+fn bone_frame<'py>(py: Python<'py>, bone: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
+    let f = ok(py, P::bone_frame(&self::bone(py, bone)?))?;
+    let [x, y, z] = f.axes;
+    PyTuple::new(py, [f.head, f.tail, x, y, z].map(|v| PyTuple::new(py, v)).into_iter().collect::<PyResult<Vec<_>>>()?)
+}
+
+/// Blender's Euler order of a Daz bone in its `bone_frame`.
+#[pyfunction]
+fn rotation_mode(py: Python<'_>, bone: &Bound<'_, PyAny>) -> PyResult<String> {
+    ok(py, P::rotation_mode(&self::bone(py, bone)?))
+}
+
+fn map_dict<'py>(py: Python<'py>, map: [(usize, f64); 3]) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    for (axis, m) in ["x", "y", "z"].iter().zip(map) {
+        d.set_item(axis, m)?;
+    }
+    Ok(d)
+}
+
+/// Daz rotation channel ("x", "y", "z") -> (Blender Euler index, sign): Daz channel = sign * Blender Euler angle (same
+/// unit), in the bone's `bone_frame`.
+#[pyfunction]
+fn channel_map<'py>(py: Python<'py>, bone: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    map_dict(py, ok(py, P::channel_map(&self::bone(py, bone)?))?)
+}
+
+/// `channel_map` of a bone already in Blender: its Daz orientation and its rest matrix (3x3, its axes the columns).
+#[pyfunction]
+fn rest_channel_map<'py>(py: Python<'py>, orientation: &Bound<'py, PyAny>, rest: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    map_dict(py, P::rest_channel_map(nums::<4>(orientation)?, &rows::<3, 3>(rest)?.map(|r| r.map(Num::f))))
+}
+
+/// 3x3 rows: Blender pose location component i (metres, bone rest frame) = sum over Daz axes a of row[i][a] * Daz
+/// translation channel a (cm, the parent's rest axes, spec/FORMAT.md "Space and units").
+#[pyfunction]
+fn translation_map<'py>(py: Python<'py>, bone: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+    let m = ok(py, P::translation_map(&self::bone(py, bone)?))?;
+    PyList::new(py, m.map(|r| PyList::new(py, r)).into_iter().collect::<PyResult<Vec<_>>>()?)
+}
+
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "pose")?;
     m.add(
@@ -262,5 +306,10 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(current_centers, &m)?)?;
     m.add_function(wrap_pyfunction!(channels_from_world, &m)?)?;
     m.add_function(wrap_pyfunction!(deviation, &m)?)?;
+    m.add_function(wrap_pyfunction!(bone_frame, &m)?)?;
+    m.add_function(wrap_pyfunction!(rotation_mode, &m)?)?;
+    m.add_function(wrap_pyfunction!(channel_map, &m)?)?;
+    m.add_function(wrap_pyfunction!(rest_channel_map, &m)?)?;
+    m.add_function(wrap_pyfunction!(translation_map, &m)?)?;
     Ok(m)
 }

@@ -23,6 +23,7 @@ import numpy as np
 
 from . import importer, rigify_rig
 from .dbb_format import arkit, formula, sliders
+from .dbb_format.sliders import merge_controls, merge_formulas
 from .dbb_format import animation as A
 
 SHOWN = 8  # names listed in a warning
@@ -209,55 +210,6 @@ def apply_updates(context, pkg, report, animation=True, set_timeline=True):
     return result
 
 
-def merge_controls(kept, new, pose=False):
-    """Control records by id (spec/FORMAT.md "Slider updates"): a kept slider stays one; else a slider of `new` comes
-    in; else a formula of `new` replaces a kept formula (keeping its own value: what the figure was imported with) or a
-    kept constant; else the kept one stays. `pose` (a pose update): only formulas replace kept formulas, with their own
-    values (a driven channel's holds the user's part of the new pose), when every control they read is kept."""
-    out = {c["id"]: c for c in kept}
-    for c in new:
-        k = out.get(c["id"])
-        if pose:
-            if k is not None and k["inputs"] and not k["slider"] and c["inputs"] and not c["slider"] and all(
-                    "control" not in inp["source"] or inp["source"]["control"] in out for inp in c["inputs"]):
-                out[c["id"]] = c
-        elif k is None or (not k["slider"] and c["slider"]):
-            out[c["id"]] = c
-        elif not k["slider"] and c["inputs"]:
-            out[c["id"]] = dict(c, value=k["value"]) if k["inputs"] else c
-    return list(out.values())
-
-
-def _merge_by(kept, new, key):
-    out = {key(x): x for x in kept}
-    out.update((key(x), x) for x in new)
-    return list(out.values())
-
-
-def _channel_key(d):
-    return d["bone"], d["channel"], d["axis"]
-
-
-def _pivot_key(d):
-    return d["bone"], d["axis"], d.get("point", "center")
-
-
-def merge_formulas(kept, rec):
-    """The formulas kept on a mesh (importer.kept_formulas) with those of the slider update `rec` merged in, as a record
-    add_correctives reads (with rec's id, name, label and conform_target). The kept scale channels and bone ends stay
-    (a slider update has none, rule 26)."""
-    out = dict(kept)
-    out["controls"] = merge_controls(kept["controls"], rec["controls"])
-    out["morphs"] = _merge_by(kept["morphs"], [dict({"name": m["name"], "kind": m["kind"], "control": m["control"]},
-                                                    **({"base": m["base"]} if "base" in m else {}))
-                                               for m in rec["morphs"]], lambda m: m["name"])
-    for k in ("driven_channels", "offset_channels"):
-        out[k] = _merge_by(kept[k], rec[k], _channel_key)
-    out["driven_pivots"] = _merge_by(kept["driven_pivots"], rec["driven_pivots"], _pivot_key)
-    out.update(id=rec["id"], name=rec["name"], label=rec["label"], conform_target=rec["conform_target"])
-    return out
-
-
 def _keep_pose(rig, mesh_obj, family):
     """After a pose update: the formulas kept on the meshes of the figure and its clothing (importer.store_formulas)
     take the update's pose and its formulas' own values, which the driven channels now have."""
@@ -283,33 +235,9 @@ def _member_mesh(rig, rec, by_count=True):
 def _formula_problem(rig, members):
     """Why the merged formulas cannot be driven on `rig` (a control or bone they read is missing), or None.
     `members`: (update record, mesh object, merged record), the figure first."""
-    bones = rig.data.bones
     have = {str(s["id"]) for s in rig.get("dbb_sliders", [])}
-    figure_sliders = {c["id"] for c in members[0][2]["controls"] if c["slider"]} | have
-    for rec, obj, merged in members:
-        label = f"{rec['label']} ({obj.name})"
-        controls = {c["id"]: c for c in merged["controls"]}
-        try:
-            formula.order(controls)
-        except formula.FormulaError as e:
-            return f"{label}: {e}"
-        for c in merged["controls"]:
-            if c["slider"] and c["id"] not in figure_sliders:
-                return f"{label}: the slider {c['id']} is not one of {rig.name}'s"
-            for inp in c["inputs"]:
-                b = inp["source"].get("bone")
-                if b is not None and b not in bones:
-                    return f"{label}: {c['id']} reads the bone {b}, which {rig.name} does not have"
-        for k in ("driven_channels", "offset_channels", "driven_pivots"):
-            for d in merged[k]:
-                if d["bone"] not in bones:
-                    return f"{label}: {rig.name} has no bone {d['bone']}"
-                if d["control"] not in controls:
-                    return f"{label}: no control {d['control']}"
-        for m in merged["morphs"]:
-            if m["control"] and m["control"] not in controls:
-                return f"{label}: no control {m['control']} for {m['name']}"
-    return None
+    merged = [(f"{rec['label']} ({obj.name})", m) for rec, obj, m in members]
+    return sliders.formula_problem(rig.name, set(rig.data.bones.keys()), have, merged)
 
 
 def _add_new_sliders(rig, recs):

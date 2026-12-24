@@ -4,18 +4,10 @@
 
 //! `dbb_format.png`: 16-bit greyscale PNG files (the displacement maps "Blender to Daz" writes).
 
-use crate::{bytes_of, fspath, ok, typed_array, typed_values};
+use crate::{fspath, ok, typed_array, typed_values};
 use dbb_format::png as P;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTuple};
-
-/// The file's bytes from the samples as big-endian bytes (numpy: values.astype(">u2").tobytes()).
-#[pyfunction]
-fn encode_gray16_raw<'py>(py: Python<'py>, width: i64, height: i64, raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
-    ok(py, P::check_raw(width, height, raw.len()?))?;
-    let raw = bytes_of(raw)?;
-    Ok(PyBytes::new(py, &ok(py, P::encode_gray16_raw(width, height, &raw))?))
-}
+use pyo3::types::PyTuple;
 
 #[pyfunction]
 fn write_gray16<'py>(
@@ -43,7 +35,6 @@ fn read_gray16<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "png")?;
     m.add("__doc__", "16-bit greyscale PNG files (the displacement maps \"Blender to Daz\" writes; plan item 8.3).")?;
-    m.add_function(wrap_pyfunction!(encode_gray16_raw, &m)?)?;
     m.add_function(wrap_pyfunction!(write_gray16, &m)?)?;
     m.add_function(wrap_pyfunction!(read_gray16, &m)?)?;
     Ok(m)

@@ -14,8 +14,8 @@ mod common;
 use common::*;
 use dbb_format::Error;
 use dbb_format::formula::{
-    self as F, Control, Controls, DriverKeys, FErr, FNode, FResult, Folded, Folding, Id, Input, Interp, KeyReq, Names,
-    Node, Op, Product, Source, Summed, VarReq,
+    self as F, Control, Controls, DriverKeys, FErr, FNode, FResult, Folded, Id, Input, Interp, KeyReq, Names,
+    Node, Op, Source, VarReq,
 };
 use dbb_format::num::{Float, Int, Num, degrees, float_pow, max_f, min_f};
 use std::cell::RefCell;
@@ -543,12 +543,26 @@ impl Folded for Nodes {
 
 /// `fold`'s result by control id
 #[derive(Debug)]
-struct Folds(Vec<(String, Folding)>);
+struct Folds(Vec<(String, Rc<FNode>)>);
 
 impl Folds {
-    fn get(&self, id: &str) -> &Folding {
+    fn get(&self, id: &str) -> &FNode {
         &self.0.iter().find(|(k, _)| k == id).unwrap_or_else(|| panic!("KeyError {id}")).1
     }
+}
+
+/// the value of a constant node
+#[track_caller]
+fn constant(n: &FNode) -> f64 {
+    let FNode::Const(v) = n else { panic!("{n:?}") };
+    *v
+}
+
+/// a node that is not a constant
+#[track_caller]
+fn node(n: &FNode) -> &Node {
+    let FNode::Node(n) = n else { panic!("{n:?}") };
+    n
 }
 
 /// `plan_drivers`' result: {id: (expression, {variable: key})} and the cut controls
@@ -558,14 +572,13 @@ struct Plan {
     cut: Vec<String>,
 }
 
-/// One test's interned ids, bone sources and input records (what the binding's State holds for one call; kept for
-/// the whole test here, so that fold's nodes can be handed to plan_drivers)
+/// One test's interned ids and bone sources (kept for the whole test, so that fold's nodes can be handed to
+/// plan_drivers)
 #[derive(Default)]
 struct Session {
     objs: RefCell<Vec<Obj>>,
     index: RefCell<HashMap<Obj, Id>>,
     sources: RefCell<Vec<(String, String)>>,
-    inputs: RefCell<Vec<Input>>,
 }
 
 impl Names for Session {
@@ -629,8 +642,7 @@ impl Session {
             }
         };
         let missing = |k: &str| Error::Key(k.to_string());
-        let input = Input {
-            origin: Some(self.inputs.borrow().len()),
+        Input {
             op: Ok(Op::parse(r.op).unwrap_or_else(|| Op::Other(format!("'{}'", r.op)))),
             source: Ok(source),
             scalar: r.scalar.ok_or_else(|| missing("scalar")),
@@ -643,9 +655,7 @@ impl Session {
                 Some(s) => interp(s),
                 None => Err(missing("interpolation")),
             },
-        };
-        self.inputs.borrow_mut().push(input.clone());
-        input
+        }
     }
 
     fn controls(&self, g: &Graph) -> Ctl {
@@ -698,75 +708,22 @@ impl Session {
         Ok(Folds(nodes.into_iter().map(|(id, n)| (self.name(id), n)).collect()))
     }
 
-    /// the sources of the caller's input records `origins`
-    fn sources_of(&self, origins: &[usize]) -> Vec<Source> {
-        origins.iter().map(|&o| self.inputs.borrow()[o].source.clone().expect("source")).collect()
-    }
-
-    /// a node of `fold` as the caller keeps it: a float, or a record holding its own input records
-    fn fnode(&self, n: &Folding) -> FNode {
-        match n {
-            Folding::Const(v) => FNode::Const(*v),
-            Folding::Node { value, own, factor, clamped, min, max, inputs } => FNode::Node(Node {
-                value: Ok(Float(*value)),
-                own: Ok(*own),
-                factor: Ok(Float(*factor)),
-                clamped: Ok(*clamped),
-                min: Ok(Float(*min)),
-                max: Ok(Float(*max)),
-                inputs: Ok(inputs.iter().map(|&o| self.inputs.borrow()[o].clone()).collect()),
-            }),
-        }
-    }
-
     fn nodes(&self, f: &Folds) -> Nodes {
         let mut nodes = Nodes::default();
         for (id, n) in &f.0 {
-            nodes.insert(self.name_id(id), self.fnode(n));
+            nodes.0.insert(self.name_id(id), n.clone());
         }
         nodes
     }
 
-    /// the binding's node_dict for sum_node and product_node: unclamped, inputs of controls with addend 0.0
-    fn made(&self, value: f64, factor: f64, inputs: Vec<(&'static str, Id, f64)>) -> FNode {
-        let inputs = inputs.into_iter().map(|(o, id, k)| self.input(&op(o, ctl(&self.name(id)), k, 0.0))).collect();
-        FNode::Node(Node {
-            value: Ok(Float(value)),
-            own: Ok(false),
-            factor: Ok(Float(factor)),
-            clamped: Ok(false),
-            min: Ok(Float(0.0)),
-            max: Ok(Float(0.0)),
-            inputs: Ok(inputs),
-        })
+    fn sum(&self, nodes: &mut Nodes, terms: &[(f64, &str)], constant: f64) -> FResult<FNode> {
+        let terms: Vec<(f64, Id)> = terms.iter().map(|&(k, id)| (k, self.name_id(id))).collect();
+        F::sum_node(nodes, &terms, constant)
     }
 
-    fn sum(&self, nodes: &mut Nodes, terms: &[(f64, &str)], constant: f64) -> FResult<Summed> {
-        let terms: Vec<(Num, Id)> = terms.iter().map(|&(k, id)| (Float(k), self.name_id(id))).collect();
-        F::sum_node(nodes, &terms, Float(constant))
-    }
-
-    fn summed(&self, s: &Summed) -> FNode {
-        match s {
-            Summed::Const(v) => FNode::Const(*v),
-            Summed::Node { value, inputs } => self.made(*value, 1.0, inputs.iter().map(|&(id, k)| ("add", id, k)).collect()),
-        }
-    }
-
-    fn product(&self, nodes: &mut Nodes, factors: &[&str], divisors: &[&str]) -> FResult<Product> {
+    fn product(&self, nodes: &mut Nodes, factors: &[&str], divisors: &[&str]) -> FResult<FNode> {
         let ids = |v: &[&str]| v.iter().map(|id| self.name_id(id)).collect::<Vec<_>>();
         F::product_node(nodes, &ids(factors), &ids(divisors), self)
-    }
-
-    fn producted(&self, p: &Product) -> FNode {
-        match p {
-            Product::Const(v) => FNode::Const(*v),
-            Product::Node { factor, inputs } => self.made(
-                1.0,
-                *factor,
-                inputs.iter().map(|&(divide, id)| (if divide { "divide" } else { "multiply" }, id, 1.0)).collect(),
-            ),
-        }
     }
 
     /// `F.folded_expression(folded, cid, bone_var)`
@@ -1118,13 +1075,14 @@ fn atom() {
 fn constants_fold() {
     let s = Session::default();
     let f = s.fold(&graph(), &ROOTS, &[]).unwrap();
-    assert_eq!(*f.get("switch"), Folding::Const(1.0));
-    assert_eq!(*f.get("character"), Folding::Const(0.4));
-    let Folding::Node { factor, inputs, .. } = f.get("variant") else { panic!("{:?}", f.get("variant")) };
-    assert_eq!(*factor, 0.4);
-    assert_eq!(s.sources_of(inputs), vec![Source::Control(s.name_id("jcm"))]);
-    let Folding::Node { inputs, .. } = f.get("jcm") else { panic!("{:?}", f.get("jcm")) };
-    assert_eq!(inputs.len(), 1); // the switch became a factor of 1
+    assert_eq!(constant(f.get("switch")), 1.0);
+    assert_eq!(constant(f.get("character")), 0.4);
+    let Node { factor, inputs, .. } = node(f.get("variant"));
+    assert_eq!(factor.clone().unwrap(), 0.4);
+    let sources: Vec<Source> = inputs.clone().unwrap().iter().map(|i| i.source.clone().unwrap()).collect();
+    assert_eq!(sources, vec![Source::Control(s.name_id("jcm"))]);
+    let Node { inputs, .. } = node(f.get("jcm"));
+    assert_eq!(inputs.clone().unwrap().len(), 1); // the switch became a factor of 1
 }
 
 #[test]
@@ -1133,9 +1091,9 @@ fn zero_factor_is_a_constant() {
     let mut g = graph();
     g.c("switch").value = Float(0.0);
     let f = s.fold(&g, &ROOTS, &[]).unwrap();
-    assert_eq!(*f.get("jcm"), Folding::Const(0.0));
-    assert_eq!(*f.get("variant"), Folding::Const(0.0)); // reads only jcm: pruned too
-    assert!(matches!(f.get("twist"), Folding::Node { .. }));
+    assert_eq!(constant(f.get("jcm")), 0.0);
+    assert_eq!(constant(f.get("variant")), 0.0); // reads only jcm: pruned too
+    assert!(matches!(f.get("twist"), FNode::Node(_)));
 }
 
 #[test]
@@ -1204,17 +1162,17 @@ fn long_expressions_use_fewer_digits() {
 fn fold_keeps_sliders_live() {
     let s = Session::default();
     let f = s.fold(&slider_graph(), &TARGETS, &SLIDERS).unwrap();
-    assert_eq!(*f.get("dial"), Folding::Const(0.3));
-    let Folding::Node { own, value, .. } = f.get("preset") else { panic!("{:?}", f.get("preset")) };
-    assert!(*own); // a slider without inputs is still a variable
-    assert_eq!(*value, 0.0);
-    let Folding::Node { own, value, .. } = f.get("grin") else { panic!("{:?}", f.get("grin")) };
-    assert!(!*own);
-    places(*value, 0.6, 7, "grin"); // the constant dial folded in
+    assert_eq!(constant(f.get("dial")), 0.3);
+    let Node { own, value, .. } = node(f.get("preset"));
+    assert!(own.clone().unwrap()); // a slider without inputs is still a variable
+    assert_eq!(value.clone().unwrap(), 0.0);
+    let Node { own, value, .. } = node(f.get("grin"));
+    assert!(!own.clone().unwrap());
+    places(value.clone().unwrap().f(), 0.6, 7, "grin"); // the constant dial folded in
     // without sliders everything here but the pose-driven corrective is a constant
     let plain = s.fold(&slider_graph(), &TARGETS, &[]).unwrap();
-    assert!(matches!(plain.get("grin"), Folding::Const(_)));
-    assert!(matches!(plain.get("jcm"), Folding::Node { .. }));
+    assert!(matches!(plain.get("grin"), FNode::Const(_)));
+    assert!(matches!(plain.get("jcm"), FNode::Node(_)));
 }
 
 #[test]
@@ -1339,9 +1297,9 @@ fn product_node() {
         ("1/head", s.product(&mut nodes, &[], &["head"]).unwrap()),
         ("dial", s.product(&mut nodes, &["dial"], &[]).unwrap()),
     ];
-    assert_eq!(made[2].1, Product::Const(0.3));
+    assert_eq!(constant(&made[2].1), 0.3);
     for (id, n) in &made {
-        nodes.insert(s.name_id(id), s.producted(n));
+        nodes.insert(s.name_id(id), n.clone());
     }
     let targets = ["jaw/head", "1/head"];
     let p = s.plan(&mut nodes, &targets).unwrap();
@@ -1375,10 +1333,10 @@ fn sum_node() {
     let g = slider_graph();
     let mut nodes = s.nodes(&s.fold(&g, &TARGETS, &SLIDERS).unwrap());
     let loc = s.sum(&mut nodes, &[(0.01, "jaw"), (-0.02, "pivot"), (5.0, "dial")], 0.1).unwrap();
-    nodes.insert(s.name_id("#loc"), s.summed(&loc));
-    let constant = s.sum(&mut nodes, &[(2.0, "dial")], 1.0).unwrap();
-    nodes.insert(s.name_id("#const"), s.summed(&constant));
-    assert_eq!(constant, Summed::Const(1.6));
+    nodes.insert(s.name_id("#loc"), loc);
+    let whole = s.sum(&mut nodes, &[(2.0, "dial")], 1.0).unwrap();
+    assert_eq!(constant(&whole), 1.6);
+    nodes.insert(s.name_id("#const"), whole);
     let p = s.plan(&mut nodes, &["#loc", "#const"]).unwrap();
     let own = own(&[("preset", 0.3), ("smile", -0.4), ("wide", 0.7)]);
     let want = s.evaluate(&g, &|_, _| Float(0.0), &own).unwrap();

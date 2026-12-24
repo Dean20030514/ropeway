@@ -6,14 +6,17 @@
 //! channels (spec/FORMAT.md "Sliders"). Records are read as [`Value`]s; `values` maps are read with Python's own
 //! `values[id]` and `float()`.
 
-use crate::value::{to_py, to_value};
-use crate::{float, items, nums, ok, Raised};
+use crate::value::{record_of, to_py, to_value};
+use crate::{float, items, nums, ok, py_num, Raised};
+use dbb_format::num::Num;
 use dbb_format::sliders as S;
 use dbb_format::value::Value;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
+use std::collections::HashSet;
 
-fn values_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
+pub(crate) fn values_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     items(o)?.iter().map(to_value).collect()
 }
 
@@ -71,15 +74,8 @@ fn group_key(path: &str) -> String {
     S::group_key(path)
 }
 
-/// Ids of the slider controls among Control records.
-#[pyfunction]
-fn slider_ids<'py>(py: Python<'py>, controls: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let ids = ok(py, S::slider_ids(&values_of(controls)?))?;
-    PyList::new(py, ids.iter().map(|v| to_py(py, v, None)).collect::<PyResult<Vec<_>>>()?)
-}
-
 /// (bone, channel) -> [x, y, z]: what the controls add to the user's own channel values (`values`: control id ->
-/// value, from `formula.evaluate`).
+/// value, from `control_values`).
 #[pyfunction]
 fn channel_offsets<'py>(
     py: Python<'py>,
@@ -97,6 +93,17 @@ fn channel_offsets<'py>(
     Ok(d)
 }
 
+pub(crate) fn helpers_py<'py>(py: Python<'py>, helpers: &[(String, S::Helper)]) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let ids = |xs: &[Value]| -> PyResult<Bound<'py, PyList>> {
+        PyList::new(py, xs.iter().map(|v| to_py(py, v, None)).collect::<PyResult<Vec<_>>>()?)
+    };
+    for (name, (factors, divisors)) in helpers {
+        d.set_item(name, PyTuple::new(py, [ids(factors)?, ids(divisors)?])?)?;
+    }
+    Ok(d)
+}
+
 /// Bone name -> (factors, divisors): control ids whose product divided by the divisors' product a bone is scaled by
 /// in an application whose bones inherit their parent's scale fully, so that it shows Daz's general scales
 /// (spec/FORMAT.md "Sliders"): a bone of `scale_channels` (bone not None) by its control; a bone that does not
@@ -110,15 +117,7 @@ fn scale_helpers<'py>(
     bones: &Bound<'py, PyAny>,
     scale_channels: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let out = ok(py, S::scale_helpers(&values_of(bones)?, &values_of(scale_channels)?))?;
-    let d = PyDict::new(py);
-    let ids = |xs: &[Value]| -> PyResult<Bound<'py, PyList>> {
-        PyList::new(py, xs.iter().map(|v| to_py(py, v, None)).collect::<PyResult<Vec<_>>>()?)
-    };
-    for (name, (factors, divisors)) in &out {
-        d.set_item(name, PyTuple::new(py, [ids(factors)?, ids(divisors)?])?)?;
-    }
-    Ok(d)
+    helpers_py(py, &ok(py, S::scale_helpers(&values_of(bones)?, &values_of(scale_channels)?))?)
 }
 
 /// The value of a `scale_helpers` entry (factors, divisors) for control values `values` (id -> value).
@@ -186,6 +185,87 @@ fn own_pose<'py>(
     PyTuple::new(py, [list.into_any(), changed.into_pyobject(py)?.into_any()])
 }
 
+/// `[record_of(r, keys) for r in o]`
+pub(crate) fn records_of(o: &Bound<'_, PyAny>, keys: &[&str]) -> PyResult<Vec<Value>> {
+    items(o)?.iter().map(|r| record_of(r, keys)).collect()
+}
+
+fn numbers_py<'py>(py: Python<'py>, values: &[(Value, Num)]) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    for (id, v) in values {
+        d.set_item(to_py(py, id, None)?, py_num(py, *v))?;
+    }
+    Ok(d)
+}
+
+/// Control id -> value of every control of the figure `chain[0]` in the package's pose (bone sources read from its
+/// rotation channels; a fitted figure's also from the figures it is fitted to, the rest of `chain`, nearest first).
+/// With `roots` (ids): those and what they read, also controls of the figures it is fitted to.
+#[pyfunction]
+#[pyo3(signature = (chain, roots=None))]
+fn control_values<'py>(
+    py: Python<'py>,
+    chain: &Bound<'py, PyAny>,
+    roots: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let roots = roots.map(values_of).transpose()?;
+    let chain = records_of(chain, &["controls", "pose"])?;
+    numbers_py(py, &ok(py, S::control_values(&chain, roots.as_deref()))?)
+}
+
+/// Control id -> value at the rest pose with the shape sliders at `shape` (id -> value) and every other slider at 0, for
+/// the figure `chain[0]` (`chain`: see `control_values`); raises FormulaError when the bones they read do not settle.
+#[pyfunction]
+fn rest_values<'py>(py: Python<'py>, chain: &Bound<'py, PyAny>, shape: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    let chain = records_of(chain, &["controls", "offset_channels", "driven_channels"])?;
+    numbers_py(py, &ok(py, S::rest_values(&chain, &to_value(shape)?))?)
+}
+
+/// Control records by id (spec/FORMAT.md "Slider updates"): a kept slider stays one; else a slider of `new` comes in;
+/// else a formula of `new` replaces a kept formula (keeping its own value: what the figure was imported with) or a kept
+/// constant; else the kept one stays. `pose` (a pose update): only formulas replace kept formulas, with their own
+/// values (a driven channel's holds the user's part of the new pose), when every control they read is kept.
+#[pyfunction]
+#[pyo3(signature = (kept, new, pose=false))]
+fn merge_controls<'py>(
+    py: Python<'py>,
+    kept: &Bound<'py, PyAny>,
+    new: &Bound<'py, PyAny>,
+    pose: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let out = ok(py, S::merge_controls(&values_of(kept)?, &values_of(new)?, pose))?;
+    to_py(py, &Value::List(out), None)
+}
+
+/// The formulas kept on a mesh (importer.kept_formulas) with those of the slider update `rec` merged in, as a record
+/// add_correctives reads (with rec's id, name, label and conform_target). The kept scale channels and bone ends stay
+/// (a slider update has none, rule 26).
+#[pyfunction]
+fn merge_formulas<'py>(py: Python<'py>, kept: &Bound<'py, PyAny>, rec: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let keys = ["controls", "driven_channels", "offset_channels", "driven_pivots", "id", "name", "label", "conform_target"];
+    let Value::Dict(mut new) = record_of(rec, &keys)? else {
+        return Err(PyTypeError::new_err("a slider update's record is a dict"));
+    };
+    // without their deltas
+    new.insert("morphs", Value::List(records_of(&rec.get_item("morphs")?, &["name", "kind", "control", "base"])?));
+    to_py(py, &ok(py, S::merge_formulas(&to_value(kept)?, &Value::Dict(new)))?, None)
+}
+
+/// Why merged formulas cannot be driven on the rig named `rig` (a control or bone they read is missing), or None.
+/// `bones`: its bones' names; `sliders`: ids of the sliders it has; `members`: (label, merged formulas), the figure's
+/// first.
+#[pyfunction]
+fn formula_problem(
+    py: Python<'_>,
+    rig: &str,
+    bones: HashSet<String>,
+    sliders: HashSet<String>,
+    members: Vec<(String, Bound<'_, PyAny>)>,
+) -> PyResult<Option<String>> {
+    let members = members.iter().map(|(label, m)| Ok((label.clone(), to_value(m)?))).collect::<PyResult<Vec<_>>>()?;
+    ok(py, S::formula_problem(rig, &bones, &sliders, &members))
+}
+
 pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let m = PyModule::new(py, "sliders")?;
     m.add(
@@ -198,12 +278,16 @@ pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     m.add_function(wrap_pyfunction!(helper_name, &m)?)?;
     m.add_function(wrap_pyfunction!(modifier_name, &m)?)?;
     m.add_function(wrap_pyfunction!(group_key, &m)?)?;
-    m.add_function(wrap_pyfunction!(slider_ids, &m)?)?;
     m.add_function(wrap_pyfunction!(channel_offsets, &m)?)?;
     m.add_function(wrap_pyfunction!(scale_helpers, &m)?)?;
     m.add_function(wrap_pyfunction!(helper_scale, &m)?)?;
     m.add_function(wrap_pyfunction!(scale_values, &m)?)?;
     m.add_function(wrap_pyfunction!(own_scale, &m)?)?;
     m.add_function(wrap_pyfunction!(own_pose, &m)?)?;
+    m.add_function(wrap_pyfunction!(control_values, &m)?)?;
+    m.add_function(wrap_pyfunction!(rest_values, &m)?)?;
+    m.add_function(wrap_pyfunction!(merge_controls, &m)?)?;
+    m.add_function(wrap_pyfunction!(merge_formulas, &m)?)?;
+    m.add_function(wrap_pyfunction!(formula_problem, &m)?)?;
     Ok(m)
 }

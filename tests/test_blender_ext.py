@@ -31,7 +31,7 @@ from unittest import mock
 
 import _mailbox
 from ai import ToolError, image, pyrun, text
-from dbb_format import mailbox
+from dbb_format import calls, mailbox
 import tooldefs
 
 EXT = os.path.join(_mailbox.EXTENSION, "ai")  # the tools; the modules they call (importer.py, ...) are one folder up
@@ -366,7 +366,7 @@ class BlenderExtensionTest(unittest.TestCase):
             if name not in objects:
                 raise invalid(f"no object named {name!r}")
             return objects[name]
-        namespace = {"ToolError": ToolError, "invalid": invalid,
+        namespace = {"ToolError": ToolError, "invalid": invalid, "calls": calls,
                      "tools": types.SimpleNamespace(clip=lambda v, n=200: str(v)[:n], find_object=find_object),
                      **{k: bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")}}
         exec(compile(ast.Module(body=body, type_ignores=[]), "transfer.py", "exec"), namespace)  # our own source
@@ -466,8 +466,11 @@ class BlenderExtensionTest(unittest.TestCase):
         # the animation options are figure options
         self.assertLessEqual({"animation", "frame_start", "frame_end"}, set(bridge["FIGURE_OPTIONS"]))
         # animation alone is told to add pose, not that there is nothing to send (measured in plan item 5d's run)
-        self.assertLess(text.index("give pose: true too"), text.index("nothing to send"))
-        self.assertLess(text.index("apply only with animation: true"), text.index("nothing to send"))
+        lists = [bridge[k] for k in ("FIGURE_OPTIONS", "CLOTHING_OPTIONS", "CAMERA_OPTIONS")]
+        for given, words in (({"animation": True}, "give pose: true too"),
+                             ({"frame_start": 1}, "apply only with animation: true"), ({}, "nothing to send")):
+            with self.assertRaisesRegex(ValueError, words):
+                calls.export_kind(dict(given, content_dir="C:/L"), *lists)
 
     def test_attached_rows(self):
         """Rule B13: an object the importer attached to a figure already in the scene (its report's attached_to,

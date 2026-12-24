@@ -3,7 +3,8 @@
 // Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
 
 //! `sliders`: property names, channel offsets and the own values a pose preset holds (spec/FORMAT.md "Sliders"; was
-//! tests/test_sliders.py, plan item 29.3). dbb-synth's figures come from `common/samples.rs`;
+//! tests/test_sliders.py, plan item 29.3), the values of a figure's controls and the merging of updates (importer.py,
+//! shapes.py and update.py until root plan item 78). dbb-synth's figures come from `common/samples.rs`;
 //! `daz_preset_pose` here is what dbb-synth's shows for a preset's own values, written again on `formula`.
 
 mod common;
@@ -375,4 +376,193 @@ fn scale_helpers_and_own_scale() {
     assert_eq!(num(&own, "general_scale"), 1.0);
     let zero = S::own_scale(&ch, (Float(0.0), Float(1.0))).unwrap();
     assert!(get(&zero, "scale").py_eq(get(&ch, "scale")));
+}
+
+// ------------------------------------------------------------------ controls of a figure and those it is fitted to
+
+/// A control reading `sources` (a control's id, or a bone's rotation as "bone.axis"), each with a scalar
+fn control(id: &str, slider: bool, value: f64, sources: &[(&str, f64)]) -> Value {
+    let inputs: Vec<String> = sources
+        .iter()
+        .map(|(source, scalar)| {
+            let source = match source.split_once('.') {
+                Some((bone, axis)) => format!(r#"{{"bone": "{bone}", "channel": "rotation", "axis": "{axis}"}}"#),
+                None => format!(r#"{{"control": "{source}"}}"#),
+            };
+            format!(r#"{{"op": "add", "source": {source}, "scalar": {scalar:?}, "addend": 0.0}}"#)
+        })
+        .collect();
+    j(&format!(
+        r#"{{"id": "{id}", "slider": {slider}, "value": {value:?}, "clamped": false, "min": 0.0, "max": 1.0,
+            "inputs": [{}]}}"#,
+        inputs.join(", ")
+    ))
+}
+
+/// The record `rest` (JSON) with `controls`
+fn figure(controls: &[Value], rest: &str) -> Value {
+    let mut fig = j(rest);
+    set(&mut fig, "controls", Value::List(controls.to_vec()));
+    fig
+}
+
+fn by_id(values: Vec<(Value, Num)>) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = values.iter().map(|(id, v)| (id.py_str(), v.f())).collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn named(values: &[(&str, f64)]) -> Vec<(String, f64)> {
+    values.iter().map(|&(id, v)| (id.to_string(), v)).collect()
+}
+
+fn formula_error<T: std::fmt::Debug>(r: dbb_format::Result<T>) -> String {
+    match r {
+        Err(dbb_format::Error::Formula(m)) => m,
+        r => panic!("{r:?}"),
+    }
+}
+
+#[test]
+fn control_values_in_the_pose_of_the_package() {
+    let body = figure(
+        &[control("s", true, 0.5, &[]), control("both", false, 1.0, &[])],
+        r#"{"pose": [{"bone": "hip", "rotation": [1.0, 3.0, 0.0]}, {"bone": "arm", "rotation": [0.0, 0.0, 9.0]}]}"#,
+    );
+    // 0.25 + 2 * 3 (the figure's hip) + 10 * 4 (its own arm, not the figure's)
+    let dress = figure(
+        &[control("d", false, 0.25, &[("hip.y", 2.0), ("arm.z", 10.0)]), control("both", false, 2.0, &[])],
+        r#"{"pose": [{"bone": "arm", "rotation": [0.0, 0.0, 4.0]}]}"#,
+    );
+    let chain = [dress, body];
+    assert_eq!(by_id(S::control_values(&chain, None).unwrap()), named(&[("both", 2.0), ("d", 46.25)]));
+    // asked for by name: the figure's too, its own first
+    let roots = ["s", "both"].map(Value::str);
+    assert_eq!(by_id(S::control_values(&chain, Some(&roots)).unwrap()), named(&[("both", 2.0), ("s", 0.5)]));
+    assert!(matches!(S::control_values(&chain[..1], None), Err(dbb_format::Error::Key(b)) if b == "hip"));
+}
+
+#[test]
+fn rest_values_settle() {
+    let eye = |control: &str| format!(r#"{{"bone": "eye", "channel": "rotation", "axis": "y", "control": "{control}"}}"#);
+    let rest = format!(
+        r#"{{"offset_channels": [{}], "driven_channels": [
+            {{"bone": "jaw", "channel": "rotation", "axis": "x", "control": "jaw"}},
+            {{"bone": "jaw", "channel": "translation", "axis": "x", "control": "slid"}}]}}"#,
+        eye("turn")
+    );
+    let controls = [
+        control("shape", true, 0.9, &[]),
+        control("face", true, 0.9, &[]),
+        control("turn", false, 3.0, &[("jaw.x", 1.0)]),
+        // 7 and 5 are the user's part in the pose of the package: not there at rest
+        control("jaw", false, 7.0, &[("shape", 4.0), ("face", 100.0)]),
+        control("slid", false, 5.0, &[]),
+        control("look", false, 0.125, &[("eye.y", 2.0), ("nose.y", 50.0)]),
+    ];
+    // shape 0.5, face 0: jaw 2, then turn 3 + 2, then look 0.125 + 2 * 5
+    let got = S::rest_values(&[figure(&controls, &rest)], &j(r#"{"shape": 0.5}"#)).unwrap();
+    let want = [("face", 0.0), ("jaw", 2.0), ("look", 10.125), ("shape", 0.5), ("slid", 0.0), ("turn", 5.0)];
+    assert_eq!(by_id(got), named(&want));
+    // a channel that turns further with every pass
+    let turning = figure(&[control("turn", false, 3.0, &[("eye.y", 1.0)])], &format!(r#"{{"offset_channels": [{}]}}"#, eye("turn")));
+    assert_eq!(formula_error(S::rest_values(&[turning], &j("{}"))), "the rest pose's bone channels do not settle");
+}
+
+/// (id, value, how many inputs) of each control
+fn brief(controls: &[Value]) -> Vec<(String, f64, usize)> {
+    controls.iter().map(|c| (get(c, "id").py_str(), num(c, "value"), get(c, "inputs").len())).collect()
+}
+
+#[test]
+fn merging_controls() {
+    let kept = [
+        control("slider", true, 0.1, &[]),
+        control("constant", false, 0.2, &[]),
+        control("formula", false, 0.3, &[("slider", 1.0)]),
+        control("stays", false, 0.4, &[("slider", 1.0)]),
+        control("becomes", false, 0.5, &[("slider", 1.0)]),
+    ];
+    let new = [
+        control("slider", true, 9.1, &[("formula", 1.0)]),
+        control("constant", false, 9.2, &[("slider", 1.0)]),
+        control("formula", false, 9.3, &[("slider", 1.0), ("constant", 1.0)]),
+        control("stays", false, 9.4, &[]),
+        control("becomes", true, 9.5, &[]),
+        control("added", true, 9.6, &[]),
+    ];
+    let of = |got: Vec<Value>| brief(&got);
+    let row = |id: &str, value, inputs| (id.to_string(), value, inputs);
+    assert_eq!(of(S::merge_controls(&kept, &new, false).unwrap()), [
+        row("slider", 0.1, 0),   // the one the user has
+        row("constant", 9.2, 1), // a formula instead of a constant, as it comes
+        row("formula", 0.3, 2),  // a formula instead of a formula keeps its own value
+        row("stays", 0.4, 1),    // a constant replaces nothing
+        row("becomes", 9.5, 0),  // a slider comes in
+        row("added", 9.6, 0),
+    ]);
+    // a pose update: formulas for formulas, with the user's part of the new pose; nothing else
+    let pose = of(S::merge_controls(&kept, &new, true).unwrap());
+    let same = |i: usize| brief(&kept[i..=i]).remove(0);
+    assert_eq!(pose, [same(0), same(1), row("formula", 9.3, 2), same(3), same(4)]);
+    // one that reads a control the figure does not have stays out
+    let unknown = [control("formula", false, 9.3, &[("added", 1.0)])];
+    assert_eq!(of(S::merge_controls(&kept, &unknown, true).unwrap()), brief(&kept));
+}
+
+#[test]
+fn merging_formulas() {
+    let kept = figure(&[control("a", true, 0.1, &[])], r#"{
+        "id": "old", "name": "Old", "label": "old", "conform_target": null, "scale_channels": ["kept"],
+        "morphs": [{"name": "Smile", "kind": "expression", "control": "a", "base": 0.5}],
+        "driven_channels": [{"bone": "jaw", "channel": "rotation", "axis": "x", "control": "a"}],
+        "offset_channels": [],
+        "driven_pivots": [{"bone": "jaw", "axis": "x", "control": "a"}, {"bone": "jaw", "axis": "x", "point": "end", "control": "a"}]}"#);
+    let new = figure(&[control("b", true, 0.2, &[])], r#"{
+        "id": "new", "name": "New", "label": "new", "conform_target": "G9", "scale_channels": ["not taken"],
+        "morphs": [{"name": "Smile", "kind": "expression", "control": "b", "deltas": [[0, 1.0, 0.0, 0.0]]},
+                   {"name": "Frown", "kind": "expression", "control": "b", "base": 0.25, "deltas": []}],
+        "driven_channels": [{"bone": "jaw", "channel": "rotation", "axis": "y", "control": "b"},
+                            {"bone": "jaw", "channel": "rotation", "axis": "x", "control": "b"}],
+        "offset_channels": [{"bone": "eye", "channel": "rotation", "axis": "x", "control": "b"}],
+        "driven_pivots": [{"bone": "jaw", "axis": "x", "point": "center", "control": "b"}]}"#);
+    let want = figure(&[control("a", true, 0.1, &[]), control("b", true, 0.2, &[])], r#"{
+        "id": "new", "name": "New", "label": "new", "conform_target": "G9", "scale_channels": ["kept"],
+        "morphs": [{"name": "Smile", "kind": "expression", "control": "b"},
+                   {"name": "Frown", "kind": "expression", "control": "b", "base": 0.25}],
+        "driven_channels": [{"bone": "jaw", "channel": "rotation", "axis": "x", "control": "b"},
+                            {"bone": "jaw", "channel": "rotation", "axis": "y", "control": "b"}],
+        "offset_channels": [{"bone": "eye", "channel": "rotation", "axis": "x", "control": "b"}],
+        "driven_pivots": [{"bone": "jaw", "axis": "x", "point": "center", "control": "b"},
+                          {"bone": "jaw", "axis": "x", "point": "end", "control": "a"}]}"#);
+    let got = S::merge_formulas(&kept, &new).unwrap();
+    assert!(got.py_eq(&want), "{}", got.repr());
+}
+
+#[test]
+fn what_cannot_be_driven_on_a_rig() {
+    let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<std::collections::HashSet<_>>();
+    let empty = r#"{"morphs": [], "driven_channels": [], "offset_channels": [], "driven_pivots": []}"#;
+    let problem = |members: &[(&str, Value)]| {
+        let members: Vec<(String, Value)> = members.iter().map(|(l, r)| (l.to_string(), r.clone())).collect();
+        S::formula_problem("Rig", &names(&["hip"]), &names(&["had"]), &members).unwrap()
+    };
+    let body = figure(&[control("s", true, 0.0, &[]), control("f", false, 0.0, &[("s", 1.0), ("hip.x", 1.0)])], empty);
+    // a figure's own sliders and those the rig has are known to what is fitted to it
+    let dress = figure(&[control("s", true, 0.0, &[]), control("had", true, 0.0, &[])], empty);
+    assert_eq!(problem(&[("G9", body.clone()), ("Dress", dress)]), None);
+    let with = |controls: &[Value]| [("G9", body.clone()), ("Dress", figure(controls, empty))];
+    let told = |members: &[(&str, Value)]| problem(members).unwrap_or_default();
+    assert_eq!(told(&with(&[control("other", true, 0.0, &[])])), "Dress: the slider other is not one of Rig's");
+    assert_eq!(told(&with(&[control("f", false, 0.0, &[("tail.x", 1.0)])])), "Dress: f reads the bone tail, which Rig does not have");
+    assert!(told(&with(&[control("f", false, 0.0, &[("gone", 1.0)])])).starts_with("Dress: "));
+    let mut fig = body.clone();
+    let jaw = |bone: &str, id: &str| Value::List(vec![j(&format!(r#"{{"bone": "{bone}", "channel": "rotation", "axis": "x", "control": "{id}"}}"#))]);
+    set(&mut fig, "driven_channels", jaw("jaw", "s"));
+    assert_eq!(told(&[("G9", fig.clone())]), "G9: Rig has no bone jaw");
+    set(&mut fig, "driven_channels", jaw("hip", "gone"));
+    assert_eq!(told(&[("G9", fig.clone())]), "G9: no control gone");
+    set(&mut fig, "driven_channels", j("[]"));
+    set(&mut fig, "morphs", j(r#"[{"name": "Free", "control": null}, {"name": "Smile", "control": "gone"}]"#));
+    assert_eq!(told(&[("G9", fig)]), "G9: no control gone for Smile");
 }

@@ -6,10 +6,10 @@
 //! from per-frame values (spec/FORMAT.md "Animation"). Dicts keyed by tuples come and go as Python dicts with tuple
 //! keys; `figure_keys` converts only the record fields it reads.
 
-use crate::value::{to_py, to_value};
+use crate::value::{record_of, to_py, to_value};
 use crate::{items, ok, Raised};
 use dbb_format::animation as A;
-use dbb_format::value::{Dict, Value};
+use dbb_format::value::Value;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFloat, PyList, PySet, PyTuple};
 
@@ -43,18 +43,6 @@ fn keyed(py: Python<'_>, o: &Bound<'_, PyAny>) -> PyResult<A::Ordered<Vec<Value>
         out.insert(ok(py, A::tuple_key(&key))?, key, to_value(&v)?);
     }
     Ok(out)
-}
-
-/// A record with only the fields a function reads (a missing one stays missing); anything but a dict whole
-fn record_of(o: &Bound<'_, PyAny>, keys: &[&str]) -> PyResult<Value> {
-    let Ok(d) = o.cast::<PyDict>() else { return to_value(o) };
-    let mut out = Dict::new();
-    for k in keys {
-        if let Some(v) = d.get_item(k)? {
-            out.insert(*k, to_value(&v)?);
-        }
-    }
-    Ok(Value::Dict(out))
 }
 
 /// The timeline's frame numbers.

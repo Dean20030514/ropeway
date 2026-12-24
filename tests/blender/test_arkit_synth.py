@@ -8,7 +8,7 @@ Run: cargo xtask blender-run --version all tests/blender/test_arkit_synth.py
 No Daz content involved (crates/dbb-synth, `sliders=True`). The cube figure's sliders stand in for Genesis 9's: the
 test points jawLeft (+1) and jawRight (-1) at Smile, a signed slider from -1 to 1, and jawOpen at Happy (0 to 1), by
 replacing the extension's arkit.GENESIS9 before the import (spec/FORMAT.md "ARKit names"). Daz's result is modelled
-with dbb_format (the sliders' own values = arkit.own_values, then formula.evaluate and pose.world_matrices, as in
+without Blender (the sliders' own values = arkit.own_values, then daz_model with pose.world_matrices, as in
 test_sliders_synth.py) and compared with what Blender evaluates for ARKit values alone, with the user's own slider
 values, clamped at both ends and re-posed; the pose preset "Blender to Daz" writes is loaded the way
 test_slider_export_synth.py models it. Negative controls: the ARKit part taken out of the sliders' own values, the

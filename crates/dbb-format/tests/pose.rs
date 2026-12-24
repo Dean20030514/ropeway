@@ -420,3 +420,113 @@ fn fields_are_read_where_used() {
     fixed.orientation = Ok([Float(1.0), Float(0.0), Float(0.0), Float(0.0)]);
     assert!(matches!(P::local_matrix(&fixed, &ch, None), Err(dbb_format::Error::Value(m)) if m.contains("unknown rotation order")));
 }
+
+// ------------------------------------------------------------------ Blender's rest frames (root plan item 78)
+
+const ORDERS: [&str; 6] = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"];
+
+/// The bones the frame tests try: every rotation order, its end on either side of its twist axis, a turned orientation
+fn framed_bones() -> Vec<(Value, Order)> {
+    let mut out = Vec::new();
+    for (k, order) in ORDERS.iter().enumerate() {
+        for side in [12.0, -7.0] {
+            let q = R::quat_mul(quat(k % 3, 25.0 + 10.0 * k as f64).map(Float), quat((k + 1) % 3, -40.0).map(Float));
+            let o = Order::parse(order).unwrap();
+            let along = axes::quat_to_matrix(q);
+            let center = [3.0, 90.0, -2.0];
+            // off the axis by a little: a Daz bone's end point is seldom exactly on it
+            let end = [0, 1, 2].map(|i| center[i] + side * along[i][o.0[0]].f() + 0.1 * along[i][(o.0[0] + 1) % 3].f());
+            out.push((bone("b", None, center, end, q.map(|n| n.f()), order), o));
+        }
+    }
+    out
+}
+
+/// `B * m * B^T`, B the matrix whose columns are a frame's axes
+fn in_armature(axes: &P::M3, m: &M4) -> [[f64; 3]; 3] {
+    std::array::from_fn(|i| {
+        std::array::from_fn(|j| (0..3).flat_map(|k| (0..3).map(move |l| (k, l))).map(|(k, l)| axes[k][i] * m[k][l].f() * axes[l][j]).sum())
+    })
+}
+
+#[test]
+fn blender_euler_angles_are_the_daz_channels() {
+    // what the frame, the Euler order and the channel map are for: Blender's rotation in the bone's frame is Daz's
+    let channels = [31.0, -52.0, 17.0];
+    for (value, order) in framed_bones() {
+        let b = Bone::from_value(&value).unwrap();
+        let daz = R::local_rotation(&channels.map(Float), order, b.orientation().unwrap()).unwrap();
+        let m = axes::quat_to_matrix(daz);
+        let want = axes::matrix_to_blender(&[m[0], m[1], m[2]]);
+        let mut euler = [Float(0.0); 3];
+        for (a, (index, sign)) in P::channel_map(&b).unwrap().into_iter().enumerate() {
+            euler[index] = Float(sign * channels[a]);
+        }
+        let mode = Order::parse(&P::rotation_mode(&b).unwrap()).unwrap();
+        let none = [1.0, 0.0, 0.0, 0.0].map(Float);
+        let turned = axes::quat_to_matrix(R::local_rotation(&euler, mode, none).unwrap());
+        let got = in_armature(&P::bone_frame(&b).unwrap().axes, &turned);
+        for i in 0..3 {
+            for j in 0..3 {
+                near(got[i][j], want[i][j].f(), 1e-12, &format!("{} [{i}][{j}]", value.repr()));
+            }
+        }
+    }
+}
+
+#[test]
+fn frame_holds_the_bone() {
+    for (value, order) in framed_bones() {
+        let b = Bone::from_value(&value).unwrap();
+        let P::Frame { head, tail, axes: [x, y, z] } = P::bone_frame(&b).unwrap();
+        let (c, e) = (b.center().unwrap(), b.end().unwrap());
+        assert_eq!(head, axes::point_to_blender(c).map(|n| n.f()));
+        let length = (0..3).map(|i| (e[i] - c[i]).f().powi(2)).sum::<f64>().sqrt() / 100.0;
+        for i in 0..3 {
+            near(tail[i] - head[i], y[i] * length, 1e-12, "the tail lies on the bone's Y at the bone's length");
+            // a right-handed frame of unit axes
+            near(x[(i + 1) % 3] * y[(i + 2) % 3] - x[(i + 2) % 3] * y[(i + 1) % 3], z[i], 1e-12, "z = x cross y");
+        }
+        // Y is the twist axis, on the side of the end point
+        let o = axes::quat_to_matrix(b.orientation().unwrap());
+        let twist = axes::vector_to_blender([0, 1, 2].map(|i| o[i][order.0[0]])).map(|n| n.f());
+        near((0..3).map(|i| twist[i] * y[i]).sum::<f64>().abs(), 1.0, 1e-12, "bone Y is the twist axis");
+        let ends = axes::point_to_blender(e).map(|n| n.f());
+        assert!((0..3).map(|i| (ends[i] - head[i]) * y[i]).sum::<f64>() > 0.0, "{}", value.repr());
+        // a translation channel moves the bone as Daz does, in the parent's axes
+        let map = P::translation_map(&b).unwrap();
+        let t = [4.0, -5.0, 6.0];
+        let loc = map.map(|row| row[0] * t[0] + row[1] * t[1] + row[2] * t[2]);
+        let moved: [f64; 3] = [0, 1, 2].map(|i| x[i] * loc[0] + y[i] * loc[1] + z[i] * loc[2]);
+        for (got, want) in moved.into_iter().zip([0.04, -0.06, -0.05]) {
+            near(got, want, 1e-12, "translation channels");
+        }
+        // the exporter reads the same map off the armature
+        let rest: P::M3 = [0, 1, 2].map(|i| [x[i], y[i], z[i]]);
+        assert_eq!(P::rest_channel_map(b.orientation().unwrap(), &rest), P::channel_map(&b).unwrap(), "{}", value.repr());
+    }
+}
+
+#[test]
+fn frames_by_hand() {
+    // an unturned bone along +Y, order YZX: Blender's Y is Daz's Y (up: Blender's Z), and nothing is relabelled
+    let b = |end: [f64; 3], order: &str| Bone::from_value(&plain_order(end, order)).unwrap();
+    let up = b([0.0, 110.0, 0.0], "YZX");
+    let f = P::bone_frame(&up).unwrap();
+    assert_eq!((f.head, f.tail), ([0.0, 0.0, 1.0], [0.0, 0.0, 1.1]));
+    assert_eq!(f.axes, [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]);
+    assert_eq!(P::rotation_mode(&up).unwrap(), "YZX");
+    assert_eq!(P::channel_map(&up).unwrap(), [(0, 1.0), (1, 1.0), (2, 1.0)]);
+    // along -X with order XYZ (a right arm): X is the twist and becomes Blender's -Y, Daz's Y Blender's X
+    let arm = b([-10.0, 100.0, 0.0], "XYZ");
+    assert_eq!(P::rotation_mode(&arm).unwrap(), "YXZ");
+    assert_eq!(P::channel_map(&arm).unwrap(), [(1, -1.0), (0, 1.0), (2, 1.0)]);
+    // a bone without length gets one, on the positive side
+    let point = P::bone_frame(&b([0.0, 100.0, 0.0], "ZXY")).unwrap();
+    near((0..3).map(|i| (point.tail[i] - point.head[i]).powi(2)).sum::<f64>().sqrt(), P::MIN_BONE_CM / 100.0, 1e-15, "length");
+    assert_eq!(P::channel_map(&b([0.0, 100.0, 0.0], "ZXY")).unwrap(), [(0, 1.0), (2, -1.0), (1, 1.0)]);
+}
+
+fn plain_order(end: [f64; 3], order: &str) -> Value {
+    bone("b", None, [0.0, 100.0, 0.0], end, [1.0, 0.0, 0.0, 0.0], order)
+}

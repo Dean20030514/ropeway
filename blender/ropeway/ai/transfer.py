@@ -31,7 +31,7 @@ import bpy
 
 from . import ToolError, anim, edit, tools
 from .. import clothing, exporter, motion, rollback
-from ..dbb_format import dson, schema
+from ..dbb_format import calls, dson, schema
 from ..rigify_rig import channelbag
 from ..rollback import Snapshot
 
@@ -265,39 +265,11 @@ def put_back(saved):
 
 def export_kind(a):
     """B14: "clothing" (`figure` given), "figure" (a figure's changes) or "cameras" (plan item 34: `cameras` without a
-    figure's changes, a package of cameras only); options of another kind, and options that do not go together, are
-    refused."""
-    wear = "figure" in a
-    if wear and "cameras" in a:
-        raise invalid("cameras do not go with clothing (figure is given): send them in a call of their own, or with "
-                      "the figure's shape_keys or pose")
-    if "cameras" in a and not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
-        wrong = [k for k in ("object", "replace") + FIGURE_OPTIONS + CLOTHING_OPTIONS
-                 if k in a and k not in CAMERA_OPTIONS and a[k] is not False]
-        if wrong:
-            raise invalid(f"{', '.join(wrong)} do not apply to cameras alone: give shape_keys, pose: true or "
-                          "bake_detail: true to send the figure with them")
-        if not a.get("animation") and ("frame_start" in a or "frame_end" in a):
-            raise invalid("frame_start and frame_end apply only with animation: true")
-        if "folder" not in a:
-            raise invalid("give folder (a new folder for the package): cameras alone have no import package to put "
-                          "it next to")
-        return "cameras"
-    if "content_dir" not in a:
-        raise invalid("give content_dir: a content directory the Daz server's get_app_info lists (cameras alone "
-                      "need none)")
-    wrong = [k for k in (FIGURE_OPTIONS if wear else CLOTHING_OPTIONS) if k in a]
-    if wrong:
-        raise invalid(f"{', '.join(wrong)} " + ("do not apply to clothing (figure is given)" if wear else
-                                                 "apply only to clothing: give figure too"))
-    if not a.get("animation") and ("frame_start" in a or "frame_end" in a):
-        raise invalid("frame_start and frame_end apply only with animation: true")
-    if a.get("animation") and not a.get("pose"):
-        raise invalid("the animation is sent as the pose preset, one key per frame: give pose: true too")
-    if not wear and not (a.get("shape_keys") or a.get("pose") or a.get("bake_detail")):
-        raise invalid("nothing to send: give shape_keys, pose: true or bake_detail: true (or figure, to send a "
-                      "Blender-made mesh as clothing, or cameras)")
-    return "clothing" if wear else "figure"
+    figure's changes, a package of cameras only); options that do not go together are refused."""
+    try:
+        return calls.export_kind(a, FIGURE_OPTIONS, CLOTHING_OPTIONS, CAMERA_OPTIONS)
+    except ValueError as e:
+        raise invalid(str(e)) from None
 
 
 def camera_objects(scene, names):

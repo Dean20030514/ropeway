@@ -18,10 +18,9 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from . import cameras, hair, hdshape, lighting, shading
-from .dbb_format import arkit, arrays, axes, dson, formula, package, pose, shells, sliders
+from .dbb_format import arkit, arrays, axes, drivers, dson, formula, package, pose, shells, sliders
+from .dbb_format.pose import bone_frame, channel_map, rotation_mode, translation_map
 
-MIN_BONE_CM = 0.1  # Blender removes zero-length bones
-FOLLOWER_OFFSET_CM = 1e-5
 SHAPE_KEY_LIMIT = 10.0  # Blender's slider range
 
 # geografts (spec/FORMAT.md "Geografts"): mesh attributes the weld node group reads, and its modifier
@@ -53,91 +52,6 @@ def mat_inverse(m):
 
 def to_lists(m):
     return [[float(m[i][j]) for j in range(4)] for i in range(4)]
-
-
-# ------------------------------------------------------------------ bone frames
-
-def _column(m, k):
-    return (m[0][k], m[1][k], m[2][k])
-
-
-def _neg(v):
-    return (-v[0], -v[1], -v[2])
-
-
-# Daz axis letter -> Blender bone axis letter, by twist axis (the first letter of the rotation order)
-_AXIS_MAP = {
-    "X": {"X": "Y", "Y": "X", "Z": "Z"},
-    "Y": {"X": "X", "Y": "Y", "Z": "Z"},
-    "Z": {"X": "X", "Y": "Z", "Z": "Y"},
-}
-
-
-def _twist_sign(bone, cols, t):
-    """+1 when the bone's end point lies on the positive side of its twist axis, else -1."""
-    c, e = bone["center"], bone["end"]
-    d = [e[i] - c[i] for i in range(3)]
-    return 1.0 if sum(d[i] * cols[t][i] for i in range(3)) >= 0.0 else -1.0
-
-
-def bone_frame(bone):
-    """Blender rest frame of a Daz bone: the Daz orientation with its twist axis turned onto Blender's bone Y.
-
-    Returns (head, tail, x_axis, y_axis, z_axis) in Blender armature space (metres). With this frame a Blender
-    Euler rotation in `rotation_mode(bone)` holds the Daz rotation channels (relabelled axes, some negated:
-    `channel_map(bone)`). The tail lies on the twist axis at the length of the Daz bone (centre to end point).
-    """
-    c, e = bone["center"], bone["end"]
-    o = axes.quat_to_matrix(bone["orientation"])
-    t = "XYZ".index(bone["rotation_order"][0])
-    cols = [_column(o, k) for k in range(3)]
-    d = [e[i] - c[i] for i in range(3)]
-    s = _twist_sign(bone, cols, t)
-    length = max(math.sqrt(sum(v * v for v in d)), MIN_BONE_CM)
-    X, Y, Z = cols
-    if t == 0:
-        xb, yb, zb = (_neg(Y) if s > 0 else Y), (X if s > 0 else _neg(X)), Z
-    elif t == 1:
-        xb, yb, zb = (X if s > 0 else _neg(X)), (Y if s > 0 else _neg(Y)), Z
-    else:
-        xb, yb, zb = X, (Z if s > 0 else _neg(Z)), (_neg(Y) if s > 0 else Y)
-    xb, yb, zb = (axes.vector_to_blender(v) for v in (xb, yb, zb))
-    head = axes.point_to_blender(c)
-    tail = tuple(head[i] + yb[i] * length * axes.DAZ_TO_BLENDER_SCALE for i in range(3))
-    return head, tail, xb, yb, zb
-
-
-def rotation_mode(bone):
-    amap = _AXIS_MAP[bone["rotation_order"][0]]
-    return "".join(amap[a] for a in bone["rotation_order"])
-
-
-def channel_map(bone):
-    """Daz rotation channel -> (Blender Euler index, sign): Daz channel = sign * Blender Euler angle (same unit).
-
-    Follows `bone_frame`: with twist sign s, twist X maps X->+-Y (s), Y->X (-s), Z->Z; twist Y maps X->X (s),
-    Y->Y (s), Z->Z; twist Z maps X->X, Y->Z (-s), Z->Y (s).
-    """
-    o = axes.quat_to_matrix(bone["orientation"])
-    t = "XYZ".index(bone["rotation_order"][0])
-    s = _twist_sign(bone, [_column(o, k) for k in range(3)], t)
-    if t == 0:
-        signs = {"X": s, "Y": -s, "Z": 1.0}
-    elif t == 1:
-        signs = {"X": s, "Y": s, "Z": 1.0}
-    else:
-        signs = {"X": 1.0, "Y": -s, "Z": s}
-    amap = _AXIS_MAP[bone["rotation_order"][0]]
-    return {a.lower(): ("XYZ".index(amap[a]), signs[a]) for a in "XYZ"}
-
-
-def translation_map(bone):
-    """3x3 rows: Blender pose location component i (metres, bone rest frame) = sum over Daz axes a of
-    row[i][a] * Daz translation channel a (cm, the parent's rest axes, see SPEC "Space and units")."""
-    _, _, xb, yb, zb = bone_frame(bone)
-    daz_axes = [axes.vector_to_blender(e) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))]
-    s = axes.DAZ_TO_BLENDER_SCALE
-    return [[s * sum(f[k] * d[k] for k in range(3)) for d in daz_axes] for f in (xb, yb, zb)]
 
 
 # ------------------------------------------------------------------ report
@@ -333,10 +247,7 @@ def kept_formulas(obj):
 def add_vertex_groups(obj, weights):
     for bone, entries in weights.items():
         vg = obj.vertex_groups.new(name=bone)
-        by_weight = defaultdict(list)
-        for i, w in entries:
-            by_weight[w].append(i)
-        for w, idx in by_weight.items():
+        for w, idx in arrays.weight_groups(entries):
             vg.add(idx, w, "REPLACE")
 
 
@@ -492,34 +403,14 @@ def _fitted_chain(rec, objects):
     return chain
 
 
-def _by_bone(chain, key):
-    """Bone name -> entry of each record's `key` ("skeleton" or "pose"), the nearest record's first."""
-    out = {}
-    for r in reversed(chain):
-        out.update({x["name" if key == "skeleton" else "bone"]: x for x in r[key]})
-    return out
-
-
 def _follower_rest(follower, root, report):
     """Follower rest shape with Daz's follow offsets: a follower bone takes the target bone's transform about the
     follower's own centre, so where the two centres differ Daz moves the weighted vertices by the difference."""
-    centers = {b["name"]: b["center"] for b in root["skeleton"]}
-    verts = [list(v) for v in follower["mesh"]["vertices"]]
-    moved = {}
-    for b in follower["skeleton"]:
-        if b["name"] not in centers or b["name"] not in follower["skin"]["weights"]:
-            continue
-        d = [centers[b["name"]][i] - b["center"][i] for i in range(3)]
-        if max(abs(x) for x in d) <= FOLLOWER_OFFSET_CM:
-            continue
-        moved[b["name"]] = max(abs(x) for x in d)
-        for i, w in follower["skin"]["weights"][b["name"]]:
-            for k in range(3):
-                verts[i][k] += w * d[k]
-    if moved:
-        report.follower_offsets[follower["id"]] = moved
-        return verts
-    return None
+    found = arrays.follower_rest(follower, root)
+    if found is None:
+        return None
+    verts, report.follower_offsets[follower["id"]] = found
+    return verts
 
 
 def _drive_from(target_obj, obj, rec, only=None):
@@ -968,7 +859,7 @@ def new_driver(owner, path, index=None):
 
 def _scripted_driver(fcurve, expr, rig, variables, slots=frozenset()):
     """Make `fcurve`'s driver the simple expression `expr` over `variables` (name -> key of
-    `formula.plan_drivers`: ("bone", bone, Blender Euler index), ("slider", control id) or ("control", control id), the
+    `drivers.plan`: ("bone", bone, Blender Euler index), ("slider", control id) or ("control", control id), the
     last two custom properties of `rig`; a slider in `slots` is read with its ARKit names added, `arkit_slots`).
     Returns a problem string or None."""
     drv = fcurve.driver
@@ -1484,20 +1375,7 @@ def owned_scale_helpers(rig, chain):
     its skeleton's bones, for a fitted figure those the figures it is fitted to lack (theirs follow them). A fitted
     figure's own bone under a bone its figure scales divides by that scale (Genesis 9 Mouth's tongue, plan item 21.1);
     each helper is made from one figure's controls, as the last driver made on it would win."""
-    channels = [s for r in chain for s in r.get("scale_channels", [])]
-    if not channels:
-        return {}
-    theirs = {b["name"] for r in chain[1:] for b in r["skeleton"]}
-    own = {b["name"] for b in chain[0]["skeleton"]} - theirs
-    return {n: e for n, e in sliders.scale_helpers(rig_bones(rig), channels).items() if n in own}
-
-
-def _chain_controls(chain):
-    """Control id -> Control of a figure and the figures it is fitted to, the nearest figure's first."""
-    out = {}
-    for r in reversed(chain):
-        out.update({c["id"]: c for c in r.get("controls", [])})
-    return out
+    return drivers.owned_scale_helpers(chain, rig_bones(rig))
 
 
 def slider_helper_roles(rig, recs):
@@ -1520,11 +1398,8 @@ def slider_helper_roles(rig, recs):
 def control_values(rec, chain=None, roots=None):
     """Every control's value in the package's pose (bone sources read from its rotation channels; a fitted figure's
     also from the figures it is fitted to, `chain` as `_fitted_chain` gives it). With `roots` (ids): those and what
-    they read, also controls of the figures it is fitted to (`_chain_controls`)."""
-    rot = {b: p["rotation"] for b, p in _by_bone(chain or [rec], "pose").items()}
-    controls = _chain_controls(chain or [rec]) if roots else {c["id"]: c for c in rec.get("controls", [])}
-    return formula.evaluate(controls, lambda s: rot[s["bone"]]["xyz".index(s["axis"])]
-                            if s["channel"] == "rotation" else 0.0, roots=roots)
+    they read, also controls of the figures it is fitted to."""
+    return sliders.control_values(chain or [rec], roots)
 
 
 def apply_user_channels(rig, rec, values, chain=None):
@@ -1566,7 +1441,7 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     """Drivers for what the figure's controls drive (spec/FORMAT.md "Controls", "Sliders"): the shape keys of its
     correctives and expression morphs, its driven bone channels, and on the helper bones (`add_slider_helpers`) the
     slider parts of its channels and its moved joint centres. A control too long to inline (or read by a spline) gets
-    a hidden property of the armature with a driver of its own (formula.plan_drivers). A fitted figure's bone sources
+    a hidden property of the armature with a driver of its own (`drivers.plan`). A fitted figure's bone sources
     may name bones of the figures it is fitted to (`chain`, as `_fitted_chain` gives it). Returns counts.
     `driven_only` (a pose update, plan item 14.2): only the driven bone channels, their drivers (and the hidden
     properties they read) made anew, as a driven channel's control holds the user's own part as a constant.
@@ -1574,170 +1449,49 @@ def add_correctives(rig, mesh_obj, rec, report, chain=None, driven_only=False, r
     counts = dict.fromkeys(("correctives", "expressions", "constants", "channels", "offsets", "pivots", "scales",
                             "intermediates", "channel_reads"), 0)
     fresh = driven_only or rebuild  # drivers the import made are there: remove them first
-    controls = {c["id"]: c for c in rec.get("controls", [])}
-    keyed = [m for m in rec["morphs"] if m["kind"] in ("corrective", "expression") and m["control"]]
-    driven = rec.get("driven_channels", [])
-    offsets = rec.get("offset_channels", [])
-    pivots = [p for p in rec.get("driven_pivots", []) if p.get("point", "center") == "center"]  # ends: plan 21.2
-    scales = rec.get("scale_channels", [])
-    owned = owned_scale_helpers(rig, chain or [rec])
-    if driven_only:
-        keyed, offsets, pivots, scales, owned = [], [], [], [], {}
-    if not (keyed or driven or offsets or pivots or scales or owned):
-        return counts
-    scale_ids = sorted({cid for f, d in owned.values() for cid in f + d})
-    if set(scale_ids) - set(controls):  # a fitted figure's own bones divide by its figure's scales
-        controls = _chain_controls(chain or [rec])
-    bones = _by_bone(chain or [rec], "skeleton")
+    keys = mesh_obj.data.shape_keys
     try:
-        folded = formula.fold(controls, [m["control"] for m in keyed] +
-                              [d["control"] for d in driven + offsets + pivots + scales] + scale_ids,
-                              sliders.slider_ids(controls.values()))
+        plan = drivers.plan(chain or [rec], rig_bones(rig), set(rig.pose.bones.keys()),
+                            set(keys.key_blocks.keys()) if keys else set(), driven_only)
     except formula.FormulaError as e:
         report.warn(f"{rec['label']}: controls not driven: {e}")
         return counts
-    maps = {}
-
-    def keyof(src):
-        if "slider" in src:
-            return ("slider", src["slider"]), 1.0
-        bone = src["bone"]
-        if bone not in maps:
-            maps[bone] = channel_map(bones[bone])
-        idx, sign = maps[bone][src["axis"]]
-        return ("bone", bone, idx), sign * DEG
-
-    # jobs: (node of `folded`, (what to drive, data path, index or None), label, count); channels are sum nodes in
-    # Blender units
-    jobs = []
-    keys = mesh_obj.data.shape_keys
-    for m in keyed:
-        kb = keys.key_blocks.get(m["name"]) if keys else None
-        if kb is None:
-            continue
-        nid = m["control"]
-        if m.get("base"):  # in the rest shape at its base (a shape slider's morph, spec/FORMAT.md "Sliders")
-            nid = ("key", m["name"])
-            folded[nid] = formula.sum_node(folded, [(1.0, m["control"])], -float(m["base"]))
-        jobs.append((nid, (kb, "value", None), f"{m['kind']} {m['name']}", m["kind"] + "s"))
-    # scales (plan item 21.1): each helper's from the scale controls, the figure's on its root bones' "figure" helpers
-    for name, (factors, divisors) in owned.items():
-        owner = rig.pose.bones.get(helper_name(name, "offset"))
-        if owner is None:
-            continue
-        nid = ("scale", name)
-        try:
-            folded[nid] = formula.product_node(folded, factors, divisors)
-        except formula.FormulaError as e:
-            report.warn(f"{rec['label']}: {name} scale not driven: {e}")
-            continue
-        for i in range(3):
-            jobs.append((nid, (owner, "scale", i), f"{name} scale", "scales" if i == 0 else None))
-    figure_scale = next((s["control"] for s in scales if s["bone"] is None), None)
-    if figure_scale is not None:
-        # the armature object holds the scale as sent: the helpers scale by the control's value over that
-        sent = control_values(rec, chain).get(figure_scale) or 0.0
-        helpers = [rig.pose.bones.get(helper_name(b["name"], "figure")) for b in rig_bones(rig) if b["parent"] is None]
-        helpers = [pb for pb in helpers if pb is not None]
-        if abs(sent) > 1e-9 and helpers:
-            rig[FIGURE_SCALE_SENT] = float(sent)
-            node = formula.product_node(folded, [figure_scale])
-            folded[("scale", None)] = node / sent if isinstance(node, float) else dict(node, factor=node["factor"] / sent)
-            for k, owner in enumerate(helpers):
-                for i in range(3):
-                    jobs.append((("scale", None), (owner, "scale", i), "figure scale",
-                                 "scales" if i == 0 and k == 0 else None))
-        elif helpers:
-            report.warn(f"{rec['label']}: the figure's scale is 0 and is not driven")
-    posed = {p["bone"]: p for p in rec["pose"]}
-    by = defaultdict(dict)  # (kind, bone, channel) -> Daz axis -> control id
-    for kind, items in (("driven", driven), ("offset", offsets)):
-        for d in items:
-            by[(kind, d["bone"], d["channel"])][d["axis"]] = d["control"]
-    for p in pivots:
-        by[("pivot", p["bone"], "centre")][p["axis"]] = p["control"]
-    for (kind, bone, channel), axes_ in by.items():
-        owner = rig.pose.bones.get(bone if kind == "driven" else helper_name(bone, "offset" if kind == "offset"
-                                                                             else "pivot+"))
-        if owner is None or bone not in bones:
-            continue
-        label, count = f"{bone} {kind} {channel}", {"driven": "channels", "offset": "offsets"}.get(kind, "pivots")
-        if channel == "rotation":
-            cmap = channel_map(bones[bone])
-            for axis, cid in axes_.items():
-                idx, sign = cmap[axis]
-                nid = (kind, bone, "rotation", idx)
-                folded[nid] = formula.sum_node(folded, [(sign / DEG, cid)])
-                jobs.append((nid, (owner, "rotation_euler", idx), f"{label} {axis}", count))
-            continue
-        # a Blender location component mixes the Daz axes: driven translations keep their other axes' current
-        # values, a centre moved by d = (control - centre) on its axes moves there (pivot+) and back (pivot-)
-        tmap = translation_map(bones[bone])
-        for i in range(3):
-            terms = [(tmap[i][k], axes_[a]) for k, a in enumerate("xyz") if a in axes_ and abs(tmap[i][k]) >= 1e-12]
-            if not terms:
-                continue
-            constant = 0.0
-            if kind == "driven":
-                constant = sum(tmap[i][k] * posed[bone]["translation"][k] for k, a in enumerate("xyz")
-                               if a not in axes_)
-            elif kind == "pivot":
-                constant = -sum(tmap[i][k] * bones[bone]["center"][k] for k, a in enumerate("xyz") if a in axes_)
-            nid = (kind, bone, "location", i)
-            folded[nid] = formula.sum_node(folded, terms, constant)
-            jobs.append((nid, (owner, "location", i), f"{label} (Blender {'XYZ'[i]})", count))
-            if kind == "pivot":
-                back = rig.pose.bones.get(helper_name(bone, "pivot-"))
-                if back is not None:
-                    nid = ("pivot-", bone, "location", i)
-                    folded[nid] = formula.sum_node(folded, [(-s, c) for s, c in terms], -constant)
-                    jobs.append((nid, (back, "location", i), f"{label} back (Blender {'XYZ'[i]})", None))
-
-    try:
-        drivers, cut = formula.plan_drivers(folded, [j[0] for j in jobs], keyof)
-    except formula.FormulaError:
-        drivers, cut = {}, []  # plan one at a time and leave out what cannot be driven
-        for j in jobs:
-            try:
-                d, c = formula.plan_drivers(folded, [j[0]], keyof)
-            except formula.FormulaError as e:
-                report.warn(f"{rec['label']}: {j[2]} not driven: {e}")
-                continue
-            drivers.update(d)
-            cut.extend(x for x in c if x not in cut)
+    if plan is None:
+        return counts
+    for problem in plan["problems"]:
+        report.warn(f"{rec['label']}: {problem}")
+    if plan["figure_scale"] is not None:
+        rig[FIGURE_SCALE_SENT] = plan["figure_scale"]
 
     made = {fc.data_path for fc in rig.animation_data.drivers} if rig.animation_data else set()
     slots = arkit_slots(rig)
-    for cid in cut:
+    for cid, (expr, variables) in plan["hidden"]:
         path = prop_path(sliders.hidden_name(cid))
         if path in made and not fresh:  # another object of the figure reads the same control
             continue
         if fresh:
             rig.driver_remove(path)
         rig[sliders.hidden_name(cid)] = 0.0
-        expr, variables = drivers[cid]
         problem = _scripted_driver(new_driver(rig, path), expr, rig, variables, slots)
         if problem:
             report.warn(f"{rec['label']}: control {cid}: {problem}")
         made.add(path)
         counts["intermediates"] += 1
-    for nid, (owner, path, index), label, count in jobs:
-        if nid not in drivers:
-            continue
+    for name, path, index, label, count, to in plan["jobs"]:
+        owner = keys.key_blocks[name] if path == "value" else rig.pose.bones[name]
         if fresh:
             if index is None:
                 owner.driver_remove(path)
             else:
                 owner.driver_remove(path, index)
-        node = folded[nid]
-        if isinstance(node, float):
+        if isinstance(to, float):
             if index is None:
-                owner.value = node
+                owner.value = to
                 counts["constants"] += 1
             else:
-                getattr(owner, path)[index] = node
+                getattr(owner, path)[index] = to
             continue
-        expr, variables = drivers[nid]
+        expr, variables = to
         problem = _scripted_driver(new_driver(owner, path, index), expr, rig, variables, slots)
         if problem:
             report.warn(f"{rec['label']}: {label}: {problem}")

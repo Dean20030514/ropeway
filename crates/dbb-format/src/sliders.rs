@@ -8,11 +8,11 @@
 use crate::formula::{self as F, Id, Interner, Op, Records, Source};
 use crate::num::{Float, Num};
 use crate::pose::axis_index;
-use crate::record::{field, items, num_value, number};
+use crate::record::{field, items, list_of, num_value, number};
 use crate::sha1;
 use crate::value::{Dict, Value};
 use crate::{Error, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// a Blender ID property name holds at most 63 bytes
 pub const NAME_BYTES: usize = 63;
@@ -206,15 +206,6 @@ pub fn helper_scale(entry: &Helper, values: Values) -> Result<f64> {
     Ok(v)
 }
 
-/// `d.get(key, [])` (or `d.get(key) or []`) as a list of records
-fn list_of(d: &Value, key: &str, or_empty: bool) -> Result<Vec<Value>> {
-    match d.get(key) {
-        None => Ok(vec![]),
-        Some(v) if or_empty && !v.truthy() => Ok(vec![]),
-        Some(v) => items(v),
-    }
-}
-
 /// `own` as formula.evaluate takes it: control id -> own value
 fn owns(own: Option<&Value>, ids: &mut Interner) -> Result<HashMap<Id, F::F<Num>>> {
     let mut out = HashMap::new();
@@ -405,4 +396,288 @@ pub fn own_pose(pose: &[Value], formulas: &Value, own: Option<&Value>) -> Result
         })
         .collect::<Result<Vec<_>>>()?;
     Ok((result, changed))
+}
+
+// ------------------------------------------------------------------ a figure and those it is fitted to
+
+/// The Control records of `chain` (a figure's record and those of the figures it is fitted to, nearest first), the
+/// farthest figure's first: of two with one id the later, so the nearest, counts.
+pub(crate) fn chain_controls(chain: &[Value]) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for r in chain.iter().rev() {
+        out.extend(list_of(r, "controls", false)?);
+    }
+    Ok(out)
+}
+
+/// Every control's value in the pose of the package, control id -> value: bone sources are read from its rotation
+/// channels, a fitted figure's (`chain[0]`) also from the figures it is fitted to. With `roots` (ids): those and what
+/// they read, controls of the figures it is fitted to included.
+pub fn control_values(chain: &[Value], roots: Option<&[Value]>) -> Result<Vec<(Value, Num)>> {
+    let mut ids = Interner::default();
+    let first = chain.first().ok_or_else(|| Error::Index("list index out of range".into()))?;
+    let records = match roots {
+        Some(_) => chain_controls(chain)?,
+        None => list_of(first, "controls", false)?,
+    };
+    let mut controls = Records::new(&records, &mut ids)?;
+    let mut rotation: HashMap<String, Value> = HashMap::new();
+    for r in chain.iter().rev() {
+        for p in items(field(r, "pose")?)? {
+            rotation.insert(field(&p, "bone")?.py_str(), field(&p, "rotation")?.clone());
+        }
+    }
+    let read = |src: &Value| -> Result<Num> {
+        if field(src, "channel")?.as_str() != Some("rotation") {
+            return Ok(Float(0.0));
+        }
+        let bone = field(src, "bone")?.py_str();
+        let shown = rotation.get(&bone).ok_or(Error::Key(bone))?;
+        number(&crate::record::item(shown, axis_index(field(src, "axis")?)? as i64)?)
+    };
+    let roots = roots.map(|r| r.iter().map(|id| ids.intern(id)).collect::<Vec<_>>());
+    let values = evaluate_with(&mut controls, &read, &HashMap::new(), roots.as_deref(), &ids)?;
+    Ok(values.into_iter().map(|(id, v)| (ids.value(id).clone(), v)).collect())
+}
+
+/// `formula::evaluate` with `read` for the sources that are no controls, its errors passed through
+fn evaluate_with(
+    controls: &mut Records,
+    read: &dyn Fn(&Value) -> Result<Num>,
+    own: &HashMap<Id, F::F<Num>>,
+    roots: Option<&[Id]>,
+    ids: &Interner,
+) -> Result<Vec<(Id, Num)>> {
+    // Records::new read every input, so `sources` holds every source evaluate can ask for
+    let sources = controls.sources.clone();
+    let raised: std::cell::RefCell<Option<Error>> = Default::default();
+    let mut read_source = |i: usize| -> F::FResult<Num> {
+        read(&sources[i]).map_err(|e| {
+            *raised.borrow_mut() = Some(e);
+            F::FErr::Callback
+        })
+    };
+    F::evaluate(controls, &mut read_source, own, roots, ids).map_err(|e| F::error_of(e, ids, raised.borrow_mut().take()))
+}
+
+/// Control id -> value at the rest pose with the shape sliders at `shape` (id -> value) and every other slider at 0:
+/// where the exporter measures the rest shape, centres, ends and bases (spec/FORMAT.md "Sliders"). A bone a control
+/// reads shows there what its formulas give its channels on top of the own value 0 (`offset_channels`: Genesis 9's
+/// eyes turn 3 degrees about Y, which its BaseAnime eye morphs read; `driven_channels`), worked out until it settles.
+pub fn rest_values(chain: &[Value], shape: &Value) -> Result<Vec<(Value, Num)>> {
+    type Channel = (String, String, String);
+    let mut ids = Interner::default();
+    let mut controls = Records::new(&chain_controls(chain)?, &mut ids)?;
+    let key = |d: &Value| -> Result<Channel> {
+        Ok((field(d, "bone")?.py_str(), field(d, "channel")?.py_str(), field(d, "axis")?.py_str()))
+    };
+    let mut channels: HashMap<Channel, Id> = HashMap::new();
+    let mut driven: HashSet<Id> = HashSet::new();
+    for r in chain.iter().rev() {
+        for list in ["offset_channels", "driven_channels"] {
+            for d in list_of(r, list, false)? {
+                let control = ids.intern(field(&d, "control")?);
+                channels.insert(key(&d)?, control);
+                if list == "driven_channels" {
+                    driven.insert(control);
+                }
+            }
+        }
+    }
+    let mut own: HashMap<Id, F::F<Num>> = HashMap::new();
+    for (&id, c) in &controls.records {
+        if c.get("slider").is_some_and(Value::truthy) {
+            let value = shape.get(&ids.value(id).py_str()).map_or(Ok(0.0), crate::record::float);
+            own.insert(id, value.map(Float));
+        } else if driven.contains(&id) {
+            // a driven channel's control `value` is the user's part as exported: 0 at the rest pose
+            own.insert(id, Ok(Float(0.0)));
+        }
+    }
+    channels.retain(|k, id| k.1 == "rotation" && controls.records.contains_key(id));
+    let mut shown: HashMap<Channel, f64> = HashMap::new();
+    let text = |src: &Value, key: &str, default: &str| src.get(key).map_or_else(|| default.to_string(), Value::py_str);
+    // Daz's formulas have no cycles: each pass settles one more link
+    for _ in 0..channels.len() + 2 {
+        let read = |src: &Value| {
+            let at = (text(src, "bone", "None"), text(src, "channel", "rotation"), text(src, "axis", "None"));
+            Ok(Float(shown.get(&at).copied().unwrap_or(0.0)))
+        };
+        let values = evaluate_with(&mut controls, &read, &own, None, &ids)?;
+        let by_id: HashMap<Id, Num> = values.iter().copied().collect();
+        let now: HashMap<Channel, f64> = channels.iter().map(|(k, id)| (k.clone(), by_id[id].f())).collect();
+        if now.iter().all(|(k, v)| (v - shown.get(k).copied().unwrap_or(0.0)).abs() <= 1e-9) {
+            return Ok(values.into_iter().map(|(id, v)| (ids.value(id).clone(), v)).collect());
+        }
+        shown = now;
+    }
+    Err(Error::Formula("the rest pose's bone channels do not settle".into()))
+}
+
+// ------------------------------------------------------------------ updates of a figure's formulas
+
+/// Entries kept in the order first met, one per key: a later one takes the earlier one's place
+fn merge_by(kept: &[Value], new: &[Value], key: &dyn Fn(&Value) -> Result<String>) -> Result<Vec<Value>> {
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<Value> = Vec::new();
+    for x in kept.iter().chain(new) {
+        match at.entry(key(x)?) {
+            std::collections::hash_map::Entry::Occupied(i) => out[*i.get()] = x.clone(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(out.len());
+                out.push(x.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `record` with `key` set to `value`
+fn with(record: &Value, key: &str, value: Value) -> Result<Value> {
+    let Value::Dict(d) = record else {
+        return Err(Error::Type(format!("'{}' object is not a mapping", record.type_name())));
+    };
+    let mut d = d.clone();
+    d.insert(key, value);
+    Ok(Value::Dict(d))
+}
+
+/// Control records by id (spec/FORMAT.md "Slider updates"): a kept slider stays one; else a slider of `new` comes in;
+/// else a formula of `new` replaces a kept formula (keeping its own value: what the figure was imported with) or a kept
+/// constant; else the kept one stays. `pose` (a pose update): only formulas replace kept formulas, with their own
+/// values (a driven channel's holds the user's part of the new pose), when every control they read is kept.
+pub fn merge_controls(kept: &[Value], new: &[Value], pose: bool) -> Result<Vec<Value>> {
+    let id = |c: &Value| Ok(field(c, "id")?.py_str());
+    let mut out = merge_by(kept, &[], &id)?;
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (i, c) in out.iter().enumerate() {
+        at.insert(id(c)?, i);
+    }
+    let slider = |c: &Value| Ok::<bool, Error>(field(c, "slider")?.truthy());
+    let formula = |c: &Value| Ok::<bool, Error>(field(c, "inputs")?.truthy());
+    for c in new {
+        let Some(&i) = at.get(&id(c)?) else {
+            if !pose {
+                at.insert(id(c)?, out.len());
+                out.push(c.clone());
+            }
+            continue;
+        };
+        let k = &out[i];
+        if slider(k)? {
+            continue; // a slider stays the one the user has
+        }
+        if pose {
+            let mut takes = formula(k)? && formula(c)? && !slider(c)?;
+            for inp in items(field(c, "inputs")?)? {
+                if let Some(control) = field(&inp, "source")?.get("control") {
+                    takes &= at.contains_key(&control.py_str());
+                }
+            }
+            if takes {
+                out[i] = c.clone();
+            }
+        } else if slider(c)? || (formula(c)? && !formula(k)?) {
+            out[i] = c.clone();
+        } else if formula(c)? {
+            out[i] = with(c, "value", field(k, "value")?.clone())?;
+        }
+    }
+    Ok(out)
+}
+
+/// The formulas kept on a mesh (importer.kept_formulas) with those of the slider update `rec` merged in, with `rec`'s
+/// id, name, label and conform_target. The kept scale channels and bone ends stay (a slider update has none, rule 26).
+pub fn merge_formulas(kept: &Value, rec: &Value) -> Result<Value> {
+    let list = |r: &Value, key: &str| items(field(r, key)?);
+    let mut out = with(kept, "controls", Value::List(merge_controls(&list(kept, "controls")?, &list(rec, "controls")?, false)?))?;
+    let mut morphs = Vec::new();
+    for m in list(rec, "morphs")? {
+        let mut d = Dict::new();
+        for key in ["name", "kind", "control"] {
+            d.insert(key, field(&m, key)?.clone());
+        }
+        if let Some(base) = m.get("base") {
+            d.insert("base", base.clone());
+        }
+        morphs.push(Value::Dict(d));
+    }
+    let text = |x: &Value, key: &str| Ok::<String, Error>(field(x, key)?.repr());
+    let merged = merge_by(&list(kept, "morphs")?, &morphs, &|m| text(m, "name"))?;
+    out = with(&out, "morphs", Value::List(merged))?;
+    for key in ["driven_channels", "offset_channels"] {
+        let channel = |d: &Value| Ok([text(d, "bone")?, text(d, "channel")?, text(d, "axis")?].join(","));
+        out = with(&out, key, Value::List(merge_by(&list(kept, key)?, &list(rec, key)?, &channel)?))?;
+    }
+    let pivot = |d: &Value| {
+        let point = d.get("point").map_or_else(|| "'center'".to_string(), Value::repr);
+        Ok([text(d, "bone")?, text(d, "axis")?, point].join(","))
+    };
+    let pivots = merge_by(&list(kept, "driven_pivots")?, &list(rec, "driven_pivots")?, &pivot)?;
+    out = with(&out, "driven_pivots", Value::List(pivots))?;
+    for key in ["id", "name", "label", "conform_target"] {
+        out = with(&out, key, field(rec, key)?.clone())?;
+    }
+    Ok(out)
+}
+
+/// Why merged formulas cannot be driven on the rig named `rig` (a control or bone they read is missing), or None.
+/// `bones`: the rig's; `sliders`: ids of those it has; `members`: (label, merged formulas), the figure's first.
+pub fn formula_problem(
+    rig: &str,
+    bones: &HashSet<String>,
+    sliders: &HashSet<String>,
+    members: &[(String, Value)],
+) -> Result<Option<String>> {
+    let list = |r: &Value, key: &str| items(field(r, key)?);
+    let mut known = sliders.clone();
+    if let Some((_, figure)) = members.first() {
+        for c in list(figure, "controls")? {
+            if field(&c, "slider")?.truthy() {
+                known.insert(field(&c, "id")?.py_str());
+            }
+        }
+    }
+    for (label, merged) in members {
+        let mut ids = Interner::default();
+        let records = list(merged, "controls")?;
+        let mut controls = Records::new(&records, &mut ids)?;
+        match F::order(&mut controls, &ids).map_err(|e| F::error_of(e, &ids, None)) {
+            Ok(_) => {}
+            Err(Error::Formula(e)) => return Ok(Some(format!("{label}: {e}"))),
+            Err(e) => return Err(e),
+        }
+        let has: HashSet<String> = records.iter().map(|c| Ok(field(c, "id")?.py_str())).collect::<Result<_>>()?;
+        for c in &records {
+            let id = field(c, "id")?.py_str();
+            if field(c, "slider")?.truthy() && !known.contains(&id) {
+                return Ok(Some(format!("{label}: the slider {id} is not one of {rig}'s")));
+            }
+            for inp in list(c, "inputs")? {
+                if let Some(b) = field(&inp, "source")?.get("bone").filter(|b| !b.is_null()).map(Value::py_str)
+                    && !bones.contains(&b)
+                {
+                    return Ok(Some(format!("{label}: {id} reads the bone {b}, which {rig} does not have")));
+                }
+            }
+        }
+        for key in ["driven_channels", "offset_channels", "driven_pivots"] {
+            for d in list(merged, key)? {
+                let (bone, control) = (field(&d, "bone")?.py_str(), field(&d, "control")?.py_str());
+                if !bones.contains(&bone) {
+                    return Ok(Some(format!("{label}: {rig} has no bone {bone}")));
+                }
+                if !has.contains(&control) {
+                    return Ok(Some(format!("{label}: no control {control}")));
+                }
+            }
+        }
+        for m in list(merged, "morphs")? {
+            let control = field(&m, "control")?;
+            if control.truthy() && !has.contains(&control.py_str()) {
+                return Ok(Some(format!("{label}: no control {} for {}", control.py_str(), field(&m, "name")?.py_str())));
+            }
+        }
+    }
+    Ok(None)
 }

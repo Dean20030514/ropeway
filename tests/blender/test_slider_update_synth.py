@@ -247,8 +247,8 @@ def main():
         # negative control: merging that keeps what was imported does not give the whole import
         importer = fresh()
         upd_module = importlib.import_module(importer.__package__ + ".update")
-        original = upd_module.merge_controls
-        upd_module.merge_controls = lambda kept, new, pose=False: copy.deepcopy(kept)
+        original = upd_module.merge_formulas
+        upd_module.merge_formulas = lambda kept, rec: original(kept, dict(rec, controls=[]))
         try:
             importer.import_package(whole(tmp, "whole-neg", [synth.EXPRESSIONS]), bpy.context)
             importer.import_package(write(tmp, "update-neg", *synth.slider_update_package(fam, [synth.FACE])),
@@ -256,7 +256,7 @@ def main():
             arm, cube, shirt = figure(importer)
             neg = error(measure(arm, cube, shirt), ref)
         finally:
-            upd_module.merge_controls = original
+            upd_module.merge_formulas = original
         info["negative_merge_error_cm"] = neg
         checks["negative_merge_differs"] = neg > 0.1
     _ext.finish(args, checks, info)

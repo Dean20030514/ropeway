@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _ext  # noqa: E402  (also puts src/ on sys.path)
 import _synth as synth  # noqa: E402
 from _checks import bone_error, daz_skinned, evaluated_vertices, max_error  # noqa: E402
-from dbb_format import formula, package, pose  # noqa: E402
+from dbb_format import package, pose, sliders  # noqa: E402
 
 TOL_CM = 1e-4
 TOL_VALUE = 1e-6
@@ -27,9 +27,7 @@ TOL_VALUE = 1e-6
 
 def control_values(fig, channels):
     """Every control's value for the Daz rotation channels in `channels` (spec/FORMAT.md "Controls")."""
-    rot = {c["bone"]: c["rotation"] for c in channels}
-    return formula.evaluate({c["id"]: c for c in fig["controls"]},
-                            lambda s: rot[s["bone"]]["xyz".index(s["axis"])])
+    return sliders.control_values([dict(fig, pose=channels)])
 
 
 def posed_channels(fig, rotations):

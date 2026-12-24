@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Dean20030514 and Ropeway contributors
+// Additional permission under GNU GPL version 3 section 7: see LICENSE-EXCEPTION.txt.
+
+//! `dbb_format.calls`: what the arguments of a Blender tool call mean (spec/SERVER.md rules B8 and B14).
+
+use crate::ok;
+use crate::value::to_value;
+use dbb_format::calls as C;
+use pyo3::prelude::*;
+
+/// (head, name, index or None) of a property path; ValueError when it does not end in a property name.
+#[pyfunction]
+fn split_path<'a>(py: Python<'_>, path: &'a str) -> PyResult<(&'a str, &'a str, Option<u64>)> {
+    let p = ok(py, C::split_path(path))?;
+    Ok((p.head, p.name, p.index))
+}
+
+/// "clothing", "figure" or "cameras" for the arguments of an export_to_daz call and the options that go only with a
+/// figure's changes, with clothing, and with cameras alone; ValueError for arguments that do not go together.
+#[pyfunction]
+fn export_kind(
+    py: Python<'_>,
+    arguments: &Bound<'_, PyAny>,
+    figure: Vec<String>,
+    clothing: Vec<String>,
+    cameras: Vec<String>,
+) -> PyResult<&'static str> {
+    ok(py, C::export_kind(&to_value(arguments)?, &C::ExportOptions { figure: &figure, clothing: &clothing, cameras: &cameras }))
+}
+
+pub(crate) fn module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    let m = PyModule::new(py, "calls")?;
+    m.add("__doc__", "What the arguments of a Blender tool call mean (spec/SERVER.md rules B8 and B14).")?;
+    m.add_function(wrap_pyfunction!(split_path, &m)?)?;
+    m.add_function(wrap_pyfunction!(export_kind, &m)?)?;
+    Ok(m)
+}

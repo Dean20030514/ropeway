@@ -23,12 +23,13 @@ import unittest
 import _support
 import _synth as synth
 import dbb_format
-from dbb_format import (animation, arkit, arrays, axes, camera, dson, facecap, formula, hd, ifacialmocap, lights, mailbox,
-                        material, package, png, pose, retarget, rotation, schema, shells, sliders, strands, subd)
+from dbb_format import (animation, arkit, arrays, axes, bake, calls, camera, drivers, dson, facecap, formula, hd,
+                        ifacialmocap, lights, mailbox, material, package, png, pose, retarget, rotation, schema, shells,
+                        sliders, strands, subd)
 
-MODULES = ("axes", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema", "arrays", "hd",
-           "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation", "material",
-           "mailbox")
+MODULES = ("axes", "drivers", "formula", "lights", "png", "retarget", "rotation", "shells", "strands", "subd", "schema",
+           "arrays", "hd", "package", "camera", "dson", "pose", "sliders", "arkit", "facecap", "ifacialmocap", "animation",
+           "material", "mailbox", "bake", "calls")
 
 # the exceptions callers catch by name, with their bases
 ERRORS = {("formula", "FormulaError"): ValueError, ("package", "PackageError"): Exception,
@@ -164,6 +165,21 @@ class ModulesTest(unittest.TestCase):
             with self.assertRaises(Exception) as cm:
                 strands.read(d, record)
             self.assertEqual(type(cm.exception).__name__, "StrandsError")
+        counts, materials = array.array("I", [2]), array.array("I", [0])
+        points = array.array("f", [0, 0, 0, 0, 100, 0])
+        positions, radii = strands.curves(counts, materials, points, [[0.2, 0.1]])
+        self.assertEqual((positions.typecode, list(positions)), ("f", [0, 0, 0, 0, 0, 1]))
+        self.assertEqual(radii, array.array("f", [0.0001, 0.00005]))
+        # bind: `nearest` gets lists of points and triangles, its errors come through
+        identity = [[float(i == k) for k in range(4)] for i in range(4)]
+        surface = (array.array("f", [0, 0, 0, 1, 0, 0, 0, 1, 0]), array.array("i", [0, 1, 2]), identity)
+        asked = []
+        found = strands.bind(counts, points, identity, surface, lambda *a: asked.extend(a) or [(0, (0.0, 0.0, 0.0))])
+        self.assertEqual(asked, [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], [[0, 0, 0]]])
+        self.assertEqual([[c.typecode for c in found[0]], [list(c) for c in found[0]]], [["i"] * 3, [[0], [1], [2]]])
+        self.assertEqual([(a.typecode, list(a)) for a in found[1:]], [("f", [1, 0, 0]), ("f", [0, 0, 0, 0, 0, 1])])
+        with self.assertRaises(ZeroDivisionError):
+            strands.bind(counts, points, identity, surface, lambda *a: 1 / 0)
 
     def test_png(self):
         with tempfile.TemporaryDirectory(prefix="ferry-core-") as d:
@@ -199,24 +215,48 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(list(mapping), ["source", "target", "map", "unknown", "missing"])
         self.assertIs(type(retarget.source_kind(["Hips"])), tuple)
 
-    def test_formula(self):
-        """formula takes any hashable id and hands the caller's own objects back (exporter keys are tuples)."""
-        self.assertIs(type(formula.segments([[0, 0], [1, 1]], "tcb")[0]), tuple)
+    def test_control_values(self):
+        """What the binding makes of a figure's records: plain Python data, ids as they came, errors as Python's."""
+        control = {"id": "a", "slider": True, "value": 0.5, "clamped": False, "min": 0, "max": 1, "inputs": []}
+        turned = dict(control, id="b", slider=False, inputs=[
+            {"op": "add", "source": {"bone": "hip", "channel": "rotation", "axis": "y"}, "scalar": 2, "addend": 0}])
+        rec = {"controls": [control, turned], "pose": [{"bone": "hip", "rotation": [1.0, 3.0, 0.0]}]}
+        self.assertEqual(sliders.control_values([rec]), {"a": 0.5, "b": 6.5})
+        self.assertEqual(sliders.control_values([dict(rec, controls=[]), rec], roots=["a"]), {"a": 0.5})
+        self.assertEqual(sliders.rest_values([rec], {"a": 1}), {"a": 1.0, "b": 0.5})
+        with self.assertRaises(KeyError):
+            sliders.control_values([dict(rec, pose=[])])
+        loop = dict(turned, inputs=[{"op": "add", "source": {"control": "b"}, "scalar": 1, "addend": 0}])
         with self.assertRaises(formula.FormulaError):
-            formula.segments([], "tcb")
-        controls = {("a", 1): {"value": 0.5, "clamped": False, "min": 0, "max": 1, "inputs": []}}
-        self.assertEqual(formula.evaluate(controls, lambda s: 0), {("a", 1): 0.5})
-        self.assertEqual(formula.order(controls), [("a", 1)])
-        raised = KeyError("custom")
+            sliders.control_values([dict(rec, controls=[loop])])
+        self.assertEqual(sliders.merge_controls([control], [dict(control, value=1.0), turned]), [control, turned])
+        self.assertEqual(sliders.merge_controls([control], [turned], pose=True), [control])
 
-        def read(_src):
-            raise raised
+    def test_drivers(self):
+        """`drivers.plan`: None for nothing to drive, else what importer.add_correctives writes."""
+        corrective = {"name": "Bend", "kind": "corrective", "control": "c", "deltas": object()}  # deltas are not read
+        control = {"id": "c", "slider": False, "value": 0.0, "clamped": True, "min": 0, "max": 1, "inputs": [
+            {"op": "add", "source": {"control": "s"}, "scalar": 2, "addend": 0}]}
+        slider = {"id": "s", "slider": True, "value": 0.5, "clamped": False, "min": 0, "max": 1, "inputs": []}
+        rec = {"morphs": [corrective], "controls": [control, slider], "skeleton": [], "pose": []}
+        self.assertIsNone(drivers.plan([dict(rec, morphs=[])], [], set(), set(), False))
+        plan = drivers.plan([rec], [], set(), {"Bend"}, False)
+        self.assertEqual(plan, {"problems": [], "figure_scale": None, "hidden": [], "jobs": [
+            ("Bend", "value", None, "corrective Bend", "correctives", ("clamp(2.0*a,0.0,1.0)", {"a": ("slider", "s")}))]})
+        constant = drivers.plan([dict(rec, controls=[dict(control, inputs=[], value=0.25)])], [], set(), {"Bend"}, False)
+        self.assertEqual(constant["jobs"][0][5], 0.25)
+        with self.assertRaises(formula.FormulaError):
+            drivers.plan([dict(rec, controls=[])], [], set(), {"Bend"}, False)
 
-        bone = {"b": {"value": 0, "clamped": False, "min": 0, "max": 1,
-                      "inputs": [{"op": "add", "source": {"bone": "x"}, "scalar": 1, "addend": 0}]}}
-        with self.assertRaises(KeyError) as cm:
-            formula.evaluate(bone, read)
-        self.assertIs(cm.exception, raised)
+    def test_bones(self):
+        """The bone functions importer.py passes on: tuples and a dict by axis."""
+        bone = {"name": "b", "parent": None, "center": [0.0, 0.0, 0.0], "end": [0.0, 10.0, 0.0],
+                "orientation": [1.0, 0.0, 0.0, 0.0], "rotation_order": "YXZ", "inherits_scale": True}
+        frame = pose.bone_frame(bone)
+        self.assertEqual([type(v) for v in frame], [tuple] * 5)
+        self.assertEqual(pose.rotation_mode(bone), "YXZ")
+        self.assertEqual(pose.channel_map(bone), {"x": (0, 1.0), "y": (1, 1.0), "z": (2, 1.0)})
+        self.assertEqual([type(r) for r in pose.translation_map(bone)], [list] * 3)
 
     def test_schema(self):
         """What the Rust tests (crates/dbb-format/tests/schema*.rs) cannot see: Python types."""
@@ -537,6 +577,38 @@ class ModulesTest(unittest.TestCase):
             M.recipe(rec, boom)
         with self.assertRaisesRegex(TypeError, "string indices must be integers"):
             M.recipe({"shader": "PBRSkin", "properties": {"Diffuse Enable": "on"}})
+
+    def test_bake(self):
+        """What bake.py puts into its report: Python numbers, the range an int from 1 m on, and PNG bytes."""
+        square = array.array("f", [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0])
+        quad, uv, material = array.array("i", range(4)), array.array("f", [0, 0, 1, 0, 1, 1, 0, 1]), array.array("i", [2])
+        for z, limit in ((1.5, 151), (0.5, 50.1)):
+            lifted = array.array("f", [0, 0, z, 1, 0, z, 1, 1, z, 0, 1, z])
+            max_cm, tangential_cm, maps, no_area = bake.displacement(lifted, square, quad, uv, material, 4)
+            self.assertEqual((max_cm, tangential_cm, no_area), (100 * z, 0.0, []))
+            [(index, limit_cm, peak, pixels, data)] = maps
+            self.assertEqual((index, limit_cm, type(limit_cm), peak, pixels), (2, limit, type(limit), 100 * z, 16))
+            self.assertEqual((type(data), data[:8]), (bytes, b"\x89PNG\r\n\x1a\n"))
+        # any shape in C order, read-only too, as numpy's arrays come
+        rows = memoryview(bytes(lifted)).cast("f", (4, 3))
+        self.assertEqual(bake.displacement(rows, square, quad, uv, material, 4)[2], maps)
+        self.assertEqual(bake.displacement(lifted, square, quad, array.array("f", [0] * 8), material, 4)[2:], ([], [2]))
+        for wrong in (array.array("d", lifted), list(lifted)):  # numbers of another size, no buffer
+            with self.assertRaises((BufferError, TypeError)):
+                bake.displacement(wrong, square, quad, uv, material, 4)
+        with self.assertRaises(IndexError):
+            bake.displacement(lifted, square, array.array("i", [0, 1, 2, 4]), uv, material, 4)
+
+    def test_calls(self):
+        """The errors are ValueErrors, which ai/edit.py and ai/transfer.py turn into the tools' own; what export_kind
+        refuses is in test_blender_ext.py (test_export_cameras)."""
+        self.assertEqual(calls.split_path("a[0].b[2]"), ("a[0]", "b", 2))
+        self.assertEqual(calls.split_path("hide_render"), ("", "hide_render", None))
+        self.assertEqual(calls.export_kind({"figure": "G9", "content_dir": "C:/L"}, (), (), ()), "clothing")
+        with self.assertRaisesRegex(ValueError, "does not end in a property name"):
+            calls.split_path('["x"]')
+        with self.assertRaisesRegex(ValueError, "give content_dir"):
+            calls.export_kind({}, (), (), ())
 
     def test_mailbox(self):
         # what the Python layer adds to crates/mailbox/tests/packages.rs: the arguments and results as Python values,

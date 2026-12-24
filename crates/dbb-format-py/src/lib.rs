@@ -10,6 +10,7 @@
 
 use dbb_format::num::Num;
 use dbb_format::{Error, IoError};
+use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{
     PyAttributeError, PyException, PyIndexError, PyKeyError, PyOSError, PyOverflowError, PyTypeError, PyValueError, PyZeroDivisionError,
 };
@@ -20,7 +21,10 @@ mod animation;
 mod arkit;
 mod arrays;
 mod axes;
+mod bake;
+mod calls;
 mod camera;
+mod drivers;
 mod dson;
 mod facecap;
 mod formula;
@@ -303,13 +307,9 @@ pub(crate) fn typed_array<'py, T: Plain>(py: Python<'py>, code: &str, v: &[T]) -
     py.import("array")?.getattr("array")?.call1((code, PyBytes::new(py, &buf)))
 }
 
-/// The bytes of a bytes-like object (`bytes(o)`)
-pub(crate) fn bytes_of(o: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
-    if let Ok(b) = o.cast::<PyBytes>() {
-        return Ok(b.as_bytes().to_vec());
-    }
-    let b = o.py().import("builtins")?.getattr("bytes")?.call1((o,))?;
-    Ok(b.cast::<PyBytes>()?.as_bytes().to_vec())
+/// A copy of the numbers of a buffer (a numpy array or an array.array), of any shape
+pub(crate) fn buffer<T: Element>(o: &Bound<'_, PyAny>) -> PyResult<Vec<T>> {
+    PyBuffer::<T>::get(o)?.to_vec(o.py())
 }
 
 /// Which build this module is: set by `cargo xtask` when it builds the module for the extension, which writes the same
@@ -329,6 +329,7 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // by batch of plan item 29: 29.1, 29.2, 29.3
     let subs = [
         axes::module(py)?,
+        drivers::module(py)?,
         formula::module(py)?,
         lights::module(py)?,
         png::module(py)?,
@@ -351,6 +352,8 @@ fn dbb_format_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         animation::module(py)?,
         material::module(py)?,
         mailbox::module(py)?,
+        bake::module(py)?,
+        calls::module(py)?,
     ];
     // A compiled module is no package: `import dbb_format.axes` finds a submodule only through sys.modules, under the
     // name this module was imported by (dbb_format in the tests, bl_ext.user_default.ropeway.dbb_format in Blender).

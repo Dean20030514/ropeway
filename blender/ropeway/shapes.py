@@ -31,7 +31,7 @@ import bpy
 import numpy as np
 
 from . import importer, rigify_rig
-from .dbb_format import axes, formula, pose
+from .dbb_format import axes, formula, pose, sliders
 
 
 class ShapeError(Exception):
@@ -99,31 +99,8 @@ def _members(rig):
 
 def _rest_values(chain, shape):
     """Control id -> value at the rest pose with the shape sliders at `shape` and every other slider at 0: where the
-    exporter measures the rest shape, centres, ends and bases (spec/FORMAT.md "Sliders"). A bone a control reads shows
-    there what its formulas give its channels on top of the own value 0 (`offset_channels`: Genesis 9's eyes turn 3
-    degrees about Y, which its BaseAnime eye morphs read; `driven_channels`), worked out until it settles."""
-    controls, channels, driven = {}, {}, set()
-    for k in reversed(chain):  # the nearest record's last, so its own win
-        controls.update({c["id"]: c for c in k["controls"]})
-        for key in ("offset_channels", "driven_channels"):
-            channels.update({(d["bone"], d["channel"], d["axis"]): d["control"] for d in k.get(key, [])})
-        driven.update(d["control"] for d in k.get("driven_channels", []))
-    own = {cid: float(shape.get(cid, 0.0)) for cid, c in controls.items() if c.get("slider")}
-    # a driven channel's control `value` is the user's part as exported: 0 at the rest pose
-    own.update({cid: 0.0 for cid in driven if cid in controls and not controls[cid].get("slider")})
-    channels = {key: cid for key, cid in channels.items() if key[1] == "rotation" and cid in controls}
-    shown = {}
-
-    def read(src):
-        return shown.get((src.get("bone"), src.get("channel", "rotation"), src.get("axis")), 0.0)
-
-    for _ in range(len(channels) + 2):  # Daz's formulas have no cycles: each pass settles one more link
-        values = formula.evaluate(controls, read, own)
-        now = {key: float(values[cid]) for key, cid in channels.items()}
-        if all(abs(v - shown.get(key, 0.0)) <= 1e-9 for key, v in now.items()):
-            return values
-        shown = now
-    raise formula.FormulaError("the rest pose's bone channels do not settle")
+    exporter measures the rest shape, centres, ends and bases (spec/FORMAT.md "Sliders")."""
+    return sliders.rest_values(chain, shape)
 
 
 def _twist_axis(bone):
